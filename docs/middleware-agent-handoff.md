@@ -12961,11 +12961,12 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
   npm 11.21.3, veröffentlicht nur Versionen, die npm noch nicht hat; ältere als `latest` unter
   Dist-Tag `previous`). Beide laufen nur, wenn die Repo-Variable `NPM_PUBLISH_ENABLED` = `true`
   ist und `publish-release` erfolgreich war.
-- **Einschalten (Owner):** npm-Organisation `idaria` mit 2FA anlegen; je Paket als Trusted
-  Publisher `byte5ai/idaria`, Workflow `auto-release.yml` (ohne Environment) eintragen; dann
-  `NPM_PUBLISH_ENABLED=true` setzen. Kein `NPM_TOKEN`. Ein Paket muss laut npm-Doku in den
-  Paket-Einstellungen konfiguriert werden; ob das vor der ersten Version geht, ist beim
-  Einrichten zu klären.
+- **Einschalten (Owner):** npm-Organisation `idaria` mit 2FA anlegen; weil npm einen Trusted
+  Publisher nur für ein existierendes Paket annimmt, je Paket einmal von Hand einen Platzhalter
+  `0.0.0-placeholder` mit `--tag placeholder` veröffentlichen; je Paket als Trusted Publisher
+  `byte5ai`/`idaria`, Workflow `auto-release.yml`, ohne Environment, Aktion „npm publish“
+  eintragen; dann `NPM_PUBLISH_ENABLED=true` setzen. Kein `NPM_TOKEN`. Der Publish-Job setzt
+  den Platzhalter nicht voraus und ersetzt ihn als `latest`.
 - **Kernel unverändert:** Der Kernel installiert nie von npm; Plugins laufen weiter gegen die
   Workspace-Pakete im Image (`ensureHostNodeModulesLink`, `checkCoreCompat`).
 - **Offen:** Umstellung der Plugin-Repos (Pilot, Wellen), `compat.core`-Prüfung in deren

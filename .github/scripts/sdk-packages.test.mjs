@@ -141,4 +141,5 @@ test('an older version than latest does not take the latest dist-tag', () => {
   assert.equal(distTagFor('1.117.0', null), 'latest');
   assert.equal(distTagFor('1.118.0', '1.117.0'), 'latest');
   assert.equal(distTagFor('1.117.0', '1.118.0'), 'previous');
+  assert.equal(distTagFor('0.1.0', '0.0.0-placeholder'), 'latest');
 });

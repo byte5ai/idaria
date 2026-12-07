@@ -157,7 +157,10 @@ export function compareVersions(a, b) {
  * the current `latest` goes under `previous` instead of pulling `latest` back.
  */
 export function distTagFor(version, latest) {
-  return latest && compareVersions(version, latest) < 0 ? 'previous' : 'latest';
+  // A `latest` that is no plain release (the owner's one-off bootstrap
+  // version `0.0.0-placeholder`, see the handoff) is always replaced.
+  if (!latest || !/^\d+\.\d+\.\d+$/.test(latest)) return 'latest';
+  return compareVersions(version, latest) < 0 ? 'previous' : 'latest';
 }
 
 function latestVersion(name) {
