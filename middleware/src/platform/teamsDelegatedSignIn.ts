@@ -114,6 +114,35 @@ export interface DelegatedSignInStatus {
   readonly clientId?: string;
 }
 
+/**
+ * What {@link TeamsDelegatedProvisionerMethods.forgetLocalDelegatedTokens}
+ * answers (ADR-0403). It is an INSTRUCTION to the caller, not a report of
+ * something that happened at Microsoft: the provider holds no tokens and makes
+ * no network call, so the tenant's consent for the publisher app is exactly
+ * what it was before.
+ */
+export interface DelegatedForgetResult {
+  /**
+   * `'discard-stored-tokens'`: a credential was passed in and the caller must
+   * delete it from its own store. `'not-signed-in'`: nothing to do.
+   */
+  readonly outcome: 'discard-stored-tokens' | 'not-signed-in';
+  /**
+   * Where a tenant administrator withdraws the consent that this call leaves
+   * in place. Present only when a credential was passed in. Validate before
+   * rendering, like {@link adminConsentUrlOf} does for the consent error.
+   */
+  readonly adminConsentUrl?: string;
+  /** One operator-facing sentence, safe to render verbatim. */
+  readonly note: string;
+}
+
+/**
+ * @deprecated ADR-0403. The result type of `revokeDelegatedSignIn`, kept until
+ * the kernel's sign-out reads {@link DelegatedForgetResult}. It never matched
+ * what a connector returns (every published version, 0.6.0 to 0.14.x, answers
+ * the shape of {@link DelegatedForgetResult}); do not branch on `revoked`.
+ */
 export interface DelegatedRevokeResult {
   readonly revoked: boolean;
   readonly reason?: string;
@@ -140,9 +169,10 @@ export interface UploadToCatalogDelegatedResult {
 }
 
 /**
- * The six methods the connector gained in 0.6.0. Declared as a standalone
- * interface so `TeamsProvisionerAccessor` can mix them in as OPTIONAL members
- * without this file having to know about that one.
+ * The six methods the connector gained in 0.6.0, and the one it gains with
+ * ADR-0403 (`forgetLocalDelegatedTokens`, connector >= 0.15.0). Declared as a
+ * standalone interface so `TeamsProvisionerAccessor` can mix them in as
+ * OPTIONAL members without this file having to know about that one.
  */
 export interface TeamsDelegatedProvisionerMethods {
   uploadToCatalogDelegated(
@@ -154,17 +184,48 @@ export interface TeamsDelegatedProvisionerMethods {
   pollDelegatedSignIn(input: {
     readonly flowHandle: string;
   }): Promise<DeviceCodePollResult>;
-  /** SYNC by contract — do not await it into a promise-typed seam. */
+  /**
+   * SYNC by contract — do not await it into a promise-typed seam.
+   *
+   * A pure description of the token set passed in (ADR-0403): no network
+   * call, no token validation. `signedIn: true` means "a credential is
+   * stored", never "Microsoft still accepts it"; that is only knowable by
+   * using it. The kernel answers the operator's status from its own store
+   * (`teamsDelegatedTokenStore.describe`) and does not need this method.
+   */
   getDelegatedSignInStatus(input: {
     readonly tokens?: DelegatedTokenSet;
   }): DelegatedSignInStatus;
   refreshDelegatedToken(input: {
     readonly tokens: DelegatedTokenSet;
   }): Promise<DelegatedTokenSet>;
-  /** SYNC by contract. */
+  /**
+   * SYNC by contract.
+   *
+   * @deprecated ADR-0403: the name promises a revocation that cannot happen
+   * in a synchronous call. Same behaviour as
+   * {@link forgetLocalDelegatedTokens}, which a caller prefers when present.
+   * Stays on `teamsProvisioner@1` for its whole life: kernels released before
+   * ADR-0403 require it in `supportsDelegatedCatalogUpload`, so a connector
+   * that dropped it would switch their delegated publishing off.
+   */
   revokeDelegatedSignIn(input: {
     readonly tokens?: DelegatedTokenSet;
   }): DelegatedRevokeResult;
+  /**
+   * Connector >= 0.15.0 only (ADR-0403) — ABSENT on older installs; fall back
+   * to {@link revokeDelegatedSignIn}, and to no provider call at all when
+   * neither exists. Signing out never depends on the connector: the kernel
+   * clears its own store either way.
+   *
+   * SYNC and local by contract: no network call, nothing changes at
+   * Microsoft. The provider holds no tokens, so the answer tells the CALLER to
+   * discard what it stored and names where the tenant's consent, which
+   * survives, can be withdrawn by hand.
+   */
+  forgetLocalDelegatedTokens?(input: {
+    readonly tokens?: DelegatedTokenSet;
+  }): DelegatedForgetResult;
 }
 
 /** Structural shape of an accessor that publishes the delegated half. */
@@ -239,8 +300,18 @@ export type DelegatedTokenExpiredReason =
 
 export interface DelegatedTokenExpiredLike extends Error {
   readonly name: 'DelegatedTokenExpiredError';
+  /** Diagnostic only (ADR-0403): for logs and operator copy, never for the
+   *  decision whether to refresh. */
   readonly reason?: DelegatedTokenExpiredReason;
-  readonly recoverableByRefresh?: boolean;
+  /**
+   * REQUIRED by contract (ADR-0403), and the only field that decides between
+   * "refresh silently" and "a human signs in again". Every connector that
+   * throws this error sets it (0.6.0 onwards). The value still arrives from
+   * another module graph at runtime, so read it through
+   * {@link isRecoverableByRefresh}; anything but a literal `true` means a
+   * human is needed.
+   */
+  readonly recoverableByRefresh: boolean;
 }
 
 export interface DeviceCodeFlowLike extends Error {

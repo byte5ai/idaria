@@ -493,7 +493,11 @@ export interface TeamsProvisionerAccessor
    * that rides on the stored token set.
    *
    * `getDelegatedSignInStatus` and `revokeDelegatedSignIn` are SYNCHRONOUS by
-   * contract — do not await them into a promise-typed seam.
+   * contract — do not await them into a promise-typed seam. Neither reaches
+   * Microsoft (ADR-0403): the first describes the token set it is handed, the
+   * second is the deprecated name of `forgetLocalDelegatedTokens` (connector
+   * >= 0.15.0), which tells the caller to discard its stored tokens and leaves
+   * the tenant's consent in place.
    */
 }
 
