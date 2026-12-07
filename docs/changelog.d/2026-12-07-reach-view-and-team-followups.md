@@ -1,3 +1,7 @@
 ### Fixed — the reach view follows ADR-0366 (#2423)
 
 `GET /api/v1/operator/agents/:slug/reach` and the agent directory now read the instance default agent live: its reach is the base modules only (`systems` empty, `instance_default: true`), and the plugin, kernel capability and MCP tool grants it still has stored come back as `inactive_grants` instead of as reach. Every other agent lists its granted `kernel:<capability>` rows in `kernel_capabilities` next to the systems; they are not connected systems and do not change `broad`. `base_modules` names the tools every agent holds without a grant. All fields are additive; the canvas and the broad-reach refusal carry the same object.
+
+### Changed — broad-reach confirmation token binds read/write (#2459)
+
+The `confirmToken` of a broad-reach refusal (ADR-0388) is now `brc2:` and covers, per system, whether it is reached for reading and/or writing, plus the kernel capabilities shown. A write tool that appears on an already reached system between refusal and confirmation now asks again. A `brc1:` token sent back by a client is answered with a fresh refusal (one more round), as the prefix in ADR-0388 provides for.

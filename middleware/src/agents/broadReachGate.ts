@@ -286,7 +286,7 @@ export function unconfirmedRefusal(
 
 /**
  * ADR-0388 — the digest of a set of checks: what would become reachable, for
- * whom, through whom. Canonical: the checks and every list in them are
+ * whom, through whom, read and/or write (`brc2`; `brc1` left read/write out). Canonical: the checks and every list in them are
  * sorted, so the order a route found them in does not matter. The prose
  * (`message`) and the display names are left out; they are not what is
  * confirmed. No secret: whoever can read the refusal can compute it.
@@ -301,7 +301,10 @@ export function confirmTokenOf(checks: readonly BroadReachCheck[]): string {
       leads: sorted(check.leads),
       members: sorted(check.members),
       broad: check.reach.broad,
-      systems: sorted(check.reach.systems.map((system) => system.key)),
+      // #2459 2e — what each system is reached for: a write tool added on a
+      // server already reached changes the token too.
+      systems: sorted(check.reach.systems.map((system) => accessKey(system))),
+      kernelCapabilities: sorted(check.reach.kernel_capabilities.map((capability) => capability.id)),
       exposed: [...(check.exposed ?? [])]
         .map((entry) => ({
           member: entry.member,
@@ -312,7 +315,12 @@ export function confirmTokenOf(checks: readonly BroadReachCheck[]): string {
     }))
     .map((check) => JSON.stringify(check))
     .sort();
-  return `brc1:${createHash('sha256').update(canonical.join('\n')).digest('hex')}`;
+  return `brc2:${createHash('sha256').update(canonical.join('\n')).digest('hex')}`;
+}
+
+/** One system of a reach as the token binds it: key and the access shown for it. */
+function accessKey(system: { readonly key: string; readonly read: boolean; readonly write: boolean }): string {
+  return `${system.key}|${system.read ? 'r' : '-'}${system.write ? 'w' : '-'}`;
 }
 
 export interface TeamReachConfirmationInput {
