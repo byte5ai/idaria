@@ -13,13 +13,15 @@
  *
  *   teamsChannel      an installed channel plugin acts for the `teams` type
  *                     (the `channel_types` of `GET /plugin-catalog`)
- *   teamsProvisioner  `teamsProvisioner@1` is published (M365 connector);
- *                     the agent Teams identity routes answer 503 without it
+ *   teamsProvisioner  `teamsProvisioner@1` is published (M365 connector) and
+ *                     the kernel's identity store and job runner are wired
+ *                     (Postgres); the agent Teams identity routes need all three
  *   teamsSignIn       that provisioner also publishes the delegated sign-in
- *                     (`supportsDelegatedCatalogUpload`), as the tenant sign-in
- *                     route requires
- *   entraDirectory    a directory source is registered, or a tenant was synced
- *                     before (stored people stay readable after the plugin goes)
+ *                     (`supportsDelegatedCatalogUpload`) and the kernel's
+ *                     sign-in service is wired, as the tenant sign-in route needs
+ *   entraDirectory    the directory route is mounted (Postgres) and a source is
+ *                     registered, or a tenant was synced before (stored people
+ *                     stay readable after the plugin goes)
  *   entraSignIn       the Entra auth provider is active
  *
  * The flags only decide what the UI shows. Every route keeps its own check
@@ -29,7 +31,11 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 
-import { TEAMS_CHANNEL_TYPE } from '../agentTeams/teamsCoInviteProvider.js';
+import { ENTRA_PROVIDER_ID } from '../auth/providers/EntraProvider.js';
+import { supportsDelegatedCatalogUpload, type DelegatedCapableProvisioner } from '../platform/teamsDelegatedSignIn.js';
+
+/** The channel type the Teams channel plugin acts for (`channel-teams`). */
+const TEAMS_CHANNEL_TYPE = 'teams';
 
 /** The capability summary `GET /api/v1/operator/capabilities` answers with. */
 export interface OperatorCapabilities {
@@ -51,6 +57,47 @@ export interface OperatorCapabilitiesDeps {
   readonly hasDirectory: () => Promise<boolean>;
   /** Whether the Entra auth provider is active; `false` when auth is not wired. */
   readonly isEntraSignInActive: () => boolean;
+}
+
+/** The kernel services the probes read; each one resolved per request. */
+export interface OperatorCapabilitySources {
+  readonly channelTypes: () => ReadonlySet<string> | undefined;
+  readonly services: {
+    has(name: string): boolean;
+  };
+  /** The published `teamsProvisioner@1`, resolved for the kernel. */
+  readonly teamsProvisioner: () => DelegatedCapableProvisioner | undefined;
+  /** `undefined` when the directory route is not mounted (no Postgres). */
+  readonly directory:
+    | {
+        readonly registeredSourceCount: () => number;
+        readonly storedSyncStateCount: () => Promise<number>;
+      }
+    | undefined;
+  /** The auth provider registry; `undefined` until built (only with Postgres). */
+  readonly authProviders: () => { has(id: string): boolean } | undefined;
+}
+
+/**
+ * The probes, built from the same services the feature routes are wired
+ * with in `index.ts`, so a flag is true exactly where the route serves.
+ */
+export function operatorCapabilityProbes(sources: OperatorCapabilitySources): OperatorCapabilitiesDeps {
+  const { services } = sources;
+  const directory = sources.directory;
+  return {
+    channelTypes: sources.channelTypes,
+    hasTeamsProvisioner: () =>
+      services.has('teamsProvisioner') &&
+      services.has('agentTeamsIdentityStore') &&
+      services.has('teamsProvisioningJobRunner'),
+    supportsTeamsSignIn: () =>
+      services.has('teamsDelegatedSignInService') && supportsDelegatedCatalogUpload(sources.teamsProvisioner()),
+    hasDirectory: async () =>
+      directory !== undefined &&
+      (directory.registeredSourceCount() > 0 || (await directory.storedSyncStateCount()) > 0),
+    isEntraSignInActive: () => sources.authProviders()?.has(ENTRA_PROVIDER_ID) ?? false,
+  };
 }
 
 export async function computeOperatorCapabilities(

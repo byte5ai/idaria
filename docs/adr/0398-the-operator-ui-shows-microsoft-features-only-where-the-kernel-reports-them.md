@@ -47,14 +47,14 @@ the navigation decide without extra requests while keeping a single derivation p
   entraDirectory, entraSignIn } }`, all booleans
   (`middleware/src/routes/operatorCapabilities.ts`). A failed probe answers
   `500 { code: 'capabilities.unavailable' }`.
-- **One derivation per flag, the route's own check.**
+- **One derivation per flag, the route's own check and wiring** (`operatorCapabilityProbes`).
 
   | Flag | True when | Same check as |
   |---|---|---|
   | `teamsChannel` | an installed channel plugin acts for the `teams` channel type | `GET /plugin-catalog` → `channel_types`, the binding routes (`registeredChannelTypes`) |
-  | `teamsProvisioner` | `teamsProvisioner@1` is published | the agent Teams identity routes (`provisioner_installed`, 503 without it) |
-  | `teamsSignIn` | the provisioner also publishes the delegated sign-in | `supportsDelegatedCatalogUpload`, the tenant sign-in route |
-  | `entraDirectory` | a directory source is registered, or a tenant was synced before | `GET /admin/directory` → `sources[]` (stored people stay readable after the plugin goes) |
+  | `teamsProvisioner` | `teamsProvisioner@1` is published and the kernel's identity store and job runner are wired (Postgres) | the agent Teams identity routes (`provisioner_installed`, 503 without them) |
+  | `teamsSignIn` | the provisioner also publishes the delegated sign-in and the kernel's sign-in service is wired | `supportsDelegatedCatalogUpload`, the tenant sign-in route |
+  | `entraDirectory` | the directory route is mounted (Postgres) and a source is registered, or a tenant was synced before | `GET /admin/directory` → `sources[]` (stored people stay readable after the plugin goes) |
   | `entraSignIn` | the Entra auth provider is active | the auth provider registry |
 
 - **Flags gate presentation, never access.** Every feature route keeps its own check and

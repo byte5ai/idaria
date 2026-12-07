@@ -14,8 +14,34 @@ import express from 'express';
 import {
   computeOperatorCapabilities,
   createOperatorCapabilitiesRouter,
+  operatorCapabilityProbes,
   type OperatorCapabilitiesDeps,
+  type OperatorCapabilitySources,
 } from '../src/routes/operatorCapabilities.js';
+
+const DELEGATED = {
+  uploadToCatalogDelegated: async () => undefined,
+  startDelegatedSignIn: async () => undefined,
+  pollDelegatedSignIn: async () => undefined,
+  getDelegatedSignInStatus: async () => undefined,
+  refreshDelegatedToken: async () => undefined,
+  revokeDelegatedSignIn: async () => undefined,
+} as unknown as ReturnType<OperatorCapabilitySources['teamsProvisioner']>;
+
+function sources(overrides: Partial<OperatorCapabilitySources> & { services?: string[] } = {}): OperatorCapabilitySources {
+  const names = new Set(overrides.services ?? []);
+  const { services: _ignored, ...rest } = overrides;
+  return {
+    channelTypes: () => new Set(['web']),
+    teamsProvisioner: () => undefined,
+    directory: { registeredSourceCount: () => 0, storedSyncStateCount: async () => 0 },
+    authProviders: () => undefined,
+    ...rest,
+    services: { has: (name: string) => names.has(name) },
+  };
+}
+
+const KERNEL_TEAMS = ['agentTeamsIdentityStore', 'teamsProvisioningJobRunner', 'teamsDelegatedSignInService'];
 
 function deps(overrides: Partial<OperatorCapabilitiesDeps> = {}): OperatorCapabilitiesDeps {
   return {
@@ -102,6 +128,54 @@ describe('operator capabilities (ADR-0398)', () => {
         entraSignIn: false,
       },
     });
+  });
+
+  it('probes: the connector alone is not enough without the kernel identity store (no Postgres)', async () => {
+    const caps = await computeOperatorCapabilities(
+      operatorCapabilityProbes(sources({ services: ['teamsProvisioner'], teamsProvisioner: () => DELEGATED })),
+    );
+    assert.equal(caps.teamsProvisioner, false);
+    assert.equal(caps.teamsSignIn, false);
+  });
+
+  it('probes: connector plus kernel wiring reports identity and sign-in', async () => {
+    const caps = await computeOperatorCapabilities(
+      operatorCapabilityProbes(
+        sources({ services: ['teamsProvisioner', ...KERNEL_TEAMS], teamsProvisioner: () => DELEGATED }),
+      ),
+    );
+    assert.equal(caps.teamsProvisioner, true);
+    assert.equal(caps.teamsSignIn, true);
+  });
+
+  it('probes: an old connector without the delegated flow reports no sign-in', async () => {
+    const caps = await computeOperatorCapabilities(
+      operatorCapabilityProbes(sources({ services: ['teamsProvisioner', ...KERNEL_TEAMS], teamsProvisioner: () => ({}) })),
+    );
+    assert.equal(caps.teamsProvisioner, true);
+    assert.equal(caps.teamsSignIn, false);
+  });
+
+  it('probes: a stored sync state alone keeps the directory visible', async () => {
+    const caps = await computeOperatorCapabilities(
+      operatorCapabilityProbes(
+        sources({ directory: { registeredSourceCount: () => 0, storedSyncStateCount: async () => 1 } }),
+      ),
+    );
+    assert.equal(caps.entraDirectory, true);
+  });
+
+  it('probes: no directory route (no Postgres) means no directory', async () => {
+    const caps = await computeOperatorCapabilities(operatorCapabilityProbes(sources({ directory: undefined })));
+    assert.equal(caps.entraDirectory, false);
+  });
+
+  it('probes: Entra sign-in follows the active provider registry, false before it exists', async () => {
+    assert.equal((await computeOperatorCapabilities(operatorCapabilityProbes(sources()))).entraSignIn, false);
+    const active = await computeOperatorCapabilities(
+      operatorCapabilityProbes(sources({ authProviders: () => ({ has: (id: string) => id === 'entra' }) })),
+    );
+    assert.equal(active.entraSignIn, true);
   });
 
   it('answers 500 with a code when a probe fails, so the UI keeps its fallback', async () => {

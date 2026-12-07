@@ -84,11 +84,11 @@ import { recomposeStaleIdentities } from './services/agentIdentityPrompt.js';
 import { AgentTeamsInstallStore } from './platform/agentTeamsInstallStore.js';
 import { TeamsProvisioningEventStore } from './platform/teamsProvisioningEventStore.js';
 import { TeamsDelegatedTokenStore } from './platform/teamsDelegatedTokenStore.js';
-import { supportsDelegatedCatalogUpload, type DelegatedTokenSet } from './platform/teamsDelegatedSignIn.js';
+import type { DelegatedTokenSet } from './platform/teamsDelegatedSignIn.js';
 import type { TeamsResetEventSink } from './services/teamsIdentityReset.js';
 import { TeamsDelegatedSignInService } from './services/teamsDelegatedSignInService.js';
 import { createOperatorTeamsSignInRouter } from './routes/operatorTeamsSignIn.js';
-import { createOperatorCapabilitiesRouter } from './routes/operatorCapabilities.js';
+import { createOperatorCapabilitiesRouter, operatorCapabilityProbes } from './routes/operatorCapabilities.js';
 import { registeredChannelTypes } from './routes/registeredChannelTypes.js';
 import { TeamsProvisioningJobRunner } from './services/teamsProvisioningJob.js';
 import {
@@ -5785,20 +5785,25 @@ async function main(): Promise<void> {
   app.use(
     '/api/v1/operator/capabilities',
     requireAuth,
-    createOperatorCapabilitiesRouter({
-      channelTypes: () =>
-        registeredChannelTypes({
-          catalog: pluginCatalog,
-          installed: installedRegistry,
-          channelTypesOf: channelTypesOfPlugin,
-        }),
-      hasTeamsProvisioner: () => getTeamsProvisioner(serviceRegistry) !== undefined,
-      supportsTeamsSignIn: () => supportsDelegatedCatalogUpload(getTeamsProvisioner(serviceRegistry)),
-      hasDirectory: async () =>
-        directoryService.registeredSources().length > 0 ||
-        ((await directoryStore?.listSyncStates())?.length ?? 0) > 0,
-      isEntraSignInActive: () => authProviderRegistryRef.current?.has(ENTRA_PROVIDER_ID) ?? false,
-    }),
+    createOperatorCapabilitiesRouter(
+      operatorCapabilityProbes({
+        channelTypes: () =>
+          registeredChannelTypes({
+            catalog: pluginCatalog,
+            installed: installedRegistry,
+            channelTypesOf: channelTypesOfPlugin,
+          }),
+        services: serviceRegistry,
+        teamsProvisioner: () => getTeamsProvisioner(serviceRegistry),
+        directory: directoryStore
+          ? {
+              registeredSourceCount: () => directoryService.registeredSources().length,
+              storedSyncStateCount: async () => (await directoryStore.listSyncStates()).length,
+            }
+          : undefined,
+        authProviders: () => authProviderRegistryRef.current,
+      }),
+    ),
   );
 
   // Phase B+ — operator channels dashboard.

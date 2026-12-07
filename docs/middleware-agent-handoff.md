@@ -12875,11 +12875,12 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
   `{ capabilities: { teamsChannel, teamsProvisioner, teamsSignIn, entraDirectory, entraSignIn } }`.
   Code `middleware/src/routes/operatorCapabilities.ts`, verdrahtet in `src/index.ts` direkt nach
   `/api/v1/operator/teams`. Fehler einer Probe → `500 { code: 'capabilities.unavailable' }`.
-- **Ableitung = Prüfung der Feature-Route:** `teamsChannel` aus `registeredChannelTypes` (wie
-  `channel_types` im Plugin-Katalog), `teamsProvisioner` aus `getTeamsProvisioner(serviceRegistry)`,
-  `teamsSignIn` zusätzlich `supportsDelegatedCatalogUpload`, `entraDirectory` aus registrierten
-  Directory-Quellen oder gespeicherten Sync-States, `entraSignIn` aus der Auth-Provider-Registry
-  (über `authProviderRegistryRef`, nur mit Postgres gesetzt).
+- **Ableitung = Verdrahtung der Feature-Route** (`operatorCapabilityProbes`): `teamsChannel` aus
+  `registeredChannelTypes` (wie `channel_types` im Plugin-Katalog), `teamsProvisioner` = Service
+  `teamsProvisioner` plus Kernel-Identity-Store und Job-Runner (nur mit Postgres), `teamsSignIn`
+  zusätzlich `supportsDelegatedCatalogUpload` und `teamsDelegatedSignInService`, `entraDirectory`
+  nur mit gemounteter Directory-Route aus registrierten Quellen oder gespeicherten Sync-States,
+  `entraSignIn` aus der Auth-Provider-Registry (über `authProviderRegistryRef`, nur mit Postgres).
 - **Nur Darstellung:** Die Flags blenden in `idaria-admin` Nav-Einträge, Tabs und Abschnitte aus;
   jede Feature-Route behält ihre eigene Prüfung. Kann die UI die Zusammenfassung nicht laden
   (älterer Kernel), zeigt sie alles wie vorher.
