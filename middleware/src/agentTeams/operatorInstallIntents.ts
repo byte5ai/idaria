@@ -71,3 +71,35 @@ export class OperatorInstallIntents {
     }
   }
 }
+
+/** Where the kernel's own installs of an agent stand, as far as the note needs it. */
+export interface KernelInstallEvidence {
+  /** The room of the provisioning run in flight for the agent, if any. */
+  readonly runningRoom: (agentId: string) => string | null | undefined;
+  /** The rooms the kernel has recorded the agent as installed into. */
+  readonly recordedRooms: (agentId: string) => Promise<readonly string[] | undefined>;
+}
+
+/**
+ * ADR-0386 / ADR-0389 item 2 — the operator who asked for this arrival of
+ * the agent in one of `rooms`, or `undefined`. The note counts only while
+ * the kernel's own install into that room is running or recorded. An install
+ * that was refused, failed or ended without installing has voided its note
+ * (`forget`, #2459 N4), so an older recorded install of the same room does
+ * not lend the note to somebody who adds the agent afterwards.
+ */
+export async function operatorOfKernelInstall(
+  intents: Pick<OperatorInstallIntents, 'take'>,
+  evidence: KernelInstallEvidence,
+  agentId: string,
+  channelType: string,
+  rooms: readonly string[],
+): Promise<string | undefined> {
+  const operator = intents.take(agentId, channelType, rooms);
+  if (operator === undefined) return undefined;
+  const wanted = new Set(rooms.map((room) => room.toLowerCase()));
+  const running = evidence.runningRoom(agentId);
+  if (running && wanted.has(running.toLowerCase())) return operator;
+  const recorded = await evidence.recordedRooms(agentId);
+  return recorded?.some((room) => wanted.has(room.toLowerCase())) ? operator : undefined;
+}

@@ -453,7 +453,20 @@ src/
   Der 409 trägt `confirmToken` (Digest über die sortierten `changes`, kein Geheimnis). Kommt er
   mit `confirmBroadReach: true` zurück und passt nicht mehr zum aktuellen Stand, hält der Kernel
   erneut an (`staleConfirmation: true`), ohne zu schreiben; ohne Token gilt das alte Verhalten
-  (ADR-0388). Das Löschen eines Agenten ruft
+  (ADR-0388). Seit #2459 ist der Token `brc2:` und bindet je System Lesen/Schreiben (auch für
+  jedes Mitglied in `exposed`) und die gezeigten Kernel-Capabilities (ADR-0401). Jede Route mit
+  Broad-Reach-Prüfung läuft unter einer Sperre im Prozess (`withBroadReachLock`,
+  `agents/broadReachLock.ts`): Prüfung und Schreiben einer Anfrage enden, bevor die nächste prüft;
+  eine neue geprüfte Route nimmt dieselbe Sperre. Die Agent-Builder-Routen antworten auf ein
+  ungültiges `confirmToken` mit 400 `invalid_confirm_token`. Gespeicherte Grants des
+  Instanz-Standards zählen in den Prüfungen mit (sie werden bei einem Wechsel des Standards
+  wirksam). Co-Invitation (#2459): eine `failed`-Zeile, die innerhalb von zehn Minuten nach der
+  Anfrage endet, trägt `INVITE_STILL_OPEN`; kommt der Mitglieds-Bot danach noch an, nimmt der
+  Kernel ihn wieder heraus (`claimEndedForRemoval`), statt ihn als eigenen Lead zu führen. Geht
+  der Lead, während der Kanal gefragt wird, koppelt die späte Antwort den Raum nicht.
+  `noteOnInvite` schreibt nur auf `ended`-Zeilen; eine frische Zeile verliert nach bestätigtem
+  Entfernen nur `brought_by_kernel`. Die Operator-Notiz einer Installation verfällt, sobald der
+  Lauf ohne Installation endet (`onNoInstall`, `operatorOfKernelInstall`). Das Löschen eines Agenten ruft
   denselben `onTeamChanged`-Haken wie die Team-Routen (Broker und Raum-Index folgen sofort).
 
 ### Eigener Bot pro Agent auf jedem Kanal (Spec 2042 §5.3, §8 Punkt 20, S7)
@@ -932,6 +945,14 @@ lassen sich am Standard weiter anlegen, laufen dort aber nicht (Laufzeit-Regel).
 Instanz-Standard eine `kernel:*`-Zeile pro Capability; neue Agenten starten ohne. Zeilen, die der
 Standard schon hat, bleiben gespeichert, wirken aber nicht. Die Registry loggt sie einmal pro
 Änderung (`grants inactive (ADR-0366)`).
+
+**Reach (#2423):** `GET /operator/agents/:slug/reach` und die Directory-Liste lesen den
+Instanz-Standard live (`registry.instanceDefaultSlug()`). Für ihn ist `systems` leer,
+`instance_default: true`, und jede gespeicherte, aber unwirksame Zeile (Plugin, `kernel:*`,
+MCP-Tool-Grant) steht in `inactive_grants`. Für jeden anderen Agenten stehen gewährte
+`kernel:<capability>`-Zeilen in `kernel_capabilities` (id, name, tools) neben den Systemen; sie
+zählen nicht als verbundenes System und ändern `broad` nicht. `base_modules` listet die
+Basis-Tools jedes Agenten.
 
 ### `ctx.tools.invoke` läuft nur innerhalb eines Grants (#2417, ADR-0393)
 
@@ -5595,7 +5616,9 @@ hinter der Admin-Session. Sicherheitsseite: `docs/security-architecture.md` §5e
   bzw. MCP-`readOnlyHint`; nichts deklariert = Read **und** Write,
   `declared: false`. `broad` = deckt jedes verbundene System ab und es gibt
   mindestens 2. Die Directory-Liste (`GET /api/v1/operator/agents`) trägt
-  dasselbe Objekt als `reach` (`null`, wenn es nicht berechnet werden konnte).
+  dasselbe Objekt als `reach` (`null`, wenn es nicht berechnet werden konnte). Seit #2423
+  zusätzlich `kernel_capabilities[]`, `base_modules[]`, `instance_default`, `inactive_grants[]`
+  (ADR-0366).
 - `GET /api/v1/operator/agents/onboarding` → `{ required, agent, capabilities[] }`.
   `required` solange es keinen Agenten aus Operator-Hand gibt (kein Agent, oder
   nur der unberührte Seed ohne Plugin-Zeile; `agents/firstAgentOnboarding.ts`).
@@ -7660,12 +7683,19 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   Graph-Installation in Teams.
 - **Prompt to Belegschaft, Folgeschritte (ADR-0385):** Entfernen und Umbenennen per Plan; `expected_revision` in den Schritten (ADR-0277); Team-Schritte an die Team-Route anschließen, sobald sie steht; Entwurfs-Karten direkt auf der Canvas-Zeichnung statt im eigenen Fenster.
 
+- **Agent-Teams, Reste aus #2459:** Token bindet das Ziel einer Default-Agent-Zeile nicht
+  (2f, optional); `consultationBroker.ts` über 800 Zeilen; Silence-Recheck in beiden Turn-Schleifen
+  doppelt; Team-Revision wird vor `addMember` vergeben (ADR-0384 Punkt 5; durch die
+  Broad-Reach-Sperre für parallele Team-Routen weitgehend geschlossen); Operator-Notiz einer
+  Installation ohne Lauf-Id (ein scheiternder erster Lauf verwirft die Notiz eines zweiten
+  Operators); Broad-Reach-Sperre nur im Prozess (ADR-0401).
+
 - **Standard-Ansprechpartner nur mit Basis-Modulen (ADR-0366) — Reste:** Kernel und API stehen
   (Basis-Liste und `kernel:<capability>`-Grants in `kernelCapabilities.ts`, Live-Prüfung des
   Instanz-Standards, 409 `default_agent_base_only`, Migration 0128). Offen: Admin-UI in
   `idaria-admin` (Kernel-Capabilities im Agent-Editor und im First-Run-Picker, inaktive Grants
-  des Standards anzeigen und auf einen benannten Agenten verschieben), Kernel-Capabilities in
-  der Reach-Anzeige (`agentReach.ts`), auf `idaria.byte5.net` nach dem Deploy prüfen, welche
+  des Standards anzeigen und auf einen benannten Agenten verschieben; die Reach-Antwort liefert
+  dafür seit #2423 `instance_default`, `kernel_capabilities` und `inactive_grants`), auf `idaria.byte5.net` nach dem Deploy prüfen, welche
   Grants der Instanz-Standard verliert, und sie auf einen benannten Agenten legen.
 
 - **`ctx.tools.invoke` nur innerhalb eines Grants (ADR-0393) — Reste:** (1) `ui-orchestrator`
