@@ -51,6 +51,7 @@ import { assertWorkingModeAllowed } from '../services/workingModeContract.js';
 
 import {
   isDeprecatedMcpTransport,
+  isMcpConfigEnvUnavailable,
   looksUnauthorized,
   McpManager,
   mcpNativeToolName,
@@ -2134,6 +2135,11 @@ export function createAgentBuilderRouter(
       // auth branch below is skipped on purpose — `describeAuth` would fetch
       // OAuth metadata from the very host that was just refused.
       if (isMcpEndpointRefusal(err)) {
+        res.status(502).json({ error: 'mcp_discover_failed', code: err.code, message: err.message });
+        return;
+      }
+      // #2530 — the stdio config env could not be resolved: nothing was started.
+      if (isMcpConfigEnvUnavailable(err)) {
         res.status(502).json({ error: 'mcp_discover_failed', code: err.code, message: err.message });
         return;
       }

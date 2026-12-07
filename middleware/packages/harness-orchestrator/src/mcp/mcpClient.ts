@@ -705,6 +705,36 @@ export function mcpInputUnattendedError(serverName: string, toolName: string): s
   );
 }
 
+/** #2530 — the code a stdio connect fails with when its config env cannot be resolved. */
+export const MCP_CONFIG_ENV_UNAVAILABLE = 'config_env_unavailable';
+
+/**
+ * #2530 — the environment of a stdio server's config (values + Vault secrets)
+ * could not be resolved, so the process is not started: without those
+ * variables it would start and then fail later with an unrelated error. The
+ * message names the server and the code only; the cause (a Vault error, say)
+ * is logged, not handed to the caller. Callers match on `code` and `name`,
+ * not `instanceof`, so the check survives the package boundary.
+ */
+export class McpConfigEnvUnavailableError extends Error {
+  readonly code = MCP_CONFIG_ENV_UNAVAILABLE;
+  constructor(serverName: string) {
+    super(
+      `the configuration of stdio MCP server "${serverName}" could not be read, so it was not started (${MCP_CONFIG_ENV_UNAVAILABLE})`,
+    );
+    this.name = 'McpConfigEnvUnavailableError';
+  }
+}
+
+/** True for an {@link McpConfigEnvUnavailableError}, also across bundles. */
+export function isMcpConfigEnvUnavailable(err: unknown): err is McpConfigEnvUnavailableError {
+  return (
+    err instanceof Error &&
+    err.name === 'McpConfigEnvUnavailableError' &&
+    (err as { code?: unknown }).code === MCP_CONFIG_ENV_UNAVAILABLE
+  );
+}
+
 /**
  * ADR-0205 — the model-facing result of a request that was sent and got no
  * answer, when it may not be sent again. Starts with `Error:` like every other
@@ -1618,7 +1648,15 @@ export class McpManager {
     }
     // Merge Vault-resolved secret config headers (epic #459) into the cfg used
     // for the connection. Per-server, so pooling by id stays valid.
-    cfg = await this.withResolvedConfig(cfg);
+    try {
+      cfg = await this.withResolvedConfig(cfg);
+    } catch (err) {
+      if (!isMcpConfigEnvUnavailable(err)) throw err;
+      // #2530 — nothing was started or sent; a retry would fail the same way.
+      const refusal = `Error: could not connect to MCP server "${cfg.name}": ${err.message}`;
+      this.emitCall(cfg, toolName, 'fail', refusal, startedAt, actingIdentity);
+      return { text: refusal, status: 'failed' };
+    }
     // ── Re-sending (ADR-0205, amends ADR-0008) ──────────────────────────────
     // A request that reached the server and got no answer (timeout, dropped
     // connection, socket reset) has an UNKNOWN outcome: the server may have run
@@ -2183,11 +2221,14 @@ export class McpManager {
     if (!auth) return cfg;
     if (cfg.transport === 'stdio') {
       if (!auth.getConfigEnv) return cfg;
-      let env: Record<string, string> = {};
+      let env: Record<string, string>;
       try {
         env = await auth.getConfigEnv.call(auth, cfg);
-      } catch {
-        /* config resolution must not break the call path */
+      } catch (err) {
+        // #2530 — fail closed: a child started without its config variables
+        // fails later with an unrelated error. The cause stays in the log.
+        console.warn(`[mcp] config env of stdio server id=${cfg.id} could not be resolved: ${msg(err)}`);
+        throw new McpConfigEnvUnavailableError(cfg.name);
       }
       if (!env || Object.keys(env).length === 0) return cfg;
       return { ...cfg, env: { ...(cfg.env ?? {}), ...env } };

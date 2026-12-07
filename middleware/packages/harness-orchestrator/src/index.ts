@@ -383,6 +383,11 @@ export {
   // #2531 — the kernel splits a stdio command line before it substitutes
   // config values per argument (`mcpRowToConfig`).
   splitCommand,
+  // #2530 — a stdio connect fails with this code when the config env cannot
+  // be resolved.
+  McpConfigEnvUnavailableError,
+  MCP_CONFIG_ENV_UNAVAILABLE,
+  isMcpConfigEnvUnavailable,
   // W3-A — the inner half of the timeout hierarchy; see the ORDERING INVARIANT
   // block next to `DEFAULT_MCP_CALL_MAX_TOTAL_TIMEOUT_MS`.
   resolveMcpCallTimeouts,
