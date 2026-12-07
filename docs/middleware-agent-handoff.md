@@ -12942,3 +12942,32 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
 - **Nur Darstellung:** Die Flags blenden in `idaria-admin` Nav-Einträge, Tabs und Abschnitte aus;
   jede Feature-Route behält ihre eigene Prüfung. Kann die UI die Zusammenfassung nicht laden
   (älterer Kernel), zeigt sie alles wie vorher.
+
+## SDK-Pakete auf npm (ADR 0405, #2493, 2026-12-07)
+
+- **Welche:** `@idaria/plugin-api`, `@idaria/channel-sdk`, `@idaria/plugin-ui-helpers`,
+  `@idaria/llm-provider-api`. Liste, Tarball-Regeln, Inhaltsprüfung und Publish stehen in
+  `.github/scripts/sdk-packages.mjs` (Tests `.github/scripts/sdk-packages.test.mjs`). Kein
+  anderes Workspace-Paket wird veröffentlicht.
+- **Tarball:** nur `dist/**/*.js`, `dist/**/*.d.ts`, `package.json`, `README.md`, `LICENSE`
+  (`files` mit `!dist/**/*.map`, `!dist/**/*.tsbuildinfo`). Keine `dependencies`, keine
+  Lifecycle-Skripte, Peers mit Bereich.
+- **CI:** `middleware checks` → Schritt „SDK packages fit to publish; published versions
+  unchanged“. Rot, wenn eine Version, die npm schon hat, anderen Inhalt bekäme: dann im PR die
+  Version des Pakets anheben (plugin-api zusätzlich Snapshot + CHANGELOG nach ADR 0049).
+  Braucht die npm-Registry; ein Registry-Fehler macht den Schritt rot, nicht grün.
+- **Release:** `auto-release.yml` → `sdk-pack` (nur lesen, `npm ci --ignore-scripts`, baut
+  die vier, packt und prüft, Artefakt `sdk-tarballs`) → `publish-sdk` (`id-token: write`,
+  npm 11.21.3, veröffentlicht nur Versionen, die npm noch nicht hat; ältere als `latest` unter
+  Dist-Tag `previous`). Beide laufen nur, wenn die Repo-Variable `NPM_PUBLISH_ENABLED` = `true`
+  ist und `publish-release` erfolgreich war.
+- **Einschalten (Owner):** npm-Organisation `idaria` mit 2FA anlegen; je Paket als Trusted
+  Publisher `byte5ai/idaria`, Workflow `auto-release.yml` (ohne Environment) eintragen; dann
+  `NPM_PUBLISH_ENABLED=true` setzen. Kein `NPM_TOKEN`. Ein Paket muss laut npm-Doku in den
+  Paket-Einstellungen konfiguriert werden; ob das vor der ersten Version geht, ist beim
+  Einrichten zu klären.
+- **Kernel unverändert:** Der Kernel installiert nie von npm; Plugins laufen weiter gegen die
+  Workspace-Pakete im Image (`ensureHostNodeModulesLink`, `checkCoreCompat`).
+- **Offen:** Umstellung der Plugin-Repos (Pilot, Wellen), `compat.core`-Prüfung in deren
+  Packskripten, Plugin-Starter ohne Stubs, Symbole aus `orchestrator`/`verifier`/`diagrams` ins
+  SDK heben; `scripts/plugin-sdk-setup.mjs` bleibt bis dahin.

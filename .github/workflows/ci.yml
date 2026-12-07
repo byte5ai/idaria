@@ -5,9 +5,8 @@
 # container. Audit enforces a high-severity ceiling so a CVE-bumping
 # dep can't slip in unnoticed.
 #
-# Naming-independent — no secrets, no GHCR/npm push. Release-flow lives
-# in release.yml (currently placeholder; activates once OB-30 Block 2
-# locks the npm-scope + repo name).
+# No secrets, no GHCR/npm push. Edge images come from release.yml; releases,
+# versioned images and the SDK packages on npm from auto-release.yml.
 
 name: CI
 
@@ -293,6 +292,18 @@ jobs:
           npm run test -w @idaria/conductor-core
           npm run test -w @idaria/plugin-api
           npm run test -w @idaria/transcription-adapter-openai
+
+      # ADR 0405 — the four SDK packages plugin repositories build against go to
+      # npm from auto-release.yml. Checked here so a pull request learns it
+      # first: each tarball holds only built JS, declarations and the root
+      # documents, the metadata is fit to publish, and a version that npm
+      # already has keeps its content (a change needs a version bump). Needs
+      # the registry; a registry error fails the step rather than passing it.
+      - name: SDK packages fit to publish; published versions unchanged
+        working-directory: .
+        run: |
+          node --test .github/scripts/sdk-packages.test.mjs
+          node .github/scripts/sdk-packages.mjs check
 
       # Updater sidecar (#432). It is a STANDALONE zero-dependency `.mjs`
       # service, so it is outside the `test/**/*.test.ts` glob above and would

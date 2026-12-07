@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Accepted — superseded in part by [ADR-0405](0405-sdk-packages-are-published-to-npm-plugins-run-against-the-hosts-copy.md)
+(the package is published to npm; option C is taken up)
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers (recorded retroactively from the code on main); snapshot gate from epic #470 (item C1, decision D1), `compat.core` enforcement and minimum startable versions from #1463
