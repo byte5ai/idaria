@@ -13,6 +13,8 @@ import type {
   CliSpawnLogger,
 } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
 import type { ChatStreamEvent } from '../../packages/harness-channel-sdk/src/chatAgent.js';
+import { turnFailureCauseOf } from '../../packages/harness-orchestrator/src/turnFailure.js';
+import { causeOf } from '../_helpers/turnFailureCause.js';
 
 /**
  * #1581 — on the subscription CLI the memory tool never ran. CLI 2.1.187 sent
@@ -146,7 +148,11 @@ describe('CLI init guard (#1581)', () => {
     assert.ok(!events.some((e) => e.type === 'done'), 'no success may reach the user');
     const error = events.find((e) => e.type === 'error');
     assert.ok(error && error.type === 'error');
-    assert.match(JSON.stringify(error), /ohne die Werkzeuge von idaria/);
+    // ADR-0404 — the client reads the public sentence with the reference; the
+    // honest cause (the CLI started without idaria's tools) is the server's.
+    assert.doesNotMatch(JSON.stringify(error), /ohne die Werkzeuge von idaria/);
+    assert.match(error.message, /^Deine Anfrage ist fehlgeschlagen\./);
+    assert.match(String(causeOf(turnFailureCauseOf(error))), /ohne die Werkzeuge von idaria/);
     assert.ok(killed(), 'the child is stopped before it answers');
     assert.ok(logged.some((l) => l.message === 'claude CLI started without idaria tools'));
   });

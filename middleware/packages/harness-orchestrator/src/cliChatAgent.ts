@@ -24,7 +24,22 @@ import type {
   PendingUserChoice,
   SemanticAnswer,
 } from '@idaria/channel-sdk';
-import { stripKnownAiDisclosureLines, toSemanticAnswer } from '@idaria/channel-sdk';
+import {
+  composeTurnIncompleteText,
+  isChatTurnError,
+  stripKnownAiDisclosureLines,
+  toSemanticAnswer,
+} from '@idaria/channel-sdk';
+import { CommittedToolLog, committingDispatch } from './cliTurnFailure.js';
+import {
+  TurnLimitError,
+  composeTurnFailedText,
+  markModelCallFailure,
+  toChatTurnError,
+  turnErrorStage,
+  turnIncompleteMarker,
+  withTurnFailureCause,
+} from './turnFailure.js';
 import type {
   DispatchableToolSpec,
   ToolDispatchService,
@@ -151,6 +166,14 @@ function firstLine(text: string): string | undefined {
     .split('\n')
     .map((line) => line.trim())
     .find((line) => line.length > 0);
+}
+/** ADR-0404 — how much of a failure a degraded CLI turn's run trace keeps. */
+const RUN_TRACE_ERROR_MAX_CHARS = 300;
+
+/** The failure detail a degraded CLI turn's row keeps: first line, capped. */
+function runTraceFailureDetail(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  return (firstLine(text) ?? 'error').slice(0, RUN_TRACE_ERROR_MAX_CHARS);
 }
 const FORCE_KILL_DELAY_MS = 2_000;
 const DEFAULT_MAX_CONCURRENT_TURNS = 3;
@@ -665,6 +688,7 @@ export class StreamJsonParser {
   private terminalIsError = false;
 
   private terminalError = '';
+  private terminalSubtype: string | undefined;
 
   private pendingInit: CliInitReport | undefined;
 
@@ -755,6 +779,11 @@ export class StreamJsonParser {
 
   public isError(): boolean {
     return this.terminalIsError;
+  }
+
+  /** The terminal result's `subtype` (`success`, `error_max_turns`, …). */
+  public resultSubtype(): string | undefined {
+    return this.terminalSubtype;
   }
 
   public errorMessage(): string {
@@ -880,6 +909,7 @@ export class StreamJsonParser {
     this.terminalAnswer = terminalResult.length > 0 ? terminalResult : this.textDeltas.join('');
     this.terminalIterations = numTurns ?? this.messageStartCount;
     this.terminalIsError = payload.is_error === true;
+    this.terminalSubtype = subtype;
     this.terminalError = this.terminalIsError
       ? formatTerminalErrorMessage(subtype, terminalResult)
       : '';
@@ -1085,6 +1115,18 @@ export interface CliChatAgentDeps {
     input: ChatTurnInput,
     turn: CliCompletedTurn,
   ) => Promise<CliTurnRecord>;
+  /**
+   * ADR-0404 — persist a DEGRADED turn (a bridge tool committed, a later step
+   * failed): the session-log row with the language-free turn-incomplete
+   * marker as its answer, so the next turn knows the tool ran, and nothing
+   * else (no facts, excerpt, promotion or hooks: there is no answer). Wired
+   * by `buildOrchestratorForAgent` to `orchestrator.recordCliDegradedTurn()`.
+   * Must not reject; a rejection is logged and the notice still goes out.
+   */
+  readonly recordDegradedTurn?: (
+    input: ChatTurnInput,
+    turn: CliCompletedTurn,
+  ) => Promise<{ readonly turnId?: string }>;
   /**
    * #1391 — the knowledge-graph recall the in-process turn runs before it calls
    * the model (earlier turns, entities, similar turns from other chats, the
@@ -1316,6 +1358,11 @@ interface CapturedTurnContext {
   readonly callerPrivacy?: PrivacyTurnHandle;
   /** A guarded turn with no handle at all: refused before anything runs. */
   readonly refused: boolean;
+  /**
+   * ADR-0404 — the bridge tools of this turn that committed (recorded at the
+   * loopback dispatch). Non-empty when the turn fails → it ends degraded.
+   */
+  readonly committedTools: CommittedToolLog;
 }
 
 /** #1535 — the answer of a CLI turn refused by the org policy, in German. */
@@ -1500,6 +1547,7 @@ export class CliChatAgent implements ChatAgent {
       cliTurnId,
       endAgentTurn: () => agentTurn?.end(),
       refused,
+      committedTools: new CommittedToolLog(),
       ...(guard ? { assertTurnOwner: guard } : {}),
       ...(privacy !== undefined ? { privacy } : {}),
       ...(callerPrivacy !== undefined ? { callerPrivacy } : {}),
@@ -1706,6 +1754,10 @@ export class CliChatAgent implements ChatAgent {
     const turnContext = this.captureTurnContext(input);
     try {
       return await this.chatCaptured(input, turnContext, hooks);
+    } catch (error) {
+      // ADR-0404 1A — a failed turn rejects branded, with this turn's
+      // reference; the original rides `cause` and the log line below.
+      throw this.failedTurnError(error, turnContext);
     } finally {
       // ADR-0393 — on every exit, also a refused or a failed one.
       turnContext.endAgentTurn();
@@ -1728,6 +1780,9 @@ export class CliChatAgent implements ChatAgent {
     // egress check refused it), not the CLI's raw result.
     let releasedAnswer: string | undefined;
     let releasedWithheld = false;
+    // ADR-0404 2A — a failure after a bridge tool committed ends in a
+    // degraded `done` (built in `runLifecycle`); its fields ride the answer.
+    let degradedFields: Pick<SemanticAnswer, 'degraded' | 'committedTools' | 'correlationId'> = {};
     let outputs: CliTurnAttachments = {};
 
     while (true) {
@@ -1740,7 +1795,7 @@ export class CliChatAgent implements ChatAgent {
         if (!parser) {
           throw new Error('claude-cli turn ended without a result');
         }
-        if (hooks?.onUsage) {
+        if (hooks?.onUsage && degradedFields.degraded !== true) {
           const onUsage = hooks.onUsage;
           const usage = parser.usage();
           this.runHook('onUsage', () => onUsage(usage));
@@ -1752,13 +1807,18 @@ export class CliChatAgent implements ChatAgent {
         // that show no tool output (Teams), as the in-process `chat()` does.
         // Drained either way; a withheld answer carries none of its cards.
         const drainedConnects = drainTurnMcpConnects(turnContext);
-        const mcpConnectRequired = releasedWithheld ? undefined : drainedConnects;
+        // A degraded turn carries none of its cards, as on the stream.
+        const isDegraded = degradedFields.degraded === true;
+        const mcpConnectRequired = releasedWithheld || isDegraded ? undefined : drainedConnects;
         return {
           text: disclosed.answer,
+          ...degradedFields,
           ...(disclosed.aiDisclosure ? { aiDisclosure: disclosed.aiDisclosure } : {}),
           ...(releasedWithheld
             ? failedContributionsField(turnContributions(turnContext).contributions)
-            : turnContributions(turnContext)),
+            : isDegraded
+              ? {}
+              : turnContributions(turnContext)),
           ...(attachments ? { attachments } : {}),
           ...(mcpConnectRequired ? { mcpConnectRequired } : {}),
         };
@@ -1766,6 +1826,13 @@ export class CliChatAgent implements ChatAgent {
       if (step.value.type === 'done') {
         releasedAnswer = step.value.answer;
         releasedWithheld = this.withheldDones.has(step.value);
+        if (step.value.degraded === true) {
+          degradedFields = {
+            degraded: true,
+            committedTools: [...(step.value.committedTools ?? [])],
+            ...(step.value.correlationId ? { correlationId: step.value.correlationId } : {}),
+          };
+        }
         outputs = {
           ...(step.value.attachments ? { attachments: step.value.attachments } : {}),
           ...(step.value.fileAttachments ? { fileAttachments: step.value.fileAttachments } : {}),
@@ -1807,6 +1874,160 @@ export class CliChatAgent implements ChatAgent {
     input: ChatTurnInput,
   ): { readonly answer: string; readonly aiDisclosure?: AiDisclosure } {
     return this.deps.discloseAnswer ? this.deps.discloseAnswer(answer, input) : { answer };
+  }
+
+  /**
+   * ADR-0404 1A — what `chat()` rejects with when the turn failed and no
+   * bridge tool had committed (a committed one made it degraded instead):
+   * a `ChatTurnError` with this turn's id as reference and the stage, the
+   * original logged once here and kept in `cause`. A failure that is already
+   * branded passes through with its own reference.
+   */
+  private failedTurnError(error: unknown, turnContext: CapturedTurnContext): unknown {
+    if (isChatTurnError(error)) return error;
+    this.logTurnFailure('turn failed', error, turnContext.cliTurnId);
+    return toChatTurnError(error, turnContext.cliTurnId);
+  }
+
+  /**
+   * ADR-0404 — the stream's `error` for a failed turn: the public sentence
+   * from stage and reference in the turn's language, never the thrown text
+   * (web chat and API clients render `message`). The original is logged and
+   * rides the event for server-side readers only (`turnFailureCauseOf`).
+   */
+  private failedTurnEvent(
+    error: unknown,
+    input: ChatTurnInput,
+    turnContext: CapturedTurnContext,
+  ): Extract<ChatStreamEvent, { type: 'error' }> {
+    const failure = this.failedTurnError(error, turnContext);
+    const correlationId =
+      isChatTurnError(failure) && failure.correlationId ? failure.correlationId : turnContext.cliTurnId;
+    const stage = turnErrorStage(failure);
+    return withTurnFailureCause<Extract<ChatStreamEvent, { type: 'error' }>>(
+      {
+        type: 'error',
+        correlationId,
+        stage,
+        message: composeTurnFailedText(this.deps.noticeLocale?.(input), stage, correlationId),
+      },
+      failure,
+    );
+  }
+
+  /**
+   * ADR-0404 2A — the terminal event of a turn that failed after a bridge
+   * tool committed: a `done` marked degraded, with the tools and the
+   * reference, and the localized turn-incomplete notice as its answer, as
+   * the in-process loop ends such a turn. The session log stores the
+   * language-free marker (`recordDegradedTurn`), so the next turn's model
+   * knows the tool ran and does not call it again (#506).
+   */
+  private async degradedTurnDone(
+    input: ChatTurnInput,
+    turnContext: CapturedTurnContext,
+    failure: {
+      readonly error: unknown;
+      readonly committed: readonly string[];
+      readonly parser: StreamJsonParser;
+      readonly toolTrace: CliToolTrace;
+      readonly wireUserMessage?: string;
+    },
+  ): Promise<Extract<ChatStreamEvent, { type: 'done' }>> {
+    const { error, committed, parser } = failure;
+    const correlationId = turnContext.cliTurnId;
+    this.logTurnFailure('turn failed after committed tools', error, correlationId, committed);
+    const marker = turnIncompleteMarker(committed, correlationId);
+    const traced = failure.toolTrace.finish({
+      scope: input.sessionScope ?? correlationId,
+      ...(input.userId !== undefined ? { userId: input.userId } : {}),
+      iterations: parser.iterations(),
+      model: this.deps.model ?? DEFAULT_MODEL,
+    });
+    const record = await this.recordDegradedTurn(input, turnContext, {
+      turnId: correlationId,
+      answer: marker,
+      toolCalls: parser.toolCalls(),
+      iterations: parser.iterations(),
+      // `RunStatus` stays binary; the degraded nuance lives on the event.
+      // The operator detail of the row: the first line, capped. A CLI failure
+      // can carry the whole stderr; the full text is in the log line above,
+      // under the same reference.
+      runTrace: { ...traced, status: 'error', error: runTraceFailureDetail(error) },
+      ...(turnContext.privacy !== undefined && failure.wireUserMessage !== undefined
+        ? { wireView: { userMessage: failure.wireUserMessage, answer: marker } }
+        : {}),
+    });
+    // ADR-0404 2A — an answer Privacy Shield v4 already rendered stays the
+    // answer, as in-process; the degraded fields ride along.
+    const rendered = await this.renderedAnswer(turnContext, marker);
+    return withTurnFailureCause<Extract<ChatStreamEvent, { type: 'done' }>>(
+      {
+        type: 'done',
+        answer:
+          rendered?.answer ??
+          composeTurnIncompleteText(this.deps.noticeLocale?.(input), committed, correlationId),
+        ...(rendered !== undefined ? { answerSource: 'privacy-render' as const } : {}),
+        toolCalls: parser.toolCalls(),
+        iterations: parser.iterations(),
+        model: this.deps.model ?? DEFAULT_MODEL,
+        degraded: true,
+        committedTools: [...committed],
+        correlationId,
+        ...(record.turnId !== undefined ? { turnId: record.turnId } : {}),
+      },
+      error,
+    );
+  }
+
+  /** The answer a `v4_render_answer` call of this turn rendered, if any. */
+  private async renderedAnswer(
+    turnContext: CapturedTurnContext,
+    marker: string,
+  ): Promise<{ readonly answer: string } | undefined> {
+    const privacy = turnContext.privacy;
+    if (privacy === undefined) return undefined;
+    try {
+      const released = await turnContext.runInTurnContext(() => privacy.releaseAnswer(marker));
+      return released.answerSource === 'privacy-render' ? { answer: released.answer } : undefined;
+    } catch {
+      // No rendered answer to keep; the notice goes out.
+      return undefined;
+    }
+  }
+
+  /** {@link CliChatAgentDeps.recordDegradedTurn}; a failure is logged and nothing recorded. */
+  private async recordDegradedTurn(
+    input: ChatTurnInput,
+    turnContext: CapturedTurnContext,
+    turn: CliCompletedTurn,
+  ): Promise<{ readonly turnId?: string }> {
+    const record = this.deps.recordDegradedTurn;
+    if (record === undefined) return {};
+    try {
+      return await turnContext.runInTurnContext(() => record(input, turn));
+    } catch (error) {
+      (this.deps.logger ?? consoleSpawnLogger).warn('degraded turn record failed (notice released)', {
+        sessionScope: input.sessionScope,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return {};
+    }
+  }
+
+  /** The one server-side line of a failed CLI turn, keyed by its reference. */
+  private logTurnFailure(
+    what: string,
+    error: unknown,
+    correlationId: string,
+    committedTools?: readonly string[],
+  ): void {
+    (this.deps.logger ?? consoleSpawnLogger).warn(what, {
+      correlationId,
+      stage: turnErrorStage(error),
+      ...(committedTools !== undefined ? { committedTools } : {}),
+      error: error instanceof Error ? (error.stack ?? error.message) : String(error),
+    });
   }
 
   private runHook(name: string, fn: () => void): void {
@@ -1915,7 +2136,7 @@ export class CliChatAgent implements ChatAgent {
           const cards = drainCards ? turnContext.runInTurnContext(() => drainCards()) : {};
           yield {
             ...step.value,
-            ...(this.withheldDones.has(step.value) ? {} : cards),
+            ...(this.withheldDones.has(step.value) || step.value.degraded === true ? {} : cards),
             answer: disclosed.answer,
             ...(disclosed.aiDisclosure ? { aiDisclosure: disclosed.aiDisclosure } : {}),
           };
@@ -1924,10 +2145,7 @@ export class CliChatAgent implements ChatAgent {
         }
       }
     } catch (error) {
-      yield {
-        type: 'error',
-        message: error instanceof Error ? error.message : String(error),
-      };
+      yield this.failedTurnEvent(error, input, turnContext);
     } finally {
       if (!cardsDrained) {
         // Clear any card state a failed turn left behind; the result is
@@ -2350,6 +2568,8 @@ export class CliChatAgent implements ChatAgent {
     // the answer is withheld.
     let streamedChars = 0;
     const toolTrace = new CliToolTrace();
+    // ADR-0404 — the message as the child got it, for a degraded turn's row.
+    let wireUserMessage: string | undefined;
 
     const wakeReader = (): void => {
       if (lineWaiter === undefined) {
@@ -2381,7 +2601,8 @@ export class CliChatAgent implements ChatAgent {
       }
 
       idleTimer = setTimeout(() => {
-        const timeoutError = new Error(
+        // ADR-0404 — a bound of the turn: stage `limit`.
+        const timeoutError = new TurnLimitError(
           `CLI idle timeout after ${this.deps.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS}ms`,
         );
         if (pendingFailure === undefined) {
@@ -2444,12 +2665,15 @@ export class CliChatAgent implements ChatAgent {
             : [];
         if (callerTools.length > 0) tools = [...tools, ...callerTools];
         const memoryDispatch = turnMemoryDispatch(this.deps.dispatch, memory?.handler);
-        const dispatch: LoopbackDispatch =
+        const shieldedDispatch: LoopbackDispatch =
           privacy !== undefined
             ? privacy.wrapDispatch(memoryDispatch)
             : turnContext.callerPrivacy !== undefined
               ? withCallerPrivacyDispatch(turnContext.callerPrivacy, memoryDispatch)
               : memoryDispatch;
+        // ADR-0404 — outermost: a call counts as committed once it returned
+        // to the child without an error, whatever the CLI prints afterwards.
+        const dispatch = committingDispatch(shieldedDispatch, turnContext.committedTools);
 
         server = createLoopbackServer({
           dispatch,
@@ -2490,6 +2714,7 @@ export class CliChatAgent implements ChatAgent {
       let wireRecalled = recalled.text;
       try {
         wireInput = await this.maskTurnInput(input, turnContext);
+        wireUserMessage = wireInput.userMessage;
         if (privacy !== undefined && wireRecalled !== undefined && wireRecalled.trim().length > 0) {
           const text = wireRecalled;
           wireRecalled = await turnContext.runInTurnContext(() => privacy.maskRecalled(text));
@@ -2630,7 +2855,8 @@ export class CliChatAgent implements ChatAgent {
       overallTimer = setTimeout(() => {
         logger.warn('claude CLI turn timed out', { spawnTimeoutMs, stderr: firstLine(stderr) });
         failRuntime(
-          new Error(
+          // ADR-0404 — the turn's deadline: stage `limit`.
+          new TurnLimitError(
             // OM-100b — `lastTurnOutcome.classifyTurnError` matches this
             // wording to tell a budget overrun apart from a generic failure.
             // Changing "CLI timed out after <n>ms" degrades that card to a
@@ -2775,7 +3001,12 @@ export class CliChatAgent implements ChatAgent {
           cliVersion: cliVersion ?? 'unknown',
           error: parser.errorMessage(),
         });
-        throw new Error(message);
+        // ADR-0404 — the CLI hit its own turn cap (`limit`), or its model
+        // call ended in an error (`model`).
+        if (parser.resultSubtype() === 'error_max_turns') throw new TurnLimitError(message);
+        const terminalError = new Error(message);
+        markModelCallFailure(terminalError);
+        throw terminalError;
       }
 
       if ((closeInfo?.code ?? 0) !== 0) {
@@ -2900,6 +3131,24 @@ export class CliChatAgent implements ChatAgent {
         };
       }
 
+      return parser;
+    } catch (error) {
+      // ADR-0404 2A — nothing committed: the failure stays a failure (the
+      // caller brands it). A bridge tool committed: the turn ends degraded,
+      // as in-process, so nobody repeats what already ran.
+      // A bridge call still running when the turn failed is not cancelled by
+      // the child's end: wait for it (bounded); one that is still running
+      // then counts as committed, its outcome unknown (ADR-0078), so the
+      // person is never told that nothing ran.
+      const committed = await turnContext.committedTools.settle(FORCE_KILL_DELAY_MS);
+      if (committed.length === 0) throw error;
+      yield await this.degradedTurnDone(input, turnContext, {
+        error,
+        committed,
+        parser,
+        toolTrace,
+        ...(wireUserMessage !== undefined ? { wireUserMessage } : {}),
+      });
       return parser;
     } finally {
       // ADR-0195 — a failed or refused turn still drops its privacy state.

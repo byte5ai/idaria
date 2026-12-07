@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-07
 - **Deciders:** owner decision (Marcel Wege, 2026-12-07) on the direction; idaria

@@ -76,7 +76,8 @@ export interface SessionLogEntry {
    * ingestion writes many entries in one tick; `turnNodeId(scope, time)` is
    * millisecond-keyed, so same-ms entries would silently upsert into ONE
    * graph turn. Callers ingesting a recording derive per-utterance times from
-   * the segment offsets instead. Absent → `new Date()` exactly as before.
+   * the segment offsets instead. Absent → the clock, moved past the logger's
+   * last stamp when two turns fall into one millisecond (`nextTurnTime`).
    */
   time?: string;
   /**
@@ -107,6 +108,12 @@ export interface SessionLogEntry {
 const USER_MSG_MAX = 1_500;
 const ASSISTANT_MSG_MAX = 6_000;
 const SCOPE_MAX_LEN = 80;
+/**
+ * How far the last turn stamp may be ahead of the clock and still push the
+ * next turn past it (`SessionLogger.nextTurnTime`). A larger gap is a clock
+ * that was set back; it is taken as it is, so stamps follow the clock again.
+ */
+const TURN_STAMP_MAX_AHEAD_MS = 1_000;
 
 /**
  * Appends chronological Q&A transcripts to the memory store so future turns can
@@ -156,17 +163,38 @@ export class SessionLogger {
     readonly runTraceStats: RunTraceOutcomeStats = new RunTraceOutcomeStats(),
   ) {}
 
+  /** The stamp of the last turn this logger timed by the clock (epoch ms). */
+  private lastTurnStampMs = 0;
+
+  /**
+   * The time of a turn that brings none of its own: the clock, or one
+   * millisecond past the last stamp when the clock has not moved on since.
+   * `turnNodeId(scope, time)` is millisecond-keyed and the graph upserts by
+   * it, so two turns of one conversation stamped alike would become ONE
+   * record: the later turn's text and labels over whatever the earlier turn
+   * kept and the later one did not set. Each turn stays its own record.
+   */
+  private nextTurnTime(): Date {
+    const clock = Date.now();
+    const ahead = this.lastTurnStampMs - clock;
+    const stamp = ahead >= 0 && ahead < TURN_STAMP_MAX_AHEAD_MS ? this.lastTurnStampMs + 1 : clock;
+    this.lastTurnStampMs = stamp;
+    return new Date(stamp);
+  }
+
   async log(
     entry: SessionLogEntry,
   ): Promise<{ turnExternalId: string; captureDisclosure?: CaptureDisclosure }> {
     // An unparseable `time` override falls back to the clock rather than
     // throwing out of `toISOString()` — this field is public plugin-api
-    // surface now, and a bad timestamp must not lose the turn.
+    // surface now, and a bad timestamp must not lose the turn. An override is
+    // taken as given: its caller owns the ids (a re-ingest of the same
+    // recording lands on the same turns).
     const override = entry.time !== undefined ? new Date(entry.time) : undefined;
     const now =
       override !== undefined && !Number.isNaN(override.getTime())
         ? override
-        : new Date();
+        : this.nextTurnTime();
     const iso = now.toISOString();
     const day = iso.slice(0, 10);
     // Millisecond-precision time so back-to-back turns have unique ids. Trade
@@ -244,7 +272,8 @@ export class SessionLogger {
               }
             : {}),
           startedAt,
-          finishedAt: Date.now(),
+          // Never before `startedAt`, which may be a stamp moved past the clock.
+          finishedAt: Math.max(Date.now(), startedAt),
         });
       } catch (err) {
         console.error(

@@ -481,10 +481,12 @@ export interface TeamsProvisionerAccessor
   getTeam?(input: GetTeamInput): Promise<GetTeamResult>;
 
   /**
-   * THE DELEGATED HALF — connector >= 0.6.0 only (byte5ai/idaria#924). All six
-   * are optional together, for the same version-skew reason as the two methods
-   * above, and the ONE guard for all of them is
-   * `supportsDelegatedCatalogUpload` (`platform/teamsDelegatedSignIn.ts`).
+   * THE DELEGATED HALF — connector >= 0.6.0 only (byte5ai/idaria#924), plus
+   * `forgetLocalDelegatedTokens` from 0.15.0 (ADR-0403). All of them
+   * are optional, for the same version-skew reason as the two methods
+   * above. The guard for the feature is `supportsDelegatedCatalogUpload`
+   * (`platform/teamsDelegatedSignIn.ts`); sign-out picks its method through
+   * `delegatedSignOutOf` in the same file.
    *
    * They exist because `POST /appCatalogs/teamsApps` is delegated-only at
    * Microsoft — Application permissions are documented as "Not supported", so
@@ -493,7 +495,11 @@ export interface TeamsProvisionerAccessor
    * that rides on the stored token set.
    *
    * `getDelegatedSignInStatus` and `revokeDelegatedSignIn` are SYNCHRONOUS by
-   * contract — do not await them into a promise-typed seam.
+   * contract — do not await them into a promise-typed seam. Neither reaches
+   * Microsoft (ADR-0403): the first describes the token set it is handed, the
+   * second is the deprecated name of `forgetLocalDelegatedTokens` (connector
+   * >= 0.15.0), which tells the caller to discard its stored tokens and leaves
+   * the tenant's consent in place.
    */
 }
 
@@ -906,7 +912,7 @@ function guardAccessor(
     // honest absence into a silent `undefined` at the call site.
     //
     // Forwarded one by one rather than as a group, even though
-    // `supportsDelegatedCatalogUpload` requires all six: this wrapper's job is
+    // `supportsDelegatedCatalogUpload` requires five together: this wrapper's job is
     // to report the raw provider's shape truthfully, and a half-shipped
     // connector must read as half-shipped rather than as absent.
     ...forwardOptional(raw, DELEGATED_METHOD_NAMES),
@@ -922,7 +928,7 @@ function guardAccessor(
 }
 
 /**
- * Conditional forwarding of an OPTIONAL group of methods — the six delegated
+ * Conditional forwarding of an OPTIONAL group of methods — the delegated
  * ones, the two enumeration ones, the two teardown ones.
  *
  * Its own function purely to keep {@link guardAccessor} readable; the rule it
@@ -952,8 +958,9 @@ function forwardOptional(
   return out as Partial<TeamsProvisionerAccessor>;
 }
 
-/** The six method names of the delegated half, as data — so the forwarder
- *  above cannot silently drift from the interface. */
+/** The method names of the delegated half, as data — so the forwarder
+ *  above cannot silently drift from the interface. A name missing here is a
+ *  method the kernel never sees, whatever the connector ships. */
 const DELEGATED_METHOD_NAMES = [
   'uploadToCatalogDelegated',
   'startDelegatedSignIn',
@@ -961,6 +968,7 @@ const DELEGATED_METHOD_NAMES = [
   'getDelegatedSignInStatus',
   'refreshDelegatedToken',
   'revokeDelegatedSignIn',
+  'forgetLocalDelegatedTokens',
 ] as const satisfies readonly (keyof TeamsDelegatedProvisionerMethods)[];
 
 /**

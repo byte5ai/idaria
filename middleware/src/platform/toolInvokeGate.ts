@@ -10,6 +10,7 @@ import { effectiveKind, type PluginKind } from '../api/admin-v1.js';
 import {
   decideToolInvoke,
   operatorGrantableCapabilityOf,
+  runsOnOwnAccount,
   toolInvokeRefusalMessage,
   type ToolInvokeTarget,
   type AgentToolGrants,
@@ -78,8 +79,8 @@ export interface ToolInvokeGate {
   /**
    * ADR-0407 — the kernel capability an operator grant of this plugin could
    * cover for this call, or `undefined`. Lets the caller read the grant only
-   * for a call that runs for no agent and names a kernel tool of a
-   * capability, instead of on every call.
+   * for a call that runs on the plugin's own account (no agent decides it,
+   * #2523) and names a kernel tool of a capability, instead of on every call.
    */
   operatorGrantCandidate(toolName: string, tool: InvokedTool, namedAgentId: unknown): string | undefined;
 }
@@ -154,7 +155,17 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
     },
     operatorGrantCandidate(toolName, tool, namedAgentId) {
       if (namedAgentId !== undefined) return undefined;
-      return operatorGrantableCapabilityOf(targetOf(toolName, tool));
+      const capability = operatorGrantableCapabilityOf(targetOf(toolName, tool));
+      if (capability === undefined) return undefined;
+      // #2523 — in the turn of an agent that holds this plugin (or for a
+      // system module) the agent's grant decides; reading the operator grant
+      // there would cost a database round trip for nothing.
+      const onOwnAccount = runsOnOwnAccount({
+        agent: agentOf(undefined),
+        callerIsSystemModule,
+        callerPluginId: pluginId,
+      });
+      return onOwnAccount ? capability : undefined;
     },
     assertCovered(toolName, tool, namedAgentId, operatorKernelCapabilities) {
       const decision = decideToolInvoke({
