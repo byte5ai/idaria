@@ -946,7 +946,17 @@ not read).
   and counted once per plugin, host and reason. A fault of the guard itself
   lets the request through, so it never takes the kernel's own network down.
   `GET /api/v1/admin/model-gateway` lists what the gateway and the guard
-  refused since boot.
+  refused since boot. **Redirects (#2518):** a plugin's own `fetch` is not
+  left to the client's redirect handling. The guard follows hop by hop with
+  the helper `ctx.http` uses (`httpRedirect.ts`, at most 10 hops), and every
+  hop passes the same check before anything is sent to it (`enforce`
+  refuses it, `observe` records it). The URL checked is the URL sent: the
+  input is read once, `init` copied member by member and a `Request`
+  rebuilt with the platform's constructor (a subclass's getters are not read
+  again). A caller's own `redirect: 'manual'` or `'error'`, from `init` or a
+  `Request`, stands. A `Request` body stays a stream, so a 307/308 hop with
+  it fails, as the Fetch standard says. `node:http(s)` follows no redirect,
+  and the kernel's own requests are passed on untouched.
 - **Builder previews** (`src/platform/previewEgressRoots.ts`, ADR-0017) are
   guarded the same way: while a preview is open its extract is a root of its
   own (`preview:<agentId>#n`, never the installed plugin's id) with the draft
@@ -3791,7 +3801,13 @@ actual request goes through a guarded `undici` `Agent` that re-checks the
 resolved address to defend against DNS-rebinding between the precheck and
 the connection. A subscription URL is also checked at creation time
 (`assertOutboundUrlAllowed`), so an operator gets an immediate 400 rather
-than only discovering the block on the first delivery attempt.
+than only discovering the block on the first delivery attempt. A redirect is
+not followed by the client (#2519): `postWebhook` follows hop by hop with
+`platform/httpRedirect.ts` (at most 10 hops, one timeout for the chain), and
+every hop passes `assertOutboundUrlAllowed` before anything is sent to it, so
+neither the body nor the signature header reaches a refused hop. A redirect
+from http to https keeps working; 307/308 repeat the signed POST, 301/302/303
+turn it into a GET without body, as the Fetch standard says.
 
 **The payload is data, never executor state (#1702).** A correctly signed
 delivery decides the run's *initial context*, so every key in it that the

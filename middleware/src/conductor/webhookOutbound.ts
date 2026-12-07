@@ -3,6 +3,7 @@ import { isIP } from 'node:net';
 
 import { fetch as undiciFetch } from 'undici';
 
+import { followRedirects } from '../platform/httpRedirect.js';
 import { createGuardedAgent, isPublicIp } from '../platform/ssrfGuard.js';
 
 /**
@@ -16,6 +17,12 @@ import { createGuardedAgent, isPublicIp } from '../platform/ssrfGuard.js';
  * DNS), plus a guarded undici `Agent` whose custom `lookup` re-validates every
  * resolved address at connect time — closing the DNS-rebinding gap a hostname
  * allow-check alone would leave open.
+ *
+ * Redirects (#2519) are followed hop by hop (`platform/httpRedirect.ts`), never
+ * by the HTTP client: every hop passes `assertOutboundUrlAllowed` like the first
+ * URL before anything is sent to it, so neither the body nor the signature
+ * header reaches a hop that fails the check. An endpoint that redirects (http to
+ * https, a moved path) keeps working.
  */
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -69,33 +76,51 @@ export function describeHttpFailure(result: PostWebhookResult): string {
 
 /**
  * POST `body` to `url` behind the SSRF-guarded dispatcher, with the signature +
- * delivery headers already attached by the caller. Throws `WebhookUrlNotAllowedError`
- * (pre-check) or lets a network/guard error (DNS rebind, timeout, connection refused)
- * propagate — callers treat any throw or a non-2xx `status` as a failed attempt.
+ * delivery headers already attached by the caller. A redirect is followed hop by
+ * hop, each hop checked like `url`. Throws `WebhookUrlNotAllowedError` (pre-check,
+ * or a hop that fails it), a `TypeError` for too many hops, or lets a network/guard
+ * error (DNS rebind, timeout, connection refused) propagate — callers treat any
+ * throw or a non-2xx `status` as a failed attempt.
  */
-export async function postWebhook(input: {
-  url: string;
-  headers: Record<string, string>;
-  body: string;
-  timeoutMs?: number;
-}): Promise<PostWebhookResult> {
-  assertOutboundUrlAllowed(input.url);
+export async function postWebhook(
+  input: {
+    url: string;
+    headers: Record<string, string>;
+    body: string;
+    timeoutMs?: number;
+  },
+  /** Test seam: the transport. Production leaves it unset (undici's fetch). */
+  deps: { fetchImpl?: typeof undiciFetch } = {},
+): Promise<PostWebhookResult> {
+  const doFetch = deps.fetchImpl ?? undiciFetch;
+  const first = assertOutboundUrlAllowed(input.url);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  const dispatcher = createGuardedAgent();
   try {
     // The guarded Agent's `lookup` re-validates every resolved address before undici
     // connects to it — a rebind between `assertOutboundUrlAllowed` and now is refused
-    // there (as a plain connect error), not silently permitted.
-    const res = await undiciFetch(input.url, {
-      method: 'POST',
-      headers: input.headers,
-      body: input.body,
-      dispatcher: createGuardedAgent(),
-      signal: controller.signal,
+    // there (as a plain connect error), not silently permitted. The timeout covers
+    // the whole chain of hops.
+    const res = await followRedirects({
+      first,
+      init: { method: 'POST', headers: input.headers, body: input.body },
+      who: 'webhook',
+      send: (url, hopInit) =>
+        doFetch(url.href, {
+          ...(hopInit as Parameters<typeof undiciFetch>[1]),
+          dispatcher,
+          signal: controller.signal,
+        }),
+      checkHop: (next) => {
+        assertOutboundUrlAllowed(next.href);
+      },
     });
     const text = await res.text().catch(() => '');
     return { ok: res.status >= 200 && res.status < 300, status: res.status, bodySnippet: text.slice(0, MAX_RESPONSE_BODY_BYTES) };
   } finally {
     clearTimeout(timer);
+    // One dispatcher per call: its idle sockets are released now, not at their timeout.
+    void dispatcher.close().catch(() => undefined);
   }
 }
