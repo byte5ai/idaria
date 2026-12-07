@@ -377,21 +377,21 @@ that date.
 | 0390 | [A turn keeps what colleagues contributed to it, and the tail shows it as theirs](0390-a-turn-keeps-what-colleagues-contributed-and-the-tail-shows-it-as-theirs.md) | Accepted | 2026-12-04 |
 | 0391 | [A draft the identity guard blocks gets one rewrite before the notice](0391-a-blocked-draft-gets-one-rewrite-before-the-notice.md) | Accepted | 2026-12-04 |
 | 0392 | [A chat install runs as the signed-in administrator when the sign-in allows it](0392-a-chat-install-runs-as-the-signed-in-admin-when-the-sign-in-allows-it.md) | Accepted | 2026-12-05 |
-| 0393 | [A plugin runs a tool through `ctx.tools.invoke` only inside a grant: the agent's, or a declared dependency](0393-a-plugin-runs-a-tool-only-inside-a-grant.md) | Proposed | 2026-12-07 |
-| 0394 | [A personal credential is used through the broker, under the grant its owner approved for one agent](0394-a-personal-credential-is-used-through-the-broker-under-its-owners-grant-for-one-agent.md) | Proposed | 2026-12-07 |
-| 0395 | [`ctx.http` trusts an operator-set certificate per plugin host; the request budget is declared](0395-ctx-http-trusts-an-operator-set-certificate-per-plugin-host.md) | Proposed | 2026-12-07 |
-| 0396 | [The local password policy has two modes, and is strict outside development](0396-local-password-policy-has-two-modes-strict-outside-development.md) | Proposed | 2026-12-07 |
-| 0397 | [The browser chat cache belongs to one installation and one account](0397-the-browser-chat-cache-belongs-to-one-installation-and-one-account.md) | Proposed | 2026-12-07 |
-| 0398 | [The operator UI shows Microsoft features only where the kernel reports them](0398-the-operator-ui-shows-microsoft-features-only-where-the-kernel-reports-them.md) | Proposed | 2026-12-07 |
-| 0399 | [A model request may carry the caller's abort signal, and an adapter cancels the vendor request with it](0399-a-model-request-may-carry-the-callers-abort-signal.md) | Proposed | 2026-12-07 |
-| 0400 | [A workforce plan shows every identity change to an existing agent, confirms each one on the default agent, and bounds its cost](0400-a-workforce-plan-shows-every-change-and-bounds-its-cost.md) | Proposed | 2026-12-07 |
-| 0401 | [Broad-reach checks run serialised and bind what each system is reached for](0401-broad-reach-checks-run-serialised-and-bind-what-each-system-is-reached-for.md) | Proposed | 2026-12-07 |
-| 0402 | [stdio config env keys are validated, reserved names are refused](0402-stdio-config-env-keys-are-validated-and-reserved-names-refused.md) | Proposed | 2026-12-07 |
+| 0393 | [A plugin runs a tool through `ctx.tools.invoke` only inside a grant: the agent's, or a declared dependency](0393-a-plugin-runs-a-tool-only-inside-a-grant.md) | Accepted | 2026-12-07 |
+| 0394 | [A personal credential is used through the broker, under the grant its owner approved for one agent](0394-a-personal-credential-is-used-through-the-broker-under-its-owners-grant-for-one-agent.md) | Accepted | 2026-12-07 |
+| 0395 | [`ctx.http` trusts an operator-set certificate per plugin host; the request budget is declared](0395-ctx-http-trusts-an-operator-set-certificate-per-plugin-host.md) | Accepted | 2026-12-07 |
+| 0396 | [The local password policy has two modes, and is strict outside development](0396-local-password-policy-has-two-modes-strict-outside-development.md) | Accepted | 2026-12-07 |
+| 0397 | [The browser chat cache belongs to one installation and one account](0397-the-browser-chat-cache-belongs-to-one-installation-and-one-account.md) | Accepted | 2026-12-07 |
+| 0398 | [The operator UI shows Microsoft features only where the kernel reports them](0398-the-operator-ui-shows-microsoft-features-only-where-the-kernel-reports-them.md) | Accepted | 2026-12-07 |
+| 0399 | [A model request may carry the caller's abort signal, and an adapter cancels the vendor request with it](0399-a-model-request-may-carry-the-callers-abort-signal.md) | Accepted | 2026-12-07 |
+| 0400 | [A workforce plan shows every identity change to an existing agent, confirms each one on the default agent, and bounds its cost](0400-a-workforce-plan-shows-every-change-and-bounds-its-cost.md) | Accepted | 2026-12-07 |
+| 0401 | [Broad-reach checks run serialised and bind what each system is reached for](0401-broad-reach-checks-run-serialised-and-bind-what-each-system-is-reached-for.md) | Accepted | 2026-12-07 |
+| 0402 | [stdio config env keys are validated, reserved names are refused](0402-stdio-config-env-keys-are-validated-and-reserved-names-refused.md) | Accepted | 2026-12-07 |
 | 0403 | [The delegated sign-out of `teamsProvisioner@1` forgets local tokens and says so; `recoverableByRefresh` is required](0403-the-delegated-sign-out-forgets-local-tokens-and-recoverable-by-refresh-is-required.md) | Accepted | 2026-12-07 |
 | 0404 | [A non-streamed turn fails with a reference and reports committed tools](0404-a-non-streamed-turn-fails-with-a-reference-and-reports-committed-tools.md) | Accepted | 2026-12-07 |
 | 0405 | [The plugin SDK packages are published to npm; plugins build against a pinned version and still run against the host's copy](0405-sdk-packages-are-published-to-npm-plugins-run-against-the-hosts-copy.md) | Accepted | 2026-12-07 |
-| 0407 | [A plugin runs a kernel capability without an agent only on an operator grant](0407-a-plugin-runs-a-kernel-capability-without-an-agent-only-on-an-operator-grant.md) | Proposed | 2026-12-07 |
-| 0408 | [Plugin-facing kernel services are facades with exactly their SDK contract](0408-plugin-facing-kernel-services-are-contract-facades.md) | Proposed | 2026-12-07 |
+| 0407 | [A plugin runs a kernel capability without an agent only on an operator grant](0407-a-plugin-runs-a-kernel-capability-without-an-agent-only-on-an-operator-grant.md) | Accepted | 2026-12-07 |
+| 0408 | [Plugin-facing kernel services are facades with exactly their SDK contract](0408-plugin-facing-kernel-services-are-contract-facades.md) | Accepted | 2026-12-07 |
 
 ### The agent model (0012–0022)
 
