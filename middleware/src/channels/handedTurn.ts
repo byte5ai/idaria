@@ -14,6 +14,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import type { ChatTurnInput } from '@idaria/channel-sdk';
+import { kernelTurnIdentity } from '@idaria/orchestrator';
 
 /** The sender of a handed turn, as the dispatcher accepted it. */
 export interface HandedTurn {
@@ -21,11 +22,33 @@ export interface HandedTurn {
   readonly channelIdentity?: ChatTurnInput['channelIdentity'];
 }
 
-const storage = new AsyncLocalStorage<HandedTurn>();
+interface HandedScope {
+  readonly turn: HandedTurn;
+  /** False once the handed turn's stream ended: work it left behind is nobody's. */
+  active: boolean;
+}
 
-/** The turn the dispatcher handed out around the current call, if any. */
+const storage = new AsyncLocalStorage<HandedScope>();
+
+/** The turn the dispatcher handed out around the current call, while it runs. */
 export function currentHandedTurn(): HandedTurn | undefined {
-  return storage.getStore();
+  const scope = storage.getStore();
+  return scope?.active === true ? scope.turn : undefined;
+}
+
+/**
+ * The sender the kernel established for the work in progress, for a plugin
+ * that passes a turn on without holding its channel (#2525): inside an agent
+ * turn its canonical user (never the raw channel id a turn without its
+ * channel context would read as canonical); else the sender of the handed
+ * turn, while it runs; else none.
+ */
+export function kernelTurnUser(): HandedTurn | undefined {
+  const identity = kernelTurnIdentity();
+  if (identity !== undefined) {
+    return identity.resolvedIdariaUserId ? { userId: identity.resolvedIdariaUserId } : {};
+  }
+  return currentHandedTurn();
 }
 
 /** The sender fields of `input`, frozen: what the facade may restore. */
@@ -36,16 +59,22 @@ export function handedTurnOf(input: Pick<ChatTurnInput, 'userId' | 'channelIdent
   });
 }
 
-/** Runs every advance of the generator `make` returns inside the handed turn. */
+/**
+ * Runs every advance of the generator `make` returns inside the handed turn;
+ * the turn ends with the stream. A teardown failure is logged, never thrown
+ * over the reason the stream ended (as `runGeneratorInContext` does).
+ */
 export async function* runGeneratorAsHandedTurn<T>(
   turn: HandedTurn,
   make: () => AsyncIterable<T>,
+  log: (message: string) => void = (m) => console.warn(m),
 ): AsyncGenerator<T> {
-  const inner = storage.run(turn, () => make()[Symbol.asyncIterator]());
+  const scope: HandedScope = { turn, active: true };
+  const inner = storage.run(scope, () => make()[Symbol.asyncIterator]());
   let done = false;
   try {
     for (;;) {
-      const step = await storage.run(turn, () => inner.next());
+      const step = await storage.run(scope, () => inner.next());
       if (step.done) {
         done = true;
         return;
@@ -53,8 +82,14 @@ export async function* runGeneratorAsHandedTurn<T>(
       yield step.value;
     }
   } finally {
-    if (!done && typeof inner.return === 'function') {
-      await storage.run(turn, () => inner.return!(undefined));
+    try {
+      if (!done && typeof inner.return === 'function') {
+        await storage.run(scope, () => inner.return!(undefined));
+      }
+    } catch (err: unknown) {
+      log(`[channels] handed turn teardown failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      scope.active = false;
     }
   }
 }

@@ -807,6 +807,24 @@ describe('services.get — ADR-0044 bounded graph services', () => {
     }
   });
 
+  it('ADR-0409: the raw mcp service is kernel-only, consultation bundled-only', () => {
+    const impl = { marker: true };
+    const upload = makeCtx('@test/mcp', catalogOf(pluginOf('@test/mcp', ['mcp@^1', 'consultation@^1'])));
+    upload.registry.provide('mcp', impl);
+    upload.registry.provide('consultation', impl);
+    assert.throws(() => upload.ctx.services.get('mcp'), { name: 'ServiceNotDeclaredError' });
+    assert.throws(() => upload.ctx.services.get('consultation'), { name: 'ServiceNotDeclaredError' });
+
+    const own = makeCtx(
+      '@idaria/orchestrator',
+      catalogWithOrigin('bundled', [pluginOf('@idaria/orchestrator', ['mcp@^1', 'consultation@^1'])]),
+    );
+    own.registry.provide('mcp', impl);
+    own.registry.provide('consultation', impl);
+    assert.equal(own.ctx.services.get('consultation'), impl);
+    assert.throws(() => own.ctx.services.get('mcp'), { name: 'ServiceNotDeclaredError' });
+  });
+
   it('ADR-0257: entityRefBus@1 is publish-only for a plugin', () => {
     const published: unknown[] = [];
     const bus = { publish: (ref: unknown) => published.push(ref), beginCollection: () => ({ drain: () => [] }) };

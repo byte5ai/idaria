@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import {
   currentAgentTurnKey,
+  outsideAgentTurn,
   freezeAgentTurnIdentity,
   type AgentTurnGrants,
   type AgentTurnIdentity,
@@ -51,6 +52,19 @@ export const actingAgent = {
     }
   },
 };
+
+/**
+ * #2507 / ADR-0409 — runs `fn` for no agent: outside every agent turn and
+ * every acting scope, so neither the grant check nor `kernelTurnIdentity()`
+ * finds an agent in it. For work the kernel runs on a plugin's own account
+ * (`ctx.tools.invoke` on an operator grant or a declared dependency).
+ */
+export function runForNoAgent<T>(fn: () => T): T {
+  const none: ActingScope = { grants: NO_GRANTS, identity: undefined, enteredIn: null, active: false };
+  return storage.run(none, () => outsideAgentTurn(fn));
+}
+
+const NO_GRANTS: AgentTurnGrants = { isToolGranted: () => false, holdsPlugin: () => false };
 
 /**
  * The grant check of the agent kernel code currently acts for, or `undefined`.

@@ -327,7 +327,7 @@ that date.
 | 0299 | [An internal Kroki renderer is a reader inside the instance](0299-an-internal-kroki-renderer-is-a-reader-inside-the-instance.md) | Accepted | 2026-11-27 |
 | 0300 | [Entra directory people anchor channel identities and per-person tokens; they are not accounts](0300-entra-directory-people-anchor-channel-identities-and-per-person-tokens.md) | Accepted | 2026-11-27 |
 | 0301 | [A directory person connects a per-person MCP server bound to their Teams SSO token, never through a bearer link](0301-a-directory-person-connects-bound-to-their-teams-sso-token.md) | Accepted | 2026-11-27 |
-| 0302 | [A turn origin's channel type is checked against the calling plugin; a link to a disabled account is not applied](0302-a-turn-origin-channel-type-is-checked-against-the-calling-plugin.md) | Accepted | 2026-11-27 |
+| 0302 | [A turn origin's channel type is checked against the calling plugin; a link to a disabled account is not applied](0302-a-turn-origin-channel-type-is-checked-against-the-calling-plugin.md) | Accepted; Superseded in part by 0409 | 2026-11-27 |
 | 0310 | [Web-chat uploads are stored and bound by a kernel route and stated to the turn by the kernel, never by the request](0310-web-chat-uploads-are-stated-by-the-kernel-route-that-stored-them.md) | Accepted | 2026-11-27 |
 | 0315 | [Under a shield, the own conversation's plans follow the plan rule, not the session tail](0315-own-conversation-plans-follow-the-plan-rule-under-a-shield.md) | Accepted | 2026-11-27 |
 | 0316 | [Streamed tool outputs wait for the answer's egress check](0316-streamed-tool-outputs-wait-for-the-answer-egress-check.md) | Accepted | 2026-11-27 |

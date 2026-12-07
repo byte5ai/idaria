@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — superseded in part by [ADR-0409](0409-a-turns-identity-is-the-kernels.md) (`CoreApi.handleTurnStream` refuses a foreign origin instead of dropping it)
 
 - **Date:** 2026-11-27
 - **Deciders:** idaria maintainers (wave 7, W40; issue #2324). Closes the two risks [ADR-0280](0280-channel-account-link-is-an-operator-offer-redeemed-by-the-channel.md) accepted on purpose; decided after the wave 7 recommendation and can be reversed.

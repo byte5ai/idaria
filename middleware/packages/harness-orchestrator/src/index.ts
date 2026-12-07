@@ -942,7 +942,7 @@ export type {
 } from './chatSessionStore.js';
 
 // ADR-0393 — the agent a kernel wrapper acts for outside that agent's turn.
-export { actingAgent, currentActingAgent, currentActingIdentity } from './actingAgent.js';
+export { actingAgent, currentActingAgent, currentActingIdentity, runForNoAgent } from './actingAgent.js';
 // #2507 / ADR-0409 — the identity the kernel established for the work in progress.
 export {
   kernelTurnIdentity,

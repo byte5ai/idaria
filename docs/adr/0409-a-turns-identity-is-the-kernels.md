@@ -6,9 +6,9 @@ Proposed
 
 - **Date:** 2026-12-07
 - **Deciders:** Owner (byte5), kernel maintainers
-- **Supersedes:** none. Refines [ADR-0302](0302-a-turn-origin-channel-type-is-checked-against-the-calling-plugin.md):
-  `CoreApi.handleTurnStream` refuses a turn that states the origin of a channel type another
-  plugin holds, instead of running it with the origin dropped (rule 6). Closes the follow-up
+- **Supersedes:** [ADR-0302](0302-a-turn-origin-channel-type-is-checked-against-the-calling-plugin.md)
+  in part: `CoreApi.handleTurnStream` refuses a turn that states the origin of a channel type
+  another plugin holds, instead of running it with the origin dropped (rule 6). Closes the follow-up
   [ADR-0393](0393-a-plugin-runs-a-tool-only-inside-a-grant.md) left open ("other readers of
   the turn scope keep reading `agentSlug`"). Issues #2507, #2525, #2526.
 
@@ -74,11 +74,13 @@ producer that does not exist.
    scope they were called in, which is the kernel's (rule 5). `kernelTurnIdentity()` answers:
    the acting agent first, else the agent turn, else none — the precedence of ADR-0393's grant
    check. Kernel code only; not part of plugin-api or any published service.
-2. **Handlers reached through `ctx.tools.invoke` run with that identity.** The kernel runs the
-   handler in a copy of the current scope whose identity fields are exactly the kernel's
-   (`identityFor`, `runWithKernelIdentity`): the named agent's slug and no person when a system
-   module names an agent; the acting agent or the agent turn otherwise; none, with the fields
-   removed, for a call on no agent's account, including the operator-grant path of ADR-0407.
+2. **Handlers reached through `ctx.tools.invoke` run for the agent the grant decision ran them
+   for**, in the kernel's record and in the turn scope alike (`runHandler`): a named agent as
+   an acting agent with its slug and no person (so `kernelTurnIdentity()` and a nested grant
+   check name it too); a call on the plugin's own account (`declared_dependency`, the
+   operator grant of ADR-0407) outside every agent turn and acting scope (`runForNoAgent`),
+   with the identity fields removed; otherwise the acting agent or the agent turn. Grant and
+   identity never name two agents.
 3. **Readers that decide reach or ownership read `kernelTurnIdentity()`, not the scope:**
    - `ctx.memory` and the plugin memory tool: the per-agent namespace. Outside any agent it is
      the `default` tree, as before.
@@ -88,15 +90,21 @@ producer that does not exist.
    - The credential broker: agent and account. Its offer gate may still fall back to the
      scope; it decides nothing, the call asks again.
    - Process memory: the agent in a label's attribution, the creator id.
+   - The MCP token provider of the kernel (`getToken`, `resolveIdentity`, `blockedReason`):
+     inside an agent turn the kernel's `mcpUserKey`; outside one (a route, the public MCP
+     path) the scope the kernel's entry point set.
    - The public MCP path keeps `currentDispatchCaller()` as fallback where it had one.
+   - `mcpUnattended` is a restriction (ADR-0206): a scope may add it, no rebuilt scope drops it.
 4. **A plugin names the user of a turn only for a channel it holds.** For `chatAgent@1`,
-   including the `chatAgent` of a `channelResolver@1` answer, `userId` is kept when the origin
-   or channel identity the plugin states passed the ADR-0302 check, or when it states neither
-   and is a channel plugin (catalog kind `channel`): its origin-less turn is a turn of its own
-   channel. Otherwise the user is the kernel's: the agent turn's user, else the sender of the
+   including the `chatAgent` of a `channelResolver@1` answer, `userId` is kept only from a
+   channel plugin (catalog kind `channel`) and only when nothing it stated was dropped: the
+   origin or channel identity passed the ADR-0302 check, or it states neither (its origin-less
+   turn is a turn of its own channel). A plugin of another kind never names the user, also not
+   with an origin of the type derived from its own id. Otherwise the user is the kernel's: the
+   agent turn's canonical user (`resolvedIdariaUserId`, never the raw channel id), else the sender of the
    turn the kernel's dispatcher handed out (`handedTurn.ts`; the dispatcher hands a turn to a
-   channel's own service such as the canvas helper, a system module), with its channel identity.
-   Without either there is no user. A replaced or dropped user is a `[security-audit]` log line.
+   channel's own service such as the canvas helper, a system module), with its channel identity,
+   while that turn's stream runs. Without either there is no user. A replaced or dropped user is a `[security-audit]` log line.
 5. **A plugin-stated turn does not inherit the identity of the plugin's scope.** The
    `chatAgent@1` facade and the scoped `CoreApi.handleTurnStream` run the kernel call in the
    caller's scope minus its identity fields (`scopeWithoutIdentity`). Other fields
@@ -107,6 +115,9 @@ producer that does not exist.
    turn. An API-key sender (`userRef` kind `custom` with the `key:` prefix, which the
    dispatcher turns into the `api` channel identity) is accepted only from `@idaria/channel-api`.
    Both refusals are `[security-audit]` log lines.
+   The raw services that act on a caller-stated identity are closed to plugins: `mcp` (the host
+   MCP service; plugins use `ctx.mcp`) is kernel-only, `consultation` (the broker takes asker,
+   user and readers from its caller) is bundled-only (ADR-0393's list).
 7. **`fastLaneCall` is never taken from a plugin** (#2526). Its only producer is the kernel's
    fast-lane wrapper (`wrapChatAgentWithFastPath`), which sits below the facade. The issue
    proposed an exception for the canvas helper. The helper does not set the field (checked on
@@ -123,11 +134,30 @@ producer that does not exist.
   channel plugins (first claim wins). Follow-up: published channels state their origin
   (iMessage); then origin-less user ids can be refused (U2).
 - 🔴 **Bad (accepted residual risk):** `agentEnvelope@1` hands a system module the kernel agent
-  itself, not a facade (drift from ADR-0408). A system module that states `userId` or
-  `fastLaneCall` there is covered by the trust ADR-0393 places in system modules. Follow-up: a
-  facade for the envelope.
-- 🔴 **Bad (accepted residual risk):** a plugin that runs code inside a turn still reads the
-  scope's copy of the identity fields. It can no longer make the kernel act on a copy it changed.
+  itself, not a facade (drift from ADR-0408). A system module that runs a turn there states its
+  `userId` and `fastLaneCall`, and the turn inherits the identity fields of the module's scope
+  (`mcpUserKey`). That is the trust ADR-0393 places in system modules. Follow-up: a facade for
+  the envelope that applies rules 4, 5 and 7.
+- 🔴 **Bad (accepted residual risk):** a plugin that runs code inside a turn reads the scope's
+  copy of the identity fields and, where it runs in the turn's own scope object, can change it.
+  The readers listed in rule 3 no longer follow such a change; readers not listed there still
+  do: the bounded graph services read the turn's graph read boundary from the scope (ADR-0044),
+  and a few attribution readers (long-running task owner, dataset viewer) read the scope.
+  Follow-up: move the boundary onto the agent turn.
+- 🔴 **Bad (accepted residual risk):** this record binds the plugin API, not code that goes
+  around it. Plugins run in the kernel's process and can import the kernel's packages; the
+  agent turn and the acting scope are module state of `@idaria/orchestrator`. ADR-0393 drew the
+  same line, and process isolation for plugins is decided in [ADR-0411](0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md).
+- 🔴 **Bad (accepted residual risk):** "channel plugin" is the installed manifest's kind. A
+  plugin installed as a channel names the user of its origin-less turns (U1).
+- ⚪ **Neutral:** the subscription-CLI backend and the fast lane take the identity from the
+  scope they were called in, which seldom carries `resolvedIdariaUserId`; there a plugin that
+  passes a turn on without holding its channel gets no user (fail closed), where in-process it
+  gets the canonical one.
+- ⚪ **Neutral:** on the subscription-CLI runtime, plugin memory written in a CLI agent's turn
+  now lives in that agent's namespace, as on the in-process runtime; before, a turn without an
+  agent in its scope (the web chat) wrote to the `default` tree. Notes written there before are
+  not moved.
 - 🔴 **Bad:** `NativeToolCallContext` (`toolCall` on the scope) is not rebuilt for
   `ctx.tools.invoke`. Handlers that need agent or person read the scope fields, which are.
 - ⚪ **Neutral:** no plugin-api or channel-sdk type changes, no version bump. Teams, Telegram,
@@ -194,9 +224,9 @@ producer that does not exist.
   ADR-0206 (unattended entry points), ADR-0290 (account a turn speaks for), ADR-0044 (bounded
   graph services), ADR-0135 (channel-type ownership).
 - Code: `middleware/packages/harness-orchestrator/src/turnContext.ts` (`AgentTurnIdentity`,
-  `openAgentTurn`, `runInTurnScope`), `.../src/kernelTurnIdentity.ts`, `.../src/actingAgent.ts`,
+  `openAgentTurn`, `runInTurnScope`), `.../src/kernelTurnIdentity.ts`, `.../src/actingAgent.ts` (`runForNoAgent`),
   `middleware/src/platform/pluginContext.ts` (`tools.invoke`, `ctx.memory`, `ctx.mcp`),
-  `middleware/src/platform/toolInvokeGate.ts` (`identityFor`),
+  `middleware/src/platform/toolInvokeGate.ts` (`runHandler`), `middleware/src/platform/pluginServiceGrants.ts` (`mcp`, `consultation`),
   `middleware/src/channels/turnOriginGuard.ts` (`guardPluginStatedTurn`),
   `middleware/src/channels/scopedCoreApi.ts`, `middleware/src/channels/handedTurn.ts`,
   `middleware/src/channels/orchestratorDispatcher.ts`.

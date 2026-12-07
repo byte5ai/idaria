@@ -424,7 +424,7 @@ import {
   createOriginTypeCheck,
   type PluginTurnRules,
 } from './channels/turnOriginGuard.js';
-import { currentHandedTurn } from './channels/handedTurn.js';
+import { kernelTurnUser } from './channels/handedTurn.js';
 import {
   createConductorWebhooksInboundRouter,
   type ConductorWebhookInboundDeps,
@@ -2111,13 +2111,17 @@ async function main(): Promise<void> {
   const pluginTurnRules: PluginTurnRules = {
     mayState: createOriginTypeCheck(channelTypesFor),
     isChannelPlugin: (pluginId) => pluginCatalog.get(pluginId)?.plugin.kind === 'channel',
-    kernelUser: () => {
-      const identity = kernelTurnIdentity();
-      if (identity !== undefined) return identity.userId ? { userId: identity.userId } : {};
-      return currentHandedTurn();
-    },
+    kernelUser: kernelTurnUser,
   };
   const logOriginGuard = (m: string): void => console.warn(m);
+  // #2507 / ADR-0409 — the identity MCP OAuth tokens are keyed to: inside an
+  // agent turn (or a stated acting agent) the one the kernel established,
+  // never the turn scope's copy a plugin handler could change; outside one
+  // (a route, the public MCP path) the scope the kernel's entry point set.
+  const currentMcpUserKey = (): string | undefined => {
+    const identity = kernelTurnIdentity();
+    return identity !== undefined ? identity.mcpUserKey : turnContext.current()?.mcpUserKey;
+  };
   serviceRegistry.decorateOnProvide<{ readonly agent: ChatAgent }>(CHAT_AGENT_SERVICE, (bundle) =>
     perCallerService((caller) => chatAgentBundleFor(bundle, caller, pluginTurnRules, logOriginGuard)) as unknown as {
       readonly agent: ChatAgent;
@@ -3923,7 +3927,7 @@ async function main(): Promise<void> {
                 // opt-in.
                 const userKey = resolveMcpUserKey(
                   server,
-                  turnContext.current()?.mcpUserKey,
+                  currentMcpUserKey(),
                   mcpOAuthUserKey,
                 );
                 if (userKey === null) return null;
@@ -3934,7 +3938,7 @@ async function main(): Promise<void> {
                 if (!server) return null;
                 // W0-1: every audit row names the identity it acted as —
                 // `unresolved` when there was none.
-                return auditIdentity(server, turnContext.current()?.mcpUserKey, mcpOAuthUserKey);
+                return auditIdentity(server, currentMcpUserKey(), mcpOAuthUserKey);
               },
               // #1923 — the server answered 401 to the stored token. Recorded
               // so the MCP Control Center stops calling it authorized.
@@ -3943,7 +3947,7 @@ async function main(): Promise<void> {
                 if (!server) return;
                 const userKey = resolveMcpUserKey(
                   server,
-                  turnContext.current()?.mcpUserKey,
+                  currentMcpUserKey(),
                   mcpOAuthUserKey,
                 );
                 if (userKey !== null) {
@@ -3962,11 +3966,13 @@ async function main(): Promise<void> {
                 const server = (await mcpAuditStore.listMcpServers()).find((s) => s.id === cfg.id);
                 if (!server) return null;
                 const ctx = turnContext.current();
-                const userKey = resolveMcpUserKey(server, ctx?.mcpUserKey, mcpOAuthUserKey);
+                const userKey = resolveMcpUserKey(server, currentMcpUserKey(), mcpOAuthUserKey);
                 if (userKey !== null) return null;
                 if (!(await mcpOAuthService.isProtected(server))) return null;
                 const noHuman =
-                  ctx?.mcpUnattended === true || currentDispatchCaller()?.principalKind === 'api_key';
+                  ctx?.mcpUnattended === true ||
+                  kernelTurnIdentity()?.mcpUnattended === true ||
+                  currentDispatchCaller()?.principalKind === 'api_key';
                 return noHuman
                   ? delegationBlockedUnattendedMessage(server.name)
                   : delegationBlockedMessage(server.name);
@@ -3981,7 +3987,7 @@ async function main(): Promise<void> {
                 // removed. Explain instead, and send nothing upstream.
                 const userKey = resolveMcpUserKey(
                   server,
-                  turnContext.current()?.mcpUserKey,
+                  currentMcpUserKey(),
                   mcpOAuthUserKey,
                 );
                 if (userKey === null) return delegationBlockedMessage(server.name);

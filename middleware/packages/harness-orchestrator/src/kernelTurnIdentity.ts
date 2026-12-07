@@ -70,15 +70,28 @@ export function scopeWithIdentity(
 ): TurnContextValue {
   const copy: Record<string, unknown> = base ? { ...base } : { turnId: '', turnDate: today() };
   for (const field of TURN_IDENTITY_FIELDS) delete copy[field];
-  return { ...(copy as unknown as TurnContextValue), ...(identity ?? {}) };
+  // `mcpUnattended` restricts (ADR-0206): a scope may add it, nothing lifts it.
+  const unattended = base?.mcpUnattended === true || identity?.mcpUnattended === true;
+  return {
+    ...(copy as unknown as TurnContextValue),
+    ...(identity ?? {}),
+    ...(unattended ? { mcpUnattended: true } : {}),
+  };
 }
 
 /**
  * `base` without its identity fields, or `undefined` when there is no scope:
- * the scope a plugin-stated turn may inherit (#2525).
+ * the scope a plugin-stated turn may inherit (#2525). The `mcpUnattended`
+ * restriction of the scope or of the kernel's turn stays (ADR-0206): a turn a
+ * plugin starts from an unattended run stays unattended.
  */
 export function scopeWithoutIdentity(base: TurnContextValue | undefined): TurnContextValue | undefined {
-  return base === undefined ? undefined : scopeWithIdentity(base, undefined);
+  const unattended = kernelTurnIdentity()?.mcpUnattended === true;
+  if (base === undefined) {
+    return unattended ? { turnId: '', turnDate: today(), mcpUnattended: true } : undefined;
+  }
+  const stripped = scopeWithIdentity(base, undefined);
+  return unattended ? { ...stripped, mcpUnattended: true } : stripped;
 }
 
 /**

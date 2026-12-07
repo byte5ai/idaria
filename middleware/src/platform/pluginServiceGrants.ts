@@ -343,9 +343,15 @@ export function legacyServiceGrantsFor(
  *    declaration cannot be the bar for reading other users' data. The
  *    provider registers it (`provide` is ungated) but cannot read it back
  *    either — it holds the values anyway.
+ *  - `mcp` — the host MCP service (#2525 / ADR-0409). It calls any server for
+ *    whatever MCP identity the turn scope names and checks no plugin grant.
+ *    A plugin reaches MCP through `ctx.mcp` (`permissions.mcp`, per-plugin
+ *    server grants, the kernel's turn identity), which reads this service
+ *    as the kernel.
  */
 export const KERNEL_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
   PRIVACY_FIELD_SAMPLES_SERVICE_NAME,
+  'mcp',
 ]);
 
 /**
@@ -360,13 +366,19 @@ export const KERNEL_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
  *    kernel reads it to answer for an agent a system module names; a plugin
  *    that could publish or wrap it would answer in the kernel's place.
  *
+ *  - `consultation` (#2525 / ADR-0409): the consultation broker takes the
+ *    asking agent, the user, the origin and the readers from its caller and
+ *    starts the consulted agent's turn with them. The agent runtime states
+ *    them from its own turn; no other plugin may.
+ *
  * Audit 2026-12-07: among the plugin repositories only the bundled
- * `@idaria/orchestrator` consumes `nativeToolRegistry` and publishes
- * `orchestratorRegistry`.
+ * `@idaria/orchestrator` consumes `nativeToolRegistry` and `consultation` and
+ * publishes `orchestratorRegistry`.
  */
 export const BUNDLED_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
   'nativeToolRegistry',
   'orchestratorRegistry',
+  'consultation',
 ]);
 
 export function isBundledOnlyServiceName(name: string): boolean {

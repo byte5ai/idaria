@@ -14,5 +14,9 @@ Neither `chatAgent@1` nor `CoreApi.handleTurnStream` lets a turn inherit the ide
 of the scope the plugin called from. `CoreApi.handleTurnStream` refuses a turn that states
 another channel's origin (it used to run with the origin dropped) and an API-key sender from
 any channel but `@idaria/channel-api`. `fastLaneCall` is never taken from a plugin; only the
-kernel's fast-lane wrapper sets it. No SDK type change, no migration, no new environment
-variable.
+kernel's fast-lane wrapper sets it. The raw `mcp` service is kernel-only (plugins use
+`ctx.mcp`) and `consultation` bundled-only; the kernel's MCP token provider takes the MCP
+identity of an agent turn from the turn, not from its scope. On the subscription-CLI runtime
+plugin memory of a CLI agent's turn now lives in that agent's namespace, as in-process; notes
+written to the `default` tree before are not moved. No SDK type change, no migration, no new
+environment variable.

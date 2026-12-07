@@ -149,9 +149,10 @@ export function guardTurnInputOrigin<T extends Pick<ChatTurnInput, 'origin' | 'c
  *    (ADR-0302, {@link guardTurnInputOrigin});
  *  - `fastLaneCall`: the kernel's fast-lane wrapper sets it below this facade,
  *    no plugin does (the verifier counts it as evidence);
- *  - `userId`, unless the plugin holds the channel of the turn: the origin or
- *    channel identity it states passed the check, or it states neither and is
- *    a channel plugin. Otherwise the sender is the kernel's
+ *  - `userId`, unless the plugin is a channel plugin that holds the channel
+ *    of the turn: the origin or channel identity it states passed the check,
+ *    or it states neither (the turn is its own channel's). Otherwise the
+ *    sender is the kernel's
  *    ({@link PluginTurnRules.kernelUser}) or there is none.
  */
 export function guardPluginStatedTurn<T extends ChatTurnInput>(
@@ -162,16 +163,19 @@ export function guardPluginStatedTurn<T extends ChatTurnInput>(
 ): T {
   if (input === null || typeof input !== 'object') return input;
   const checked = guardTurnInputOrigin(input, pluginId, rules.mayState, log);
+  const dropped =
+    (input.origin !== undefined && checked.origin === undefined) ||
+    (input.channelIdentity !== undefined && checked.channelIdentity === undefined);
   const out = { ...checked } as Record<string, unknown>;
   if (out['fastLaneCall'] !== undefined) {
     delete out['fastLaneCall'];
     log(`[security-audit] turn-origin-guard: plugin ${pluginId} stated a fastLaneCall — dropped, only the kernel's fast lane sets it`);
   }
-  const statesChannel = input.origin !== undefined || input.channelIdentity !== undefined;
-  // nothing the plugin stated was dropped, or it stated no channel at all
-  const holdsChannel = statesChannel
-    ? checked.origin === input.origin && checked.channelIdentity === input.channelIdentity
-    : rules.isChannelPlugin(pluginId);
+  // Only a channel plugin names a sender, and only for a channel it holds:
+  // nothing it stated was dropped (an origin-less turn is its own channel's).
+  // A plugin of another kind "holds" only the type derived from its own id,
+  // which names no channel.
+  const holdsChannel = rules.isChannelPlugin(pluginId) && !dropped;
   if (holdsChannel) return out as T;
   const kernel = rules.kernelUser();
   const stated = typeof input.userId === 'string' && input.userId !== '' ? input.userId : undefined;
@@ -199,7 +203,13 @@ export function guardPluginStatedTurn<T extends ChatTurnInput>(
  */
 const pluginStatedTurnScope: TurnCallScope = {
   call: (fn) => runInTurnScope(scopeWithoutIdentity(turnContext.current()), fn),
-  callStream: (make) => runGeneratorInTurnScope(scopeWithoutIdentity(turnContext.current()), make),
+  callStream: (make) => {
+    const scope = scopeWithoutIdentity(turnContext.current());
+    // started now, in that scope (the agent captures its context at the call,
+    // #1016), and advanced in it
+    const inner = runInTurnScope(scope, make);
+    return runGeneratorInTurnScope(scope, () => inner);
+  },
 };
 
 /**

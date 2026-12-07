@@ -12,6 +12,7 @@ import { InMemoryMemoryStore } from '@idaria/memory';
 import {
   actingAgent,
   kernelTurnIdentity,
+  runForNoAgent,
   openAgentTurn,
   outsideAgentTurn,
   scopeWithIdentity,
@@ -165,20 +166,41 @@ describe('#2507 · the agent turn carries the identity the kernel established', 
     });
   });
 
-  it('scopeWithIdentity replaces exactly the identity fields and keeps the rest', () => {
+  it('scopeWithIdentity replaces exactly the identity fields, keeps the rest and never lifts mcpUnattended', () => {
     const marker = { value: false };
     const base = { turnId: 't', turnDate: 'd', memoryFileRead: marker, mcpUnattended: true, ...FORGED } as TurnContextValue;
     const rebuilt = scopeWithIdentity(base, { agentSlug: 'clara' });
     assert.equal(rebuilt.agentSlug, 'clara');
-    for (const f of ['userId', 'resolvedIdariaUserId', 'accountUserId', 'mcpUserKey', 'mcpUnattended'] as const) {
+    for (const f of ['userId', 'resolvedIdariaUserId', 'accountUserId', 'mcpUserKey'] as const) {
       assert.equal(rebuilt[f], undefined, f);
     }
+    assert.equal(rebuilt.mcpUnattended, true);
     assert.equal(rebuilt.memoryFileRead, marker);
     assert.equal(rebuilt.turnId, 't');
   });
 });
 
 describe('#2507 · ctx.tools.invoke runs a handler with the kernel identity', () => {
+  it('the kernel record inside the handler names the same agent as its scope, on every path', async () => {
+    const h = harness('system-module');
+    const records: (AgentTurnIdentity | undefined)[] = [];
+    h.ctx.tools.register(
+      { name: 'caller_own', description: 'own', input_schema: { type: 'object', properties: {} } },
+      async () => {
+        records.push(kernelTurnIdentity());
+        return 'ok';
+      },
+    );
+    // named agent inside another agent's turn: lena in record and scope
+    await inClaraTurn(() => h.ctx.tools.invoke!(KERNEL_TOOL, {}, { agentId: NAMED_AGENT_ID }));
+    assert.equal(h.seen[0]?.agentSlug, 'lena');
+    await inClaraTurn(() => h.ctx.tools.invoke!('caller_own', {}, { agentId: NAMED_AGENT_ID }));
+    assert.deepEqual(records[0], { agentSlug: 'lena' });
+    // the plugin's own tool in the turn: the turn's identity
+    await inClaraTurn(() => h.ctx.tools.invoke!('caller_own', {}));
+    assert.deepEqual(records[1], CLARA);
+  });
+
   it("inside an agent turn: the turn's agent and person, whatever scope the plugin runs the call in", async () => {
     const h = harness();
     await inClaraTurn(() => inForgedScope(() => h.ctx.tools.invoke!(KERNEL_TOOL, {})));
@@ -194,6 +216,17 @@ describe('#2507 · ctx.tools.invoke runs a handler with the kernel identity', ()
       resolvedIdariaUserId: undefined,
       accountUserId: undefined,
       mcpUserKey: undefined,
+    });
+  });
+});
+
+describe('#2507 · work on no agent\'s account', () => {
+  it('runForNoAgent hides the agent turn and an acting agent from every reader', async () => {
+    await inClaraTurn(async () => {
+      assert.equal(runForNoAgent(() => kernelTurnIdentity()), undefined);
+      await actingAgent.run(GRANTS_EVERYTHING, async () => {
+        assert.equal(runForNoAgent(() => kernelTurnIdentity()), undefined);
+      }, { agentSlug: 'lena' });
     });
   });
 });

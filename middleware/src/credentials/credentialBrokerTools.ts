@@ -3,10 +3,10 @@
  * the tools `credential_request` and `credential_ask`.
  *
  * Every call, in this order, fail-closed:
- *  1. a turn with an agent (`turnContext`) — the call runs in that agent's
- *     envelope (ADR-0016), never another's;
- *  2. the account the turn speaks for (`TurnContextValue.accountUserId`,
- *     ADR-0355). Never read from the tool input: an input naming a principal
+ *  1. a turn with an agent (the kernel's agent turn, ADR-0409) — the call
+ *     runs in that agent's envelope (ADR-0016), never another's;
+ *  2. the account the turn speaks for (`AgentTurnIdentity.accountUserId`,
+ *     ADR-0355, ADR-0409). Never read from the tool input: an input naming a principal
  *     is refused (`identity_from_turn`), as the asks route does;
  *  3. the operator's grant of this credential to this agent, read live;
  *  4. for a request: the broker (ADR-0102) — the account's own credential

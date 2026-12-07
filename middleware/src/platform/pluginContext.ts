@@ -71,7 +71,6 @@ import {
   MEMORY_TOOL_NAME,
   kernelTurnIdentity,
   runInPluginSandbox,
-  runWithKernelIdentity,
   today,
   turnContext,
 } from '@idaria/orchestrator';
@@ -891,22 +890,17 @@ export function createPluginContext(
       const via = toolInvokeGate.assertCovered(name, entry, options?.agentId, operatorKernelCapabilities);
       const handler = entry.handler;
       // S3c — the caller gets the model-facing text of a structured result.
-      if (via === 'operator_grant') {
-        // ADR-0407 — a call on the plugin's own account runs in its own
-        // sandbox, never in a turn's or a shared one. #2507 — and for no
-        // agent and no person, whatever the caller's turn scope says.
-        return nativeToolResultText(
-          await runWithKernelIdentity(undefined, () =>
-            runInPluginSandbox(agentId, () => Promise.resolve(handler(input))),
-          ),
-        );
-      }
-      // #2507 / ADR-0409 — the handler reads agent and person from its turn
-      // scope; that scope carries what the kernel established for this call
-      // (the named agent, the acting agent, the agent turn), not the fields
-      // of the scope the calling plugin runs in.
-      const identity = toolInvokeGate.identityFor(options?.agentId);
-      return nativeToolResultText(await runWithKernelIdentity(identity, () => Promise.resolve(handler(input))));
+      // #2507 / ADR-0409 — the handler runs for the agent the decision ran it
+      // for (the named agent, the acting agent, the agent turn, or none on
+      // the plugin's own account), in the kernel's record and in its turn
+      // scope, never with the identity of the scope the calling plugin runs in.
+      const run =
+        via === 'operator_grant'
+          ? // ADR-0407 — a call on the plugin's own account runs in its own
+            // sandbox, never in a turn's or a shared one.
+            () => runInPluginSandbox(agentId, () => Promise.resolve(handler(input)))
+          : () => Promise.resolve(handler(input));
+      return nativeToolResultText(await toolInvokeGate.runHandler(options?.agentId, via, run));
     },
   };
 

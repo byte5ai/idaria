@@ -8,9 +8,14 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { ChatAgent, ChatTurnInput, CoreApi, IncomingTurn } from '@idaria/channel-sdk';
-import { openAgentTurn, turnContext, type TurnContextValue } from '@idaria/orchestrator';
+import { openAgentTurn, scopeWithoutIdentity, turnContext, type TurnContextValue } from '@idaria/orchestrator';
 
-import { currentHandedTurn, handedTurnOf, runGeneratorAsHandedTurn } from '../src/channels/handedTurn.js';
+import {
+  currentHandedTurn,
+  handedTurnOf,
+  kernelTurnUser,
+  runGeneratorAsHandedTurn,
+} from '../src/channels/handedTurn.js';
 import { ChannelTypeClaims, scopeCoreApiToChannel } from '../src/channels/scopedCoreApi.js';
 import {
   chatAgentBundleFor,
@@ -122,6 +127,43 @@ describe('#2525 · a plugin names the user only for a channel it holds', () => {
     assert.equal(seen[0]?.input.userId, undefined);
   });
 
+  it('a plugin of another kind cannot name a user with an origin of its own derived type, or a null one', async () => {
+    const { agent, seen } = agentFor(TOOL);
+    // the type derived from the plugin's own id passes the origin check …
+    await agent.chat(turnOf({ userId: VICTIM, origin: { channelType: TOOL } as ChatTurnInput['origin'] }));
+    // … and a null origin or channel identity is no channel at all
+    await agent.chat(turnOf({ userId: VICTIM, origin: null as unknown as ChatTurnInput['origin'] }));
+    await agent.chat(turnOf({ userId: VICTIM, channelIdentity: null as unknown as ChatTurnInput['channelIdentity'] }));
+    for (const s of seen) assert.equal(s.input.userId, undefined);
+  });
+
+  it('a handed turn names nobody once its stream ended', async () => {
+    let leftover: (() => ReturnType<typeof currentHandedTurn>) | undefined;
+    const stream = runGeneratorAsHandedTurn(handedTurnOf({ userId: 'idaria-anna' }), async function* () {
+      leftover = () => currentHandedTurn();
+      assert.equal(currentHandedTurn()?.userId, 'idaria-anna');
+      yield 1;
+    });
+    for await (const _ of stream) void _;
+    assert.equal(leftover?.(), undefined);
+  });
+
+  it("the kernel's user inside an agent turn is the canonical id, never the raw channel id", async () => {
+    const turn = openAgentTurn(GRANTS_EVERYTHING, {
+      agentSlug: 'clara',
+      userId: '29:teams-raw',
+      resolvedIdariaUserId: 'idaria-anna',
+    });
+    assert.deepEqual(await turn.run(async () => kernelTurnUser()), { userId: 'idaria-anna' });
+    const unresolved = openAgentTurn(GRANTS_EVERYTHING, { agentSlug: 'clara', userId: '29:teams-raw' });
+    assert.deepEqual(await unresolved.run(async () => kernelTurnUser()), {});
+    // outside an agent turn: the handed turn, while it runs
+    const handed = runGeneratorAsHandedTurn(handedTurnOf({ userId: 'u', channelIdentity: { channelKind: 'teams', channelUserId: 'x' } }), async function* () {
+      yield kernelTurnUser();
+    });
+    for await (const user of handed) assert.deepEqual(user, { userId: 'u', channelIdentity: { channelKind: 'teams', channelUserId: 'x' } });
+  });
+
   it('the kernel itself is not wrapped', async () => {
     const { agent, seen } = recordingAgent();
     const bundle = { agent };
@@ -157,6 +199,17 @@ describe('#2525 · a plugin-stated turn does not inherit the identity of the plu
       assert.equal(s.scope?.agentSlug, undefined);
       assert.equal(s.scope?.chatParticipants, participants);
     }
+  });
+
+  it('keeps an unattended restriction of the scope or of the kernel turn (ADR-0206)', async () => {
+    const { agent, seen } = agentFor(TELEGRAM);
+    await turnContext.run({ turnId: '', turnDate: 'd', mcpUnattended: true, mcpUserKey: 'k' } as TurnContextValue, () =>
+      agent.chat(turnOf({ userId: '42', origin: telegramOrigin })),
+    );
+    assert.equal(seen[0]?.scope?.mcpUnattended, true);
+    assert.equal(seen[0]?.scope?.mcpUserKey, undefined);
+    const turn = openAgentTurn(GRANTS_EVERYTHING, { agentSlug: 'routine-agent', mcpUnattended: true });
+    assert.equal(await turn.run(async () => scopeWithoutIdentity(undefined)?.mcpUnattended), true);
   });
 
   it('without a calling scope there is none inside either', async () => {

@@ -148,10 +148,11 @@ export interface ToolDispatchCallerContext {
   /** Correlation id for logs/traces. */
   readonly requestId?: string;
   /**
-   * The Agent whose dispatcher runs this call. The CLI runtime opens no
-   * orchestrator turn scope, so `turnContext.currentAgentSlug()` is empty on it.
-   * Deliberately not written into the turn context: a slug there would move
-   * plugin memory to another namespace on this runtime.
+   * The Agent whose dispatcher runs this call, for the public MCP path, where
+   * no agent turn is open. On the subscription-CLI runtime the agent turn the
+   * backend opens carries the agent (ADR-0409), and readers ask that first
+   * (`kernelTurnIdentity()`); plugin memory of a CLI agent therefore lives in
+   * that agent's namespace, as on the in-process runtime.
    */
   readonly agentSlug?: string;
   /**

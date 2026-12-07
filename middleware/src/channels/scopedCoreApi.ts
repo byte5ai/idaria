@@ -41,7 +41,7 @@ import type {
   MeetingSourceProvider,
   SessionEvent,
 } from '@idaria/channel-sdk';
-import { runGeneratorInTurnScope, scopeWithoutIdentity, turnContext } from '@idaria/orchestrator';
+import { runGeneratorInTurnScope, runInTurnScope, scopeWithoutIdentity, turnContext } from '@idaria/orchestrator';
 
 import { CHANNEL_TYPE_BY_USER_KIND, PUBLIC_API_CHANNEL_ID, isApiKeyUserRef } from './turnOriginGuard.js';
 import type { SessionCapabilitySnapshot } from '@idaria/plugin-api';
@@ -92,6 +92,11 @@ function snapshotIncomingTurn(turn: IncomingTurn): IncomingTurn {
     copy.metadata = metadata;
   }
   return copy;
+}
+
+/** A plugin-chosen value for a log line: one line, at most 64 characters. */
+function logSafe(value: unknown): string {
+  return String(value).replace(/[^\x20-\x7e]/g, '?').slice(0, 64);
 }
 
 /** A turn the scoped CoreApi refuses: it yields nothing and throws `message`. */
@@ -163,14 +168,18 @@ export function scopeCoreApiToChannel(
       const originType = origin !== null && typeof origin === 'object' ? origin.channelType : undefined;
       const reserved = typeof originType === 'string' && ['http', 'api'].includes(originType.trim().toLowerCase());
       if (originType !== undefined && !reserved && foreign('state a turn origin', originType)) {
-        log(`[security-audit] ${channelId} stated the origin of a channel type it does not hold (${String(originType)}) — turn refused`);
+        log(
+          `[security-audit] ${channelId} stated the origin of a channel type it does not hold (${logSafe(originType)}) — turn refused`,
+        );
         return refusedTurn(
           `channel '${channelId}' cannot start a turn for channel type '${String(originType)}': it belongs to another channel`,
         );
       }
       const scope = scopeWithoutIdentity(turnContext.current());
+      // started now, in that scope, like the kernel call it stands for
+      const stream = runInTurnScope(scope, () => handleTurnStream({ ...turn, channelId }));
       return runGeneratorInTurnScope(scope, async function* () {
-        yield* handleTurnStream({ ...turn, channelId });
+        yield* stream;
       });
     };
   }
