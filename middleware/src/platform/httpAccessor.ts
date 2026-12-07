@@ -15,6 +15,13 @@ import {
 } from './pluginEgressGuard.js';
 import { DEFAULT_HTTP_RATE_LIMIT_PER_MINUTE } from './httpRateLimit.js';
 import {
+  MAX_REDIRECT_HOPS,
+  discardBody,
+  initForRedirect,
+  markRedirected,
+  redirectTargetOf,
+} from './httpRedirect.js';
+import {
   HttpBlockedAddressError,
   createGuardedAgent,
   isPublicIp,
@@ -46,6 +53,12 @@ import { createHostTrustAgent } from './tlsTrustDispatcher.js';
  *     (`tlsTrust`). Verification stays on; the certificate is seen only by
  *     connections to that host. An entry for a host the plugin does not name
  *     is ignored, so it can never widen where the plugin may go.
+ *
+ * Redirects:
+ *   - A redirect is never followed by the HTTP client itself. `ctx.http`
+ *     follows it hop by hop (`httpRedirect.ts`), and every hop passes the
+ *     same checks as the first URL before a request is sent to it. At most
+ *     `MAX_REDIRECT_HOPS` hops; one call costs one unit of the budget.
  *
  * Returns `undefined` (at the caller seam) when the plugin declares neither
  * outbound hosts nor `web_scanner` — in that case `ctx.http` is left unset.
@@ -187,77 +200,115 @@ export function createHttpAccessor(opts: {
     return created;
   };
 
-  return {
-    async fetch(url: string, init?: RequestInit): Promise<Response> {
-      const parsed = safeParseUrl(url);
-      if (!parsed) {
-        throw new TypeError(`ctx.http: invalid URL '${url}'`);
-      }
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+  /**
+   * Every rule a URL has to pass before a request is sent to it. Runs for the
+   * URL the plugin asked for and again for every redirect hop. Returns the
+   * bare host.
+   */
+  const checkTarget = async (parsed: URL): Promise<string> => {
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new HttpBlockedAddressError(
+        agentId,
+        parsed.protocol,
+        'only http and https URLs are permitted via ctx.http',
+      );
+    }
+    // `URL.hostname` brackets IPv6 literals (`[::1]`); strip them so the
+    // host is a bare address for matching and SSRF classification.
+    const rawHost = parsed.hostname.toLowerCase();
+    const host =
+      rawHost.startsWith('[') && rawHost.endsWith(']') ? rawHost.slice(1, -1) : rawHost;
+
+    // #575 — the room's prohibition is checked BEFORE the mode branches, so
+    // it also binds `public-web`: a web_scanner must not be the way around a
+    // host an operator forbade. Also before the rate-limit bucket, so a
+    // refused call costs the plugin nothing — same ordering as the egress
+    // guard sitting ahead of the dispatch deadline.
+    if (opts.audienceDeniesHost && (await opts.audienceDeniesHost(host))) {
+      throw new HttpForbiddenError(agentId, host);
+    }
+
+    // Spec 2042 §5.10 — models are reached only through the model gateway
+    // (`ctx.llm`), in every mode and whatever the manifest lists.
+    if (modelProviderDeniesHost(host)) {
+      throw new PluginEgressRefusedError(agentId, host, 'model_provider');
+    }
+
+    if (mode === 'public-web') {
+      // Any public host is permitted; the guarded dispatcher enforces the
+      // private-range blocklist at connect time. A literal-IP host never
+      // triggers DNS, so reject non-public literal IPs here, up front.
+      if (isIP(host) !== 0 && !isPublicIp(host)) {
         throw new HttpBlockedAddressError(
           agentId,
-          parsed.protocol,
-          'only http and https URLs are permitted via ctx.http',
+          host,
+          'is a private, loopback, link-local or otherwise non-public address',
         );
       }
-      // The request goes to the URL that was parsed and checked here, not to
-      // whatever `url` reads as a second time.
-      const target = parsed.href;
-      // `URL.hostname` brackets IPv6 literals (`[::1]`); strip them so the
-      // host is a bare address for matching and SSRF classification.
-      const rawHost = parsed.hostname.toLowerCase();
-      const host =
-        rawHost.startsWith('[') && rawHost.endsWith(']')
-          ? rawHost.slice(1, -1)
-          : rawHost;
+    } else if (!matchers.some((m) => m(host))) {
+      throw new HttpForbiddenError(agentId, host);
+    }
+    return host;
+  };
 
-      // #575 — the room's prohibition is checked BEFORE the mode branches, so
-      // it also binds `public-web`: a web_scanner must not be the way around a
-      // host an operator forbade. Also before the rate-limit bucket, so a
-      // refused call costs the plugin nothing — same ordering as the egress
-      // guard sitting ahead of the dispatch deadline.
-      if (opts.audienceDeniesHost && (await opts.audienceDeniesHost(host))) {
-        throw new HttpForbiddenError(agentId, host);
-      }
+  /** One request to a URL that passed {@link checkTarget}. */
+  const send = async (
+    parsed: URL,
+    host: string,
+    init: RequestInit | undefined,
+  ): Promise<Response> => {
+    // The request goes to the URL that was parsed and checked, not to
+    // whatever the original string reads as a second time.
+    const target = parsed.href;
+    // ADR-0395 — a named host with operator-set TLS trust goes through its
+    // own dispatcher (in `public-web` mode with the same address check as
+    // the guarded agent). Plain http has no certificate to trust.
+    const trustDispatcher = parsed.protocol === 'https:' ? trustDispatcherFor(host) : undefined;
+    if (trustDispatcher) {
+      return guardedFetch(target, { ...(await undiciInit(init)), dispatcher: trustDispatcher });
+    }
+    if (guardedAgent) {
+      // undici's own fetch + the undici guarded Agent (see `guardedFetch`).
+      return guardedFetch(target, { ...(await undiciInit(init)), dispatcher: guardedAgent });
+    }
+    return fetch(target, init);
+  };
 
-      // Spec 2042 §5.10 — models are reached only through the model gateway
-      // (`ctx.llm`), in every mode and whatever the manifest lists.
-      if (modelProviderDeniesHost(host)) {
-        throw new PluginEgressRefusedError(agentId, host, 'model_provider');
+  return {
+    async fetch(url: string, init?: RequestInit): Promise<Response> {
+      const first = safeParseUrl(url);
+      if (!first) {
+        throw new TypeError(`ctx.http: invalid URL '${url}'`);
       }
-
-      if (mode === 'public-web') {
-        // Any public host is permitted; the guarded dispatcher enforces the
-        // private-range blocklist at connect time. A literal-IP host never
-        // triggers DNS, so reject non-public literal IPs here, up front.
-        if (isIP(host) !== 0 && !isPublicIp(host)) {
-          throw new HttpBlockedAddressError(
-            agentId,
-            host,
-            'is a private, loopback, link-local or otherwise non-public address',
-          );
-        }
-      } else if (!matchers.some((m) => m(host))) {
-        throw new HttpForbiddenError(agentId, host);
-      }
+      let host = await checkTarget(first);
 
       if (!bucket.tryConsume()) {
         throw new HttpRateLimitError(agentId);
       }
 
-      // ADR-0395 — a named host with operator-set TLS trust goes through its
-      // own dispatcher (in `public-web` mode with the same address check as
-      // the guarded agent). Plain http has no certificate to trust.
-      const trustDispatcher = parsed.protocol === 'https:' ? trustDispatcherFor(host) : undefined;
-      if (trustDispatcher) {
-        return guardedFetch(target, { ...(await undiciInit(init)), dispatcher: trustDispatcher });
+      // `manual` and `error` are the caller's own choice and follow nothing.
+      if (init?.redirect !== undefined && init.redirect !== 'follow') {
+        return send(first, host, init);
       }
 
-      if (guardedAgent) {
-        // undici's own fetch + the undici guarded Agent (see `guardedFetch`).
-        return guardedFetch(target, { ...(await undiciInit(init)), dispatcher: guardedAgent });
+      // The client never follows a redirect by itself: a hop it followed
+      // would be a request to a URL none of the checks above has seen.
+      let current = first;
+      let hopInit: RequestInit = { ...init, redirect: 'manual' };
+      for (let hops = 0; ; hops += 1) {
+        const response = await send(current, host, hopInit);
+        const next = redirectTargetOf(response, current);
+        if (!next) return hops > 0 ? markRedirected(response) : response;
+        await discardBody(response);
+        if (hops >= MAX_REDIRECT_HOPS) {
+          throw new TypeError(
+            `ctx.http: more than ${String(MAX_REDIRECT_HOPS)} redirects, last from '${current.host}'`,
+          );
+        }
+        host = await checkTarget(next);
+        hopInit = initForRedirect(hopInit, response.status, current, next);
+        current = next;
       }
-      return fetch(target, init);
     },
   };
 }

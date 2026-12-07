@@ -122,9 +122,11 @@ describe('ctx.http — operator TLS trust', { skip: skipWithoutOpenssl() }, () =
   });
 
   it('does not lend the certificate to another host on a redirect', async () => {
+    // Both hosts are named, so the hop itself is allowed; only `localhost`
+    // has the certificate.
     const http = createHttpAccessor({
       agentId: 'a',
-      outbound: ['localhost'],
+      outbound: ['localhost', '127.0.0.1'],
       tlsTrust: [trustFor('localhost')],
     });
     const before = byAddress.hosts.length;
