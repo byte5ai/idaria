@@ -160,15 +160,18 @@ export function createOperatorTeamsSignInRouter(
   });
 
   /**
-   * Sign out. The local record is dropped even when the remote revoke fails —
-   * see the service — and `remote` reports what Microsoft said, so nothing is
-   * hidden behind a comfortable success.
+   * Sign out (ADR-0403): the kernel forgets its stored token set. Nothing is
+   * revoked at Microsoft — `tenantGrant: 'unchanged'` says so, and
+   * `adminConsentUrl` (when the connector named one) is where an administrator
+   * withdraws the consent by hand. `remote` is the connector's instruction,
+   * not a statement from Microsoft. The local record is dropped even when the
+   * connector call fails; see the service.
    */
   router.delete('/sign-in', async (_req: Request, res: Response) => {
     const svc = service(res);
     if (!svc) return;
     try {
-      const result = await svc.revoke();
+      const result = await svc.signOut();
       res.json({ ok: true, ...result, signIn: await svc.status() });
     } catch (err) {
       fail(res, err);
