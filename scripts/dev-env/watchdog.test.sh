@@ -6,7 +6,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 T="$(mktemp -d)"
 cleanup() {
-  [[ -f "${T}/home/tunnel.pid" ]] && kill -TERM -- "-$(cat "${T}/home/tunnel.pid")" 2>/dev/null || true
+  [[ -f "${T}/home/tunnel.pid" ]] && kill -TERM -- "-$(cut -d" " -f1 "${T}/home/tunnel.pid")" 2>/dev/null || true
   rm -rf "${T}"
 }
 trap cleanup EXIT
@@ -56,14 +56,14 @@ FAKE_CODE=000 bash "${DEV}" watchdog run
 [[ "$(count_starts)" == "0" ]] || fail "restarted on the first failed probe"
 FAKE_CODE=000 bash "${DEV}" watchdog run
 [[ "$(count_starts)" == "1" ]] || fail "expected one start, got $(count_starts)"
-PID1="$(cat "${T}/home/tunnel.pid")"
+PID1="$(cut -d" " -f1 "${T}/home/tunnel.pid")"
 kill -0 "${PID1}" || fail "fake tunnel not running"
 
 # 5. still failing with our own tunnel hung: it is replaced, never doubled
 FAKE_CODE=000 bash "${DEV}" watchdog run
 FAKE_CODE=000 bash "${DEV}" watchdog run
 [[ "$(count_starts)" == "2" ]] || fail "expected a restart"
-PID2="$(cat "${T}/home/tunnel.pid")"
+PID2="$(cut -d" " -f1 "${T}/home/tunnel.pid")"
 [[ "${PID1}" != "${PID2}" ]] || fail "same pid after restart"
 kill -0 "${PID1}" 2>/dev/null && fail "old tunnel still alive"
 kill -0 "${PID2}" || fail "new tunnel not running"
@@ -87,6 +87,15 @@ FAKE_CODE=000 bash "${DEV}" watchdog run; FAKE_CODE=000 bash "${DEV}" watchdog r
 kill "${FOREIGN}" 2>/dev/null || true
 grep -q 'not touching a tunnel we did not start' "${T}/home/watchdog.log" || fail "foreign tunnel not detected"
 [[ ! -f "${T}/home/tunnel.pid" ]] || fail "started next to a foreign tunnel"
+
+# 8b. a stale pid file pointing at an unrelated live process is not ours
+sleep 3138 & OTHER=$!
+printf '%s %s\n' "${OTHER}" "wrong start" > "${T}/home/tunnel.pid"
+FAKE_CODE=000 bash "${DEV}" watchdog run; FAKE_CODE=000 bash "${DEV}" watchdog run
+kill -0 "${OTHER}" 2>/dev/null || fail "killed an unrelated process"
+kill "${OTHER}" 2>/dev/null || true
+NEW="$(cut -d" " -f1 "${T}/home/tunnel.pid")"
+[[ "${NEW}" != "${OTHER}" ]] || fail "pid file not replaced"
 
 # 9. non-macOS guard
 uname() { echo Linux; }; export -f uname

@@ -15,12 +15,17 @@ WATCHDOG_FAIL_THRESHOLD=2          # consecutive failed probes before a restart 
 WATCHDOG_PROBE_TIMEOUT=10          # seconds per curl
 WATCHDOG_STOP_GRACE=10             # seconds between TERM and KILL of our own tunnel
 WATCHDOG_LOG_MAX_BYTES=1048576
+WATCHDOG_FAIL_WINDOW=180           # failures older than this do not count as "in a row" (sleep/wake)
+WATCHDOG_LOCK_STALE=300            # a lock older than this is stale even if its pid was reused
+WATCHDOG_BACKOFF_FREE_STARTS=3     # starts without a healthy probe before backing off
+WATCHDOG_BACKOFF_MAX=1800
 
 watchdog_dir()      { printf '%s' "${IDARIA_DEV_LAUNCHAGENTS_DIR:-${HOME}/Library/LaunchAgents}"; }
 watchdog_plist_path() { printf '%s/%s.plist' "$(watchdog_dir)" "${WATCHDOG_LABEL}"; }
 watchdog_log_file() { printf '%s/watchdog.log' "${DEV_HOME}"; }
 watchdog_pid_file() { printf '%s/tunnel.pid' "${DEV_HOME}"; }
 watchdog_fail_file() { printf '%s/watchdog.fails' "${DEV_HOME}"; }
+watchdog_starts_file() { printf '%s/watchdog.starts' "${DEV_HOME}"; }
 watchdog_lock_dir() { printf '%s/watchdog.lock' "${DEV_HOME}"; }
 
 watchdog_require_macos() {
@@ -78,7 +83,7 @@ watchdog_plist() {
   <key>AbandonProcessGroup</key>
   <true/>
   <key>ProcessType</key>
-  <string>Background</string>
+  <string>Standard</string>
   <key>StandardOutPath</key>
   <string>${home_dir}/watchdog.launchd.log</string>
   <key>StandardErrorPath</key>
@@ -111,12 +116,13 @@ watchdog_uninstall() {
   plist="$(watchdog_plist_path)"
   launchctl bootout "gui/$(id -u)/${WATCHDOG_LABEL}" >/dev/null 2>&1 || true
   rm -f "${plist}"
-  log "watchdog removed; a tunnel it started keeps running (pid in $(watchdog_pid_file)), stop it with: kill \$(cat $(watchdog_pid_file))"
+  log "watchdog removed; a tunnel it started keeps running (pid in $(watchdog_pid_file)), stop it with: kill -TERM -- -\$(cat $(watchdog_pid_file))"
 }
 
-# 0 = tunnel path healthy. The gate answers /health itself with 502
-# "kernel unreachable" while the kernel is down; that is a kernel problem, not a
-# tunnel problem, so restarting the tunnel would not help.
+# 0 = tunnel path healthy. Kernel problems that still came through the tunnel
+# are not tunnel problems, so restarting would not help: the gate answers 502
+# "kernel unreachable" while the kernel is down, the kernel itself 503 with
+# {"status":"error",…} while its database is down.
 watchdog_probe() {
   local url="${IDARIA_DEV_PUBLIC_URL%/}/health" body_file code body
   body_file="$(mktemp)"
@@ -126,6 +132,7 @@ watchdog_probe() {
   WATCHDOG_PROBE_CODE="${code:-000}"
   [[ "${code}" =~ ^2[0-9][0-9]$ ]] && return 0
   [[ "${code}" == "502" && "${body}" == "kernel unreachable" ]] && return 0
+  [[ "${code}" == "503" && "${body}" == '{"status":"error"'* ]] && return 0
   return 1
 }
 
@@ -133,26 +140,33 @@ watchdog_pid_alive() { [[ -n "${1:-}" ]] && kill -0 "$1" 2>/dev/null; }
 
 # Our own tunnel: the pid file names a live process whose command line is
 # idaria-dev (guards against pid reuse after a reboot).
+# tunnel.pid holds "<pid> <lstart>"; both must still match, the process must be
+# a tunnel command and the leader of its own group (what `set -m` made it).
+watchdog_proc_start() { ps -o lstart= -p "$1" 2>/dev/null | sed 's/^ *//;s/ *$//'; }
+
 watchdog_own_pid() {
-  local pid cmdline
-  pid="$(cat "$(watchdog_pid_file)" 2>/dev/null || true)"
+  local pid recorded cmdline pgid
+  [[ -f "$(watchdog_pid_file)" ]] || return 1
+  read -r pid recorded < "$(watchdog_pid_file)" || return 1
   watchdog_pid_alive "${pid}" || return 1
+  [[ -n "${recorded}" && "$(watchdog_proc_start "${pid}")" == "${recorded}" ]] || return 1
   cmdline="$(ps -o command= -p "${pid}" 2>/dev/null || true)"
-  [[ "${cmdline}" == *idaria-dev* || "${cmdline}" == *"${IDARIA_DEV_WATCHDOG_TUNNEL_CMD:-@@none@@}"* ]] || return 1
+  [[ "${cmdline}" == *"idaria-dev tunnel"* || "${cmdline}" == *"${IDARIA_DEV_WATCHDOG_TUNNEL_CMD:-@@none@@}"* ]] || return 1
+  pgid="$(ps -o pgid= -p "${pid}" 2>/dev/null | tr -d ' ' || true)"
+  [[ "${pgid}" == "${pid}" ]] || return 1
   printf '%s' "${pid}"
 }
 
 # Stops only the process group we started (its leader pid is in tunnel.pid).
 watchdog_stop_own() {
-  local pid="$1" pgid waited=0
-  pgid="$(ps -o pgid= -p "${pid}" 2>/dev/null | tr -d ' ')"
-  if [[ "${pgid}" == "${pid}" ]]; then kill -TERM -- "-${pid}" 2>/dev/null || true
-  else kill -TERM "${pid}" 2>/dev/null || true; fi
-  while watchdog_pid_alive "${pid}" && (( waited < WATCHDOG_STOP_GRACE )); do sleep 1; waited=$((waited + 1)); done
-  if watchdog_pid_alive "${pid}"; then
-    if [[ "${pgid}" == "${pid}" ]]; then kill -KILL -- "-${pid}" 2>/dev/null || true
-    else kill -KILL "${pid}" 2>/dev/null || true; fi
-  fi
+  local pid="$1" waited=0
+  # watchdog_own_pid has verified pid is its own group leader.
+  kill -TERM -- "-${pid}" 2>/dev/null || true
+  while kill -0 -- "-${pid}" 2>/dev/null && (( waited < WATCHDOG_STOP_GRACE )); do sleep 1; waited=$((waited + 1)); done
+  if kill -0 -- "-${pid}" 2>/dev/null; then kill -KILL -- "-${pid}" 2>/dev/null || true; fi
+  # The new gate must find its port free.
+  waited=0
+  while [[ -n "$(lsof -nP -iTCP:"${IDARIA_DEV_GATE_PORT:-8181}" -sTCP:LISTEN -t 2>/dev/null || true)" ]] && (( waited < 5 )); do sleep 1; waited=$((waited + 1)); done
 }
 
 # Something we did not start already runs a tunnel (manual `idaria-dev tunnel`
@@ -182,8 +196,15 @@ watchdog_start_tunnel() {
     fi
     echo $!
   )"
-  printf '%s\n' "${pid}" > "$(watchdog_pid_file)"
+  printf '%s %s\n' "${pid}" "$(watchdog_proc_start "${pid}")" > "$(watchdog_pid_file)"
   wlog "started tunnel pid ${pid} (output: ${tunnel_log})"
+}
+
+# 0 if the file's mtime is more than $2 seconds ago (or the file is missing).
+watchdog_older_than() {
+  local mtime
+  mtime="$(stat -f %m "$1" 2>/dev/null || echo 0)"
+  (( $(date +%s) - mtime > $2 ))
 }
 
 watchdog_lock() {
@@ -191,10 +212,28 @@ watchdog_lock() {
   dir="$(watchdog_lock_dir)"
   if mkdir "${dir}" 2>/dev/null; then echo $$ > "${dir}/pid"; return 0; fi
   holder="$(cat "${dir}/pid" 2>/dev/null || true)"
-  if watchdog_pid_alive "${holder}"; then return 1; fi
+  if watchdog_pid_alive "${holder}" && ! watchdog_older_than "${dir}" "${WATCHDOG_LOCK_STALE}"; then return 1; fi
   rm -rf "${dir}"
   if mkdir "${dir}" 2>/dev/null; then echo $$ > "${dir}/pid"; return 0; fi
   return 1
+}
+
+# Starts that never led to a healthy probe (login expired, node missing) back
+# off exponentially after a few tries instead of retrying every 2 minutes.
+watchdog_backoff_ok() {
+  local file count last wait
+  file="$(watchdog_starts_file)"
+  count=0; last=0
+  if [[ -f "${file}" ]]; then read -r count last < "${file}" || true; fi
+  if (( count >= WATCHDOG_BACKOFF_FREE_STARTS )); then
+    wait=$(( 120 << (count - WATCHDOG_BACKOFF_FREE_STARTS + 1) ))
+    (( wait > WATCHDOG_BACKOFF_MAX )) && wait="${WATCHDOG_BACKOFF_MAX}"
+    if (( $(date +%s) - last < wait )); then
+      wlog "backing off: ${count} starts without a healthy probe, next try in at most ${wait}s (see tunnel.log)"
+      return 1
+    fi
+  fi
+  printf '%s %s\n' "$(( count + 1 ))" "$(date +%s)" > "${file}"
 }
 
 watchdog_run() {
@@ -207,9 +246,10 @@ watchdog_run() {
 
   local fails own foreign
   if watchdog_probe; then
-    rm -f "$(watchdog_fail_file)"
+    rm -f "$(watchdog_fail_file)" "$(watchdog_starts_file)"
     return 0
   fi
+  if watchdog_older_than "$(watchdog_fail_file)" "${WATCHDOG_FAIL_WINDOW}"; then rm -f "$(watchdog_fail_file)"; fi
   fails="$(( $(cat "$(watchdog_fail_file)" 2>/dev/null || echo 0) + 1 ))"
   printf '%s\n' "${fails}" > "$(watchdog_fail_file)"
   if (( fails < WATCHDOG_FAIL_THRESHOLD )); then
@@ -225,6 +265,7 @@ watchdog_run() {
     wlog "not touching a tunnel we did not start (${foreign})"
     return 0
   fi
+  watchdog_backoff_ok || return 0
   watchdog_start_tunnel
   rm -f "$(watchdog_fail_file)"
 }
