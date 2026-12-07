@@ -683,7 +683,6 @@ install like any other plugin, from the Hub or as a ZIP, under their old ids:
 |---|---|---|
 | `@idaria/ui-channel` | 0.2.0 | the canvas WebSocket (`/idaria-ui/canvas`) the desktop app and canvas hosts connect to |
 | `@idaria/ui-orchestrator` | 0.2.0 | `canvasChatAgent@1`, which answers every canvas turn |
-| `@idaria/canvas-core` | 0.3.0 | only a plugin that requires `canvasValidator@1` |
 
 The channel and the orchestrator work only together: install both.
 
@@ -705,6 +704,10 @@ and keeps advertising the canvas `wsUrl`), but the canvas connection fails: the
 WebSocket upgrade is a 404.
 
 **A new instance** has no canvas until both plugins are installed.
+
+An old `@idaria/canvas-core` registry entry is a leftover: it is a library in
+`idaria-ui-support` now, not a plugin. Uninstall the entry; the boot warning for
+it gives no install hint on purpose.
 
 ## Upgrading past v0.181.1 — one error contract for plugin uploads, Hub installs and the builder
 

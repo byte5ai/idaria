@@ -1250,7 +1250,7 @@ Credential-Änderung automatisch mit.
   tragen pro Zuweisung `package_missing` (Option `hasPackage`, dieselbe Prüfung),
   „Zugewiesene Plugins“ zeigt dafür „Paket fehlt — läuft nicht“. Die Boot-Warnung
   nennt für die Canvas-IDs (`@idaria/ui-orchestrator`, `@idaria/ui-channel`,
-  `@idaria/canvas-core`, `RELOCATED_PACKAGES`) die Quelle
+  `RELOCATED_PACKAGES`; `@idaria/canvas-core` ist seit idaria-ui-support#2 nur noch Bibliothek und steht nicht darin) die Quelle
   `byte5ai/idaria-ui-support`.
 - **Eigener Readiness-State.** `computeReadiness` (`plugins/readiness.ts`)
   liest zusätzlich die gepushte Status-Lage und liefert
@@ -1487,7 +1487,7 @@ Canvas-Orchestrator (PR-9, erster Consumer).
 ### idaria-ui-orchestrator (Tier-2, Skeleton, PR-9a)
 
 > **Stand 2026-11: nicht mehr im Core.** Das Package liegt mit
-> `@idaria/ui-channel` und `@idaria/canvas-core` im Repo
+> `@idaria/ui-channel` und der Bibliothek `@idaria/canvas-core` im Repo
 > `byte5ai/idaria-ui-support` (`packages/ui-orchestrator`, gleiche Plugin-ID
 > `@idaria/ui-orchestrator`, ab `0.2.0`) und wird wie jedes Standalone-Plugin
 > über den Hub oder ZIP-Upload installiert — es wird **nicht** mehr vom
@@ -1614,8 +1614,9 @@ gepinnte Patch-Grammatik, `null` bei unmappbar), Plugin-Ebene (Skeleton ist
 > **Stand 2026-11: nicht mehr im Core.** Das Package liegt in
 > `byte5ai/idaria-ui-support` (`packages/ui-channel`, gleiche Plugin-ID
 > `@idaria/ui-channel`, ab `0.2.0`), ebenso `@idaria/canvas-core`
-> (`packages/canvas-core`, ab `0.3.0`, weiter mit `canvasValidator@1`). Beide
-> werden über den Hub oder ZIP-Upload installiert. Der Kernel behält den
+> (`packages/canvas-core`). Letzteres ist seit idaria-ui-support#2 **kein Plugin
+> mehr**, sondern eine Bibliothek (`ui-orchestrator` 0.6.1 ersetzt es; kein
+> `canvasValidator@1` mehr). Der Channel wird über den Hub oder ZIP-Upload installiert. Der Kernel behält den
 > generischen Teil: `WebSocketRegistry` (Auth vor dem Handler) und die
 > Pairing-Discovery (`/.well-known/idaria-ui`, `CANVAS_WS_PATH`), die den
 > Canvas-Pfad auch ohne installierten Channel meldet — der Upgrade ist dann ein

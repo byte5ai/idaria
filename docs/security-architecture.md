@@ -8268,9 +8268,9 @@ keys on the next restart, and whoever the operator installs under that id
 receives them — the same trust any installed plugin gets for its own scope.
 Pinned by `middleware/test/uiOrchestratorKeyMirror.test.ts`.
 
-The canvas channel (`@idaria/ui-channel`) and the canvas protocol
-(`@idaria/canvas-core`) moved to the same repository, so their ids are not
-reserved either. Neither receives mirrored keys. The canvas WebSocket stays a
+The canvas channel (`@idaria/ui-channel`) moved to the same repository, so its
+id is not reserved either; the canvas protocol (`@idaria/canvas-core`) is a
+library there now, not a plugin (idaria-ui-support#2). Neither receives mirrored keys. The canvas WebSocket stays a
 kernel route: `WebSocketRegistry` authenticates every upgrade (session,
 whitelist, per-frame session check) before the channel's handler sees the
 socket, whoever installed the package under that id; without the channel the
