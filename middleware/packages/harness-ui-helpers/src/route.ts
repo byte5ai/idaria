@@ -36,11 +36,21 @@ export function renderRoute(handler: RouteHandler): RequestHandler {
   };
 }
 
-const TEAMS_FRAME_ANCESTORS = [
+/**
+ * The hosts Microsoft lists for Teams tabs and their other Microsoft 365
+ * hosts ("Configure Content Security Policy headers", Teams platform docs).
+ * Teams on the web, Outlook and the Microsoft 365 app move to
+ * `*.cloud.microsoft` (`teams.cloud.microsoft`, #2504); a tab without it
+ * shows "refused to connect" there. Microsoft's pre-release rings
+ * (`outlook-sdf.*`) stay out.
+ */
+const TEAMS_FRAME_ANCESTORS: readonly string[] = [
   "'self'",
   'https://*.teams.microsoft.com',
   'https://teams.microsoft.com',
+  'https://*.cloud.microsoft',
   'https://*.office.com',
+  'https://outlook.office365.com',
   'https://*.microsoft365.com',
 ];
 
