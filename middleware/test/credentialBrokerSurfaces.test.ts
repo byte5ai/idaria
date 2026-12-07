@@ -27,6 +27,12 @@ const seal = (p: string): EncryptedSecretMaterial => ({ iv: 'iv', tag: 'tag', ci
 const unseal = (m: EncryptedSecretMaterial): string => Buffer.from(m.ciphertext, 'base64').toString('utf8');
 const OWNER = makePrincipal('user', 'otto-cluster') as Principal;
 const ANNA = makePrincipal('user', 'anna-cluster') as Principal;
+/** ADR-0394: an ask names its agent; a personal credential is askable with its owner's declaration. */
+const AGENT_ID = '00000000-0000-4000-8000-0000000000a1';
+const OWNER_DECLARED = {
+  createdBy: 'otto-cluster',
+  broker: { host: 'api.example.com', injectionScheme: 'bearer' as const, allowedMethods: ['GET'], pathPrefixes: ['/v1'] },
+};
 
 function sampleAsk(overrides: Partial<CredentialAsk> = {}): CredentialAsk {
   return {
@@ -97,10 +103,10 @@ describe('#2319 · ask notices', () => {
     await notices.deliverDecision(sampleAsk({ status: 'approved' }), { channel: 'web', conversationRef: {} }, { credentialName: 'x', agentName: 'Clara' });
   });
 
-  it('word the decision without promising more than a recorded permission', () => {
+  it('word the decision plainly', () => {
     assert.equal(
       decisionText(sampleAsk({ status: 'approved' }), { credentialName: 'otto-token', agentName: 'Clara' }, 'en'),
-      'The use of "otto-token" was approved; the permission is recorded.',
+      'The use of "otto-token" was approved.',
     );
     assert.equal(decisionText(sampleAsk({ status: 'denied' }), { credentialName: 'otto-token', agentName: 'Clara' }, 'en'), 'The use of "otto-token" was denied.');
   });
@@ -181,9 +187,9 @@ describe('#2319 · operator credential grant routes', () => {
 describe('#2319 · asks route decision hook', () => {
   it('fires once per approve or deny that resolved an ask', async () => {
     const credentials = new InMemoryCredentialStore(seal, unseal);
-    const cred = await credentials.createCredential({ name: 't', kind: 'personal', owner: OWNER, secret: 'personal-secret', createdBy: 'op' });
+    const cred = await credentials.createCredential({ name: 't', kind: 'personal', owner: OWNER, secret: 'personal-secret', ...OWNER_DECLARED });
     const store = new InMemoryCredentialAskStore(credentials);
-    const ask = await store.createAsk({ credentialId: cred.id, requester: ANNA, purpose: 'p', mode: 'standing', askExpiresAt: new Date(Date.now() + 60_000) });
+    const ask = await store.createAsk({ credentialId: cred.id, requester: ANNA, agentId: AGENT_ID, purpose: 'p', mode: 'standing', askExpiresAt: new Date(Date.now() + 60_000) });
     const resolved: string[] = [];
     let settle: () => void = () => undefined;
     const fired = new Promise<void>((resolve) => {
@@ -268,7 +274,7 @@ describe('#2319 · wireCredentialBroker', () => {
     const decided = sampleAsk({ id: 'ask-9', credentialId: svc.id, status: 'approved' });
     await wiring.onAskResolved(decided);
     await wiring.onAskResolved(decided);
-    assert.deepEqual(posted, ['web|The use of "github" was approved; the permission is recorded.']);
+    assert.deepEqual(posted, ['web|The use of "github" was approved.']);
     wiring.stop();
   });
 });
@@ -276,13 +282,14 @@ describe('#2319 · wireCredentialBroker', () => {
 describe('#2319 · grant validity counts from the approval', () => {
   it('a quick approval ends the grant valid_minutes later, capped by the requested expiry', async () => {
     const credentials = new InMemoryCredentialStore(seal, unseal);
-    const cred = await credentials.createCredential({ name: 't', kind: 'personal', owner: OWNER, secret: 'personal-secret', createdBy: 'op' });
+    const cred = await credentials.createCredential({ name: 't', kind: 'personal', owner: OWNER, secret: 'personal-secret', ...OWNER_DECLARED });
     const store = new InMemoryCredentialAskStore(credentials);
     const t0 = new Date('2026-11-28T10:00:00Z');
     const askExpiresAt = new Date(t0.getTime() + 24 * 3600_000);
     const ask = await store.createAsk({
       credentialId: cred.id,
       requester: ANNA,
+      agentId: AGENT_ID,
       purpose: 'p',
       mode: 'once',
       askExpiresAt,

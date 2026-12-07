@@ -5915,10 +5915,19 @@ own. The rules below replace that.
    carry neither the secret nor the fingerprint. Each revocation is an admin
    audit row (`credential.revoke`, `credential.grant_revoke`) without secret
    material. ADR-0360 records this rule.
+9. **An ask names an agent and a credential the broker can serve (#2383, ADR-0394).** Create
+   requires `agentId` (400 `credential_ask.agent_required`; an id no agent has answers 400
+   `credential_ask.unknown_agent`, an agent the credential is not attached to 400
+   `credential_ask.agent_not_granted`, unreadable agents 503
+   `credential_ask.agents_unavailable`) and refuses a credential without an egress declaration set
+   by its owner (400 `credential_ask.create_failed`). The grant an approval creates is bound
+   to that agent; an ask that names none (made before migration 0136) closes as `expired` on
+   approval, like an ask whose credential was revoked. See §10ze.
 
 Two consequences follow. A credential-creation surface must store a personal
 credential's owner as `user:<idaria_user_id>`, or nobody can ever approve an
-ask against it. And the approve-time re-check compares askability, not
+ask against it; since ADR-0394 it must also record that same id as `created_by`
+and let nobody store a personal credential for somebody else. And the approve-time re-check compares askability, not
 ownership: a pending ask created before S1 with a client-forged owner is not
 closed by it. No production code path creates credentials today (nothing in
 `middleware/src` calls `createCredential`), so such a row can only come from an
@@ -7520,8 +7529,9 @@ body, and the right password answers `auth.user_disabled` with no cookie),
 ## 10n. Credential broker egress (#578, #778 S3a)
 
 `CredentialBroker` (`middleware/src/credentials/broker.ts`) stamps a
-`service` credential onto an outbound request so the caller never holds the
-secret. Its checks (credential, grant, host, method, path) decide whether
+credential that carries an egress declaration (a `service` credential, and
+since ADR-0394 a `personal` one, see §10ze) onto an outbound request so the
+caller never holds the secret. Its checks (credential, grant, host, method, path) decide whether
 the request may leave. Once it has left, the upstream answers, so the
 boundary has to cover the response too. S3a hardens both sides before any
 agent can reach the broker (#778 S3b wires the agent tool): on the request
@@ -8581,8 +8591,62 @@ capped (20 names, 64 characters).
 
 **Residual risk.** The fingerprint is unsalted, vendor headers have no per-credential allow-list,
 and some secret transformations are not scrubbed (§10n follow-ups). The Privacy Shield is the
-second line for those. An approved personal-credential ask mints a grant the broker cannot redeem
-yet (#2383). A notice that finds no reachable channel is only logged; the ask waits in the inbox.
+second line for those. A notice that finds no reachable channel is only logged; the ask waits in
+the inbox.
+
+**Personal credentials (#2383, ADR-0394, 2026-12-07).** Until #2383 an approved ask recorded a
+grant the broker refused, because it served `service` credentials only. The broker now serves
+any credential that carries an egress declaration and refuses one without
+(`no-egress-declaration`, which replaces `not-a-service-credential`). A `personal` credential
+adds three conditions, each fail-closed and each read from stored facts or the turn, never
+from tool input (`credentials/brokerEligibility.ts`, `broker.ts`):
+
+1. **The declaration is the owner's.** Credentials are written once and never updated, so
+   `created_by` names who set the declaration; it must be the owning user's id
+   (`declaration-not-by-owner`). Where a personal secret may be sent is the owner's decision.
+2. **The grant is bound to the calling agent.** An ask names its agent (the agent of the turn
+   for `credential_ask`; on the HTTP create a required `agentId` of an existing agent the
+   credential is attached to, else 400 `agent_required` / `unknown_agent` /
+   `agent_not_granted`), and the
+   approval writes it onto the grant (`credential_grants.agent_id`, migration 0136). The broker
+   gets the agent from the tool, which reads it from the turn. The store matches the binding
+   exactly and the broker compares it again: a grant bound to one agent is never used for
+   another, and a grant bound to no agent never serves a personal credential. Attaching the
+   credential to a second agent therefore does not reach an approval given for the first.
+3. **The grant was given by the owner.** `granted_by` must be the owning user's id
+   (`grant-not-by-owner`). The owner-only approval of §10c writes exactly that; a grant from
+   any other path is not honoured for a personal credential.
+
+The account rule of ADR-0355 and the operator's agent grant are unchanged, so a personal
+credential passes three gates: the operator attached it to the agent, its owner approved this
+person through this agent, and the request fits the owner's declaration. Host, method, path,
+the `once` gate, stamping and the scrub of §10n apply as for a `service` credential.
+
+Askable means usable: `assertAskableCredential` refuses an ask against a credential the broker
+could not serve (`no_egress_declaration`, `declaration_not_by_owner`), so the owner is not asked
+for a permission nobody can use, and the approval re-checks it together with the ask's agent.
+Grants approved before migration 0136 name no agent and stay unusable for a personal
+credential; the person asks again. `agent_id` is text without a foreign key: a grant that names
+a deleted agent matches no caller, and neither a cascade nor `SET NULL` can turn a bound grant
+into an unbound one.
+
+One grant per person, credential and agent: an approval revokes an earlier grant for the same
+three in the same transaction, so revoking the grant leaves none behind. The `credential_ask`
+tool also keeps one open ask per person, credential and agent, and refuses an `agent` field in
+its input like a principal (`identity_from_turn`). Marking a `once` grant used fails for a grant
+revoked or expired in the meantime, so the last gate sees a revocation that landed after the
+grant was read; for a standing grant that window (a few store round-trips) is accepted. Every
+ask body names the agent (`agent_id`, `agent_name`), and the `credential.broker_use` audit row
+carries `agentId` (what the binding was compared with) and `grantId`. A kind the broker does not
+know gets the owner rules, never the administrative ones.
+
+Residual: no surface creates credentials yet (#778 S2), so a usable personal credential needs an
+out-of-band insert that follows rule 1. That surface must let a person store their own personal
+credential only, and must check a declared host against the outbound rules of ADR-0108, because
+the author of a declaration is then a person and not only an operator. The grant is bound to an
+agent's id, not to its configuration: an operator who changes the agent after the approval
+changes what acts under it, within the owner's declaration. The ask inbox of the operator UI
+does not show the agent yet (the routes deliver it); that has to land before S2.
 
 ## 11. Reviewer checklist
 

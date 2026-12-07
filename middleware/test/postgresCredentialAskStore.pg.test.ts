@@ -97,9 +97,17 @@ CREATE TABLE IF NOT EXISTS credential_asks (
   resolved_by                 TEXT,
   grant_id                    UUID REFERENCES credential_grants(id),
   CONSTRAINT credential_asks_once_has_expiry_test CHECK (mode = 'standing' OR requested_grant_expires_at IS NOT NULL)
-);`;
+);
+-- Migration 0136 (ADR-0394): the agent an ask names and its grant is bound to.
+ALTER TABLE credential_asks ADD COLUMN IF NOT EXISTS agent_id TEXT
+  CHECK (agent_id IS NULL OR length(trim(agent_id)) > 0);
+ALTER TABLE credential_grants ADD COLUMN IF NOT EXISTS agent_id TEXT
+  CHECK (agent_id IS NULL OR length(trim(agent_id)) > 0);`;
 
 const KEY = Buffer.alloc(32, 6);
+/** ADR-0394: an ask names its agent. No foreign key, so any id does here. */
+const AGENT_ID = '00000000-0000-4000-8000-0000000000a1';
+const DECLARATION = { host: 'api.example.com', injectionScheme: 'bearer' as const, allowedMethods: ['GET'], pathPrefixes: ['/v1'] };
 
 function rejectedWith(reason: CredentialAskRejection): (err: unknown) => boolean {
   return (err: unknown) => err instanceof CredentialAskRejectedError && err.reason === reason;
@@ -130,7 +138,15 @@ describe('#578 PostgresCredentialAskStore against a real Postgres', { skip: !pgA
   });
 
   async function makeAskableCredential(name: string) {
-    return credStore.createCredential({ name, kind: 'personal', owner, secret: 'shh', createdBy: 'op' });
+    // ADR-0394: askable = an egress declaration set by the owner.
+    return credStore.createCredential({
+      name,
+      kind: 'personal',
+      owner,
+      secret: 'shh',
+      createdBy: `owner-${mark}@example.com`,
+      broker: DECLARATION,
+    });
   }
 
   it('creates an ask and approve() atomically produces a usable grant', async () => {
@@ -138,6 +154,7 @@ describe('#578 PostgresCredentialAskStore against a real Postgres', { skip: !pgA
     const ask = await askStore.createAsk({
       credentialId: cred.id,
       requester: alice,
+      agentId: AGENT_ID,
       owner,
       purpose: 'need it for a sync job',
       mode: 'standing',
@@ -150,9 +167,84 @@ describe('#578 PostgresCredentialAskStore against a real Postgres', { skip: !pgA
     assert.equal(approved?.status, 'approved');
     assert.ok(approved?.grantId);
 
-    const active = await credStore.activeGrant(cred.id, alice, new Date());
+    // ADR-0394: bound to the agent the ask names; found for that agent only.
+    const active = await credStore.activeGrant(cred.id, alice, new Date(), AGENT_ID);
     assert.ok(active, 'the transaction must have committed a real, usable grant');
     assert.equal(active?.purpose, 'need it for a sync job');
+    assert.equal(active?.agentId, AGENT_ID);
+    assert.equal(approved?.agentId, AGENT_ID);
+    assert.equal(await credStore.activeGrant(cred.id, alice, new Date(), 'another-agent'), undefined);
+    assert.equal(await credStore.activeGrant(cred.id, alice, new Date()), undefined);
+  });
+
+  it('ADR-0394: a new approval replaces the earlier grant of the same person, credential and agent — and only that one', async () => {
+    const cred = await makeAskableCredential(`ask-replace-${mark}`);
+    const input = { ...askInput(cred.id), mode: 'standing' as const };
+    const otherAgent = '00000000-0000-4000-8000-0000000000b2';
+    const first = await askStore.approve((await askStore.createAsk(input)).id, `owner-${mark}@example.com`, new Date());
+    const other = await askStore.approve(
+      (await askStore.createAsk({ ...input, agentId: otherAgent })).id,
+      `owner-${mark}@example.com`,
+      new Date(),
+    );
+    const second = await askStore.approve((await askStore.createAsk(input)).id, `owner-${mark}@example.com`, new Date());
+    assert.notEqual(second?.grantId, first?.grantId);
+
+    const rows = await pool.query<{ id: string; agent_id: string; revoked: boolean }>(
+      `SELECT id, agent_id, revoked_at IS NOT NULL AS revoked FROM credential_grants WHERE credential_id = $1`,
+      [cred.id],
+    );
+    const byId = new Map(rows.rows.map((r) => [r.id, r]));
+    assert.equal(byId.get(first!.grantId!)?.revoked, true, 'the earlier grant is revoked by the new approval');
+    assert.equal(byId.get(second!.grantId!)?.revoked, false);
+    assert.equal(byId.get(other!.grantId!)?.revoked, false, 'another agent\'s grant is left alone');
+    assert.equal((await credStore.activeGrant(cred.id, alice, new Date(), AGENT_ID))?.id, second!.grantId);
+
+    assert.equal(await credStore.revokeGrant(second!.grantId!, `owner-${mark}@example.com`), true);
+    assert.equal(await credStore.activeGrant(cred.id, alice, new Date(), AGENT_ID), undefined, 'revoking the grant leaves none behind');
+    assert.equal((await credStore.activeGrant(cred.id, alice, new Date(), otherAgent))?.id, other!.grantId);
+  });
+
+  it('ADR-0394: an ask from before the agent binding (no agent) closes as expired on approval, no grant', async () => {
+    const cred = await makeAskableCredential(`ask-legacy-${mark}`);
+    const inserted = await pool.query<{ id: string }>(
+      `INSERT INTO credential_asks (credential_id, requester_kind, requester_ref, owner_kind, owner_ref, purpose, mode, ask_expires_at)
+       VALUES ($1, 'user', $2, 'user', $3, 'legacy', 'standing', now() + interval '1 hour') RETURNING id`,
+      [cred.id, `alice-${mark}@example.com`, `owner-${mark}@example.com`],
+    );
+    const askId = inserted.rows[0]!.id;
+    assert.equal((await askStore.getAsk(askId))?.agentId, undefined);
+    assert.equal(await askStore.approve(askId, `owner-${mark}@example.com`, new Date()), undefined);
+    assert.equal((await askStore.getAsk(askId))?.status, 'expired');
+    const grants = await pool.query(`SELECT count(*)::int AS n FROM credential_grants WHERE credential_id = $1`, [cred.id]);
+    assert.equal(grants.rows[0]?.n, 0);
+  });
+
+  it('ADR-0394: refuses an ask without an agent, and against a credential the broker could not serve', async () => {
+    const cred = await makeAskableCredential(`ask-noagent-${mark}`);
+    const { agentId: _agentId, ...withoutAgent } = askInput(cred.id);
+    await assert.rejects(() => askStore.createAsk(withoutAgent as never), rejectedWith('invalid_input'));
+    assert.equal(await askCount(cred.id), 0);
+
+    const undeclared = await credStore.createCredential({
+      name: `ask-undeclared-${mark}`,
+      kind: 'personal',
+      owner,
+      secret: 'shh',
+      createdBy: `owner-${mark}@example.com`,
+    });
+    await assert.rejects(() => askStore.createAsk(askInput(undeclared.id)), rejectedWith('no_egress_declaration'));
+    const foreign = await credStore.createCredential({
+      name: `ask-foreign-${mark}`,
+      kind: 'personal',
+      owner,
+      secret: 'shh',
+      createdBy: 'op',
+      broker: DECLARATION,
+    });
+    await assert.rejects(() => askStore.createAsk(askInput(foreign.id)), rejectedWith('declaration_not_by_owner'));
+    assert.equal(await askCount(undeclared.id), 0);
+    assert.equal(await askCount(foreign.id), 0);
   });
 
   it('deny() resolves without ever touching credential_grants', async () => {
@@ -160,6 +252,7 @@ describe('#578 PostgresCredentialAskStore against a real Postgres', { skip: !pgA
     const ask = await askStore.createAsk({
       credentialId: cred.id,
       requester: alice,
+      agentId: AGENT_ID,
       owner,
       purpose: 'need it',
       mode: 'standing',
@@ -167,6 +260,7 @@ describe('#578 PostgresCredentialAskStore against a real Postgres', { skip: !pgA
     });
     const denied = await askStore.deny(ask.id, `owner-${mark}@example.com`, new Date());
     assert.equal(denied?.status, 'denied');
+    assert.equal(await credStore.activeGrant(cred.id, alice, new Date(), AGENT_ID), undefined);
     assert.equal(await credStore.activeGrant(cred.id, alice, new Date()), undefined);
   });
 
@@ -175,6 +269,7 @@ describe('#578 PostgresCredentialAskStore against a real Postgres', { skip: !pgA
     const ask = await askStore.createAsk({
       credentialId: cred.id,
       requester: alice,
+      agentId: AGENT_ID,
       owner,
       purpose: 'race test',
       mode: 'standing',
@@ -200,6 +295,7 @@ describe('#578 PostgresCredentialAskStore against a real Postgres', { skip: !pgA
     const ask = await askStore.createAsk({
       credentialId: cred.id,
       requester: alice,
+      agentId: AGENT_ID,
       owner,
       purpose: 'need it',
       mode: 'standing',
@@ -218,6 +314,7 @@ describe('#578 PostgresCredentialAskStore against a real Postgres', { skip: !pgA
     await askStore.createAsk({
       credentialId: cred.id,
       requester: alice,
+      agentId: AGENT_ID,
       owner,
       purpose: 'listed',
       mode: 'standing',
@@ -233,6 +330,7 @@ describe('#578 PostgresCredentialAskStore against a real Postgres', { skip: !pgA
   const askInput = (credentialId: string) => ({
     credentialId,
     requester: alice,
+    agentId: AGENT_ID,
     purpose: 'need it',
     mode: 'standing' as const,
     askExpiresAt: new Date(Date.now() + 60_000),
@@ -271,7 +369,8 @@ describe('#578 PostgresCredentialAskStore against a real Postgres', { skip: !pgA
       kind: 'personal',
       owner: { kind: 'user', userId: `  MixedCase-${mark}@Example.COM ` },
       secret: 'shh',
-      createdBy: 'op',
+      createdBy: `MixedCase-${mark}@example.com`,
+      broker: DECLARATION,
     });
     const ask = await askStore.createAsk(askInput(cred.id));
     assert.deepEqual(ask.owner, { kind: 'user', userId: `mixedcase-${mark}@example.com` });

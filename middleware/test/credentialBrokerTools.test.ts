@@ -116,7 +116,15 @@ async function serviceCredential(h: Harness, name = 'github'): Promise<string> {
 }
 
 async function personalCredential(h: Harness, name = 'otto-token'): Promise<string> {
-  const cred = await h.credentials.createCredential({ name, kind: 'personal', owner: OWNER, secret: SECRET, createdBy: 'op' });
+  // ADR-0394: askable = an egress declaration set by the owner.
+  const cred = await h.credentials.createCredential({
+    name,
+    kind: 'personal',
+    owner: OWNER,
+    secret: SECRET,
+    createdBy: 'acct-cluster-otto',
+    broker: { host: 'api.example.com', injectionScheme: 'bearer', allowedMethods: ['GET'], pathPrefixes: ['/v1'] },
+  });
   return cred.id;
 }
 
