@@ -37,6 +37,10 @@ import { withAbort } from '../src/workforce/workforcePlanModel.js';
 
 const ODOO = '@idaria/integration-odoo';
 
+/** The `after` fields of an audit entry, for assertions. */
+const afterOf = (entry: AuditEntryInput | undefined): Record<string, unknown> | undefined =>
+  entry?.after as Record<string, unknown> | undefined;
+
 function agent(slug: string, over: Partial<InventoryAgent> = {}): InventoryAgent {
   return {
     slug,
@@ -623,6 +627,25 @@ describe('workforce plan: operator routes', () => {
     assert.equal(failed.json['code'], 'workforce.malformed');
     inv = undefined;
     assert.equal((await post('/plan/compile', { plan: EXAMPLE })).status, 503);
+  });
+
+  it('audits a failed run with its outcome and error code, without the prompt text', async () => {
+    inv = inventory();
+    model = scripted('nope', 'nope');
+    audits.length = 0;
+    assert.equal((await post('/plan', { prompt: 'Geheimes Vorhaben' })).status, 502);
+    model = scripted();
+    assert.equal((await post('/plan', { prompt: 'Geheimes Vorhaben' })).status, 502);
+    assert.deepEqual(
+      audits.map((entry) => [entry.action, entry.after?.['outcome'], entry.after?.['error_code'], entry.after?.['attempts']]),
+      [
+        ['workforce.plan_generate', 'failed', 'workforce.malformed', 2],
+        ['workforce.plan_generate', 'failed', 'workforce.model_failed', 1],
+      ],
+    );
+    assert.equal(JSON.stringify(audits).includes('Geheimes Vorhaben'), false);
+    assert.equal(afterOf(audits[0])?.['model'], 'test-model');
+    assert.match(String(afterOf(audits[0])?.['prompt_sha256']), /^[0-9a-f]{64}$/);
   });
 });
 
@@ -1427,6 +1450,56 @@ describe('workforce plan: a plan nobody waits for stops (#2460)', () => {
     await assert.rejects(running, /was aborted/);
     assert.equal(seen?.aborted, true);
     assert.equal(await withAbort(async () => 'ok', 60_000, new AbortController().signal), 'ok');
+  });
+
+  it('audits a run the client left while the model was asked', { timeout: 10_000 }, async () => {
+    let signal: AbortSignal | undefined;
+    const audits: AuditEntryInput[] = [];
+    const app = express();
+    app.use(express.json());
+    app.use(
+      '/api/v1/operator',
+      createOperatorWorkforceRouter({
+        readInventory: async () => inventory(),
+        resolveModel: async () => ({
+          modelId: 'slow',
+          // A call that ends only with its abort, like a provider call does.
+          complete: (input) =>
+            new Promise<string>((_resolve, reject) => {
+              signal = input.signal;
+              input.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+            }),
+        }),
+        recordAudit: async (entry) => {
+          audits.push(entry);
+        },
+      }),
+    );
+    const server = await new Promise<Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/operator/workforce/plan`;
+      const client = new AbortController();
+      const sent = fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: 'Geheimes Vorhaben' }),
+        signal: client.signal,
+      }).catch(() => undefined);
+      while (signal === undefined) await new Promise((resolve) => setTimeout(resolve, 5));
+      client.abort();
+      await sent;
+      while (audits.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+      assert.equal(audits[0]?.action, 'workforce.plan_generate');
+      assert.deepEqual(
+        [afterOf(audits[0])?.['outcome'], afterOf(audits[0])?.['error_code'], afterOf(audits[0])?.['attempts'], afterOf(audits[0])?.['model']],
+        ['aborted', 'workforce.model_failed', 1, 'slow'],
+      );
+      assert.equal(JSON.stringify(audits).includes('Geheimes Vorhaben'), false);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 
   it('runs one plan per operator at a time and aborts the call when the client leaves', { timeout: 10_000 }, async () => {

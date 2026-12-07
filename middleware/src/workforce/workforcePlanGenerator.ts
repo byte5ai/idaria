@@ -29,6 +29,8 @@ export class WorkforcePlanGenerationError extends Error {
   constructor(
     readonly code: WorkforceGenerationFailure,
     message: string,
+    /** Model calls started before the run failed; the audit records them (#2533). */
+    readonly modelCalls = 0,
   ) {
     super(message);
     this.name = 'WorkforcePlanGenerationError';
@@ -481,7 +483,7 @@ export async function generateWorkforcePlan(input: WorkforceGenerationInput): Pr
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     // Nobody waits for a correction round any more: no second call.
-    if (input.signal?.aborted) throw new WorkforcePlanGenerationError('model_failed', 'the workforce plan was aborted');
+    if (input.signal?.aborted) throw new WorkforcePlanGenerationError('model_failed', 'the workforce plan was aborted', attempt - 1);
     let text: string;
     try {
       text = await input.model.complete({
@@ -493,6 +495,7 @@ export async function generateWorkforcePlan(input: WorkforceGenerationInput): Pr
       throw new WorkforcePlanGenerationError(
         'model_failed',
         err instanceof Error ? err.message : String(err),
+        attempt,
       );
     }
     const raw = extractJsonObject(text);
@@ -508,5 +511,5 @@ export async function generateWorkforcePlan(input: WorkforceGenerationInput): Pr
   if (last?.plan) {
     return { plan: last.plan, issues: last.issues, modelId: input.model.modelId, attempts: MAX_ATTEMPTS };
   }
-  throw new WorkforcePlanGenerationError('malformed', 'the model did not return a workforce plan');
+  throw new WorkforcePlanGenerationError('malformed', 'the model did not return a workforce plan', MAX_ATTEMPTS);
 }
