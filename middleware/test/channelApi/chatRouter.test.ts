@@ -592,7 +592,19 @@ describe('channelApi/chatRouter — audit-log accuracy for every authenticated o
     // header is the sole carrier. Read back off the actual response.
     assert.equal(res.headers.get(AI_PROVENANCE_HEADER), 'true');
     const body = await res.text();
-    assert.ok(body.includes('orchestrator exploded'));
+    // ADR-0404 — the caller reads the fixed sentence and a reference, never
+    // the thrown text (that goes to the server log under the same reference).
+    assert.ok(!body.includes('orchestrator exploded'), body);
+    const failure = parseNdjson(body).find((e) => (e as { type: string }).type === 'error') as
+      | { message: string; correlationId?: string; stage?: string }
+      | undefined;
+    assert.ok(failure);
+    assert.equal(failure.stage, 'internal');
+    assert.match(failure.correlationId ?? '', /^[0-9a-f-]{36}$/);
+    assert.equal(
+      failure.message,
+      `The turn failed (stage internal, reference ${failure.correlationId}).`,
+    );
     assert.equal(
       parseNdjson(body).some((e) => (e as { type: string }).type === 'done'),
       false,

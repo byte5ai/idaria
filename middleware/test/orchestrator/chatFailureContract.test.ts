@@ -31,6 +31,7 @@ import {
 import { ToolReplayAbortError } from '../../packages/harness-orchestrator/src/reentryAbandonment.js';
 import { ToolReplayLedger } from '../../packages/harness-orchestrator/src/toolReplayLedger.js';
 import type { SessionLogEntry } from '../../packages/harness-orchestrator/src/sessionLogger.js';
+import { turnFailureCauseOf } from '../../packages/harness-orchestrator/src/turnFailure.js';
 
 type Step =
   | { readonly tools: readonly string[] }
@@ -215,6 +216,10 @@ describe('ADR-0404 — chat() and chatStream() end a turn the same way', () => {
       if (stream.terminal.type !== 'done') return;
       assert.equal(stream.terminal.degraded, true);
       assert.deepEqual(stream.terminal.committedTools, answer.committedTools);
+      // The event's run trace goes out without the failure text; the cause
+      // rides the event for server-side readers only.
+      assert.doesNotMatch(JSON.stringify(stream.terminal), /provider exploded/);
+      assert.equal((turnFailureCauseOf(stream.terminal) as Error).message, 'provider exploded');
       assert.match(stream.terminal.correlationId ?? '', UUID);
       assert.match(stream.terminal.answer, notice);
 
@@ -261,6 +266,28 @@ describe('ADR-0404 — chat() and chatStream() end a turn the same way', () => {
     if (stream.terminal.type !== 'error') return;
     assert.equal(stream.terminal.stage, 'model');
     assert.match(stream.terminal.correlationId ?? '', UUID);
+    // The stream's `message` is the public sentence (stage + reference) in
+    // the turn's language, never the thrown text — on the wire as well.
+    assert.match(stream.terminal.message, /^Deine Anfrage ist fehlgeschlagen\. Es wurde keine Aktion abgeschlossen\. Das KI-Modell/);
+    assert.ok(stream.terminal.message.endsWith(`Referenz: ${stream.terminal.correlationId}`));
+    const wire = JSON.stringify(stream.terminal);
+    for (const leaked of ['upstream', 'example', 'sk-ant', 'SECRET', 'ops@']) {
+      assert.ok(!wire.includes(leaked), `the event leaks "${leaked}": ${wire}`);
+    }
+    // Server-side readers (the status card) still reach the original.
+    const cause = turnFailureCauseOf(stream.terminal);
+    assert.ok(isChatTurnError(cause));
+    assert.equal((cause as Error & { cause?: unknown }).cause, original);
+  });
+
+  it('failed, English turn: the stream message is the English sentence', async () => {
+    const steps: Step[] = [{ throws: new Error('boom at https://internal.example') }];
+    const stream = await viaStream(steps, { userMessage: EN, sessionScope: 's-fail-en' });
+    assert.equal(stream.terminal.type, 'error');
+    if (stream.terminal.type !== 'error') return;
+    assert.match(stream.terminal.message, /^Your request failed\. No action was completed\. /);
+    assert.ok(stream.terminal.message.endsWith(`Reference: ${stream.terminal.correlationId}`));
+    assert.doesNotMatch(stream.terminal.message, /boom|example/);
   });
 
   it('failed (internal): a throw outside the model call is stage internal on both paths', async () => {
