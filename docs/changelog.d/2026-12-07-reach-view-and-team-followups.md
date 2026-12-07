@@ -17,3 +17,7 @@ Every route that runs a broad-reach check (plugin grants, first-run flow, availa
 ### Fixed — an operator's install note ends with a run that installs nothing (#2459)
 
 When the operator installs an agent into a Teams team or chat, the kernel notes the operator as the inviter of the coming arrival (ADR-0386). The note is now voided when the provisioning run ends without installing (failed, halted, stopped, retries exhausted), not only when it is refused, so an older recorded install of the same room no longer lends it to a person who adds the agent there afterwards. The check behind the note is a function of its own (`operatorOfKernelInstall`) with tests.
+
+### Fixed — team co-invitation: late member bots and stale removals (#2459)
+
+A member bot the kernel asked for, whose request timed out and whose lead left the room (left the team, or was deleted) before the platform delivered it, is taken out again when it arrives within the arrival window, instead of staying in the room as an agent of its own. A row that ends while the kernel's request is still open is marked for that (`INVITE_STILL_OPEN`). A lead that leaves while the channel is still being asked no longer gets a coupled room from the late answer. Writing the outcome of a removal now touches only a row that is still `ended`, so a lead that returned during the provider call keeps its fresh row.
