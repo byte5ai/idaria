@@ -2623,7 +2623,8 @@ export function createOperatorAgentsRouter(
    */
 
   const directoryReach = async (
-    agents: readonly { id: string; plugins: readonly { pluginId: string; enabled: boolean }[] }[],
+    agents: readonly { id: string; slug: string; plugins: readonly { pluginId: string; enabled: boolean }[] }[],
+    instanceDefaultSlug: string | undefined,
   ): Promise<Map<string, ReturnType<typeof reachDto> & { credential_hosts: Awaited<ReturnType<typeof credentialHosts>> }>> => {
     const out = new Map<string, ReturnType<typeof reachDto> & { credential_hosts: Awaited<ReturnType<typeof credentialHosts>> }>();
     try {
@@ -2631,7 +2632,10 @@ export function createOperatorAgentsRouter(
       const env = await loadReachEnvironment(sources);
       for (const a of agents) {
         out.set(a.id, {
-          ...reachDto(await loadAgentReach(sources, env, a.id, a.plugins)),
+          // ADR-0366 — the instance default holds the base modules only.
+          ...reachDto(
+            await loadAgentReach(sources, env, a.id, a.plugins, { instanceDefault: a.slug === instanceDefaultSlug }),
+          ),
           credential_hosts: await credentialHostsOrNone(a.id),
         });
       }
@@ -2754,8 +2758,10 @@ export function createOperatorAgentsRouter(
 
   // ── reach of one agent (#2054, spec 2042 §5.7) ──────────────────────
   // Every connected system the agent can read or write through its grants
-  // (plugin grants + MCP grants), read and write marked separately; derived
-  // deterministically by `computeAgentReach`.
+  // (plugin grants + MCP grants), read and write marked separately, and the
+  // kernel capabilities it is granted (ADR-0366); derived deterministically
+  // by `computeAgentReach`. The instance default reaches nothing beyond the
+  // base modules; its stored grant rows come back as `inactive_grants`.
   router.get('/:slug/reach', async (req: Request, res: Response) => {
     const live = svc();
     if (!live) return unavailable(res);
@@ -2772,7 +2778,12 @@ export function createOperatorAgentsRouter(
       const rows = await live.store.listAgentPlugins(existing.id);
       res.json({
         slug: existing.slug,
-        ...reachDto(await loadAgentReach(sources, env, existing.id, rows)),
+        // ADR-0366 — read live, like every grant check: the instance default holds the base modules only.
+        ...reachDto(
+          await loadAgentReach(sources, env, existing.id, rows, {
+            instanceDefault: live.registry.instanceDefaultSlug() === existing.slug,
+          }),
+        ),
         credential_hosts: await credentialHosts(existing.id),
       });
     } catch (err) {
@@ -2853,7 +2864,8 @@ export function createOperatorAgentsRouter(
       const identityByAgent = new Map(identities.map((i) => [i.agentId, i]));
       // #2054 — the directory shows every agent's reach (spec 2042 §5.7).
       const reachByAgent = await directoryReach(
-        agents.map((a) => ({ id: a.id, plugins: pluginsByAgent.get(a.id) ?? [] })),
+        agents.map((a) => ({ id: a.id, slug: a.slug, plugins: pluginsByAgent.get(a.id) ?? [] })),
+        live.registry.instanceDefaultSlug(),
       );
       res.json({
         agents: agents.map((a) => ({

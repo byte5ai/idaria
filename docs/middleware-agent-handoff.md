@@ -922,6 +922,14 @@ Instanz-Standard eine `kernel:*`-Zeile pro Capability; neue Agenten starten ohne
 Standard schon hat, bleiben gespeichert, wirken aber nicht. Die Registry loggt sie einmal pro
 Änderung (`grants inactive (ADR-0366)`).
 
+**Reach (#2423):** `GET /operator/agents/:slug/reach` und die Directory-Liste lesen den
+Instanz-Standard live (`registry.instanceDefaultSlug()`). Für ihn ist `systems` leer,
+`instance_default: true`, und jede gespeicherte, aber unwirksame Zeile (Plugin, `kernel:*`,
+MCP-Tool-Grant) steht in `inactive_grants`. Für jeden anderen Agenten stehen gewährte
+`kernel:<capability>`-Zeilen in `kernel_capabilities` (id, name, tools) neben den Systemen; sie
+zählen nicht als verbundenes System und ändern `broad` nicht. `base_modules` listet die
+Basis-Tools jedes Agenten.
+
 ### Credential-Broker als Kernel-Capability `credentialBroker@1` (#2319, ADR-0290, ADR-0355)
 
 Zwei native Kernel-Tools, registriert in `credentials/credentialBrokerWiring.ts` (der
@@ -5500,7 +5508,9 @@ hinter der Admin-Session. Sicherheitsseite: `docs/security-architecture.md` §5e
   bzw. MCP-`readOnlyHint`; nichts deklariert = Read **und** Write,
   `declared: false`. `broad` = deckt jedes verbundene System ab und es gibt
   mindestens 2. Die Directory-Liste (`GET /api/v1/operator/agents`) trägt
-  dasselbe Objekt als `reach` (`null`, wenn es nicht berechnet werden konnte).
+  dasselbe Objekt als `reach` (`null`, wenn es nicht berechnet werden konnte). Seit #2423
+  zusätzlich `kernel_capabilities[]`, `base_modules[]`, `instance_default`, `inactive_grants[]`
+  (ADR-0366).
 - `GET /api/v1/operator/agents/onboarding` → `{ required, agent, capabilities[] }`.
   `required` solange es keinen Agenten aus Operator-Hand gibt (kein Agent, oder
   nur der unberührte Seed ohne Plugin-Zeile; `agents/firstAgentOnboarding.ts`).
@@ -7568,8 +7578,8 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   (Basis-Liste und `kernel:<capability>`-Grants in `kernelCapabilities.ts`, Live-Prüfung des
   Instanz-Standards, 409 `default_agent_base_only`, Migration 0128). Offen: Admin-UI in
   `idaria-admin` (Kernel-Capabilities im Agent-Editor und im First-Run-Picker, inaktive Grants
-  des Standards anzeigen und auf einen benannten Agenten verschieben), Kernel-Capabilities in
-  der Reach-Anzeige (`agentReach.ts`), auf `idaria.byte5.net` nach dem Deploy prüfen, welche
+  des Standards anzeigen und auf einen benannten Agenten verschieben; die Reach-Antwort liefert
+  dafür seit #2423 `instance_default`, `kernel_capabilities` und `inactive_grants`), auf `idaria.byte5.net` nach dem Deploy prüfen, welche
   Grants der Instanz-Standard verliert, und sie auf einen benannten Agenten legen.
 
 - **Operator-UI im eigenen Repo (ADR 0364) — Reste:** Deploy-Key
