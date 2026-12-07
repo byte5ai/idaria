@@ -22,12 +22,29 @@
  *    A tool the discovery does not know, or a server granted whole with no
  *    discovered tools, counts as read and write, undeclared.
  *
+ * KERNEL CAPABILITIES (ADR-0366)
+ * A granted `kernel:<capability>` row is reach too, listed next to the
+ * systems (`kernelCapabilities`), not as a connected system: it opens no
+ * system outside the instance by itself, so it never counts towards
+ * "every connected system".
+ *
+ * THE INSTANCE DEFAULT AGENT (ADR-0366)
+ * It holds the base modules and nothing else, whatever grant rows exist. Its
+ * reach is empty; the rows it still has are listed as `inactiveGrants`
+ * (stored, not used), never as reach.
+ *
  * BROAD REACH
  * An agent whose reach covers every connected system of the instance, and
  * there are at least {@link MIN_BROAD_REACH_SYSTEMS}, holds the master key to
  * all of them. Granting that, or making such an agent the default agent, needs
  * an explicit operator confirmation and is audited (§5.7).
  */
+
+import {
+  BASE_MODULE_TOOL_NAMES,
+  isKernelCapabilityGrantId,
+  kernelCapabilityEntries,
+} from '@idaria/orchestrator';
 
 export type SideEffect = 'read' | 'write' | 'none';
 
@@ -88,8 +105,45 @@ export interface ReachSystem {
   readonly via: readonly string[];
 }
 
+/** ADR-0366 — a granted kernel capability (`kernel:<capability>`). */
+export interface ReachKernelCapability {
+  /** The grant id, `kernel:<capability>`. */
+  readonly id: string;
+  readonly name: string;
+  /** The kernel tools it unlocks. */
+  readonly tools: readonly string[];
+}
+
+/**
+ * ADR-0366 — a grant the instance default agent has stored but does not use
+ * (`plugin:<id>`, `kernel:<capability>`, `mcp:<server id>/<tool>`).
+ */
+export interface ReachInactiveGrant {
+  readonly key: string;
+  readonly type: 'plugin' | 'kernel_capability' | 'mcp_tool';
+  /** The plugin id, kernel grant id or MCP server id. */
+  readonly ref: string;
+  /** Display name; the id when it is not known (an uninstalled plugin). */
+  readonly name: string;
+  /** For `mcp_tool`: the tool. */
+  readonly tool?: string;
+}
+
+export interface ReachOptions {
+  /** ADR-0366 — the agent is the instance default agent: base modules only. */
+  readonly instanceDefault?: boolean;
+}
+
 export interface AgentReach {
   readonly systems: readonly ReachSystem[];
+  /** ADR-0366 — granted kernel capabilities; empty for the instance default. */
+  readonly kernelCapabilities: readonly ReachKernelCapability[];
+  /** ADR-0366 — the tools every agent holds without a grant. */
+  readonly baseModules: readonly string[];
+  /** ADR-0366 — the agent is the instance default and holds the base modules only. */
+  readonly instanceDefault: boolean;
+  /** ADR-0366 — stored grants of the instance default that are not used. Empty for every other agent. */
+  readonly inactiveGrants: readonly ReachInactiveGrant[];
   /** All connected systems of the instance. */
   readonly connectedSystems: number;
   /** The reach covers every connected system (and there is at least one). */
@@ -123,16 +177,39 @@ export function discoveredMcpTools(discovered: readonly unknown[]): ReachMcpTool
   });
 }
 
-export function computeAgentReach(env: ReachEnvironment, grants: ReachGrants): AgentReach {
+export function computeAgentReach(
+  env: ReachEnvironment,
+  grants: ReachGrants,
+  options: ReachOptions = {},
+): AgentReach {
+  const connectedSystems = env.plugins.length + env.mcpServers.length;
+  const baseModules = [...BASE_MODULE_TOOL_NAMES].sort();
+  if (options.instanceDefault === true) {
+    return {
+      systems: [],
+      kernelCapabilities: [],
+      baseModules,
+      instanceDefault: true,
+      inactiveGrants: inactiveGrantsOf(env, grants),
+      connectedSystems,
+      coversEverySystem: false,
+      broad: false,
+    };
+  }
   const held = new Set(grants.plugins.filter((p) => p.enabled).map((p) => p.pluginId));
   const systems = [
     ...pluginSystems(env.plugins, held),
     ...mcpSystems(env.mcpServers, grants, held),
   ];
-  const connectedSystems = env.plugins.length + env.mcpServers.length;
   const coversEverySystem = connectedSystems > 0 && systems.length === connectedSystems;
   return {
     systems,
+    kernelCapabilities: kernelCapabilityEntries()
+      .filter((entry) => held.has(entry.id))
+      .map((entry) => ({ id: entry.id, name: entry.name, tools: entry.tools })),
+    baseModules,
+    instanceDefault: false,
+    inactiveGrants: [],
     connectedSystems,
     coversEverySystem,
     broad: coversEverySystem && connectedSystems >= MIN_BROAD_REACH_SYSTEMS,
@@ -142,6 +219,29 @@ export function computeAgentReach(env: ReachEnvironment, grants: ReachGrants): A
 /** A change that makes an agent's reach broad needs the operator's confirmation. */
 export function requiresBroadReachConfirmation(before: AgentReach, after: AgentReach): boolean {
   return after.broad && !before.broad;
+}
+
+/** Every grant row the instance default keeps without using it. */
+function inactiveGrantsOf(env: ReachEnvironment, grants: ReachGrants): ReachInactiveGrant[] {
+  const pluginNames = new Map(env.plugins.map((p) => [p.id, p.name]));
+  const kernelNames = new Map(kernelCapabilityEntries().map((entry) => [entry.id, entry.name]));
+  const serverNames = new Map(env.mcpServers.map((s) => [s.id, s.name]));
+  const rows: ReachInactiveGrant[] = [
+    ...new Set(grants.plugins.filter((p) => p.enabled).map((p) => p.pluginId)),
+  ].map((id) =>
+    isKernelCapabilityGrantId(id)
+      ? { key: id, type: 'kernel_capability', ref: id, name: kernelNames.get(id) ?? id }
+      : { key: `plugin:${id}`, type: 'plugin', ref: id, name: pluginNames.get(id) ?? id },
+  );
+  const tools = grants.mcpToolGrants.map((g): ReachInactiveGrant => ({
+    key: `mcp:${g.mcpServerId}/${g.toolName}`,
+    type: 'mcp_tool',
+    ref: g.mcpServerId,
+    name: serverNames.get(g.mcpServerId) ?? g.mcpServerId,
+    tool: g.toolName,
+  }));
+  const unique = new Map([...rows, ...tools].map((g) => [g.key, g]));
+  return [...unique.values()].sort((a, b) => a.key.localeCompare(b.key));
 }
 
 function pluginSystems(plugins: readonly ReachPlugin[], held: ReadonlySet<string>): ReachSystem[] {

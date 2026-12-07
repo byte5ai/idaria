@@ -310,6 +310,8 @@ export function createOpenAiResponsesProvider(
         session_id: randomUUID(),
       },
       body: JSON.stringify(toRequestBody(req)),
+      // The caller's abort cancels the request and the stream it returns.
+      ...(req.signal !== undefined ? { signal: req.signal as AbortSignal } : {}),
     });
     if (!res.ok || res.body === null) {
       const body = await res.text().catch(() => '');

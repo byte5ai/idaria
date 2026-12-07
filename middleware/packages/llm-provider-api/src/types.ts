@@ -157,6 +157,19 @@ export interface SystemBlock {
   readonly cache?: boolean;
 }
 
+/**
+ * The part of a WHATWG `AbortSignal` this contract relies on. Named here
+ * because the package carries no DOM or Node types; every `AbortSignal`
+ * (Node, browsers, `AbortSignal.any`/`timeout`) satisfies it, and an adapter
+ * hands the caller's object to its transport unchanged.
+ */
+export interface LlmAbortSignal {
+  readonly aborted: boolean;
+  readonly reason?: unknown;
+  addEventListener(type: 'abort', listener: () => void, options?: { readonly once?: boolean }): void;
+  removeEventListener(type: 'abort', listener: () => void): void;
+}
+
 export interface LlmRequest {
   /** Bare vendor model id (e.g. `claude-opus-4-8`, `gpt-5.5`). Resolving
    *  registry refs (`anthropic:…`, `class:frontier`) happens BEFORE the
@@ -178,6 +191,15 @@ export interface LlmRequest {
    *  them. The one sanctioned escape hatch for vendor preview features — keep
    *  it short and provider-neutral at the call site (pass a documented const). */
   readonly betas?: ReadonlyArray<string>;
+  /**
+   * Aborted: the caller no longer waits for this call. An adapter passes it
+   * to its transport (SDK request option, `fetch`), so the vendor request is
+   * cancelled and stops costing tokens. A best-effort hint like the others
+   * here (ADR-0085): an adapter without a way to cancel ignores it, so a
+   * caller that must stop waiting keeps its own timeout. Never serialised
+   * into the request body.
+   */
+  readonly signal?: LlmAbortSignal;
   /**
    * Reasoning-effort level (#1033). A NORMALIZED vocabulary: each adapter maps
    * it to its vendor's parameter (Anthropic `output_config.effort`, OpenAI
