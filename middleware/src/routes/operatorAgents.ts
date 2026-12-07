@@ -1362,14 +1362,14 @@ export function refuseConflictingTeamRetarget(
   return false;
 }
 
-/** A `{ status: 'rejected' }` run result carries its reason in `detail`. The
- *  runner RESOLVES with it instead of rejecting, so a bare `.catch()` would
- *  drop it silently. */
 /** #2459 N4 — the run ended with the app installed. */
 function runInstalled(result: unknown): boolean {
   return typeof result === 'object' && result !== null && (result as { status?: unknown }).status === 'installed';
 }
 
+/** A `{ status: 'rejected' }` run result carries its reason in `detail`. The
+ *  runner RESOLVES with it instead of rejecting, so a bare `.catch()` would
+ *  drop it silently. */
 function rejectedRunDetail(result: unknown): string | null {
   if (typeof result !== 'object' || result === null) return null;
   const record = result as { status?: unknown; detail?: unknown; reason?: unknown };
@@ -1503,7 +1503,9 @@ function startProvisioningRun(
     /**
      * The run was refused, failed, halted or stopped: whatever installs the
      * app later is not this request's doing (#2459 N4). Not called for
-     * `installed`.
+     * `installed`. A `halted` run that resumes after a sign-in and installs
+     * within the note's lifetime then has an unknown inviter: fails closed
+     * (only the team of a lead available to everyone comes along).
      */
     readonly onNoInstall?: () => void;
   },

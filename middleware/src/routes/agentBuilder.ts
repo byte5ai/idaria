@@ -70,9 +70,6 @@ import {
   unconfirmedRefusal,
   type BroadReachCheck,
 } from '../agents/broadReachGate.js';
-
-/** #2459 2g — `confirmTokenIn` already answered 400. */
-const INVALID_TOKEN: unique symbol = Symbol('invalid confirmToken');
 import type { ReachSources } from '../agents/agentReachSources.js';
 
 import {
@@ -153,6 +150,9 @@ import type { AgentTeamStore } from '../agentTeams/agentTeamStore.js';
 import { NO_TEAM, teamViewOf, type AgentTeamView } from '../agentTeams/teamView.js';
 import type { PublicMcpKeyBindingAdminStore } from '../mcp/publicMcpKeyBindingsAdmin.js';
 import { withBroadReachLock } from '../agents/broadReachLock.js';
+
+/** #2459 2g — `confirmTokenIn` already answered 400. */
+const INVALID_TOKEN: unique symbol = Symbol('invalid confirmToken');
 
 /** Fields a working-mode request could use to bring an identity along. */
 const WORKING_MODE_IDENTITY_FIELDS = [
