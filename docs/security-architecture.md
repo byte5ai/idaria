@@ -905,7 +905,13 @@ not read).
   to its own chat agent: a lookup in the live agent registry, no model, no
   routing. An unknown, disabled or unbuilt agent has no envelope, and no
   other agent is returned in its place. Only system modules get it (the
-  canvas presentation helper `@idaria/ui-orchestrator`).
+  canvas presentation helper `@idaria/ui-orchestrator`). The envelope's agent
+  is the `chatAgent@1` facade (ADR-0408, #2550), never the kernel agent, and
+  its turns follow ADR-0409 rules 4, 5 and 7: the user only from the kernel
+  (agent turn or handed turn), no identity from the module's scope
+  (`mcpUnattended` kept), no `fastLaneCall`. The facade starts the kernel
+  stream at its first advance, so what the module puts on its scope right
+  after the call (`canvasSentinelSink`) still reaches the turn.
 - **The canvas helper is reached only after the check.** The dispatcher
   resolves an addressed turn (`resolveAgent`: enabled, available to this
   sender here) first; only a `bound` agent is handed to the channel's
@@ -1055,6 +1061,18 @@ once into plain data before the origin check (no getter can answer the check
 and the kernel differently), and a plugin cannot `replace` a service name the
 kernel decorates (`ServiceRegistry.replace`). Residual risk: the facades are a
 contract boundary, not process isolation.
+
+#2527 — a plugin that is not bundled borrows `graphPool` as a facade too: a
+frozen object with `query` and `connect` (`end` refuses), and from `connect()`
+a client with `query` and `release`, every statement through the table guard
+(`borrowedPool.ts`). Bundled modules keep the lifecycle-guarded pool. The model
+gateway wrappers (`modelGatewayServices.ts`) wrap provider plugins' objects,
+not kernel objects, and stay as they are. #2552 — `routinesIntegration@1` is
+handed out per calling plugin (`scopedRoutinesIntegration.ts`): filing a
+routine turn (`userId`, `canTargetOthers`), registering a proactive sender,
+moving a routine's delivery ref and pressing its card buttons are refused
+unless the caller is a channel plugin that holds the channel (ADR-0302 claim,
+ADR-0409 rule 4); refusals are `[security-audit]` log lines.
 
 ### Recipient grants: where a proactive message may go (criterion 24)
 
@@ -1262,9 +1280,19 @@ The surfaces that boundary must cover, and how each one does:
   in either mode it sees nothing. So does an in-process turn that carries no
   isolation (context-free: web, API).
 - **Plugin `KnowledgeGraphAccessor`:** `searchTurns` and
-  `findEntityCapturedTurns` read the turn's `graphReadScope` holder and search
-  inside it. With no boundary set (outside a turn, or before the turn's
-  boundary is bound) they throw `GraphServiceRefusedError` (ADR-0044).
+  `findEntityCapturedTurns` read the turn's boundary and search inside it.
+  With no boundary set (outside a turn, or before the turn's boundary is
+  bound) they throw `GraphServiceRefusedError` (ADR-0044).
+- **Where the boundary is read (#2551, ADR-0409):** the memory binding writes
+  the boundary into the turn scope's `graphReadScope` holder and onto the
+  kernel's record of the agent turn (`publishAgentTurnGraphRead`), with the
+  shield, the turn id and the own conversation. Every boundary reader (the
+  bounded graph services, the node viewer, the process tools) asks the
+  kernel's record (`kernelGraphReadView`), never the scope a plugin can run
+  code under: a boundary in a scope alone is none, a plugin's own account
+  (`runForNoAgent`) and an acting scope of another agent read none, a hook
+  after the turn ended reads within its turn's. A scope may add a shield,
+  never lift the turn's.
 - **Plugin services (ADR-0044):** `ctx.services.get('knowledgeGraph' |
   'processMemory' | 'memoryStore')` hands a plugin a bounded form
   (`boundedGraphServices.ts`). Turn, session, neighbour, plan and process
