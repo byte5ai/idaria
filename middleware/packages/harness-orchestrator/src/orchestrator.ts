@@ -12736,7 +12736,7 @@ export class Orchestrator {
           input_schema: inner.input_schema,
           via: tool.name,
           ...(tool.agentId !== undefined ? { agentId: tool.agentId } : {}),
-          invoke: (input: unknown) => inner.handle(input),
+          invoke: (input: unknown) => this.invokeFastPathSubAgentTool(tool, inner, input),
         });
       }
     }
@@ -12753,6 +12753,18 @@ export class Orchestrator {
    * refuses, and the fast path misses to the agent.
    */
   private async invokeFastPathMcpTool(tool: DomainTool, input: unknown): Promise<string> {
+    this.assertFastPathToolOffered(tool);
+    if (!turnContext.current()?.mcpUserKey) {
+      throw new Error(`fast path: no attributable caller for ${tool.name}`);
+    }
+    return tool.handle(input);
+  }
+
+  /**
+   * The checks a model turn makes on a domain tool before it runs: still THIS
+   * instance's tool, still offered, plugin ready and granted.
+   */
+  private assertFastPathToolOffered(tool: DomainTool): void {
     const name = tool.name;
     if (this.domainToolsByName.get(name) !== tool || !this.offeredToolNames().has(name)) {
       throw new Error(`fast path: tool ${name} is no longer offered`);
@@ -12760,10 +12772,24 @@ export class Orchestrator {
     if (!this.isToolAvailable(tool.agentId) || !this.isDomainToolGranted(tool)) {
       throw new Error(`fast path: tool ${name} is not available to this agent`);
     }
+  }
+
+  /**
+   * Run a sub-agent's own tool for the deterministic fast path — `via` its
+   * domain tool, outside a model turn — with the checks a model turn would
+   * make on that domain tool ({@link assertFastPathToolOffered}) and, like an
+   * MCP read, only with an attributable caller of the kernel's turn scope.
+   */
+  private async invokeFastPathSubAgentTool(
+    tool: DomainTool,
+    inner: { readonly name: string; handle(input: unknown): Promise<string> },
+    input: unknown,
+  ): Promise<string> {
+    this.assertFastPathToolOffered(tool);
     if (!turnContext.current()?.mcpUserKey) {
-      throw new Error(`fast path: no attributable caller for ${name}`);
+      throw new Error(`fast path: no attributable caller for ${inner.name}`);
     }
-    return tool.handle(input);
+    return inner.handle(input);
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

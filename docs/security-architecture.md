@@ -1010,6 +1010,27 @@ versioned name only the declared major), never a pool-shaped capability, never
 a raw model client or provider pool (whatever kind the draft claims), and
 resolved as the draft plugin. A manifest that cannot be read declares nothing.
 
+### Kernel services a plugin resolves are contract facades (ADR-0408)
+
+A kernel object handed to a plugin as a service is a new, frozen facade with
+exactly the members of its SDK contract, never a `Proxy` or a reference to the
+kernel object; the kernel's own reads keep the object. `chatAgent@1` gives a
+plugin `{ agent }` with `chat`, `chatStream`, `holdsContentUntilVerdict`,
+`offeredToolNames`, `offeredToolDefinitions` (`channels/pluginServiceFacades.ts`):
+every turn input passes the origin check (ADR-0302), tool definitions are
+copies, and a definition's `invoke` re-checks its tool like a model turn would
+(this agent's tool, offered, plugin ready and granted; MCP tools also need an
+attributable caller of the kernel's turn scope). `channelResolver@1` gives
+`resolve` / `resolveAgent`; arguments are read once as plain strings, and an
+answer holds only the fields of `ChannelResolveResult`, with `chatAgent` as the
+facade above. `test/pluginServiceFacades.test.ts` walks own keys, symbols,
+getters and prototypes of both facades and their answers and fails when a kernel
+object is reachable or a wrapper module uses a `Proxy`. A stated turn is read
+once into plain data before the origin check (no getter can answer the check
+and the kernel differently), and a plugin cannot `replace` a service name the
+kernel decorates (`ServiceRegistry.replace`). Residual risk: the facades are a
+contract boundary, not process isolation.
+
 ### Recipient grants: where a proactive message may go (criterion 24)
 
 A trigger posts into the conversation it was created in, or into a target an

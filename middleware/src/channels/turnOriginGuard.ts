@@ -10,10 +10,12 @@
 // `channelResolver@1` answer, `CoreApi.handleTurnStream` — is wrapped per
 // calling plugin, and a foreign origin is dropped before the turn runs.
 
-import type { ChatAgent, ChatTurnInput, ChannelUserKind } from '@idaria/channel-sdk';
+import type { ChannelBindingResolver, ChatAgent, ChatTurnInput, ChannelUserKind } from '@idaria/channel-sdk';
 import type { ServiceCaller } from '@idaria/plugin-api';
 
 import { KERNEL_SERVICE_CALLER } from '../platform/serviceRegistry.js';
+
+import { channelResolverFacade, chatAgentFacade, type KernelChannelResolver } from './pluginServiceFacades.js';
 
 /** The Public API channel plugin, the one channel that may state an `api` origin (ADR-0182). */
 export const PUBLIC_API_CHANNEL_ID = '@idaria/channel-api';
@@ -78,20 +80,12 @@ export function guardTurnInputOrigin<T extends Pick<ChatTurnInput, 'origin' | 'c
   return Object.fromEntries(Object.entries(input).filter(([key]) => !drop.includes(key))) as T;
 }
 
-/** A `ChatAgent` whose `chat` / `chatStream` drop an origin `pluginId` may not state. */
+/**
+ * A `ChatAgent` whose `chat` / `chatStream` drop an origin `pluginId` may not
+ * state. ADR-0408: a facade with the SDK members only, never the kernel agent.
+ */
 export function guardChatAgent(agent: ChatAgent, pluginId: string, mayState: OriginTypeCheck, log: Log): ChatAgent {
-  const guard = (input: ChatTurnInput): ChatTurnInput => guardTurnInputOrigin(input, pluginId, mayState, log);
-  return new Proxy(agent, {
-    get(target, prop) {
-      if (prop === 'chat') return (input: ChatTurnInput) => target.chat(guard(input));
-      if (prop === 'chatStream') {
-        return (input: ChatTurnInput, ...rest: unknown[]) =>
-          (target.chatStream as (i: ChatTurnInput, ...r: unknown[]) => unknown)(guard(input), ...rest);
-      }
-      const value: unknown = Reflect.get(target, prop, target);
-      return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
-    },
-  });
+  return chatAgentFacade(agent, (input) => guardTurnInputOrigin(input, pluginId, mayState, log));
 }
 
 const isKernel = (caller: ServiceCaller): boolean => caller.pluginId === KERNEL_SERVICE_CALLER.pluginId;
@@ -109,36 +103,21 @@ export function chatAgentBundleFor<B extends { readonly agent: ChatAgent }>(
   log: Log,
 ): B | { readonly agent: ChatAgent } {
   if (isKernel(caller)) return bundle;
-  return { agent: guardChatAgent(bundle.agent, caller.agentId, mayState, log) };
+  return Object.freeze({ agent: guardChatAgent(bundle.agent, caller.agentId, mayState, log) });
 }
 
-interface ResolverLike {
-  resolve(...args: never[]): unknown;
-}
-
-/** `channelResolver@1` for one caller: the `chatAgent` of every answer is guarded. */
-export function channelResolverFor<R extends ResolverLike>(
+/**
+ * `channelResolver@1` for one caller. The kernel's own reads get the resolver.
+ * A plugin gets the SDK's `ChannelBindingResolver` (ADR-0408): `resolve` and
+ * `resolveAgent`, answers with the SDK's fields only, and the `chatAgent` of
+ * every answer guarded.
+ */
+export function channelResolverFor<R extends KernelChannelResolver>(
   resolver: R,
   caller: ServiceCaller,
   mayState: OriginTypeCheck,
   log: Log,
-): R {
+): R | ChannelBindingResolver {
   if (isKernel(caller)) return resolver;
-  return new Proxy(resolver, {
-    get(target, prop) {
-      const value: unknown = Reflect.get(target, prop, target);
-      if (prop !== 'resolve' || typeof value !== 'function') {
-        return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
-      }
-      return (...args: unknown[]) => {
-        const result = (value as (...a: unknown[]) => unknown).apply(target, args);
-        const wrap = (r: unknown): unknown => {
-          if (r === null || typeof r !== 'object') return r;
-          const chatAgent = (r as { chatAgent?: ChatAgent }).chatAgent;
-          return chatAgent ? { ...r, chatAgent: guardChatAgent(chatAgent, caller.agentId, mayState, log) } : r;
-        };
-        return result instanceof Promise ? result.then(wrap) : wrap(result);
-      };
-    },
-  });
+  return channelResolverFacade(resolver, (agent) => guardChatAgent(agent, caller.agentId, mayState, log));
 }
