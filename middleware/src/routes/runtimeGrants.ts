@@ -3,7 +3,7 @@ import type { Request, Response, Router } from 'express';
 import type { SqlPermission } from '@idaria/plugin-api';
 
 import type { ActivationErrorCode, MissingGrant } from '../api/admin-v1.js';
-import { kernelCapabilityEntries, type KernelCapabilityEntry } from '@idaria/orchestrator';
+import { kernelCapabilityEntries, kernelCapabilityGrantId, type KernelCapabilityEntry } from '@idaria/orchestrator';
 
 import {
   declaredKernelCapabilitiesOf,
@@ -12,6 +12,8 @@ import {
   readGrantGap,
 } from '../plugins/grantGap.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
+import { MAX_REVISION_LENGTH, grantsRevision } from './runtimeGrantsRevision.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import { LedgerAlreadyOwnedError } from '../platform/pluginSqlGrantStore.js';
 import type { PublicPathGrantRegistry } from '../platform/publicPathGrants.js';
@@ -109,6 +111,9 @@ export interface GrantRouteDeps {
   sqlGrantStore?: PluginSqlGrantStore;
   /** ADR-0407 — operator grants of kernel capabilities without an agent. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** #2522 — removes the plugin's own sandbox once a consent change revoked
+   *  `kernel:sandbox`. Best effort; never throws. */
+  tearDownPluginSandbox?: PluginSandboxTeardown;
   /** Tear the running instance down and bring it back up so the grant takes
    *  effect with no restart. `InstallService.reactivate` records the truthful
    *  outcome in the registry (#799), which is where {@link buildGrantsView}
@@ -192,6 +197,10 @@ export interface GrantsView {
   readonly last_activation_error_at: string | null;
   /** #1456 — classified reason; `null` unless the plugin is `errored`. */
   readonly last_activation_error_code: ActivationErrorCode | null;
+  /** idaria-admin#51 — the revision of the consent on record; a `PUT` that
+   *  sends it back is refused with 409 once it is stale. `null` when the
+   *  consent could not be read. */
+  readonly revision: string | null;
 }
 
 /** `{ code, message }` — the shape every route in this tree answers errors with. */
@@ -210,6 +219,9 @@ export interface GrantRequest {
   readonly tlsTrust?: readonly TlsTrustRequestEntry[];
   /** ADR-0407 — the COMPLETE granted set, like `publicPaths`. */
   readonly kernelCapabilities?: readonly string[];
+  /** idaria-admin#51 — the `revision` of the view the change was made on
+   *  (`expected_revision`, as in ADR-0216/0277). Absent: applied unchecked. */
+  readonly expectedRevision?: string;
 }
 
 /** #825 — re-exported from `plugins/grantGap.ts`, which owns the manifest reads
@@ -231,6 +243,10 @@ export async function buildGrantsView(
   const entry = deps.installedRegistry.get(id);
   const optionalRequires =
     deps.catalog?.get(id)?.plugin.optional_requires ?? [];
+  // idaria-admin#51 — read BEFORE the grants the view shows: a change landing
+  // between the two reads then makes the view's revision stale (409 on save),
+  // never a fresh revision on top of old grants.
+  const revision = await readGrantsRevision(deps, id);
 
   // #825 — the manifest reads, the store reads and the missing-grant rule all
   // come from `readGrantGap`, which the install job's `activation_state` calls
@@ -281,7 +297,17 @@ export async function buildGrantsView(
     last_activation_error: entry?.last_activation_error ?? null,
     last_activation_error_at: entry?.last_activation_error_at ?? null,
     last_activation_error_code: activationResultOf(entry)?.error_code ?? null,
+    revision,
   };
+}
+
+/** The revision of the consent on record, `null` when it cannot be read. */
+async function readGrantsRevision(deps: GrantRouteDeps, id: string): Promise<string | null> {
+  try {
+    return grantsRevision(await readGrantSnapshot(deps, id));
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -640,13 +666,32 @@ export function parseGrantBody(raw: unknown): GrantRequest | GrantError {
       message: 'body must be an object with `sql`, `public_paths`, `tls_trust` and/or `kernel_capabilities`',
     };
   }
-  const body = raw as { sql?: unknown; public_paths?: unknown; tls_trust?: unknown; kernel_capabilities?: unknown };
+  const body = raw as {
+    sql?: unknown;
+    public_paths?: unknown;
+    tls_trust?: unknown;
+    kernel_capabilities?: unknown;
+    expected_revision?: unknown;
+  };
   const request: {
     sql?: boolean;
     publicPaths?: string[];
     tlsTrust?: TlsTrustRequestEntry[];
     kernelCapabilities?: string[];
+    expectedRevision?: string;
   } = {};
+
+  if (body.expected_revision !== undefined) {
+    const expected = body.expected_revision;
+    if (typeof expected !== 'string' || expected.length === 0 || expected.length > MAX_REVISION_LENGTH) {
+      return {
+        status: 400,
+        code: 'runtime.invalid_grants',
+        message: 'body.expected_revision must be the `revision` of the grants view',
+      };
+    }
+    request.expectedRevision = expected;
+  }
 
   if (body.sql !== undefined) {
     if (typeof body.sql !== 'boolean') {
@@ -793,6 +838,7 @@ async function commitGrantsExclusively(
       err instanceof Error ? err.message : err,
     );
   }
+  if (!assertRevisionCurrent(request, before, res)) return null;
 
   try {
     await applyGrants(deps, id, request, actorOf(req));
@@ -816,6 +862,7 @@ async function commitGrantsExclusively(
   }
 
   await auditGrantChange(deps, req, id, before);
+  await tearDownRevokedPluginSandbox(deps, id, request);
 
   // TAKE EFFECT NOW, NOT AT NEXT BOOT.
   //
@@ -863,6 +910,54 @@ async function commitGrantsExclusively(
   }
 
   return buildGrantsView(deps, id);
+}
+
+/**
+ * idaria-admin#51 — a change made on a stale view is refused, so it cannot put
+ * back what was revoked since. Answers the response itself and returns false.
+ * A change that names no revision passes.
+ */
+function assertRevisionCurrent(
+  request: GrantRequest,
+  before: GrantSnapshot | undefined,
+  res: Response,
+): boolean {
+  if (request.expectedRevision === undefined) return true;
+  if (before === undefined) {
+    res.status(503).json({
+      code: 'runtime.grants_unreadable',
+      message: 'the current consent could not be read, so the change could not be checked against it — try again',
+    });
+    return false;
+  }
+  const current = grantsRevision(before);
+  if (current === request.expectedRevision) return true;
+  // The ADR-0216/0277 conflict shape, with this router's `{ code, message }`.
+  res.status(409).json({
+    code: 'runtime.grants_revision_conflict',
+    message: 'the grants changed since this view was loaded — reload them and make the change again',
+    expected_revision: request.expectedRevision,
+    current_revision: current,
+  });
+  return false;
+}
+
+const SANDBOX_GRANT_ID = kernelCapabilityGrantId('sandbox');
+
+/**
+ * #2522 — a written change that leaves `kernel:sandbox` ungranted removes the
+ * plugin's own sandbox. Not conditioned on the prior state: the grant read
+ * fails closed to "none", so a revoke during a read hiccup would otherwise
+ * leave the container; a plugin without one costs one registry read.
+ */
+async function tearDownRevokedPluginSandbox(
+  deps: GrantRouteDeps,
+  id: string,
+  request: GrantRequest,
+): Promise<void> {
+  if (!deps.tearDownPluginSandbox || request.kernelCapabilities === undefined) return;
+  if (request.kernelCapabilities.includes(SANDBOX_GRANT_ID)) return;
+  await deps.tearDownPluginSandbox(id, 'revoke');
 }
 
 /**

@@ -168,6 +168,8 @@ function makeHarness(
     declareCaps?: readonly string[];
     /** ADR-0407 — kernel-capability grant rows on record before the install. */
     capRows?: Set<string>;
+    /** #2522 — collects the plugin-sandbox teardowns the install asked for. */
+    sandboxTeardowns?: Array<readonly [string, string]>;
     withHook?: boolean;
     afterActivate?: (agentId: string, harness: Harness) => Promise<void>;
   } = {},
@@ -232,6 +234,14 @@ function makeHarness(
               for (const c of removed) opts.capRows?.delete(c);
               return Promise.resolve(removed);
             },
+          },
+        }
+      : {}),
+    ...(opts.sandboxTeardowns
+      ? {
+          tearDownPluginSandbox: (pluginId: string, cause: string) => {
+            opts.sandboxTeardowns?.push([pluginId, cause]);
+            return Promise.resolve();
           },
         }
       : {}),
@@ -572,10 +582,14 @@ void describe('#825 — errored and failed stay different answers', () => {
 
   void it('ADR-0407: a fresh install starts with no kernel-capability grant an earlier install left', async () => {
     const capRows = new Set(['kernel:sandbox']);
-    const h = makeHarness({ grantSql: true, grantPath: true, declareCaps: ['kernel:sandbox'], capRows });
+    const sandboxTeardowns: Array<readonly [string, string]> = [];
+    const h = makeHarness({ grantSql: true, grantPath: true, declareCaps: ['kernel:sandbox'], capRows, sandboxTeardowns });
     const job = await install(h);
     assert.equal(job.state, 'active');
     assert.equal(capRows.size, 0);
+    // #2522 — nor with a sandbox an earlier install under this id left.
+    assert.equal(sandboxTeardowns.length, 1);
+    assert.equal(sandboxTeardowns[0]![1], 'install');
     assert.deepEqual(job.activation_state?.missing, [{ kind: 'kernel_capability', capability: 'kernel:sandbox' }]);
   });
 

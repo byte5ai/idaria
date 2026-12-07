@@ -98,33 +98,79 @@ export function capabilityIdOfGrant(grantId: string): KernelCapabilityId | undef
   return grantId.slice('kernel:'.length) as KernelCapabilityId;
 }
 
+/**
+ * #2523 — how long the gate waits for the grant before it refuses the call.
+ * One indexed row read; a database slower than this must not hold a tool call
+ * without bound. Refusing is the safe direction: the call is refused with the
+ * usual reason, and the next call reads again.
+ */
+export const KERNEL_CAPABILITY_GRANT_READ_TIMEOUT_MS = 2_000;
+
 export interface ReadKernelCapabilityGrantInput {
   readonly pluginId: string;
   /** `permissions_summary.kernel_capabilities` of the INSTALLED manifest. */
   readonly declared: readonly string[];
   readonly store: PluginKernelCapabilityGrantStore | undefined;
+  /** Default {@link KERNEL_CAPABILITY_GRANT_READ_TIMEOUT_MS}. */
+  readonly timeoutMs?: number;
+  /** Where a read that failed or timed out is reported. Default `console.warn`. */
+  readonly warn?: (line: string) => void;
 }
+
+const NOTHING_IN_EFFECT: ReadonlySet<KernelCapabilityId> = new Set<KernelCapabilityId>();
 
 /**
  * What is in effect for one plugin now: declared ∩ granted ∩ grantable, as
  * capability ids (`sandbox`), the form the gate compares with
- * `kernelCapabilityOfTool`. Never throws: the store's reads fail closed, so an
- * unreadable table means nothing is in effect.
+ * `kernelCapabilityOfTool`. Never throws and never waits longer than the
+ * timeout: a read that fails or times out means nothing is in effect.
  */
 export async function readKernelCapabilityGrant(
   input: ReadKernelCapabilityGrantInput,
 ): Promise<ReadonlySet<KernelCapabilityId>> {
   const { pluginId, declared, store } = input;
-  if (!store || declared.length === 0) return new Set();
-  const granted = await store.listForPlugin(pluginId);
+  if (!store || declared.length === 0) return NOTHING_IN_EFFECT;
+  const warn = input.warn ?? ((line: string) => console.warn(line));
+  const granted = await readWithTimeout(
+    () => store.listForPlugin(pluginId),
+    input.timeoutMs ?? KERNEL_CAPABILITY_GRANT_READ_TIMEOUT_MS,
+  );
+  if (!granted.ok) {
+    warn(
+      `[kernel-capabilities] grant read for '${pluginId}' ${granted.why} — treating as no grant, the call is refused`,
+    );
+    return NOTHING_IN_EFFECT;
+  }
   const effective = new Set<KernelCapabilityId>();
-  for (const grantId of effectiveKernelCapabilities(declared, granted)) {
+  for (const grantId of effectiveKernelCapabilities(declared, granted.value)) {
     const capability = capabilityIdOfGrant(grantId);
     if (capability !== undefined && AGENTLESS_GRANTABLE_KERNEL_CAPABILITIES.has(capability)) {
       effective.add(capability);
     }
   }
   return effective;
+}
+
+type TimedRead<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly why: string };
+
+async function readWithTimeout<T>(read: () => Promise<T>, timeoutMs: number): Promise<TimedRead<T>> {
+  let timer: NodeJS.Timeout | undefined;
+  const timedOut = new Promise<TimedRead<T>>((resolve) => {
+    // Not unref'd: the timer is the one thing that ends a read that never
+    // settles, and it is cleared as soon as the race is decided.
+    timer = setTimeout(() => resolve({ ok: false, why: `timed out after ${String(timeoutMs)} ms` }), timeoutMs);
+  });
+  // `Promise.resolve().then(read)`: a store that throws synchronously is a
+  // failed read like any other, not a rejection that skips the clean-up.
+  const attempt = Promise.resolve().then(read).then(
+    (value): TimedRead<T> => ({ ok: true, value }),
+    (err: unknown): TimedRead<T> => ({ ok: false, why: `failed: ${err instanceof Error ? err.message : String(err)}` }),
+  );
+  try {
+    return await Promise.race([attempt, timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export interface PruneInput {

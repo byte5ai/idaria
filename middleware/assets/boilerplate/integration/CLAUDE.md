@@ -208,6 +208,13 @@ Tool-Bridge versteht:
   Probe läuft nur bei Aktivierung und auf Anforderung.
 - `close()`: **5s**. Timer, Sockets, Watches, Intervals **wirklich** freigeben —
   wird beim Uninstall aufgerufen; hängende Handles blockieren Hot-Uninstall.
+- `onMigrate(ctx)` (optional): läuft beim Update auf eine neue Version, **bevor**
+  der Operator deren Kernel-Capabilities bestätigt oder gegrantet hat. Darum gilt
+  dort kein Kernel-Capability-Grant (`permissions.kernel_capabilities`,
+  ADR-0407): `ctx.tools.invoke('execute', …)` und jedes andere Kernel-Tool wird
+  in `onMigrate` abgelehnt, auch wenn die laufende Version den Grant hat. Eine
+  Migration formt Config und Secrets um; was die Sandbox braucht, gehört in
+  `activate()` oder einen Job der neuen Version.
 
 ### 10. Build-Script `scripts/build-zip.mjs`
 Im Template mitgeliefert. Pipeline:
