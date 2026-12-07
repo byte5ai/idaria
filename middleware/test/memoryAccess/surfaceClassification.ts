@@ -149,6 +149,7 @@ export const ROUTES: Readonly<Record<string, Classification>> = {
   'src/index.ts USE /api/v1/operator/agents createOperatorAgentArchetypeSettingsRouter': none('archetype settings per agent'),
   'src/index.ts USE /api/v1/operator/agents createOperatorAgentChannelIdentitiesRouter': none('channel identities of agents'),
   'src/index.ts USE /api/v1/operator/archetypes createOperatorArchetypesRouter': none('archetype catalogue'),
+  'src/index.ts USE /api/v1/operator/capabilities createOperatorCapabilitiesRouter': none('ADR-0398 — which Microsoft features the instance has (flags only); no memory'),
   'src/index.ts USE /api/v1/operator/channels createOperatorChannelsRouter': none('channel settings'),
   'src/index.ts USE /api/v1/operator/default-agents createOperatorDefaultAgentsRouter': none('default agent settings'),
   'src/index.ts USE /api/v1/operator/execution createOperatorExecutionRouter': none('execution scopes'),

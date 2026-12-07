@@ -1,8 +1,14 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { runAuthBootstrap } from '../../src/auth/bootstrap.js';
+import { runAuthBootstrap, type AuthBootstrapDeps } from '../../src/auth/bootstrap.js';
+import { commonPasswordsOf } from '../../src/auth/commonPasswords.js';
 import { verifyPassword } from '../../src/auth/passwordHasher.js';
+import {
+  createPasswordPolicy,
+  relaxedPasswordPolicy,
+  type PasswordPolicy,
+} from '../../src/auth/passwordPolicy.js';
 import { LOCAL_PROVIDER_ID } from '../../src/auth/providers/LocalPasswordProvider.js';
 import type {
   CreateFirstAdminInput,
@@ -66,10 +72,64 @@ class InMemoryUserStore implements Pick<UserStore, 'count' | 'createFirstAdmin'>
   }
 }
 
+/**
+ * `runAuthBootstrap` under the relaxed policy unless a test names another:
+ * most cases here are about the seed path, not about password strength.
+ */
+function seedWith(
+  deps: Omit<AuthBootstrapDeps, 'passwordPolicy'> & { passwordPolicy?: PasswordPolicy },
+): ReturnType<typeof runAuthBootstrap> {
+  return runAuthBootstrap({ passwordPolicy: relaxedPasswordPolicy(), ...deps });
+}
+
+describe('runAuthBootstrap under the strict policy (ADR 0396)', () => {
+  const strict = createPasswordPolicy({
+    mode: 'strict',
+    commonPasswords: commonPasswordsOf(['correcthorsebatterystaple']),
+  });
+
+  async function seedStrict(bootstrapPassword: string, bootstrapDisplayName?: string) {
+    const store = new InMemoryUserStore();
+    const logs: string[] = [];
+    const result = await seedWith({
+      userStore: store,
+      bootstrapEmail: 'ada.lovelace@example.org',
+      bootstrapPassword,
+      bootstrapDisplayName,
+      passwordPolicy: strict,
+      log: (m) => logs.push(m),
+    });
+    return { store, logs, result };
+  }
+
+  it('seeds a password that meets it', async () => {
+    const { store, result } = await seedStrict('vexing-quartz-lumber');
+    assert.equal(result.seeded, true);
+    assert.equal(store.rows.length, 1);
+  });
+
+  it('falls back to the wizard for every reason, names it and never the value', async () => {
+    const cases: Array<[password: string, reason: string]> = [
+      ['only-14-chars!', 'too_short'],
+      ['CorrectHorseBatteryStaple', 'common'],
+      ['abcabcabcabcabcabc', 'common'],
+      ['lovelace-idaria-2026', 'contains_identifier'],
+    ];
+    for (const [password, reason] of cases) {
+      const { store, logs, result } = await seedStrict(password, 'Ada Lovelace');
+      assert.deepEqual(result, { seeded: false, setupRequired: true, totalUsers: 0 }, reason);
+      assert.equal(store.firstAdminCalls, 0, `${reason}: refused before the create`);
+      const line = logs.join('\n');
+      assert.match(line, new RegExp(`strict password policy \\(${reason}:`), reason);
+      assert.ok(!line.includes(password), `${reason}: the log must not carry the password`);
+    }
+  });
+});
+
 describe('runAuthBootstrap', () => {
   it('seeds first admin from env values when users-table empty', async () => {
     const store = new InMemoryUserStore();
-    const result = await runAuthBootstrap({
+    const result = await seedWith({
       userStore: store,
       bootstrapEmail: 'admin@example.com',
       bootstrapPassword: 'pw-with-12-chars',
@@ -95,7 +155,7 @@ describe('runAuthBootstrap', () => {
 
   it('seeds through the atomic first-admin path, once', async () => {
     const store = new InMemoryUserStore();
-    await runAuthBootstrap({
+    await seedWith({
       userStore: store,
       bootstrapEmail: 'admin@example.com',
       bootstrapPassword: 'pw-with-12-chars',
@@ -112,7 +172,7 @@ describe('runAuthBootstrap', () => {
     const store = new InMemoryUserStore();
     store.otherReplicaWins = true;
     const logs: string[] = [];
-    const result = await runAuthBootstrap({
+    const result = await seedWith({
       userStore: store,
       bootstrapEmail: 'admin@example.com',
       bootstrapPassword: 'pw-with-12-chars',
@@ -130,7 +190,7 @@ describe('runAuthBootstrap', () => {
 
   it('returns setupRequired=true when env values missing + table empty', async () => {
     const store = new InMemoryUserStore();
-    const result = await runAuthBootstrap({
+    const result = await seedWith({
       userStore: store,
       bootstrapEmail: undefined,
       bootstrapPassword: undefined,
@@ -146,7 +206,7 @@ describe('runAuthBootstrap', () => {
 
   it('refuses too-short password (falls back to /setup)', async () => {
     const store = new InMemoryUserStore();
-    const result = await runAuthBootstrap({
+    const result = await seedWith({
       userStore: store,
       bootstrapEmail: 'admin@example.com',
       bootstrapPassword: 'short',
@@ -160,7 +220,7 @@ describe('runAuthBootstrap', () => {
 
   it('refuses invalid email (falls back to /setup)', async () => {
     const store = new InMemoryUserStore();
-    const result = await runAuthBootstrap({
+    const result = await seedWith({
       userStore: store,
       bootstrapEmail: 'not-an-email',
       bootstrapPassword: 'long-enough-pw',
@@ -175,7 +235,7 @@ describe('runAuthBootstrap', () => {
     const store = new InMemoryUserStore();
     // Pre-existing user
     store.seed('existing@example.com', 'setup_wizard');
-    const result = await runAuthBootstrap({
+    const result = await seedWith({
       userStore: store,
       bootstrapEmail: 'admin@example.com',
       bootstrapPassword: 'pw-with-12-chars',
@@ -194,7 +254,7 @@ describe('runAuthBootstrap', () => {
     const store = new InMemoryUserStore();
     const password = 's'.repeat(1022) + '\u{1F511}';
     assert.equal(password.length, 1024);
-    const result = await runAuthBootstrap({
+    const result = await seedWith({
       userStore: store,
       bootstrapEmail: 'admin@example.com',
       bootstrapPassword: password,
@@ -208,7 +268,7 @@ describe('runAuthBootstrap', () => {
   it('stops the boot on a password over 1024 code units and creates no account', async () => {
     const store = new InMemoryUserStore();
     await assert.rejects(
-      runAuthBootstrap({
+      seedWith({
         userStore: store,
         bootstrapEmail: 'admin@example.com',
         bootstrapPassword: 's'.repeat(1025),
@@ -224,7 +284,7 @@ describe('runAuthBootstrap', () => {
   it('an over-long value is ignored once users exist (nothing would be seeded)', async () => {
     const store = new InMemoryUserStore();
     store.seed('existing@example.com', 'setup_wizard');
-    const result = await runAuthBootstrap({
+    const result = await seedWith({
       userStore: store,
       bootstrapEmail: 'admin@example.com',
       bootstrapPassword: 's'.repeat(1025),
@@ -237,7 +297,7 @@ describe('runAuthBootstrap', () => {
   it('refuses an address with an empty local part or domain (#1321)', async () => {
     for (const bootstrapEmail of ['a@', '@b']) {
       const store = new InMemoryUserStore();
-      const result = await runAuthBootstrap({
+      const result = await seedWith({
         userStore: store,
         bootstrapEmail,
         bootstrapPassword: 'long-enough-password-1',

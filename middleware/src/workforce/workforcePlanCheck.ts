@@ -58,7 +58,8 @@ function normalise(plan: WorkforcePlan): WorkforcePlan {
 /** An agent a text may name: of the plan or of the instance. */
 interface Colleague {
   readonly slug: string;
-  readonly name: string;
+  /** Every name it goes by: for an agent that exists also its stored display name, which a plan does not rename. */
+  readonly names: readonly string[];
 }
 
 /** A name shorter than this is too likely an ordinary word ("HR", "IT"). */
@@ -90,14 +91,18 @@ function mentions(text: string, value: string): boolean {
  * holds is not somebody else.
  */
 function namedColleagues(text: string, self: string, others: readonly Colleague[]): string[] {
-  const own = others.find((other) => other.slug === self)?.name.toLowerCase() ?? '';
+  const ownWords = new Set(
+    (others.find((other) => other.slug === self)?.names ?? []).flatMap((name) => name.toLowerCase().split(/\s+/)),
+  );
+  const forms = (name: string): string[] => {
+    const words = name.trim().split(/\s+/);
+    return [name.trim(), ...(words.length > 1 && words[0] ? [words[0]] : [])];
+  };
   return others
     .filter((other) => other.slug !== self)
     .filter((other) => {
-      const words = other.name.trim().split(/\s+/);
-      const first = words.length > 1 ? words[0] : undefined;
-      const candidates = [other.slug, other.name.trim(), ...(first ? [first] : [])].filter(
-        (value) => value.length >= MIN_NAME_LENGTH && !own.split(/\s+/).includes(value.toLowerCase()),
+      const candidates = [other.slug, ...other.names.flatMap(forms)].filter(
+        (value) => value.length >= MIN_NAME_LENGTH && !ownWords.has(value.toLowerCase()),
       );
       return candidates.some((value) => mentions(text, value));
     })
@@ -365,11 +370,17 @@ export function checkWorkforcePlan(raw: unknown, inventory: WorkforceInventory):
 
   const existingBySlug = new Map(inventory.agents.map((agent) => [agent.slug, agent]));
   // Everybody a text could name: the plan's agents first, then the instance's.
+  // An agent that exists keeps its stored name whatever the plan calls it
+  // (a plan does not rename), so a text may name it by either.
+  const storedNames = (agent: InventoryAgent): string[] => [...new Set([agent.identity?.display_name ?? agent.name, agent.name])];
   const colleagues: Colleague[] = [
-    ...plan.agents.map((agent) => ({ slug: agent.slug, name: agent.name })),
+    ...plan.agents.map((agent) => {
+      const existing = existingBySlug.get(agent.slug);
+      return { slug: agent.slug, names: [...new Set([agent.name, ...(existing ? storedNames(existing) : [])])] };
+    }),
     ...inventory.agents
       .filter((agent) => !plan.agents.some((planned) => planned.slug === agent.slug))
-      .map((agent) => ({ slug: agent.slug, name: agent.identity?.display_name ?? agent.name })),
+      .map((agent) => ({ slug: agent.slug, names: storedNames(agent) })),
   ];
   const seen = new Set<string>();
   plan.agents.forEach((agent, index) => {
