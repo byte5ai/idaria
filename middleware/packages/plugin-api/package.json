@@ -1,19 +1,21 @@
 {
   "name": "@idaria/plugin-api",
   "version": "1.120.0",
-  "private": true,
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "!dist/**/*.map",
+    "!dist/**/*.tsbuildinfo",
+    "CHANGELOG.md"
+  ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     }
   },
-  "files": [
-    "dist"
-  ],
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
@@ -25,6 +27,15 @@
   "engines": {
     "node": ">=20"
   },
-  "description": "Shared type contract for @byte5/harness plugins. Imported by the harness kernel and by every plugin package.",
-  "license": "MIT"
+  "description": "The plugin contract of idaria: the types and helpers the kernel builds PluginContext from and every plugin compiles against.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/byte5ai/idaria.git",
+    "directory": "middleware/packages/plugin-api"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
 }

@@ -4,9 +4,12 @@ The shared type contract between the kernel and every plugin. The kernel imports
 `PluginContext`; each plugin imports it to describe what it needs. Nothing in here has a runtime
 of its own beyond a handful of pure helpers and fixtures.
 
-The package is `private: true` and is not published. Consumers inside this repo resolve it
-through the npm workspace; out-of-repo plugins consume it by `file:` link, a vendored `.d.ts`, or
-a git tag.
+Consumers inside this repo resolve it through the npm workspace. Plugin repositories take it from
+npm as a `devDependency` with an exact version (ADR 0405): the release workflow of this repository
+publishes every version npm does not have yet, with provenance, once npm publishing is switched on.
+That version is also the lower bound of the plugin's `compat.core`. At runtime a plugin always uses
+the host's copy; the npm package is for compiling and testing only. A version already on npm never
+changes its content: CI fails a change that keeps the version number (`.github/scripts/sdk-packages.mjs`).
 
 ## The API surface is machine-checked
 
