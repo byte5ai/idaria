@@ -404,7 +404,7 @@ describe('operator teams router (ADR-0384)', () => {
       {
         member: 'accounting',
         grants: ['plugin:@acme/integration-odoo'],
-        systems: [{ key: 'plugin:@acme/integration-odoo', name: 'Odoo' }],
+        systems: [{ key: 'plugin:@acme/integration-odoo', name: 'Odoo', read: true, write: true }],
       },
     ]);
     assert.equal(teams.edges.length, 0, 'nothing was written');

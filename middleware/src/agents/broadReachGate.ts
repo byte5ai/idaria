@@ -150,7 +150,15 @@ export type BroadReachCheck = Omit<BroadReachRefusalBody, 'error' | 'changes' | 
 export interface TeamExposure {
   readonly member: string;
   readonly grants: readonly string[];
-  readonly systems: readonly { readonly key: string; readonly name: string }[];
+  /** #2459 — with what each system is reached for, like `reach.systems`. */
+  readonly systems: readonly ExposedSystem[];
+}
+
+export interface ExposedSystem {
+  readonly key: string;
+  readonly name: string;
+  readonly read: boolean;
+  readonly write: boolean;
 }
 
 export type BroadReachConfirmation =
@@ -335,7 +343,7 @@ export function confirmTokenOf(checks: readonly BroadReachCheck[]): string {
         .map((entry) => ({
           member: entry.member,
           grants: sorted(entry.grants),
-          systems: sorted(entry.systems.map((system) => system.key)),
+          systems: sorted(entry.systems.map((system) => accessKey(system))),
         }))
         .sort((a, b) => a.member.localeCompare(b.member)),
     }))
@@ -387,7 +395,7 @@ export async function requireTeamReachConfirmation(input: TeamReachConfirmationI
     if (held.length === 0) continue;
     const reach = computeAgentReach(env, grants);
     firstReach ??= reach;
-    exposed.push({ member: member.slug, grants: held, systems: reach.systems.map((s) => ({ key: s.key, name: s.name })) });
+    exposed.push({ member: member.slug, grants: held, systems: reach.systems.map(exposedSystem) });
   }
   const first = exposed[0];
   if (!first || !firstReach) return { ok: true, audit: undefined };
@@ -441,9 +449,13 @@ function teamRelevantGrantsAddedBy(
 }
 
 /** The systems `after` reaches and `before` did not. */
-function systemsOpenedBy(before: AgentReach, after: AgentReach): { key: string; name: string }[] {
+function systemsOpenedBy(before: AgentReach, after: AgentReach): ExposedSystem[] {
   const had = new Set(before.systems.map((s) => s.key));
-  return after.systems.filter((s) => !had.has(s.key)).map((s) => ({ key: s.key, name: s.name }));
+  return after.systems.filter((s) => !had.has(s.key)).map(exposedSystem);
+}
+
+function exposedSystem(system: { key: string; name: string; read: boolean; write: boolean }): ExposedSystem {
+  return { key: system.key, name: system.name, read: system.read, write: system.write };
 }
 
 /** `current` with one row set (added or replaced), for a single toggle. */

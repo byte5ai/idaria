@@ -52,7 +52,7 @@ describe('team reach confirmation', () => {
     assert.equal(gate.body.reach.broad, false);
     // What everyone would reach: the member's grants and the systems they open.
     assert.deepEqual(gate.body.exposed, [
-      { member: 'hr', grants: [`plugin:${ODOO}`], systems: [{ key: `plugin:${ODOO}`, name: 'Odoo' }] },
+      { member: 'hr', grants: [`plugin:${ODOO}`], systems: [{ key: `plugin:${ODOO}`, name: 'Odoo', read: true, write: true }] },
     ]);
     assert.match(gate.body.message, /confirmBroadReach/);
   });
@@ -122,7 +122,7 @@ describe('a grant to a member of a lead everyone may use', () => {
     assert.equal(body.slug, 'hr');
     assert.deepEqual(body.leads, ['management']);
     assert.deepEqual(body.exposed, [
-      { member: 'hr', grants: [`plugin:${ODOO}`], systems: [{ key: `plugin:${ODOO}`, name: 'Odoo' }] },
+      { member: 'hr', grants: [`plugin:${ODOO}`], systems: [{ key: `plugin:${ODOO}`, name: 'Odoo', read: true, write: true }] },
     ]);
   });
 
@@ -305,6 +305,17 @@ describe('ADR-0388: a confirmation is tied to the checks that were shown', () =>
       reach: { ...check.reach, kernel_capabilities: [{ id: 'kernel:sandbox', name: 'Code sandbox', tools: ['execute'] }] },
     }));
     assert.notEqual(confirmTokenOf(withKernel), body.confirmToken);
+    // …and per exposed member too, not only for the first reach shown.
+    const exposedFlip = body.changes.map((check) => ({
+      ...check,
+      exposed: (check.exposed ?? []).map((entry) => ({
+        ...entry,
+        systems: entry.systems.map((s) => ({ ...s, write: !s.write })),
+      })),
+    }));
+    if (body.changes.some((check) => (check.exposed ?? []).some((entry) => entry.systems.length > 0))) {
+      assert.notEqual(confirmTokenOf(exposedFlip), body.confirmToken);
+    }
   });
 
   it('without a token an older client confirms what applies now; with nothing left to confirm a token is no obstacle', async () => {
