@@ -1,8 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import {
   ANSWER_VERBOSITY_LEVELS,
+  CHAT_TURN_ERROR_STAGES,
+  ChatTurnError,
   formatPrincipal,
   isNoReply,
   isChatTurnError,
@@ -11,6 +14,7 @@ import {
   parseAgentCommand,
   suppressNoReplyStream,
   type AgentCommand,
+  type ChatTurnErrorStage,
   type StoredTurnAttachment,
 } from '@idaria/channel-sdk';
 import { SYSTEM_SPEAKER, type AgentSpeaker, type SystemNotice } from '@idaria/plugin-api';
@@ -20,6 +24,8 @@ import {
   steeringBus,
   today,
   turnContext,
+  turnFailureCauseOf,
+  turnFailureDetail,
   webAccountOrigin,
 } from '@idaria/orchestrator';
 import type {
@@ -770,20 +776,22 @@ export function createChatRouter(
           : {}),
       });
     } catch (err) {
-      // ADR-0404 — for a failed turn this is the fixed sentence with the
-      // reference; the original stays in the server log.
-      const message = err instanceof Error ? err.message : String(err);
-      console.error('[chat] orchestrator failure:', err);
+      // ADR-0404 — the fixed sentence with the reference, also for a failure
+      // outside the turn; the original stays in the server log.
+      const failure = publicFailure(err);
+      console.error(
+        `[chat] orchestrator failure (correlationId=${failure.correlationId}):`,
+        err,
+      );
       // OM-100b: classify before responding so the status card can name the
       // remedy (e.g. `cli_incompatible` → update the CLI) instead of echoing.
       const outcome = recordTurnFailure(err);
       res.status(500).json({
         error: 'orchestrator_failure',
         code: outcome.errorCode,
-        message,
-        ...(isChatTurnError(err)
-          ? { stage: err.stage, ...(err.correlationId ? { correlationId: err.correlationId } : {}) }
-          : {}),
+        message: failure.message,
+        stage: failure.stage,
+        correlationId: failure.correlationId,
       });
     }
   });
@@ -970,7 +978,9 @@ export function createChatRouter(
       const routinePrincipal = httpRoutineContext(req, parsed.data, effectiveSlug);
       // OM-100b: an error EVENT ends the stream normally — neither runtime
       // throws for a failed turn — so the outcome has to be read off the wire.
-      let streamError: string | undefined;
+      // The original failure (server-side only: the event's `message` is the
+      // public sentence, ADR-0404), else the public message as a last resort.
+      let streamFailure: unknown;
       // #1756 — routine output delivered into this chat is part of it.
       const deliveriesHint = await routineDeliveriesFor(options, parsed.data.sessionId);
       await withRoutinePrincipal(routinePrincipal, async () => {
@@ -1041,7 +1051,7 @@ export function createChatRouter(
           lastActivityAt = Date.now();
         }
         if (event.type === 'error') {
-          streamError = event.message;
+          streamFailure = turnFailureCauseOf(event) ?? new Error(event.message);
         }
         // #1094 — a DEGRADED `done` is a turn that threw; it is reported as
         // `done` only so the tool call it already committed is not written off
@@ -1050,7 +1060,7 @@ export function createChatRouter(
         if (event.type === 'done' && event.degraded === true) {
           // The cause rides the run trace; without it the status card shows a
           // bare "turn incomplete" where an error turn shows the provider text.
-          streamError = degradedTurnStatus(event);
+          streamFailure = new Error(degradedTurnStatus(event, turnFailureCauseOf(event)));
         }
         safeWrite(event);
       }
@@ -1060,17 +1070,26 @@ export function createChatRouter(
       // then completing, so a bare drain would have recorded every dead turn
       // in the round-5 beta as a success — the exact false green this signal
       // exists to remove.
-      if (streamError === undefined) {
+      if (streamFailure === undefined) {
         recordTurnSuccess();
       } else {
-        recordTurnFailure(new Error(streamError));
+        recordTurnFailure(streamFailure);
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      console.error('[chat/stream] orchestrator failure:', err);
+      const failure = publicFailure(err);
+      console.error(
+        `[chat/stream] orchestrator failure (correlationId=${failure.correlationId}):`,
+        err,
+      );
       const outcome = recordTurnFailure(err);
       if (!clientGone) {
-        writeEvent(res, { type: 'error', code: outcome.errorCode, message });
+        writeEvent(res, {
+          type: 'error',
+          code: outcome.errorCode,
+          message: failure.message,
+          stage: failure.stage,
+          correlationId: failure.correlationId,
+        });
       }
     } finally {
       clearInterval(heartbeatTimer);
@@ -1125,11 +1144,36 @@ export function createChatRouter(
  * carries no run trace (deliberately), so there the line names tools and
  * reference only and the cause is found in the log by the reference.
  */
-function degradedTurnStatus(turn: {
-  readonly committedTools?: readonly string[];
-  readonly correlationId?: string;
-  readonly runTrace?: { readonly error?: string };
-}): string {
-  const cause = turn.runTrace?.error ? `: ${turn.runTrace.error}` : '';
+function degradedTurnStatus(
+  turn: {
+    readonly committedTools?: readonly string[];
+    readonly correlationId?: string;
+    readonly runTrace?: { readonly error?: string };
+  },
+  /** The stream's original failure (`turnFailureCauseOf`); the event's run
+   *  trace goes out without its failure text. */
+  failure?: unknown,
+): string {
+  const detail = turn.runTrace?.error ?? (failure === undefined ? undefined : turnFailureDetail(failure));
+  const cause = detail ? `: ${detail}` : '';
   return `turn incomplete after ${turn.committedTools?.join(', ') ?? 'a committed tool call'} (correlationId=${turn.correlationId ?? 'unknown'})${cause}`;
+}
+
+/**
+ * ADR-0404 — what a person may read of a failure that left the route: the
+ * fixed sentence of a `ChatTurnError`, rebuilt here from stage and reference
+ * only (a value that merely carries the brand never brings its own text). A
+ * branded failure keeps its reference; anything else (a failure outside the
+ * turn) gets one minted here and logged with the original.
+ */
+function publicFailure(err: unknown): {
+  readonly message: string;
+  readonly stage: ChatTurnErrorStage;
+  readonly correlationId: string;
+} {
+  const branded = isChatTurnError(err) ? err : undefined;
+  const stage: ChatTurnErrorStage =
+    branded !== undefined && CHAT_TURN_ERROR_STAGES.includes(branded.stage) ? branded.stage : 'internal';
+  const correlationId = branded?.correlationId ?? randomUUID();
+  return { message: new ChatTurnError({ correlationId, stage }).message, stage, correlationId };
 }

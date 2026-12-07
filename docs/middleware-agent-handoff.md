@@ -1387,13 +1387,30 @@ Die Anfrage gewährt nichts; erst der Operator bestätigt pro Capability.
   das Schreiben (500 `runtime.update_failed`, wie bei `public_paths`). Audit `plugin.grants_change` mit
   `kernel_capabilities` in `before`/`after`. Ein fehlender Grant lässt die Aktivierung nicht
   scheitern.
+- **Revision (idaria-admin#51):** Die Sicht trägt `revision` (Digest des gespeicherten Stands:
+  Public Paths, SQL-Ledger, TLS-Trust, Kernel-Capabilities; `runtimeGrantsRevision.ts`, gelesen
+  vor den angezeigten Grants). Ein PUT mit `expected_revision` wird bei veraltetem Stand mit 409
+  `runtime.grants_revision_conflict` (`expected_revision`, `current_revision`, Form wie ADR-0216/
+  0277) abgelehnt, bei unlesbarem Stand mit 503 `runtime.grants_unreadable`; so stellt ein
+  veraltetes Panel keinen inzwischen widerrufenen Grant wieder her. Ohne `expected_revision`
+  ungeprüft wie bisher. Das Prüf-und-Schreib-Fenster schließt die Sperre „eine Consent-Änderung
+  pro Plugin“ (`consentInFlight`), solange eine Instanz einen Kernel-Prozess hat.
 - **Speicher:** Tabelle `plugin_kernel_capability_grants` (Migration 0137), Store
   `platform/pluginKernelCapabilityGrantStore.ts` (lesend fail-closed, late-bound über
   `graphPool`).
 - **Wirkung:** Das Gate (ADR-0393) liest den Grant bei jedem Aufruf, den es darüber zulassen
   würde (`readKernelCapabilityGrant`, deklariert ∩ gewährt ∩ freigebbar, lesend fail-closed);
-  ein Widerruf zählt ab dem nächsten Aufruf. Ein so zugelassener `execute` läuft im
-  Sandbox-Scope `plugin:<id>`, den der Kernel selbst setzt.
+  ein Widerruf zählt ab dem nächsten Aufruf. Gelesen wird nur, wenn der Aufruf auf Rechnung des
+  Plugins läuft (kein Agent entscheidet ihn, #2523), und höchstens
+  `KERNEL_CAPABILITY_GRANT_READ_TIMEOUT_MS` (2 s) lang; Fehler oder Timeout = nichts in Kraft,
+  der Aufruf wird mit der üblichen Begründung abgelehnt. Ein so zugelassener `execute` läuft im
+  Sandbox-Scope `plugin:<id>`, den der Kernel selbst setzt. `onMigrate` läuft ohne Grant
+  (`createMigrationContext` baut den Kontext ohne Grant-Store, also ohne Operator-Grant, #2524).
+- **Scope ohne Turn (#2521):** `execute`, `publish` und `publish_rollback` lösen ihren Scope über
+  `resolveSandboxScopeKey` (`tools/sandboxScopeKey.ts`) auf. Ohne Turn und ohne vom Kernel
+  gesetzten Scope wird der Aufruf abgelehnt (früher teilten sich alle turnlosen Aufrufer den
+  Scope `unscoped:no-turn`). Die Publish-Tools prüfen die Eigentümerschaft immer; ohne
+  `GrantStore` darf nur der Eigentümer veröffentlichen und zurückrollen.
 - **Update:** fordert die neue Version eine Capability an, die die installierte nicht hatte,
   verlangt der Ingest die Update-Bestätigung (`package.archetype_confirmation_required`, Grund
   `adds_kernel_capabilities`, `details.kernel_capabilities`). Die Bestätigung gewährt nichts.
@@ -1404,7 +1421,11 @@ Die Anfrage gewährt nichts; erst der Operator bestätigt pro Capability.
   wiederholt die Bereinigung als Best Effort (`pruneUndeclaredKernelCapabilityGrants`, z. B.
   für gebündelte Module).
 - **Deinstallation** löscht alle Kernel-Capability-Grants des Plugins (`InstallService.purgeGrants`).
-  Der Sandbox-Container `plugin:<id>` bleibt bis zum Reaper stehen (Folgepunkt).
+  Deinstallation, frische Installation unter derselben Id und jedes Ende des Grants
+  `kernel:sandbox` (Widerruf auf der Consent-Oberfläche, Update ohne bzw. mit neu angefragtem
+  `kernel:sandbox`) bauen den Sandbox-Container `plugin:<id>` ab (`createPluginSandboxTeardown`,
+  #2522; Best Effort, geloggt). Scheitert `docker rm`, bleibt die Registry-Zeile, und `/admin/sandboxes` zeigt den
+  Container weiter an.
 
 ### Keyless-Provider werden wirklich geprüft (#1460)
 
@@ -7329,9 +7350,41 @@ endet auf dieselben drei Arten wie der Stream:
   Trigger- und Routinen-Records laufen durch `redactRunErrorMessage`.
 - **Dekoration `turn_error_details`** (Registry, Kanäle `['teams']`): Stufe,
   Referenz, Zeit, bei degradiert die Tool-Ids — nie Meldung, Stack oder `cause`.
-- **Nicht umgestellt:** `CliChatAgent` (Subscription-CLI) wirft weiter ungebrandet;
-  Adapter nutzen dort ihren Fallback-Text. `error.message` des Streams trägt
-  weiter den Originaltext (eigene Änderung).
+- **Subscription-CLI (`CliChatAgent`)** hält denselben Vertrag: Committet gilt
+  ein Bridge-Tool, sobald der Loopback-Dispatch ohne Fehler zurückkam
+  (`cliTurnFailure.ts`, `committingDispatch`, äußerste Hülle), nicht erst, wenn
+  die CLI das `tool_result` druckt. Scheitert der Turn danach, endet
+  `runLifecycle` mit einem degradierten `done` (lokalisierte Notiz, Marker-Zeile
+  über `recordDegradedTurn` → `Orchestrator.recordCliDegradedTurn`, Session-Log
+  `cli emergency done`, ohne Fakten/Excerpt/Hooks; `runTrace.error` nur erste
+  Zeile, max. 300 Zeichen); sonst wirft `chat()` `ChatTurnError` mit der
+  CLI-Turn-Id als Referenz. Ein Bridge-Call, der beim Abbruch noch läuft, wird
+  bis `FORCE_KILL_DELAY_MS` abgewartet; läuft er dann noch, zählt er als
+  committet (Ausgang unbekannt), nie „nichts ausgeführt“. Hat
+  `v4_render_answer` schon gerendert, bleibt diese Antwort (`answerSource:
+  'privacy-render'`) mit den degraded-Feldern. Stufen: Idle-/Gesamt-Timeout und
+  `error_max_turns` = `limit`, sonstiges `is_error`-Ergebnis = `model`, sonst
+  `internal`. stderr und CLI-Text stehen nur im Log (`turn failed`,
+  `turn failed after committed tools`, mit `correlationId`). Ein degradierter
+  Turn eines CLI-Sub-Agenten (`createCliSubAgent`) geht als Tool-Ergebnis „did
+  not finish … already ran: … Do not ask it to repeat them“ an das rufende
+  Modell (kein `Error:`-Ergebnis, kein Re-Prompt).
+- **`error.message` des Streams ist öffentlich:** Orchestrator und CLI setzen
+  `composeTurnFailedText(locale, stage, correlationId)` (DE/EN, „Deine Anfrage
+  ist fehlgeschlagen. Es wurde keine Aktion abgeschlossen.“ + Stufen-Satz +
+  „Referenz: …“), nie den geworfenen Text. Das Original hängt serverseitig am
+  Event (`withTurnFailureCause`/`turnFailureCauseOf`, ein `Symbol.for`-Schlüssel:
+  `JSON.stringify` lässt ihn weg, Spread behält ihn), daraus liest
+  `routes/chat.ts` die Status-Karte (Klasse `cli_timeout`/`cli_incompatible`
+  bleibt erkennbar; `classifyTurnError` prüft die Klasse am `cause`). Das
+  degradierte `done` des Orchestrators geht ohne `runTrace.error` hinaus.
+  Fängt eine Route selbst einen Fehler (außerhalb des Turns: `/api/chat`,
+  `/api/chat/stream`, NDJSON-API `chatRouter.ts`), antwortet sie mit dem festen
+  Satz eines `ChatTurnError`, neu gebaut nur aus Stufe und Referenz (ein
+  gebrandeter Fehler behält seine, sonst wird eine erzeugt und mitgeloggt).
+  Die Admin-UI (`idaria-admin`, `provider-error-message.ts`) klassifiziert
+  Provider-Fehler bisher am Rohtext; mit dieser Änderung fällt das dort auf
+  „generic“ zurück, bis sie `stage` liest.
 
 **Contract-Erweiterung — AI-Act-Kennzeichnung (Epic #642).** Der Ausgangs-Contract
 trägt die KI-Kennzeichnung zusätzlich zum Antworttext:

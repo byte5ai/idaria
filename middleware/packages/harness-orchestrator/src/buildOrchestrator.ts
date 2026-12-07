@@ -1237,6 +1237,9 @@ export function buildOrchestratorForAgent(
           // (session log + graph nodes, facts, excerpt, auto-promotion,
           // `onAfterTurn`), so Memory and recall stop being blank here.
           recordTurn: (input, turn) => orchestrator.recordCliTurn(input, turn),
+          // ADR-0404 — a turn that failed after a bridge tool committed keeps
+          // its marker row, as an in-process degraded turn does.
+          recordDegradedTurn: (input, turn) => orchestrator.recordCliDegradedTurn(input, turn),
           // #1391 — and recall from the graph before the spawn, as the
           // in-process turn does before it calls the model.
           recallContext: (input) => orchestrator.recallCliContext(input),

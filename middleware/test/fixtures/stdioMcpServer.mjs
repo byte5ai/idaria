@@ -9,6 +9,7 @@
  * Contract with the tests:
  *   - `MCP_FIXTURE_MARKER` — a file this process appends `start <pid>` to on
  *     boot. One line per spawn, which is how the tests count child processes.
+ *     It also appends `argv <json>` with its own arguments (#2531).
  *   - `MCP_FIXTURE_MODE=ok`           — `tools/call` returns "pong".
  *   - `MCP_FIXTURE_MODE=unauthorized` — `tools/call` returns a JSON-RPC error
  *     whose message reads as a 401 (so the manager's `looksUnauthorized`
@@ -23,6 +24,9 @@ import { appendFileSync } from 'node:fs';
 
 const marker = process.env['MCP_FIXTURE_MARKER'];
 if (marker) appendFileSync(marker, `start ${process.pid}\n`);
+// #2531 — the arguments this process received, so a test can check that a
+// config value stayed exactly one argument.
+if (marker) appendFileSync(marker, `argv ${JSON.stringify(process.argv.slice(2))}\n`);
 const mode = process.env['MCP_FIXTURE_MODE'] ?? 'ok';
 
 function send(message) {
