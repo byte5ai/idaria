@@ -1714,9 +1714,18 @@ export interface ScratchDirAccessor {
  *     :80 and :443. Port-specific allow-listing is reserved for a later
  *     hardening pass.
  *
- * Rate-limit (v1): simple token bucket, 60 requests per rolling minute.
- * Violations throw `HttpRateLimitError`. Per-plugin config override lands
- * in a future revision alongside `permissions.network.rate_limit`.
+ * Rate limit: a token bucket per plugin and minute. The budget is what the
+ * manifest declares as `permissions.network.rate_limit_per_minute` (a
+ * positive integer), capped by the kernel at 600; 60 without a declaration
+ * (ADR-0395). Violations throw `HttpRateLimitError`. A plugin cannot change
+ * its budget at runtime.
+ *
+ * TLS: certificates are always verified, and a plugin has no way to switch
+ * that off or to pass its own trust. For a host with a private CA the
+ * OPERATOR adds the CA certificate for that plugin and that host (ADR-0395);
+ * it applies only to hosts this allow-list names. Requests to such a host are
+ * sent with `undici`'s own `fetch`: the returned `Response` is undici's class,
+ * so do not test it with `instanceof Response`.
  *
  * Errors: unknown-host requests throw `HttpForbiddenError`. Network /
  * transport failures surface as whatever fetch itself throws.
