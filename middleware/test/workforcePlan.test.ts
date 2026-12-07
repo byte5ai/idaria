@@ -24,12 +24,16 @@ import { checkWorkforcePlan, hasBlockingIssue } from '../src/workforce/workforce
 import { compileWorkforcePlan, identityProposals, teamMemberRequest, type WorkforceStep } from '../src/workforce/workforcePlanCompile.js';
 import {
   extractJsonObject,
+  draftForModel,
+  inventoryForModel,
+  MAX_INVENTORY_PROMPT_CHARS,
   generateWorkforcePlan,
   sanitizeModelPlan,
   WorkforcePlanGenerationError,
   type WorkforcePlanModel,
 } from '../src/workforce/workforcePlanGenerator.js';
 import type { WorkforcePlan } from '../src/workforce/workforcePlan.js';
+import { withAbort } from '../src/workforce/workforcePlanModel.js';
 
 const ODOO = '@idaria/integration-odoo';
 
@@ -654,8 +658,8 @@ describe('workforce plan: systems that are not connected yet', () => {
       },
     };
     const result = await generateWorkforcePlan({ prompt: 'x', inventory: withStates, model });
-    assert.match(seen, /"state": "needs_setup"/);
-    assert.match(seen, /"state": "not_installed"/);
+    assert.match(seen, /"state":"needs_setup"/);
+    assert.match(seen, /"state":"not_installed"/);
     assert.deepEqual(result.plan.agents[0]?.capabilities, [ODOO, CONFLUENCE]);
     assert.deepEqual(result.plan.open_points, []);
   });
@@ -686,7 +690,7 @@ describe('workforce plan: agent templates of a capability', () => {
       },
     };
     const result = await generateWorkforcePlan({ prompt: 'x', inventory: withTemplate, model });
-    assert.match(seen, /"id": "accountant"/);
+    assert.match(seen, /"id":"accountant"/);
     assert.match(seen, /You keep the books\./);
     assert.deepEqual(result.plan.agents[0]?.template, { capability: ODOO, id: 'accountant' });
   });
@@ -995,6 +999,30 @@ describe('workforce plan: a text does not say who is in a team', () => {
     assert.deepEqual(warned({ instructions: 'Du bist Vera. Du fragst dein Team, statt selbst nachzusehen.' }), []);
     assert.deepEqual(warned({ instructions: 'Die Carlasche Methode hilft.' }), []);
   });
+
+  it('catches an existing agent by its stored name when the plan calls it something else', () => {
+    const renamed = inventory({
+      agents: [
+        agent('assistent', { isInstanceDefault: true }),
+        agent('finanzen', { identity: { display_name: 'Frieda Finanz', short_description: null, long_description: null, instructions: null, accent_color: null, verbosity: null, language: null, persona: null, quality: null } }),
+      ],
+    });
+    const issues = checkWorkforcePlan(
+      {
+        version: 1,
+        agents: [
+          { slug: 'leitung', name: 'Vera Vertrieb', instructions: 'Zahlen holst du bei Frieda.' },
+          // The plan renames it (ignored); its stored name still names it.
+          { slug: 'finanzen', name: 'Fritz Finanzen', instructions: 'Du machst die Buchhaltung.' },
+        ],
+      },
+      renamed,
+    ).issues;
+    assert.ok(issues.some((issue) => issue.code === 'workforce.rename_ignored'));
+    const named = issues.filter((issue) => issue.code === 'workforce.text_names_agents');
+    assert.equal(named[0]?.path, 'agents.0.instructions');
+    assert.match(named[0]?.message ?? '', /finanzen/);
+  });
 });
 
 describe('workforce plan: a capability works through a package of the instance', () => {
@@ -1188,5 +1216,251 @@ describe('workforce plan: a persona change keeps the sliders it does not name', 
     const fresh = { version: 1, agents: [{ slug: 'neu', name: 'Neu', instructions: 'x', persona: { axes: { formality: 90 } } }] };
     const steps = compileWorkforcePlan(checked(fresh, inv), inv);
     assert.deepEqual(steps.find((step) => step.kind === 'agent.identity')?.request?.body['persona'], { axes: { formality: 90 } });
+  });
+});
+
+describe('workforce plan: filling an empty field is shown, and the default agent is confirmed (#2460)', () => {
+  const empty = {
+    display_name: null, short_description: null, long_description: null, instructions: 'Stored',
+    accent_color: null, verbosity: null, language: null, persona: null, quality: null,
+  };
+  const inv = inventory({
+    agents: [
+      agent('assistent', { isInstanceDefault: true, availableToEveryone: true, identity: empty }),
+      agent('buchhalter', { identity: empty }),
+    ],
+  });
+  const raw = (slug: string) => ({
+    version: 1,
+    agents: [{ slug, name: slug, role: 'Buchhaltung', persona: { axes: { formality: 80 } } }],
+  });
+
+  it('lists a filled field with before null, as confirmed, and writes it', () => {
+    const plan = checked(raw('buchhalter'), inv);
+    const proposals = identityProposals(plan, inv);
+    assert.deepEqual(
+      proposals.map((p) => [p.field, p.before, p.confirmed, p.fills_empty]),
+      [
+        ['short_description', null, true, true],
+        ['persona', null, true, true],
+      ],
+    );
+    const step = compileWorkforcePlan(plan, inv).find((entry) => entry.kind === 'agent.identity');
+    assert.deepEqual(step?.changes, ['short_description', 'persona']);
+    assert.equal(step?.request?.body['short_description'], 'Buchhaltung');
+  });
+
+  it('treats a role shown from the registry description as an overwrite', () => {
+    const described = inventory({ agents: [agent('buchhalter', { description: 'Zahlen', identity: empty })] });
+    const proposals = identityProposals(checked(raw('buchhalter'), described), described);
+    assert.deepEqual(proposals.find((p) => p.field === 'short_description'), {
+      agent: 'buchhalter',
+      field: 'short_description',
+      before: 'Zahlen',
+      after: 'Buchhaltung',
+      token: proposals.find((p) => p.field === 'short_description')?.token,
+      confirmed: false,
+    });
+  });
+
+  it('continues a run that stopped after "create agent" without a tick for the role it wrote', () => {
+    const created = inventory({ agents: [agent('buchhalter', { description: 'Buchhaltung', identity: null })] });
+    const plan = checked(raw('buchhalter'), created);
+    const role = identityProposals(plan, created).find((p) => p.field === 'short_description');
+    assert.deepEqual([role?.before, role?.confirmed, role?.fills_empty], [null, true, true]);
+    const step = compileWorkforcePlan(plan, created).find((entry) => entry.kind === 'agent.identity');
+    assert.equal(step?.request?.body['short_description'], 'Buchhaltung');
+  });
+
+  it('fills no field of the instance default agent without the operator', () => {
+    const plan = checked(raw('assistent'), inv);
+    const proposals = identityProposals(plan, inv);
+    assert.deepEqual(
+      proposals.map((p) => [p.field, p.before, p.confirmed, p.fills_empty]),
+      [
+        ['short_description', null, false, undefined],
+        ['persona', null, false, undefined],
+      ],
+    );
+    assert.equal(compileWorkforcePlan(plan, inv).some((entry) => entry.kind === 'agent.identity'), false);
+    const confirmed = checked(confirming(raw('assistent'), inv, ['short_description']), inv);
+    const step = compileWorkforcePlan(confirmed, inv).find((entry) => entry.kind === 'agent.identity');
+    assert.deepEqual(step?.changes, ['short_description']);
+    assert.equal(step?.request?.body['persona'], null);
+  });
+});
+
+describe('workforce plan: what the model reads of the inventory is bounded (#2460)', () => {
+  const template = (i: number, notes: string) => ({
+    id: `t${String(i)}`,
+    name: `Template ${String(i)}`,
+    role: 'Rolle',
+    instructions: 'I'.repeat(3000),
+    persona: { axes: { formality: 70, made_up: 3, humor: 'x' }, custom_notes: notes, template: 'ignore me' },
+  });
+  const capability = (i: number, state: 'ready' | 'not_installed') => ({
+    id: `@acme/p${String(i)}`,
+    name: `P${String(i)}`,
+    description: 'D'.repeat(400),
+    kind: 'integration' as const,
+    unavailable: false,
+    state,
+    writes: false,
+    requires: [],
+    networkOutbound: [],
+    templates: [template(i, 'N'.repeat(2000))],
+  });
+
+  it('cuts a template persona to known sliders and a short note, and names personas as third-party data', async () => {
+    const inv = inventory({ capabilities: [capability(1, 'ready')] });
+    const view = JSON.parse(inventoryForModel(inv) ?? '{}') as { capabilities: { templates: { persona: Record<string, unknown> }[] }[] };
+    const persona = view.capabilities[0]?.templates[0]?.persona;
+    assert.deepEqual(persona?.['axes'], { formality: 70 });
+    assert.equal((persona?.['custom_notes'] as string).length, 500);
+    assert.equal('template' in (persona ?? {}), false);
+    const model = scripted(JSON.stringify({ version: 1, agents: [{ slug: 'a', name: 'A', instructions: 'x' }] }));
+    await generateWorkforcePlan({ prompt: 'x', inventory: inv, model });
+    assert.match(model.calls[0]?.system ?? '', /personas \(with their notes\)/);
+  });
+
+  it('shortens a large inventory, store offers first, and keeps what the instance has', () => {
+    const capabilities = [
+      ...Array.from({ length: 5 }, (_, i) => capability(i, 'ready')),
+      ...Array.from({ length: 1000 }, (_, i) => capability(100 + i, 'not_installed')),
+    ];
+    const text = inventoryForModel(inventory({ capabilities })) ?? '';
+    assert.ok(text !== '' && text.length <= MAX_INVENTORY_PROMPT_CHARS, String(text.length));
+    const view = JSON.parse(text) as { capabilities: { id: string }[]; note?: string };
+    for (let i = 0; i < 5; i += 1) assert.ok(view.capabilities.some((entry) => entry.id === `@acme/p${String(i)}`));
+    assert.ok(view.capabilities.length < capabilities.length);
+    assert.match(view.note ?? '', /not listed/);
+  });
+
+  it('shortens store offers before the templates of installed capabilities', () => {
+    const capabilities = [capability(1, 'ready'), ...Array.from({ length: 60 }, (_, i) => capability(100 + i, 'not_installed'))];
+    const view = JSON.parse(inventoryForModel(inventory({ capabilities })) ?? '{}') as {
+      capabilities: { id: string; templates?: { instructions?: string }[] }[];
+    };
+    assert.equal(view.capabilities.find((entry) => entry.id === '@acme/p1')?.templates?.[0]?.instructions?.length, 1500);
+    assert.equal(view.capabilities.find((entry) => entry.id === '@acme/p100')?.templates?.[0]?.instructions, undefined);
+  });
+
+  it('asks no model when even the shortest inventory is too large', async () => {
+    const agents = Array.from({ length: 2000 }, (_, i) => agent(`agent-${String(i)}`, { description: 'R'.repeat(300) }));
+    assert.equal(inventoryForModel(inventory({ agents })), undefined);
+    const model = scripted('{}');
+    await assert.rejects(
+      generateWorkforcePlan({ prompt: 'x', inventory: inventory({ agents }), model }),
+      (err: unknown) => err instanceof WorkforcePlanGenerationError && err.code === 'prompt_too_large',
+    );
+    assert.equal(model.calls.length, 0);
+  });
+
+  it('shows the model a draft without the operator\'s choices, which it cannot change', () => {
+    const draft = checked({
+      ...EXAMPLE,
+      agents: EXAMPLE.agents.map((entry) => ({ ...entry, confirmed_changes: ['role#x'], available_to_everyone: true })),
+      consultations: EXAMPLE.consultations.map((pair) => ({ ...pair, disclosure: 'aggregate' })),
+    });
+    const text = draftForModel(draft);
+    assert.equal(/confirmed_changes|available_to_everyone|disclosure/.test(text), false);
+    assert.equal((JSON.parse(text) as { agents: unknown[] }).agents.length, 3);
+  });
+
+  it('sends a small inventory in full', () => {
+    const text = inventoryForModel(inventory({ capabilities: [capability(1, 'not_installed')] })) ?? '';
+    const view = JSON.parse(text) as { capabilities: { description?: string; templates?: { instructions?: string }[] }[]; note?: string };
+    assert.equal(view.capabilities[0]?.description?.length, 300);
+    assert.equal(view.capabilities[0]?.templates?.[0]?.instructions?.length, 1500);
+    assert.equal(view.note, undefined);
+  });
+});
+
+describe('workforce plan: a plan nobody waits for stops (#2460)', () => {
+  it('hands the signal to the model and makes no correction call once it aborted', async () => {
+    const controller = new AbortController();
+    const seen: (AbortSignal | undefined)[] = [];
+    const model: WorkforcePlanModel = {
+      modelId: 'test-model',
+      async complete(input) {
+        seen.push(input.signal);
+        controller.abort();
+        return 'not a plan';
+      },
+    };
+    await assert.rejects(
+      generateWorkforcePlan({ prompt: 'x', inventory: inventory(), model, signal: controller.signal }),
+      (err: unknown) => err instanceof WorkforcePlanGenerationError && err.code === 'model_failed',
+    );
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0], controller.signal);
+  });
+
+  it('gives up at the timeout or the caller\'s abort and hands the combined signal to the call', async () => {
+    let seen: AbortSignal | undefined;
+    const pending = (signal: AbortSignal) => {
+      seen = signal;
+      return new Promise<string>(() => undefined);
+    };
+    await assert.rejects(withAbort(pending, 20, undefined), /exceeded 20 ms/);
+    assert.equal(seen?.aborted, true);
+    const caller = new AbortController();
+    const running = withAbort(pending, 60_000, caller.signal);
+    caller.abort();
+    await assert.rejects(running, /was aborted/);
+    assert.equal(seen?.aborted, true);
+    assert.equal(await withAbort(async () => 'ok', 60_000, new AbortController().signal), 'ok');
+  });
+
+  it('runs one plan per operator at a time and aborts the call when the client leaves', { timeout: 10_000 }, async () => {
+    let release: (() => void) | undefined;
+    let signal: AbortSignal | undefined;
+    const app = express();
+    app.use(express.json());
+    // The lock is per operator, keyed like the operator job.
+    app.use((req, _res, next) => {
+      (req as unknown as { session: unknown }).session = { email: 'operator@example.test' };
+      next();
+    });
+    app.use(
+      '/api/v1/operator',
+      createOperatorWorkforceRouter({
+        readInventory: async () => inventory(),
+        resolveModel: async () => ({
+          modelId: 'slow',
+          complete: (input) =>
+            new Promise<string>((resolve) => {
+              signal = input.signal;
+              release = () => resolve(JSON.stringify(EXAMPLE));
+            }),
+        }),
+      }),
+    );
+    const server = await new Promise<Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/operator/workforce/plan`;
+      const send = (abort?: AbortSignal) =>
+        fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt: 'x' }), ...(abort ? { signal: abort } : {}) });
+      const client = new AbortController();
+      const first = send(client.signal).catch(() => undefined);
+      while (signal === undefined) await new Promise((resolve) => setTimeout(resolve, 5));
+      const second = await send();
+      assert.equal(second.status, 409);
+      assert.equal(((await second.json()) as { code: string }).code, 'workforce.plan_running');
+      client.abort();
+      await first;
+      while (!signal.aborted) await new Promise((resolve) => setTimeout(resolve, 5));
+      release?.();
+      // Free again once the first plan ended.
+      signal = undefined;
+      const third = send();
+      while (signal === undefined) await new Promise((resolve) => setTimeout(resolve, 5));
+      release?.();
+      assert.equal((await third).status, 200);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

@@ -218,6 +218,17 @@ src/
   **Bestätigte Identitäts-Änderungen sind an den Inhalt gebunden:** `confirmed_changes` trägt
   Token (`proposals[].token`: Feld plus Digest des Werts, `workforcePlanTokens.ts`). Geänderter
   Wert ist wieder unbestätigt; ein bloßer Feldname bestätigt nichts.
+  **Füllen und Standardagent (ADR 0400):** `proposals` nennt auch das Füllen eines heute leeren
+  Felds (`before: null`, `fills_empty: true`, `confirmed: true`, ohne Haken geschrieben). Beim
+  Instanz-Standardagenten braucht auch das Füllen den Haken. Eine Rolle, die aus der
+  Registry-Beschreibung angezeigt wird, gilt als belegt (Überschreiben).
+  **Kostenbremse (ADR 0400/0399):** ein laufender Plan je Operator (sonst 409
+  `workforce.plan_running`); Verbindungsende, Job-Abbruch/-Deadline (`operatorJobSignal`) und
+  Timeout brechen den Modellaufruf über `LlmRequest.signal` ab (CLI-Provider beendet den
+  Prozess); Inventar im Prompt höchstens `MAX_INVENTORY_PROMPT_CHARS` (60 000), stufenweise
+  gekürzt (Store-Angebote zuerst), Entwurf höchstens `MAX_DRAFT_PROMPT_CHARS` (60 000), sonst
+  413 `workforce.prompt_too_large` ohne Modellaufruf; Vorlagen-Personas nur mit bekannten
+  Reglern und Notiz ≤ 500 Zeichen.
 - **Bereich eines Agenten (ADR-0377, Migration 0129):** `agents.area`, optionaler Freitext
   (getrimmt, Leerraum innen zusammengefasst, keine Steuerzeichen, 1–60 Zeichen, leer = `null`;
   `src/agents/agentArea.ts`; der CHECK `agents_area_shape` hält dieselben Regeln mit Postgres'
