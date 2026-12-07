@@ -9,7 +9,13 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { describe, it } from 'node:test';
 
 import Anthropic from '@anthropic-ai/sdk';
-import { actingAgent, openAgentTurn, turnContext, type AgentTurnGrants } from '@idaria/orchestrator';
+import {
+  actingAgent,
+  currentPluginSandboxScope,
+  openAgentTurn,
+  turnContext,
+  type AgentTurnGrants,
+} from '@idaria/orchestrator';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
@@ -21,6 +27,7 @@ import type { AgentRow } from '../packages/harness-orchestrator/src/registry/con
 import type { Plugin } from '../src/api/admin-v1.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
 import { createPluginContext } from '../src/platform/pluginContext.js';
+import type { PluginKernelCapabilityGrantStore } from '../src/platform/pluginKernelCapabilityGrantStore.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 
 type CtxOpts = Parameters<typeof createPluginContext>[0];
@@ -52,6 +59,8 @@ interface CallerManifest {
   readonly dependsOn?: readonly string[];
   /** Where the catalogue got the plugin from. */
   readonly origin?: 'installed' | 'bundled';
+  /** ADR-0407 — `permissions.kernel_capabilities` of the installed manifest. */
+  readonly kernelCapabilities?: readonly string[];
 }
 
 interface ServedAgent {
@@ -122,6 +131,14 @@ function catalogFor(manifest: CallerManifest, callerInCatalog: boolean): PluginC
         {
           kind: (manifest.kind ?? 'integration') as Plugin['kind'],
           depends_on: [...(manifest.dependsOn ?? [])],
+          permissions_summary: {
+            memory_reads: [],
+            memory_writes: [],
+            graph_reads: [],
+            graph_writes: [],
+            network_outbound: [],
+            kernel_capabilities: [...(manifest.kernelCapabilities ?? [])],
+          },
           // What a plugin can write into its own manifest at no cost.
           optional_requires: ['turnContext@1', 'nativeToolRegistry@1', 'orchestratorRegistry@1'],
         } as unknown as Partial<Plugin>,
@@ -150,14 +167,27 @@ interface Harness {
   /** Names of the handlers that ran, in order. */
   readonly ran: string[];
   readonly nativeToolRegistry: NativeToolRegistry;
+  /** ADR-0407 — the operator's grant rows of the calling plugin, live. */
+  readonly operatorGrants: Set<string>;
+  /** The sandbox scope the kernel stated for each `execute` that ran. */
+  readonly executeScopes: (string | undefined)[];
 }
 
 function harness(
   manifest: CallerManifest = {},
-  opts: { registry?: boolean; inCatalog?: boolean } = {},
+  opts: { registry?: boolean; inCatalog?: boolean; operatorGrants?: readonly string[] } = {},
 ): Harness {
   const nativeToolRegistry = new NativeToolRegistry();
   const ran: string[] = [];
+  const operatorGrants = new Set<string>(opts.operatorGrants ?? []);
+  const executeScopes: (string | undefined)[] = [];
+  const kernelCapabilityGrantStore: PluginKernelCapabilityGrantStore = {
+    listForPlugin: (pluginId) => Promise.resolve(pluginId === CALLER ? new Set(operatorGrants) : new Set()),
+    grant: () => Promise.resolve(),
+    revoke: () => Promise.resolve(false),
+    revokeAllForPlugin: () => Promise.resolve(0),
+    revokeAllExcept: () => Promise.resolve([]),
+  };
   const tool = (name: string, agentId?: string): void => {
     nativeToolRegistry.register(name, {
       spec: { name, description: name, input_schema: { type: 'object', properties: {} } },
@@ -171,7 +201,14 @@ function harness(
   tool(ODOO_TOOL, ODOO);
   tool(ODOO_BASE_TOOL, ODOO_BASE);
   tool(OWN_TOOL, CALLER);
-  tool(EXECUTE);
+  nativeToolRegistry.register(EXECUTE, {
+    spec: { name: EXECUTE, description: EXECUTE, input_schema: { type: 'object', properties: {} } },
+    handler: async () => {
+      ran.push(EXECUTE);
+      executeScopes.push(currentPluginSandboxScope());
+      return `${EXECUTE}: ok`;
+    },
+  });
   tool('list_triggers');
   tool(DELIVER_DATA);
   // Kernel tools whose registry handler serves one agent's own instances.
@@ -250,6 +287,7 @@ function harness(
     notificationRouter: {} as unknown as CtxOpts['notificationRouter'],
     uiRouteCatalog: {} as unknown as CtxOpts['uiRouteCatalog'],
     logger: () => {},
+    kernelCapabilityGrantStore,
   });
   const invoke = (name: string, agentId?: string): Promise<string> => {
     const fn = ctx.tools.invoke;
@@ -268,7 +306,7 @@ function harness(
       agentTurn.end();
     }
   };
-  return { ctx, invoke, inTurn, grantsOf, ran, nativeToolRegistry };
+  return { ctx, invoke, inTurn, grantsOf, ran, nativeToolRegistry, operatorGrants, executeScopes };
 }
 
 /** Runs `fn` and returns what went to `console.warn` meanwhile. */
@@ -693,5 +731,59 @@ describe('the services the decision rests on are not a plugin\'s to read or repl
     const h = harness({ kind: 'system-module', origin: 'bundled' });
     assert.equal(h.ctx.services.get('nativeToolRegistry'), h.nativeToolRegistry);
     assert.ok(h.ctx.services.get('orchestratorRegistry'));
+  });
+});
+
+describe('ADR-0407 — a kernel capability the operator granted the plugin', () => {
+  const SANDBOX = kernelCapabilityGrantId('sandbox');
+  const declaring = { kernelCapabilities: [SANDBOX] };
+
+  it('runs without an agent, in the plugin\'s own sandbox', async () => {
+    const h = harness(declaring, { operatorGrants: [SANDBOX] });
+    assert.equal(await h.invoke(EXECUTE), 'execute: ok');
+    assert.deepEqual(h.executeScopes, [`plugin:${CALLER}`]);
+  });
+
+  it('is nothing without the operator: a declaration alone, or a grant the manifest does not declare', async () => {
+    const declaredOnly = harness(declaring);
+    await assertRefused(declaredOnly, () => declaredOnly.invoke(EXECUTE), NEEDS_AGENT);
+    const undeclared = harness({}, { operatorGrants: [SANDBOX] });
+    await assertRefused(undeclared, () => undeclared.invoke(EXECUTE), NEEDS_AGENT);
+  });
+
+  it('stops at the next call once revoked', async () => {
+    const h = harness(declaring, { operatorGrants: [SANDBOX] });
+    assert.equal(await h.invoke(EXECUTE), 'execute: ok');
+    h.operatorGrants.clear();
+    await assertRefused(h, () => h.invoke(EXECUTE), NEEDS_AGENT);
+  });
+
+  it('covers only the tools of the granted capability', async () => {
+    const h = harness(declaring, { operatorGrants: [SANDBOX] });
+    await assertRefused(h, () => h.invoke('list_triggers'), NEEDS_AGENT);
+    await assertRefused(h, () => h.invoke(DELIVER_DATA), NEEDS_AGENT);
+    await assertRefused(h, () => h.invoke(FIND_FREE_SLOTS), OWN_LOOP_ONLY);
+    await assertRefused(h, () => h.invoke(MODEL_ONLY_TOOL), OWN_LOOP_ONLY);
+  });
+
+  it("inside another agent's turn it runs in the plugin's sandbox, never the turn's", async () => {
+    // `stranger` does not hold the calling plugin: the call is on the plugin's account.
+    const h = harness(declaring, { operatorGrants: [SANDBOX] });
+    assert.equal(await h.inTurn('stranger', () => h.invoke(EXECUTE)), 'execute: ok');
+    assert.deepEqual(h.executeScopes, [`plugin:${CALLER}`]);
+  });
+
+  it("does not widen a call that runs for an agent: that agent's grant decides", async () => {
+    const h = harness(declaring, { operatorGrants: [SANDBOX] });
+    await assertRefused(h, () => h.inTurn('plain', () => h.invoke(EXECUTE)), NOT_HELD);
+    // An agent that holds the sandbox runs it in the turn's own scope.
+    assert.equal(await h.inTurn('dev', () => h.invoke(EXECUTE)), 'execute: ok');
+    assert.deepEqual(h.executeScopes, [undefined]);
+  });
+
+  it('serves a system module that names no agent as well', async () => {
+    const h = harness({ ...declaring, kind: 'system-module' }, { operatorGrants: [SANDBOX] });
+    assert.equal(await h.invoke(EXECUTE), 'execute: ok');
+    assert.deepEqual(h.executeScopes, [`plugin:${CALLER}`]);
   });
 });

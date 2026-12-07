@@ -2319,6 +2319,8 @@ async function main(): Promise<void> {
     // published by a plugin THIS runtime activates, ~600 lines below where the
     // runtime is built, so a store bound here would be permanently null.
     sqlGrantStore,
+    // ADR-0407 — kernel capabilities a plugin runs without an agent.
+    kernelCapabilityGrantStore,
     // #2088 — an archetype plugin's database: own schema, own login roles,
     // never the pool above. The roles connect to the address the kernel
     // itself uses (through the pooler when that is a pooled address).
@@ -9145,6 +9147,8 @@ async function main(): Promise<void> {
     // idaria#838 — channels that declare `permissions.sql` get the grant
     // check and kernel-run migrations of ADR-0050, like the tool runtime.
     sqlGrantStore,
+    // ADR-0407 — and the operator grants of kernel capabilities.
+    kernelCapabilityGrantStore,
     packagePathOf: (agentId) => channelPluginResolver.packagePathOf(agentId),
     coreApi: channelCoreApi,
     routes: routeRegistry,

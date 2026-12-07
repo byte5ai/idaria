@@ -69,6 +69,7 @@ import type { Pool } from 'pg';
 import type { DomainTool } from '@idaria/orchestrator';
 import {
   MEMORY_TOOL_NAME,
+  runInPluginSandbox,
   today,
   turnContext,
 } from '@idaria/orchestrator';
@@ -181,6 +182,8 @@ import {
   createToolInvokeGate,
   type AgentGrantsRegistry,
 } from './toolInvokeGate.js';
+import type { PluginKernelCapabilityGrantStore } from './pluginKernelCapabilityGrantStore.js';
+import { readKernelCapabilityGrant } from './pluginKernelCapabilityGrants.js';
 
 export interface CreatePluginContextOptions {
   agentId: string;
@@ -198,6 +201,10 @@ export interface CreatePluginContextOptions {
    *  dispose that the plugin's AgentHandle.close() must invoke to symmetric-
    *  ally hot-unregister on deactivate. */
   nativeToolRegistry: NativeToolRegistry;
+  /** ADR-0407 — operator grants of kernel capabilities this plugin may run
+   *  without an agent. Read per call, only for a call that could need one;
+   *  absent = nothing is granted. */
+  kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
   /** Kernel-wide plugin-route registry. `ctx.routes.register(prefix, router)`
    *  appends to this; the kernel mounts the queue onto the main app after all
    *  activates have completed. */
@@ -841,8 +848,25 @@ export function createPluginContext(
       }
       // ADR-0393 — a tool runs here only inside a grant: the grant of the
       // agent the call runs for, or a dependency this plugin declares.
-      toolInvokeGate.assertCovered(name, entry, options?.agentId);
+      // ADR-0407 — the operator's grant is read only for a call that runs for
+      // no agent and names a kernel tool of a capability, and per call, so a
+      // revoke counts at once.
+      const operatorKernelCapabilities =
+        toolInvokeGate.operatorGrantCandidate(name, entry, options?.agentId) !== undefined
+          ? await readKernelCapabilityGrant({
+              pluginId: agentId,
+              declared: catalog.get(agentId)?.plugin.permissions_summary.kernel_capabilities ?? [],
+              store: opts.kernelCapabilityGrantStore,
+            })
+          : undefined;
+      const via = toolInvokeGate.assertCovered(name, entry, options?.agentId, operatorKernelCapabilities);
       // S3c — the caller gets the model-facing text of a structured result.
+      if (via === 'operator_grant') {
+        // ADR-0407 — a call on the plugin's own account runs in its own
+        // sandbox, never in a turn's or a shared one.
+        const handler = entry.handler;
+        return nativeToolResultText(await runInPluginSandbox(agentId, () => Promise.resolve(handler(input))));
+      }
       return nativeToolResultText(await entry.handler(input));
     },
   };

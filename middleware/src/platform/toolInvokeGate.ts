@@ -9,7 +9,9 @@ import { KERNEL_NATIVE_TOOL_NAMES, currentActingAgent, currentAgentTurn } from '
 import { effectiveKind, type PluginKind } from '../api/admin-v1.js';
 import {
   decideToolInvoke,
+  operatorGrantableCapabilityOf,
   toolInvokeRefusalMessage,
+  type ToolInvokeTarget,
   type AgentToolGrants,
   type ToolInvokeAgent,
 } from './toolInvokeGrant.js';
@@ -61,9 +63,29 @@ export interface ToolInvokeGate {
    * tool is looked at, so the answer is the same for every tool name.
    */
   assertMayNameAgent(toolName: string, namedAgentId: unknown): void;
-  /** Throws unless a grant covers running `tool` (ADR-0393). */
-  assertCovered(toolName: string, tool: InvokedTool, namedAgentId: unknown): void;
+  /**
+   * Throws unless a grant covers running `tool` (ADR-0393) and answers which
+   * one did. `operatorKernelCapabilities` are the kernel capabilities the
+   * operator granted this plugin (ADR-0407), read by the caller only when
+   * {@link operatorGrantCandidate} names one.
+   */
+  assertCovered(
+    toolName: string,
+    tool: InvokedTool,
+    namedAgentId: unknown,
+    operatorKernelCapabilities?: ReadonlySet<string>,
+  ): ToolInvokeVia;
+  /**
+   * ADR-0407 — the kernel capability an operator grant of this plugin could
+   * cover for this call, or `undefined`. Lets the caller read the grant only
+   * for a call that runs for no agent and names a kernel tool of a
+   * capability, instead of on every call.
+   */
+  operatorGrantCandidate(toolName: string, tool: InvokedTool, namedAgentId: unknown): string | undefined;
 }
+
+/** What covered an allowed call. */
+export type ToolInvokeVia = Extract<ReturnType<typeof decideToolInvoke>, { allowed: true }>['via'];
 
 /**
  * Kernel tools whose registry handler is late-bound to the instances of the
@@ -73,6 +95,15 @@ export interface ToolInvokeGate {
  * routed to the caller's own scope before the gate is asked.)
  */
 const AGENT_BOUND_KERNEL_TOOLS: ReadonlySet<string> = new Set(KERNEL_NATIVE_TOOL_NAMES);
+
+function targetOf(toolName: string, tool: InvokedTool): ToolInvokeTarget {
+  return {
+    name: toolName,
+    ownerPluginId: tool.agentId,
+    orchestratorScope: tool.orchestratorScope,
+    boundToAgentInstance: tool.agentId === undefined && AGENT_BOUND_KERNEL_TOOLS.has(toolName),
+  };
+}
 
 export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
   const { pluginId } = deps;
@@ -121,20 +152,22 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
         toolInvokeRefusalMessage(pluginId, toolName, 'naming_an_agent_not_allowed'),
       );
     },
-    assertCovered(toolName, tool, namedAgentId) {
+    operatorGrantCandidate(toolName, tool, namedAgentId) {
+      if (namedAgentId !== undefined) return undefined;
+      return operatorGrantableCapabilityOf(targetOf(toolName, tool));
+    },
+    assertCovered(toolName, tool, namedAgentId, operatorKernelCapabilities) {
       const decision = decideToolInvoke({
         callerPluginId: pluginId,
         callerIsSystemModule,
         callerDependsOn,
-        tool: {
-          name: toolName,
-          ownerPluginId: tool.agentId,
-          orchestratorScope: tool.orchestratorScope,
-          boundToAgentInstance: tool.agentId === undefined && AGENT_BOUND_KERNEL_TOOLS.has(toolName),
-        },
+        tool: targetOf(toolName, tool),
         agent: agentOf(namedAgentId),
+        ...(operatorKernelCapabilities !== undefined
+          ? { callerOperatorKernelCapabilities: operatorKernelCapabilities }
+          : {}),
       });
-      if (decision.allowed) return;
+      if (decision.allowed) return decision.via;
       if (decision.reason === 'system_module_names_no_agent') warnAgentNotNamedOnce(toolName);
       throw new ToolInvokePermissionError(
         toolInvokeRefusalMessage(pluginId, toolName, decision.reason),

@@ -264,3 +264,38 @@ describe('the refusal text', () => {
     assert.match(textOf('other_read', 'named_agent_unavailable'), /named agent is not available/);
   });
 });
+
+describe('ADR-0407 — an operator grant of a kernel capability', () => {
+  const granted = { callerOperatorKernelCapabilities: new Set(['sandbox']) };
+
+  it('covers a kernel tool of that capability when no agent is behind the call', () => {
+    assert.deepEqual(decideToolInvoke(request({ tool: EXECUTE, ...granted })), { allowed: true, via: 'operator_grant' });
+    assert.deepEqual(
+      decideToolInvoke(request({ tool: EXECUTE, callerIsSystemModule: true, ...granted })),
+      { allowed: true, via: 'operator_grant' },
+    );
+  });
+
+  it('covers nothing else: other capabilities, base modules, agent-bound and orchestrator-scoped tools, plugin tools', () => {
+    assert.equal(decideToolInvoke(request({ tool: kernelTool('list_triggers'), ...granted })).allowed, false);
+    assert.equal(decideToolInvoke(request({ tool: DELIVER_DATA, ...granted })).allowed, false);
+    assert.equal(decideToolInvoke(request({ tool: ASK_USER_CHOICE, ...granted })).allowed, false);
+    assert.equal(decideToolInvoke(request({ tool: kernelTool('execute', { orchestratorScope: 'x' }), ...granted })).allowed, false);
+    assert.equal(decideToolInvoke(request({ tool: { ...OTHER_TOOL, name: 'execute' }, ...granted })).allowed, false);
+  });
+
+  it('does not widen a call that runs for an agent', () => {
+    assert.deepEqual(
+      decideToolInvoke(request({ tool: EXECUTE, agent: { kind: 'turn', grants: grants(false) }, ...granted })),
+      { allowed: false, reason: 'agent_not_granted' },
+    );
+    assert.deepEqual(
+      decideToolInvoke(request({ tool: EXECUTE, agent: { kind: 'named', grants: grants(false) }, callerIsSystemModule: true, ...granted })),
+      { allowed: false, reason: 'agent_not_granted' },
+    );
+  });
+
+  it('is absent unless the kernel states it', () => {
+    assert.deepEqual(decideToolInvoke(request({ tool: EXECUTE })), { allowed: false, reason: 'kernel_tool_needs_an_agent' });
+  });
+});
