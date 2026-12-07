@@ -278,7 +278,8 @@ export interface UiRouteDescriptorInput {
 // ---------------------------------------------------------------------------
 
 /** Outbound-allowlisted fetch. Same shape as global `fetch`; unknown hosts
- *  throw `HttpForbiddenError`, rate-limit breaches throw `HttpRateLimitError`. */
+ *  throw `HttpForbiddenError`, rate-limit breaches throw `HttpRateLimitError`.
+ *  A redirect is followed only to a host on the allow-list. */
 export interface HttpAccessor {
   fetch(url: string, init?: RequestInit): Promise<Response>;
 }
