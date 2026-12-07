@@ -48,18 +48,15 @@ import {
 // (the caller's captured async context), and the store is a different thing.
 import { buildToolCallContext, runWithToolCallContext } from './toolCallContext.js';
 import {
+  openAgentTurn,
   buildDateHeader,
   resolveTurnTimeZone,
   turnClock,
   turnContext as turnContextStore,
   type TurnClock,
   type TurnContextValue,
-  asAgentTurn,
-  revokeAgentTurn,
-  sealAgentTurn,
-  today,
   type AgentTurnGrants,
-  type AgentTurnSeal,
+  type AgentTurn,
 } from './turnContext.js';
 import { failedContributionsField } from './consultation/consultTool.js';
 import { createDiscretionTurnState } from './discretion/turnLabels.js';
@@ -1136,9 +1133,9 @@ export interface CliChatAgentDeps {
    */
   /**
    * ADR-0393 — the grant check of the agent whose turns this backend runs
-   * (`Orchestrator.isToolGranted`). With it every turn is sealed as that
-   * agent's, like an in-process turn. Without it a turn is nobody's: a seal
-   * inherited from a calling turn is dropped, never kept.
+   * (the agent's `Orchestrator`). With it every turn is that agent's, like an
+   * in-process turn. Without it a turn is nobody's: an agent turn around it
+   * is hidden, never inherited.
    */
   readonly agentGrants?: AgentTurnGrants;
   readonly discretionTurnFields?: (
@@ -1307,8 +1304,8 @@ interface CapturedTurnContext {
   readonly clock: TurnClock;
   /** #1098 — the cost-ledger and receipt key of this turn. */
   readonly cliTurnId: string;
-  /** ADR-0393 — this turn's seal ({@link CliChatAgentDeps.agentGrants}); revoked when the turn ends. */
-  readonly agentTurn?: AgentTurnSeal;
+  /** ADR-0393 — this turn as the kernel knows it ({@link CliChatAgentDeps.agentGrants}); ended with the turn. */
+  readonly agentTurn: AgentTurn;
   /** ADR-0195 — the turn's own Privacy Shield ({@link CliChatAgentDeps.turnPrivacy}). */
   readonly privacy?: CliTurnPrivacy;
   /**
@@ -1468,21 +1465,17 @@ export class CliChatAgent implements ChatAgent {
     const toolCall = buildToolCallContext(this.deps.dispatch.agentSlug ?? 'default', input);
     const scope: CapturedTurnContext['scope'] = {};
     // ADR-0393 — this turn is this agent's, also when it runs inside another
-    // agent's turn (a consulted agent on this backend).
-    const agentTurn = this.deps.agentGrants !== undefined ? sealAgentTurn(this.deps.agentGrants) : undefined;
+    // agent's turn (a consulted agent on this backend); without a grant check
+    // it is nobody's, and the turn around it is hidden.
+    const agentTurn = openAgentTurn(this.deps.agentGrants);
     const runInTurnContext = <T>(fn: () => T): T =>
       snapshot(() =>
-        runWithToolCallContext(toolCall, () => {
-          const value = scope.value;
-          if (value) return turnContextStore.runScoped(value, fn);
-          // No scope of its own yet: the caller's, minus the caller's seal.
-          const ambient = turnContextStore.current();
-          if (ambient?.agentTurn === undefined && agentTurn === undefined) return fn();
-          return turnContextStore.runScoped(
-            asAgentTurn(ambient ?? { turnId: '', turnDate: today(), turnIdIsPlaceholder: true }, agentTurn),
-            fn,
-          );
-        }),
+        agentTurn.run(() =>
+          runWithToolCallContext(toolCall, () => {
+            const value = scope.value;
+            return value ? turnContextStore.runScoped(value, fn) : fn();
+          }),
+        ),
       );
     const guard = this.deps.turnOwnerGuard?.(input);
     const cliTurnId = randomUUID();
@@ -1504,7 +1497,7 @@ export class CliChatAgent implements ChatAgent {
       scope,
       clock,
       cliTurnId,
-      ...(agentTurn !== undefined ? { agentTurn } : {}),
+      agentTurn,
       refused,
       ...(guard ? { assertTurnOwner: guard } : {}),
       ...(privacy !== undefined ? { privacy } : {}),
@@ -1558,7 +1551,7 @@ export class CliChatAgent implements ChatAgent {
     }
     const parent = turnContext.runInTurnContext(() => turnContextStore.current());
     const agentSlug = this.deps.dispatch.agentSlug;
-    turnContext.scope.value = asAgentTurn({
+    turnContext.scope.value = {
       ...(parent ?? {
         ...(agentSlug !== undefined ? { agentSlug } : {}),
       }),
@@ -1584,7 +1577,7 @@ export class CliChatAgent implements ChatAgent {
       // onto `done` (`mcpConnectRequired`). Fresh per turn, as in-process.
       mcpConnectRequests: new Map(),
       ...fields,
-    }, turnContext.agentTurn);
+    };
   }
 
   /**
@@ -1599,7 +1592,7 @@ export class CliChatAgent implements ChatAgent {
     const current =
       turnContext.scope.value ?? turnContext.runInTurnContext(() => turnContextStore.current());
     const agentSlug = this.deps.dispatch.agentSlug;
-    turnContext.scope.value = asAgentTurn({
+    turnContext.scope.value = {
       ...(current ?? {
         ...(agentSlug !== undefined ? { agentSlug } : {}),
       }),
@@ -1608,7 +1601,7 @@ export class CliChatAgent implements ChatAgent {
       turnId: current?.turnId || turnContext.cliTurnId,
       graphReadScope: current?.graphReadScope ?? {},
       privacyHandle: privacy.handle,
-    }, turnContext.agentTurn);
+    };
   }
 
   /**
@@ -2885,8 +2878,8 @@ export class CliChatAgent implements ChatAgent {
       if (!privacyFinalized && privacy !== undefined) {
         await turnContext.runInTurnContext(() => privacy.finalize(input.userMessage));
       }
-      // ADR-0393 — the proof that this was the agent's turn ends with it.
-      if (turnContext.agentTurn !== undefined) revokeAgentTurn(turnContext.agentTurn);
+      // ADR-0393 — what the turn left running is not the agent's any more.
+      turnContext.agentTurn.end();
       if (overallTimer !== undefined) {
         clearTimeout(overallTimer);
       }

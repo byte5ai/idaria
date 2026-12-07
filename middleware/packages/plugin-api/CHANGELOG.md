@@ -18,8 +18,9 @@ Additive type; `ToolsAccessor.invoke` is narrowed at runtime (ADR-0393, #2417).
   it. Any other plugin that names an agent is refused. A kernel older than 1.118.0 ignores the
   option.
 - `ctx.tools.invoke` runs a tool only inside a grant. The plugin's own tools run as before.
-  Inside an agent's turn the kernel asks whether that agent may call the tool itself (plugin
-  grants, `kernel:<capability>` grants, base-only for the instance default). With no agent, no
+  Inside a turn of an agent that holds the plugin, the kernel asks whether that agent may call
+  the tool itself (plugin grants, `kernel:<capability>` grants, base-only for the instance
+  default). In a turn of an agent that does not hold the plugin, and with no agent, no
   kernel tool runs, and another plugin's tool needs that plugin in `depends_on` (directly or
   through the dependency chain). A refused call rejects with an error named
   `ToolInvokePermissionError`, like the `memory` refusal (#909).

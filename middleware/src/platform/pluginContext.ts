@@ -1564,8 +1564,6 @@ export function createPluginMcpAccessor(
           ...(current?.turnStartedAt ? { turnStartedAt: current.turnStartedAt } : {}),
           ...(current?.turnTimeZone ? { turnTimeZone: current.turnTimeZone } : {}),
           ...(current?.agentSlug ? { agentSlug: current.agentSlug } : {}),
-          // ADR-0393 — still the same agent's turn.
-          ...(current?.agentTurn ? { agentTurn: current.agentTurn } : {}),
           ...(current?.privacyHandle ? { privacyHandle: current.privacyHandle } : {}),
           // W3-A — the turn's MCP OAuth identity. Dropping it here made every
           // plugin-attributed call resolve as an unknown caller: `unresolved` in

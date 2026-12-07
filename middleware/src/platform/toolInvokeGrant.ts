@@ -13,7 +13,8 @@
  *    (question cards, calendar, graph, roster): never. It belongs to that
  *    agent's tool loop, and the handler here is not the acting agent's;
  *  - the call runs for an agent (named by a system module, stated by kernel
- *    code, or the agent whose turn it is): that agent's grant and nothing
+ *    code, or the agent whose turn it is, when that agent holds the calling
+ *    plugin or the caller is a system module): that agent's grant and nothing
  *    else, asked with the same `isToolGranted` the model's tool loop uses, so
  *    the instance default's base-only rule (ADR-0366) and a facilitator's
  *    stricter rule hold here too;
@@ -23,9 +24,11 @@
  * Pure: every fact is passed in, so the rule is testable without a kernel.
  */
 
-/** The grant check of one agent, as `Orchestrator.isToolGranted` answers it. */
+/** The grant check of one agent, as its `Orchestrator` answers it. */
 export interface AgentToolGrants {
   isToolGranted(name: string, pluginId: string | undefined, orchestratorScope?: string): boolean;
+  /** Whether the agent holds the plugin (`Orchestrator.holdsPlugin`). */
+  holdsPlugin(pluginId: string): boolean;
 }
 
 export interface ToolInvokeTarget {
@@ -42,13 +45,15 @@ export interface ToolInvokeTarget {
  * The agent a call runs for.
  *  - `named`: the calling plugin named it (`options.agentId`). `grants` is
  *    `undefined` when the kernel serves no enabled agent with that id.
- *  - `ambient`: the kernel knows it: the agent whose sealed turn the call runs
- *    in, or the agent kernel code acts for.
- *  - `none`: a job, a route, activation, or a scope no orchestrator opened.
+ *  - `acting`: kernel code states it (the fast lane's wrapper).
+ *  - `turn`: the call runs in a turn the kernel opened for it.
+ *  - `none`: a job, a route, activation, or a scope the kernel did not open
+ *    as an agent's turn.
  */
 export type ToolInvokeAgent =
   | { readonly kind: 'named'; readonly grants: AgentToolGrants | undefined }
-  | { readonly kind: 'ambient'; readonly grants: AgentToolGrants }
+  | { readonly kind: 'acting'; readonly grants: AgentToolGrants }
+  | { readonly kind: 'turn'; readonly grants: AgentToolGrants }
   | { readonly kind: 'none' };
 
 export interface ToolInvokeRequest {
@@ -95,13 +100,31 @@ export function decideToolInvoke(req: ToolInvokeRequest): ToolInvokeDecision {
   if (agent.kind === 'named') {
     return agent.grants !== undefined ? decideForAgent(agent.grants, tool) : refuse('named_agent_unavailable');
   }
-  if (agent.kind === 'ambient') return decideForAgent(agent.grants, tool);
-  // No agent: what a plugin does on its own account.
-  if (tool.ownerPluginId === undefined) return refuse('kernel_tool_needs_an_agent');
-  if (req.callerDependsOn.has(tool.ownerPluginId)) return allow('declared_dependency');
+  if (agent.kind === 'acting') return decideForAgent(agent.grants, tool);
+  // A turn lends its agent's reach only to code that is part of that agent's
+  // envelope: a plugin the agent holds, or a system module. Any other plugin
+  // with code in the turn (a turn hook) acts on its own account.
+  if (agent.kind === 'turn' && (req.callerIsSystemModule || agent.grants.holdsPlugin(req.callerPluginId))) {
+    return decideForAgent(agent.grants, tool);
+  }
+  return decideOnOwnAccount(req);
+}
+
+/** No agent covers the call: what a plugin may do on its own account. */
+function decideOnOwnAccount(req: ToolInvokeRequest): ToolInvokeDecision {
+  const { tool } = req;
+  if (tool.ownerPluginId !== undefined && req.callerDependsOn.has(tool.ownerPluginId)) {
+    return allow('declared_dependency');
+  }
   // A system module is refused like every other plugin; its refusal says what
   // it has to do instead (name the agent).
-  return refuse(req.callerIsSystemModule ? 'system_module_names_no_agent' : 'plugin_not_a_dependency');
+  if (req.callerIsSystemModule) return refuse('system_module_names_no_agent');
+  // No kernel tool runs without an agent. This is the one place an operator
+  // grant for a kernel capability (`permissions.kernel_capabilities` confirmed
+  // by the operator, ADR-0393 "No kernel tool without an agent") would be
+  // asked; until that exists there is no exception.
+  if (tool.ownerPluginId === undefined) return refuse('kernel_tool_needs_an_agent');
+  return refuse('plugin_not_a_dependency');
 }
 
 function decideForAgent(grants: AgentToolGrants, tool: ToolInvokeTarget): ToolInvokeDecision {

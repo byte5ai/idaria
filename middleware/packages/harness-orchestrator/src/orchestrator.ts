@@ -431,8 +431,8 @@ function messagesCarryImages(messages: ReadonlyArray<{ content: unknown }>): boo
 import { steeringBus } from './steeringBus.js';
 import { MEMORY_TOOL_NAME } from './registry/subAgentMemoryTool.js';
 import {
-  revokeAgentTurn,
-  sealAgentTurn,
+  openAgentTurn,
+  runGeneratorInAgentTurn,
   turnClock,
   turnContext,
   type TurnContextValue,
@@ -6365,12 +6365,11 @@ export class Orchestrator {
     // #2085 — the turn's side-channel data, put on the result below.
     const dataSideChannel = this.dataCollectorFor(boundLedger);
     const floorFields = this.audienceFloorFor(input, parent, runTraceUserId);
-    // ADR-0393 — proof that this agent runs the turn; ends with it.
-    const agentTurn = sealAgentTurn(this);
-    const core = await turnContext.run(
+    // ADR-0393 — this agent's turn, as the kernel knows it; ends with it.
+    const agentTurn = openAgentTurn(this);
+    const core = await agentTurn.run(async () => turnContext.run(
       {
         turnId,
-        agentTurn,
         // #2376 — date and start instant frozen from one reading; #2379 /
         // ADR-0350 — in the speaker's zone when the channel reported one.
         ...turnClock(new Date(), input.userTimeZone),
@@ -6577,7 +6576,7 @@ export class Orchestrator {
         }
         return result;
       }),
-    ).finally(() => revokeAgentTurn(agentTurn));
+    )).finally(() => agentTurn.end());
     return withSideChannelData(core, dataSideChannel);
   }
 
@@ -8419,11 +8418,10 @@ export class Orchestrator {
       channelTurnMcpUserKey(input, turnOwner);
 
     const streamFloorFields = this.audienceFloorFor(input, parent, runTraceUserId);
-    // ADR-0393 — proof that this agent runs the turn; ends with it.
-    const agentTurn = sealAgentTurn(this);
+    // ADR-0393 — this agent's turn, as the kernel knows it; ends with it.
+    const agentTurn = openAgentTurn(this);
     const context: TurnContextValue = {
       turnId,
-      agentTurn,
       // #2376 / #2379 (ADR-0350) — one reading, in the speaker's zone if known.
       ...turnClock(new Date(), input.userTimeZone),
       mcpConnectRequests: new Map(),
@@ -8478,7 +8476,7 @@ export class Orchestrator {
     // value so the body cannot observe the pre-normalisation message.
     const turnInput = input;
     try {
-      yield* turnContext.runGenerator(context, () =>
+      yield* runGeneratorInAgentTurn(agentTurn, context, () =>
         this.chatStreamInContext({
           input: turnInput,
           turnId,
@@ -8494,8 +8492,8 @@ export class Orchestrator {
         }),
       );
     } finally {
-      // ADR-0393 — the proof ends with the turn.
-      revokeAgentTurn(agentTurn);
+      // ADR-0393 — what the turn left running is not the agent's any more.
+      agentTurn.end();
     }
   }
 
@@ -11481,6 +11479,16 @@ export class Orchestrator {
         baseModulesOnly: this.isBaseModulesOnly(),
       });
     }
+    if (this.isBaseModulesOnly()) return false;
+    return this.isPluginGranted(pluginId);
+  }
+
+  /**
+   * ADR-0393 — does this agent hold the plugin, so that the plugin's code acts
+   * inside the agent's envelope in the agent's turn? Same answer as the grant
+   * check of one of the plugin's tools, without a tool name.
+   */
+  holdsPlugin(pluginId: string): boolean {
     if (this.isBaseModulesOnly()) return false;
     return this.isPluginGranted(pluginId);
   }

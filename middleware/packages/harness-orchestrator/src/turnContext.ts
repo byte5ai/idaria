@@ -116,15 +116,6 @@ export interface TurnContextValue {
    */
   agentSlug?: string;
   /**
-   * ADR-0393 — the kernel's proof that an orchestrator started this turn, and
-   * which one ({@link sealAgentTurn}). `agentSlug` is a plain field anyone
-   * holding the `turnContext` service can set; a decision about what an agent
-   * may reach reads this instead ({@link currentAgentTurn}). Carried into
-   * sub-scopes by the usual `{ ...current }` spread; a scope a channel adapter
-   * or a plugin opens does not have it.
-   */
-  agentTurn?: AgentTurnSeal;
-  /**
    * idaria user id of the human driving this turn (= turn input `userId`).
    * Set by the orchestrator at turn start. Used by dispatch-time consumers
    * that must attribute per-user data — e.g. MCP→KG ingestion writes the
@@ -532,59 +523,81 @@ export interface SubAgentMemoryHandler {
 
 const storage = new AsyncLocalStorage<TurnContextValue>();
 
-/** The grant check of the agent a turn belongs to (`Orchestrator.isToolGranted`). */
+/**
+ * The grant check of the agent a turn belongs to (`Orchestrator.isToolGranted`,
+ * `Orchestrator.holdsPlugin`).
+ */
 export interface AgentTurnGrants {
   isToolGranted(name: string, pluginId: string | undefined, orchestratorScope?: string): boolean;
+  /** Whether the agent holds the plugin: its tools are part of the agent's envelope. */
+  holdsPlugin(pluginId: string): boolean;
 }
 
 /**
- * ADR-0393 — opaque proof that the kernel's orchestrator runs a turn. Only
- * {@link sealAgentTurn} mints one, and it is deliberately not a method of the
- * published `turnContext` service: a plugin can open a turn scope, but not one
- * that counts as an agent's turn.
+ * ADR-0393 — whose turn the current call runs in, as the KERNEL established
+ * it. Kept in a store of its own, private to this module, and deliberately
+ * not in {@link TurnContextValue}: that object is handed to plugins (the
+ * `turnContext` service, `current()` by reference), so anything in it can be
+ * read, copied and written by plugin code. Nothing in here can.
+ *
+ * `null` marks a turn that is nobody's: it hides a surrounding agent turn
+ * (a backend that was given no grant check inside another agent's turn).
  */
-export interface AgentTurnSeal {
-  readonly [agentTurnSealBrand]: true;
-}
-declare const agentTurnSealBrand: unique symbol;
-
-const sealedAgentTurns = new WeakMap<AgentTurnSeal, AgentTurnGrants>();
-
-/** Mints the seal of one turn of the agent whose grant check is `grants`. */
-export function sealAgentTurn(grants: AgentTurnGrants): AgentTurnSeal {
-  const seal = Object.freeze({}) as AgentTurnSeal;
-  sealedAgentTurns.set(seal, grants);
-  return seal;
+interface AgentTurnState {
+  readonly grants: AgentTurnGrants;
+  /** False once the turn ended: work that outlives the turn is not the agent's. */
+  active: boolean;
 }
 
-/** Ends a seal with its turn, so a copy of the context proves nothing later. */
-export function revokeAgentTurn(seal: AgentTurnSeal): void {
-  sealedAgentTurns.delete(seal);
+const agentTurnStorage = new AsyncLocalStorage<AgentTurnState | null>();
+
+/** One agent turn the kernel opened ({@link openAgentTurn}). */
+export interface AgentTurn {
+  /** Runs `fn` inside the turn. */
+  run<T>(fn: () => T): T;
+  /** Ends the turn. Whatever was started inside it stops counting as the agent's. */
+  end(): void;
 }
 
 /**
- * `value` as a scope of the turn `seal` stands for. A seal `value` inherited
- * from a surrounding scope never carries over: a turn that runs inside another
- * agent's turn (a consulted agent, a helper on another backend) is its own
- * agent's, or nobody's.
+ * Opens a turn of the agent whose grant check is `grants`. Kernel code only:
+ * this is not a method of the published `turnContext` service. Without
+ * `grants` the turn is nobody's, and hides any agent turn around it.
  */
-export function asAgentTurn(value: TurnContextValue, seal: AgentTurnSeal | undefined): TurnContextValue {
-  const { agentTurn: _inherited, ...rest } = value;
-  return seal !== undefined ? { ...rest, agentTurn: seal } : rest;
+export function openAgentTurn(grants: AgentTurnGrants | undefined): AgentTurn {
+  const state: AgentTurnState | null = grants !== undefined ? { grants, active: true } : null;
+  return {
+    run: (fn) => agentTurnStorage.run(state, fn),
+    end: () => {
+      if (state !== null) state.active = false;
+    },
+  };
+}
+
+/** The grant check of the agent whose running turn the current call is in. */
+export function currentAgentTurn(): { readonly grants: AgentTurnGrants } | undefined {
+  const state = agentTurnStorage.getStore();
+  return state?.active === true ? { grants: state.grants } : undefined;
 }
 
 /**
- * The agent turn the current call runs inside: its seal and the agent's grant
- * check. `undefined` outside a turn, in a scope no orchestrator opened, and
- * after the turn ended.
+ * Which agent turn the current call was started in, ended or not: an opaque
+ * identity to compare with, `undefined` outside every agent turn.
  */
-export function currentAgentTurn():
-  | { readonly seal: AgentTurnSeal; readonly grants: AgentTurnGrants }
-  | undefined {
-  const seal = storage.getStore()?.agentTurn;
-  if (seal === undefined) return undefined;
-  const grants = sealedAgentTurns.get(seal);
-  return grants !== undefined ? { seal, grants } : undefined;
+export function currentAgentTurnKey(): object | undefined {
+  return agentTurnStorage.getStore() ?? undefined;
+}
+
+/**
+ * {@link turnContext.runGenerator} for an agent turn: every advance of the
+ * generator runs inside `agentTurn` and inside the turn scope `value`.
+ */
+export function runGeneratorInAgentTurn<T>(
+  agentTurn: AgentTurn,
+  value: TurnContextValue,
+  makeGenerator: () => AsyncGenerator<T>,
+): AsyncGenerator<T> {
+  return runGeneratorInContext(value, makeGenerator, agentTurn.run);
 }
 
 export const turnContext = {
@@ -801,14 +814,17 @@ export function currentAgentTurnExecutionContext():
 async function* runGeneratorInContext<T>(
   value: TurnContextValue,
   makeGenerator: () => AsyncGenerator<T>,
+  /** An outer scope every advance runs in as well (an agent turn). */
+  outer: <R>(fn: () => R) => R = (fn) => fn(),
 ): AsyncGenerator<T> {
+  const inScope = <R>(fn: () => R): R => outer(() => storage.run(value, fn));
   // Create inside the scope too: a factory that reads the context eagerly
   // (before its first yield) then behaves the same as one that reads it later.
-  const inner = storage.run(value, makeGenerator);
+  const inner = inScope(makeGenerator);
   let exhausted = false;
   try {
     for (;;) {
-      const step = await storage.run(value, () => inner.next());
+      const step = await inScope(() => inner.next());
       if (step.done) {
         exhausted = true;
         return;
@@ -832,7 +848,7 @@ async function* runGeneratorInContext<T>(
     // still gets the original reason.
     if (!exhausted) {
       try {
-        await storage.run(value, async () => {
+        await inScope(async () => {
           await inner.return(undefined);
         });
       } catch (err: unknown) {

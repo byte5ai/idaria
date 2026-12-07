@@ -1,11 +1,13 @@
 /**
- * ADR-0393 — a turn an orchestrator runs carries the kernel's proof of whose
- * turn it is, for exactly as long as the turn lasts. `ctx.tools.invoke`
- * decides by that proof, not by the `agentSlug` field of the turn scope.
+ * ADR-0393 — the kernel knows whose turn a call runs in, for exactly as long
+ * as the turn lasts, and keeps that outside the turn scope plugins can read.
+ * `ctx.tools.invoke` decides by it, not by the scope's `agentSlug` field.
  */
 
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
+
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 import type { ChatStreamEvent } from '@idaria/channel-sdk';
 import type { LlmProvider, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
@@ -75,10 +77,12 @@ interface Probe {
   grants: unknown;
   /** The turn scope the handler ran in, kept past the turn. */
   scope: TurnContextValue | undefined;
+  /** Reads the agent turn from the handler's own async context, whenever called. */
+  fromTheHandler: (() => unknown) | undefined;
 }
 
 function setup(): { orchestrator: Orchestrator; probe: Probe } {
-  const probe: Probe = { grants: undefined, scope: undefined };
+  const probe: Probe = { grants: undefined, scope: undefined, fromTheHandler: undefined };
   const registry = new NativeToolRegistry();
   registry.register('probe_tool', {
     spec: {
@@ -89,6 +93,7 @@ function setup(): { orchestrator: Orchestrator; probe: Probe } {
     handler: async () => {
       probe.grants = currentAgentTurn()?.grants;
       probe.scope = turnContext.current();
+      probe.fromTheHandler = AsyncLocalStorage.bind(() => currentAgentTurn()?.grants);
       return 'probed';
     },
   });
@@ -130,15 +135,26 @@ function orchestratorWithTool(toolName: string, onTool: () => Promise<void>): Or
 function assertSealedForTheTurnOnly(orchestrator: Orchestrator, probe: Probe): void {
   assert.equal(probe.grants, orchestrator, "the handler's turn is this orchestrator's");
   const kept = probe.scope;
-  assert.ok(kept?.agentTurn, 'the turn scope carried a seal');
+  assert.ok(kept, 'the handler ran in a turn scope');
+  // Nothing in the scope a plugin can read says whose turn it is.
+  assert.equal(
+    Object.values(kept).some((value) => value === orchestrator),
+    false,
+    'the turn scope does not carry the grant check',
+  );
   assert.equal(
     turnContext.runScoped({ ...kept }, () => currentAgentTurn()),
     undefined,
-    'a kept copy of the scope proves nothing after the turn',
+    'a kept copy of the scope is no agent turn',
+  );
+  assert.equal(
+    probe.fromTheHandler?.(),
+    undefined,
+    "what the turn left running is not the agent's once the turn ended",
   );
 }
 
-describe('an orchestrator seals the turns it runs', () => {
+describe('an orchestrator opens the agent turn for the turns it runs', () => {
   it('chat()', async () => {
     const { orchestrator, probe } = setup();
     await orchestrator.chat({ userMessage: 'go' });

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { currentAgentTurn, type AgentTurnGrants, type AgentTurnSeal } from './turnContext.js';
+import { currentAgentTurnKey, type AgentTurnGrants } from './turnContext.js';
 
 /**
  * ADR-0393 — the agent kernel code is acting for OUTSIDE that agent's own
@@ -18,15 +18,22 @@ import { currentAgentTurn, type AgentTurnGrants, type AgentTurnSeal } from './tu
 interface ActingScope {
   readonly grants: AgentTurnGrants;
   /** The agent turn the scope was entered in, if any. */
-  readonly enteredIn: AgentTurnSeal | undefined;
+  readonly enteredIn: object | undefined;
+  /** False once the stated work returned: a timer it left behind acts for nobody. */
+  active: boolean;
 }
 
 const storage = new AsyncLocalStorage<ActingScope>();
 
 export const actingAgent = {
-  /** Runs `fn` as acting for the agent whose grant check is `grants`. */
-  run<T>(grants: AgentTurnGrants, fn: () => T): T {
-    return storage.run({ grants, enteredIn: currentAgentTurn()?.seal }, fn);
+  /** Runs `fn` as acting for the agent whose grant check is `grants`, until it settles. */
+  async run<T>(grants: AgentTurnGrants, fn: () => Promise<T>): Promise<T> {
+    const scope: ActingScope = { grants, enteredIn: currentAgentTurnKey(), active: true };
+    try {
+      return await storage.run(scope, fn);
+    } finally {
+      scope.active = false;
+    }
   },
 };
 
@@ -35,12 +42,12 @@ export const actingAgent = {
  *
  * A stated agent wins over the turn the scope was entered in (a consulted
  * agent's fast lane inside the asker's turn). An agent turn that STARTED
- * inside the scope wins back: whatever runs in that turn belongs to its agent.
+ * inside the scope wins back, also after it ended: whatever runs in that turn
+ * belongs to its agent, never to the scope around it.
  */
 export function currentActingAgent(): AgentTurnGrants | undefined {
   const scope = storage.getStore();
-  if (scope === undefined) return undefined;
-  const turn = currentAgentTurn();
-  if (turn !== undefined && turn.seal !== scope.enteredIn) return undefined;
+  if (scope === undefined || !scope.active) return undefined;
+  if (currentAgentTurnKey() !== scope.enteredIn) return undefined;
   return scope.grants;
 }

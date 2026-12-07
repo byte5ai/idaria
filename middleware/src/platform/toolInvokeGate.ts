@@ -93,15 +93,17 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
       return { kind: 'named', grants: serves ? active.built.orchestrator : undefined };
     }
     // Only what the kernel itself established counts: the agent kernel code
-    // acts for (its fast lane), else the agent whose sealed turn this is. The
-    // `agentSlug` field of a turn scope is not read: a plugin holding the
-    // `turnContext` service can open a scope with any slug in it.
-    const grants = currentActingAgent() ?? currentAgentTurn()?.grants;
-    return grants !== undefined ? { kind: 'ambient', grants } : { kind: 'none' };
+    // acts for (its fast lane), else the agent whose turn the kernel opened.
+    // Neither lives in the turn scope plugins can read and write, and its
+    // `agentSlug` field is not read here.
+    const acting = currentActingAgent();
+    if (acting !== undefined) return { kind: 'acting', grants: acting };
+    const turn = currentAgentTurn();
+    return turn !== undefined ? { kind: 'turn', grants: turn.grants } : { kind: 'none' };
   };
 
-  // A system module built before plugin-api 1.118.0 runs other plugins' tools
-  // without naming its agent and is refused. Said once per activation, with
+  // A system module built before plugin-api 1.118.0 runs tools for an agent
+  // without naming it and is refused. Said once per activation, with
   // what to do, so the cause is in the log and not only in the plugin's own
   // handling of the rejection. Plugin and tool name only, never the input.
   let warnedAgentNotNamed = false;

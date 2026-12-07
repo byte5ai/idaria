@@ -1049,7 +1049,8 @@ follow-up). The accessor now decides per call (`decideToolInvoke` in
 | the plugin's own tool | always |
 | a kernel tool bound to one agent's own instances (`ask_user_choice`, `suggest_follow_ups`, `get_chat_participants`, `find_free_slots`, `book_meeting`, `query_knowledge_graph`) | never: its registry handler serves the most recently built agent, not the agent the call runs for |
 | runs for an agent | that agent's `Orchestrator.isToolGranted`, the question the tool loop asks. The instance default stays base only, a facilitator keeps its stricter rule. The calling plugin's manifest widens nothing here |
-| no agent, kernel tool | never, base modules included |
+| runs in an agent's turn, but the agent does not hold the calling plugin (a turn hook) and the caller is no system module | as with no agent |
+| no agent, kernel tool | never, base modules included. The way to open a capability is an operator grant on a manifest declaration (ADR-0407, follows) |
 | no agent, another plugin's tool | only when the caller lists the owning plugin in `depends_on`. No plugin kind is exempt |
 | `memory`, `modelDispatchOnly` tools | as before: own scope only (#909), never (#2319). Checked first |
 
@@ -1065,25 +1066,29 @@ handler is not called.
    (`wrapChatAgentWithFastPath`) enters `actingAgent.run(grants, …)` for the
    triage, which runs before the agent's turn exists. What it states is the
    agent's grant check itself. `actingAgent` is not in `@idaria/plugin-api`.
-3. *The turn is the agent's:* the kernel seals each agent turn where it starts
-   (`Orchestrator.chat` / `chatStream`, the subscription-CLI backend;
-   `sealAgentTurn`, `TurnContextValue.agentTurn`) and revokes the seal when the
-   turn ends. The seal maps to that agent's grant check. A turn that starts
-   inside another agent's turn carries its own seal, never the surrounding one.
+3. *The turn is the agent's:* the kernel opens the agent turn where a turn
+   starts (`Orchestrator.chat` / `chatStream`, the subscription-CLI backend;
+   `openAgentTurn`) and ends it with the turn. A turn that starts inside
+   another agent's turn is its own agent's. The turn lends the agent's reach
+   to a plugin the agent holds (`Orchestrator.holdsPlugin`) and to system
+   modules; any other plugin with code in the turn acts on its own account.
 
-**The facts are the kernel's.** The `agentSlug` field of a turn scope is not
-read for this decision: `turnContext` is a published service, and a plugin
-holding it can open a scope with any slug. `sealAgentTurn` is not a method of
-that service, and a copy of a sealed scope proves nothing after the turn. A
-scope no orchestrator opened counts as "no agent". The two services the
-decision could be bypassed or answered through, `nativeToolRegistry` (every
-handler, no question asked) and `orchestratorRegistry` (every agent and its
-grant check), are resolved, replaced and published by bundled modules only
-(`BUNDLED_ONLY_SERVICE_NAMES` in `pluginServiceGrants.ts`; `services.provide`
-refuses them for other plugins also while the name is free). "Bundled" is
-where the kernel found the package (the package store of its own image, set
-in the catalogue wiring of `src/index.ts`), never something a manifest says;
-a package that takes a bundled id reads as installed (#789, #794).
+**The facts are the kernel's.** Whose turn it is lives in a store private to
+`turnContext.ts`, not in the turn scope: `TurnContextValue` and the
+`turnContext` service are handed to plugins, which can open a scope with any
+`agentSlug` and write onto a live one. Neither changes the kernel's answer,
+and `agentSlug` is not read for this decision. After the turn ended, work it
+left running is nobody's. The fast lane's statement (`actingAgent`) is equally
+private and ends when the triage returns. The service names
+`nativeToolRegistry` (every handler, no question asked) and
+`orchestratorRegistry` (every agent and its grant check) are resolved,
+replaced and published by bundled modules only (`BUNDLED_ONLY_SERVICE_NAMES`
+in `pluginServiceGrants.ts`; `services.provide` refuses them for other plugins
+also while the name is free). "Bundled" is where the kernel found the package
+(the package store of its own image, set in the catalogue wiring of
+`src/index.ts`), never something a manifest says; a package that takes a
+bundled id reads as installed (#789, #794). The other published services are
+being reviewed against the same rule; that lands separately.
 
 **Who may name an agent.** Only a plugin whose installed manifest says
 `kind: system-module`. The kind is read from the catalogue entry when the
@@ -1108,7 +1113,9 @@ already places in system modules. `depends_on` is the plugin's own
 declaration, not an operator grant. Code that goes around `ctx` (imports of
 kernel packages by path, process globals) is outside what an accessor can
 enforce. This section covers `ctx.tools.invoke`; other readers of the turn
-scope keep reading `agentSlug` (follow-up).
+scope keep reading `agentSlug` (follow-up). A consumer that abandons a
+streamed turn without closing it leaves that agent turn open until it is
+collected.
 
 ### The audience floor is on by default (#2048)
 

@@ -929,9 +929,11 @@ export interface ToolsAccessor {
    *  Every other tool runs only inside a grant (ADR-0393), else the call
    *  rejects with an error named `ToolInvokePermissionError`:
    *  - the plugin's own tool: always;
-   *  - inside an agent's turn: what that agent itself may call (its plugin
-   *    grants and `kernel:<capability>` grants; the instance default holds
-   *    the base modules only). The manifest widens nothing here;
+   *  - inside a turn of an agent that holds this plugin: what that agent
+   *    itself may call (its plugin grants and `kernel:<capability>` grants;
+   *    the instance default holds the base modules only). The manifest
+   *    widens nothing here. In a turn of an agent that does not hold the
+   *    plugin, the call counts as one with no agent;
    *  - a system module that runs a tool FOR an agent outside that agent's
    *    turn names the agent ({@link ToolInvokeOptions.agentId}); the kernel
    *    then asks the same question for that agent;

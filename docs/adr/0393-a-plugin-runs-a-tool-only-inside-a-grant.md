@@ -53,7 +53,8 @@ The rule itself:
 Kernel capabilities with no agent (`execute`, `book_meeting`, … from a job or a route):
 
 - **K1 — Allowed when the manifest lists the capability** (the direction issue #2417 gave)
-- **K2 — Refused**
+- **K2 — Refused, with no way to open it**
+- **K3 — Refused until an operator confirmed the manifest's declaration**
 
 System modules that run an agent's tools outside its turn and state no agent (the published
 canvas presentation helper):
@@ -70,8 +71,9 @@ Who may name the agent a call runs for:
 
 ## Decision Outcome
 
-Chosen: **A**, with **K2**, **T2** (owner decision, 2026-12-07; T1 and T3 rejected) and
-**N1**.
+Chosen: **A**, with **K3** (owner decision, 2026-12-07; this record lands the refusal, the
+operator grant follows in ADR-0407), **T2** (owner decision, 2026-12-07; T1 and T3 rejected)
+and **N1**.
 
 `ctx.tools.invoke` runs a tool only when one of these covers it
 (`middleware/src/platform/toolInvokeGrant.ts`, asked by `toolInvokeGate.ts`):
@@ -95,16 +97,18 @@ Chosen: **A**, with **K2**, **T2** (owner decision, 2026-12-07; T1 and T3 reject
      registry; an unknown or disabled agent is a refusal.
    - **Kernel code states the agent** it acts for (`actingAgent`, `@idaria/orchestrator`). The
      wrapper of the fast lane (`wrapChatAgentWithFastPath`) does so for the triage, which
-     runs before the agent's turn exists. What it states is the agent's grant check itself.
-   - **The call runs inside a turn of the agent.** The kernel seals each agent turn where it
-     starts: `Orchestrator.chat` / `chatStream` and the subscription-CLI backend
-     (`sealAgentTurn`, `TurnContextValue.agentTurn`). The seal maps to that agent's grant
-     check and is revoked when the turn ends. A turn that starts inside another agent's turn
-     (a consultation) carries its own seal, never the surrounding one.
-
-   An agent turn that starts inside a stated scope wins back: what runs in a turn belongs to
-   that turn's agent.
-4. **No agent, kernel tool:** refused (K2), base modules included.
+     runs before the agent's turn exists. What it states is the agent's grant check itself,
+     and the statement ends when the triage returns. An agent turn that starts inside it is
+     that turn's agent's.
+   - **The call runs in a turn of the agent, and the calling plugin is part of that agent's
+     envelope:** the agent holds the plugin (`Orchestrator.holdsPlugin`), or the caller is a
+     system module. A plugin that merely has code in the turn (a turn hook of a plugin the
+     agent was not granted) acts on its own account (points 4 and 5). The kernel opens the
+     agent turn where a turn starts, `Orchestrator.chat` / `chatStream` and the
+     subscription-CLI backend (`openAgentTurn`), and ends it with the turn. A turn that
+     starts inside another agent's turn (a consultation) is its own agent's.
+4. **No agent, kernel tool:** refused, base modules included. The way to open it for a
+   plugin is an operator grant (see "No kernel tool without an agent").
 5. **No agent, another plugin's tool:** runs only when the caller lists the owning plugin in
    `depends_on` (directly or through its dependency chain). No plugin kind is exempt.
 6. The earlier refusals stay in front of all of this: `memory` runs only in the caller's own
@@ -115,23 +119,28 @@ rule. It never reaches the handler.
 
 ### The facts the decision rests on are the kernel's
 
-A rule is only as good as its inputs, so three of them stop being a plugin's to set:
+A rule is only as good as its inputs, so the kernel keeps them where a plugin cannot write:
 
-- **Whose turn it is.** The `agentSlug` field of a turn scope is not read. The kernel
-  publishes `turnContext` as a service, and a plugin holding it can open a scope with any
-  slug in it. The seal can only be minted by `sealAgentTurn`, which is not a method of that
-  service, and a copy of a sealed scope proves nothing once the turn has ended. A scope no
-  orchestrator opened counts as "no agent".
+- **Whose turn it is.** The kernel records the agent turn in a store of its own
+  (`openAgentTurn` / `currentAgentTurn` in `turnContext.ts`), not in the turn scope. That
+  scope (`TurnContextValue`, the `turnContext` service) is handed to plugins: a plugin can
+  open one with any `agentSlug` in it and write onto a live one. Neither changes whose turn
+  the kernel says it is, and the `agentSlug` field is not read for this decision. The agent
+  turn ends with the turn; work a turn left running is nobody's afterwards.
 - **Which agents exist and what they hold.** `orchestratorRegistry` answers for a named agent.
-  Only a bundled module may now resolve, replace or publish it
+  Only a bundled module may resolve, replace or publish that service name
   (`BUNDLED_ONLY_SERVICE_NAMES`, `pluginServiceGrants.ts`), also while the name is still free.
-- **The handlers themselves.** `nativeToolRegistry`, the raw registry, is bundled-only for the
-  same reason: it runs any handler and asks nothing.
+- **The handlers themselves.** `nativeToolRegistry`, the raw registry, is bundled-only under
+  its service name for the same reason: it runs any handler and asks nothing.
 
 A package is "bundled" when the kernel found it in the package store of its own image
 (`builtInPackageStore`, asserted in the catalogue wiring of `middleware/src/index.ts` and
 nowhere else). The manifest cannot claim it, and an uploaded package that takes the id of a
 bundled one reads as installed (#789, #794).
+
+This record covers `ctx.tools.invoke` and these two service names. Reviewing the other
+services the kernel publishes against the same rule (what objects they hand to a plugin) is
+work in progress and lands separately.
 
 ### Who may name an agent (N1)
 
@@ -153,18 +162,22 @@ Inside the agent's turn such a plugin already has the agent's reach (point 3). N
 rejected because the canvas helper runs in a plugin; the kernel has no frame around its calls
 in which to state the agent.
 
-### No kernel tool without an agent (K2)
+### No kernel tool without an agent
 
-This departs from the issue text. Issue #2417 proposed a manifest declaration for kernel
-capabilities outside a turn. A
-manifest line is the plugin author's own statement: no operator grants it, an update can add
-it without a confirmation, and the install dialog does not show it. That is not consent. No
-plugin needs it today. If one does, the way is an operator grant per plugin, as for
-`permissions.sql` (ADR-0050), decided in its own record.
+With no agent no kernel tool runs. The way for a plugin that needs one (the sandbox from a
+job, say) is `permissions.kernel_capabilities` in its manifest **with the operator's explicit
+confirmation**, stored as an operator grant; an update that declares a further capability
+needs a new confirmation (owner decision, 2026-12-07). That path follows in its own record
+(ADR-0407). Until then there is no exception.
+
+Issue #2417 proposed the manifest declaration alone. A manifest line is the plugin author's
+own statement: no operator grants it, an update can add it without a confirmation, and the
+install dialog does not show it. That is not consent, which is why the confirmation is part
+of the decision. `permissions.sql` works the same way (ADR-0050).
 
 Base modules are refused too. ADR-0366 calls them harmless for an agent, in a turn; with no
-agent two of them would act on some other agent's pending state (point 2), and none has a
-use without a turn.
+agent none of them has a use, and two of them would act on some other agent's pending state
+(point 2). The kernel tools of point 2 stay out even with a grant.
 
 ### No transition for system modules (T2)
 
@@ -207,7 +220,8 @@ updated.
 - 🟢 **Good:** The fast lane of every channel is checked by the kernel against the answering
   agent: the kernel wrapper states it, the canvas helper names it. The wrapper's own
   `offeredToolNames()` check (ADR-0074) stays as a second line.
-- 🟢 **Good:** "Whose turn is this" has one kernel-held answer that a plugin cannot write.
+- 🟢 **Good:** "Whose turn is this" has one answer, kept by the kernel outside the scope it
+  hands to plugins.
 - 🔴 **Bad:** `ui-orchestrator` versions built before plugin-api 1.118.0 lose the canvas fast
   path, refresh, row details and native deterministic actions on a kernel with this record
   until they are updated. `docs/upgrading.md` says so.
@@ -215,7 +229,8 @@ updated.
   `orchestratorRegistry`, whatever its manifest declares. No plugin of the sibling
   repositories does (audit 2026-12-07).
 - 🔴 **Bad:** A capability plugin that called another plugin's tool from a job or a route
-  without `depends_on`, or any kernel tool there, is refused. No published plugin does.
+  without `depends_on`, or any kernel tool there, is refused. So is a plugin that used an
+  agent's reach from a turn of an agent that does not hold it. No published plugin does.
 - 🔴 **Bad:** Accepted residual risks. (1) A system module chooses the agent it names; that is
   the trust `agentEnvelope@1` already places in it, bounded by that agent's grants.
   (2) `depends_on` is the plugin's own declaration, and an update may add an entry without a
@@ -223,12 +238,15 @@ updated.
   the tool reach adds little, but it is not an operator grant. (3) A refusal tells the caller
   which rule refused, which also tells it that a tool exists and whether the agent holds it;
   a plugin in an agent's turn learns the same from the agent's offered tools.
-- ⚪ **Neutral:** `actingAgent` is a second ambient scope next to the turn scope. It is
-  entered in one place and read in one place.
+- ⚪ **Neutral:** Two kernel-private scopes exist next to the turn scope: the agent turn and
+  `actingAgent`. Each is entered in the kernel only and ends explicitly. A consumer that
+  abandons a streamed turn without closing it leaves that turn open until it is collected.
 - ⚪ **Neutral:** This record changes what `ctx.tools.invoke` reads. Other readers of the turn
-  scope keep reading `agentSlug`; moving them onto the seal is a follow-up.
-- ⚪ **Neutral:** Follow-ups: the `ui-orchestrator` release that names its agent
-  (`idaria-ui-support`); retiring `agentToolInvoker@1`; the remaining readers of `agentSlug`.
+  scope keep reading `agentSlug`; moving them onto the agent turn is a follow-up.
+- ⚪ **Neutral:** Follow-ups: the operator grant for kernel capabilities (ADR-0407); the
+  `ui-orchestrator` release that names its agent (`idaria-ui-support`); the review of the
+  other published services; retiring `agentToolInvoker@1`; the remaining readers of
+  `agentSlug`.
 
 ## Pros and Cons of the Options
 
@@ -237,8 +255,8 @@ updated.
 - 🟢 Same question on every dispatch path; the base-only default and the facilitator rule come
   for free.
 - 🟢 Agent-less work on a declared dependency stays possible.
-- 🔴 Needs the kernel to know the agent: a seal on the turn, a scope for the fast lane, and an
-  option through which the canvas helper names it.
+- 🔴 Needs the kernel to know the agent: its own record of the agent turn, a scope for the
+  fast lane, and an option through which the canvas helper names it.
 
 ### B — Manifest only
 
@@ -262,12 +280,18 @@ updated.
 ### K1 — Kernel capabilities by manifest declaration
 
 - 🟢 Lets a plugin run, say, the sandbox from a job.
-- 🔴 Self-declared, silently extendable by an update, invisible at install. No consumer.
+- 🔴 Self-declared, silently extendable by an update, invisible at install.
 
-### K2 — No kernel tool without an agent
+### K2 — No kernel tool without an agent, for good
 
 - 🟢 Nothing to consent to, nothing to forge.
-- 🔴 A plugin that needs it later waits for an operator-grant design.
+- 🔴 Closes a use the issue named as wanted.
+
+### K3 — Refused until an operator confirmed the declaration
+
+- 🟢 The plugin says what it needs, the operator agrees to exactly that, and a wider
+  declaration asks again.
+- 🔴 One more grant kind and one more dialog; lands in its own record (ADR-0407).
 
 ### T1 — Transition for system modules
 
@@ -306,14 +330,14 @@ updated.
   and `services.provide` in `middleware/src/platform/pluginContext.ts`,
   `BUNDLED_ONLY_SERVICE_NAMES` (`middleware/src/platform/pluginServiceGrants.ts`),
   `ToolInvokeOptions` (`middleware/packages/plugin-api/src/pluginContext.ts`),
-  `sealAgentTurn` / `currentAgentTurn` / `asAgentTurn`
+  `openAgentTurn` / `currentAgentTurn` / `runGeneratorInAgentTurn`
   (`middleware/packages/harness-orchestrator/src/turnContext.ts`), `actingAgent`
-  (`.../src/actingAgent.ts`), the turn entry points of `Orchestrator` and
-  `CliChatAgent.captureTurnContext`.
+  (`.../src/actingAgent.ts`), `Orchestrator.holdsPlugin`, the turn entry points of
+  `Orchestrator` and `CliChatAgent.captureTurnContext`.
 - A legacy package of the retired kind `extension` counts as a system module here, as it does
   for `agentEnvelope@1` (`effectiveKind`).
 - Tests: `middleware/test/toolInvokeGrant.test.ts`,
   `pluginContextToolsInvokeGrants.test.ts`, `fastLaneActingAgent.test.ts`,
-  `fastLaneGrantEndToEnd.test.ts`, `orchestrator/agentTurnSeal.test.ts`,
-  `cliAgentTurnSeal.test.ts`, `pluginCatalogOrigin.test.ts`, and the ADR-0393 block of
+  `fastLaneGrantEndToEnd.test.ts`, `orchestrator/agentTurn.test.ts`,
+  `cliAgentTurn.test.ts`, `pluginCatalogOrigin.test.ts`, and the ADR-0393 block of
   `pluginServiceGrantGate.test.ts`.

@@ -1213,7 +1213,7 @@ export function buildOrchestratorForAgent(
       bundle: {
         agent: finalize(new CliChatAgent({
           dispatch,
-          // ADR-0393 — a CLI turn is sealed as this agent's, like an
+          // ADR-0393 — a CLI turn is this agent's turn, like an
           // in-process one.
           agentGrants: orchestrator,
           // #1102 — surface the choice card / follow-up chips / slot picker a

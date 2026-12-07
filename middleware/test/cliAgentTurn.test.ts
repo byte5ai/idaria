@@ -1,8 +1,8 @@
 /**
- * ADR-0393 — a turn on the subscription-CLI backend is sealed as its agent's
- * like an in-process turn: the loopback tool dispatch of that turn runs inside
- * the seal, the seal ends with the turn, and a seal inherited from a calling
- * turn never stands in for the CLI agent's own.
+ * ADR-0393 — a turn on the subscription-CLI backend is its agent's turn like
+ * an in-process one: the loopback tool dispatch of that turn runs inside it,
+ * it ends with the turn, and a calling agent's turn around it never stands in
+ * for the CLI agent's own.
  */
 
 import assert from 'node:assert/strict';
@@ -13,8 +13,7 @@ import type { ChatTurnInput } from '../packages/harness-channel-sdk/src/chatAgen
 import { CliChatAgent, type CliChatAgentDeps } from '../packages/harness-orchestrator/src/cliChatAgent.js';
 import {
   currentAgentTurn,
-  revokeAgentTurn,
-  sealAgentTurn,
+  openAgentTurn,
   turnContext,
   type AgentTurnGrants,
 } from '../packages/harness-orchestrator/src/turnContext.js';
@@ -24,6 +23,7 @@ const INPUT: ChatTurnInput = { userMessage: 'Was steht an?', sessionScope: 'web-
 const grantsNamed = (name: string): AgentTurnGrants & { readonly name: string } => ({
   name,
   isToolGranted: () => true,
+  holdsPlugin: () => true,
 });
 
 function fakeChild() {
@@ -86,13 +86,15 @@ async function runTurn(agent: CliChatAgent): Promise<void> {
   }
 }
 
-/** Runs `fn` inside a sealed turn of another agent, as a consultation would. */
+/** Runs `fn` inside a turn of another agent, as a consultation would. */
 async function insideTurnOf<T>(grants: AgentTurnGrants, fn: () => Promise<T>): Promise<T> {
-  const agentTurn = sealAgentTurn(grants);
+  const agentTurn = openAgentTurn(grants);
   try {
-    return await turnContext.run({ turnId: 'outer', turnDate: '2026-12-07', agentSlug: 'asker', agentTurn }, fn);
+    return await agentTurn.run(() =>
+      turnContext.run({ turnId: 'outer', turnDate: '2026-12-07', agentSlug: 'asker' }, fn),
+    );
   } finally {
-    revokeAgentTurn(agentTurn);
+    agentTurn.end();
   }
 }
 
@@ -100,13 +102,13 @@ for (const discretion of [true, false]) {
   const wiring = discretion ? 'with a scope of its own' : 'without a scope of its own';
 
   describe(`a subscription-CLI turn is its agent's turn (${wiring})`, () => {
-    it('seals the turn for its loopback tool calls, and only while it runs', async () => {
+    it("is the agent's turn for its loopback tool calls, and only while it runs", async () => {
       const grants = grantsNamed('mira');
       const probe: Probe = { during: 'not-read', run: undefined };
       await runTurn(cliAgent(probe, { grants, discretion }));
       assert.equal(probe.during, grants);
       assert.ok(probe.run, 'the loopback server was built');
-      assert.equal(probe.run(() => currentAgentTurn()), undefined, 'the seal ended with the turn');
+      assert.equal(probe.run(() => currentAgentTurn()), undefined, 'it ended with the turn');
     });
 
     it("is its own agent's inside another agent's turn", async () => {
@@ -120,7 +122,7 @@ for (const discretion of [true, false]) {
     it("is nobody's without a grant check of its own, also inside another agent's turn", async () => {
       const probe: Probe = { during: 'not-read', run: undefined };
       await insideTurnOf(grantsNamed('asker'), () => runTurn(cliAgent(probe, { discretion })));
-      assert.equal(probe.during, undefined, "the asker's seal is dropped, not inherited");
+      assert.equal(probe.during, undefined, "the asker's turn is hidden, not inherited");
     });
   });
 }

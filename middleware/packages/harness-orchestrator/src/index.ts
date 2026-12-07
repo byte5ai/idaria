@@ -933,14 +933,14 @@ export {
   // Teardown failures are reported, never thrown — see `runGeneratorInContext`.
   onTurnTeardownError,
   // ADR-0393 — kernel-only: which agent's turn a call runs inside.
-  sealAgentTurn,
-  revokeAgentTurn,
+  openAgentTurn,
   currentAgentTurn,
-  asAgentTurn,
+  currentAgentTurnKey,
+  runGeneratorInAgentTurn,
 } from './turnContext.js';
 export type {
+  AgentTurn,
   AgentTurnGrants,
-  AgentTurnSeal,
   SubAgentMemoryHandler,
   TurnClock,
   TurnContextValue,

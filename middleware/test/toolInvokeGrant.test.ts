@@ -42,24 +42,25 @@ function request(over: Partial<ToolInvokeRequest>): ToolInvokeRequest {
   };
 }
 
-function grants(answer: boolean, seen: unknown[][] = []): AgentToolGrants {
+function grants(answer: boolean, seen: unknown[][] = [], holdsCaller = true): AgentToolGrants {
   return {
     isToolGranted: (...args) => {
       seen.push(args);
       return answer;
     },
+    holdsPlugin: (pluginId) => holdsCaller && pluginId === CALLER,
   };
 }
 
 /** Everything a manifest can say in the caller's favour. */
 const EVERY_DECLARATION = { callerDependsOn: new Set([OTHER]), callerIsSystemModule: true };
 
-describe('a call that runs for the agent the kernel knows (its turn, its fast lane)', () => {
+describe("a call that runs in an agent's turn", () => {
   it('asks that agent with the tool, its owner and its scope', () => {
     const seen: unknown[][] = [];
     const scoped: ToolInvokeTarget = { ...OTHER_TOOL, name: 'helper_tool', orchestratorScope: 'dev' };
     const decision = decideToolInvoke(
-      request({ tool: scoped, agent: { kind: 'ambient', grants: grants(true, seen) } }),
+      request({ tool: scoped, agent: { kind: 'turn', grants: grants(true, seen) } }),
     );
     assert.deepEqual(decision, { allowed: true, via: 'agent_grant' });
     assert.deepEqual(seen, [['helper_tool', OTHER, 'dev']]);
@@ -69,11 +70,54 @@ describe('a call that runs for the agent the kernel knows (its turn, its fast la
     for (const tool of [EXECUTE, DELIVER_DATA, OTHER_TOOL]) {
       for (const declared of [{}, EVERY_DECLARATION]) {
         const decision = decideToolInvoke(
-          request({ tool, agent: { kind: 'ambient', grants: grants(false) }, ...declared }),
+          request({ tool, agent: { kind: 'turn', grants: grants(false) }, ...declared }),
         );
         assert.deepEqual(decision, { allowed: false, reason: 'agent_not_granted' }, tool.name);
       }
     }
+  });
+});
+
+describe("a turn lends its agent's reach only to code of that agent's envelope", () => {
+  const turnOfAnAgentThatDoesNotHoldTheCaller = { kind: 'turn', grants: grants(true, [], false) } as const;
+
+  it('a plugin the agent does not hold acts on its own account, whatever the agent holds', () => {
+    assert.deepEqual(decideToolInvoke(request({ tool: OTHER_TOOL, agent: turnOfAnAgentThatDoesNotHoldTheCaller })), {
+      allowed: false,
+      reason: 'plugin_not_a_dependency',
+    });
+    assert.deepEqual(decideToolInvoke(request({ tool: EXECUTE, agent: turnOfAnAgentThatDoesNotHoldTheCaller })), {
+      allowed: false,
+      reason: 'kernel_tool_needs_an_agent',
+    });
+    assert.deepEqual(
+      decideToolInvoke(
+        request({
+          tool: OTHER_TOOL,
+          agent: turnOfAnAgentThatDoesNotHoldTheCaller,
+          callerDependsOn: new Set([OTHER]),
+        }),
+      ),
+      { allowed: true, via: 'declared_dependency' },
+    );
+  });
+
+  it('a system module is part of every turn it runs in', () => {
+    assert.deepEqual(
+      decideToolInvoke(
+        request({ tool: OTHER_TOOL, agent: turnOfAnAgentThatDoesNotHoldTheCaller, callerIsSystemModule: true }),
+      ),
+      { allowed: true, via: 'agent_grant' },
+    );
+  });
+});
+
+describe('a call kernel code states the agent for (the fast lane)', () => {
+  it("is decided by that agent's grant, without asking whether it holds the caller", () => {
+    const acting = (answer: boolean) =>
+      decideToolInvoke(request({ agent: { kind: 'acting', grants: grants(answer, [], false) } }));
+    assert.deepEqual(acting(true), { allowed: true, via: 'agent_grant' });
+    assert.deepEqual(acting(false), { allowed: false, reason: 'agent_not_granted' });
   });
 });
 
@@ -117,13 +161,17 @@ describe('a call that runs for no agent', () => {
       kernelTool('some_new_kernel_tool'),
       kernelTool('helper_tool', { orchestratorScope: 'dev' }),
     ]) {
-      for (const declared of [{}, EVERY_DECLARATION]) {
-        assert.deepEqual(
-          decideToolInvoke(request({ tool, ...declared })),
-          { allowed: false, reason: 'kernel_tool_needs_an_agent' },
-          tool.name,
-        );
-      }
+      assert.deepEqual(
+        decideToolInvoke(request({ tool, callerDependsOn: new Set([OTHER]) })),
+        { allowed: false, reason: 'kernel_tool_needs_an_agent' },
+        tool.name,
+      );
+      // A system module is told what it has to do instead: name the agent.
+      assert.deepEqual(
+        decideToolInvoke(request({ tool, ...EVERY_DECLARATION })),
+        { allowed: false, reason: 'system_module_names_no_agent' },
+        tool.name,
+      );
     }
   });
 
@@ -150,7 +198,8 @@ describe('a call that runs for no agent', () => {
 describe("a kernel tool bound to one agent's own instances", () => {
   it('never runs: not for an agent that holds it, not for a named one, not without one', () => {
     for (const agent of [
-      { kind: 'ambient', grants: grants(true) },
+      { kind: 'turn', grants: grants(true) },
+      { kind: 'acting', grants: grants(true) },
       { kind: 'named', grants: grants(true) },
       { kind: 'none' },
     ] as const) {
@@ -167,7 +216,7 @@ describe("a plugin's own tool", () => {
   it('runs with or without an agent, whatever the agent holds', () => {
     assert.deepEqual(decideToolInvoke(request({ tool: OWN_TOOL })), { allowed: true, via: 'own_tool' });
     assert.deepEqual(
-      decideToolInvoke(request({ tool: OWN_TOOL, agent: { kind: 'ambient', grants: grants(false) } })),
+      decideToolInvoke(request({ tool: OWN_TOOL, agent: { kind: 'turn', grants: grants(false) } })),
       { allowed: true, via: 'own_tool' },
     );
     assert.deepEqual(

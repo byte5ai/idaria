@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { describe, it } from 'node:test';
 
 import type { ChatAgent, ChatTurnInput, SemanticAnswer } from '@idaria/channel-sdk';
@@ -18,11 +19,14 @@ const MISS: ChatTriageOutcome = { kind: 'agent', reason: 'router:agent', ms: 1 }
 const grantsNamed = (name: string): AgentTurnGrants & { readonly name: string } => ({
   name,
   isToolGranted: () => true,
+  holdsPlugin: () => true,
 });
 
 interface Seen {
   duringTriage?: AgentTurnGrants | undefined;
   duringAgentTurn?: AgentTurnGrants | undefined;
+  /** Reads the acting agent from the triage's own async context, whenever called. */
+  fromTheTriage?: () => AgentTurnGrants | undefined;
 }
 
 function wrapped(grants: AgentTurnGrants | undefined, seen: Seen): ChatAgent {
@@ -39,6 +43,7 @@ function wrapped(grants: AgentTurnGrants | undefined, seen: Seen): ChatAgent {
       triageChatTurn: async () => {
         await Promise.resolve();
         seen.duringTriage = currentActingAgent();
+        seen.fromTheTriage = AsyncLocalStorage.bind(() => currentActingAgent());
         return MISS;
       },
     }),
@@ -60,6 +65,8 @@ describe('the fast lane states the agent it acts for', () => {
     assert.equal(seen.duringTriage, grants);
     assert.equal(seen.duringAgentTurn, undefined, 'the scope ended with the triage');
     assert.equal(currentActingAgent(), undefined);
+    // What the triage left running in its own context acts for nobody.
+    assert.equal(seen.fromTheTriage?.(), undefined);
   });
 
   it('states nothing for a wrapper that was given no grant check', async () => {
