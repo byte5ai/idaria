@@ -167,9 +167,37 @@ export type BroadReachConfirmation =
       readonly body: BroadReachRefusalBody | DefaultAgentBaseOnlyBody;
     };
 
+/**
+ * What a change meets, before anything is answered: the checks the operator
+ * has to confirm, and the audit entry a confirmed change records. A caller
+ * that gathers the checks of several agents into ONE refusal (the plugin MCP
+ * grant) uses this and answers with {@link unconfirmedRefusal} itself, so
+ * the audit comes from the same pass as the checks (#2459 2h).
+ */
+export type BroadReachEvaluation =
+  | {
+      readonly ok: true;
+      readonly checks: readonly BroadReachCheck[];
+      /** To record after the write, once the checks are confirmed. */
+      readonly audit: AuditEntryInput | undefined;
+      readonly before: AgentReach;
+      readonly after: AgentReach;
+    }
+  | { readonly ok: false; readonly status: 409; readonly body: DefaultAgentBaseOnlyBody };
+
 export async function requireBroadReachConfirmation(
   input: BroadReachConfirmationInput,
 ): Promise<BroadReachConfirmation> {
+  const evaluation = await evaluateBroadReach(input);
+  if (!evaluation.ok) return evaluation;
+  const unconfirmed = unconfirmedRefusal(evaluation.checks, input.confirmed, input.confirmToken);
+  if (unconfirmed) return { ok: false, status: 409, body: unconfirmed };
+  return { ok: true, audit: evaluation.audit, before: evaluation.before, after: evaluation.after };
+}
+
+export async function evaluateBroadReach(
+  input: Omit<BroadReachConfirmationInput, 'confirmed' | 'confirmToken'>,
+): Promise<BroadReachEvaluation> {
   const env = await loadReachEnvironment(input.sources);
   const current = await loadReachGrants(input.sources, env, input.agent.id, input.currentPlugins);
   if (input.instanceDefault === true) {
@@ -218,8 +246,6 @@ export async function requireBroadReachConfirmation(
       exposed: [{ member: input.agent.slug, grants: added, systems: systemsOpenedBy(before, after) }],
     });
   }
-  const unconfirmed = unconfirmedRefusal(checks, input.confirmed, input.confirmToken);
-  if (unconfirmed) return { ok: false, status: 409, body: unconfirmed };
   const confirmedChanges = checks.map((check) => check.change);
   const throughLeads = leads.length > 0 ? { through_leads: leads, grants: added } : {};
   const audit: AuditEntryInput | undefined = needed
@@ -252,7 +278,7 @@ export async function requireBroadReachConfirmation(
           },
         }
       : undefined;
-  return { ok: true, audit, before, after };
+  return { ok: true, checks, audit, before, after };
 }
 
 /** The 409 body: the first check flat (what older clients read), all of them in `changes`, and their token. */

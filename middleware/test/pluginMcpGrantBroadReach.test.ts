@@ -30,7 +30,7 @@ interface Harness {
   close(): Promise<void>;
 }
 
-async function harness(holders: string[]): Promise<Harness> {
+async function harness(holders: string[], instanceDefault?: string): Promise<Harness> {
   const audits: AuditEntryInput[] = [];
   const writes: string[] = [];
   const agents = [
@@ -71,7 +71,8 @@ async function harness(holders: string[]): Promise<Harness> {
     createAgentBuilderRouter({
       getConfigStore: () => config,
       getGraphStore: () => graph,
-      getRegistry: () => ({ reload: () => Promise.resolve() }) as unknown as OrchestratorRegistry,
+      getRegistry: () =>
+        ({ reload: () => Promise.resolve(), instanceDefaultSlug: () => instanceDefault }) as unknown as OrchestratorRegistry,
       listMcpPluginCandidates: () => [{ id: ODOO, name: 'Odoo', mcp: true, serversHint: [] }],
       getReachPluginSources: () => ({ catalog, installed }),
       recordAudit: (entry) => {
@@ -145,5 +146,22 @@ describe('#2054 — a plugin MCP grant is checked for every agent holding the pl
     const ok = await put(h, { pluginId: ODOO, mcpServerId: JIRA });
     assert.equal(ok.status, 200);
     assert.deepEqual(h.audits.map((row) => row.action), ['mcp_server.plugin_grant_change']);
+  });
+
+  it('#2459 2h — the instance default holding the plugin is not asked about: it does not use its grants (ADR-0366)', async () => {
+    h = await harness(['a-sales'], 'sales');
+    const ok = await put(h, { pluginId: ODOO, mcpServerId: JIRA });
+    assert.equal(ok.status, 200);
+    assert.deepEqual(h.audits.map((row) => row.action), ['mcp_server.plugin_grant_change']);
+  });
+
+  it('#2459 2g — a confirmToken that is no string or too long answers 400, nothing written', async () => {
+    h = await harness(['a-sales']);
+    for (const confirmToken of [42, 'x'.repeat(201)]) {
+      const bad = await put(h, { pluginId: ODOO, mcpServerId: JIRA, confirmBroadReach: true, confirmToken });
+      assert.equal(bad.status, 400);
+      assert.equal(bad.json['error'], 'invalid_confirm_token');
+    }
+    assert.deepEqual(h.writes, []);
   });
 });

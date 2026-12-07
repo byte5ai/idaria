@@ -65,10 +65,14 @@ import { Router, type Request, type Response } from 'express';
 import { auditActorFromRequest, readOperatorAuditState, type AuditActor, type AuditEntryInput } from '../auth/adminAuditLog.js';
 import { endBoundRoom, giveBoundRoom, roomAccessView, type BindingRoomAccess } from './bindingRoomAccess.js';
 import {
+  evaluateBroadReach,
   requireBroadReachConfirmation,
   unconfirmedRefusal,
   type BroadReachCheck,
 } from '../agents/broadReachGate.js';
+
+/** #2459 2g — `confirmTokenIn` already answered 400. */
+const INVALID_TOKEN: unique symbol = Symbol('invalid confirmToken');
 import type { ReachSources } from '../agents/agentReachSources.js';
 
 import {
@@ -791,6 +795,8 @@ export function createAgentBuilderRouter(
     added: readonly { mcpServerId: string; toolName: string }[],
   ): Promise<AuditEntryInput | null | undefined> {
     if (added.length === 0) return null;
+    const token = confirmTokenIn(req, res);
+    if (token === INVALID_TOKEN) return undefined;
     const gate = await requireBroadReachConfirmation({
       sources: reachSourcesOf(l),
       agent,
@@ -798,7 +804,7 @@ export function createAgentBuilderRouter(
       currentPlugins: await l.config.listAgentPlugins(agent.id),
       proposed: { addMcpToolGrants: added },
       confirmed: (req.body as { confirmBroadReach?: unknown } | undefined)?.confirmBroadReach === true,
-      confirmToken: confirmTokenIn(req),
+      confirmToken: token,
       actor: auditActorFromRequest(req),
       // ADR-0366 — the instance default agent holds the base modules only.
       instanceDefault: l.registry?.instanceDefaultSlug() === agent.slug,
@@ -823,53 +829,57 @@ export function createAgentBuilderRouter(
     pluginId: string,
     mcpServerId: string,
   ): Promise<AuditEntryInput[] | undefined> {
+    const token = confirmTokenIn(req, res);
+    if (token === INVALID_TOKEN) return undefined;
     const [agents, rows] = await Promise.all([l.config.listAgents(), l.config.listAllAgentPlugins()]);
-    const holders = agents.filter((a) => rows.some((r) => r.agentId === a.id && r.pluginId === pluginId && r.enabled));
+    // ADR-0366 — the instance default does not use its stored grants: a
+    // server granted to a plugin it still has a row of widens nothing there.
+    const instanceDefault = l.registry?.instanceDefaultSlug();
+    const holders = agents.filter(
+      (a) => a.slug !== instanceDefault && rows.some((r) => r.agentId === a.id && r.pluginId === pluginId && r.enabled),
+    );
     const confirmed = (req.body as { confirmBroadReach?: unknown } | undefined)?.confirmBroadReach === true;
-    const gateFor = (agent: AgentRow, asConfirmed: boolean): ReturnType<typeof requireBroadReachConfirmation> =>
-      requireBroadReachConfirmation({
+    // One pass, for every agent that holds the plugin: one confirmation
+    // covers them all, so the refusal names every check of every one of
+    // them, the token is over all of them (ADR-0388), and the audits come
+    // from the same state the checks were taken from.
+    const refusedSlugs: string[] = [];
+    const checks: BroadReachCheck[] = [];
+    const audits: AuditEntryInput[] = [];
+    for (const agent of holders) {
+      const evaluation = await evaluateBroadReach({
         sources: reachSourcesOf(l),
         agent,
         change: 'grant',
         currentPlugins: rows.filter((r) => r.agentId === agent.id),
         proposed: { addPluginMcpGrants: [{ pluginId, mcpServerId }] },
-        confirmed: asConfirmed,
         actor: auditActorFromRequest(req),
       });
-    // First what applies, for every agent that holds the plugin: one
-    // confirmation covers them all, so the refusal names every check of
-    // every one of them, and the token is over all of them (ADR-0388).
-    const refusedSlugs: string[] = [];
-    const checks: BroadReachCheck[] = [];
-    for (const agent of holders) {
-      const gate = await gateFor(agent, false);
-      if (gate.ok) continue;
-      if (!('changes' in gate.body)) {
-        // Not a matter of confirmation (the instance default agent): refused as it is.
-        res.status(gate.status).json(gate.body);
-        return undefined;
-      }
-      refusedSlugs.push(agent.slug);
-      checks.push(...gate.body.changes);
+      // Only the instance default is refused outright, and it is not a holder here.
+      if (!evaluation.ok) continue;
+      if (evaluation.checks.length > 0) refusedSlugs.push(agent.slug);
+      checks.push(...evaluation.checks);
+      if (evaluation.audit) audits.push(evaluation.audit);
     }
-    const refusal = unconfirmedRefusal(checks, confirmed, confirmTokenIn(req));
+    const refusal = unconfirmedRefusal(checks, confirmed, token);
     if (refusal) {
       res.status(409).json({ ...refusal, slugs: refusedSlugs });
       return undefined;
     }
-    // Confirmed, for exactly these checks: the audits to record after the write.
-    const audits: AuditEntryInput[] = [];
-    for (const agent of holders) {
-      const gate = await gateFor(agent, true);
-      if (gate.ok && gate.audit) audits.push(gate.audit);
-    }
     return audits;
   }
 
-  /** ADR-0388 — the `confirmToken` a confirmation sends back, if it is one. */
-  function confirmTokenIn(req: Request): string | undefined {
+  /**
+   * ADR-0388 — the `confirmToken` a confirmation sends back. A token that is
+   * there but no string or longer than 200 characters answers 400, like the
+   * zod-validated routes (#2459 2g): it must not confirm unbound.
+   */
+  function confirmTokenIn(req: Request, res: Response): string | undefined | typeof INVALID_TOKEN {
     const token = (req.body as { confirmToken?: unknown } | undefined)?.confirmToken;
-    return typeof token === 'string' && token.length <= 200 ? token : undefined;
+    if (token === undefined) return undefined;
+    if (typeof token === 'string' && token.length <= 200) return token;
+    res.status(400).json({ error: 'invalid_confirm_token', message: 'confirmToken must be a string of at most 200 characters' });
+    return INVALID_TOKEN;
   }
 
   async function recordBroadReachAudit(entry: AuditEntryInput | null): Promise<void> {

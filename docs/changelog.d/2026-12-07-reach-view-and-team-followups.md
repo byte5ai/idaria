@@ -5,3 +5,7 @@
 ### Changed — broad-reach confirmation token binds read/write (#2459)
 
 The `confirmToken` of a broad-reach refusal (ADR-0388) is now `brc2:` and covers, per system, whether it is reached for reading and/or writing, plus the kernel capabilities shown. A write tool that appears on an already reached system between refusal and confirmation now asks again. A `brc1:` token sent back by a client is answered with a fresh refusal (one more round), as the prefix in ADR-0388 provides for.
+
+### Fixed — agent builder broad-reach gate (#2459)
+
+The agent builder routes answer a `confirmToken` that is not a string or longer than 200 characters with 400 `invalid_confirm_token`, like the other routes, instead of treating it as absent. The plugin MCP grant takes its checks and its audit entries from one pass, and no longer asks about the instance default agent, whose stored grants are not used (ADR-0366).
