@@ -404,6 +404,10 @@ export function createOperatorAgentTeamsRouter(options: OperatorAgentTeamsRouter
       const added = await options.teamStore.addMember(lead.id, member.id, actor.email ?? actor.id ?? 'operator', {
         claimTeamRevision: { expected },
       });
+      // A store that inserted without claiming would move no revision for a change.
+      if (added.created && added.revision === undefined) {
+        throw new Error('agent team store: an inserted member must claim the team revision');
+      }
       const revision = added.revision ?? (await store.configRevisions(lead.id)).team;
       if (added.created) {
         if (gate.audit) await recordAudit(gate.audit);

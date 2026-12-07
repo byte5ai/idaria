@@ -73,7 +73,8 @@ Chosen options: **A** and **C**.
 
 ### Consequences
 
-- 🟢 **Good:** A default-agent confirmation passes only for the entry it was shown for.
+- 🟢 **Good:** A default-agent confirmation that sends its token back passes only for the entry
+  it was shown for. A client that confirms with the flag alone stays as ADR-0388 item 6 describes.
 - 🟢 **Good:** The operator reads which entry a confirmation is for, in the 409 and in the audit.
 - 🟢 **Good:** No change to the gated routes' structure, the registry reload or the audit
   order for the lock; no new state.
@@ -98,8 +99,9 @@ Chosen options: **A** and **C**.
 
 ### C — Accept the per-process lock until multi-replica
 
-- 🟢 No change for a risk that needs two kernel processes on one database, which no
-  supported deployment has.
+- 🟢 No change for a risk that needs two kernel processes serving gated requests on one
+  database at the same time; a supported deployment runs one, apart from the hand-over of an
+  update.
 - 🔴 The gap returns the day several processes run; the multi-replica ADR has to close it first.
 
 ### D — One transaction with `pg_advisory_xact_lock`
@@ -111,8 +113,9 @@ Chosen options: **A** and **C**.
 ### E — Refuse a second kernel process on the same database
 
 - 🟢 Makes the assumption explicit.
-- 🔴 The self-updater (ADR-0156) may start the new container before the old one stops; a
-  refusal there could break updates.
+- 🔴 An update (ADR-0156) hands over from the old kernel container to the new one; if the two
+  overlap, a refusal at start could break the update. Whether they overlap was not checked for
+  this decision.
 
 ## More Information
 

@@ -3521,6 +3521,7 @@ describe('createOperatorAgentsRouter', () => {
   });
 
   it('POST /:slug/teams records the target and resumes the chain without awaiting it', async () => {
+    operatorEmail = 'olga@example.org';
     const agent = await store.createAgent({ slug: 'sales', name: 'Sales' });
     seedIdentity(agent.id, { state: 'catalog_uploaded', teamId: null });
     const res = await fetch(`${baseUrl}/sales/teams`, {
@@ -3562,10 +3563,14 @@ describe('createOperatorAgentsRouter', () => {
         targetKind: 'team',
       },
     ]);
-    assert.deepEqual(couplingCalls, [], 'the install started: the note of who asked for it stands');
+    assert.deepEqual(
+      couplingCalls,
+      [`install note:${agent.id}:bbbbbbbb-0000-4000-8000-000000000002:user:olga@example.org`],
+      'the install started: the note of who asked for it stands',
+    );
   });
 
-  it('#2516 — a run that ends voids only the note of its own request', async () => {
+  it('#2516 — a run that ends voids the note by the id of its own request', async () => {
     operatorEmail = 'olga@example.org';
     const agent = await store.createAgent({ slug: 'sales', name: 'Sales' });
     seedIdentity(agent.id, { state: 'catalog_uploaded', teamId: null });
@@ -3583,7 +3588,7 @@ describe('createOperatorAgentsRouter', () => {
     ]);
   });
 
-  it('#2516 — a request without a note of its own voids nothing when its run ends', async () => {
+  it('#2516 — a request that took no note (no session) voids no note of the room when its run ends', async () => {
     const agent = await store.createAgent({ slug: 'sales', name: 'Sales' });
     seedIdentity(agent.id, { state: 'catalog_uploaded', teamId: null });
     teamsRunner.enqueueError = new Error('queue down');
@@ -3594,7 +3599,7 @@ describe('createOperatorAgentsRouter', () => {
     });
     assert.equal(res.status, 202);
     await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.deepEqual(couplingCalls, [], 'another request\'s note for the room stays');
+    assert.deepEqual(couplingCalls, [], 'no void without a note of its own');
   });
 
   it('B9: POST /:slug/teams voids the note of who asked when the install does not start', async () => {

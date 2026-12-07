@@ -1895,7 +1895,7 @@ export interface OperatorAgentsRouterOptions {
    * Returns the id of the note, which the run of this request voids it by
    * (#2516).
    */
-  onOperatorTeamsInstall?: ((agentId: string, targetId: string, operatorPrincipal: string) => string | undefined) | undefined;
+  onOperatorTeamsInstall?: ((agentId: string, targetId: string, operatorPrincipal: string) => string) | undefined;
   /**
    * ADR-0386 — that install did not happen (refused, failed to start, or the
    * run ended without installing, #2459 N4) or was undone: the note of who asked for it is void, so nobody who adds the
