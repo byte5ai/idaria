@@ -23,6 +23,21 @@ function copyData<T>(value: T): T {
   return structuredClone(value);
 }
 
+/**
+ * A turn input read once into plain data before any check sees it: the own
+ * fields copied, the identity fields (`origin`, `channelIdentity`) cloned. A
+ * check and the kernel then read the same values (no getter can answer the
+ * check one way and the kernel another).
+ */
+export function snapshotTurnInput<T>(input: T): T {
+  if (input === null || typeof input !== 'object') return input;
+  const copy: Record<string, unknown> = { ...(input as Record<string, unknown>) };
+  for (const field of ['origin', 'channelIdentity']) {
+    if (copy[field] !== undefined) copy[field] = copyData(copy[field]);
+  }
+  return copy as T;
+}
+
 function toolDefinitionFacade(def: ChatAgentToolDefinition): ChatAgentToolDefinition {
   const invoke = def.invoke;
   return Object.freeze({
@@ -43,16 +58,17 @@ function toolDefinitionFacade(def: ChatAgentToolDefinition): ChatAgentToolDefini
  * The optional members exist exactly when the kernel agent has them.
  */
 export function chatAgentFacade(agent: ChatAgent, guard: TurnInputGuard): ChatAgent {
+  // closures, not `bind`: nothing a plugin can patch runs with the kernel object
   const offeredToolNames =
-    typeof agent.offeredToolNames === 'function' ? agent.offeredToolNames.bind(agent) : undefined;
+    typeof agent.offeredToolNames === 'function' ? () => agent.offeredToolNames!() : undefined;
   const offeredToolDefinitions =
-    typeof agent.offeredToolDefinitions === 'function' ? agent.offeredToolDefinitions.bind(agent) : undefined;
+    typeof agent.offeredToolDefinitions === 'function' ? () => agent.offeredToolDefinitions!() : undefined;
   const facade: ChatAgent = {
-    chat: (input) => agent.chat(guard(input)),
+    chat: (input) => agent.chat(guard(snapshotTurnInput(input))),
     chatStream: (input, observer) => {
       // started here, like the kernel call it stands for; the plugin iterates
       // a generator of its own, not the kernel's
-      const inner = agent.chatStream(guard(input), observer);
+      const inner = agent.chatStream(guard(snapshotTurnInput(input)), observer);
       return (async function* () {
         return yield* inner;
       })();
@@ -131,7 +147,9 @@ export function channelResolverFacade(
 ): ChannelBindingResolver {
   const answer = (result: unknown) => resolveResultFacade(result, wrapAgent) as ChannelResolveResult;
   const resolveAgent =
-    typeof resolver.resolveAgent === 'function' ? resolver.resolveAgent.bind(resolver) : undefined;
+    typeof resolver.resolveAgent === 'function'
+      ? (...args: Parameters<NonNullable<KernelChannelResolver['resolveAgent']>>) => resolver.resolveAgent!(...args)
+      : undefined;
   const facade: ChannelBindingResolver = {
     resolve: (channelType, channelKey, context) =>
       answer(resolver.resolve(String(channelType), String(channelKey), copyRouteContext(context))),

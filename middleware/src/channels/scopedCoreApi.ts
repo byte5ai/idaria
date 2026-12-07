@@ -75,6 +75,23 @@ export class ChannelTypeClaims {
   }
 }
 
+/**
+ * ADR-0408 — a stated turn read once into plain data before the checks below:
+ * the sender (`userRef`) cloned, `metadata` copied with its `origin` cloned.
+ * The checks and the kernel then read the same values.
+ */
+function snapshotIncomingTurn(turn: IncomingTurn): IncomingTurn {
+  if (turn === null || typeof turn !== 'object') return turn;
+  const copy = { ...turn } as IncomingTurn & Record<string, unknown>;
+  if (copy.userRef !== undefined) copy.userRef = structuredClone(copy.userRef);
+  if (copy.metadata !== null && typeof copy.metadata === 'object') {
+    const metadata: Record<string, unknown> = { ...copy.metadata };
+    if (metadata['origin'] !== undefined) metadata['origin'] = structuredClone(metadata['origin']);
+    copy.metadata = metadata;
+  }
+  return copy;
+}
+
 export function scopeCoreApiToChannel(
   core: CoreApi,
   channelId: string,
@@ -114,7 +131,8 @@ export function scopeCoreApiToChannel(
   // channel's kind is refused before any identity is minted from it.
   if (typeof core.handleTurnStream === 'function') {
     const handleTurnStream = core.handleTurnStream.bind(core);
-    scoped.handleTurnStream = (turn: IncomingTurn): AsyncIterable<ChatStreamEvent> => {
+    scoped.handleTurnStream = (stated: IncomingTurn): AsyncIterable<ChatStreamEvent> => {
+      const turn = snapshotIncomingTurn(stated);
       const userKindType = turn?.userRef ? CHANNEL_TYPE_BY_USER_KIND[turn.userRef.kind] : undefined;
       if (userKindType !== undefined && foreign('start a turn as a sender', userKindType)) {
         // eslint-disable-next-line require-yield -- a refused turn yields nothing; the throw is its only event

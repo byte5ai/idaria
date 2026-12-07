@@ -977,7 +977,11 @@ attributable caller of the kernel's turn scope). `channelResolver@1` gives
 answer holds only the fields of `ChannelResolveResult`, with `chatAgent` as the
 facade above. `test/pluginServiceFacades.test.ts` walks own keys, symbols,
 getters and prototypes of both facades and their answers and fails when a kernel
-object is reachable or a wrapper module uses a `Proxy`.
+object is reachable or a wrapper module uses a `Proxy`. A stated turn is read
+once into plain data before the origin check (no getter can answer the check
+and the kernel differently), and a plugin cannot `replace` a service name the
+kernel decorates (`ServiceRegistry.replace`). Residual risk: the facades are a
+contract boundary, not process isolation.
 
 ### Recipient grants: where a proactive message may go (criterion 24)
 

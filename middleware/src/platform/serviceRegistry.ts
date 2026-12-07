@@ -133,8 +133,8 @@ export class ServiceRegistry {
    * `name` from now on, before any consumer can `get` it. Used to put the
    * discretion labels around `processMemory`, which a plugin provides and
    * several plugins read (a consumer caches the object at activation, so a
-   * later `replace` would not reach it). Applies to `provide`, not to
-   * `replace`: a replacing wrapper decorates what is already decorated.
+   * later `replace` would not reach it). Applies to `provide`; a plugin may
+   * not `replace` a decorated name at all (ADR-0408), only the kernel may.
    * Register before plugin activation; one decorator per name.
    */
   decorateOnProvide<T>(name: ServiceName, decorate: (impl: T) => T): void {
@@ -202,6 +202,15 @@ export class ServiceRegistry {
    * Stacking multiple replacements is supported (LIFO restore).
    */
   replace<T>(name: ServiceName, rawImpl: T, owner?: string): () => void {
+    // ADR-0408 — a name the kernel decorates (per-caller facades, discretion
+    // gates) is handed to plugins only through that decorator. A plugin's
+    // `replace` would put an undecorated object in front of every consumer,
+    // the kernel's own reads included, so only the kernel may replace it.
+    if (owner !== undefined && this.decorators.has(name)) {
+      throw new Error(
+        `ServiceRegistry: '${String(name)}' is decorated by the kernel — a plugin cannot replace it (ADR-0408)`,
+      );
+    }
     const impl = gateModelService(name, rawImpl);
     const previous = this.providers.get(name);
     if (previous === undefined) {

@@ -59,6 +59,13 @@ and matches the precedent of ADR-0044.
   answer carries only the fields of `ChannelResolveResult` (`decision`, `chatAgent`, `exclusive`,
   `notice`, `speaker`, `match`); `notice` and `speaker` are copies, `chatAgent` is the facade
   above.
+- **Read once.** A turn a plugin states (`chatAgent@1` turn input, `CoreApi.handleTurnStream`)
+  is copied into plain data before any check reads it; the identity fields (`origin`,
+  `channelIdentity`, `userRef`) are cloned. The check and the kernel read the same values.
+- **No replacement around the decorator.** A name the kernel decorates (`decorateOnProvide`:
+  `chatAgent`, `channelResolver`, `processMemory`, `bulkPromotion`) cannot be `replace`d by a
+  plugin; only the kernel may. Otherwise a plugin's object would sit in front of every consumer,
+  the kernel's own reads included.
 - **Kept by a test.** `middleware/test/pluginServiceFacades.test.ts` checks, for both services,
   that the facade has exactly the contract's members, that no kernel object is reachable through
   own properties, symbols, getters or prototypes, that writes on a facade change nothing in the
@@ -72,6 +79,10 @@ and matches the precedent of ADR-0044.
   iMessage, the UI channel) and the canvas helper read only the members of these facades and
   keep working. (The canvas helper also looks for a bundle member beyond `{ agent }`; that has
   not been handed to plugins since ADR-0302 and is unchanged here.)
+- 🔴 **Bad (accepted residual risk):** a facade is a contract boundary, not isolation. Plugins
+  run in the kernel's process; code that patches shared built-ins can observe kernel calls in
+  general. The facades avoid the obvious hooks (no `bind`, no `Proxy`), but process isolation
+  for plugins is a separate decision.
 - 🔴 **Bad:** a facade is a second place to touch when the SDK contract grows: a new member
   appears to plugins only once the facade maps it.
 - ⚪ **Neutral:** other plugin-facing wrappers that still forward a kernel object follow the same

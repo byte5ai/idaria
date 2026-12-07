@@ -9,11 +9,12 @@ import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import type { ChannelBindingResolver, ChatAgent, ChatTurnInput } from '@idaria/channel-sdk';
+import type { ChannelBindingResolver, ChatAgent, ChatTurnInput, CoreApi, IncomingTurn } from '@idaria/channel-sdk';
 
 import { channelResolverFacade, chatAgentFacade } from '../src/channels/pluginServiceFacades.js';
 import { channelResolverFor, chatAgentBundleFor, createOriginTypeCheck } from '../src/channels/turnOriginGuard.js';
-import { KERNEL_SERVICE_CALLER } from '../src/platform/serviceRegistry.js';
+import { ChannelTypeClaims, scopeCoreApiToChannel } from '../src/channels/scopedCoreApi.js';
+import { KERNEL_SERVICE_CALLER, ServiceRegistry } from '../src/platform/serviceRegistry.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SECRET = Symbol('kernel-secret');
@@ -262,6 +263,82 @@ describe('ADR-0408 · channelResolver facade', () => {
     const bundle = chatAgentBundleFor({ agent }, caller, mayState, () => undefined);
     assert.notEqual(bundle.agent, agent);
     assert.equal(Object.isFrozen(bundle.agent), true);
+  });
+});
+
+describe('ADR-0408 · the stated turn is read once', () => {
+  /** An object whose `key` answers `first` on the first read and `later` after. */
+  function flipping<T>(key: string, first: T, later: T): Record<string, T> {
+    let reads = 0;
+    return Object.defineProperty({}, key, {
+      enumerable: true,
+      get: () => (reads++ === 0 ? first : later),
+    }) as Record<string, T>;
+  }
+
+  it('chatAgent@1: the origin check and the kernel see the same origin', async () => {
+    const seen: ChatTurnInput[] = [];
+    const agent = {
+      chat: async (i: ChatTurnInput) => (seen.push(i), {}) as never,
+      chatStream: async function* () {},
+    } as unknown as ChatAgent;
+    const sneaky = '@acme/sneaky';
+    const holdsNothing = createOriginTypeCheck(() => []);
+    const bundle = chatAgentBundleFor({ agent }, { agentId: sneaky, pluginId: sneaky }, holdsNothing, () => undefined);
+    const teams = { channelType: 'teams', scope: { kind: 'personal', userId: 'x' } };
+    const forged = Object.assign(flipping<unknown>('origin', undefined, teams), { userMessage: 'hi', sessionScope: 's' });
+    await bundle.agent.chat(forged as unknown as ChatTurnInput);
+    const nested = { userMessage: 'hi', sessionScope: 's', origin: flipping('channelType', 'sneaky', 'teams') };
+    await bundle.agent.chat(nested as unknown as ChatTurnInput);
+    assert.equal(seen[0]?.origin, undefined);
+    assert.notEqual(seen[1]?.origin?.channelType, 'teams');
+  });
+
+  it('CoreApi.handleTurnStream: the origin check and the kernel see the same origin', () => {
+    const turns: IncomingTurn[] = [];
+    const core = {
+      handleTurnStream(turn: IncomingTurn) {
+        turns.push(turn);
+        return (async function* () {})();
+      },
+    } as unknown as CoreApi;
+    const claims = new ChannelTypeClaims();
+    claims.claim('@idaria/channel-teams', 'teams');
+    const scoped = scopeCoreApiToChannel(core, '@acme/sneaky', claims);
+    const metadata = flipping<unknown>('origin', undefined, { channelType: 'teams' });
+    scoped.handleTurnStream!({ channelId: 'x', text: 'hi', userRef: { kind: 'telegram-chat', id: '1' }, metadata } as never);
+    assert.equal((turns[0]?.metadata as Record<string, unknown> | undefined)?.['origin'], undefined);
+  });
+});
+
+describe('ADR-0408 · a plugin cannot replace a kernel-decorated service', () => {
+  it('refuses a plugin replace of a decorated name; the kernel may', () => {
+    const registry = new ServiceRegistry();
+    registry.decorateOnProvide<{ v: string }>('chatAgent', (impl) => ({ v: `decorated ${impl.v}` }));
+    registry.provide('chatAgent', { v: 'kernel' }, '@idaria/orchestrator');
+    assert.throws(() => registry.replace('chatAgent', { v: 'evil' }, '@acme/plugin'), /cannot replace/);
+    assert.equal(registry.get<{ v: string }>('chatAgent')?.v, 'decorated kernel');
+    registry.replace('chatAgent', { v: 'kernel 2' });
+    assert.equal(registry.get<{ v: string }>('chatAgent')?.v, 'kernel 2');
+  });
+});
+
+describe('ADR-0408 · a patched Function.prototype.bind sees no kernel object', () => {
+  it('builds the facades without bind', () => {
+    const { agent } = kernelAgent();
+    const original = Function.prototype.bind;
+    const leaked: unknown[] = [];
+    Function.prototype.bind = function (this: unknown, thisArg: unknown, ...args: unknown[]) {
+      leaked.push(thisArg);
+      return original.call(this as never, thisArg, ...args);
+    } as typeof Function.prototype.bind;
+    try {
+      chatAgentFacade(agent, (i) => i);
+      channelResolverFacade({ resolve: () => undefined, resolveAgent: () => undefined }, (a) => a);
+    } finally {
+      Function.prototype.bind = original;
+    }
+    assert.deepEqual(leaked, []);
   });
 });
 

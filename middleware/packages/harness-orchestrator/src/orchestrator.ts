@@ -12591,14 +12591,18 @@ export class Orchestrator {
   /**
    * Run a sub-agent's own tool for the deterministic fast path — `via` its
    * domain tool, outside a model turn — with the checks a model turn would
-   * make on that domain tool ({@link assertFastPathToolOffered}).
+   * make on that domain tool ({@link assertFastPathToolOffered}) and, like an
+   * MCP read, only with an attributable caller of the kernel's turn scope.
    */
   private async invokeFastPathSubAgentTool(
     tool: DomainTool,
-    inner: { handle(input: unknown): Promise<string> },
+    inner: { readonly name: string; handle(input: unknown): Promise<string> },
     input: unknown,
   ): Promise<string> {
     this.assertFastPathToolOffered(tool);
+    if (!turnContext.current()?.mcpUserKey) {
+      throw new Error(`fast path: no attributable caller for ${inner.name}`);
+    }
     return inner.handle(input);
   }
 
