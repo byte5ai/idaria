@@ -84,10 +84,12 @@ import { recomposeStaleIdentities } from './services/agentIdentityPrompt.js';
 import { AgentTeamsInstallStore } from './platform/agentTeamsInstallStore.js';
 import { TeamsProvisioningEventStore } from './platform/teamsProvisioningEventStore.js';
 import { TeamsDelegatedTokenStore } from './platform/teamsDelegatedTokenStore.js';
-import type { DelegatedTokenSet } from './platform/teamsDelegatedSignIn.js';
+import { supportsDelegatedCatalogUpload, type DelegatedTokenSet } from './platform/teamsDelegatedSignIn.js';
 import type { TeamsResetEventSink } from './services/teamsIdentityReset.js';
 import { TeamsDelegatedSignInService } from './services/teamsDelegatedSignInService.js';
 import { createOperatorTeamsSignInRouter } from './routes/operatorTeamsSignIn.js';
+import { createOperatorCapabilitiesRouter } from './routes/operatorCapabilities.js';
+import { registeredChannelTypes } from './routes/registeredChannelTypes.js';
 import { TeamsProvisioningJobRunner } from './services/teamsProvisioningJob.js';
 import {
   dropTeamsBotConfig,
@@ -2060,6 +2062,9 @@ async function main(): Promise<void> {
   // its declaration), no plugin has claimed anything yet: the manifest-derived
   // type is the same answer it would give.
   const channelTypesOfPluginRef: { current?: (pluginId: string) => readonly string[] } = {};
+  // ADR-0398 — the auth provider registry exists only with Postgres and is
+  // built late in boot; the capability summary reads it through this ref.
+  const authProviderRegistryRef: { current?: ProviderRegistry } = {};
   const channelTypesFor = (pluginId: string): readonly string[] =>
     channelTypesOfPluginRef.current
       ? channelTypesOfPluginRef.current(pluginId)
@@ -5772,6 +5777,30 @@ async function main(): Promise<void> {
     '[middleware] tenant Teams sign-in ready at /api/v1/operator/teams/sign-in (auth-gated, device-code flow held server-side)',
   );
 
+  // ADR-0398 (#2464) — what this instance can do, for the operator UI: which
+  // Microsoft features (Teams channel, Teams identity, tenant sign-in,
+  // directory, Entra sign-in) it has. Each flag mirrors the check of the
+  // feature's own routes; the UI hides what is missing instead of rendering a
+  // refusal. Resolved per request: plugins come and go while the process runs.
+  app.use(
+    '/api/v1/operator/capabilities',
+    requireAuth,
+    createOperatorCapabilitiesRouter({
+      channelTypes: () =>
+        registeredChannelTypes({
+          catalog: pluginCatalog,
+          installed: installedRegistry,
+          channelTypesOf: channelTypesOfPlugin,
+        }),
+      hasTeamsProvisioner: () => getTeamsProvisioner(serviceRegistry) !== undefined,
+      supportsTeamsSignIn: () => supportsDelegatedCatalogUpload(getTeamsProvisioner(serviceRegistry)),
+      hasDirectory: async () =>
+        directoryService.registeredSources().length > 0 ||
+        ((await directoryStore?.listSyncStates())?.length ?? 0) > 0,
+      isEntraSignInActive: () => authProviderRegistryRef.current?.has(ENTRA_PROVIDER_ID) ?? false,
+    }),
+  );
+
   // Phase B+ — operator channels dashboard.
   // #2088 — the archetypes agents can be created of, for the agent directory.
   app.use(
@@ -7090,6 +7119,7 @@ async function main(): Promise<void> {
     );
     const activeIds = resolveActiveProviderIds(providerCatalog, storedActive);
     const providerRegistry = new ProviderRegistry();
+    authProviderRegistryRef.current = providerRegistry;
     providerRegistry.replaceActive(
       activeIds
         .map((id) => providerCatalog.get(id))
