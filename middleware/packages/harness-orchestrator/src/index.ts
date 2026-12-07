@@ -715,12 +715,15 @@ export {
   INTERN_EXEMPT_OPERATIONS,
   INTERN_EXEMPT_TOOLS,
   INTERN_FIELD_EXEMPT_TOOLS,
+  PLUGIN_PROVIDED_EXEMPT_TOOLS,
   PROMPT_MASKED_UPLOAD_TOOLS,
   fieldExemptModelCopy,
   hasInternFieldExemption,
+  helperToolProvider,
   isInternExemptCall,
   isInternExemptTool,
   isPromptMaskedUploadCall,
+  recordHelperToolProvider,
   runsOnModelInput,
 } from './privacyInternPolicy.js';
 // Tool errors on their way to a model: the one helper every dispatch seam

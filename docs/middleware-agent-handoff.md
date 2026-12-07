@@ -1029,6 +1029,25 @@ ohne Agenten-Turn.
 **Nur gebündelte Module** lösen `nativeToolRegistry` und `orchestratorRegistry` auf, ersetzen
 oder veröffentlichen sie (`BUNDLED_ONLY_SERVICE_NAMES` in `pluginServiceGrants.ts`).
 
+**Kernel-Tool-Namen sind reserviert (#2511).** Die Regel oben fragt Kernel-Tools nach ihrem
+Namen; der Kernel registriert seine eigenen Tools aber erst beim ersten Agenten-Build und
+überspringt einen schon belegten Namen. Deshalb lehnen `ctx.tools.register` und
+`ctx.tools.registerHandler` jeden Kernel-Tool-Namen ab (`RESERVED_KERNEL_TOOL_NAMES` in
+`src/platform/reservedKernelToolNames.ts`: `KERNEL_NATIVE_TOOL_NAMES` plus
+`classifiedKernelToolNames()`), auch solange er noch frei ist. Die Aktivierung scheitert dann
+mit `ReservedKernelToolNameError`, wie bei einem doppelten Namen; Tools, die das Plugin davor
+registriert hat, räumt die Laufzeit ab. Ausnahme: das gebündelte Modul (`origin: 'bundled'` im
+Katalog, nie vom Plugin behauptet), das den Namen absichtlich liefert
+(`BUNDLED_KERNEL_TOOL_PROVIDERS`: `memory` von `@idaria/memory` und `@idaria/memory-postgres`).
+Ein Local-Dev-Paket mit der Id eines gebündelten Moduls gilt als `installed` und wird abgelehnt.
+Der Builder lehnt dieselben Namen schon in der Spec ab (`isReservedToolId` in
+`src/plugins/reservedNames.ts`). Reserviert sind auch die vom Privacy Shield ausgenommenen Tools
+gebündelter Plugins (`render_diagram`, `create_xlsx`, `create_docx`,
+`PLUGIN_PROVIDED_EXEMPT_TOOLS` in `privacyInternPolicy.ts`); `isInternExemptCall(name, input,
+servedBy)` nimmt die Ausnahme nur an, wenn die Registrierung ihres Anbieters den Aufruf bedient
+hat (Orchestrator, `ToolDispatchService`, Helfer über `helperToolProvider`). Tests: `test/pluginContextReservedToolNames.test.ts`,
+`test/toolPluginRuntimeToolRollback.test.ts`.
+
 Ein System-Modul, das keinen Agenten nennt (`ui-orchestrator` vor der Version für plugin-api
 1.118.0), wird abgelehnt, bei Plugin- wie bei Kernel-Tools; die erste Ablehnung nach einer
 Aktivierung steht einmal im Log

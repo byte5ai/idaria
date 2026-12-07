@@ -10923,7 +10923,10 @@ export class Orchestrator {
       // exemption covers the normal result only: an exempt tool's `Error:`
       // text can quote what it failed on (a memory file, an attachment's
       // rows), so it takes the same redaction as below.
-      const exempt = isInternExemptCall(name, input);
+      // #2511 — the plugin whose registration served the call: a native
+      // handler wins over a domain tool of the same name (`dispatchToolInner`).
+      const served = this.nativeTools.get(name);
+      const exempt = isInternExemptCall(name, input, served?.handler !== undefined ? served.agentId : undefined);
       const ownUpload =
         !exempt && isPromptMaskedUploadCall(name, input, turnContext.current()?.turnUploadKeys);
       if (exempt || ownUpload) {

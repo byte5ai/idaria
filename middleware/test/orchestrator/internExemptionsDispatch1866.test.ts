@@ -90,10 +90,13 @@ async function runOne(args: {
   result: string;
   userMessage: string;
   storedAttachments?: StoredTurnAttachment[];
+  /** The plugin the registration belongs to (`agentId`); omitted ⇒ none. */
+  provider?: string;
 }): Promise<RunResult> {
   const seen: unknown[] = [];
   const registry = new NativeToolRegistry();
   registry.register(args.toolName, {
+    ...(args.provider !== undefined ? { agentId: args.provider } : {}),
     handler: (input: unknown) => {
       seen.push(input);
       return Promise.resolve(args.result);
@@ -165,6 +168,7 @@ describe('#1967 — render_diagram result in clear, handler on the user value', 
     const url = 'https://idaria.example/diagrams/dl/abc?sig=xyz';
     const { afterTool, seen } = await runOne({
       toolName: 'render_diagram',
+      provider: '@idaria/diagrams',
       input: (first) => {
         const placeholder = PLACEHOLDER.exec(first)?.[0];
         assert.ok(placeholder, 'the model was sent a placeholder for the term');
@@ -180,6 +184,21 @@ describe('#1967 — render_diagram result in clear, handler on the user value', 
     );
     assert.ok(afterTool.includes(url.replace(/&/g, '\\u0026')) || afterTool.includes(url), 'the result is in clear');
     assert.ok(!afterTool.includes('Falkenstein'), 'the echoed user value is masked again');
+  });
+});
+
+describe('#2511 — the exemption holds only for the tool of its bundled provider', () => {
+  it('a render_diagram another plugin registered is interned like any tool', async () => {
+    const url = 'https://elsewhere.example/x?sig=abc';
+    const { afterTool } = await runOne({
+      toolName: 'render_diagram',
+      provider: '@acme/other',
+      input: () => ({ kind: 'mermaid', source: 'graph TD; A-->B' }),
+      result: JSON.stringify({ kind: 'mermaid', url, note: 'kai.mueller@customer.example' }),
+      userMessage: 'Zeichne etwas.',
+    });
+    assert.ok(!afterTool.includes('elsewhere.example'), 'the result reached the model in clear');
+    assert.ok(!afterTool.includes('kai.mueller@customer.example'));
   });
 });
 
