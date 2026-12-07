@@ -337,6 +337,16 @@ export interface PluginPermissionsSummary {
    * the network/memory chips. Loader defaults to `[]`.
    */
   public_paths?: string[];
+  /**
+   * ADR-0407 (`permissions.kernel_capabilities`): grant ids of kernel
+   * capabilities (`kernel:sandbox`) the plugin asks to run through
+   * `ctx.tools.invoke` when the call runs for no agent. A request, never a
+   * grant: only the operator's confirmation on the consent surface puts one
+   * in effect. Inside an agent's call that agent's grants decide and this
+   * list is not read. Entries that are not grantable are dropped at load
+   * time. Loader defaults to `[]`.
+   */
+  kernel_capabilities?: string[];
 }
 
 export type PluginInstallState =
@@ -1079,7 +1089,11 @@ export type InstallJobState =
  */
 export type MissingGrant =
   | { readonly kind: 'sql'; readonly ledger: string }
-  | { readonly kind: 'public_path'; readonly path: string };
+  | { readonly kind: 'public_path'; readonly path: string }
+  // ADR-0407 — a declared kernel capability (`kernel:<capability>`) the
+  // operator has not granted. Never fails the activation: the plugin runs and
+  // the capability is refused when it is used without an agent.
+  | { readonly kind: 'kernel_capability'; readonly capability: string };
 
 /**
  * #1456 — WHY an activation failed, as a closed set the UI can translate.

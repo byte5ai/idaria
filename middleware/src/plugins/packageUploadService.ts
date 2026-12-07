@@ -26,7 +26,9 @@ import {
   recordActivationSuccess,
   type InstalledRegistry,
 } from './installedRegistry.js';
-import { archetypeUpdateReasons } from './archetypeUpdateConfirmation.js';
+import { addedKernelCapabilities, updateConfirmationReasons } from './archetypeUpdateConfirmation.js';
+import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import { pruneUndeclaredKernelCapabilityGrants } from '../platform/pluginKernelCapabilityGrants.js';
 import type { PluginCatalog, PluginCatalogEntry } from './manifestLoader.js';
 import { loadManifestFromPath } from './manifestLoader.js';
 import { checkPluginBoundary } from './pluginBoundary.js';
@@ -179,6 +181,10 @@ export const INGEST_CONFLICT_CODES: ReadonlySet<string> = new Set([
 
 export interface PackageUploadServiceDeps {
   store: UploadedPackageStore;
+  /** ADR-0407 — kernel-capability grants a new version no longer declares are
+   *  removed when it replaces the installed one, so an old confirmation never
+   *  covers a later version that asks again. */
+  kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
   catalog: PluginCatalog;
   /** Absolute paths: root for uploads + staging-root + index-path (logging only). */
   packagesDir: string;
@@ -609,8 +615,11 @@ export class PackageUploadService {
       // Only for a plugin that is installed: `onPackageReady` swaps its
       // running instance further down, with no install job (where a fresh
       // install is confirmed) in between.
+      // ADR-0407 — also when the new version asks for a kernel capability
+      // without an agent the installed one did not: the update dialog names
+      // it (`kernel_capabilities`); confirming grants nothing.
       if (catalogEntry && this.deps.registry?.has(plugin.id) && input.confirmArchetype !== true) {
-        const reasons = archetypeUpdateReasons(catalogEntry.plugin, plugin);
+        const reasons = updateConfirmationReasons(catalogEntry.plugin, plugin);
         if (reasons.length > 0) {
           return fail(
             'package.archetype_confirmation_required',
@@ -618,12 +627,29 @@ export class PackageUploadService {
             {
               reasons,
               archetype: plugin.archetype ?? null,
+              kernel_capabilities: addedKernelCapabilities(catalogEntry.plugin, plugin),
               from_version: catalogEntry.plugin.version,
               to_version: plugin.version,
             },
             { pluginId: plugin.id, fromVersion: catalogEntry.plugin.version, toVersion: plugin.version },
           );
         }
+      }
+
+      // --- 9a''. Kernel-capability grants follow the declaration (ADR-0407) --
+      // A grant the new version no longer declares ends here, before the swap,
+      // also for a plugin that is not running (activation would prune it
+      // otherwise). Should the ingest fail further down, the installed version
+      // lost a grant it may still declare: the restrictive direction, and the
+      // operator grants it again on the consent surface. Never throws.
+      if (catalogEntry && this.deps.registry?.has(plugin.id)) {
+        await pruneUndeclaredKernelCapabilityGrants({
+          pluginId: plugin.id,
+          declared: plugin.permissions_summary.kernel_capabilities ?? [],
+          store: this.deps.kernelCapabilityGrantStore,
+          log: (line) => console.log(line),
+          tag: 'package-upload',
+        });
       }
 
       // --- 9b. Migration-Hook (onMigrate) ----------------------------------
