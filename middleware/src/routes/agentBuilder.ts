@@ -102,6 +102,11 @@ import {
   viewHeaders,
 } from '../services/mcpStaticHeaders.js';
 import {
+  droppedStdioSecretKeys,
+  isStdioSchemaRefusal,
+  validateStdioConfigSchema,
+} from '../services/mcpStdioConfigSchema.js';
+import {
   checkMcpName,
   isMcpInputRefusal,
   isUniqueViolation,
@@ -2253,6 +2258,17 @@ export function createAgentBuilderRouter(
         config?: unknown;
         secrets?: unknown;
       };
+      // #2414 — a stdio schema declares environment variables; check it
+      // before anything is written.
+      let stdioSchema: McpConfigField[] | undefined;
+      if (row.transport === 'stdio' && Array.isArray(body.schema)) {
+        const checked = validateStdioConfigSchema(body.schema, row.endpoint);
+        if (isStdioSchemaRefusal(checked)) {
+          res.status(400).json({ error: 'invalid_mcp_config_schema', ...checked });
+          return;
+        }
+        stdioSchema = checked;
+      }
       const before = {
         fields: Object.keys(row.config ?? {}).length,
         schemaFields: row.configSchema?.length ?? 0,
@@ -2267,9 +2283,14 @@ export function createAgentBuilderRouter(
           // a field the form still sends after its placeholder went is dropped
           // and its Vault secret deleted.
           const posted = body.schema as McpConfigField[];
-          if (row.transport === 'stdio') {
-            await l.graph.setMcpServerConfigSchema(id, posted as never);
-            after.schemaFields = posted.length;
+          if (stdioSchema) {
+            await l.graph.setMcpServerConfigSchema(id, stdioSchema as never);
+            after.schemaFields = stdioSchema.length;
+            // A removed (or no longer secret) field must not leave its
+            // secret behind in the Vault.
+            for (const key of droppedStdioSecretKeys(row.configSchema, stdioSchema)) {
+              await options.mcpConfig?.deleteSecret(id, key);
+            }
           } else {
             const { schema } = reconcileConfigSchema(row.endpoint, row.headers, posted);
             await l.graph.setMcpServerConfigSchema(id, schema as never);
@@ -2290,7 +2311,13 @@ export function createAgentBuilderRouter(
           configWritten = true;
         }
         if (body.secrets && typeof body.secrets === 'object' && options.mcpConfig) {
+          // stdio: only a declared secret field takes a Vault value.
+          const secretKeys =
+            row.transport === 'stdio'
+              ? new Set((stdioSchema ?? row.configSchema).filter((f) => f.secret).map((f) => f.key))
+              : undefined;
           for (const [k, v] of Object.entries(body.secrets as Record<string, unknown>)) {
+            if (secretKeys && !secretKeys.has(k)) continue;
             if (typeof v === 'string' && v.length > 0) {
               await options.mcpConfig.setSecret(id, k, v);
               after.secretsWritten++;

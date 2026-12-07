@@ -45,6 +45,50 @@ export const MCP_STDIO_SUDO_COMMAND = 'sudo';
 export const MCP_STDIO_LOCALE_ENV_KEYS: readonly string[] = ['LANG', 'LC_ALL', 'LC_CTYPE', 'TZ'];
 
 /**
+ * #2414 — variables a row's config may not set: they steer how the runtime,
+ * the loader or the shell starts the server, not the server itself. Checked
+ * when the config is saved and again before every spawn.
+ */
+export const MCP_STDIO_RESERVED_ENV_KEYS: readonly string[] = [
+  'PATH',
+  'HOME',
+  'USER',
+  'LOGNAME',
+  'SHELL',
+  'IFS',
+  'ENV',
+  'BASH_ENV',
+  'NODE_OPTIONS',
+  'NODE_PATH',
+  'PYTHONPATH',
+  'PYTHONHOME',
+  'PYTHONSTARTUP',
+  'PERL5LIB',
+  'PERL5OPT',
+  'PERLLIB',
+  'RUBYLIB',
+  'RUBYOPT',
+];
+
+/** Prefixes of reserved variables (dynamic loader settings). */
+export const MCP_STDIO_RESERVED_ENV_PREFIXES: readonly string[] = ['LD_', 'DYLD_'];
+
+/** Whether a config key names a variable the row may not set. */
+export function isReservedStdioEnvKey(key: string): boolean {
+  const upper = key.toUpperCase();
+  return (
+    MCP_STDIO_RESERVED_ENV_KEYS.includes(upper) ||
+    MCP_STDIO_RESERVED_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix))
+  );
+}
+
+/** Why a config key cannot be handed to a child as a variable, or `null`. */
+export function stdioEnvKeyRefusal(key: string): 'invalid' | 'reserved' | null {
+  if (key === '' || key.includes('=') || key.includes('\0')) return 'invalid';
+  return isReservedStdioEnvKey(key) ? 'reserved' : null;
+}
+
+/**
  * #2329 — seconds the shim waits after SIGTERM before it SIGKILLs the
  * server. Below the SDK's 2 s + 2 s close sequence plus a margin, far below
  * the 30 s retire grace (#2307).
@@ -126,14 +170,22 @@ export function stdioRunAsPrefix(user: string): string[] {
 
 /**
  * The env handed to the transport: the locale variables plus the row's config
- * env. The SDK merges its curated base underneath; with a user switch, sudo
- * then replaces HOME (`-H`), USER, LOGNAME and PATH (secure_path) with the
- * target user's. `processEnv` is a parameter only so tests can pin it.
+ * env; throws on a key {@link stdioEnvKeyRefusal} refuses. The SDK merges its
+ * curated base underneath; with a user switch, sudo then replaces HOME (`-H`),
+ * USER, LOGNAME and PATH (secure_path) with the target user's. `processEnv` is a parameter only so tests can pin it.
  */
 export function stdioChildEnv(
   configEnv: Readonly<Record<string, string>> | undefined,
   processEnv: NodeJS.ProcessEnv = process.env,
 ): Record<string, string> {
+  // #2414 — a row saved before the check (or a registry import) must fail
+  // here with a clear reason, not start with a variable it may not set.
+  for (const key of Object.keys(configEnv ?? {})) {
+    const refusal = stdioEnvKeyRefusal(key);
+    if (refusal) {
+      throw new Error(`stdio config field "${key}" cannot be set as an environment variable (${refusal})`);
+    }
+  }
   const env: Record<string, string> = {};
   for (const key of MCP_STDIO_LOCALE_ENV_KEYS) {
     const value = processEnv[key];
