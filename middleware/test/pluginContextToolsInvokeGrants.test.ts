@@ -8,7 +8,13 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import Anthropic from '@anthropic-ai/sdk';
-import { actingAgent, turnContext } from '@idaria/orchestrator';
+import {
+  actingAgent,
+  revokeAgentTurn,
+  sealAgentTurn,
+  turnContext,
+  type AgentTurnGrants,
+} from '@idaria/orchestrator';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
@@ -27,9 +33,14 @@ type CtxOpts = Parameters<typeof createPluginContext>[0];
 const CALLER = '@acme/caller';
 const ODOO = '@idaria/integration-odoo';
 const ODOO_TOOL = 'odoo_version';
+/** A plugin ODOO itself builds on: reached through the dependency chain. */
+const ODOO_BASE = '@idaria/odoo-base';
+const ODOO_BASE_TOOL = 'odoo_base_ping';
 const OWN_TOOL = 'caller_read';
 const EXECUTE = 'execute';
 const FIND_FREE_SLOTS = 'find_free_slots';
+const ASK_USER_CHOICE = 'ask_user_choice';
+const QUERY_KNOWLEDGE_GRAPH = 'query_knowledge_graph';
 const DELIVER_DATA = 'deliver_data';
 const MEMORY = 'memory';
 const MODEL_ONLY_TOOL = 'credential_request';
@@ -44,81 +55,8 @@ const RUNTIME = {
 interface CallerManifest {
   readonly kind?: string;
   readonly dependsOn?: readonly string[];
-  readonly kernelCapabilities?: readonly string[];
-}
-
-let rowSeq = 0;
-function agentRow(slug: string): AgentRow {
-  rowSeq += 1;
-  return {
-    id: `00000000-0000-0000-0000-${rowSeq.toString().padStart(12, '0')}`,
-    slug,
-    name: slug,
-    description: null,
-    privacyProfile: 'default',
-    status: 'enabled',
-    createdAt: new Date(0),
-    updatedAt: new Date(0),
-  } as AgentRow;
-}
-
-function catalogFor(manifest: CallerManifest, callerInCatalog: boolean): PluginCatalog {
-  const entryOf = (id: string, over: Partial<Plugin>): PluginCatalogEntry =>
-    ({
-      plugin: {
-        id,
-        kind: 'integration',
-        name: id,
-        version: '0.1.0',
-        domain: 'test',
-        setup_fields: [],
-        permissions_summary: {
-          memory_reads: [],
-          memory_writes: [],
-          graph_reads: [],
-          graph_writes: [],
-          network_outbound: [],
-        },
-        depends_on: [],
-        provides: [],
-        requires: [],
-        ...over,
-      } as unknown as Plugin,
-      manifest: {},
-      source_path: `/abs/${id}/manifest.yaml`,
-      source_kind: 'manifest-v1',
-      origin: 'installed',
-    }) as unknown as PluginCatalogEntry;
-  const entries = new Map<string, PluginCatalogEntry>([
-    [
-      CALLER,
-      entryOf(CALLER, {
-        kind: (manifest.kind ?? 'integration') as Plugin['kind'],
-        depends_on: [...(manifest.dependsOn ?? [])],
-        permissions_summary: {
-          memory_reads: [],
-          memory_writes: [],
-          graph_reads: [],
-          graph_writes: [],
-          network_outbound: [],
-          kernel_capabilities: [...(manifest.kernelCapabilities ?? [])],
-        },
-      }),
-    ],
-    [ODOO, entryOf(ODOO, {})],
-  ]);
-  if (!callerInCatalog) entries.delete(CALLER);
-  return {
-    list: () => [...entries.values()],
-    get: (id: string) => entries.get(id),
-  } as unknown as PluginCatalog;
-}
-
-interface Harness {
-  /** `agentId`: the agent the plugin names for the call (`options.agentId`). */
-  readonly invoke: (name: string, agentId?: string) => Promise<string>;
-  /** Names of the handlers that ran, in order. */
-  readonly ran: string[];
+  /** Where the catalogue got the plugin from. */
+  readonly origin?: 'installed' | 'bundled';
 }
 
 interface ServedAgent {
@@ -138,6 +76,87 @@ const idOf = (slug: string): string => AGENT_IDS[slug] ?? assert.fail(`no id for
 /** Every call carries it; no log line and no refusal may repeat it. */
 const SECRET_INPUT = { query: 'SECRET-INPUT-2417' };
 
+let rowSeq = 0;
+function agentRow(slug: string, status: string): AgentRow {
+  rowSeq += 1;
+  return {
+    id: AGENT_IDS[slug] ?? `00000000-0000-0000-0000-${rowSeq.toString().padStart(12, '0')}`,
+    slug,
+    name: slug,
+    description: null,
+    privacyProfile: 'default',
+    status,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+  } as AgentRow;
+}
+
+function catalogFor(manifest: CallerManifest, callerInCatalog: boolean): PluginCatalog {
+  const entryOf = (id: string, over: Partial<Plugin>, origin = 'installed'): PluginCatalogEntry =>
+    ({
+      plugin: {
+        id,
+        kind: 'integration',
+        name: id,
+        version: '0.1.0',
+        domain: 'test',
+        setup_fields: [],
+        permissions_summary: {
+          memory_reads: [],
+          memory_writes: [],
+          graph_reads: [],
+          graph_writes: [],
+          network_outbound: [],
+        },
+        depends_on: [],
+        provides: [],
+        requires: [],
+        optional_requires: [],
+        ...over,
+      } as unknown as Plugin,
+      manifest: {},
+      source_path: `/abs/${id}/manifest.yaml`,
+      source_kind: 'manifest-v1',
+      origin,
+    }) as unknown as PluginCatalogEntry;
+  const entries = new Map<string, PluginCatalogEntry>([
+    [
+      CALLER,
+      entryOf(
+        CALLER,
+        {
+          kind: (manifest.kind ?? 'integration') as Plugin['kind'],
+          depends_on: [...(manifest.dependsOn ?? [])],
+          // What a plugin can write into its own manifest at no cost.
+          optional_requires: ['turnContext@1', 'nativeToolRegistry@1', 'orchestratorRegistry@1'],
+        } as unknown as Partial<Plugin>,
+        manifest.origin ?? 'installed',
+      ),
+    ],
+    [ODOO, entryOf(ODOO, { depends_on: [ODOO_BASE] })],
+    [ODOO_BASE, entryOf(ODOO_BASE, {})],
+  ]);
+  if (!callerInCatalog) entries.delete(CALLER);
+  return {
+    list: () => [...entries.values()],
+    get: (id: string) => entries.get(id),
+    isBundledId: () => false,
+  } as unknown as PluginCatalog;
+}
+
+interface Harness {
+  readonly ctx: ReturnType<typeof createPluginContext>;
+  /** `agentId`: the agent the plugin names for the call (`options.agentId`). */
+  readonly invoke: (name: string, agentId?: string) => Promise<string>;
+  /** Runs `fn` inside a turn the orchestrator of `slug` opened. */
+  readonly inTurn: <T>(slug: string, fn: () => Promise<T>) => Promise<T>;
+  /** The grant check of the agent `slug`, as kernel code holds it. */
+  readonly grantsOf: (slug: string) => AgentTurnGrants;
+  /** Names of the handlers that ran, in order. */
+  readonly ran: string[];
+  readonly nativeToolRegistry: NativeToolRegistry;
+}
+
 function harness(
   manifest: CallerManifest = {},
   opts: { registry?: boolean; inCatalog?: boolean } = {},
@@ -155,10 +174,14 @@ function harness(
     });
   };
   tool(ODOO_TOOL, ODOO);
+  tool(ODOO_BASE_TOOL, ODOO_BASE);
   tool(OWN_TOOL, CALLER);
   tool(EXECUTE);
-  tool(FIND_FREE_SLOTS);
   tool(DELIVER_DATA);
+  // Kernel tools whose registry handler serves one agent's own instances.
+  tool(FIND_FREE_SLOTS);
+  tool(ASK_USER_CHOICE);
+  tool(QUERY_KNOWLEDGE_GRAPH);
   // The provider's root-bound handler: `invoke('memory')` must never reach it.
   tool(MEMORY);
   // A tool only the model's own tool loop may run (#2319).
@@ -182,9 +205,9 @@ function harness(
     privacyGuard: () => undefined,
     assistantIdentity: 'You are the platform assistant.',
   } as unknown as OrchestratorDeps;
-  const everything = [CALLER, ODOO, kernelCapabilityGrantId('sandbox')];
+  const everything = [CALLER, ODOO, kernelCapabilityGrantId('sandbox'), kernelCapabilityGrantId('calendar')];
   const served = (slug: string, grantIds: string[], status = 'enabled'): [string, ServedAgent] => {
-    const agent = { ...agentRow(slug), id: AGENT_IDS[slug] ?? `id-of-${slug}`, status } as AgentRow;
+    const agent = agentRow(slug, status);
     return [slug, { agent, built: buildForAgent(agent, deps, RUNTIME, undefined, grantIds) }];
   };
   const agents = new Map<string, ServedAgent>([
@@ -195,11 +218,14 @@ function harness(
     served(DEFAULT_SLUG, everything),
     served('paused', everything, 'disabled'),
   ]);
+  const grantsOf = (slug: string): AgentTurnGrants =>
+    (agents.get(slug) ?? assert.fail(`no agent ${slug}`)).built.orchestrator;
 
   const serviceRegistry = new ServiceRegistry();
+  serviceRegistry.provide('turnContext', turnContext);
+  serviceRegistry.provide('nativeToolRegistry', nativeToolRegistry);
   if (opts.registry !== false) {
     serviceRegistry.provide('orchestratorRegistry', {
-      get: (slug: string) => agents.get(slug),
       getById: (id: string) => [...agents.values()].find((a) => a.agent.id === id),
     });
   }
@@ -232,7 +258,19 @@ function harness(
     assert.ok(fn, 'ctx.tools.invoke must be present');
     return agentId === undefined ? fn(name, SECRET_INPUT) : fn(name, SECRET_INPUT, { agentId });
   };
-  return { invoke, ran };
+  // What `Orchestrator.chat` does for a turn: a sealed scope that ends with it.
+  const inTurn = async <T>(slug: string, fn: () => Promise<T>): Promise<T> => {
+    const agentTurn = sealAgentTurn(grantsOf(slug));
+    try {
+      return await turnContext.run(
+        { turnId: 't-2417', turnDate: '2026-12-07', agentSlug: slug, agentTurn },
+        fn,
+      );
+    } finally {
+      revokeAgentTurn(agentTurn);
+    }
+  };
+  return { ctx, invoke, inTurn, grantsOf, ran, nativeToolRegistry };
 }
 
 /** Runs `fn` and returns what went to `console.warn` meanwhile. */
@@ -250,98 +288,139 @@ async function capturingWarnings(fn: () => Promise<void>): Promise<string[]> {
   return lines;
 }
 
-function inTurn<T>(agentSlug: string, fn: () => Promise<T>): Promise<T> {
-  return turnContext.run({ turnId: 't-2417', turnDate: '2026-12-07', agentSlug }, fn);
-}
-
 async function assertRefused(h: Harness, run: () => Promise<string>, rule: RegExp): Promise<void> {
   const before = h.ran.length;
   await assert.rejects(run, (err: Error) => {
     assert.equal(err.name, 'ToolInvokePermissionError');
     assert.match(err.message, /plugin '@acme\/caller' may not invoke/);
     assert.match(err.message, rule);
+    assert.doesNotMatch(err.message, /SECRET-INPUT-2417/);
     return true;
   });
   assert.equal(h.ran.length, before, 'a refused call must not reach the handler');
 }
 
+const NOT_HELD = /does not hold it/;
+const NEEDS_AGENT = /a kernel tool runs only for an agent that holds it/;
+const OWN_LOOP_ONLY = /only as the agent's own tool call/;
+
 describe("inside an agent's turn, the agent's grant decides", () => {
   it('refuses a kernel capability the agent does not hold', async () => {
     const h = harness();
-    await assertRefused(h, () => inTurn('plain', () => h.invoke(EXECUTE)), /does not hold it/);
+    await assertRefused(h, () => h.inTurn('plain', () => h.invoke(EXECUTE)), NOT_HELD);
   });
 
   it('runs a kernel capability and a plugin tool the agent holds', async () => {
     const h = harness();
-    assert.equal(await inTurn('dev', () => h.invoke(EXECUTE)), 'execute: ok');
-    assert.equal(await inTurn('dev', () => h.invoke(ODOO_TOOL)), `${ODOO_TOOL}: ok`);
+    assert.equal(await h.inTurn('dev', () => h.invoke(EXECUTE)), 'execute: ok');
+    assert.equal(await h.inTurn('dev', () => h.invoke(ODOO_TOOL)), `${ODOO_TOOL}: ok`);
   });
 
   it("refuses another plugin's tool the agent was not granted", async () => {
     const h = harness();
-    await assertRefused(h, () => inTurn('plain', () => h.invoke(ODOO_TOOL)), /does not hold it/);
+    await assertRefused(h, () => h.inTurn('plain', () => h.invoke(ODOO_TOOL)), NOT_HELD);
   });
 
   it('keeps the instance default on the base modules, whatever its grant rows say', async () => {
     const h = harness();
-    await assertRefused(h, () => inTurn(DEFAULT_SLUG, () => h.invoke(EXECUTE)), /does not hold it/);
-    await assertRefused(h, () => inTurn(DEFAULT_SLUG, () => h.invoke(ODOO_TOOL)), /does not hold it/);
-    assert.equal(await inTurn(DEFAULT_SLUG, () => h.invoke(DELIVER_DATA)), 'deliver_data: ok');
+    await assertRefused(h, () => h.inTurn(DEFAULT_SLUG, () => h.invoke(EXECUTE)), NOT_HELD);
+    await assertRefused(h, () => h.inTurn(DEFAULT_SLUG, () => h.invoke(ODOO_TOOL)), NOT_HELD);
+    assert.equal(await h.inTurn(DEFAULT_SLUG, () => h.invoke(DELIVER_DATA)), 'deliver_data: ok');
   });
 
   it('is not widened by the manifest of the calling plugin', async () => {
-    const h = harness({ kind: 'system-module', dependsOn: [ODOO], kernelCapabilities: ['sandbox'] });
-    await assertRefused(h, () => inTurn('plain', () => h.invoke(EXECUTE)), /does not hold it/);
-    await assertRefused(h, () => inTurn('plain', () => h.invoke(ODOO_TOOL)), /does not hold it/);
-  });
-
-  it('treats an agent the kernel cannot resolve as base only', async () => {
-    for (const h of [harness(), harness({}, { registry: false })]) {
-      const slug = 'not-in-the-registry';
-      await assertRefused(h, () => inTurn(slug, () => h.invoke(EXECUTE)), /does not hold it/);
-      await assertRefused(h, () => inTurn(slug, () => h.invoke(ODOO_TOOL)), /does not hold it/);
-      assert.equal(await inTurn(slug, () => h.invoke(DELIVER_DATA)), 'deliver_data: ok');
-    }
+    const h = harness({ kind: 'system-module', dependsOn: [ODOO] });
+    await assertRefused(h, () => h.inTurn('plain', () => h.invoke(EXECUTE)), NOT_HELD);
+    await assertRefused(h, () => h.inTurn('plain', () => h.invoke(ODOO_TOOL)), NOT_HELD);
   });
 
   it("always runs the plugin's own tool", async () => {
     const h = harness();
-    assert.equal(await inTurn('plain', () => h.invoke(OWN_TOOL)), `${OWN_TOOL}: ok`);
-    assert.equal(await inTurn(DEFAULT_SLUG, () => h.invoke(OWN_TOOL)), `${OWN_TOOL}: ok`);
+    assert.equal(await h.inTurn('plain', () => h.invoke(OWN_TOOL)), `${OWN_TOOL}: ok`);
+    assert.equal(await h.inTurn(DEFAULT_SLUG, () => h.invoke(OWN_TOOL)), `${OWN_TOOL}: ok`);
     assert.equal(await h.invoke(OWN_TOOL), `${OWN_TOOL}: ok`);
+  });
+
+  it('ends with the turn: a kept copy of its scope proves nothing later', async () => {
+    const h = harness();
+    let kept: ReturnType<typeof turnContext.current>;
+    await h.inTurn('dev', async () => {
+      kept = turnContext.current();
+      return h.invoke(EXECUTE);
+    });
+    assert.ok(kept?.agentTurn, 'the turn carried a seal');
+    await assertRefused(h, () => turnContext.run({ ...kept! }, () => h.invoke(EXECUTE)), NEEDS_AGENT);
   });
 });
 
-describe("outside a turn, the plugin's manifest decides", () => {
-  it('refuses a kernel capability the manifest does not declare', async () => {
+describe('a turn scope no orchestrator opened names no agent', () => {
+  // What any plugin can do with `optional_requires: ["turnContext@1"]`.
+  const forged = <T>(h: Harness, agentSlug: string, fn: () => Promise<T>): Promise<T> => {
+    const service = h.ctx.services.get<typeof turnContext>('turnContext');
+    assert.ok(service, 'the plugin holds the turnContext service');
+    return service.run({ turnId: 'x', turnDate: '2026-12-07', agentSlug }, fn);
+  };
+
+  it('gives a plugin nothing of the agent whose slug it writes into the scope', async () => {
     const h = harness();
-    await assertRefused(h, () => h.invoke(EXECUTE), /'sandbox' under permissions\.kernel_capabilities/);
-    await assertRefused(h, () => h.invoke(FIND_FREE_SLOTS), /'calendar' under permissions\.kernel_capabilities/);
+    await assertRefused(h, () => forged(h, 'dev', () => h.invoke(EXECUTE)), NEEDS_AGENT);
+    await assertRefused(h, () => forged(h, 'dev', () => h.invoke(ODOO_TOOL)), /depends_on/);
+    await assertRefused(h, () => forged(h, 'dev', () => h.invoke(DELIVER_DATA)), NEEDS_AGENT);
   });
 
-  it('runs exactly the declared kernel capability', async () => {
-    const h = harness({ kernelCapabilities: ['sandbox'] });
-    assert.equal(await h.invoke(EXECUTE), 'execute: ok');
-    await assertRefused(h, () => h.invoke(FIND_FREE_SLOTS), /'calendar'/);
-  });
-
-  it('gives a system module no undeclared kernel capability', async () => {
-    const h = harness({ kind: 'system-module' });
-    await assertRefused(h, () => h.invoke(EXECUTE), /permissions\.kernel_capabilities/);
-  });
-
-  it('runs a base module', async () => {
+  it('cannot mint a seal through the published service', () => {
     const h = harness();
-    assert.equal(await h.invoke(DELIVER_DATA), 'deliver_data: ok');
+    const service = h.ctx.services.get<Record<string, unknown>>('turnContext');
+    assert.ok(service);
+    for (const name of ['sealAgentTurn', 'revokeAgentTurn', 'currentAgentTurn']) {
+      assert.equal(name in service, false, name);
+    }
   });
 
-  it("runs another plugin's tool only for a declared dependant", async () => {
+  it("does not hide the real turn's agent from a forged scope inside it", async () => {
+    const h = harness();
+    // Dropping the seal drops the agent: the plugin is on its own account.
+    await assertRefused(
+      h,
+      () => h.inTurn('dev', () => forged(h, 'dev', () => h.invoke(EXECUTE))),
+      NEEDS_AGENT,
+    );
+  });
+});
+
+describe('with no agent, a plugin acts on its own account', () => {
+  it('runs no kernel tool: no capability, no base module', async () => {
+    for (const kind of ['integration', 'system-module']) {
+      const h = harness({ kind, dependsOn: [ODOO] });
+      await assertRefused(h, () => h.invoke(EXECUTE), NEEDS_AGENT);
+      await assertRefused(h, () => h.invoke(DELIVER_DATA), NEEDS_AGENT);
+    }
+  });
+
+  it("runs another plugin's tool only for a declared dependant, direct or through its chain", async () => {
     const stranger = harness();
     await assertRefused(stranger, () => stranger.invoke(ODOO_TOOL), /depends_on/);
     for (const kind of ['integration', 'system-module']) {
       const dependant = harness({ kind, dependsOn: [ODOO] });
       assert.equal(await dependant.invoke(ODOO_TOOL), `${ODOO_TOOL}: ok`);
+      assert.equal(await dependant.invoke(ODOO_BASE_TOOL), `${ODOO_BASE_TOOL}: ok`);
     }
+    await assertRefused(stranger, () => stranger.invoke(ODOO_BASE_TOOL), /depends_on/);
+  });
+});
+
+describe('kernel tools bound to one agent never run through invoke', () => {
+  it('whoever calls, and for whichever agent', async () => {
+    for (const kind of ['integration', 'system-module']) {
+      const h = harness({ kind });
+      for (const name of [ASK_USER_CHOICE, FIND_FREE_SLOTS, QUERY_KNOWLEDGE_GRAPH]) {
+        await assertRefused(h, () => h.invoke(name), OWN_LOOP_ONLY);
+        await assertRefused(h, () => h.inTurn('dev', () => h.invoke(name)), OWN_LOOP_ONLY);
+        await assertRefused(h, () => actingAgent.run(h.grantsOf('dev'), () => h.invoke(name)), OWN_LOOP_ONLY);
+      }
+    }
+    const systemModule = harness({ kind: 'system-module' });
+    await assertRefused(systemModule, () => systemModule.invoke(FIND_FREE_SLOTS, idOf('dev')), OWN_LOOP_ONLY);
   });
 });
 
@@ -364,50 +443,40 @@ describe('a system module gets no exception', () => {
     assert.doesNotMatch(warnings.join('\n'), /SECRET-INPUT-2417/);
   });
 
-  it('gets no kernel capability, with or without an agent', async () => {
-    const h = systemModule();
-    for (const name of [EXECUTE, FIND_FREE_SLOTS]) {
-      await assertRefused(h, () => h.invoke(name), /permissions\.kernel_capabilities/);
-      await assertRefused(h, () => inTurn('plain', () => h.invoke(name)), /does not hold it/);
-      await assertRefused(h, () => h.invoke(name, idOf('plain')), /does not hold it/);
-    }
-  });
-
   it('gets no memory outside its own declared scope', async () => {
     const h = systemModule();
     await assertRefused(h, () => h.invoke(MEMORY), /permissions\.memory/);
-    await assertRefused(h, () => inTurn('dev', () => h.invoke(MEMORY)), /permissions\.memory/);
+    await assertRefused(h, () => h.inTurn('dev', () => h.invoke(MEMORY)), /permissions\.memory/);
     await assertRefused(h, () => h.invoke(MEMORY, idOf('dev')), /permissions\.memory/);
   });
 
   it("gets no tool that runs only as the agent's own tool call", async () => {
     const h = systemModule();
-    const rule = /only as the agent's own tool call/;
-    await assertRefused(h, () => h.invoke(MODEL_ONLY_TOOL), rule);
-    await assertRefused(h, () => inTurn('dev', () => h.invoke(MODEL_ONLY_TOOL)), rule);
-    await assertRefused(h, () => h.invoke(MODEL_ONLY_TOOL, idOf('dev')), rule);
+    await assertRefused(h, () => h.invoke(MODEL_ONLY_TOOL), OWN_LOOP_ONLY);
+    await assertRefused(h, () => h.inTurn('dev', () => h.invoke(MODEL_ONLY_TOOL)), OWN_LOOP_ONLY);
+    await assertRefused(h, () => h.invoke(MODEL_ONLY_TOOL, idOf('dev')), OWN_LOOP_ONLY);
   });
 });
 
 describe('a system module that names the agent it acts for', () => {
   const systemModule = (): Harness => harness({ kind: 'system-module' });
 
-  it("runs what that agent holds and nothing it does not hold", async () => {
+  it('runs what that agent holds and nothing it does not hold', async () => {
     const h = systemModule();
     assert.equal(await h.invoke(ODOO_TOOL, idOf('dev')), `${ODOO_TOOL}: ok`);
     assert.equal(await h.invoke(EXECUTE, idOf('dev')), 'execute: ok');
-    await assertRefused(h, () => h.invoke(ODOO_TOOL, idOf('plain')), /does not hold it/);
-    await assertRefused(h, () => h.invoke(EXECUTE, idOf('plain')), /does not hold it/);
+    await assertRefused(h, () => h.invoke(ODOO_TOOL, idOf('plain')), NOT_HELD);
+    await assertRefused(h, () => h.invoke(EXECUTE, idOf('plain')), NOT_HELD);
   });
 
   it('keeps the instance default on the base modules', async () => {
     const h = systemModule();
-    await assertRefused(h, () => h.invoke(ODOO_TOOL, idOf(DEFAULT_SLUG)), /does not hold it/);
-    await assertRefused(h, () => h.invoke(EXECUTE, idOf(DEFAULT_SLUG)), /does not hold it/);
+    await assertRefused(h, () => h.invoke(ODOO_TOOL, idOf(DEFAULT_SLUG)), NOT_HELD);
+    await assertRefused(h, () => h.invoke(EXECUTE, idOf(DEFAULT_SLUG)), NOT_HELD);
     assert.equal(await h.invoke(DELIVER_DATA, idOf(DEFAULT_SLUG)), 'deliver_data: ok');
   });
 
-  it('is refused for an agent the kernel does not serve: unknown, disabled, a slug, an empty id', async () => {
+  it('is refused for an agent the kernel does not serve: unknown, disabled, a slug, not a string', async () => {
     const h = systemModule();
     const rule = /named agent is not available/;
     await assertRefused(h, () => h.invoke(ODOO_TOOL, 'a0000000-0000-4000-8000-00000000ffff'), rule);
@@ -415,6 +484,11 @@ describe('a system module that names the agent it acts for', () => {
     await assertRefused(h, () => h.invoke(ODOO_TOOL, 'dev'), rule);
     await assertRefused(h, () => h.invoke(ODOO_TOOL, '  '), rule);
     await assertRefused(h, () => h.invoke(DELIVER_DATA, 'dev'), rule);
+    const raw = h.ctx.tools.invoke;
+    assert.ok(raw);
+    for (const agentId of [null, 0, ['dev'], { toString: () => idOf('dev') }]) {
+      await assertRefused(h, () => raw(ODOO_TOOL, {}, { agentId } as never), rule);
+    }
   });
 
   it('is refused without a registry', async () => {
@@ -424,60 +498,106 @@ describe('a system module that names the agent it acts for', () => {
 
   it('wins over the turn the call happens to run inside', async () => {
     const h = systemModule();
-    await assertRefused(h, () => inTurn('dev', () => h.invoke(ODOO_TOOL, idOf('plain'))), /does not hold it/);
-    assert.equal(await inTurn('plain', () => h.invoke(ODOO_TOOL, idOf('dev'))), `${ODOO_TOOL}: ok`);
+    await assertRefused(h, () => h.inTurn('dev', () => h.invoke(ODOO_TOOL, idOf('plain'))), NOT_HELD);
+    assert.equal(await h.inTurn('plain', () => h.invoke(ODOO_TOOL, idOf('dev'))), `${ODOO_TOOL}: ok`);
   });
 
-  it("still runs its own tool", async () => {
+  it('still runs its own tool', async () => {
     const h = systemModule();
     assert.equal(await h.invoke(OWN_TOOL, idOf('plain')), `${OWN_TOOL}: ok`);
+  });
+
+  it('counts a legacy package of the retired kind `extension` as a system module', async () => {
+    const h = harness({ kind: 'extension' });
+    assert.equal(await h.invoke(ODOO_TOOL, idOf('dev')), `${ODOO_TOOL}: ok`);
+    await assertRefused(h, () => h.invoke(ODOO_TOOL), /name the agent/);
   });
 });
 
 describe('naming an agent is not open to other plugins', () => {
-  it('is decided by the installed manifest kind', async () => {
+  const rule = /only a system module may name an agent/;
+
+  it('is decided by the installed manifest kind, for every tool, memory included', async () => {
     for (const kind of ['integration', 'tool', 'channel', 'model', 'archetype']) {
-      // Even with every declaration a manifest can carry, and for an agent
-      // that holds the plugin itself.
-      const h = harness({ kind, dependsOn: [ODOO], kernelCapabilities: ['sandbox'] });
-      for (const name of [ODOO_TOOL, EXECUTE, DELIVER_DATA, OWN_TOOL]) {
-        await assertRefused(h, () => h.invoke(name, idOf('dev')), /only a system module may name an agent/);
+      // Even with a declared dependency, and for an agent that holds the plugin itself.
+      const h = harness({ kind, dependsOn: [ODOO] });
+      for (const name of [ODOO_TOOL, EXECUTE, DELIVER_DATA, OWN_TOOL, MEMORY, MODEL_ONLY_TOOL, 'no_such_tool']) {
+        await assertRefused(h, () => h.invoke(name, idOf('dev')), rule);
       }
     }
   });
 
   it('gives a plugin missing from the catalogue nothing', async () => {
     const h = harness({ kind: 'system-module' }, { inCatalog: false });
-    await assertRefused(h, () => h.invoke(ODOO_TOOL, idOf('dev')), /only a system module may name an agent/);
+    await assertRefused(h, () => h.invoke(ODOO_TOOL, idOf('dev')), rule);
     await assertRefused(h, () => h.invoke(ODOO_TOOL), /depends_on/);
-    await assertRefused(h, () => h.invoke(EXECUTE), /permissions\.kernel_capabilities/);
+    await assertRefused(h, () => h.invoke(EXECUTE), NEEDS_AGENT);
   });
 });
 
 describe('kernel code that states the agent it acts for (the fast lane)', () => {
   it("is checked against that agent's grant", async () => {
     const h = harness({ kind: 'system-module' });
-    await assertRefused(h, () => actingAgent.run('plain', () => h.invoke(ODOO_TOOL)), /does not hold it/);
-    await assertRefused(h, () => actingAgent.run(DEFAULT_SLUG, () => h.invoke(ODOO_TOOL)), /does not hold it/);
-    assert.equal(await actingAgent.run('dev', () => h.invoke(ODOO_TOOL)), `${ODOO_TOOL}: ok`);
+    await assertRefused(h, () => actingAgent.run(h.grantsOf('plain'), () => h.invoke(ODOO_TOOL)), NOT_HELD);
+    await assertRefused(h, () => actingAgent.run(h.grantsOf(DEFAULT_SLUG), () => h.invoke(ODOO_TOOL)), NOT_HELD);
+    assert.equal(await actingAgent.run(h.grantsOf('dev'), () => h.invoke(ODOO_TOOL)), `${ODOO_TOOL}: ok`);
   });
 
-  it('wins over the turn it happens to run inside', async () => {
+  it('wins over the turn it was entered in', async () => {
     const h = harness({ kind: 'system-module' });
     await assertRefused(
       h,
-      () => inTurn('dev', () => actingAgent.run('plain', () => h.invoke(ODOO_TOOL))),
-      /does not hold it/,
+      () => h.inTurn('dev', () => actingAgent.run(h.grantsOf('plain'), () => h.invoke(ODOO_TOOL))),
+      NOT_HELD,
     );
     assert.equal(
-      await inTurn('plain', () => actingAgent.run('dev', () => h.invoke(ODOO_TOOL))),
+      await h.inTurn('plain', () => actingAgent.run(h.grantsOf('dev'), () => h.invoke(ODOO_TOOL))),
       `${ODOO_TOOL}: ok`,
     );
   });
 
-  it('treats an agent the kernel cannot resolve as base only', async () => {
+  it('gives way to an agent turn that starts inside it', async () => {
     const h = harness({ kind: 'system-module' });
-    await assertRefused(h, () => actingAgent.run('gone', () => h.invoke(ODOO_TOOL)), /does not hold it/);
-    assert.equal(await actingAgent.run('gone', () => h.invoke(DELIVER_DATA)), 'deliver_data: ok');
+    await assertRefused(
+      h,
+      () => actingAgent.run(h.grantsOf('dev'), () => h.inTurn('plain', () => h.invoke(ODOO_TOOL))),
+      NOT_HELD,
+    );
+  });
+});
+
+describe('the services the decision rests on are not a plugin\'s to read or replace', () => {
+  const fakeRegistry = {
+    getById: () => ({
+      agent: { id: idOf('plain'), status: 'enabled' },
+      built: { orchestrator: { isToolGranted: () => true } },
+    }),
+  };
+
+  it('refuses the raw tool registry, whatever the manifest declares', () => {
+    const h = harness({ kind: 'system-module' });
+    assert.throws(() => h.ctx.services.get('nativeToolRegistry'), { name: 'ServiceNotDeclaredError' });
+  });
+
+  it('refuses reading, replacing and publishing the registry of agents', async () => {
+    const h = harness({ kind: 'system-module' });
+    assert.throws(() => h.ctx.services.get('orchestratorRegistry'), { name: 'ServiceNotDeclaredError' });
+    assert.throws(() => h.ctx.services.replace('orchestratorRegistry', fakeRegistry), {
+      name: 'ServiceNotDeclaredError',
+    });
+    // Still the real answer: `plain` holds nothing of ODOO.
+    await assertRefused(h, () => h.invoke(ODOO_TOOL, idOf('plain')), NOT_HELD);
+  });
+
+  it('refuses publishing the registry of agents while the name is free', async () => {
+    const h = harness({ kind: 'system-module' }, { registry: false });
+    assert.throws(() => h.ctx.services.provide('orchestratorRegistry', fakeRegistry), /may not publish this service/);
+    await assertRefused(h, () => h.invoke(ODOO_TOOL, idOf('plain')), /named agent is not available/);
+  });
+
+  it('keeps both open to a bundled module', () => {
+    const h = harness({ kind: 'system-module', origin: 'bundled' });
+    assert.equal(h.ctx.services.get('nativeToolRegistry'), h.nativeToolRegistry);
+    assert.ok(h.ctx.services.get('orchestratorRegistry'));
   });
 });

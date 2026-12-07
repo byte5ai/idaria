@@ -41,6 +41,9 @@ export {
   kernelCapabilityEntries,
   kernelCapabilityOfTool,
 } from './kernelCapabilities.js';
+// ADR-0393 — kernel tools whose registry handler serves one agent's own
+// instances; `ctx.tools.invoke` never runs them.
+export { KERNEL_NATIVE_TOOL_NAMES } from './orchestrator.js';
 export type { KernelCapabilityEntry, KernelCapabilityId, KernelToolGrantInput } from './kernelCapabilities.js';
 export type {
   ModelRoutingConfig,
@@ -910,7 +913,7 @@ export type {
 } from './chatSessionStore.js';
 
 // ADR-0393 — the agent a kernel wrapper acts for outside that agent's turn.
-export { actingAgent } from './actingAgent.js';
+export { actingAgent, currentActingAgent } from './actingAgent.js';
 // Per-turn AsyncLocalStorage context
 export {
   turnContext,
@@ -922,8 +925,14 @@ export {
   buildDateHeader,
   // Teardown failures are reported, never thrown — see `runGeneratorInContext`.
   onTurnTeardownError,
+  // ADR-0393 — kernel-only: which agent's turn a call runs inside.
+  sealAgentTurn,
+  revokeAgentTurn,
+  currentAgentTurn,
 } from './turnContext.js';
 export type {
+  AgentTurnGrants,
+  AgentTurnSeal,
   SubAgentMemoryHandler,
   TurnClock,
   TurnContextValue,

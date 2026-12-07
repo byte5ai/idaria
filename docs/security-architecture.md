@@ -1040,18 +1040,16 @@ registry handler (`src/platform/pluginContext.ts`):
 
 ### `ctx.tools.invoke` runs a tool only inside a grant (#2417, ADR-0393)
 
-Before #2417 `ctx.tools.invoke` asked no grant question: any plugin could run
-any handler of the kernel-wide registry, kernel capabilities (ADR-0366) and
-other plugins' tools included, in a turn of an agent that held none of them or
-with no agent at all. The accessor now decides per call
-(`decideToolInvoke`, `src/platform/toolInvokeGrant.ts`):
+`ctx.tools.invoke` used to ask no grant question (ADR-0366 listed it as a
+follow-up). The accessor now decides per call (`decideToolInvoke` in
+`src/platform/toolInvokeGrant.ts`, asked by `toolInvokeGate.ts`):
 
 | The call | What covers it |
 |---|---|
 | the plugin's own tool | always |
+| a kernel tool bound to one agent's own instances (`ask_user_choice`, `suggest_follow_ups`, `get_chat_participants`, `find_free_slots`, `book_meeting`, `query_knowledge_graph`) | never: its registry handler serves the most recently built agent, not the agent the call runs for |
 | runs for an agent | that agent's `Orchestrator.isToolGranted`, the question the tool loop asks. The instance default stays base only, a facilitator keeps its stricter rule. The calling plugin's manifest widens nothing here |
-| no agent, base module | runs |
-| no agent, kernel capability | only when the manifest lists it under `permissions.kernel_capabilities` |
+| no agent, kernel tool | never, base modules included |
 | no agent, another plugin's tool | only when the caller lists the owning plugin in `depends_on`. No plugin kind is exempt |
 | `memory`, `modelDispatchOnly` tools | as before: own scope only (#909), never (#2319). Checked first |
 
@@ -1062,14 +1060,25 @@ handler is not called.
 
 1. *A system module names it:* `ctx.tools.invoke(name, input, { agentId })`
    (plugin-api 1.118.0), the `agents.id` from `AgentEnvelope.agentId`. Served
-   only for an enabled agent of the registry; unknown or disabled is a refusal,
-   not a fallback.
+   only for an enabled agent of the registry; unknown or disabled is a refusal.
 2. *Kernel code states it:* the fast lane's wrapper
-   (`wrapChatAgentWithFastPath`) enters `actingAgent.run(slug, …)` for the
-   triage, which runs before the agent's turn exists. `actingAgent` is not in
-   `@idaria/plugin-api`.
-3. *The turn context names it.* An agent the kernel cannot resolve there (no
-   registry, unknown slug) holds the base modules only.
+   (`wrapChatAgentWithFastPath`) enters `actingAgent.run(grants, …)` for the
+   triage, which runs before the agent's turn exists. What it states is the
+   agent's grant check itself. `actingAgent` is not in `@idaria/plugin-api`.
+3. *The turn is the agent's:* the orchestrator seals each turn it runs
+   (`sealAgentTurn`, `TurnContextValue.agentTurn`) and revokes the seal when
+   the turn ends. The seal maps to that orchestrator's grant check.
+
+**The facts are the kernel's.** The `agentSlug` field of a turn scope is not
+read for this decision: `turnContext` is a published service, and a plugin
+holding it can open a scope with any slug. `sealAgentTurn` is not a method of
+that service, and a copy of a sealed scope proves nothing after the turn. A
+scope no orchestrator opened counts as "no agent". The two services the
+decision could be bypassed or answered through, `nativeToolRegistry` (every
+handler, no question asked) and `orchestratorRegistry` (every agent and its
+grant check), are resolved, replaced and published by bundled modules only
+(`BUNDLED_ONLY_SERVICE_NAMES` in `pluginServiceGrants.ts`; `services.provide`
+refuses them for other plugins also while the name is free).
 
 **Who may name an agent.** Only a plugin whose installed manifest says
 `kind: system-module`. The kind is read from the catalogue entry when the
@@ -1078,18 +1087,23 @@ instance only on the operator's explicit confirmation
 (`install.system_module_confirmation_required`, `becomes_system_module` on
 update). It is the predicate that publishes `agentEnvelope@1`: a module that
 may run turns in an agent's envelope gains nothing by running one tool the
-agent holds. Every other plugin that passes `agentId` is refused on every
-call. Plugins granted to an agent may not name it: outside a turn that would
-let a plugin choose among the agents that hold it.
+agent holds. Every other plugin that passes `agentId` is refused before any
+tool is looked at. Plugins granted to an agent may not name it: outside a turn
+that would let a plugin choose among the agents that hold it.
 
 **No exception by kind.** A system module that names no agent is refused like
-any plugin (owner decision 2026-12-07). The first such refusal of a plugin is
-logged once (plugin and tool name, never the input), because a canvas helper
-built before plugin-api 1.118.0 otherwise only shows fast-path misses.
+any plugin (owner decision 2026-12-07). The first such refusal after an
+activation is logged once (plugin and tool name, never the input), because a
+canvas helper built before plugin-api 1.118.0 otherwise only shows fast-path
+misses.
 
-**Residual risk (accepted, ADR-0393).** A system module chooses the agent it
+**Residual risks (accepted, ADR-0393).** A system module chooses the agent it
 names; the reach is that agent's grants, and it is the trust `agentEnvelope@1`
-already places in system modules.
+already places in system modules. `depends_on` is the plugin's own
+declaration, not an operator grant. Code that goes around `ctx` (imports of
+kernel packages by path, process globals) is outside what an accessor can
+enforce. Other readers of `agentSlug`, such as the per-agent namespace of
+`ctx.memory`, still read the plain field (follow-up).
 
 ### The audience floor is on by default (#2048)
 

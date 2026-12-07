@@ -377,7 +377,7 @@ that date.
 | 0390 | [A turn keeps what colleagues contributed to it, and the tail shows it as theirs](0390-a-turn-keeps-what-colleagues-contributed-and-the-tail-shows-it-as-theirs.md) | Accepted | 2026-12-04 |
 | 0391 | [A draft the identity guard blocks gets one rewrite before the notice](0391-a-blocked-draft-gets-one-rewrite-before-the-notice.md) | Accepted | 2026-12-04 |
 | 0392 | [A chat install runs as the signed-in administrator when the sign-in allows it](0392-a-chat-install-runs-as-the-signed-in-admin-when-the-sign-in-allows-it.md) | Accepted | 2026-12-05 |
-| 0393 | [A plugin runs a tool through `ctx.tools.invoke` only inside a grant: the agent's, or what its manifest declares](0393-a-plugin-runs-a-tool-only-inside-a-grant.md) | Proposed | 2026-12-07 |
+| 0393 | [A plugin runs a tool through `ctx.tools.invoke` only inside a grant: the agent's, or a declared dependency](0393-a-plugin-runs-a-tool-only-inside-a-grant.md) | Proposed | 2026-12-07 |
 | 0397 | [The browser chat cache belongs to one installation and one account](0397-the-browser-chat-cache-belongs-to-one-installation-and-one-account.md) | Proposed | 2026-12-07 |
 
 ### The agent model (0012–0022)

@@ -12,22 +12,30 @@ import {
   toolInvokeRefusalMessage,
   type AgentToolGrants,
   type ToolInvokeRequest,
+  type ToolInvokeTarget,
 } from '../src/platform/toolInvokeGrant.js';
 
 const CALLER = '@acme/caller';
 const OTHER = '@acme/other';
 
-const EXECUTE = { name: 'execute', ownerPluginId: undefined, orchestratorScope: undefined };
-const DELIVER_DATA = { name: 'deliver_data', ownerPluginId: undefined, orchestratorScope: undefined };
-const OTHER_TOOL = { name: 'other_read', ownerPluginId: OTHER, orchestratorScope: undefined };
-const OWN_TOOL = { name: 'own_read', ownerPluginId: CALLER, orchestratorScope: undefined };
+const kernelTool = (name: string, over: Partial<ToolInvokeTarget> = {}): ToolInvokeTarget => ({
+  name,
+  ownerPluginId: undefined,
+  orchestratorScope: undefined,
+  boundToAgentInstance: false,
+  ...over,
+});
+const EXECUTE = kernelTool('execute');
+const DELIVER_DATA = kernelTool('deliver_data');
+const ASK_USER_CHOICE = kernelTool('ask_user_choice', { boundToAgentInstance: true });
+const OTHER_TOOL: ToolInvokeTarget = { ...kernelTool('other_read'), ownerPluginId: OTHER };
+const OWN_TOOL: ToolInvokeTarget = { ...kernelTool('own_read'), ownerPluginId: CALLER };
 
 function request(over: Partial<ToolInvokeRequest>): ToolInvokeRequest {
   return {
     callerPluginId: CALLER,
     callerIsSystemModule: false,
     callerDependsOn: new Set(),
-    callerKernelCapabilities: new Set(),
     tool: OTHER_TOOL,
     agent: { kind: 'none' },
     ...over,
@@ -43,16 +51,13 @@ function grants(answer: boolean, seen: unknown[][] = []): AgentToolGrants {
   };
 }
 
-const EVERYTHING_DECLARED = {
-  callerKernelCapabilities: new Set(['sandbox']),
-  callerDependsOn: new Set([OTHER]),
-  callerIsSystemModule: true,
-};
+/** Everything a manifest can say in the caller's favour. */
+const EVERY_DECLARATION = { callerDependsOn: new Set([OTHER]), callerIsSystemModule: true };
 
-describe("a call that runs for the kernel's ambient agent (its turn, its fast lane)", () => {
+describe('a call that runs for the agent the kernel knows (its turn, its fast lane)', () => {
   it('asks that agent with the tool, its owner and its scope', () => {
     const seen: unknown[][] = [];
-    const scoped = { name: 'helper_tool', ownerPluginId: OTHER, orchestratorScope: 'dev' };
+    const scoped: ToolInvokeTarget = { ...OTHER_TOOL, name: 'helper_tool', orchestratorScope: 'dev' };
     const decision = decideToolInvoke(
       request({ tool: scoped, agent: { kind: 'ambient', grants: grants(true, seen) } }),
     );
@@ -60,30 +65,15 @@ describe("a call that runs for the kernel's ambient agent (its turn, its fast la
     assert.deepEqual(seen, [['helper_tool', OTHER, 'dev']]);
   });
 
-  it('is refused when the agent does not hold the tool', () => {
-    for (const tool of [EXECUTE, OTHER_TOOL]) {
-      const decision = decideToolInvoke(request({ tool, agent: { kind: 'ambient', grants: grants(false) } }));
-      assert.deepEqual(decision, { allowed: false, reason: 'agent_not_granted' }, tool.name);
+  it('is refused when the agent does not hold the tool, whatever the manifest declares', () => {
+    for (const tool of [EXECUTE, DELIVER_DATA, OTHER_TOOL]) {
+      for (const declared of [{}, EVERY_DECLARATION]) {
+        const decision = decideToolInvoke(
+          request({ tool, agent: { kind: 'ambient', grants: grants(false) }, ...declared }),
+        );
+        assert.deepEqual(decision, { allowed: false, reason: 'agent_not_granted' }, tool.name);
+      }
     }
-  });
-
-  it('is not widened by what the manifest declares or by the plugin kind', () => {
-    for (const tool of [EXECUTE, OTHER_TOOL]) {
-      const decision = decideToolInvoke(
-        request({ tool, agent: { kind: 'ambient', grants: grants(false) }, ...EVERYTHING_DECLARED }),
-      );
-      assert.deepEqual(decision, { allowed: false, reason: 'agent_not_granted' }, tool.name);
-    }
-  });
-
-  it('holds the base modules only when the kernel cannot resolve the agent', () => {
-    const at = (tool: ToolInvokeRequest['tool']): boolean =>
-      decideToolInvoke(request({ tool, agent: { kind: 'ambient', grants: undefined }, ...EVERYTHING_DECLARED }))
-        .allowed;
-    assert.equal(at(DELIVER_DATA), true);
-    assert.equal(at(EXECUTE), false);
-    assert.equal(at(OTHER_TOOL), false);
-    assert.equal(at({ ...DELIVER_DATA, orchestratorScope: 'someone' }), false);
   });
 });
 
@@ -100,23 +90,18 @@ describe('a call for an agent the plugin names', () => {
   });
 
   it('is refused for every other plugin, whatever the agent holds and whatever tool it is', () => {
-    for (const tool of [OTHER_TOOL, EXECUTE, DELIVER_DATA, OWN_TOOL]) {
+    for (const tool of [OTHER_TOOL, EXECUTE, DELIVER_DATA, ASK_USER_CHOICE, OWN_TOOL]) {
       const decision = decideToolInvoke(
-        request({
-          tool,
-          agent: { kind: 'named', grants: grants(true) },
-          callerKernelCapabilities: new Set(['sandbox']),
-          callerDependsOn: new Set([OTHER]),
-        }),
+        request({ tool, agent: { kind: 'named', grants: grants(true) }, callerDependsOn: new Set([OTHER]) }),
       );
       assert.deepEqual(decision, { allowed: false, reason: 'naming_an_agent_not_allowed' }, tool.name);
     }
   });
 
-  it('is refused when the kernel serves no such agent, base modules included', () => {
+  it('is refused when the kernel serves no such agent', () => {
     for (const tool of [OTHER_TOOL, EXECUTE, DELIVER_DATA]) {
       const decision = decideToolInvoke(
-        request({ tool, agent: { kind: 'named', grants: undefined }, ...EVERYTHING_DECLARED }),
+        request({ tool, agent: { kind: 'named', grants: undefined }, ...EVERY_DECLARATION }),
       );
       assert.deepEqual(decision, { allowed: false, reason: 'named_agent_unavailable' }, tool.name);
     }
@@ -124,36 +109,21 @@ describe('a call for an agent the plugin names', () => {
 });
 
 describe('a call that runs for no agent', () => {
-  it('runs a base module', () => {
-    assert.deepEqual(decideToolInvoke(request({ tool: DELIVER_DATA })), { allowed: true, via: 'base_module' });
-  });
-
-  it('runs a kernel capability only when the manifest declares that capability', () => {
-    assert.deepEqual(decideToolInvoke(request({ tool: EXECUTE })), {
-      allowed: false,
-      reason: 'kernel_capability_not_declared',
-    });
-    assert.deepEqual(
-      decideToolInvoke(request({ tool: EXECUTE, callerKernelCapabilities: new Set(['calendar']) })),
-      { allowed: false, reason: 'kernel_capability_not_declared' },
-    );
-    assert.deepEqual(
-      decideToolInvoke(request({ tool: EXECUTE, callerKernelCapabilities: new Set(['sandbox']) })),
-      { allowed: true, via: 'declared' },
-    );
-  });
-
-  it('refuses a kernel tool that is self-gated, unclassified or scoped to one agent', () => {
+  it('runs no kernel tool, base module or capability, for any plugin kind', () => {
     for (const tool of [
-      { name: 'credential_request', ownerPluginId: undefined, orchestratorScope: undefined },
-      { name: 'some_new_kernel_tool', ownerPluginId: undefined, orchestratorScope: undefined },
-      { ...DELIVER_DATA, orchestratorScope: 'dev' },
+      EXECUTE,
+      DELIVER_DATA,
+      kernelTool('credential_request'),
+      kernelTool('some_new_kernel_tool'),
+      kernelTool('helper_tool', { orchestratorScope: 'dev' }),
     ]) {
-      assert.deepEqual(
-        decideToolInvoke(request({ tool, callerKernelCapabilities: new Set(['sandbox']) })),
-        { allowed: false, reason: 'kernel_tool_needs_an_agent' },
-        tool.name,
-      );
+      for (const declared of [{}, EVERY_DECLARATION]) {
+        assert.deepEqual(
+          decideToolInvoke(request({ tool, ...declared })),
+          { allowed: false, reason: 'kernel_tool_needs_an_agent' },
+          tool.name,
+        );
+      }
     }
   });
 
@@ -161,20 +131,35 @@ describe('a call that runs for no agent', () => {
     assert.deepEqual(decideToolInvoke(request({})), { allowed: false, reason: 'plugin_not_a_dependency' });
     assert.deepEqual(decideToolInvoke(request({ callerDependsOn: new Set([OTHER]) })), {
       allowed: true,
-      via: 'declared',
+      via: 'declared_dependency',
     });
   });
 
-  it('makes no exception for a system module', () => {
-    const systemModule = (tool: ToolInvokeRequest['tool']) =>
-      decideToolInvoke(request({ tool, callerIsSystemModule: true }));
-    assert.deepEqual(systemModule(OTHER_TOOL), { allowed: false, reason: 'system_module_names_no_agent' });
-    assert.deepEqual(systemModule(EXECUTE), { allowed: false, reason: 'kernel_capability_not_declared' });
-    assert.deepEqual(
-      decideToolInvoke(request({ callerIsSystemModule: true, callerDependsOn: new Set([OTHER]) })),
-      { allowed: true, via: 'declared' },
-      'a system module declares a dependency like any plugin',
-    );
+  it('makes no exception for a system module, and tells it what to do', () => {
+    assert.deepEqual(decideToolInvoke(request({ callerIsSystemModule: true })), {
+      allowed: false,
+      reason: 'system_module_names_no_agent',
+    });
+    assert.deepEqual(decideToolInvoke(request(EVERY_DECLARATION)), {
+      allowed: true,
+      via: 'declared_dependency',
+    });
+  });
+});
+
+describe("a kernel tool bound to one agent's own instances", () => {
+  it('never runs: not for an agent that holds it, not for a named one, not without one', () => {
+    for (const agent of [
+      { kind: 'ambient', grants: grants(true) },
+      { kind: 'named', grants: grants(true) },
+      { kind: 'none' },
+    ] as const) {
+      assert.deepEqual(
+        decideToolInvoke(request({ tool: ASK_USER_CHOICE, agent, ...EVERY_DECLARATION })),
+        { allowed: false, reason: 'bound_to_the_agents_own_loop' },
+        agent.kind,
+      );
+    }
   });
 });
 
@@ -195,19 +180,19 @@ describe("a plugin's own tool", () => {
 });
 
 describe('the refusal text', () => {
-  const text = (tool: string, reason: Parameters<typeof toolInvokeRefusalMessage>[2]): string =>
+  const textOf = (tool: string, reason: Parameters<typeof toolInvokeRefusalMessage>[2]): string =>
     toolInvokeRefusalMessage(CALLER, tool, reason);
 
   it('names the caller, the tool and the rule', () => {
     assert.match(
-      text('execute', 'kernel_capability_not_declared'),
-      /^tools\.invoke: plugin '@acme\/caller' may not invoke 'execute' .* 'sandbox' under permissions\.kernel_capabilities/,
+      textOf('execute', 'kernel_tool_needs_an_agent'),
+      /^tools\.invoke: plugin '@acme\/caller' may not invoke 'execute' — a kernel tool runs only for an agent/,
     );
-    assert.match(text('other_read', 'plugin_not_a_dependency'), /depends_on/);
-    assert.match(text('execute', 'agent_not_granted'), /does not hold it/);
-    assert.match(text('credential_request', 'kernel_tool_needs_an_agent'), /only for an agent/);
-    assert.match(text('other_read', 'system_module_names_no_agent'), /name the agent .*options\.agentId/);
-    assert.match(text('other_read', 'naming_an_agent_not_allowed'), /only a system module may name an agent/);
-    assert.match(text('other_read', 'named_agent_unavailable'), /named agent is not available/);
+    assert.match(textOf('other_read', 'plugin_not_a_dependency'), /depends_on/);
+    assert.match(textOf('execute', 'agent_not_granted'), /does not hold it/);
+    assert.match(textOf('ask_user_choice', 'bound_to_the_agents_own_loop'), /only as the agent's own tool call/);
+    assert.match(textOf('other_read', 'system_module_names_no_agent'), /name the agent .*options\.agentId/);
+    assert.match(textOf('other_read', 'naming_an_agent_not_allowed'), /only a system module may name an agent/);
+    assert.match(textOf('other_read', 'named_agent_unavailable'), /named agent is not available/);
   });
 });

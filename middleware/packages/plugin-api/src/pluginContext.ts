@@ -935,12 +935,13 @@ export interface ToolsAccessor {
    *  - a system module that runs a tool FOR an agent outside that agent's
    *    turn names the agent ({@link ToolInvokeOptions.agentId}); the kernel
    *    then asks the same question for that agent;
-   *  - with no agent: a kernel capability (`execute`, `book_meeting`, …)
-   *    only when the manifest lists its capability id under
-   *    `permissions.kernel_capabilities`; another plugin's tool only when
-   *    that plugin is listed in `depends_on`.
-   *  A tool that runs only as the agent's own tool call (the credential
-   *  broker) is never invocable here. */
+   *  - with no agent: no kernel tool; another plugin's tool only when that
+   *    plugin is listed in `depends_on`, directly or through the dependency
+   *    chain.
+   *  Never invocable here: a tool that runs only as the agent's own tool
+   *  call (the credential broker) and the kernel tools bound to one agent
+   *  (`ask_user_choice`, `suggest_follow_ups`, `get_chat_participants`,
+   *  `find_free_slots`, `book_meeting`, `query_knowledge_graph`). */
   invoke?(name: string, input: unknown, options?: ToolInvokeOptions): Promise<string>;
 }
 
@@ -950,9 +951,9 @@ export interface ToolInvokeOptions {
    * `agents.id` of the agent this call runs for: the same id as
    * `AgentEnvelope.agentId`. The kernel then runs the tool only when that
    * agent itself may call it. System modules only, like `agentEnvelope@1`;
-   * any other plugin that names an agent is refused. An id the kernel serves
-   * no enabled agent for is refused too. A kernel older than plugin-api
-   * 1.118.0 ignores the option.
+   * any other plugin that names an agent is refused, for every tool name. An
+   * id the kernel serves no enabled agent for is refused too. A kernel older
+   * than plugin-api 1.118.0 ignores the option.
    */
   readonly agentId?: string;
 }

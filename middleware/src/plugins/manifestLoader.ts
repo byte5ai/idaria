@@ -28,7 +28,6 @@ import type {
   SetupEnumOption,
   ToolSideEffect,
 } from '../api/admin-v1.js';
-import { KERNEL_CAPABILITY_IDS } from '@idaria/orchestrator';
 import { PLUGIN_KINDS, TOOL_SIDE_EFFECTS } from '../api/admin-v1.js';
 import { isKernelReservedSystem } from '../platform/kernelNodeNamespaces.js';
 import { isDeclarableMemoryTree } from '../platform/memoryTrees.js';
@@ -1086,12 +1085,6 @@ export function extractPermissions(
     // dropping is the safe direction, because a dropped entry is one fewer
     // unauthenticated surface, never one more.
     public_paths: extractPublicPaths(permissions?.['public_paths'], pluginId),
-    // ADR-0393 — the kernel capabilities the plugin ASKS to run through
-    // `ctx.tools.invoke` when no agent's grant covers the call (a job, a
-    // route, activation). Inside an agent's turn the agent's own grant
-    // decides and this list is not read. An unknown id is dropped with a
-    // warning; dropping is the safe direction.
-    kernel_capabilities: extractKernelCapabilities(permissions?.['kernel_capabilities'], pluginId),
   };
 }
 
@@ -1113,7 +1106,6 @@ const KNOWN_PERMISSION_KEYS: ReadonlySet<string> = new Set([
   'filesystem',
   'flows',
   'graph',
-  'kernel_capabilities',
   'llm',
   'mcp',
   'memory',
@@ -1407,33 +1399,6 @@ function extractSetupProfile(listing: unknown): SetupProfile | undefined {
 function extractStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((v): v is string => typeof v === 'string');
-}
-
-/**
- * ADR-0393 — shape-validate `permissions.kernel_capabilities`: a list of
- * kernel capability ids (`sandbox`, `calendar`, …, without the `kernel:`
- * prefix of a grant row). Anything else is dropped with a warning.
- */
-function extractKernelCapabilities(value: unknown, pluginId: string): string[] {
-  if (value === undefined || value === null) return [];
-  if (!Array.isArray(value)) {
-    console.warn(
-      `[catalog] plugin '${pluginId}': permissions.kernel_capabilities must be a list of kernel capability ids — ignored.`,
-    );
-    return [];
-  }
-  const known = KERNEL_CAPABILITY_IDS as readonly string[];
-  const out: string[] = [];
-  for (const entry of value) {
-    if (typeof entry === 'string' && known.includes(entry)) {
-      if (!out.includes(entry)) out.push(entry);
-      continue;
-    }
-    console.warn(
-      `[catalog] plugin '${pluginId}': permissions.kernel_capabilities entry ${JSON.stringify(entry)} is not a kernel capability (${known.join(', ')}) — ignored.`,
-    );
-  }
-  return out;
 }
 
 function extractAuthors(

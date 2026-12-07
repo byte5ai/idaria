@@ -1,7 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
-import { effectiveKind } from '../api/admin-v1.js';
 import { scopeOperatorAuthToPlugin } from '../auth/operatorAuthAccessor.js';
 
 import {
@@ -70,7 +69,6 @@ import type { Pool } from 'pg';
 import type { DomainTool } from '@idaria/orchestrator';
 import {
   MEMORY_TOOL_NAME,
-  actingAgent,
   today,
   turnContext,
 } from '@idaria/orchestrator';
@@ -128,6 +126,7 @@ import {
 import type { ServiceRegistry } from './serviceRegistry.js';
 import {
   createServiceGrantGate,
+  isBundledOnlyServiceName,
   declaresServiceMajor,
   legacyServiceGrantsFor,
   isRawModelServiceName,
@@ -178,11 +177,10 @@ export {
 } from '@idaria/plugin-api';
 import { nativeToolResultText } from '@idaria/plugin-api';
 import {
-  decideToolInvoke,
-  toolInvokeRefusalMessage,
-  type AgentToolGrants,
-  type ToolInvokeAgent,
-} from './toolInvokeGrant.js';
+  ToolInvokePermissionError,
+  createToolInvokeGate,
+  type AgentGrantsRegistry,
+} from './toolInvokeGate.js';
 
 export interface CreatePluginContextOptions {
   agentId: string;
@@ -473,7 +471,15 @@ export function createPluginContext(
     // duplicate-provider when the name is already live, so the worst a plugin
     // can do is claim a name nobody holds — and claiming it is what
     // `provides:` is for.
+    //
+    // The exception is a name the kernel itself decides by (ADR-0393): only a
+    // bundled module publishes those, also while the name is still free.
     provide<T>(name: string, impl: T): () => void {
+      if (isBundledOnlyServiceName(name) && catalogEntry?.origin !== 'bundled') {
+        throw new Error(
+          `ctx.services.provide('${name}'): plugin '${agentId}' may not publish this service — the kernel decides by it, and only a bundled module provides it`,
+        );
+      }
       return serviceRegistry.provide(name, impl, agentId);
     },
     // #788 (follow-up) — `replace` IS gated, because it is the one verb that
@@ -703,53 +709,17 @@ export function createPluginContext(
       ? createNetAccessor({ agentId, allowed: tcpTargets })
       : undefined;
 
-  // ADR-0393 — the facts `tools.invoke` decides on. The manifest ones are read
-  // once, from the catalogue entry of the INSTALLED plugin: a changed manifest
+  // ADR-0393 — what `tools.invoke` may run. The manifest facts are read once,
+  // from the catalogue entry of the INSTALLED plugin: a changed manifest
   // reaches a plugin only through a new activation, and nothing the plugin
   // says at run time changes its kind.
-  const callerKind = catalogEntry?.plugin.kind;
-  const callerIsSystemModule =
-    callerKind !== undefined && effectiveKind(callerKind) === 'system-module';
-  const declaredDependencies: ReadonlySet<string> = new Set(
-    chain.filter((id) => id !== agentId),
-  );
-  const declaredKernelCapabilities: ReadonlySet<string> = new Set(
-    catalogEntry?.plugin.permissions_summary?.kernel_capabilities ?? [],
-  );
-  // Resolved per call: the registry is published after the first plugins
-  // activate, and an agent's grants change while the plugin runs.
-  const agentGrantsRegistry = (): AgentGrantsRegistry | undefined =>
-    serviceRegistry.get<AgentGrantsRegistry>(ORCHESTRATOR_REGISTRY_SERVICE);
-  const toolInvokeAgent = (namedAgentId: unknown): ToolInvokeAgent => {
-    if (namedAgentId !== undefined) {
-      // Same answer as `agentEnvelope@1`: an enabled agent the registry
-      // serves, by its `agents.id`. Anything else names nobody.
-      const active =
-        typeof namedAgentId === 'string' && namedAgentId.trim().length > 0
-          ? agentGrantsRegistry()?.getById(namedAgentId)
-          : undefined;
-      const serves =
-        active !== undefined && active.agent.id === namedAgentId && active.agent.status === 'enabled';
-      return { kind: 'named', grants: serves ? active.built.orchestrator : undefined };
-    }
-    // Kernel code that acts for an agent wins over the turn the call happens
-    // to run inside (a consulted agent's fast lane inside the asker's turn).
-    const slug = actingAgent.current() ?? turnContext.currentAgentSlug();
-    if (slug === undefined) return { kind: 'none' };
-    return { kind: 'ambient', grants: agentGrantsRegistry()?.get(slug)?.built.orchestrator };
-  };
-  // A system module built before plugin-api 1.118.0 runs other plugins' tools
-  // without naming its agent and is refused. Said once per plugin, with what
-  // to do, so the cause is in the log and not only in the plugin's own
-  // handling of the rejection. Plugin and tool name only, never the input.
-  let warnedAgentNotNamed = false;
-  const warnAgentNotNamedOnce = (toolName: string): void => {
-    if (warnedAgentNotNamed) return;
-    warnedAgentNotNamed = true;
-    console.warn(
-      `[plugins] system module '${agentId}' ran '${toolName}' through ctx.tools.invoke without naming the agent it acts for; the call was refused (ADR-0393). Update the plugin to a version built for @idaria/plugin-api 1.118.0 or later. Further refusals of this plugin are not logged.`,
-    );
-  };
+  const toolInvokeGate = createToolInvokeGate({
+    pluginId: agentId,
+    installedKind: catalogEntry?.plugin.kind,
+    dependsOn: chain.filter((id) => id !== agentId),
+    agentRegistry: () => serviceRegistry.get<AgentGrantsRegistry>(ORCHESTRATOR_REGISTRY_SERVICE),
+    warn: (line) => console.warn(line),
+  });
 
   // Tools accessor: funnel plugin-contributed tool registrations into the
   // kernel's NativeToolRegistry. Plugin captures the returned dispose handle
@@ -835,6 +805,9 @@ export function createPluginContext(
       });
     },
     async invoke(name, input, options) {
+      // ADR-0393 — who may name an agent is decided before any tool is looked
+      // at, `memory` included.
+      toolInvokeGate.assertMayNameAgent(name, options?.agentId);
       // #909 — the registry's `memory` handler is the memory PROVIDER's,
       // bound to the undecorated root store. Dispatching to it here would let
       // any plugin read/write every Agent's tree, with or without
@@ -868,24 +841,7 @@ export function createPluginContext(
       }
       // ADR-0393 — a tool runs here only inside a grant: the grant of the
       // agent the call runs for, or what this plugin's manifest declares.
-      const decision = decideToolInvoke({
-        callerPluginId: agentId,
-        callerIsSystemModule,
-        callerDependsOn: declaredDependencies,
-        callerKernelCapabilities: declaredKernelCapabilities,
-        tool: {
-          name,
-          ownerPluginId: entry.agentId,
-          orchestratorScope: entry.orchestratorScope,
-        },
-        agent: toolInvokeAgent(options?.agentId),
-      });
-      if (!decision.allowed) {
-        if (decision.reason === 'system_module_names_no_agent') warnAgentNotNamedOnce(name);
-        throw new ToolInvokePermissionError(
-          toolInvokeRefusalMessage(agentId, name, decision.reason),
-        );
-      }
+      toolInvokeGate.assertCovered(name, entry, options?.agentId);
       // S3c — the caller gets the model-facing text of a structured result.
       return nativeToolResultText(await entry.handler(input));
     },
@@ -2141,32 +2097,8 @@ function isPathUnderPrefix(child: string, parent: string): boolean {
   return child.startsWith(withSlash);
 }
 
-/**
- * #909 — `ctx.tools.invoke` refused a call the plugin's manifest does not
- * cover (today: `memory` without `permissions.memory`). Kernel-local on
- * purpose: no plugin-api export, so the public surface is unchanged; callers
- * that need to tell it apart match on `name`.
- */
 /** The registry key of the `MultiOrchestratorRegistry` (published in `index.ts`). */
 const ORCHESTRATOR_REGISTRY_SERVICE = 'orchestratorRegistry';
-
-/** The slice of the orchestrator registry `tools.invoke` reads (ADR-0393). */
-interface AgentGrantsRegistry {
-  get(slug: string): ServedAgent | undefined;
-  getById(agentId: string): ServedAgent | undefined;
-}
-
-interface ServedAgent {
-  readonly agent: { readonly id: string; readonly status: string };
-  readonly built: { readonly orchestrator: AgentToolGrants };
-}
-
-class ToolInvokePermissionError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ToolInvokePermissionError';
-  }
-}
 
 function memoryDeclared(agentId: string, catalog: PluginCatalog): boolean {
   const entry = catalog.get(agentId);

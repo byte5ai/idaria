@@ -431,6 +431,8 @@ function messagesCarryImages(messages: ReadonlyArray<{ content: unknown }>): boo
 import { steeringBus } from './steeringBus.js';
 import { MEMORY_TOOL_NAME } from './registry/subAgentMemoryTool.js';
 import {
+  revokeAgentTurn,
+  sealAgentTurn,
   turnClock,
   turnContext,
   type TurnContextValue,
@@ -6363,9 +6365,12 @@ export class Orchestrator {
     // #2085 — the turn's side-channel data, put on the result below.
     const dataSideChannel = this.dataCollectorFor(boundLedger);
     const floorFields = this.audienceFloorFor(input, parent, runTraceUserId);
+    // ADR-0393 — proof that this agent runs the turn; ends with it.
+    const agentTurn = sealAgentTurn(this);
     const core = await turnContext.run(
       {
         turnId,
+        agentTurn,
         // #2376 — date and start instant frozen from one reading; #2379 /
         // ADR-0350 — in the speaker's zone when the channel reported one.
         ...turnClock(new Date(), input.userTimeZone),
@@ -6572,7 +6577,7 @@ export class Orchestrator {
         }
         return result;
       }),
-    );
+    ).finally(() => revokeAgentTurn(agentTurn));
     return withSideChannelData(core, dataSideChannel);
   }
 
@@ -8414,8 +8419,11 @@ export class Orchestrator {
       channelTurnMcpUserKey(input, turnOwner);
 
     const streamFloorFields = this.audienceFloorFor(input, parent, runTraceUserId);
+    // ADR-0393 — proof that this agent runs the turn; ends with it.
+    const agentTurn = sealAgentTurn(this);
     const context: TurnContextValue = {
       turnId,
+      agentTurn,
       // #2376 / #2379 (ADR-0350) — one reading, in the speaker's zone if known.
       ...turnClock(new Date(), input.userTimeZone),
       mcpConnectRequests: new Map(),
@@ -8469,21 +8477,26 @@ export class Orchestrator {
     // `input` is re-bound above (envelope normalisation); capture the final
     // value so the body cannot observe the pre-normalisation message.
     const turnInput = input;
-    yield* turnContext.runGenerator(context, () =>
-      this.chatStreamInContext({
-        input: turnInput,
-        turnId,
-        sessionId,
-        mcpInputReply,
-        callerInput,
-        holdPrivacyFinalize,
-        toolReplayLedger,
-        ...(bound ? { bound } : {}),
-        ...(privacyHandle ? { privacyHandle } : {}),
-        ...(observer ? { observer } : {}),
-        ...(screeningBlocked ? { screeningBlocked } : {}),
-      }),
-    );
+    try {
+      yield* turnContext.runGenerator(context, () =>
+        this.chatStreamInContext({
+          input: turnInput,
+          turnId,
+          sessionId,
+          mcpInputReply,
+          callerInput,
+          holdPrivacyFinalize,
+          toolReplayLedger,
+          ...(bound ? { bound } : {}),
+          ...(privacyHandle ? { privacyHandle } : {}),
+          ...(observer ? { observer } : {}),
+          ...(screeningBlocked ? { screeningBlocked } : {}),
+        }),
+      );
+    } finally {
+      // ADR-0393 — the proof ends with the turn.
+      revokeAgentTurn(agentTurn);
+    }
   }
 
   /**

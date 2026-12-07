@@ -15,6 +15,7 @@ import type { ChatTriageOutcome, ChatTriageRequest } from '@idaria/fast-path';
 import type { CaptureDisclosure, DataPayload, DataPlanGuard } from '@idaria/plugin-api';
 
 import { actingAgent } from './actingAgent.js';
+import type { AgentTurnGrants } from './turnContext.js';
 import { isValidSessionId } from './chatSessionStore.js';
 import { fastLaneCallOf } from './fastLaneHandoff.js';
 import type { SessionLogEntry } from './sessionLogger.js';
@@ -84,6 +85,11 @@ export interface FastPathAgentDeps {
   /** #1876 — the agent whose fast lane this is: learned plans and the answer
    *  cache are keyed by it. */
   agentSlug?: string;
+  /** ADR-0393 — that agent's own grant check (`Orchestrator.isToolGranted`).
+   *  The kernel asks it for every tool the triage runs. Absent: the triage
+   *  acts for no agent, and the kernel refuses its calls to other plugins'
+   *  tools. */
+  grants?: AgentTurnGrants;
   /** #2085 — the agent's boundary check, applied to every plan (new or
    *  cached) before it runs (spec 2042 §5.13 1a). */
   checkPlan?: DataPlanGuard;
@@ -264,9 +270,10 @@ export function wrapChatAgentWithFastPath(inner: ChatAgent, deps: FastPathAgentD
       };
       // ADR-0393 — the triage runs a tool for this agent before its turn
       // exists; stating the agent lets the kernel check its grant on the call.
+      const grants = deps.grants;
       outcome =
-        deps.agentSlug !== undefined
-          ? await actingAgent.run(deps.agentSlug, () => fp.triageChatTurn(request))
+        grants !== undefined
+          ? await actingAgent.run(grants, () => fp.triageChatTurn(request))
           : await fp.triageChatTurn(request);
     } catch (err) {
       deps.log(`[fast-path] miss channel=${channel} reason=triage-threw: ${err instanceof Error ? err.message : String(err)}`);

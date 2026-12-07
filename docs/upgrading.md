@@ -368,18 +368,20 @@ the call ([ADR-0393](adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md)).
   "UI Presentation Helper" from `idaria-ui-support`) needs the version built for plugin-api
   1.118.0, which names the agent a canvas turn belongs to. An older version keeps answering
   canvas turns through the agent, but loses the canvas fast path, canvas refresh, row details
-  and native deterministic actions. The kernel log then carries one line per plugin:
+  and native deterministic actions. The kernel log then carries one line per activation:
   `system module '…' ran '…' through ctx.tools.invoke without naming the agent it acts for`.
   The new plugin version also runs on an older kernel, so install it first, then update the
   kernel.
 - **Plugin authors.** Invoking the plugin's own tools needs no change. Inside an agent's turn
-  the call runs only for tools that agent itself may call. Outside a turn, a kernel capability
-  needs its id under `permissions.kernel_capabilities` in the manifest (`sandbox`, `publish`,
-  `processMemory`, `routines`, `triggers`, `transcription`, `calendar`, `selfExtension`), and
-  another plugin's tool needs that plugin under `depends_on`. A system module that runs a tool
-  for an agent names it: `ctx.tools.invoke(name, input, { agentId })` with the id from
-  `AgentEnvelope.agentId`. A refused call rejects with an error named
-  `ToolInvokePermissionError`.
+  the call runs only for tools that agent itself may call. Outside a turn no kernel tool runs,
+  and another plugin's tool needs that plugin under `depends_on` (directly or through the
+  dependency chain). A system module that runs a tool for an agent names it:
+  `ctx.tools.invoke(name, input, { agentId })` with the id from `AgentEnvelope.agentId`. The
+  kernel's question cards, calendar, roster and graph tools never run through
+  `ctx.tools.invoke`. A refused call rejects with an error named `ToolInvokePermissionError`.
+- **Services.** `nativeToolRegistry` and `orchestratorRegistry` are no longer resolvable by a
+  plugin that is not bundled, whatever its manifest declares
+  (`ServiceNotDeclaredError`). Register tools with `ctx.tools.register`.
 - No migration, no new environment variable.
 
 ## Next release — plugin UIs: no inline styles, no own page title (ADR 0367)

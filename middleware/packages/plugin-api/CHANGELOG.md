@@ -19,14 +19,19 @@ Additive type; `ToolsAccessor.invoke` is narrowed at runtime (ADR-0393, #2417).
   option.
 - `ctx.tools.invoke` runs a tool only inside a grant. The plugin's own tools run as before.
   Inside an agent's turn the kernel asks whether that agent may call the tool itself (plugin
-  grants, `kernel:<capability>` grants, base-only for the instance default). With no agent, a
-  kernel capability needs its id under the new manifest key `permissions.kernel_capabilities`
-  (`sandbox`, `publish`, `processMemory`, `routines`, `triggers`, `transcription`, `calendar`,
-  `selfExtension`), and another plugin's tool needs that plugin in `depends_on`. A refused call
-  rejects with an error named `ToolInvokePermissionError`, like the `memory` refusal (#909).
+  grants, `kernel:<capability>` grants, base-only for the instance default). With no agent, no
+  kernel tool runs, and another plugin's tool needs that plugin in `depends_on` (directly or
+  through the dependency chain). A refused call rejects with an error named
+  `ToolInvokePermissionError`, like the `memory` refusal (#909).
+- The kernel tools bound to one agent never run through `invoke`: `ask_user_choice`,
+  `suggest_follow_ups`, `get_chat_participants`, `find_free_slots`, `book_meeting`,
+  `query_knowledge_graph`.
 - A plugin that only invokes its own tools, or tools the turn's agent holds, needs no change.
 - **System modules:** one that runs another plugin's tool for an agent outside that agent's
   turn (a fast lane, a canvas refresh) must name the agent. Without it the call is refused.
+- **Services:** `nativeToolRegistry` and `orchestratorRegistry` resolve for bundled modules
+  only; for every other plugin `ctx.services.get` throws `ServiceNotDeclaredError`, whatever
+  the manifest declares, and `ctx.services.provide` refuses the names.
 
 ## 1.117.0 — 2026-12-05
 

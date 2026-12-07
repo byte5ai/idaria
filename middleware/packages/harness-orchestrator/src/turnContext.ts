@@ -116,6 +116,15 @@ export interface TurnContextValue {
    */
   agentSlug?: string;
   /**
+   * ADR-0393 — the kernel's proof that an orchestrator started this turn, and
+   * which one ({@link sealAgentTurn}). `agentSlug` is a plain field anyone
+   * holding the `turnContext` service can set; a decision about what an agent
+   * may reach reads this instead ({@link currentAgentTurn}). Carried into
+   * sub-scopes by the usual `{ ...current }` spread; a scope a channel adapter
+   * or a plugin opens does not have it.
+   */
+  agentTurn?: AgentTurnSeal;
+  /**
    * idaria user id of the human driving this turn (= turn input `userId`).
    * Set by the orchestrator at turn start. Used by dispatch-time consumers
    * that must attribute per-user data — e.g. MCP→KG ingestion writes the
@@ -522,6 +531,50 @@ export interface SubAgentMemoryHandler {
 }
 
 const storage = new AsyncLocalStorage<TurnContextValue>();
+
+/** The grant check of the agent a turn belongs to (`Orchestrator.isToolGranted`). */
+export interface AgentTurnGrants {
+  isToolGranted(name: string, pluginId: string | undefined, orchestratorScope?: string): boolean;
+}
+
+/**
+ * ADR-0393 — opaque proof that the kernel's orchestrator runs a turn. Only
+ * {@link sealAgentTurn} mints one, and it is deliberately not a method of the
+ * published `turnContext` service: a plugin can open a turn scope, but not one
+ * that counts as an agent's turn.
+ */
+export interface AgentTurnSeal {
+  readonly [agentTurnSealBrand]: true;
+}
+declare const agentTurnSealBrand: unique symbol;
+
+const sealedAgentTurns = new WeakMap<AgentTurnSeal, AgentTurnGrants>();
+
+/** Mints the seal of one turn of the agent whose grant check is `grants`. */
+export function sealAgentTurn(grants: AgentTurnGrants): AgentTurnSeal {
+  const seal = Object.freeze({}) as AgentTurnSeal;
+  sealedAgentTurns.set(seal, grants);
+  return seal;
+}
+
+/** Ends a seal with its turn, so a copy of the context proves nothing later. */
+export function revokeAgentTurn(seal: AgentTurnSeal): void {
+  sealedAgentTurns.delete(seal);
+}
+
+/**
+ * The agent turn the current call runs inside: its seal and the agent's grant
+ * check. `undefined` outside a turn, in a scope no orchestrator opened, and
+ * after the turn ended.
+ */
+export function currentAgentTurn():
+  | { readonly seal: AgentTurnSeal; readonly grants: AgentTurnGrants }
+  | undefined {
+  const seal = storage.getStore()?.agentTurn;
+  if (seal === undefined) return undefined;
+  const grants = sealedAgentTurns.get(seal);
+  return grants !== undefined ? { seal, grants } : undefined;
+}
 
 export const turnContext = {
   /** Runs `fn` with `value` as the active turn. Use from regular async fns. */
