@@ -303,6 +303,7 @@ export {
   AGENT_CONFIG_RESOURCES,
   AGENT_SLUG_RE,
   AgentConfigRevisionConflictError,
+  claimConfigRevisionWith,
   ConfigStore,
   ConfigValidationError,
   validateModelRef,
@@ -310,6 +311,7 @@ export {
 } from './registry/configStore.js';
 export type {
   AgentConfigResource,
+  ConfigRevisionQueryable,
   AgentInput,
   AgentPatch,
   AgentPluginInput,

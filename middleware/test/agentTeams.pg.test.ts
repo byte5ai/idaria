@@ -15,6 +15,8 @@ import { fileURLToPath } from 'node:url';
 
 import { Pool } from 'pg';
 
+import { AgentConfigRevisionConflictError as StoreRevisionConflictError } from '@idaria/orchestrator';
+
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 import {
@@ -229,6 +231,38 @@ describe('agent teams (pg, ADR-0384/0386)', { skip: !pgAvailable }, () => {
     );
     assert.equal((await config.configRevisions(id('management'))).team, 1);
     assert.equal((await config.configRevisions(id('management'))).area, 0, 'another resource does not move');
+  });
+
+  it('#2515 — claims the `team` revision inside the add: never for a refused, no-op or conflicting add', async () => {
+    const team = async (slug: string): Promise<number> => (await config.configRevisions(id(slug))).team;
+    const first = await teams.addMember(id('management'), id('accounting'), 'op', { claimTeamRevision: { expected: 0 } });
+    assert.equal(first.created, true);
+    assert.equal(first.revision, 1);
+    assert.equal(await team('management'), 1);
+    // Already a member: nothing changes, nothing is claimed.
+    const again = await teams.addMember(id('management'), id('accounting'), 'op', { claimTeamRevision: {} });
+    assert.equal(again.created, false);
+    assert.equal(again.revision, undefined);
+    assert.equal(await team('management'), 1);
+    // Refused by the store's own check: the revision stays.
+    await teams.addMember(id('accounting'), id('clerk'), 'op');
+    await assert.rejects(
+      teams.addMember(id('clerk'), id('management'), 'op', { claimTeamRevision: { expected: 0 } }),
+      TeamMembershipError,
+    );
+    assert.equal(await team('clerk'), 0, 'a refused add moves no revision');
+    // A stale revision: no edge is written, the revision stays.
+    await assert.rejects(
+      teams.addMember(id('management'), id('hr'), 'op', { claimTeamRevision: { expected: 0 } }),
+      (err: unknown) => {
+        // The team store throws the class of the built package it imports.
+        assert.ok(err instanceof StoreRevisionConflictError);
+        assert.equal(err.currentRevision, 1);
+        return true;
+      },
+    );
+    assert.equal(await teams.isLeadOf(id('management'), id('hr')), false, 'a conflicting add writes no edge');
+    assert.equal(await team('management'), 1);
   });
 
   it('keeps one co-invitation record per conversation, lead and member', async () => {

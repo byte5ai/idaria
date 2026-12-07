@@ -1,4 +1,4 @@
-import type { Pool } from 'pg';
+import type { Pool, QueryResult, QueryResultRow } from 'pg';
 
 import { resolveModelRef } from '@idaria/llm-provider';
 import type { ProfileQualityConfig } from '@idaria/plugin-api';
@@ -340,6 +340,44 @@ export const AGENT_CONFIG_RESOURCES = [
   'team',
 ] as const;
 export type AgentConfigResource = (typeof AGENT_CONFIG_RESOURCES)[number];
+
+/** Anything that runs a query: the pool, or a client inside a transaction. */
+export interface ConfigRevisionQueryable {
+  query<R extends QueryResultRow>(text: string, values?: unknown[]): Promise<QueryResult<R>>;
+}
+
+/**
+ * {@link ConfigStore.claimConfigRevision} on a given connection. #2515 — a
+ * store that writes the resource in its own transaction claims the revision
+ * on that transaction's client, so a write it refuses, or that rolls back,
+ * moves no revision (ADR-0277). Throws like `claimConfigRevision`.
+ */
+export async function claimConfigRevisionWith(
+  db: ConfigRevisionQueryable,
+  agentId: string,
+  resource: AgentConfigResource,
+  expected?: number,
+): Promise<number> {
+  const { rows } = await db.query<{ revision: number }>(
+    `UPDATE agents
+        SET config_revisions = jsonb_set(
+              config_revisions, ARRAY[$2::text],
+              to_jsonb(COALESCE((config_revisions ->> $2)::int, 0) + 1))
+      WHERE id = $1
+        AND ($3::int IS NULL OR COALESCE((config_revisions ->> $2)::int, 0) = $3::int)
+      RETURNING (config_revisions ->> $2)::int AS revision`,
+    [agentId, resource, expected ?? null],
+  );
+  const row = rows[0];
+  if (row) return row.revision;
+  if (expected === undefined) throw new ConfigValidationError(`agent ${agentId} not found`);
+  const { rows: current } = await db.query<{ revision: number | null }>(
+    `SELECT (config_revisions ->> $2)::int AS revision FROM agents WHERE id = $1`,
+    [agentId, resource],
+  );
+  const n = Number(current[0]?.revision ?? 0);
+  throw new AgentConfigRevisionConflictError(resource, expected, Number.isInteger(n) && n >= 0 ? n : 0);
+}
 
 /** #2315 — a write named a revision the resource has moved past. */
 export class AgentConfigRevisionConflictError extends Error {
@@ -855,21 +893,7 @@ export class ConfigStore {
     resource: AgentConfigResource,
     expected?: number,
   ): Promise<number> {
-    const { rows } = await this.pool.query<{ revision: number }>(
-      `UPDATE agents
-          SET config_revisions = jsonb_set(
-                config_revisions, ARRAY[$2::text],
-                to_jsonb(COALESCE((config_revisions ->> $2)::int, 0) + 1))
-        WHERE id = $1
-          AND ($3::int IS NULL OR COALESCE((config_revisions ->> $2)::int, 0) = $3::int)
-        RETURNING (config_revisions ->> $2)::int AS revision`,
-      [agentId, resource, expected ?? null],
-    );
-    const row = rows[0];
-    if (row) return row.revision;
-    const current = (await this.configRevisions(agentId))[resource];
-    if (expected === undefined) throw new ConfigValidationError(`agent ${agentId} not found`);
-    throw new AgentConfigRevisionConflictError(resource, expected, current);
+    return claimConfigRevisionWith(this.pool, agentId, resource, expected);
   }
 
   // ── #1018 — per-(channel, agent) peer policies (migration 0058) ──────
