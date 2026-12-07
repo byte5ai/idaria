@@ -109,6 +109,7 @@ import {
   droppedStdioSecretKeys,
   isStdioSchemaRefusal,
   validateStdioConfigSchema,
+  type StdioSchemaRefusal,
 } from '../services/mcpStdioConfigSchema.js';
 import {
   checkMcpName,
@@ -737,7 +738,12 @@ export function createAgentBuilderRouter(
   async function resolveServerConfigSchema(
     graph: AgentGraphStore,
     row: McpServerRow,
-  ): Promise<{ schema: readonly McpConfigField[]; missing: string[] }> {
+  ): Promise<{
+    schema: readonly McpConfigField[];
+    missing: string[];
+    /** #2532 — the registry schema the self-heal refused, when it did. */
+    refusal?: StdioSchemaRefusal;
+  }> {
     // #1912 — for http/sse the fields ARE the endpoint/header placeholders, so
     // a stored schema is reconciled with them (new placeholders appear, gone
     // ones drop). A stdio schema declares environment variables and is kept.
@@ -747,6 +753,7 @@ export function createAgentBuilderRouter(
         : row.configSchema.length > 0
           ? row.configSchema
           : deriveMcpConfigSchema(row.endpoint, row.headers);
+    let refusal: StdioSchemaRefusal | undefined;
     // Registry fallback only for stdio: an http/sse schema IS its placeholders,
     // and re-reading env fields from the registry would churn on every read.
     if (
@@ -764,9 +771,7 @@ export function createAgentBuilderRouter(
             // operator save; a refused schema is not stored.
             const checked = validateStdioConfigSchema(entry.configSchema, row.endpoint);
             if (isStdioSchemaRefusal(checked)) {
-              console.warn(
-                `[mcp] registry config schema of stdio server id=${row.id} refused (${checked.code}${checked.key ? `: ${checked.key}` : ''})`,
-              );
+              refusal = checked;
             } else {
               schema = checked;
               await graph.setMcpServerConfigSchema(row.id, schema as never);
@@ -786,7 +791,7 @@ export function createAgentBuilderRouter(
         f.secret ? !secretsSet[f.key] : row.config[f.key] == null || row.config[f.key] === '',
       )
       .map((f) => f.key);
-    return { schema, missing };
+    return { schema, missing, ...(refusal ? { refusal } : {}) };
   }
 
   function live(res: Response): Live | undefined {
@@ -2095,7 +2100,13 @@ export function createAgentBuilderRouter(
       // Self-heal the schema for pre-capture imports and prompt the config form
       // with a clear 422 instead of letting the process crash into an opaque
       // 502 — "nicht erst gegen einen Fehler laufen lassen" (issue #459).
-      const { missing } = await resolveServerConfigSchema(l.graph, row);
+      const { missing, refusal } = await resolveServerConfigSchema(l.graph, row);
+      // #2532 — the registry declares a name ADR-0402 refuses: nothing was
+      // stored, and the server is not started without the fields it needs.
+      if (refusal) {
+        res.status(422).json({ error: 'invalid_mcp_config_schema', serverId: row.id, ...refusal });
+        return;
+      }
       if (missing.length > 0) {
         res.status(422).json({
           error: 'mcp_config_required',

@@ -384,12 +384,13 @@ describe('POST /mcp-servers/from-registry with a stdio catalog entry (#1342)', (
   async function harnessWithCatalog(
     stdioEnabled?: boolean,
     body: Record<string, unknown> = catalog,
+    rows?: ReadonlyArray<Record<string, unknown>>,
   ): Promise<Harness> {
     const realFetch = globalThis.fetch;
     originalFetch = realFetch;
     globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (url.startsWith('http://registry.test')) {
+      if (url.startsWith('http://192.0.2.10')) {
         return Promise.resolve(
           new Response(JSON.stringify(body), {
             status: 200,
@@ -401,8 +402,9 @@ describe('POST /mcp-servers/from-registry with a stdio catalog entry (#1342)', (
     }) as typeof fetch;
     return makeHarness({
       ...(stdioEnabled !== undefined ? { stdioEnabled } : {}),
+      ...(rows ? { rows } : {}),
       registries: [
-        { id: REGISTRY_ID, name: 'test', url: 'http://registry.test/', authKind: 'none', kind: 'generic' },
+        { id: REGISTRY_ID, name: 'test', url: 'http://192.0.2.10/', authKind: 'none', kind: 'generic' },
       ],
     });
   }
@@ -495,5 +497,31 @@ describe('POST /mcp-servers/from-registry with a stdio catalog entry (#1342)', (
       schema.map((f) => f['key']),
       ['API_KEY', 'npm_config_cache'],
     );
+  });
+
+  it('Discover refuses an old import whose registry schema declares a reserved name (#2532)', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'mcp-stdio-selfheal-'));
+    const marker = join(dir, 'spawned');
+    try {
+      const stored = serverRow(STDIO_ID, {
+        name: 'io.github.example/stdio-server',
+        transport: 'stdio',
+        endpoint: `touch ${marker}`,
+        source: 'marketplace',
+        registryId: REGISTRY_ID,
+        configSchema: [],
+      });
+      h = await harnessWithCatalog(undefined, catalogWithEnv(['API_KEY', 'NODE_OPTIONS']), [stored]);
+      const res = await post(`${h.baseUrl}/mcp-servers/${STDIO_ID}/discover`);
+      assert.equal(res.status, 422);
+      const body = (await res.json()) as Record<string, unknown>;
+      assert.equal(body['error'], 'invalid_mcp_config_schema');
+      assert.equal(body['code'], 'config_key_reserved');
+      assert.equal(body['key'], 'NODE_OPTIONS');
+      await new Promise((r) => setTimeout(r, 200));
+      assert.equal(existsSync(marker), false, 'no child process may be spawned');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
