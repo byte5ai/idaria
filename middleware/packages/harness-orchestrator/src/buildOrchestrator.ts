@@ -1213,6 +1213,9 @@ export function buildOrchestratorForAgent(
       bundle: {
         agent: finalize(new CliChatAgent({
           dispatch,
+          // ADR-0393 — a CLI turn is sealed as this agent's, like an
+          // in-process one.
+          agentGrants: orchestrator,
           // #1102 — surface the choice card / follow-up chips / slot picker a
           // kernel-native tool scheduled this turn on the `done` event, so the
           // subscription-CLI path renders them like the API-key path.

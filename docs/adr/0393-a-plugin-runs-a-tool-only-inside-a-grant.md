@@ -96,9 +96,11 @@ Chosen: **A**, with **K2**, **T2** (owner decision, 2026-12-07; T1 and T3 reject
    - **Kernel code states the agent** it acts for (`actingAgent`, `@idaria/orchestrator`). The
      wrapper of the fast lane (`wrapChatAgentWithFastPath`) does so for the triage, which
      runs before the agent's turn exists. What it states is the agent's grant check itself.
-   - **The call runs inside a turn the agent's orchestrator opened.** The orchestrator seals
-     each turn it runs (`sealAgentTurn`, `TurnContextValue.agentTurn`); the seal maps to that
-     orchestrator's grant check and is revoked when the turn ends.
+   - **The call runs inside a turn of the agent.** The kernel seals each agent turn where it
+     starts: `Orchestrator.chat` / `chatStream` and the subscription-CLI backend
+     (`sealAgentTurn`, `TurnContextValue.agentTurn`). The seal maps to that agent's grant
+     check and is revoked when the turn ends. A turn that starts inside another agent's turn
+     (a consultation) carries its own seal, never the surrounding one.
 
    An agent turn that starts inside a stated scope wins back: what runs in a turn belongs to
    that turn's agent.
@@ -126,6 +128,11 @@ A rule is only as good as its inputs, so three of them stop being a plugin's to 
 - **The handlers themselves.** `nativeToolRegistry`, the raw registry, is bundled-only for the
   same reason: it runs any handler and asks nothing.
 
+A package is "bundled" when the kernel found it in the package store of its own image
+(`builtInPackageStore`, asserted in the catalogue wiring of `middleware/src/index.ts` and
+nowhere else). The manifest cannot claim it, and an uploaded package that takes the id of a
+bundled one reads as installed (#789, #794).
+
 ### Who may name an agent (N1)
 
 Naming an agent lets a plugin use that agent's reach without a turn of that agent. Open to
@@ -148,7 +155,8 @@ in which to state the agent.
 
 ### No kernel tool without an agent (K2)
 
-Issue #2417 proposed a manifest declaration for kernel capabilities outside a turn. A
+This departs from the issue text. Issue #2417 proposed a manifest declaration for kernel
+capabilities outside a turn. A
 manifest line is the plugin author's own statement: no operator grants it, an update can add
 it without a confirmation, and the install dialog does not show it. That is not consent. No
 plugin needs it today. If one does, the way is an operator grant per plugin, as for
@@ -298,10 +306,14 @@ updated.
   and `services.provide` in `middleware/src/platform/pluginContext.ts`,
   `BUNDLED_ONLY_SERVICE_NAMES` (`middleware/src/platform/pluginServiceGrants.ts`),
   `ToolInvokeOptions` (`middleware/packages/plugin-api/src/pluginContext.ts`),
-  `sealAgentTurn` / `currentAgentTurn` (`middleware/packages/harness-orchestrator/src/turnContext.ts`),
-  `actingAgent` (`.../src/actingAgent.ts`), the two turn entry points of `Orchestrator`.
+  `sealAgentTurn` / `currentAgentTurn` / `asAgentTurn`
+  (`middleware/packages/harness-orchestrator/src/turnContext.ts`), `actingAgent`
+  (`.../src/actingAgent.ts`), the turn entry points of `Orchestrator` and
+  `CliChatAgent.captureTurnContext`.
 - A legacy package of the retired kind `extension` counts as a system module here, as it does
   for `agentEnvelope@1` (`effectiveKind`).
 - Tests: `middleware/test/toolInvokeGrant.test.ts`,
   `pluginContextToolsInvokeGrants.test.ts`, `fastLaneActingAgent.test.ts`,
-  `orchestrator/agentTurnSeal.test.ts`.
+  `fastLaneGrantEndToEnd.test.ts`, `orchestrator/agentTurnSeal.test.ts`,
+  `cliAgentTurnSeal.test.ts`, `pluginCatalogOrigin.test.ts`, and the ADR-0393 block of
+  `pluginServiceGrantGate.test.ts`.

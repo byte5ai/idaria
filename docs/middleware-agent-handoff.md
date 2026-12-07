@@ -946,9 +946,11 @@ Jetzt entscheidet `decideToolInvoke` (`src/platform/toolInvokeGrant.ts`, Fakten 
   2. **Kernel-Code nennt ihn** über `actingAgent.run(grants, …)` (`@idaria/orchestrator`, kein
      Teil von plugin-api): `wrapChatAgentWithFastPath` für die Triage (`fastPathAgent.ts`,
      `grants: orchestrator` aus `buildOrchestrator.ts`), weil sie vor dem Turn läuft.
-  3. Der **Turn gehört dem Agenten**: `Orchestrator.chat`/`chatStream` versiegeln ihren Turn
-     (`sealAgentTurn(this)` → `TurnContextValue.agentTurn`) und widerrufen das Siegel am Ende.
-     Gelesen wird über `currentAgentTurn()`.
+  3. Der **Turn gehört dem Agenten**: `Orchestrator.chat`/`chatStream` und das
+     Subscription-CLI-Backend (`CliChatAgent.captureTurnContext`, `agentGrants: orchestrator`)
+     versiegeln ihren Turn (`sealAgentTurn` → `TurnContextValue.agentTurn`) und widerrufen das
+     Siegel am Ende. Gelesen wird über `currentAgentTurn()`. Ein Turn innerhalb eines fremden
+     Turns (Konsultation) trägt sein eigenes Siegel; `asAgentTurn` entfernt ein geerbtes.
 - **Ohne Agent** (Job, Route, Aktivierung, oder ein Turn-Scope, den kein Orchestrator geöffnet
   hat): kein Kernel-Tool, auch kein Basis-Modul; das Tool eines anderen Plugins nur, wenn
   dieses Plugin in `depends_on` steht (auch transitiv). Keine Ausnahme nach Plugin-Kind
@@ -960,8 +962,11 @@ Jetzt entscheidet `decideToolInvoke` (`src/platform/toolInvokeGrant.ts`, Fakten 
 veröffentlichter Service; ein Plugin kann damit einen Scope mit beliebigem Slug öffnen.
 `sealAgentTurn`, `revokeAgentTurn` und `currentAgentTurn` sind Kernel-Exporte von
 `@idaria/orchestrator` und keine Methoden des Service-Objekts. Wer im Kernel einen neuen
-Einstieg baut, der einen Agenten-Turn ohne `Orchestrator.chat`/`chatStream` fährt, muss ihn
-versiegeln, sonst gilt er für `tools.invoke` als „ohne Agent“.
+Einstieg baut, der einen Agenten-Turn ohne `Orchestrator.chat`/`chatStream` oder `CliChatAgent`
+fährt, muss ihn versiegeln, sonst gilt er für `tools.invoke` als „ohne Agent“. Wer einen
+Turn-Scope mit expliziter Feldliste neu aufbaut (statt `{ ...current }`), nimmt `agentTurn` mit
+(`subAgentToolHydration.ts`, `ctx.mcp.callTool`). Der Public-MCP-Endpunkt läuft bewusst ohne
+Turn-Scope und damit ohne Agenten für `tools.invoke`.
 
 **Nur gebündelte Module** lösen `nativeToolRegistry` und `orchestratorRegistry` auf, ersetzen
 oder veröffentlichen sie (`BUNDLED_ONLY_SERVICE_NAMES` in `pluginServiceGrants.ts`).
@@ -970,7 +975,8 @@ Ein System-Modul, das keinen Agenten nennt (`ui-orchestrator` vor der Version f�
 1.118.0), wird abgelehnt; die erste Ablehnung nach einer Aktivierung steht einmal im Log
 (`without naming the agent it acts for`). Tests: `test/toolInvokeGrant.test.ts`,
 `test/pluginContextToolsInvokeGrants.test.ts`, `test/fastLaneActingAgent.test.ts`,
-`test/orchestrator/agentTurnSeal.test.ts`.
+`test/fastLaneGrantEndToEnd.test.ts`, `test/orchestrator/agentTurnSeal.test.ts`,
+`test/cliAgentTurnSeal.test.ts`, `test/pluginCatalogOrigin.test.ts`.
 
 ### Credential-Broker als Kernel-Capability `credentialBroker@1` (#2319, ADR-0290, ADR-0355)
 

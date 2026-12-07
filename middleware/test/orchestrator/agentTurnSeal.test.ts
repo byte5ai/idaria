@@ -103,6 +103,30 @@ function setup(): { orchestrator: Orchestrator; probe: Probe } {
   return { orchestrator, probe };
 }
 
+/** An orchestrator whose one tool runs `onTool` inside the turn. */
+function orchestratorWithTool(toolName: string, onTool: () => Promise<void>): Orchestrator {
+  const registry = new NativeToolRegistry();
+  registry.register(toolName, {
+    spec: {
+      name: toolName,
+      description: toolName,
+      input_schema: { type: 'object' as const, properties: {}, required: [] },
+    } as never,
+    handler: async () => {
+      await onTool();
+      return 'ok';
+    },
+  });
+  return new Orchestrator({
+    provider: scriptedProvider([toolCall(toolName), text('done')]),
+    model: 'test',
+    maxTokens: 1024,
+    maxToolIterations: 5,
+    domainTools: [],
+    nativeToolRegistry: registry,
+  });
+}
+
 function assertSealedForTheTurnOnly(orchestrator: Orchestrator, probe: Probe): void {
   assert.equal(probe.grants, orchestrator, "the handler's turn is this orchestrator's");
   const kept = probe.scope;
@@ -127,6 +151,22 @@ describe('an orchestrator seals the turns it runs', () => {
     for await (const event of orchestrator.chatStream({ userMessage: 'go' })) events.push(event);
     assert.ok(events.some((e) => e.type === 'done'));
     assertSealedForTheTurnOnly(orchestrator, probe);
+  });
+
+  it("a turn that runs inside another agent's turn is its own agent's (a consultation)", async () => {
+    const seen: { inner?: unknown; outerBefore?: unknown; outerAfter?: unknown } = {};
+    const colleague = orchestratorWithTool('colleague_tool', async () => {
+      seen.inner = currentAgentTurn()?.grants;
+    });
+    const asker = orchestratorWithTool('ask_colleague', async () => {
+      seen.outerBefore = currentAgentTurn()?.grants;
+      await colleague.chat({ userMessage: 'help' });
+      seen.outerAfter = currentAgentTurn()?.grants;
+    });
+    await asker.chat({ userMessage: 'go' });
+    assert.equal(seen.outerBefore, asker);
+    assert.equal(seen.inner, colleague, "the colleague's tool calls are judged by the colleague's grants");
+    assert.equal(seen.outerAfter, asker, "the colleague's turn ending does not end the asker's");
   });
 
   it('a scope that only names an agent is no agent turn', () => {

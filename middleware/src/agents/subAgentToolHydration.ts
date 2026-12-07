@@ -600,6 +600,8 @@ export function registerDbSubAgentTools(
               ...(current.turnStartedAt ? { turnStartedAt: current.turnStartedAt } : {}),
               ...(current.turnTimeZone ? { turnTimeZone: current.turnTimeZone } : {}),
               ...(current.agentSlug ? { agentSlug: current.agentSlug } : {}),
+              // ADR-0393 — still the same agent's turn.
+              ...(current.agentTurn ? { agentTurn: current.agentTurn } : {}),
               ...(current.privacyHandle ? { privacyHandle: current.privacyHandle } : {}),
               // W3-A — same carry-over as the plugin accessor: without it a
               // skill-bound MCP call reaches a `per_user` server with no

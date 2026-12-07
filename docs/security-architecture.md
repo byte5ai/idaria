@@ -1065,9 +1065,11 @@ handler is not called.
    (`wrapChatAgentWithFastPath`) enters `actingAgent.run(grants, …)` for the
    triage, which runs before the agent's turn exists. What it states is the
    agent's grant check itself. `actingAgent` is not in `@idaria/plugin-api`.
-3. *The turn is the agent's:* the orchestrator seals each turn it runs
-   (`sealAgentTurn`, `TurnContextValue.agentTurn`) and revokes the seal when
-   the turn ends. The seal maps to that orchestrator's grant check.
+3. *The turn is the agent's:* the kernel seals each agent turn where it starts
+   (`Orchestrator.chat` / `chatStream`, the subscription-CLI backend;
+   `sealAgentTurn`, `TurnContextValue.agentTurn`) and revokes the seal when the
+   turn ends. The seal maps to that agent's grant check. A turn that starts
+   inside another agent's turn carries its own seal, never the surrounding one.
 
 **The facts are the kernel's.** The `agentSlug` field of a turn scope is not
 read for this decision: `turnContext` is a published service, and a plugin
@@ -1078,7 +1080,10 @@ decision could be bypassed or answered through, `nativeToolRegistry` (every
 handler, no question asked) and `orchestratorRegistry` (every agent and its
 grant check), are resolved, replaced and published by bundled modules only
 (`BUNDLED_ONLY_SERVICE_NAMES` in `pluginServiceGrants.ts`; `services.provide`
-refuses them for other plugins also while the name is free).
+refuses them for other plugins also while the name is free). "Bundled" is
+where the kernel found the package (the package store of its own image, set
+in the catalogue wiring of `src/index.ts`), never something a manifest says;
+a package that takes a bundled id reads as installed (#789, #794).
 
 **Who may name an agent.** Only a plugin whose installed manifest says
 `kind: system-module`. The kind is read from the catalogue entry when the

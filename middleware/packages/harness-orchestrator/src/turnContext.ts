@@ -563,6 +563,17 @@ export function revokeAgentTurn(seal: AgentTurnSeal): void {
 }
 
 /**
+ * `value` as a scope of the turn `seal` stands for. A seal `value` inherited
+ * from a surrounding scope never carries over: a turn that runs inside another
+ * agent's turn (a consulted agent, a helper on another backend) is its own
+ * agent's, or nobody's.
+ */
+export function asAgentTurn(value: TurnContextValue, seal: AgentTurnSeal | undefined): TurnContextValue {
+  const { agentTurn: _inherited, ...rest } = value;
+  return seal !== undefined ? { ...rest, agentTurn: seal } : rest;
+}
+
+/**
  * The agent turn the current call runs inside: its seal and the agent's grant
  * check. `undefined` outside a turn, in a scope no orchestrator opened, and
  * after the turn ended.

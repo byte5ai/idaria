@@ -54,6 +54,12 @@ import {
   turnContext as turnContextStore,
   type TurnClock,
   type TurnContextValue,
+  asAgentTurn,
+  revokeAgentTurn,
+  sealAgentTurn,
+  today,
+  type AgentTurnGrants,
+  type AgentTurnSeal,
 } from './turnContext.js';
 import { failedContributionsField } from './consultation/consultTool.js';
 import { createDiscretionTurnState } from './discretion/turnLabels.js';
@@ -1128,6 +1134,13 @@ export interface CliChatAgentDeps {
    * state. A rejection fails closed: the turn runs with a label nobody is
    * known to read, so its answer is withheld wherever someone else reads it.
    */
+  /**
+   * ADR-0393 — the grant check of the agent whose turns this backend runs
+   * (`Orchestrator.isToolGranted`). With it every turn is sealed as that
+   * agent's, like an in-process turn. Without it a turn is nobody's: a seal
+   * inherited from a calling turn is dropped, never kept.
+   */
+  readonly agentGrants?: AgentTurnGrants;
   readonly discretionTurnFields?: (
     input: ChatTurnInput,
   ) => Promise<Pick<TurnContextValue, 'discretion' | 'audienceFloor' | 'consultation'>>;
@@ -1294,6 +1307,8 @@ interface CapturedTurnContext {
   readonly clock: TurnClock;
   /** #1098 — the cost-ledger and receipt key of this turn. */
   readonly cliTurnId: string;
+  /** ADR-0393 — this turn's seal ({@link CliChatAgentDeps.agentGrants}); revoked when the turn ends. */
+  readonly agentTurn?: AgentTurnSeal;
   /** ADR-0195 — the turn's own Privacy Shield ({@link CliChatAgentDeps.turnPrivacy}). */
   readonly privacy?: CliTurnPrivacy;
   /**
@@ -1452,11 +1467,21 @@ export class CliChatAgent implements ChatAgent {
     // snapshot predates it, so binding outside would be overwritten.
     const toolCall = buildToolCallContext(this.deps.dispatch.agentSlug ?? 'default', input);
     const scope: CapturedTurnContext['scope'] = {};
+    // ADR-0393 — this turn is this agent's, also when it runs inside another
+    // agent's turn (a consulted agent on this backend).
+    const agentTurn = this.deps.agentGrants !== undefined ? sealAgentTurn(this.deps.agentGrants) : undefined;
     const runInTurnContext = <T>(fn: () => T): T =>
       snapshot(() =>
         runWithToolCallContext(toolCall, () => {
           const value = scope.value;
-          return value ? turnContextStore.runScoped(value, fn) : fn();
+          if (value) return turnContextStore.runScoped(value, fn);
+          // No scope of its own yet: the caller's, minus the caller's seal.
+          const ambient = turnContextStore.current();
+          if (ambient?.agentTurn === undefined && agentTurn === undefined) return fn();
+          return turnContextStore.runScoped(
+            asAgentTurn(ambient ?? { turnId: '', turnDate: today(), turnIdIsPlaceholder: true }, agentTurn),
+            fn,
+          );
         }),
       );
     const guard = this.deps.turnOwnerGuard?.(input);
@@ -1479,6 +1504,7 @@ export class CliChatAgent implements ChatAgent {
       scope,
       clock,
       cliTurnId,
+      ...(agentTurn !== undefined ? { agentTurn } : {}),
       refused,
       ...(guard ? { assertTurnOwner: guard } : {}),
       ...(privacy !== undefined ? { privacy } : {}),
@@ -1532,7 +1558,7 @@ export class CliChatAgent implements ChatAgent {
     }
     const parent = turnContext.runInTurnContext(() => turnContextStore.current());
     const agentSlug = this.deps.dispatch.agentSlug;
-    turnContext.scope.value = {
+    turnContext.scope.value = asAgentTurn({
       ...(parent ?? {
         ...(agentSlug !== undefined ? { agentSlug } : {}),
       }),
@@ -1558,7 +1584,7 @@ export class CliChatAgent implements ChatAgent {
       // onto `done` (`mcpConnectRequired`). Fresh per turn, as in-process.
       mcpConnectRequests: new Map(),
       ...fields,
-    };
+    }, turnContext.agentTurn);
   }
 
   /**
@@ -1573,7 +1599,7 @@ export class CliChatAgent implements ChatAgent {
     const current =
       turnContext.scope.value ?? turnContext.runInTurnContext(() => turnContextStore.current());
     const agentSlug = this.deps.dispatch.agentSlug;
-    turnContext.scope.value = {
+    turnContext.scope.value = asAgentTurn({
       ...(current ?? {
         ...(agentSlug !== undefined ? { agentSlug } : {}),
       }),
@@ -1582,7 +1608,7 @@ export class CliChatAgent implements ChatAgent {
       turnId: current?.turnId || turnContext.cliTurnId,
       graphReadScope: current?.graphReadScope ?? {},
       privacyHandle: privacy.handle,
-    };
+    }, turnContext.agentTurn);
   }
 
   /**
@@ -2859,6 +2885,8 @@ export class CliChatAgent implements ChatAgent {
       if (!privacyFinalized && privacy !== undefined) {
         await turnContext.runInTurnContext(() => privacy.finalize(input.userMessage));
       }
+      // ADR-0393 — the proof that this was the agent's turn ends with it.
+      if (turnContext.agentTurn !== undefined) revokeAgentTurn(turnContext.agentTurn);
       if (overallTimer !== undefined) {
         clearTimeout(overallTimer);
       }

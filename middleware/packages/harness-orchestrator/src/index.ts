@@ -918,6 +918,9 @@ export type {
 
 // ADR-0393 — the agent a kernel wrapper acts for outside that agent's turn.
 export { actingAgent, currentActingAgent } from './actingAgent.js';
+// The fast lane's wrapper, the one place that states an acting agent.
+export { wrapChatAgentWithFastPath } from './fastPathAgent.js';
+export type { FastPathAgentDeps, FastPathTriagePort } from './fastPathAgent.js';
 // Per-turn AsyncLocalStorage context
 export {
   turnContext,
@@ -933,6 +936,7 @@ export {
   sealAgentTurn,
   revokeAgentTurn,
   currentAgentTurn,
+  asAgentTurn,
 } from './turnContext.js';
 export type {
   AgentTurnGrants,
