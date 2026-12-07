@@ -21,3 +21,7 @@ When the operator installs an agent into a Teams team or chat, the kernel notes 
 ### Fixed — team co-invitation: late member bots and stale removals (#2459)
 
 A member bot the kernel asked for, whose request timed out and whose lead left the room (left the team, or was deleted) before the platform delivered it, is taken out again when it arrives within the arrival window, instead of staying in the room as an agent of its own. A row that ends while the kernel's request is still open is marked for that (`INVITE_STILL_OPEN`). A lead that leaves while the channel is still being asked no longer gets a coupled room from the late answer. Writing the outcome of a removal now touches only a row that is still `ended`, so a lead that returned during the provider call keeps its fresh row.
+
+### Fixed — kernel-written lines in member text, variants (#2459)
+
+`asContributionData` (consultation) and `asJudgeData` (identity judge) fold compatibility forms (NFKC), drop invisible format characters and read `-`/`_` as word separators before they neutralise the kernel's header and part-title spellings. Look-alike letters of other scripts remain the residual risk ADR-0387 accepts.

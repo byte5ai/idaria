@@ -273,7 +273,12 @@ export function contributionModelText(contribution: Contribution, view?: Contrib
  * be forgeable from inside it: the opening bracket of such a line is taken.
  */
 export function asContributionData(text: string): string {
-  return text.replace(/\[(?=\s*(?:(?:readable\s+)?contribution\b|check by the system))/gi, '(');
+  // #2459 N7 — compatibility forms folded (a full-width bracket is a
+  // bracket), invisible format characters dropped, `-`/`_` read as spaces.
+  return text
+    .normalize('NFKC')
+    .replace(/\p{Cf}/gu, '')
+    .replace(/\[(?=\s*(?:(?:readable[\s_-]+)?contribution\b|check[\s_-]+by[\s_-]+the[\s_-]+system))/gi, '(');
 }
 
 /** Opens the header of a contribution A's model may read (kernel-written). */

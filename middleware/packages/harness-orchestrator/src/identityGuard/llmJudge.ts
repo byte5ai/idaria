@@ -132,9 +132,15 @@ function teamKnowledgeRules(request: IdentityJudgeRequest): string[] {
  * the divider, so the only `ANSWER TO CHECK` line is the one written here.
  */
 export function asJudgeData(text: string): string {
+  // #2459 N7 — variants of the titles count too: compatibility forms
+  // (full-width letters) are folded, invisible format characters (zero-width
+  // space, joiners) dropped, and `-`/`_` separate words like a space.
+  // Look-alike letters of other scripts stay; ADR-0387 accepts that rest.
   return text
-    .replace(/(answer)\s+(to)\s+(check)|(colleague)\s+(messages)|(team)\s+(knowledge)/gi, (match) =>
-      match.toLowerCase().replace(/\s+/g, '_'),
+    .normalize('NFKC')
+    .replace(/\p{Cf}/gu, '')
+    .replace(/answer[\s_-]+to[\s_-]+check|colleague[\s_-]+messages|team[\s_-]+knowledge/gi, (match) =>
+      match.toLowerCase().replace(/[\s_-]+/g, '_'),
     )
     .replace(/^([ \t]*)-{3,}/gm, '$1-');
 }
