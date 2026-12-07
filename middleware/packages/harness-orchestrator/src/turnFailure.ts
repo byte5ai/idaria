@@ -118,7 +118,7 @@ const FAILED_TEXT = {
   de: {
     lead: 'Deine Anfrage ist fehlgeschlagen. Es wurde keine Aktion abgeschlossen.',
     stage: {
-      model: 'Das KI-Modell war nicht erreichbar oder hat nicht geantwortet.',
+      model: 'Der Aufruf beim KI-Anbieter ist fehlgeschlagen (nicht erreichbar, überlastet, ausgebremst oder abgelehnt).',
       limit: 'Die Anfrage hat eine Verarbeitungsgrenze erreicht.',
       internal: 'Es ist ein interner Fehler aufgetreten.',
     },
@@ -127,7 +127,7 @@ const FAILED_TEXT = {
   en: {
     lead: 'Your request failed. No action was completed.',
     stage: {
-      model: 'The AI model could not be reached or did not answer.',
+      model: 'The call to the AI provider failed (unreachable, overloaded, throttled or refused).',
       limit: 'The request reached a processing limit.',
       internal: 'An internal error occurred.',
     },

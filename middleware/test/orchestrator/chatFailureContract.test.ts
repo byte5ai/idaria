@@ -268,7 +268,7 @@ describe('ADR-0404 — chat() and chatStream() end a turn the same way', () => {
     assert.match(stream.terminal.correlationId ?? '', UUID);
     // The stream's `message` is the public sentence (stage + reference) in
     // the turn's language, never the thrown text — on the wire as well.
-    assert.match(stream.terminal.message, /^Deine Anfrage ist fehlgeschlagen\. Es wurde keine Aktion abgeschlossen\. Das KI-Modell/);
+    assert.match(stream.terminal.message, /^Deine Anfrage ist fehlgeschlagen\. Es wurde keine Aktion abgeschlossen\. Der Aufruf beim KI-Anbieter/);
     assert.ok(stream.terminal.message.endsWith(`Referenz: ${stream.terminal.correlationId}`));
     const wire = JSON.stringify(stream.terminal);
     for (const leaked of ['upstream', 'example', 'sk-ant', 'SECRET', 'ops@']) {

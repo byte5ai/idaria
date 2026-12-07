@@ -278,7 +278,7 @@ describe('ADR-0404 — CliChatAgent: failed, nothing committed', () => {
     assert.equal(
       terminal.message,
       'Deine Anfrage ist fehlgeschlagen. Es wurde keine Aktion abgeschlossen. ' +
-        'Das KI-Modell war nicht erreichbar oder hat nicht geantwortet. ' +
+        'Der Aufruf beim KI-Anbieter ist fehlgeschlagen (nicht erreichbar, überlastet, ausgebremst oder abgelehnt). ' +
         `Referenz: ${terminal.correlationId}`,
     );
     assertNoSecrets(JSON.stringify(terminal));
@@ -292,7 +292,7 @@ describe('ADR-0404 — CliChatAgent: failed, nothing committed', () => {
     const terminal = await viaStream(agent);
     assert.equal(terminal.type, 'error');
     if (terminal.type === 'error') {
-      assert.match(terminal.message, /^Your request failed\. No action was completed\. The AI model /);
+      assert.match(terminal.message, /^Your request failed\. No action was completed\. The call to the AI provider failed /);
     }
   });
 
