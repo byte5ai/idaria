@@ -18,6 +18,7 @@ import type {
 import type { SurfaceStreamEvent, PendingCanvasSurface } from './surface.js';
 import type { EnvelopeProvenance } from './provenance.js';
 import type { TurnOrigin } from './turnOrigin.js';
+import type { ChatTurnErrorStage } from './chatTurnError.js';
 
 /**
  * The closed answer-size scale. Mirrors `ANSWER_VERBOSITY_LEVELS` in the
@@ -958,6 +959,19 @@ export interface ChatTurnResult {
    */
   answerIsError?: boolean;
   /**
+   * ADR-0404 — the non-stream result of a DEGRADED turn (a tool call
+   * committed, a later step threw), the sibling of `done.degraded`. `answer`
+   * is the language-free turn-incomplete marker, as persisted; `chat()`
+   * expands it to the localized notice at the delivery boundary.
+   * `toSemanticAnswer` forwards the three fields. See
+   * `SemanticAnswer.degraded`.
+   */
+  degraded?: true;
+  /** ADR-0404 — distinct tool ids in first-commit order; only with {@link degraded}. */
+  committedTools?: readonly string[];
+  /** ADR-0404 — the turn's reference (#641); only with {@link degraded}. */
+  correlationId?: string;
+  /**
    * idaria UI canvas surface payload (idaria-canvas-protocol/1.0). Present when a
    * canvas-aware turn produced an initial primitive tree; `toSemanticAnswer`
    * forwards it to `SemanticAnswer.surface`. Channels not declaring the
@@ -1493,6 +1507,12 @@ export type ChatStreamEvent =
       type: 'error';
       message: string;
       correlationId?: string;
+      /**
+       * ADR-0404 — where the turn stopped, the same closed set a
+       * `ChatTurnError` carries on the non-stream path. Optional; a client
+       * that ignores it behaves as before.
+       */
+      stage?: ChatTurnErrorStage;
       /** #2045 — the agent whose turn failed (the harness, never a model). */
       speaker?: Speaker;
     }

@@ -119,7 +119,12 @@ export function withAnswerDetailsRecall<A extends ChatAgent>(inner: A, memory: A
   const chat = async (input: ChatTurnInput): Promise<SemanticAnswer> => {
     try {
       const answer = await inner.chat(input);
-      if (input.sessionScope) memory.record(input.sessionScope, answer);
+      // ADR-0404 — a degraded turn's notice is no answer whose details
+      // could be explained; it is treated like a failed turn.
+      if (input.sessionScope) {
+        if (answer.degraded === true) memory.forget(input.sessionScope);
+        else memory.record(input.sessionScope, answer);
+      }
       return answer;
     } catch (err) {
       if (input.sessionScope) memory.forget(input.sessionScope);
@@ -136,7 +141,10 @@ export function withAnswerDetailsRecall<A extends ChatAgent>(inner: A, memory: A
     let speakerIsSystem = false;
     try {
       for await (const event of inner.chatStream(input, observer)) {
-        if (scope && event.type === 'done') {
+        if (scope && event.type === 'done' && event.degraded === true) {
+          // ADR-0404 — as on `chat()`: nothing to explain.
+          memory.forget(scope);
+        } else if (scope && event.type === 'done') {
           done = doneAsResult(event);
           // A withheld answer (identity guard, management notice) is not the agent's.
           speakerIsSystem = event.speaker?.kind === 'system' || event.systemNotice !== undefined;
