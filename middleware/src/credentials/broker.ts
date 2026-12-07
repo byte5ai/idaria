@@ -1,11 +1,11 @@
 /**
  * #578 Phase 2 — the credential broker: the egress-stamping layer.
  *
- * An agent names a `service` credential and describes a request (host,
- * method, path). The broker decides whether that principal, right now, may
- * use that credential for that exact request — and if so, it decrypts the
- * secret, stamps it onto the outbound call itself, and hands back only the
- * RESPONSE. The caller never receives the secret, in either the success or
+ * An agent names a credential that carries an egress declaration and
+ * describes a request (host, method, path). The broker decides whether that
+ * principal, right now, may use that credential for that exact request —
+ * and if so, it decrypts the secret, stamps it onto the outbound call
+ * itself, and hands back only the RESPONSE. The caller never receives the secret, in either the success or
  * the failure path.
  *
  * `BrokerRequestDescriptor.host` exists precisely so the broker can catch an
@@ -45,6 +45,14 @@
  * (`brokerResponse.ts`). A failed dispatch is a sanitized `upstream-timeout`
  * / `upstream-unreachable` denial that carries neither the URL nor the
  * underlying error. See `docs/security-architecture.md` §10n.
+ *
+ * ## `personal` credentials (#2383, ADR-0394)
+ *
+ * A `personal` credential is served like a `service` one, under three more
+ * conditions, each fail-closed: its declaration is its owner's
+ * (`brokerEligibility.ts`), the grant is bound to the agent the call runs as
+ * ({@link BrokerCaller}), and the grant was given by the owner. A grant bound
+ * to one agent is never used for another, whatever the credential's kind.
  */
 
 import {
@@ -56,6 +64,7 @@ import {
   type Principal,
 } from '@idaria/channel-sdk';
 
+import { egressIneligibility, isGrantedByOwner, isOwnerDecided } from './brokerEligibility.js';
 import { recordBrokerOutcome, type BrokerDenialReason } from './brokerMetrics.js';
 import { buildOutboundRequest, needsInjectionKey } from './brokerOutbound.js';
 import {
@@ -100,6 +109,17 @@ export interface BrokerRequestDescriptor {
   /** Refused with `invalid-request` on GET/HEAD — before any grant is
    *  consumed — because fetch rejects such a request locally. */
   readonly body?: string;
+}
+
+/**
+ * Who the call runs as, beside the principal. Stated by the kernel code that
+ * calls the broker (the tool reads the agent from the turn), never taken
+ * from a model's input.
+ */
+export interface BrokerCaller {
+  /** The agent the call runs as. Required for a `personal` credential: its
+   *  grant is bound to one agent (ADR-0394). */
+  readonly agentId?: string;
 }
 
 /**
@@ -155,6 +175,12 @@ export interface BrokerAuditEvent {
   /** On `allow` only, and only when non-empty: lowercased names of caller
    *  headers the allow-list dropped. Never their values. */
   readonly droppedHeaderNames?: readonly string[];
+  /** ADR-0394 — the agent the caller stated ({@link BrokerCaller}), once the
+   *  grant check was reached. What a grant's binding was compared with. */
+  readonly agentId?: string;
+  /** The grant the decision rests on: on `allow`, and on a denial after the
+   *  grant was found. Ties a use to the approval that permitted it. */
+  readonly grantId?: string;
 }
 
 /** What the broker passes to `fetch`. `redirect: 'manual'` is not optional:
@@ -217,6 +243,8 @@ interface RequestContext {
   pathname: string;
   fingerprint?: string;
   host: string;
+  agentId?: string;
+  grantId?: string;
 }
 
 export class CredentialBroker {
@@ -229,6 +257,7 @@ export class CredentialBroker {
     credentialId: CredentialId,
     principal: Principal,
     req: BrokerRequestDescriptor,
+    caller: BrokerCaller = {},
   ): Promise<BrokerResponse> {
     const now = (this.deps.now ?? (() => new Date()))();
     const method = normalizeMethod(req.method);
@@ -257,7 +286,10 @@ export class CredentialBroker {
       credential = found;
       ctx.fingerprint = credential.fingerprint;
       if (credential.revokedAt) this.deny(ctx, 'credential-revoked');
-      if (credential.kind !== 'service' || !credential.broker) this.deny(ctx, 'not-a-service-credential');
+      // #2383 / ADR-0394: the declaration decides, not the kind. A personal
+      // credential's declaration must be its owner's.
+      const ineligible = egressIneligibility(credential);
+      if (ineligible) this.deny(ctx, ineligible);
     } catch (err) {
       if (err instanceof BrokerDenialError) throw err;
       this.deny(ctx, 'store-unavailable');
@@ -285,13 +317,26 @@ export class CredentialBroker {
       this.deny(ctx, 'invalid-broker-declaration');
     }
 
+    // ADR-0394: a personal credential is used only under a grant bound to
+    // the calling agent; a service credential only under one bound to no
+    // agent. The store matches the binding exactly, and it is compared again
+    // here so a store that ignored it cannot widen a grant.
+    const isPersonal = isOwnerDecided(credential);
+    // Blank is "no agent"; anything else is compared as stated, exactly.
+    const statedAgentId = caller.agentId !== undefined && caller.agentId.trim().length > 0 ? caller.agentId : undefined;
+    const boundAgentId = isPersonal ? statedAgentId : undefined;
+    ctx.agentId = statedAgentId;
+    if (isPersonal && !boundAgentId) this.deny(ctx, 'no-active-grant');
     let grant;
     try {
-      grant = await this.deps.store.activeGrant(credentialId, principal, now);
+      grant = await this.deps.store.activeGrant(credentialId, principal, now, boundAgentId);
     } catch {
       this.deny(ctx, 'store-unavailable');
     }
     if (!grant || !isGrantActive(grant, now)) this.deny(ctx, 'no-active-grant');
+    ctx.grantId = grant.id;
+    if (grant.agentId !== boundAgentId) this.deny(ctx, 'no-active-grant');
+    if (isPersonal && !isGrantedByOwner(credential, grant)) this.deny(ctx, 'grant-not-by-owner');
 
     // Read and unseal before the `once` gate: both are non-mutating, and a
     // secret the scrub could not recognise must be refused before it burns
@@ -341,6 +386,8 @@ export class CredentialBroker {
       method,
       path: wire.pathname,
       ...(droppedHeaderNames.length > 0 ? { droppedHeaderNames } : {}),
+      ...(ctx.agentId ? { agentId: ctx.agentId } : {}),
+      grantId: grant.id,
     });
 
     return this.dispatch(ctx, url, method, headers, req.body, secretForms(secret, declaration.injectionScheme));
@@ -400,6 +447,8 @@ export class CredentialBroker {
       method: ctx.method,
       path: ctx.pathname,
       reason,
+      ...(ctx.agentId ? { agentId: ctx.agentId } : {}),
+      ...(ctx.grantId ? { grantId: ctx.grantId } : {}),
     });
     throw new BrokerDenialError(reason, `credential broker denied the request: ${reason}`);
   }

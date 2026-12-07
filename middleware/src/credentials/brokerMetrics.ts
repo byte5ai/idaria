@@ -28,7 +28,14 @@ export type BrokerOutcomeKind = 'allow' | 'deny';
 export type BrokerDenialReason =
   | 'credential-not-found'
   | 'credential-revoked'
-  | 'not-a-service-credential'
+  // #2383 / ADR-0394: the credential carries no egress declaration, whatever
+  // its kind. Replaces `not-a-service-credential`: since ADR-0394 the
+  // declaration decides, not the kind.
+  | 'no-egress-declaration'
+  // ADR-0394: a personal credential whose declaration was not set by its
+  // owner, or a grant on one that its owner did not give.
+  | 'declaration-not-by-owner'
+  | 'grant-not-by-owner'
   | 'no-active-grant'
   | 'grant-consumed-concurrently'
   | 'host-not-allowed'
@@ -52,7 +59,9 @@ export type BrokerDenialReason =
 export const BROKER_DENIAL_REASONS: readonly BrokerDenialReason[] = Object.freeze([
   'credential-not-found',
   'credential-revoked',
-  'not-a-service-credential',
+  'no-egress-declaration',
+  'declaration-not-by-owner',
+  'grant-not-by-owner',
   'no-active-grant',
   'grant-consumed-concurrently',
   'host-not-allowed',

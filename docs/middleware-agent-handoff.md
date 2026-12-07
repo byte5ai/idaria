@@ -1031,14 +1031,15 @@ einzige Ort, an dem `CredentialBroker` gebaut wird; bewusst **nicht** im Service
 sonst könnte ein Plugin ihn ohne Agent-Envelope rufen):
 
 - `credential_request` `{ credential, host, method, path, headers?, body? }` — ruft einen
-  deklarierten Dienst; der Kernel stempelt das Secret. Antwort ans Modell: `status`,
+  deklarierten Dienst; der Kernel stempelt das Secret. Seit #2383 (ADR-0394) auch mit einem
+  `personal`-Credential, siehe „Personal-Credentials“ unten. Antwort ans Modell: `status`,
   `headers` (nur `content-type`, `location`, `retry-after`), `body` (≤ 32 000 Zeichen),
   `truncated`. Gesendet ohne Antwort → `{ status: "outcome_unknown" }`, keine Ablehnung.
   Ablehnungen als `Error: (denied:<BrokerDenialReason>) …`.
 - `credential_ask` `{ credential, purpose, mode?: once|standing, valid_minutes? }` — legt ein
   Ask für ein `personal`-Credential an; Antwort `{ status: "pending", askId }`. Ein offenes Ask
-  pro Person und Credential (Wiederholung liefert dasselbe Ask, keine zweite Notice; im Prozess
-  serialisiert). `valid_minutes` zählt ab der Genehmigung (`requested_grant_valid_seconds`,
+  pro Person, Credential und Agent (Wiederholung liefert dasselbe Ask, keine zweite Notice; im
+  Prozess serialisiert). `valid_minutes` zählt ab der Genehmigung (`requested_grant_valid_seconds`,
   Migration 0125), Obergrenze bleibt `requested_grant_expires_at`; `standing` ohne
   `valid_minutes` gilt bis zum Widerruf.
 
@@ -1075,6 +1076,36 @@ Kein erreichbarer Kanal → Log, das Ask wartet in der Inbox. Approve/Deny über
 einmal gelesen und gelöscht → Entscheidung als `system` über den `ProactiveSender` des Kanals in
 die anfragende Konversation. Abgelaufene Asks melden nichts zurück; ihre Zustell-Zeilen räumt ein
 stündlicher Sweep weg.
+
+**Personal-Credentials (#2383, ADR-0394).** Der Broker bedient jedes Credential mit
+Egress-Deklaration; ohne Deklaration lehnt er mit `no-egress-declaration` ab (ersetzt
+`not-a-service-credential`). Für `personal` gelten zusätzlich drei Regeln, alle fail-closed
+(`credentials/brokerEligibility.ts`, `broker.ts`):
+
+| Regel | Geprüft an | Ablehnung |
+|---|---|---|
+| Die Deklaration stammt vom Besitzer | `credentials.created_by` = User-Id des Owners (Credentials werden nie geändert) | `declaration-not-by-owner` |
+| Der Grant ist an den aufrufenden Agenten gebunden | `credential_grants.agent_id` (Migration 0136) = Agent der Runde; `activeGrant(…, agentId)` gleicht exakt ab, der Broker vergleicht erneut | `no-active-grant` |
+| Der Grant stammt vom Besitzer | `credential_grants.granted_by` = User-Id des Owners | `grant-not-by-owner` |
+
+Ein Ask nennt seinen Agenten (`credential_asks.agent_id`): `credential_ask` nimmt den Agenten
+der Runde, `POST /api/v1/admin/credential-asks` verlangt `agentId` eines vorhandenen Agenten,
+dem das Credential zugeordnet ist (400 `credential_ask.agent_required` /
+`credential_ask.unknown_agent` / `credential_ask.agent_not_granted`, 503
+`credential_ask.agents_unavailable` solange die Agenten nicht lesbar sind). Die Genehmigung
+schreibt ihn auf den Grant und widerruft im selben Schritt einen früheren Grant für dieselbe
+Person, dasselbe Credential und denselben Agenten (ein Grant pro Paarung). Askable heißt nutzbar: ein Ask gegen ein Credential ohne
+Besitzer-Deklaration wird abgelehnt (`no_egress_declaration`, `declaration_not_by_owner`), der
+Owner wird nicht gefragt; die Genehmigung prüft dasselbe erneut und schließt ein Ask ohne Agent
+als `expired` (Route: 409, keine Rückmeldung in die anfragende Konversation). Antworten tragen
+`agent_id` (Ask-Body zusätzlich `agent_name`; Grant-DTO von
+`/api/v1/admin/credentials/:id/grants`). Das Audit `credential.broker_use` trägt `agentId` und
+`grantId`. `markGrantConsumed` lehnt einen inzwischen widerrufenen oder abgelaufenen Grant ab.
+Ein `agent`-Feld im Tool-Input wird wie ein Principal abgelehnt (`identity_from_turn`). Vor Migration 0136 genehmigte Grants haben keinen
+Agenten und bleiben für `personal` unbrauchbar; die Person fragt neu. `service`-Credentials
+sind unverändert (Grant ohne Agent). Es gibt weiter keine Anlage-Route (#778 S2): sie muss
+`created_by` als User-Id des Owners schreiben und darf niemandem erlauben, ein
+`personal`-Credential für jemand anderen anzulegen.
 
 ### Plugin-Tool-Readiness-Gate (#474)
 
@@ -9016,8 +9047,11 @@ mit `ask.owner` überein, und niemand kann das Ask beantworten
 (`role`-Owner lehnt `assertAskableCredential` deshalb schon als `not_askable`
 ab). Offen im Epic: das agent-aufrufbare Broker-/Ask-Tool, die Benachrichtigung
 des Owners (heute nur per `GET /pending` auffindbar) und die Admin-UIs (P4). Seit #2319: Tool und
-Owner-Benachrichtigung stehen; offen sind die Admin-UIs (#2320) und die Einlösung eines
-genehmigten `personal`-Grants (#2383, der Broker bedient nur `service`).
+Owner-Benachrichtigung stehen; offen sind die Admin-UIs (#2320). Seit #2383 (ADR-0394) löst der
+Broker einen genehmigten `personal`-Grant ein, gebunden an den anfragenden Agenten (§3
+„Personal-Credentials“). Offen: die Anlage-Route (S2; `created_by` = User-Id des Owners) und in
+`byte5ai/idaria-admin` die Anzeige von Agent und deklariertem Dienst in der Ask-Inbox sowie der
+Agent-Bindung in der Grant-Liste (`agent_id` liefern die Routen bereits).
 
 ### Admin-Oberflächen für Keychain, Skills, Sandboxes und Publish (#2320)
 
