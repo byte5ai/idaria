@@ -7765,6 +7765,18 @@ gets the MCP SDK's safe base (HOME, LOGNAME, PATH, SHELL, TERM, USER), the
 locale variables `LANG`, `LC_ALL`, `LC_CTYPE`, `TZ` and the server's own config
 values (`stdioLaunch`).
 
+The config fields of a stdio server are environment variables, so their keys
+are checked where they are saved (`PUT …/mcp-servers/:id/config`,
+`validateStdioConfigSchema`, #2414, ADR-0402): a variable name or a
+`{placeholder}` of the command line, no duplicates, none of
+`MCP_STDIO_RESERVED_ENV_KEYS` / `…_PREFIXES` (reserved runtime, loader and shell
+variables; case-sensitive on POSIX, case-insensitive on Windows). Before every
+spawn `stdioChildEnv` refuses a reserved or malformed key again, so a row saved
+earlier or imported from a registry fails to connect with the key named instead
+of starting with it. The list is best effort: the operator who writes the
+command line is trusted (ADR-0211). A removed or no-longer-secret field has its
+Vault secret deleted.
+
 With `MCP_STDIO_RUN_AS` set (the container image sets `idaria-mcp`), the child
 is started through `sudo -n -E -H -u idaria-mcp --`. The sudoers rule
 (`/etc/sudoers.d/idaria-mcp`) lets `node` start commands as that user only,
