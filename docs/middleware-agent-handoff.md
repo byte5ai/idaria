@@ -10806,6 +10806,19 @@ durch den Web-Sender unten.
   vorhandenen Dokuments bleiben erlaubt. Die Hydration der Web-UI verwirft eine solche
   nur-lokale Kopie, statt sie zu pushen. Preis: die Wiederherstellung nach einem Reload
   mitten im Stream setzt voraus, dass der Create-PUT des Clients angekommen ist.
+- **Browser-Cache pro Installation und Konto (#2461, ADR-0397).** Der Kernel hat eine
+  Installations-Id (`instance_identity`, Migration 0139, `platform/instanceIdentity.ts`;
+  in der Datenbank erzeugt, ein Backup behält sie, neue Volumes bekommen eine neue; ohne
+  Datenbank pro Prozess). `GET /api/chat/sessions` liefert `{ sessions, instanceId,
+  accountId }`; die Web-UI (`idaria-admin`, `chat-sessions.ts`) speichert Chats unter
+  `idaria-chat-sessions:<instanceId>:<accountId>` und schickt bei jedem PUT
+  `X-Idaria-Instance`. Ein PUT mit fremder Id → `409 instance_mismatch`, ohne Header
+  angenommen wie bisher; die Antwort nennt `instanceId` und `accountId`. Ohne Listenantwort
+  zeigt die UI keinen Cache. Ein nur-lokaler Chat wird nur gepusht, wenn er nie bestätigt
+  wurde (`ackedBy` fehlt); ein bestätigter, den der Server nicht mehr listet, wird nach einem
+  404 auf `GET …/:id` verworfen. Der
+  alte Schlüssel `odoo-bot-chat-sessions` wird einmal übernommen (nur Ids, die der Server
+  kennt) und dann gelöscht.
 - **Per-Session-Lock, modulweit, nur in-process.** Append, Merge-Save,
   `appendTurnFromServer`, `captureSnapshot`, `clearSnapshot`, `resetMessages` und `delete`
   laufen unter einem Lock pro Session-Id, den **alle** `ChatSessionStore`-Instanzen teilen
