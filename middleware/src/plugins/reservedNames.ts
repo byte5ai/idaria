@@ -14,6 +14,8 @@
  * covers what ships today; further entries grow with the platform.
  */
 
+import { isReservedKernelToolName } from '../platform/reservedKernelToolNames.js';
+
 const exactReserved = new Set<string>([
   // Orchestrator native tools
   'query_knowledge_graph',
@@ -40,7 +42,9 @@ export type ReservedCheckResult =
   | { reserved: false };
 
 export function isReservedToolId(toolId: string): ReservedCheckResult {
-  if (exactReserved.has(toolId)) {
+  // #2511 — every kernel tool name: the kernel refuses it in `ctx.tools.register`
+  // at activation, so the Builder refuses it in the spec already.
+  if (exactReserved.has(toolId) || isReservedKernelToolName(toolId)) {
     return {
       reserved: true,
       reason: `Tool ID '${toolId}' is reserved by a built-in capability`,

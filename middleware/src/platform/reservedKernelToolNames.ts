@@ -8,9 +8,9 @@
  * plugin's: `ctx.tools.invoke` refuses the agent-bound kernel tools by name and
  * the grant check classifies them by name, both assuming the kernel owns them.
  *
- * Only a bundled module registers such a name, because it provides the tool by
- * design (the memory providers register `memory`). Same rule as the services
- * the kernel decides by (`isBundledOnlyServiceName`).
+ * Only the bundled module that provides such a tool by design registers its
+ * name ({@link BUNDLED_KERNEL_TOOL_PROVIDERS}). "Bundled" is the catalogue
+ * origin, as for the services the kernel decides by (`isBundledOnlyServiceName`).
  */
 
 import { KERNEL_NATIVE_TOOL_NAMES, classifiedKernelToolNames } from '@idaria/orchestrator';
@@ -21,25 +21,42 @@ export const RESERVED_KERNEL_TOOL_NAMES: ReadonlySet<string> = new Set([
   ...classifiedKernelToolNames(),
 ]);
 
+/**
+ * Kernel tool name → the bundled modules that provide it by design. Today only
+ * the memory providers, which register the `memory` handler.
+ */
+export const BUNDLED_KERNEL_TOOL_PROVIDERS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['memory', new Set(['@idaria/memory', '@idaria/memory-postgres'])],
+]);
+
 export function isReservedKernelToolName(name: string): boolean {
   return RESERVED_KERNEL_TOOL_NAMES.has(name);
 }
 
+export type ToolRegistrationMethod = 'register' | 'registerHandler';
+
 /** Thrown when a plugin registers a kernel tool name; fails its activation like a duplicate name. */
 export class ReservedKernelToolNameError extends Error {
-  constructor(pluginId: string, toolName: string) {
+  constructor(pluginId: string, toolName: string, method: ToolRegistrationMethod) {
     super(
-      `ctx.tools.register('${toolName}'): plugin '${pluginId}' may not register this tool name — the kernel registers a tool of that name itself, and only a bundled module provides it`,
+      `ctx.tools.${method}('${toolName}'): plugin '${pluginId}' may not register this tool name — the kernel registers a tool of that name itself, and only the bundled module that provides it may`,
     );
     this.name = 'ReservedKernelToolNameError';
   }
 }
 
 /**
- * Refuse a kernel tool name unless the plugin is a bundled module. `bundled`
- * comes from the catalogue entry's origin, never from the plugin.
+ * Refuse a kernel tool name unless the plugin is a bundled module that
+ * provides that tool by design. `bundled` comes from the catalogue entry's
+ * origin, never from the plugin.
  */
-export function assertMayRegisterToolName(pluginId: string, toolName: string, bundled: boolean): void {
-  if (bundled || !isReservedKernelToolName(toolName)) return;
-  throw new ReservedKernelToolNameError(pluginId, toolName);
+export function assertMayRegisterToolName(
+  pluginId: string,
+  toolName: string,
+  bundled: boolean,
+  method: ToolRegistrationMethod,
+): void {
+  if (!isReservedKernelToolName(toolName)) return;
+  if (bundled && BUNDLED_KERNEL_TOOL_PROVIDERS.get(toolName)?.has(pluginId) === true) return;
+  throw new ReservedKernelToolNameError(pluginId, toolName, method);
 }

@@ -5,7 +5,9 @@ already taken, so a plugin that activated earlier could register one of these na
 the tool then counted as that plugin's. `ctx.tools.register` and `ctx.tools.registerHandler`
 now refuse every kernel tool name (`KERNEL_NATIVE_TOOL_NAMES` and every classified kernel
 tool, `src/platform/reservedKernelToolNames.ts`), also while it is still free; the plugin's
-activation fails with `ReservedKernelToolNameError`, like a duplicate name. A bundled module
-that provides the tool by design (`memory` from the memory providers) still registers it; the
-origin comes from the catalogue, so an upload that reuses a bundled id is refused. No plugin
-in the idaria repositories registers such a name. No migration, no new environment variable.
+activation fails with `ReservedKernelToolNameError`, like a duplicate name, and the tools it
+registered before are rolled back. Only the bundled module that provides the tool by design
+still registers it (`memory` from `@idaria/memory` and `@idaria/memory-postgres`); the origin
+comes from the catalogue, so an upload or local-dev package that reuses a bundled id is
+refused. The Builder refuses the same names in a spec (`isReservedToolId`). No plugin in the
+idaria repositories registers such a name. No migration, no new environment variable.

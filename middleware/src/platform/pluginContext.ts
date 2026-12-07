@@ -767,7 +767,7 @@ export function createPluginContext(
   // and calls it from its AgentHandle.close() for symmetric hot-unregister.
   const tools: ToolsAccessor = {
     register(spec, handler, options) {
-      assertMayRegisterToolName(agentId, spec.name, bundled);
+      assertMayRegisterToolName(agentId, spec.name, bundled, 'register');
       // OB-77 — domain priority: spec-level override (rare, plugins
       // contributing tools across domains) > manifest-level (`ctx.domain`).
       // Always defined here because `domain` is non-optional on PluginContext.
@@ -819,7 +819,7 @@ export function createPluginContext(
       // -available. Kernel-internal callers never reach this shim (they
       // call `nativeToolRegistry.registerHandler()` directly without an
       // agentId), so this only ever attaches a real plugin's own id.
-      assertMayRegisterToolName(agentId, name, bundled);
+      assertMayRegisterToolName(agentId, name, bundled, 'registerHandler');
       return opts.nativeToolRegistry.registerHandler(name, {
         handler,
         agentId,

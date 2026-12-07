@@ -1191,9 +1191,10 @@ grant check classifies kernel tools by name), and the kernel registers its own
 tools only at the first agent build, skipping a taken name. So
 `ctx.tools.register` / `registerHandler` refuse every kernel tool name
 (`src/platform/reservedKernelToolNames.ts`), also while it is free, and the
-plugin's activation fails. Only a bundled module registers one, by design
-(`memory` from the memory providers); "bundled" is the catalogue origin as
-above.
+plugin's activation fails. Only the bundled module that provides the tool by
+design registers it (`BUNDLED_KERNEL_TOOL_PROVIDERS`: `memory` from the two
+memory providers); "bundled" is the catalogue origin as above. The Builder
+refuses the same names in a spec.
 
 **Who may name an agent.** Only a plugin whose installed manifest says
 `kind: system-module`. The kind is read from the catalogue entry when the

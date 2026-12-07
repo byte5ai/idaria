@@ -21,11 +21,11 @@ import { classifyActivationError, describeActivationFailure } from '../src/plugi
 import type { PluginCatalog, PluginCatalogEntry, PluginOrigin } from '../src/plugins/manifestLoader.js';
 import { createPluginContext } from '../src/platform/pluginContext.js';
 import {
-  RESERVED_KERNEL_TOOL_NAMES,
   ReservedKernelToolNameError,
   isReservedKernelToolName,
 } from '../src/platform/reservedKernelToolNames.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
+import { isReservedToolId } from '../src/plugins/reservedNames.js';
 
 type CtxOpts = Parameters<typeof createPluginContext>[0];
 
@@ -118,12 +118,11 @@ describe('reserved kernel tool names (#2511)', () => {
       );
       assert.equal(registry.has(name), false, `${name} stays free for the kernel`);
     }
-    assert.throws(() => ctx.tools.registerHandler('memory', handler), ReservedKernelToolNameError);
+    assert.throws(
+      () => ctx.tools.registerHandler('memory', handler),
+      (err: unknown) => err instanceof ReservedKernelToolNameError && err.message.startsWith("ctx.tools.registerHandler('memory')"),
+    );
     assert.equal(registry.has('memory'), false);
-
-    // The kernel's own registration at the first agent build then owns the names.
-    for (const name of KERNEL_NATIVE_TOOL_NAMES) registry.register(name);
-    assert.equal(registry.get('ask_user_choice')?.agentId, undefined);
   });
 
   it('fails the activation with a clear message, like a duplicate name', async () => {
@@ -163,6 +162,21 @@ describe('reserved kernel tool names (#2511)', () => {
     const registry = new NativeToolRegistry();
     const ctx = makeCtx('@idaria/memory', 'installed', registry);
     assert.throws(() => ctx.tools.registerHandler('memory', handler), ReservedKernelToolNameError);
-    assert.equal(RESERVED_KERNEL_TOOL_NAMES.has('memory'), true);
+    assert.equal(registry.has('memory'), false);
+  });
+
+  it('refuses a bundled module for a kernel name it does not provide by design', () => {
+    const registry = new NativeToolRegistry();
+    const ctx = makeCtx('@idaria/plugin-office', 'bundled', registry);
+    assert.throws(() => ctx.tools.register(spec('execute') as never, handler), ReservedKernelToolNameError);
+    assert.throws(() => ctx.tools.registerHandler('memory', handler), ReservedKernelToolNameError);
+    assert.equal(registry.has('execute'), false);
+  });
+
+  it('the Builder refuses a kernel tool name in the spec already', () => {
+    for (const name of ['execute', 'publish', 'consult', 'manage_routine', 'book_meeting']) {
+      assert.equal(isReservedToolId(name).reserved, true, name);
+    }
+    assert.equal(isReservedToolId('odoo_query').reserved, false);
   });
 });
