@@ -43,7 +43,13 @@ const TOO_LARGE_CODES: ReadonlySet<string> = new Set([
  * into a server fault (500).
  */
 export function ingestFailureStatus(code: string): IngestFailureStatus {
-  if (INGEST_CONFLICT_CODES.has(code) || code === 'package.incompatible_core') {
+  if (
+    INGEST_CONFLICT_CODES.has(code) ||
+    code === 'package.incompatible_core' ||
+    // ADR-0407 — the host could not bring its grants in line with the new
+    // version; the package is fine and a retry may succeed.
+    code === 'package.grant_cleanup_failed'
+  ) {
     return 409;
   }
   if (TOO_LARGE_CODES.has(code)) return 413;

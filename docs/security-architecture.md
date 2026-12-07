@@ -1468,6 +1468,33 @@ A typed reply is turned into a `card_answer` only for a question the receiving i
 
 Explicit addressing by agent id (`metadata.agentId`, canvas and UI pickers) goes through `ChannelResolver.resolveAgent`: the agent is checked like any routing target (status, tombstone, channel and sender availability). A refusal is answered by the management layer as a `system` notice naming the agent. It never becomes another agent, and a platform without `resolveAgent` refuses the turn. A provisioned bot identity on the channel key outranks the id, so a bot never answers for another agent (`test/channelResolverExplicitAgent.test.ts`, `test/dispatcherAgentAddressing.test.ts`).
 
+### Kernel capabilities a plugin runs without an agent: operator grant only (ADR-0407, #2417)
+
+`ctx.tools.invoke` runs no kernel tool for a call that runs for no agent (ADR-0393). The one
+exception is an operator grant: a plugin asks in `permissions.kernel_capabilities`, and the
+operator grants each capability for that plugin on its consent surface
+(`PUT …/runtime/installed/:id/grants`, `plugin.grants_change` audit row).
+
+- The declaration grants nothing. Only capabilities on the hand-kept list
+  `AGENTLESS_GRANTABLE_KERNEL_CAPABILITIES` can be declared (today `kernel:sandbox`); a
+  capability without a defined owner for a call without a turn is never grantable.
+- In effect is declared ∩ granted, read on every call the gate would allow through it, so a
+  revoke counts from the next call. A revoke is one statement that fails loudly.
+- A grant survives a version change only for a capability both versions declare: the ingest
+  deletes every other row of the plugin before the swap and fails when it cannot. A row left
+  over from an earlier version never answers a later request. An update that adds a capability
+  needs the update confirmation, which grants nothing; uninstall deletes every grant.
+- What `kernel:sandbox` grants is code execution with the sandbox profile's network reach,
+  wider than the plugin's own network permissions. The install step and the grants panel say
+  so; the audit row records who granted it.
+- A call that runs for an agent whose envelope holds the plugin (or that a system module
+  names) is decided by that agent's grants alone; the plugin's grant does not widen them.
+  Code of a plugin inside the turn of an agent that does not hold it acts on its own account,
+  so its grant applies there, in its own sandbox. Agent-bound kernel tools and
+  `modelDispatchOnly` tools stay refused.
+- A granted sandbox call runs in a sandbox of the plugin's own: the kernel states the scope
+  `plugin:<id>` itself, whatever turn the call runs in, and the prefix is reserved.
+
 ## 4a. Third-party npm dependencies: audit gate, Dependabot scope, the desktop runtime
 
 Plugins are operator-curated (§4); the npm dependencies of the kernel, the
