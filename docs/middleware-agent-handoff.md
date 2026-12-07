@@ -218,6 +218,17 @@ src/
   **Bestätigte Identitäts-Änderungen sind an den Inhalt gebunden:** `confirmed_changes` trägt
   Token (`proposals[].token`: Feld plus Digest des Werts, `workforcePlanTokens.ts`). Geänderter
   Wert ist wieder unbestätigt; ein bloßer Feldname bestätigt nichts.
+  **Füllen und Standardagent (ADR 0400):** `proposals` nennt auch das Füllen eines heute leeren
+  Felds (`before: null`, `fills_empty: true`, `confirmed: true`, ohne Haken geschrieben). Beim
+  Instanz-Standardagenten braucht auch das Füllen den Haken. Eine Rolle, die aus der
+  Registry-Beschreibung angezeigt wird, gilt als belegt (Überschreiben).
+  **Kostenbremse (ADR 0400/0399):** ein laufender Plan je Operator (sonst 409
+  `workforce.plan_running`); Verbindungsende, Job-Abbruch/-Deadline (`operatorJobSignal`) und
+  Timeout brechen den Modellaufruf über `LlmRequest.signal` ab (CLI-Provider beendet den
+  Prozess); Inventar im Prompt höchstens `MAX_INVENTORY_PROMPT_CHARS` (60 000), stufenweise
+  gekürzt (Store-Angebote zuerst), Entwurf höchstens `MAX_DRAFT_PROMPT_CHARS` (60 000), sonst
+  413 `workforce.prompt_too_large` ohne Modellaufruf; Vorlagen-Personas nur mit bekannten
+  Reglern und Notiz ≤ 500 Zeichen.
 - **Bereich eines Agenten (ADR-0377, Migration 0129):** `agents.area`, optionaler Freitext
   (getrimmt, Leerraum innen zusammengefasst, keine Steuerzeichen, 1–60 Zeichen, leer = `null`;
   `src/agents/agentArea.ts`; der CHECK `agents_area_shape` hält dieselben Regeln mit Postgres'
@@ -12885,3 +12896,19 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
   `MCP_INPUT_REPLY_PREFIX` (`middleware/test/mcpInputReplyContract.test.ts`) und die
   Shell-Locales `de`/`en` (`desktop/test/shellLocale.test.mts`). Ändert sich eine Seite,
   zieht der Pin-Bump das Literal mit.
+
+## Operator-Capabilities: Microsoft-Funktionen nur, wo sie da sind (ADR 0398, #2464, 2026-12-07)
+
+- **Route:** `GET /api/v1/operator/capabilities` (Session-Gate, `Cache-Control: no-store`) →
+  `{ capabilities: { teamsChannel, teamsProvisioner, teamsSignIn, entraDirectory, entraSignIn } }`.
+  Code `middleware/src/routes/operatorCapabilities.ts`, verdrahtet in `src/index.ts` direkt nach
+  `/api/v1/operator/teams`. Fehler einer Probe → `500 { code: 'capabilities.unavailable' }`.
+- **Ableitung = Verdrahtung der Feature-Route** (`operatorCapabilityProbes`): `teamsChannel` aus
+  `registeredChannelTypes` (wie `channel_types` im Plugin-Katalog), `teamsProvisioner` = Service
+  `teamsProvisioner` plus Kernel-Identity-Store und Job-Runner (nur mit Postgres), `teamsSignIn`
+  zusätzlich `supportsDelegatedCatalogUpload` und `teamsDelegatedSignInService`, `entraDirectory`
+  nur mit gemounteter Directory-Route aus registrierten Quellen oder gespeicherten Sync-States,
+  `entraSignIn` aus der Auth-Provider-Registry (über `authProviderRegistryRef`, nur mit Postgres).
+- **Nur Darstellung:** Die Flags blenden in `idaria-admin` Nav-Einträge, Tabs und Abschnitte aus;
+  jede Feature-Route behält ihre eigene Prüfung. Kann die UI die Zusammenfassung nicht laden
+  (älterer Kernel), zeigt sie alles wie vorher.
