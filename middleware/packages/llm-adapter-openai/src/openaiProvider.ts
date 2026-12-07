@@ -663,9 +663,10 @@ export function createOpenAiProvider(opts: OpenAiProviderOptions): LlmProvider {
       const params = paramsFor(req) as unknown as Parameters<
         typeof client.chat.completions.create
       >[0];
-      const completion = (await client.chat.completions.create(
-        params,
-      )) as OpenAI.Chat.Completions.ChatCompletion;
+      // The caller's abort reaches the SDK, which cancels the HTTP request.
+      const completion = (await (req.signal !== undefined
+        ? client.chat.completions.create(params, { signal: req.signal as AbortSignal })
+        : client.chat.completions.create(params))) as OpenAI.Chat.Completions.ChatCompletion;
       if (checkBaseResp) {
         const be = baseRespError(
           (completion as unknown as { base_resp?: BaseResp }).base_resp,
@@ -689,9 +690,9 @@ export function createOpenAiProvider(opts: OpenAiProviderOptions): LlmProvider {
         stream_options: { include_usage: true },
       } as unknown as Parameters<typeof client.chat.completions.create>[0];
 
-      const stream = (await client.chat.completions.create(
-        params,
-      )) as unknown as AsyncIterable<OpenAI.Chat.Completions.ChatCompletionChunk>;
+      const stream = (await (req.signal !== undefined
+        ? client.chat.completions.create(params, { signal: req.signal as AbortSignal })
+        : client.chat.completions.create(params))) as unknown as AsyncIterable<OpenAI.Chat.Completions.ChatCompletionChunk>;
 
       let text = '';
       let refusal = '';

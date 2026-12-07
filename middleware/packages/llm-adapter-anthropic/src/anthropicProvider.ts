@@ -637,7 +637,7 @@ export function requiresEffortBeta(model: string): boolean {
  *  the no-options call shape for the common path). */
 function toRequestOptions(
   req: LlmRequest,
-): { headers: Record<string, string> } | undefined {
+): { headers?: Record<string, string>; signal?: AbortSignal } | undefined {
   const betas = [
     ...(req.betas ?? []),
     ...(sendableEffort(req) !== undefined &&
@@ -652,9 +652,13 @@ function toRequestOptions(
       ? [THINKING_BINDING_BETA]
       : []),
   ];
-  return betas.length > 0
-    ? { headers: { 'anthropic-beta': betas.join(',') } }
-    : undefined;
+  const headers = betas.length > 0 ? { 'anthropic-beta': betas.join(',') } : undefined;
+  // The caller's abort reaches the SDK, which cancels the HTTP request.
+  if (headers === undefined && req.signal === undefined) return undefined;
+  return {
+    ...(headers !== undefined ? { headers } : {}),
+    ...(req.signal !== undefined ? { signal: req.signal as AbortSignal } : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------
