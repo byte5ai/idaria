@@ -32,6 +32,7 @@ import {
   type Readers,
 } from '@idaria/orchestrator';
 
+import { redactRunErrorMessage } from '../conductor/runError.js';
 import { storeContextChecks, type ContextLivenessProbe } from './contextChecks.js';
 import type { ConversationReaders } from './conversationReaders.js';
 import { toTableData, type DataActionRunner } from './dataActions.js';
@@ -338,7 +339,9 @@ export function createKernelExecutors(deps: KernelExecutorDeps): StepExecutors {
 /** ADR-0404 — a failed firing's record: original detail plus reference. */
 function turnFailureRecord(err: unknown): string {
   const reference = isChatTurnError(err) && err.correlationId ? ` (reference ${err.correlationId})` : '';
-  return `${turnFailureDetail(err)}${reference}`;
+  // Redacted like a workflow run error: credentials and provider handles
+  // never land in the stored record (`redactRunErrorMessage`).
+  return redactRunErrorMessage(`${turnFailureDetail(err)}${reference}`);
 }
 
 /** ADR-0404 — a degraded firing's record: tool ids and reference, no notice text. */

@@ -12,7 +12,7 @@ import { strict as assert } from 'node:assert';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
-import type { ChatAgent } from '@idaria/channel-sdk';
+import { ChatTurnError, type ChatAgent } from '@idaria/channel-sdk';
 import type {
   AuthorizeActionRequest,
   ExecutionAuthorizationService,
@@ -60,6 +60,8 @@ function harness(options: {
   turnThrows?: boolean;
   /** ADR-0404 — a tool committed, then the turn threw: a degraded answer. */
   degraded?: boolean;
+  /** ADR-0404 — the turn failed as the kernel reports it: a ChatTurnError. */
+  turnFailsBranded?: boolean;
   /** Only helper calls, which swallow a refusal; no main model call. */
   helpersOnly?: boolean;
   isEngine?: boolean;
@@ -105,6 +107,9 @@ function harness(options: {
       }
       if (!options.helpersOnly) admitModelCall(); // the main model call: not swallowed
       if (options.turnThrows) throw new Error('provider down');
+      if (options.turnFailsBranded) {
+        throw new ChatTurnError({ correlationId: 'ref-10', stage: 'model', cause: new Error('provider down at https://x.internal') });
+      }
       if (options.degraded) {
         return { text: 'Dieser Turn wurde nicht abgeschlossen.', degraded: true, committedTools: ['post_vote'], correlationId: 'ref-9' };
       }
@@ -190,12 +195,23 @@ describe('#2090 agentTurn@2', () => {
     assert.deepEqual(h.settled, [{ id: 'auth-1', modelCalls: 2 }]);
   });
 
-  it('ADR-0404 — a degraded turn fails with tool ids and reference, and leaves no history', async () => {
+  it('ADR-0404 — a degraded turn fails with tool ids and reference; history keeps the marker', async () => {
     const h = harness({ degraded: true });
     const outcome = await h.service.runTurn(REQUEST);
     assert.equal(outcome.outcome, 'failed');
     assert.match(outcome.outcome === 'failed' ? outcome.message : '', /post_vote.*ref-9.*do not repeat/);
-    assert.deepEqual(h.history.get('facilitation:mara:fac-7'), [], 'the notice is no answer to build on');
+    const history = h.history.get('facilitation:mara:fac-7');
+    assert.equal(history.length, 1, 'the next turn learns what ran');
+    assert.equal(history[0]?.assistantAnswer, '<turn-incomplete tools="post_vote" ref="ref-9"></turn-incomplete>');
+  });
+
+  it('ADR-0404 — a failed turn gives the engine the fixed sentence, never the original', async () => {
+    const h = harness({ turnFailsBranded: true });
+    const outcome = await h.service.runTurn(REQUEST);
+    assert.equal(outcome.outcome, 'failed');
+    const message = outcome.outcome === 'failed' ? outcome.message : '';
+    assert.match(message, /ref-10/);
+    assert.doesNotMatch(message, /provider down|internal/);
   });
 
   it('the reservation is a hard cap: the call it does not cover is not made and the turn ends refused', async () => {

@@ -1120,9 +1120,10 @@ export function createChatRouter(
 }
 
 /**
- * #1094 / ADR-0404 — the operator status line of a degraded turn, the same on
- * both paths. The cause rides the run trace; without it the status card shows
- * a bare "turn incomplete" where an error turn shows the provider text.
+ * #1094 / ADR-0404 — the operator status line of a degraded turn. On the
+ * stream the cause rides `done.runTrace`; the non-stream `SemanticAnswer`
+ * carries no run trace (deliberately), so there the line names tools and
+ * reference only and the cause is found in the log by the reference.
  */
 function degradedTurnStatus(turn: {
   readonly committedTools?: readonly string[];

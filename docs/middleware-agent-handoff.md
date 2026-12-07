@@ -7121,8 +7121,9 @@ endet auf dieselben drei Arten wie der Stream:
 - **Ein Builder für beide Pfade:** `Orchestrator.degradedTurnResult` (Marker,
   Session-Log-Zeile `emergency done`, `runTrace.status: 'error'`). Der
   Nicht-Stream-Loop sammelt `committedToolNames` wie der Stream.
-- **`ChatTurnError`** entsteht genau einmal, in `runTurnCore`
-  (`failedTurnError`): Logzeile `[orchestrator] turn failed (correlationId=…)` mit
+- **`ChatTurnError`** entsteht genau einmal, in `runTurnCore` um den ganzen
+  Turn (auch Screening, Privacy-Handle, Trace-Owner vor dem Turn-Scope) und
+  in `chat()` um die Auslieferung (`failedTurnError`): Logzeile `[orchestrator] turn failed (correlationId=…)` mit
   dem Original, `message` ist ein fester Satz mit Stufe und Referenz, das
   Original liegt nur in `cause`. Nicht gewrappt: `ToolReplayAbortError`,
   `PromptMaskBlockedError`, `PrimaryModelUnavailableError` und ein schon
@@ -7138,13 +7139,19 @@ endet auf dieselben drei Arten wie der Stream:
   Karte (`classifyTurnError`). Nutzer und Modell sehen es nie.
 - **Aufrufer und `degraded`:** Workflow-Schritt → `AgentStepIncompleteError`
   (Schritt scheitert, kein Retry); Conductor-Builder → Fehler, kein
-  Korrekturversuch; Konsultation → Beitrag `failed` (`incomplete`), kein zweiter
+  Korrekturversuch; Konsultation → Beitrag `failed` (`incomplete`) mit eigenem
+  Text „hat bereits ausgeführt: …, nicht erneut anfragen“, kein zweiter
   Versuch; Trigger → Notiz zustellen, Firing als Fehler vermerken; Routine →
   Notiz statt Template zustellen, Lauf `error`; Facilitator-Turn
-  (`agentTurn@2`) → `failed` mit Tool-Ids und Referenz, keine Historie;
+  (`agentTurn@2`) → `failed` mit Tool-Ids und Referenz, die Historie bekommt den
+  Marker (der nächste Turn weiß, was lief); der Facilitator-Wrapper leert eine
+  degradierte Notiz nie;
   `POST /api/chat` → 200 mit `degraded`, `committedTools`, `correlationId`
   (Fehler: 500 mit `correlationId` und `stage`). Identitätsprüfung und
-  Answer-Details lassen die Notiz unverändert bzw. vergessen den Scope.
+  Answer-Details lassen die Notiz unverändert bzw. vergessen den Scope. Der
+  Discretion-Egress-Guard (`guardAnswerEgress`/`guardStreamedDone`) behält bei
+  einer zurückgehaltenen Antwort Notiz und Felder (nur Tool-Ids und Referenz).
+  Trigger- und Routinen-Records laufen durch `redactRunErrorMessage`.
 - **Dekoration `turn_error_details`** (Registry, Kanäle `['teams']`): Stufe,
   Referenz, Zeit, bei degradiert die Tool-Ids — nie Meldung, Stack oder `cause`.
 - **Nicht umgestellt:** `CliChatAgent` (Subscription-CLI) wirft weiter ungebrandet;

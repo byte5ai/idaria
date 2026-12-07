@@ -29,6 +29,7 @@ export type {
 export { routeTurnModel } from './modelRouter.js';
 // ADR-0404 — stage of a failed turn and the detail for operator records.
 export { TurnLimitError, toChatTurnError, turnErrorStage, turnFailureDetail } from './turnFailure.js';
+export { turnIncompleteMarker } from './orchestrator.js';
 // ADR-0366 — base modules and kernel capabilities.
 export {
   BASE_MODULE_TOOL_NAMES,

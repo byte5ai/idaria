@@ -453,7 +453,9 @@ export function wrapFacilitatorAgent(inner: ChatAgent, deps: FacilitatorAgentDep
         const watch = watchesEnginePosts();
         const before = watch ? ownPosts(input) : 0;
         const answer = await inner.chat(withGroupStatement(input));
-        return watch && enginePostedSince(input, before) ? { ...answer, text: '' } : answer;
+        // ADR-0404 — a degraded notice is never blanked: it is the only
+        // place the person learns what already ran.
+        return watch && answer.degraded !== true && enginePostedSince(input, before) ? { ...answer, text: '' } : answer;
       }
       const fixed = await answerOf(disposition, processAnswer, input);
       return {

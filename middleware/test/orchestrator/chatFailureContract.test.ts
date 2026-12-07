@@ -29,6 +29,7 @@ import {
   PromptMaskBlockedError,
 } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import { ToolReplayAbortError } from '../../packages/harness-orchestrator/src/reentryAbandonment.js';
+import { ToolReplayLedger } from '../../packages/harness-orchestrator/src/toolReplayLedger.js';
 import type { SessionLogEntry } from '../../packages/harness-orchestrator/src/sessionLogger.js';
 
 type Step =
@@ -298,6 +299,51 @@ describe('ADR-0404 — chat() and chatStream() end a turn the same way', () => {
     if ('answer' in chat.outcome) assert.deepEqual(chat.outcome.answer.committedTools, ['tool_a']);
     assert.equal(stream.terminal.type, 'done');
     if (stream.terminal.type === 'done') assert.deepEqual(stream.terminal.committedTools, ['tool_a']);
+  });
+});
+
+describe('ADR-0404 — the wrap covers the whole turn', () => {
+  it('a throw before the turn scope opens (inbound screening) rejects branded, without its text', async () => {
+    const orch = build([{ text: 'unused' }], []);
+    (orch as unknown as { screenInboundTurn: () => Promise<never> }).screenInboundTurn = () =>
+      Promise.reject(new Error('detector 503 at https://pii.internal.example token sk-live-1'));
+    const { value } = await captureErrors(async () => {
+      try {
+        await orch.chat({ userMessage: DE, sessionScope: 's-early' });
+        return undefined;
+      } catch (err) {
+        return err;
+      }
+    });
+    assert.ok(isChatTurnError(value));
+    if (isChatTurnError(value)) {
+      assert.equal(value.stage, 'internal');
+      assert.match(value.correlationId ?? '', UUID);
+      assert.doesNotMatch(value.message, /detector|internal\.example|sk-live/);
+    }
+  });
+});
+
+describe('ADR-0404 — a verifier re-entry keeps throwing', () => {
+  it('a replayed tool followed by a throw rejects (the verifier falls back to the first answer)', async () => {
+    const orch = build(
+      [{ tools: ['tool_a'] }, { text: 'Erledigt.' }, { tools: ['tool_a'] }, { throws: new Error('provider exploded') }],
+      [],
+    );
+    const input = { userMessage: DE, sessionScope: 's-replay' };
+    const ledger = new ToolReplayLedger();
+    orch.bindToolReplayLedger(input, ledger);
+    const first = await captureErrors(() => orch.runTurn(input));
+    assert.equal(first.value.degraded, undefined);
+    ledger.beginReentry();
+    const second = await captureErrors(async () => {
+      try {
+        return await orch.runTurn(input);
+      } catch (err) {
+        return err;
+      }
+    });
+    assert.ok(isChatTurnError(second.value), 'a re-entry is never reported degraded: nothing committed anew');
   });
 });
 

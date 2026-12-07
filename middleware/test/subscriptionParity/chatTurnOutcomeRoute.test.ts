@@ -183,6 +183,7 @@ describe('OM-100b — chat routes record the turn outcome', () => {
     assert.equal(body['degraded'], true);
     assert.deepEqual(body['committedTools'], ['manage_widget']);
     assert.equal(body['correlationId'], 'c-1094');
+    assert.doesNotMatch(JSON.stringify(body), /runTrace|boom|provider/, 'nothing of the failure in the body');
     const outcome = getLastTurnOutcome();
     assert.equal(outcome?.status, 'failed');
     assert.match(outcome?.errorMessage ?? '', /correlationId=c-1094/);

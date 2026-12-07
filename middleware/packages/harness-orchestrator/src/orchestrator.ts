@@ -1640,7 +1640,22 @@ export const PSEUDONYM_UNRESOLVED_NOTICE = `${PSEUDONYM_UNRESOLVED_NOTICE_DE} / 
  * Tool names are emitted verbatim minus anything that could break the
  * attribute quoting — defensive only: native tool names are `[a-z_]`.
  */
-function turnIncompleteMarker(
+/** ADR-0404 — the degraded fields of a result or `done`, or `{}`: tool ids
+ *  and the reference only, so they survive a withheld answer. */
+function degradedFieldsOf(turn: {
+  readonly degraded?: true;
+  readonly committedTools?: readonly string[];
+  readonly correlationId?: string;
+}): { degraded?: true; committedTools?: string[]; correlationId?: string } {
+  if (turn.degraded !== true) return {};
+  return {
+    degraded: true,
+    committedTools: [...(turn.committedTools ?? [])],
+    ...(turn.correlationId ? { correlationId: turn.correlationId } : {}),
+  };
+}
+
+export function turnIncompleteMarker(
   committedTools: readonly string[],
   correlationId: string | undefined,
 ): string {
@@ -5362,6 +5377,16 @@ export class Orchestrator {
    */
   async chat(input: ChatTurnInput): Promise<SemanticAnswer> {
     const turn = await this.runTurn(input);
+    // ADR-0404 — a throw while the answer is prepared for delivery reaches the
+    // channel branded as well; the turn itself already ended.
+    try {
+      return this.deliverChatAnswer(turn, input);
+    } catch (err) {
+      throw this.failedTurnError(err, turn.correlationId);
+    }
+  }
+
+  private deliverChatAnswer(turn: ChatTurnResult, input: ChatTurnInput): SemanticAnswer {
     // #1877 — the turn did not run; the notice is the whole answer.
     if (turn.systemNotice) return toSemanticAnswer(turn);
     // Phase 3 — the level this answer was generated under, on EVERY answer
@@ -6250,7 +6275,21 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * ADR-0404 1A — the one wrap of a failed turn covers the WHOLE turn: the
+   * inbound screening, the privacy handle and the run-trace owner run before
+   * the turn scope opens and fail the same way (`failedTurnError`).
+   */
   private async runTurnCore(input: ChatTurnInput): Promise<ChatTurnResult> {
+    const turnId = randomUUID();
+    try {
+      return await this.runTurnBody(input, turnId);
+    } catch (err) {
+      throw this.failedTurnError(err, turnId);
+    }
+  }
+
+  private async runTurnBody(input: ChatTurnInput, turnId: string): Promise<ChatTurnResult> {
     // Read on the caller's object, before `input` is re-bound below: a lookup
     // after the re-binding would silently lose the ledger, and every re-entry
     // would run its tools again. Without a bound ledger the turn gets one of
@@ -6260,7 +6299,6 @@ export class Orchestrator {
     const toolReplayLedger = boundLedger ?? new ToolReplayLedger({ retainResults: false });
     // Which pass of the request this is, for its receipt (`BoundPass`).
     const bound = boundPassOf(boundLedger);
-    const turnId = randomUUID();
     // Verifier hand-over, read on the CALLER's object before `input` is
     // re-bound below (MCP envelope, screening gate). One-shot.
     const callerInput = input;
@@ -6395,8 +6433,6 @@ export class Orchestrator {
     // #2085 — the turn's side-channel data, put on the result below.
     const dataSideChannel = this.dataCollectorFor(boundLedger);
     const floorFields = this.audienceFloorFor(input, parent, runTraceUserId);
-    // ADR-0404 1A — a failure that leaves the turn body is wrapped once, here,
-    // where the turn id is known (`failedTurnError`).
     const core = await turnContext.run(
       {
         turnId,
@@ -6606,9 +6642,7 @@ export class Orchestrator {
         }
         return result;
       }),
-    ).catch((err: unknown) => {
-      throw this.failedTurnError(err, turnId);
-    });
+    );
     return withSideChannelData(core, dataSideChannel);
   }
 
@@ -6622,7 +6656,7 @@ export class Orchestrator {
    * an unavailable primary model, and an already branded failure (a nested
    * turn keeps its own reference).
    */
-  private failedTurnError(err: unknown, turnId: string): unknown {
+  private failedTurnError(err: unknown, turnId: string | undefined): unknown {
     if (
       err instanceof ToolReplayAbortError ||
       err instanceof PromptMaskBlockedError ||
@@ -6632,7 +6666,7 @@ export class Orchestrator {
       return err;
     }
     console.error(
-      `[orchestrator] turn failed (correlationId=${turnId}):`,
+      `[orchestrator] turn failed (correlationId=${turnId ?? 'unknown'}):`,
       err instanceof Error ? (err.stack ?? err.message) : err,
     );
     return toChatTurnError(err, turnId);
@@ -12402,10 +12436,14 @@ export class Orchestrator {
     // Refused as a whole: the result is rebuilt from bookkeeping fields only,
     // so no attachment, file, card, surface, recall or contribution goes out
     // with it; only that a colleague could not answer stays (no content).
+    // ADR-0404 — a degraded turn keeps its notice (tool ids and the
+    // reference, no content): withholding it would report the committed
+    // call as nothing and invite a repeat (#506).
     return {
-      answer: answerWithheldText(locale, withheldCauseOf(decision)),
+      answer: result.degraded === true ? result.answer : answerWithheldText(locale, withheldCauseOf(decision)),
       toolCalls: result.toolCalls,
       iterations: result.iterations,
+      ...degradedFieldsOf(result),
       ...(result.turnId !== undefined ? { turnId: result.turnId } : {}),
       ...(result.privacyReceipt !== undefined ? { privacyReceipt: result.privacyReceipt } : {}),
       ...(result.answerSource !== undefined ? { answerSource: result.answerSource } : {}),
@@ -12452,9 +12490,11 @@ export class Orchestrator {
     console.warn(`[discretion] streamed answer of ${this.agentId} withheld: ${violationSummary(decision).join(', ')}`);
     const refused: Extract<ChatStreamEvent, { type: 'done' }> = {
       type: 'done',
-      answer: answerWithheldText(locale, withheldCauseOf(decision)),
+      // ADR-0404 — as on the buffered path (`guardAnswerEgress`).
+      answer: done.degraded === true ? done.answer : answerWithheldText(locale, withheldCauseOf(decision)),
       toolCalls: done.toolCalls,
       iterations: done.iterations,
+      ...degradedFieldsOf(done),
       ...(done.turnId !== undefined ? { turnId: done.turnId } : {}),
       ...(done.privacyReceipt !== undefined ? { privacyReceipt: done.privacyReceipt } : {}),
       ...(done.receiptId !== undefined ? { receiptId: done.receiptId } : {}),

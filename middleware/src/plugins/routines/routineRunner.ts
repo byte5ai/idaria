@@ -9,6 +9,8 @@ import type {
 } from '@idaria/channel-sdk';
 import { isChatTurnError, toSemanticAnswer } from '@idaria/channel-sdk';
 import { runWithLiveTurnOrigin, turnContext, today, turnFailureDetail, webAccountOrigin } from '@idaria/orchestrator';
+
+import { redactRunErrorMessage } from '../../conductor/runError.js';
 import { meterUsageCost, runInExecutionContext } from '@idaria/usage-telemetry';
 import {
   SYSTEM_SPEAKER,
@@ -1558,7 +1560,12 @@ function errMsg(err: unknown): string {
  *  for a failed turn (`ChatTurnError`), else the error's own message. */
 function routineFailureRecord(err: unknown): string {
   if (!isChatTurnError(err)) return errMsg(err);
-  return `${turnFailureDetail(err)}${err.correlationId ? ` (reference ${err.correlationId})` : ''}`;
+  // Redacted like a workflow run error: `last_run_error` reaches the
+  // `manage_routine` tool result, so credentials and provider handles never
+  // land in it (`redactRunErrorMessage`).
+  return redactRunErrorMessage(
+    `${turnFailureDetail(err)}${err.correlationId ? ` (reference ${err.correlationId})` : ''}`,
+  );
 }
 
 /** ADR-0404 — a degraded run's record: tool ids and reference, no notice text. */

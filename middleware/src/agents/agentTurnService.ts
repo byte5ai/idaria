@@ -34,6 +34,7 @@ import {
   runWithLiveTurnOrigin,
   turnContext,
   turnFailureDetail,
+  turnIncompleteMarker,
   type OrchestratorRegistry,
 } from '@idaria/orchestrator';
 import type {
@@ -291,6 +292,14 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
           const tools = (answer.committedTools ?? []).join(', ') || 'unknown';
           const reference = answer.correlationId ? `, reference ${answer.correlationId}` : '';
           log(`[agent-turn] turn as '${request.agentSlug}' incomplete after committed tools (${tools})${reference}`);
+          // #506 — the next engine turn's model must know the tools ran, or
+          // it calls them again: the history keeps the language-free marker
+          // the session log keeps for a degraded turn.
+          deps.history.append(
+            sessionScope,
+            request.input,
+            turnIncompleteMarker(answer.committedTools ?? [], answer.correlationId),
+          );
           return {
             outcome: 'failed',
             message: `the turn did not finish after tools had already run (${tools})${reference}; do not repeat it`,

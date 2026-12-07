@@ -300,6 +300,26 @@ function ownFailedText(locale: string | undefined): string {
   return isGerman(locale) ? 'Ich konnte gerade nicht antworten.' : 'I could not answer right now.';
 }
 
+/**
+ * ADR-0404 — B's turn ended degraded: a tool of B committed, then the turn
+ * threw. Not "could not answer": what ran stands, and asking again would run
+ * it twice (#506). Tool ids only, never inputs or outputs.
+ */
+function incompleteText(speaker: AgentSpeaker, locale: string | undefined, tools: readonly string[]): string {
+  const list = tools.join(', ');
+  return isGerman(locale)
+    ? `${speaker.displayName} hat bereits ausgeführt: ${list}. Die Antwort danach ist fehlgeschlagen; nicht erneut anfragen, ohne das zu prüfen.`
+    : `${speaker.displayName} already ran: ${list}. The answer after that failed; do not ask again without checking it.`;
+}
+
+/** The same fact as B's own message, through B's bot. */
+function ownIncompleteText(locale: string | undefined, tools: readonly string[]): string {
+  const list = tools.join(', ');
+  return isGerman(locale)
+    ? `Bereits ausgeführt: ${list}. Danach ist meine Antwort fehlgeschlagen; bitte vor einer Wiederholung prüfen.`
+    : `Already ran: ${list}. My answer failed after that; please check before repeating.`;
+}
+
 /** B's long answer was split and a later part did not arrive. */
 function partialText(speaker: AgentSpeaker, locale: string | undefined): string {
   return isGerman(locale)
@@ -827,7 +847,12 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
             `[consultation] ${from.agent.slug} → ${to.agent.slug} incomplete after committed tools` +
               `${run.answer.correlationId ? ` (correlationId=${run.answer.correlationId})` : ''}`,
           );
-          return failure('failed', 'incomplete', run.toTurnId);
+          const tools = run.answer.committedTools ?? [];
+          return {
+            ...failure('failed', 'incomplete', run.toTurnId),
+            text: incompleteText(toSpeaker, locale, tools),
+            ownText: ownIncompleteText(locale, tools),
+          };
         }
         if (run.outcome.kind === 'none') {
           // Regenerate from permitted context only: no memory and no tools.

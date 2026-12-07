@@ -215,6 +215,9 @@ describe('ADR-0404 kernel callers: a degraded turn is no result and is not repea
     if (outcome.kind === 'answered') {
       assert.equal(outcome.contribution.status, 'failed');
       assert.ok(!outcome.contribution.text.includes(NOTICE), 'the notice is no contribution');
+      // Not "could not answer": what ran stands, and asking again repeats it.
+      assert.match(outcome.contribution.text, /already ran: tool_a/);
+      assert.doesNotMatch(outcome.contribution.text, /right now/);
     }
     assert.equal(ben.calls(), 1, 'no second attempt after a committed tool');
     assert.ok(lines.some((l) => l.includes('incomplete after committed tools') && l.includes('ref-404')));
