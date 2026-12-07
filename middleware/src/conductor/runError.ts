@@ -1,4 +1,6 @@
+import { isChatTurnError } from '@idaria/channel-sdk';
 import type { JsonObject, StuckCode } from '@idaria/conductor-core';
+import { turnFailureDetail } from '@idaria/orchestrator';
 
 import { redactSecrets } from '../services/secretRedaction.js';
 import { redactProviderInternals } from '../services/providerInternalsRedaction.js';
@@ -163,6 +165,18 @@ export function runError(
  */
 export function runErrorFromThrow(err: unknown, detail?: JsonObject): ConductorRunError {
   const timedOut = err instanceof Error && err.name === 'StepTimeoutError';
+  // ADR-0404 — a failed agent turn arrives as a `ChatTurnError` whose message
+  // is a fixed sentence. This record is the operator's, so it keeps the
+  // original (from `cause`, redacted below) beside the reference that joins
+  // it to the kernel's `turn failed` log line.
+  if (isChatTurnError(err)) {
+    const reference = err.correlationId;
+    return runError('effect_threw', `agent turn failed (stage ${err.stage}): ${turnFailureDetail(err)}`, {
+      ...(detail ?? {}),
+      turnStage: err.stage,
+      ...(reference ? { correlationId: reference } : {}),
+    });
+  }
   const raw = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
   return runError(timedOut ? 'step_timeout' : 'effect_threw', raw, detail);
 }

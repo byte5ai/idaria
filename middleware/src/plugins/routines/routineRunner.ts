@@ -7,8 +7,8 @@ import type {
   SemanticAnswer,
   TurnOrigin,
 } from '@idaria/channel-sdk';
-import { toSemanticAnswer } from '@idaria/channel-sdk';
-import { runWithLiveTurnOrigin, turnContext, today, webAccountOrigin } from '@idaria/orchestrator';
+import { isChatTurnError, toSemanticAnswer } from '@idaria/channel-sdk';
+import { runWithLiveTurnOrigin, turnContext, today, turnFailureDetail, webAccountOrigin } from '@idaria/orchestrator';
 import { meterUsageCost, runInExecutionContext } from '@idaria/usage-telemetry';
 import {
   SYSTEM_SPEAKER,
@@ -81,6 +81,12 @@ export function routineOrigin(routine: Pick<Routine, 'channel' | 'userId'>): { o
 export interface OrchestratorLike {
   runTurn(input: ChatTurnInput): Promise<ChatTurnResult>;
   /**
+   * ADR-0404 — turns a degraded `runTurn` result's marker into the notice in
+   * the turn's language, as `chat()` does. Absent in tests and on the
+   * legacy boot; the runner then delivers the result as it is.
+   */
+  expandDegraded?(result: ChatTurnResult, input: ChatTurnInput): ChatTurnResult;
+  /**
    * #2045 / #2046 — the agent's single typed emitter. A routine's answer is
    * this agent's prose: it is published through the emitter (identity guard,
    * speaker), never straight from the turn. Absent only on the registry-less
@@ -114,6 +120,9 @@ export async function publishRoutineAnswer(
   // layer's notice goes out as it is, never stamped as the agent's prose.
   if (result.systemNotice) return answer;
   const { emitter, speaker } = orchestrator;
+  // ADR-0404 — a degraded turn's notice is the harness's text about the
+  // agent's turn: the agent's answer, not prose for its guard to rewrite.
+  if (result.degraded === true) return speaker ? { ...answer, speaker } : answer;
   if (!emitter || !speaker) return answer;
   const outcome = await emitter.emit({
     type: 'prose',
@@ -1083,9 +1092,15 @@ export class RoutineRunner {
         },
         ...(cardBody ? { cardBody } : {}),
       });
+      // ADR-0404 — delivered, but the turn did not finish: a tool committed
+      // and a later step threw. Recorded as an error; nothing re-runs it.
+      if (finished.degraded === true) {
+        status = 'error';
+        errorMessage = degradedRunRecord(finished);
+      }
     } catch (err) {
       status = signal.aborted ? abortedStatus(signal) : 'error';
-      errorMessage = signal.aborted ? abortMessage(signal, errMsg(err)) : errMsg(err);
+      errorMessage = signal.aborted ? abortMessage(signal, routineFailureRecord(err)) : routineFailureRecord(err);
       if (err instanceof ProactiveTargetGoneError) {
         errorMessage = await this.pauseOrphanedRoutine(routine.id, errorMessage);
       } else if (err instanceof OwnBotDeliveryRefusedError) {
@@ -1249,6 +1264,7 @@ export class RoutineRunner {
           () => runAgentTurn(orchestrator, input(routine.prompt), routine.id),
         ),
       );
+      if (plain.result.degraded === true) return plain;
       return isNothingToSay(plain.result.answer) ? { ...plain, silent: true } : plain;
     }
 
@@ -1282,6 +1298,9 @@ export class RoutineRunner {
         ),
     ));
 
+    // ADR-0404 — a degraded turn has no slots to fill: its notice goes out
+    // instead of the template, and the run is recorded as incomplete.
+    if (llmTurn.result.degraded === true) return llmTurn;
     if (isNothingToSay(llmTurn.result.answer)) return { ...llmTurn, silent: true };
     const composed = this.composeTemplatedAnswer(
       routine,
@@ -1451,10 +1470,27 @@ async function runAgentTurn(
   // its owner's web room.
   const origin = { kind: 'routine', ref: routineId } as const;
   const { chat } = orchestrator;
-  if (!chat) return { result: await runWithLiveTurnOrigin(origin, () => orchestrator.runTurn(input)) };
+  if (!chat) {
+    const result = await runWithLiveTurnOrigin(origin, () => orchestrator.runTurn(input));
+    // ADR-0404 — the marker becomes the notice before anything reads it.
+    return {
+      result: result.degraded === true ? (orchestrator.expandDegraded?.(result, input) ?? result) : result,
+    };
+  }
   const published = await runWithLiveTurnOrigin(origin, () => chat.call(orchestrator, input));
   return {
-    result: { answer: published.text, toolCalls: 0, iterations: 0 },
+    result: {
+      answer: published.text,
+      toolCalls: 0,
+      iterations: 0,
+      ...(published.degraded === true
+        ? {
+            degraded: true as const,
+            committedTools: published.committedTools ?? [],
+            ...(published.correlationId ? { correlationId: published.correlationId } : {}),
+          }
+        : {}),
+    },
     published,
   };
 }
@@ -1516,4 +1552,18 @@ function isSameRoutineRequest(
 function errMsg(err: unknown): string {
   if (err instanceof Error) return err.message;
   return String(err);
+}
+
+/** ADR-0404 — a failed run's record: the original detail plus the reference
+ *  for a failed turn (`ChatTurnError`), else the error's own message. */
+function routineFailureRecord(err: unknown): string {
+  if (!isChatTurnError(err)) return errMsg(err);
+  return `${turnFailureDetail(err)}${err.correlationId ? ` (reference ${err.correlationId})` : ''}`;
+}
+
+/** ADR-0404 — a degraded run's record: tool ids and reference, no notice text. */
+function degradedRunRecord(result: ChatTurnResult): string {
+  const tools = (result.committedTools ?? []).join(', ') || 'unknown';
+  const reference = result.correlationId ? `, reference ${result.correlationId}` : '';
+  return `the turn did not finish after tools had already run (${tools})${reference}`;
 }

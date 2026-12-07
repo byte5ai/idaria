@@ -5,6 +5,7 @@ import {
   ANSWER_VERBOSITY_LEVELS,
   formatPrincipal,
   isNoReply,
+  isChatTurnError,
   logNoReplyDrop,
   makePrincipal,
   parseAgentCommand,
@@ -709,7 +710,13 @@ export function createChatRouter(
           ),
       );
       // OM-100b: a turn that came back is the only proof the runtime works.
-      recordTurnSuccess();
+      // ADR-0404 — except a degraded one, which threw after a tool committed:
+      // the same rule as the stream's degraded `done` below.
+      if (result.degraded === true) {
+        recordTurnFailure(new Error(degradedTurnStatus(result)));
+      } else {
+        recordTurnSuccess();
+      }
       // Snapshot capture (Phase A) — first turn pins the session to the
       // resolved Agent. Subsequent turns use the pinned snapshot via
       // resolveAgentForRequest above; this is a no-op then.
@@ -752,16 +759,32 @@ export function createChatRouter(
         ...(result.privacyReceipt
           ? { privacyReceipt: result.privacyReceipt }
           : {}),
+        // ADR-0404 — a degraded turn answers 200 with the notice and the
+        // fields the NDJSON `done` carries; a client must not repeat it.
+        ...(result.degraded === true
+          ? {
+              degraded: true,
+              committedTools: result.committedTools ?? [],
+              ...(result.correlationId ? { correlationId: result.correlationId } : {}),
+            }
+          : {}),
       });
     } catch (err) {
+      // ADR-0404 — for a failed turn this is the fixed sentence with the
+      // reference; the original stays in the server log.
       const message = err instanceof Error ? err.message : String(err);
       console.error('[chat] orchestrator failure:', err);
       // OM-100b: classify before responding so the status card can name the
       // remedy (e.g. `cli_incompatible` → update the CLI) instead of echoing.
       const outcome = recordTurnFailure(err);
-      res
-        .status(500)
-        .json({ error: 'orchestrator_failure', code: outcome.errorCode, message });
+      res.status(500).json({
+        error: 'orchestrator_failure',
+        code: outcome.errorCode,
+        message,
+        ...(isChatTurnError(err)
+          ? { stage: err.stage, ...(err.correlationId ? { correlationId: err.correlationId } : {}) }
+          : {}),
+      });
     }
   });
 
@@ -1027,8 +1050,7 @@ export function createChatRouter(
         if (event.type === 'done' && event.degraded === true) {
           // The cause rides the run trace; without it the status card shows a
           // bare "turn incomplete" where an error turn shows the provider text.
-          const cause = event.runTrace?.error ? `: ${event.runTrace.error}` : '';
-          streamError = `turn incomplete after ${event.committedTools?.join(', ') ?? 'a committed tool call'} (correlationId=${event.correlationId ?? 'unknown'})${cause}`;
+          streamError = degradedTurnStatus(event);
         }
         safeWrite(event);
       }
@@ -1095,4 +1117,18 @@ export function createChatRouter(
   });
 
   return router;
+}
+
+/**
+ * #1094 / ADR-0404 — the operator status line of a degraded turn, the same on
+ * both paths. The cause rides the run trace; without it the status card shows
+ * a bare "turn incomplete" where an error turn shows the provider text.
+ */
+function degradedTurnStatus(turn: {
+  readonly committedTools?: readonly string[];
+  readonly correlationId?: string;
+  readonly runTrace?: { readonly error?: string };
+}): string {
+  const cause = turn.runTrace?.error ? `: ${turn.runTrace.error}` : '';
+  return `turn incomplete after ${turn.committedTools?.join(', ') ?? 'a committed tool call'} (correlationId=${turn.correlationId ?? 'unknown'})${cause}`;
 }

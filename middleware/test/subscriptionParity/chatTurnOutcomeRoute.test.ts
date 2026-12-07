@@ -22,6 +22,8 @@ import type {
   ChatTurnResult,
 } from '@idaria/orchestrator';
 
+import { ChatTurnError } from '@idaria/channel-sdk';
+
 import { createChatRouter } from '../../src/routes/chat.js';
 import { routeTurnFrom } from '../_helpers/webRouteTurn.js';
 import {
@@ -33,13 +35,27 @@ import { listenLoopback } from '../_helpers/listenLoopback.js';
 const SLUG = 'general';
 
 /** What the fake agent should do on the next turn. */
-let behaviour: 'ok' | 'stream_error' | 'degraded_done' | 'throw' = 'ok';
+let behaviour: 'ok' | 'stream_error' | 'degraded_done' | 'throw' | 'turn_error' = 'ok';
 
 function scriptedChatAgent(): ChatAgent {
   return {
     chat: (_input: ChatTurnInput): Promise<ChatTurnResult> => {
       if (behaviour === 'throw') {
         return Promise.reject(new Error('CLI timed out after 600000ms without finishing'));
+      }
+      if (behaviour === 'turn_error') {
+        return Promise.reject(
+          new ChatTurnError({ correlationId: 'c-404', stage: 'model', cause: new Error('upstream 529 at https://x.internal') }),
+        );
+      }
+      if (behaviour === 'degraded_done') {
+        // ADR-0404 — the non-stream sibling of the degraded `done`.
+        return Promise.resolve({
+          text: 'Dieser Turn wurde nicht abgeschlossen.',
+          degraded: true,
+          committedTools: ['manage_widget'],
+          correlationId: 'c-1094',
+        } as unknown as ChatTurnResult);
       }
       return Promise.resolve({ kind: 'message', text: 'ok' } as unknown as ChatTurnResult);
     },
@@ -153,5 +169,38 @@ describe('OM-100b — chat routes record the turn outcome', () => {
     const outcome = getLastTurnOutcome();
     assert.equal(outcome?.status, 'failed');
     assert.equal(outcome?.errorCode, 'cli_timeout');
+  });
+
+  it('ADR-0404 — a degraded chat() answers 200 with the fields and records a failure', async () => {
+    behaviour = 'degraded_done';
+    const res = await fetch(`${baseUrl}/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ message: 'hallo' }),
+    });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as Record<string, unknown>;
+    assert.equal(body['degraded'], true);
+    assert.deepEqual(body['committedTools'], ['manage_widget']);
+    assert.equal(body['correlationId'], 'c-1094');
+    const outcome = getLastTurnOutcome();
+    assert.equal(outcome?.status, 'failed');
+    assert.match(outcome?.errorMessage ?? '', /correlationId=c-1094/);
+  });
+
+  it('ADR-0404 — a failed chat() answers 500 with reference and stage, never the original text', async () => {
+    behaviour = 'turn_error';
+    const res = await fetch(`${baseUrl}/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ message: 'hallo' }),
+    });
+    assert.equal(res.status, 500);
+    const body = (await res.json()) as Record<string, unknown>;
+    assert.equal(body['correlationId'], 'c-404');
+    assert.equal(body['stage'], 'model');
+    assert.doesNotMatch(String(body['message']), /upstream|internal/);
+    // The operator's status card keeps the detail.
+    assert.match(getLastTurnOutcome()?.errorMessage ?? '', /upstream 529/);
   });
 });

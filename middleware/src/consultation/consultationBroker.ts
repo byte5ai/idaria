@@ -36,7 +36,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { AgentSpeaker, Contribution } from '@idaria/plugin-api';
-import { withoutFoldedAiDisclosure, type ChatTurnInput, type SemanticAnswer, type TurnOrigin } from '@idaria/channel-sdk';
+import { isChatTurnError, withoutFoldedAiDisclosure, type ChatTurnInput, type SemanticAnswer, type TurnOrigin } from '@idaria/channel-sdk';
 import {
   archetypeOmits,
   audienceRoomFor,
@@ -819,6 +819,16 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
       const ask = async (): Promise<Said> => {
         const envelope = inTeam ? grantedSystems(to) : consultationEnvelope(grant, from, to);
         let run = await attempt(envelope, grant.memoryAccess);
+        // ADR-0404 — B's turn ended degraded: a tool of B committed, a later
+        // step threw. The notice is no contribution, and no second attempt
+        // runs (it could repeat what committed). Shown as failed.
+        if (run.answer.degraded === true) {
+          log(
+            `[consultation] ${from.agent.slug} → ${to.agent.slug} incomplete after committed tools` +
+              `${run.answer.correlationId ? ` (correlationId=${run.answer.correlationId})` : ''}`,
+          );
+          return failure('failed', 'incomplete', run.toTurnId);
+        }
         if (run.outcome.kind === 'none') {
           // Regenerate from permitted context only: no memory and no tools.
           // Without tools the second run cannot repeat a write the first one
@@ -870,7 +880,9 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
         said = await ask();
       } catch (err) {
         const reason = err instanceof ConsultTimeoutError ? 'timeout' : 'error';
-        log(`[consultation] ${from.agent.slug} → ${to.agent.slug} ${reason}: ${err instanceof Error ? err.name : 'unknown'}`);
+        // ADR-0404 — the reference joins this line to B's `turn failed` line.
+        const reference = isChatTurnError(err) && err.correlationId ? ` (correlationId=${err.correlationId})` : '';
+        log(`[consultation] ${from.agent.slug} → ${to.agent.slug} ${reason}: ${err instanceof Error ? err.name : 'unknown'}${reference}`);
         // A failed run is shown as failed, never dropped (spec §5.4 step 4).
         said = failure('failed', reason, undefined);
       } finally {

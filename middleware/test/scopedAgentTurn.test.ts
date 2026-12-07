@@ -58,6 +58,8 @@ function harness(options: {
   refuse?: ExecutionRefusalCode;
   scopes?: ExecutionScope[];
   turnThrows?: boolean;
+  /** ADR-0404 — a tool committed, then the turn threw: a degraded answer. */
+  degraded?: boolean;
   /** Only helper calls, which swallow a refusal; no main model call. */
   helpersOnly?: boolean;
   isEngine?: boolean;
@@ -103,6 +105,9 @@ function harness(options: {
       }
       if (!options.helpersOnly) admitModelCall(); // the main model call: not swallowed
       if (options.turnThrows) throw new Error('provider down');
+      if (options.degraded) {
+        return { text: 'Dieser Turn wurde nicht abgeschlossen.', degraded: true, committedTools: ['post_vote'], correlationId: 'ref-9' };
+      }
       return { text: 'Three options are on the table.' };
     },
     chatStream: (() => undefined) as never,
@@ -183,6 +188,14 @@ describe('#2090 agentTurn@2', () => {
     const outcome = await h.service.runTurn(REQUEST);
     assert.deepEqual(outcome, { outcome: 'failed', message: 'provider down', authorizationId: 'auth-1' });
     assert.deepEqual(h.settled, [{ id: 'auth-1', modelCalls: 2 }]);
+  });
+
+  it('ADR-0404 — a degraded turn fails with tool ids and reference, and leaves no history', async () => {
+    const h = harness({ degraded: true });
+    const outcome = await h.service.runTurn(REQUEST);
+    assert.equal(outcome.outcome, 'failed');
+    assert.match(outcome.outcome === 'failed' ? outcome.message : '', /post_vote.*ref-9.*do not repeat/);
+    assert.deepEqual(h.history.get('facilitation:mara:fac-7'), [], 'the notice is no answer to build on');
   });
 
   it('the reservation is a hard cap: the call it does not cover is not made and the turn ends refused', async () => {

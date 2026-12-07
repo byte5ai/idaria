@@ -35,6 +35,8 @@ export function routineOrchestratorOf(
   const listedSlug = speaker?.slug ?? agentSlug ?? STANDARD_AGENT_SLUG;
   return {
     runTurn: (input) => trackLiveTurn(liveTurnStartOf(listedSlug, input), () => raw.runTurn(input)),
+    // ADR-0404 — the degraded marker becomes the notice, as in `chat()`.
+    expandDegraded: (result, input) => raw.expandDegradedResult(result, input),
     ...(bundle.externalToolLoop ? { chat: (input: ChatTurnInput) => bundle.agent.chat(input) } : {}),
     ...(emitter ? { emitter } : {}),
     ...(speaker ? { speaker } : {}),

@@ -17,6 +17,7 @@
 
 import {
   formatPrincipal,
+  isChatTurnError,
   makePrincipal,
   withoutFoldedAiDisclosure,
   type ChatTurnInput,
@@ -32,6 +33,7 @@ import {
   runAsEngineTurn,
   runWithLiveTurnOrigin,
   turnContext,
+  turnFailureDetail,
   type OrchestratorRegistry,
 } from '@idaria/orchestrator';
 import type {
@@ -282,6 +284,18 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
             );
           },
         );
+        // ADR-0404 — a tool committed and a later step threw: the notice is
+        // no answer for the engine to post or keep in its history. Failed,
+        // with tool ids and the reference; the engine must not repeat it.
+        if (answer.degraded === true) {
+          const tools = (answer.committedTools ?? []).join(', ') || 'unknown';
+          const reference = answer.correlationId ? `, reference ${answer.correlationId}` : '';
+          log(`[agent-turn] turn as '${request.agentSlug}' incomplete after committed tools (${tools})${reference}`);
+          return {
+            outcome: 'failed',
+            message: `the turn did not finish after tools had already run (${tools})${reference}; do not repeat it`,
+          };
+        }
         // The engine gets the text WITHOUT the AI disclosure sentence a turn
         // folds into its answer. It posts this text through an own-identity
         // send, and the marking is decided there: the channel's AI label, or
@@ -304,8 +318,12 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
           ...(typeof turnId === 'string' ? { turnId } : {}),
         };
       } catch (err) {
+        // ADR-0404 — the log keeps the original; the plugin gets the error's
+        // own message, which for a failed turn is the fixed sentence with the
+        // reference (never the provider's text).
         const message = err instanceof Error ? err.message : String(err);
-        log(`[agent-turn] turn as '${request.agentSlug}' failed: ${message}`);
+        const reference = isChatTurnError(err) && err.correlationId ? ` (correlationId=${err.correlationId})` : '';
+        log(`[agent-turn] turn as '${request.agentSlug}' failed${reference}: ${turnFailureDetail(err)}`);
         return { outcome: 'failed', message };
       }
   };
