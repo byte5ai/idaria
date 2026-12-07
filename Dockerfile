@@ -189,6 +189,10 @@ COPY --chown=node:node middleware/src/plugins/routines/migrations ./dist/plugins
 # Auth migrations (OB-49a) — same reason as routines: tsc doesn't bundle
 # .sql, so the runtime needs them copied next to the compiled migrator.
 COPY --chown=node:node middleware/src/auth/migrations ./dist/auth/migrations
+# Common-password list of the strict password policy (ADR 0396): digests in a
+# .txt next to the compiled loader. The kernel refuses to boot in strict mode
+# without it, so a missing COPY shows at once.
+COPY --chown=node:node middleware/src/auth/password-lists ./dist/auth/password-lists
 # Profile-storage migrations — runProfileStorageMigrations scans this dir
 # at boot; tsc skips .sql so the .sql files need explicit COPY.
 COPY --chown=node:node middleware/src/profileStorage/migrations ./dist/profileStorage/migrations

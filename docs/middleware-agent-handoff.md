@@ -4834,9 +4834,25 @@ Geräte-Cookie. Admin-Passwort-Reset und Reaktivierung (`PATCH status: 'active'`
 `routes/adminUsers.ts` rufen `clearAccount` mit dem gefalteten Konto-Schlüssel (alle
 Schreibweisen); Anlegen, Reset, jede Statusänderung und Löschen rufen
 `loginDevices.forget` mit dem Geräte-Schlüssel. `LocalPasswordProvider` lehnt Passwörter
-über 1024 Zeichen vor dem Users-Lookup ab. Dieselbe Grenze (`auth/passwordPolicy.ts`,
-UTF-16-Codeeinheiten, Minimum 8) prüfen Setup-Wizard, Admin-Anlage, Admin-Reset und der
-Env-Seed, bevor sie hashen oder schreiben. Die erste Ablehnung pro (Schicht, Client)
+über 1024 Zeichen vor dem Users-Lookup ab. Dieselbe Obergrenze und die Passwort-Policy
+(`auth/passwordPolicy.ts`, ADR 0396) prüfen Setup-Wizard, Admin-Anlage, Admin-Reset und der
+Env-Seed, bevor sie hashen oder schreiben. Die Policy hat zwei Modi: `strict` (Standard
+außerhalb von `NODE_ENV=development`: mindestens 15 Zeichen, keine häufig benutzten
+Passwörter und keine Wiederholungsmuster, E-Mail, Name, `idaria` und Hostname zählen nicht
+zur Länge) und `relaxed` (mindestens 8 Zeichen, für Entwicklungs-Stacks), umschaltbar mit
+`AUTH_PASSWORD_POLICY`. Das Minimum zählt Unicode-Codepoints nach NFC, das Maximum
+UTF-16-Codeeinheiten wie die Anmeldung. Ablehnungen nennen einen Grund
+(`auth.setup_password_<grund>`, `admin_users.password_<grund>` mit `too_short`, `too_long`,
+`common`, `contains_identifier`). Die Liste häufiger Passwörter liegt als gekürzte
+SHA-256-Werte in `src/auth/password-lists/` (Skript `scripts/build-common-passwords.mjs`); fehlt sie,
+startet der Kernel im Modus `strict` nicht. Die Anmeldung lehnt ein Bestandspasswort nie ab:
+Erfüllt es die aktive Policy nicht, setzt `LocalPasswordProvider` nach erfolgreicher Prüfung
+`users.password_below_policy_at` (Auth-Migration `0004`) und schreibt in derselben SQL-Anweisung einmal die Audit-Zeile
+`auth.password_below_policy`; ein Reset löscht die Markierung. Die aktive Policy liefert
+`GET /api/v1/admin/auth/password-policy` (Session nötig); das öffentliche
+`GET /api/v1/auth/providers` nennt nur Mindest- und Höchstlänge und nur, solange der
+Setup-Wizard offen ist. Im Modus `relaxed` warnt der Kernel bei jedem Start im Log, das
+öffentliche `/health` sagt dazu nichts (ADR 0148). Die erste Ablehnung pro (Schicht, Client)
 und Minute schreibt eine Logzeile und eine Audit-Zeile `auth.login_rate_limited`, beide
 ohne das Konto. Boot-Wiring: `createLoginGuard` in `index.ts`, ein Limiter und ein
 Geräte-Cookie-Register (`devices`) pro Prozess, dieselben für Auth-Router und
@@ -6251,7 +6267,8 @@ Siehe §3 „Ersteinrichtung `POST /api/v1/auth/setup`“ und `docs/security-arc
 | `ADMIN_SETUP_TOKEN` | Setup-Token, das der Wizard im Body-Feld `setup_token` verlangt. 16 bis 512 Zeichen (sonst bricht der Boot mit Config-Fehler ab), ein leerer Wert gilt als nicht gesetzt (`optionalNonEmpty`). Nicht gesetzt: Die Middleware generiert beim Start ein Token, speichert es in `platform_settings` (gleich auf allen Replicas und über Neustarts, bis der erste Admin existiert) und loggt es einmal pro Start (`setup token: …`). Ein gesetzter Wert wird nie geloggt. Wer den Wert vor dem ersten Start kennen will (etwa für ein Deploy-Skript), setzt ihn selbst (`openssl rand -base64 24`). |
 | `IDARIA_DESKTOP_EMBEDDED` | `true`/`false`, Default `false`. Setzt **nur** der Supervisor der Desktop-App. Zusammen mit einer Loopback-`HOST` braucht der Wizard kein Token. Allein wirkt der Schalter nicht, und `HOST=127.0.0.1` ohne ihn auch nicht (Reverse-Proxy auf demselben Host). Nicht auf Servern setzen. |
 | `HOST` | Bind-Adresse des Kernels, Default `::`. Für die Setup-Token-Ausnahme zählt nur eine literale Loopback-Adresse (`127.0.0.0/8`, `::1`, `::ffff:127.x`), kein `localhost`. |
-| `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD`, `ADMIN_BOOTSTRAP_DISPLAY_NAME` | Deklarativer Seed statt Wizard: Ist die `users`-Tabelle beim Boot leer und sind E-Mail und Passwort (8 bis 1024 Zeichen) gesetzt, legt der Boot diesen Admin über `createFirstAdmin` an. Der Wizard bleibt dann zu. Ungültige Werte loggen den Grund und fallen auf den Wizard zurück. Ein Passwort über 1024 Zeichen stoppt dagegen den Boot, bevor ein Konto entsteht, weil die Anmeldung es ablehnen würde. |
+| `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD`, `ADMIN_BOOTSTRAP_DISPLAY_NAME` | Deklarativer Seed statt Wizard: Ist die `users`-Tabelle beim Boot leer und sind E-Mail und Passwort gesetzt, legt der Boot diesen Admin über `createFirstAdmin` an. Der Wizard bleibt dann zu. Das Passwort folgt der Passwort-Policy (`AUTH_PASSWORD_POLICY`). Ungültige Werte loggen den Grund (nie den Wert) und fallen auf den Wizard zurück. Ein Passwort über 1024 Zeichen stoppt dagegen den Boot, bevor ein Konto entsteht, weil die Anmeldung es ablehnen würde. |
+| `AUTH_PASSWORD_POLICY` | `strict` oder `relaxed`, Passwort-Policy für lokale Konten (ADR 0396), angewendet von Wizard, Admin-Anlage, Admin-Reset und `ADMIN_BOOTSTRAP_PASSWORD`. `strict`: mindestens 15 Zeichen, kein häufig benutztes Passwort, kein Wiederholungsmuster; E-Mail, Name, `idaria` und Hostname zählen nicht zur Länge. `relaxed`: mindestens 8 Zeichen, nur für Entwicklungs-Stacks. Nicht gesetzt: `relaxed` unter `NODE_ENV=development`, sonst `strict` (ausgeliefertes Image und Desktop-App sind `strict`). `relaxed` schreibt bei jedem Start eine Warnung ins Log, die Admin-UI zeigt sie an. Bestandskonten melden sich weiter an und werden beim nächsten Sign-in markiert, wenn ihr Passwort die Policy nicht erfüllt. |
 
 ### Anmelde-Rate-Limit
 
