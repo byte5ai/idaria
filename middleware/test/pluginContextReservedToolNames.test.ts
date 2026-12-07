@@ -173,6 +173,28 @@ describe('reserved kernel tool names (#2511)', () => {
     assert.equal(registry.has('execute'), false);
   });
 
+  it('reserves the Privacy-Shield exempt plugin tools for their bundled provider', () => {
+    for (const [name, provider] of [
+      ['render_diagram', '@idaria/diagrams'],
+      ['create_xlsx', '@idaria/plugin-office'],
+      ['create_docx', '@idaria/plugin-office'],
+    ] as const) {
+      const registry = new NativeToolRegistry();
+      assert.throws(
+        () => makeCtx('@acme/other', 'installed', registry).tools.register(spec(name) as never, handler),
+        ReservedKernelToolNameError,
+        name,
+      );
+      assert.throws(
+        () => makeCtx('@idaria/memory', 'bundled', registry).tools.register(spec(name) as never, handler),
+        ReservedKernelToolNameError,
+        `${name} by another bundled module`,
+      );
+      makeCtx(provider, 'bundled', registry).tools.register(spec(name) as never, handler);
+      assert.equal(registry.get(name)?.agentId, provider);
+    }
+  });
+
   it('the Builder refuses a kernel tool name in the spec already', () => {
     for (const name of ['execute', 'publish', 'consult', 'manage_routine', 'book_meeting']) {
       assert.equal(isReservedToolId(name).reserved, true, name);

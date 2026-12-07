@@ -611,7 +611,10 @@ export class ToolDispatchService {
     // auditable allowlist the orchestrator uses.
     // The exemption covers the normal result only: an exempt tool's `Error:`
     // text takes the same redaction as below.
-    if (isInternExemptCall(name, input)) {
+    // #2511 — the plugin whose registration served the call, as in
+    // `dispatchInner` (a native handler wins over a domain tool).
+    const served = this.deps.nativeTools.get(name);
+    if (isInternExemptCall(name, input, served?.handler !== undefined ? served.agentId : undefined)) {
       if (isGuardedControlFlowResult(result, authPromptMint)) {
         return fromToolError(
           await guardControlFlowResult({

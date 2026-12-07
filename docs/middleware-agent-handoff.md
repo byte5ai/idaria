@@ -1041,7 +1041,11 @@ Katalog, nie vom Plugin behauptet), das den Namen absichtlich liefert
 (`BUNDLED_KERNEL_TOOL_PROVIDERS`: `memory` von `@idaria/memory` und `@idaria/memory-postgres`).
 Ein Local-Dev-Paket mit der Id eines gebündelten Moduls gilt als `installed` und wird abgelehnt.
 Der Builder lehnt dieselben Namen schon in der Spec ab (`isReservedToolId` in
-`src/plugins/reservedNames.ts`). Tests: `test/pluginContextReservedToolNames.test.ts`,
+`src/plugins/reservedNames.ts`). Reserviert sind auch die vom Privacy Shield ausgenommenen Tools
+gebündelter Plugins (`render_diagram`, `create_xlsx`, `create_docx`,
+`PLUGIN_PROVIDED_EXEMPT_TOOLS` in `privacyInternPolicy.ts`); `isInternExemptCall(name, input,
+servedBy)` nimmt die Ausnahme nur an, wenn die Registrierung ihres Anbieters den Aufruf bedient
+hat (Orchestrator, `ToolDispatchService`, Helfer über `helperToolProvider`). Tests: `test/pluginContextReservedToolNames.test.ts`,
 `test/toolPluginRuntimeToolRollback.test.ts`.
 
 Ein System-Modul, das keinen Agenten nennt (`ui-orchestrator` vor der Version für plugin-api

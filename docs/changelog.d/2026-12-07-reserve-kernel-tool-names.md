@@ -9,5 +9,9 @@ activation fails with `ReservedKernelToolNameError`, like a duplicate name, and 
 registered before are rolled back. Only the bundled module that provides the tool by design
 still registers it (`memory` from `@idaria/memory` and `@idaria/memory-postgres`); the origin
 comes from the catalogue, so an upload or local-dev package that reuses a bundled id is
-refused. The Builder refuses the same names in a spec (`isReservedToolId`). No plugin in the
+refused. The Builder refuses the same names in a spec (`isReservedToolId`). The tools of
+bundled plugins whose results the Privacy Shield hands over unmasked (`render_diagram`,
+`create_xlsx`, `create_docx`) are reserved for their providers the same way, and the shield
+applies that exemption only to a call the provider's own registration served
+(`PLUGIN_PROVIDED_EXEMPT_TOOLS`, `isInternExemptCall(name, input, servedBy)`). No plugin in the
 idaria repositories registers such a name. No migration, no new environment variable.

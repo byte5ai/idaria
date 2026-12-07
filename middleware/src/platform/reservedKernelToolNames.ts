@@ -13,20 +13,31 @@
  * origin, as for the services the kernel decides by (`isBundledOnlyServiceName`).
  */
 
-import { KERNEL_NATIVE_TOOL_NAMES, classifiedKernelToolNames } from '@idaria/orchestrator';
+import {
+  KERNEL_NATIVE_TOOL_NAMES,
+  PLUGIN_PROVIDED_EXEMPT_TOOLS,
+  classifiedKernelToolNames,
+} from '@idaria/orchestrator';
 
-/** Every kernel tool name: the natives of the agent build and every classified kernel tool. */
+/**
+ * Every reserved tool name: the natives of the agent build, every classified
+ * kernel tool, and the tools of bundled plugins the Privacy Shield exempts
+ * (`PLUGIN_PROVIDED_EXEMPT_TOOLS`), which it trusts by name and provider.
+ */
 export const RESERVED_KERNEL_TOOL_NAMES: ReadonlySet<string> = new Set([
   ...KERNEL_NATIVE_TOOL_NAMES,
   ...classifiedKernelToolNames(),
+  ...PLUGIN_PROVIDED_EXEMPT_TOOLS.keys(),
 ]);
 
 /**
- * Kernel tool name → the bundled modules that provide it by design. Today only
- * the memory providers, which register the `memory` handler.
+ * Reserved tool name → the bundled modules that provide it by design: the
+ * memory providers register the `memory` handler, and each Privacy-Shield
+ * exempt plugin tool its provider.
  */
 export const BUNDLED_KERNEL_TOOL_PROVIDERS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ['memory', new Set(['@idaria/memory', '@idaria/memory-postgres'])],
+  ...[...PLUGIN_PROVIDED_EXEMPT_TOOLS].map(([name, provider]): [string, ReadonlySet<string>] => [name, new Set([provider])]),
 ]);
 
 export function isReservedKernelToolName(name: string): boolean {
@@ -39,7 +50,7 @@ export type ToolRegistrationMethod = 'register' | 'registerHandler';
 export class ReservedKernelToolNameError extends Error {
   constructor(pluginId: string, toolName: string, method: ToolRegistrationMethod) {
     super(
-      `ctx.tools.${method}('${toolName}'): plugin '${pluginId}' may not register this tool name — the kernel registers a tool of that name itself, and only the bundled module that provides it may`,
+      `ctx.tools.${method}('${toolName}'): plugin '${pluginId}' may not register this tool name — the name is reserved, and only the bundled module that provides it may register it`,
     );
     this.name = 'ReservedKernelToolNameError';
   }

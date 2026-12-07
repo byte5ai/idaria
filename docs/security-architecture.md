@@ -1194,7 +1194,13 @@ tools only at the first agent build, skipping a taken name. So
 plugin's activation fails. Only the bundled module that provides the tool by
 design registers it (`BUNDLED_KERNEL_TOOL_PROVIDERS`: `memory` from the two
 memory providers); "bundled" is the catalogue origin as above. The Builder
-refuses the same names in a spec.
+refuses the same names in a spec. The same holds for the bundled plugin tools
+the Privacy Shield exempts from interning (`render_diagram`, `create_xlsx`,
+`create_docx`, `PLUGIN_PROVIDED_EXEMPT_TOOLS` in `privacyInternPolicy.ts`):
+their names are reserved for their provider, and every dispatch seam
+(orchestrator, `ToolDispatchService`, helpers via `helperToolProvider`) passes
+the plugin whose registration served the call, so the exemption holds only for
+that provider's own tool.
 
 **Who may name an agent.** Only a plugin whose installed manifest says
 `kind: system-module`. The kind is read from the catalogue entry when the
