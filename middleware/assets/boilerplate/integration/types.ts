@@ -60,11 +60,15 @@ export interface PluginContext {
   readonly uiRoutes: {
     register(descriptor: UiRouteDescriptorInput): () => void;
   };
-  /** HTTP client with manifest-enforced outbound allow-listing and
-   *  per-plugin rate limiting (60 requests/min). Present iff the manifest
-   *  declares `permissions.network.outbound` with at least one host. Calls
-   *  to undeclared hosts throw `HttpForbiddenError`; rate-limit breaches
-   *  throw `HttpRateLimitError`.
+  /** HTTP client with manifest-enforced outbound allow-listing and a
+   *  per-plugin request budget: 60 requests/min, or what the manifest
+   *  declares as `permissions.network.rate_limit_per_minute` (the kernel
+   *  caps it at 600). Present iff the manifest declares
+   *  `permissions.network.outbound` with at least one host. Calls to
+   *  undeclared hosts throw `HttpForbiddenError`; budget breaches throw
+   *  `HttpRateLimitError`. TLS is always verified; for a host with a
+   *  private CA the OPERATOR adds the certificate per plugin and host
+   *  (ADR-0395), a plugin cannot.
    *
    *  Prefer `ctx.http.fetch(url, init)` over the global `fetch` so the
    *  plugin stays future-proof — a hardening pass may block global fetch
@@ -274,7 +278,8 @@ export interface UiRouteDescriptorInput {
 // ---------------------------------------------------------------------------
 
 /** Outbound-allowlisted fetch. Same shape as global `fetch`; unknown hosts
- *  throw `HttpForbiddenError`, rate-limit breaches throw `HttpRateLimitError`. */
+ *  throw `HttpForbiddenError`, rate-limit breaches throw `HttpRateLimitError`.
+ *  A redirect is followed only to a host on the allow-list. */
 export interface HttpAccessor {
   fetch(url: string, init?: RequestInit): Promise<Response>;
 }
