@@ -12975,6 +12975,12 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
   `main` beschränken (npm prüft nur den Dateinamen, nicht den Branch); je Paket „disallow
   tokens“; dann `NPM_PUBLISH_ENABLED=true` setzen. Kein `NPM_TOKEN`. Der Publish-Job setzt
   den Platzhalter nicht voraus und ersetzt ihn als `latest`.
+- **Stand 2026-12-07:** Bootstrap erledigt. Org `idaria` mit 2FA, je Paket ein Platzhalter
+  (`latest` zeigt darauf), vier Trusted Publisher `byte5ai/idaria` / `auto-release.yml` /
+  Environment `npm-publish` (nur „npm publish“, Token-Publish gesperrt), GitHub-Environment
+  `npm-publish` nur für `main`. npm führt die Konfiguration als „pending validation“: der
+  erste echte Publish muss bis **2026-12-09 08:56 UTC** laufen, sonst die Trusted Publisher
+  neu anlegen. `NPM_PUBLISH_ENABLED` ist noch nicht gesetzt.
 - **Kernel unverändert:** Der Kernel installiert nie von npm; Plugins laufen weiter gegen die
   Workspace-Pakete im Image (`ensureHostNodeModulesLink`, `checkCoreCompat`).
 - **Offen:** Umstellung der Plugin-Repos (Pilot, Wellen), `compat.core`-Prüfung in deren
