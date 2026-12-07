@@ -53,6 +53,7 @@ import {
   isDeprecatedMcpTransport,
   isMcpConfigEnvUnavailable,
   looksUnauthorized,
+  stdioEnvKeyRefusal,
   McpManager,
   mcpNativeToolName,
   mcpNativeToolNameCollision,
@@ -4492,7 +4493,22 @@ export function mcpNode(s: McpServerRow) {
         : s.configSchema.length > 0
           ? s.configSchema
           : deriveMcpConfigSchema(s.endpoint, s.headers),
+    /** #2529 / ADR-0402 — stored stdio config keys the spawn check refuses
+     *  (saved before the check, or imported); the server cannot start until
+     *  the operator removes them. Always empty for http/sse. */
+    refusedEnvKeys: stdioRefusedEnvKeys(s),
   };
+}
+
+/** #2529 — the stored stdio config keys `stdioEnvKeyRefusal` refuses, with why. */
+export function stdioRefusedEnvKeys(
+  s: Pick<McpServerRow, 'transport' | 'configSchema'>,
+): Array<{ key: string; reason: 'reserved' | 'invalid' }> {
+  if (s.transport !== 'stdio') return [];
+  return s.configSchema.flatMap((f) => {
+    const reason = stdioEnvKeyRefusal(f.key);
+    return reason ? [{ key: f.key, reason }] : [];
+  });
 }
 
 function scheduleNode(s: ScheduleRow) {
