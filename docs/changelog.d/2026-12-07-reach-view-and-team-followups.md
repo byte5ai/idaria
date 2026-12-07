@@ -25,3 +25,7 @@ A member bot the kernel asked for, whose request timed out and whose lead left t
 ### Fixed — kernel-written lines in member text, variants (#2459)
 
 `asContributionData` (consultation) and `asJudgeData` (identity judge) fold compatibility forms (NFKC), drop invisible format characters and read `-`/`_` as word separators before they neutralise the kernel's header and part-title spellings. Look-alike letters of other scripts remain the residual risk ADR-0387 accepts.
+
+### Changed — review follow-ups and ADR 0401 (#2459)
+
+The broad-reach lock wraps the handler and is released when it settles (at most after 60 s), not when the response closes. The `brc2` token also binds read/write of every exposed team member's systems. The instance default stays a holder in the plugin MCP grant check: its stored rows become live when the instance entry moves. Only a `failed` row written within the last ten minutes is marked as still open; a call still running for the member decides over an old row; a bot that arrives during a call that then times out counts as the kernel's. Member text is folded only to find variants and is passed on as written otherwise. ADR 0401 (Proposed) records what the token binds, the in-process lock with its single-process limit, kernel capabilities as reach that never makes a reach broad, and how the checks count the instance default's stored grants.
