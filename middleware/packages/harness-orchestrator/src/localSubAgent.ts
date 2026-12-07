@@ -11,6 +11,7 @@ import { throwIfAskAborted, type AskObserver, type AskOptions } from './tools/do
 import {
   fieldExemptModelCopy,
   internFailedNotice,
+  helperToolProvider,
   isInternExemptCall,
   runsOnModelInput,
 } from './privacyInternPolicy.js';
@@ -734,7 +735,7 @@ export class LocalSubAgent {
       // first so it wins over every other branch. The exemption covers the
       // normal result only: an exempt tool's `Error:` text takes the same
       // redaction as below, like on the orchestrator's dispatch.
-      if (isInternExemptCall(toolName, input)) {
+      if (isInternExemptCall(toolName, input, helperToolProvider(tool))) {
         if (isGuardedControlFlowResult(result, authPromptMint)) {
           return {
             output: await guardControlFlowResult({

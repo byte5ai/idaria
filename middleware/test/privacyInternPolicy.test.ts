@@ -4,10 +4,13 @@ import { describe, it } from 'node:test';
 import {
   INTERN_EXEMPT_OPERATIONS,
   INTERN_EXEMPT_TOOLS,
+  PLUGIN_PROVIDED_EXEMPT_TOOLS,
   PROMPT_MASKED_UPLOAD_TOOLS,
+  helperToolProvider,
   isInternExemptCall,
   isInternExemptTool,
   isPromptMaskedUploadCall,
+  recordHelperToolProvider,
   runsOnModelInput,
 } from '@idaria/orchestrator/dist/privacyInternPolicy.js';
 
@@ -98,30 +101,30 @@ describe('privacyInternPolicy', () => {
 
   describe('per-operation exemptions (ADR-0197, #1866)', () => {
     it('exempts query_dataset metadata operations, never query_rows', () => {
-      assert.equal(isInternExemptCall('query_dataset', { query: 'list_datasets' }), true);
+      assert.equal(isInternExemptCall('query_dataset', { query: 'list_datasets' }, undefined), true);
       assert.equal(
-        isInternExemptCall('query_dataset', { query: 'get_schema', dataset_id: 'x' }),
+        isInternExemptCall('query_dataset', { query: 'get_schema', dataset_id: 'x' }, undefined),
         true,
       );
       assert.equal(
-        isInternExemptCall('query_dataset', { query: 'query_rows', dataset_id: 'x' }),
+        isInternExemptCall('query_dataset', { query: 'query_rows', dataset_id: 'x' }, undefined),
         false,
       );
     });
 
     it('fails closed on a missing or malformed operation', () => {
       for (const input of [undefined, null, 'list_datasets', {}, { query: 7 }, { query: 'LIST_DATASETS' }]) {
-        assert.equal(isInternExemptCall('query_dataset', input), false, JSON.stringify(input));
+        assert.equal(isInternExemptCall('query_dataset', input, undefined), false, JSON.stringify(input));
       }
     });
 
     it('does not grant an operation of one tool to another', () => {
-      assert.equal(isInternExemptCall('dynamics_query', { query: 'list_datasets' }), false);
+      assert.equal(isInternExemptCall('dynamics_query', { query: 'list_datasets' }, undefined), false);
     });
 
     it('keeps whole-tool exemptions independent of the input', () => {
-      assert.equal(isInternExemptCall('memory', undefined), true);
-      assert.equal(isInternExemptCall('render_diagram', { kind: 'mermaid' }), true);
+      assert.equal(isInternExemptCall('memory', undefined, undefined), true);
+      assert.equal(isInternExemptCall('render_diagram', { kind: 'mermaid' }, '@idaria/diagrams'), true);
     });
 
     it('lists exactly the documented operations (no drift)', () => {
@@ -129,6 +132,55 @@ describe('privacyInternPolicy', () => {
         [...INTERN_EXEMPT_OPERATIONS].map(([tool, rule]) => [tool, rule.field, [...rule.operations].sort()]),
         [['query_dataset', 'query', ['get_schema', 'list_datasets']]],
       );
+    });
+  });
+
+  describe('plugin-provided exempt tools hold only for their provider (#2511)', () => {
+    it('names the bundled provider of each, and each is an exempt tool', () => {
+      assert.deepEqual([...PLUGIN_PROVIDED_EXEMPT_TOOLS].sort(), [
+        ['create_docx', '@idaria/plugin-office'],
+        ['create_xlsx', '@idaria/plugin-office'],
+        ['render_diagram', '@idaria/diagrams'],
+      ]);
+      for (const name of PLUGIN_PROVIDED_EXEMPT_TOOLS.keys()) assert.ok(INTERN_EXEMPT_TOOLS.has(name), name);
+    });
+
+    it('is exempt when its provider served the call, interned otherwise', () => {
+      for (const [name, provider] of PLUGIN_PROVIDED_EXEMPT_TOOLS) {
+        assert.equal(isInternExemptCall(name, {}, provider), true, name);
+        assert.equal(isInternExemptCall(name, {}, undefined), false, `${name} from no registration`);
+        assert.equal(isInternExemptCall(name, {}, '@acme/other'), false, `${name} from another plugin`);
+      }
+    });
+
+    it('leaves the kernel tools exempt as before', () => {
+      assert.equal(isInternExemptCall('ask_user_choice', {}, undefined), true);
+      assert.equal(isInternExemptCall('memory', {}, '@idaria/memory'), true);
+    });
+
+    it('a helper tool counts as served by the plugin recorded for it, else by none', () => {
+      const adapted = {};
+      const own = {};
+      recordHelperToolProvider(adapted, '@idaria/plugin-office');
+      recordHelperToolProvider(own, undefined);
+      assert.equal(helperToolProvider(adapted), '@idaria/plugin-office');
+      assert.equal(helperToolProvider(own), undefined);
+      assert.equal(isInternExemptCall('create_xlsx', {}, helperToolProvider(own)), false);
+    });
+
+    it('a registry tool adapted for a helper carries the plugin of its registration', async () => {
+      const { NativeToolRegistry } = await import('@idaria/orchestrator');
+      const { adaptNativeToolForSubAgent } = await import('../src/agents/subAgentToolHydration.js');
+      const registry = new NativeToolRegistry();
+      const spec = { name: 'create_xlsx', description: 'x', input_schema: { type: 'object' as const, properties: {} } };
+      registry.register('create_xlsx', { handler: async () => 'ok', spec, agentId: '@idaria/plugin-office' });
+      registry.register('plain_tool', { handler: async () => 'ok', spec: { ...spec, name: 'plain_tool' } });
+      const memory = (() => undefined) as unknown as Parameters<typeof adaptNativeToolForSubAgent>[2];
+      const office = adaptNativeToolForSubAgent(registry, 'create_xlsx', memory);
+      const plain = adaptNativeToolForSubAgent(registry, 'plain_tool', memory);
+      assert.ok(office && plain);
+      assert.equal(helperToolProvider(office), '@idaria/plugin-office');
+      assert.equal(helperToolProvider(plain), undefined);
     });
   });
 
