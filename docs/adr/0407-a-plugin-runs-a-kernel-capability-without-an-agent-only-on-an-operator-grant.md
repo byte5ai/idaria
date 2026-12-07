@@ -256,8 +256,9 @@ origin that ADR-0393 avoided for kinds.
   [ADR-0048](0048-one-ingest-pipeline-and-error-contract.md) — the one ingest pipeline the
   update confirmation lives in.
 - Code: `runInPluginSandbox`, `currentPluginSandboxScope`, `isReservedPluginSandboxScope`
-  (`middleware/packages/harness-orchestrator/src/tools/pluginSandboxScope.ts`, read in
-  `executeTool.ts` and `publishTool.ts`), `parseKernelCapabilitiesDeclaration`, `AGENTLESS_GRANTABLE_KERNEL_CAPABILITIES`,
+  (`middleware/packages/harness-orchestrator/src/tools/pluginSandboxScope.ts`, read by
+  `resolveSandboxScopeKey` in `sandboxScopeKey.ts`, which `execute`, `publish` and
+  `publish_rollback` share), `parseKernelCapabilitiesDeclaration`, `AGENTLESS_GRANTABLE_KERNEL_CAPABILITIES`,
   `readKernelCapabilityGrant`, `pruneUndeclaredKernelCapabilityGrants`
   (`middleware/src/platform/pluginKernelCapabilityGrants.ts`), `PluginKernelCapabilityGrantStore`
   (`middleware/src/platform/pluginKernelCapabilityGrantStore.ts`),
@@ -267,3 +268,12 @@ origin that ADR-0393 avoided for kinds.
   `PackageUploadService.ingest`, `decideToolInvoke`
   (`middleware/src/platform/toolInvokeGrant.ts`), migration
   `middleware/migrations/0137_plugin_kernel_capability_grants.sql`.
+- Follow-ups after acceptance (#2521–#2524, no change to the decision): a call of `execute`,
+  `publish` or `publish_rollback` outside any turn is refused unless the kernel states the
+  scope, and `publish_rollback` checks ownership with or without sharing (#2521); the plugin's
+  own sandbox is torn down on uninstall and on revoke of `kernel:sandbox`
+  (`createPluginSandboxTeardown`, #2522), which settles the follow-up named under Consequences;
+  the grant is read only for a call on the plugin's own account and gives up after
+  `KERNEL_CAPABILITY_GRANT_READ_TIMEOUT_MS`, failing closed (#2523); `onMigrate` runs without
+  the grant, because the hook runs before the operator confirmed the new version
+  (`createMigrationContext`, #2524).

@@ -74,5 +74,10 @@ Grenzen wie für `integration` (dort ausführlicher):
   das einen Baum benutzt, besitzt ihn.
 - **`graphPool` (ADR-0255):** nur mit `permissions.sql` und Operator-Grant,
   und nur für die eigenen Tabellen; Kernel-Tabellen wirft `SqlTableRefusedError`.
+- **Kernel-Capabilities ohne Agent (ADR-0407):** `permissions.kernel_capabilities`
+  (heute nur `kernel:sandbox`) wirkt erst nach dem Operator-Grant und nur zur
+  Laufzeit. In `onMigrate` gilt kein Grant: der Hook läuft beim Update, bevor
+  der Operator die neue Version bestätigt hat, und ein Kernel-Tool wird dort
+  abgelehnt.
 - **Recall- und Kurationsdienste (ADR-0257)** sind kernel-only;
   `entityRefBus` erlaubt nur `publish`.

@@ -2067,11 +2067,18 @@ export interface CreateMigrationContextOptions extends CreatePluginContextOption
  * `previousConfig` + resolution chain). Hook authors who need v2-manifest
  * guarantees should rely on `previousConfig` and return the merged result —
  * do not trust `ctx.config.get` to reflect v2 yet.
+ *
+ * #2524 (ADR-0407) — no kernel capability without an agent here. The hook
+ * runs during install/update, before the operator has confirmed or granted
+ * the new version's kernel capabilities, so the context is built without the
+ * grant store, whatever the caller passes: `ctx.tools.invoke` of a kernel
+ * capability tool is refused as for an ungranted plugin.
  */
 export function createMigrationContext(
   opts: CreateMigrationContextOptions,
 ): MigrationContext {
-  const base = createPluginContext(opts);
+  const { kernelCapabilityGrantStore: _noGrantDuringMigration, ...contextOpts } = opts;
+  const base = createPluginContext(contextOpts);
   const { agentId, vault } = opts;
 
   const secrets: SecretsReadWriteAccessor = {

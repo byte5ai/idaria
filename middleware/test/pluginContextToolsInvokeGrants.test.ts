@@ -26,7 +26,7 @@ import { buildForAgent } from '../packages/harness-orchestrator/src/registry/app
 import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import type { Plugin } from '../src/api/admin-v1.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
-import { createPluginContext } from '../src/platform/pluginContext.js';
+import { createMigrationContext, createPluginContext } from '../src/platform/pluginContext.js';
 import type { PluginKernelCapabilityGrantStore } from '../src/platform/pluginKernelCapabilityGrantStore.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 
@@ -157,7 +157,7 @@ function catalogFor(manifest: CallerManifest, callerInCatalog: boolean): PluginC
 }
 
 interface Harness {
-  readonly ctx: ReturnType<typeof createPluginContext>;
+  readonly ctx: Pick<ReturnType<typeof createPluginContext>, 'tools' | 'services'>;
   /** `agentId`: the agent the plugin names for the call (`options.agentId`). */
   readonly invoke: (name: string, agentId?: string) => Promise<string>;
   /** Runs `fn` inside a turn the orchestrator of `slug` opened. */
@@ -183,6 +183,8 @@ function harness(
     operatorGrants?: readonly string[];
     /** #2523 — the grant read rejects, as a database that is down would. */
     grantReadFails?: boolean;
+    /** #2524 — the context an `onMigrate` hook gets instead of the runtime one. */
+    migration?: boolean;
   } = {},
 ): Harness {
   const nativeToolRegistry = new NativeToolRegistry();
@@ -278,7 +280,7 @@ function harness(
     });
   }
 
-  const ctx = createPluginContext({
+  const ctxOpts: CtxOpts = {
     agentId: CALLER,
     vault: { get: async () => undefined, listKeys: async () => [] } as unknown as CtxOpts['vault'],
     registry: {
@@ -301,7 +303,11 @@ function harness(
     uiRouteCatalog: {} as unknown as CtxOpts['uiRouteCatalog'],
     logger: () => {},
     kernelCapabilityGrantStore,
-  });
+  };
+  const ctx =
+    opts.migration === true
+      ? createMigrationContext({ ...ctxOpts, fromVersion: '1.0.0', toVersion: '1.1.0', previousConfig: {} })
+      : createPluginContext(ctxOpts);
   const invoke = (name: string, agentId?: string): Promise<string> => {
     const fn = ctx.tools.invoke;
     assert.ok(fn, 'ctx.tools.invoke must be present');
@@ -808,6 +814,15 @@ describe('ADR-0407 — a kernel capability the operator granted the plugin', () 
     const h = harness({ ...declaring, kind: 'system-module' }, { operatorGrants: [SANDBOX] });
     assert.equal(await h.invoke(EXECUTE), 'execute: ok');
     assert.deepEqual(h.executeScopes, [`plugin:${CALLER}`]);
+  });
+
+  it('#2524 — is not in effect in onMigrate: the hook runs before the operator granted the new version', async () => {
+    const h = harness(declaring, { operatorGrants: [SANDBOX], migration: true });
+    await assertRefused(h, () => h.invoke(EXECUTE), NEEDS_AGENT);
+    assert.equal(h.grantReads(), 0, 'the migration context has no grant store to read');
+    // The same plugin, granted, runs it at runtime.
+    const runtime = harness(declaring, { operatorGrants: [SANDBOX] });
+    assert.equal(await runtime.invoke(EXECUTE), 'execute: ok');
   });
 
   it("#2523 — is read only where it can decide: on the plugin's own account", async () => {
