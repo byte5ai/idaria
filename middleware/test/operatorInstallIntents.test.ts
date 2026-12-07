@@ -6,7 +6,11 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { OPERATOR_INSTALL_INTENT_TTL_MS, OperatorInstallIntents } from '../src/agentTeams/operatorInstallIntents.js';
+import {
+  OPERATOR_INSTALL_INTENT_TTL_MS,
+  OperatorInstallIntents,
+  operatorOfKernelInstall,
+} from '../src/agentTeams/operatorInstallIntents.js';
 
 describe('operator install intents', () => {
   it('is taken once, for the agent and room it was noted for', () => {
@@ -37,5 +41,50 @@ describe('operator install intents', () => {
     intents.note('lead', 'teams', 'team-1', 'user:olga@example.org');
     clock.now = 1_001;
     assert.equal(intents.take('lead', 'teams', ['team-1']), undefined);
+  });
+});
+
+describe('#2459 N3 — operatorOfKernelInstall', () => {
+  const OLGA = 'user:olga@example.org';
+  const evidence = (running: string | null, recorded: string[] | undefined) => ({
+    runningRoom: () => running,
+    recordedRooms: () => Promise.resolve(recorded),
+  });
+
+  it('counts the note while the kernel install into that room runs', async () => {
+    const intents = new OperatorInstallIntents(() => 0);
+    intents.note('lead', 'teams', 'team-1', OLGA);
+    assert.equal(await operatorOfKernelInstall(intents, evidence('TEAM-1', []), 'lead', 'teams', ['team-1']), OLGA);
+  });
+
+  it('counts the note when the install into that room is recorded', async () => {
+    const intents = new OperatorInstallIntents(() => 0);
+    intents.note('lead', 'teams', 'team-1', OLGA);
+    assert.equal(await operatorOfKernelInstall(intents, evidence(null, ['Team-1']), 'lead', 'teams', ['scope', 'team-1']), OLGA);
+  });
+
+  it('neither running nor recorded there: no operator, and the note is used up', async () => {
+    const intents = new OperatorInstallIntents(() => 0);
+    intents.note('lead', 'teams', 'team-1', OLGA);
+    assert.equal(await operatorOfKernelInstall(intents, evidence('team-2', ['team-3']), 'lead', 'teams', ['team-1']), undefined);
+    assert.equal(intents.take('lead', 'teams', ['team-1']), undefined);
+  });
+
+  it('no note: no operator, even with the install recorded', async () => {
+    const intents = new OperatorInstallIntents(() => 0);
+    assert.equal(await operatorOfKernelInstall(intents, evidence('team-1', ['team-1']), 'lead', 'teams', ['team-1']), undefined);
+  });
+
+  it('N4: a re-install that ended without installing voids the note; an older record does not revive it', async () => {
+    const intents = new OperatorInstallIntents(() => 0);
+    intents.note('lead', 'teams', 'team-1', OLGA);
+    intents.forget('lead', 'teams', 'team-1');
+    assert.equal(await operatorOfKernelInstall(intents, evidence(null, ['team-1']), 'lead', 'teams', ['team-1']), undefined);
+  });
+
+  it('without the install store the recorded check finds nothing', async () => {
+    const intents = new OperatorInstallIntents(() => 0);
+    intents.note('lead', 'teams', 'team-1', OLGA);
+    assert.equal(await operatorOfKernelInstall(intents, evidence(undefined as never, undefined), 'lead', 'teams', ['team-1']), undefined);
   });
 });

@@ -29,6 +29,8 @@ import {
 
 import { systemAuditActor, type AuditEntryInput } from '../auth/adminAuditLog.js';
 import {
+  INVITE_STILL_OPEN,
+  INVITE_STILL_OPEN_WINDOW_MS,
   TEAM_INVITE_SETTLED,
   type AgentTeamStore,
   type TeamInviteRecord,
@@ -50,6 +52,8 @@ const MEMBER_LEFT_TEAM = 'the member left the team';
 const LEAD_DELETED = 'the lead was deleted';
 const MEMBER_DELETED = 'the member was deleted';
 const JOINED_TEAM = 'joined the team';
+/** Ends after which a member bot that still arrives has no lead to come for. */
+const GONE_LEAD: readonly string[] = [LEAD_LEFT, LEAD_DELETED, MEMBER_LEFT_TEAM];
 /** Statuses that prove a member was in the room with its lead at some point. */
 const COUPLED_ONCE: readonly TeamInviteStatus[] = ['invited', 'already_present', 'ended'];
 const DEFAULT_REMOVE_RETRY_DELAYS_MS: readonly number[] = [60_000, 300_000];
@@ -61,7 +65,7 @@ const REMOVAL_PENDING_MAX_AGE_MS = 24 * 60 * 60_000;
  * as the kernel's doing. Platforms report a join within seconds; a call that
  * timed out here may still complete there.
  */
-const KERNEL_ARRIVAL_WINDOW_MS = 10 * 60 * 1000;
+const KERNEL_ARRIVAL_WINDOW_MS = INVITE_STILL_OPEN_WINDOW_MS;
 /** Outcomes a person can settle by adding the bot themselves. */
 const WAITING_FOR_A_PERSON: readonly TeamInviteStatus[] = ['needs_human', 'failed'];
 
@@ -81,6 +85,7 @@ export interface TeamCoInviteDeps {
     | 'endOfAgent'
     | 'endOfPair'
     | 'noteOnInvite'
+    | 'claimEndedForRemoval'
     | 'settledOfMember'
     | 'notePresence'
     | 'presenceOf'
@@ -180,8 +185,11 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 }
 
 export class TeamCoInvite {
-  /** `(channelType, conversation, agent)` the kernel is bringing in right now. */
-  private readonly inFlight = new Set<string>();
+  /**
+   * `(channelType, conversation, agent)` the kernel is bringing in right now,
+   * and whether that agent's bot arrived meanwhile (#2459 N2).
+   */
+  private readonly inFlight = new Map<string, { arrived: boolean }>();
 
   constructor(private readonly deps: TeamCoInviteDeps) {}
 
@@ -239,9 +247,13 @@ export class TeamCoInvite {
       now - record.updatedAt.getTime() <= KERNEL_ARRIVAL_WINDOW_MS;
     // The kernel's doing: a call still running, one that just succeeded, or
     // one that just failed here (a timeout) and completed on the platform.
+    const flying = this.inFlight.get(this.key(channelType, conversationId, lead.id));
+    // The call's outcome decides about this arrival (`bringIn`).
+    if (flying) flying.arrived = true;
     const cameWithItsLead =
-      this.inFlight.has(this.key(channelType, conversationId, lead.id)) ||
+      flying !== undefined ||
       asMember.some((record) => (record.status === 'invited' || record.status === 'failed') && recent(record));
+    let resumed = false;
     for (const record of asMember) {
       // The bot is there now, by a person or by a call that reported late.
       // A member the kernel refused (`not_available`, `no_own_bot`,
@@ -258,7 +270,20 @@ export class TeamCoInvite {
         inviteUrl: null,
         broughtByKernel: record.status === 'failed' && recent(record),
       });
+      resumed = true;
       await this.deps.onRoomsChanged?.();
+    }
+    // #2459 N2 — the kernel's request timed out here, the lead left (or left
+    // the team, or was deleted) before the platform delivered, and the bot
+    // arrives now: it came for a lead that is gone. Taken out again, and not
+    // treated as a lead of its own.
+    // A call for it is running right now: that call decides, not an old row.
+    if (!resumed && !flying) {
+      const late = asMember.filter((record) => this.cameForAGoneLead(record) && recent(record));
+      if (late.length > 0) {
+        for (const record of late) await this.takeOutLateArrival(record);
+        return [];
+      }
     }
     // One level only: a member that came with its lead does not bring a team
     // of its own. A person who adds that member themselves does, also later
@@ -289,13 +314,44 @@ export class TeamCoInvite {
       const before = existing.find(
         (record) => record.leadAgentId === lead.id && record.memberAgentId === member.id,
       );
-      const brought = await this.bringIn(event, lead, leadChannelKey, member, inviter, before);
+      const brought = await this.bringIn(event, lead, leadChannelKey, member, inviter, before, true);
       if (brought.changed) changed = true;
       outcomes.push(brought.outcome);
+      // The lead left during the call: the other members are not asked for (#2459).
+      if (brought.outcome.record.status === 'ended') break;
     }
     if (outcomes.length > 0) await this.deps.onRoomsChanged?.();
     if (changed) await this.auditOutcomes(event, lead, invitedBy, outcomes);
     return outcomes;
+  }
+
+  /** An ended row whose kernel request was still open when its lead went (#2459 N2). */
+  private cameForAGoneLead(record: TeamInviteRecord): boolean {
+    if (record.status !== 'ended') return false;
+    const detail = record.detail ?? '';
+    return detail.includes(INVITE_STILL_OPEN) && GONE_LEAD.some((why) => detail.startsWith(why));
+  }
+
+  /**
+   * The member bot of such a row: the kernel's after all, and taken out
+   * unless another lead holds it here. Claimed only while the row is still
+   * ended: a lead back in the room meanwhile keeps its fresh row (#2459 N5).
+   */
+  private async takeOutLateArrival(record: TeamInviteRecord): Promise<void> {
+    const why = (record.detail ?? LEAD_LEFT).split(';')[0] ?? LEAD_LEFT;
+    if (await this.heldByAnotherLead(record)) return;
+    const owned = await this.deps.store.claimEndedForRemoval(record, why);
+    if (!owned) return;
+    this.deps.log?.(`[team-invite] a member bot arrived after its lead had gone (${why}); taking it out`);
+    await this.takeOut(owned, this.removalRequest(owned));
+  }
+
+  /** Is the lead's own bot present in the record's room (migration 0133)? */
+  private async leadPresent(record: TeamInviteRecord): Promise<boolean> {
+    const rooms = new Set([record.scopeId, record.conversationId].filter((id): id is string => !!id));
+    return (await this.deps.store.presenceOf(record.leadAgentId)).some(
+      (r) => r.channelType === record.channelType && ((r.scopeId !== null && rooms.has(r.scopeId)) || rooms.has(r.conversationId)),
+    );
   }
 
   /**
@@ -324,6 +380,8 @@ export class TeamCoInvite {
     member: CoInviteAgent,
     inviter: Inviter,
     before: TeamInviteRecord | undefined,
+    /** The lead's presence was noted for this arrival: its end while the call ran means the lead left. */
+    leadPresenceNoted = false,
   ): Promise<{ readonly outcome: TeamCoInviteOutcome; readonly changed: boolean }> {
     const channelType = event.channelType ?? '';
     // A settled row is not proof that the bot is still there: a channel may
@@ -339,9 +397,14 @@ export class TeamCoInvite {
     // Held until the outcome is stored, so the member's own `bot_added`
     // always finds either the running call or its record.
     const flight = this.key(channelType, event.conversationId, member.id);
-    this.inFlight.add(flight);
+    const flying = { arrived: false };
+    this.inFlight.set(flight, flying);
     try {
-      const result = await this.inviteMember(event, lead, leadChannelKey, member, inviter);
+      const asked = await this.inviteMember(event, lead, leadChannelKey, member, inviter);
+      // #2459 N2 — the call timed out here, but the member's bot arrived
+      // while it ran: the platform did it, and the bot is the kernel's.
+      const result =
+        asked.status === 'failed' && flying.arrived ? { status: 'invited' as const, detail: null, inviteUrl: null } : asked;
       const record = await this.deps.store.recordInvite({
         channelType,
         conversationId: event.conversationId,
@@ -356,6 +419,20 @@ export class TeamCoInvite {
         // a bot the kernel brought in earlier and that is still there stays its own.
         broughtByKernel: result.status === 'invited' || (result.status === 'already_present' && wasBroughtByKernel),
       });
+      // #2459 N2 — the lead left while the channel was asked (its leave
+      // ended nothing: the row did not exist yet, or held the old outcome).
+      // The fresh outcome must not couple the room without its lead.
+      // A request still open is marked, so a bot that arrives later goes again.
+      if (leadPresenceNoted && (TEAM_INVITE_SETTLED.includes(result.status) || result.status === 'failed') && !(await this.leadPresent(record))) {
+        const ended = await this.deps.store.recordInvite({
+          ...record,
+          status: 'ended',
+          detail: result.status === 'failed' ? `${LEAD_LEFT}; ${INVITE_STILL_OPEN}` : LEAD_LEFT,
+          inviteUrl: null,
+        });
+        await this.settleEnded([ended], (row) => row.detail === LEAD_LEFT);
+        return { outcome: { member, record: ended }, changed: true };
+      }
       const changed = !before || before.status !== record.status || before.broughtByKernel !== record.broughtByKernel;
       return { outcome: { member, record }, changed };
     } finally {
@@ -383,6 +460,8 @@ export class TeamCoInvite {
       readonly addedBy: string | null;
       /** The pair's record in this room, if it had one. */
       readonly before: TeamInviteRecord | undefined;
+      /** Known from the lead's presence: its end during the call means the lead left (#2459 N2). */
+      readonly fromPresence: boolean;
     }
     const roomKey = (r: { channelType: string; scopeId: string | null; conversationId: string }): string =>
       `${r.channelType}\u0000${r.scopeId ?? r.conversationId}`;
@@ -398,6 +477,7 @@ export class TeamCoInvite {
       leadRooms.set(roomKey(presence), {
         ...presence,
         before: records.find((record) => record.memberAgentId === member.id),
+        fromPresence: true,
       });
     }
     // …and for a room coupled before that table existed, the lead's
@@ -418,6 +498,7 @@ export class TeamCoInvite {
         scopeId: anchor.scopeId,
         addedBy: records.find((record) => !leadGone(record) && record.invitedBy !== null)?.invitedBy ?? null,
         before: records.find((record) => record.memberAgentId === member.id),
+        fromPresence: false,
       });
     }
     const all: TeamCoInviteOutcome[] = [];
@@ -440,7 +521,7 @@ export class TeamCoInvite {
         occurredAt: new Date((this.deps.now ?? Date.now)()).toISOString(),
         botChannelKey: leadKey,
       };
-      const brought = await this.bringIn(event, lead, normalizeAgentIdentityKey(leadKey), member, inviter, before);
+      const brought = await this.bringIn(event, lead, normalizeAgentIdentityKey(leadKey), member, inviter, before, room.fromPresence);
       all.push(brought.outcome);
       await this.deps.onRoomsChanged?.();
       await this.auditOutcomes(event, lead, inviter.principal ?? null, [brought.outcome], JOINED_TEAM);
@@ -762,8 +843,14 @@ export class TeamCoInvite {
       // A retryable failure stays marked: the timers below ask again soon,
       // the sweep later and after a restart.
       // Out of the room: the row no longer says the kernel has a bot there.
-      if (out) await this.deps.store.recordInvite({ ...record, detail, broughtByKernel: false });
-      else await this.deps.store.noteOnInvite(record, detail, retry);
+      // Only the ended row is written, never the whole row from this
+      // snapshot: a lead back in the room meanwhile keeps its fresh row (#2459 N5).
+      const corrected = await this.deps.store.noteOnInvite(record, detail, retry, out);
+      if (corrected) {
+        this.deps.log?.(
+          `[team-invite] the member bot was taken out after its lead came back; its fresh row no longer counts it as the kernel's`,
+        );
+      }
     } finally {
       this.removing.delete(flight);
     }

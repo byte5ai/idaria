@@ -117,6 +117,28 @@ test('complete() maps a text response to neutral content + usage', async () => {
   assert.deepEqual(messages[1], { role: 'user', content: 'Hi' });
 });
 
+test('complete() hands a caller signal to the SDK and keeps the one-argument call without one (ADR-0399)', async () => {
+  const calls: unknown[][] = [];
+  const client = {
+    chat: {
+      completions: {
+        create: async (...args: unknown[]) => {
+          calls.push(args);
+          return completion();
+        },
+      },
+    },
+  } as unknown as OpenAI;
+  const provider = createOpenAiProvider({ client });
+  const req = { model: 'gpt-4.1', maxTokens: 64, messages: [{ role: 'user' as const, content: [{ type: 'text' as const, text: 'Hi' }] }] };
+  await provider.complete(req);
+  assert.equal(calls[0]?.length, 1);
+  const signal = new AbortController().signal;
+  await provider.complete({ ...req, signal });
+  assert.deepEqual(calls[1]?.[1], { signal });
+  assert.equal('signal' in (calls[1]?.[0] as Record<string, unknown>), false);
+});
+
 test('complete() uses legacy max_tokens for openai-compatible servers', async () => {
   const captured: Captured = {};
   const provider = createOpenAiProvider({
