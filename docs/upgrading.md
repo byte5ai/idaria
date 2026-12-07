@@ -383,6 +383,19 @@ the call ([ADR-0393](adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md)).
   plugin that is not bundled, whatever its manifest declares
   (`ServiceNotDeclaredError`). Register tools with `ctx.tools.register`.
 - No migration, no new environment variable.
+## Next release — stdio MCP config keys are checked (ADR 0402)
+
+- The config fields of a stdio MCP server are environment variables of its process. Saving
+  them (`PUT /api/v1/operator/mcp-servers/:id/config`) now refuses a key that is not a variable
+  name (`[A-Za-z_][A-Za-z0-9_]*`) or a `{placeholder}` of the command line, a duplicate key, and a
+  reserved runtime, loader or shell variable (`MCP_STDIO_RESERVED_ENV_KEYS` and
+  `MCP_STDIO_RESERVED_ENV_PREFIXES` in `@idaria/orchestrator`): **400
+  `invalid_mcp_config_schema`** with `code` and `key`.
+- A stdio server that already carries such a key no longer starts: Discover and tool calls fail
+  with `stdio config field "<key>" cannot be set as an environment variable`. Open the server in
+  the operator UI, remove the field from its environment variables and save. Before the update:
+  `SELECT name, config_schema FROM mcp_servers WHERE transport = 'stdio'` lists the keys.
+- Removing a stdio field, or clearing its secret flag, now deletes its Vault secret.
 
 ## Next release — plugin UIs: no inline styles, no own page title (ADR 0367)
 
