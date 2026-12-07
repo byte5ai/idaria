@@ -1313,7 +1313,7 @@ describe('workforce plan: what the model reads of the inventory is bounded (#246
 
   it('cuts a template persona to known sliders and a short note, and names personas as third-party data', async () => {
     const inv = inventory({ capabilities: [capability(1, 'ready')] });
-    const view = JSON.parse(inventoryForModel(inv)) as { capabilities: { templates: { persona: Record<string, unknown> }[] }[] };
+    const view = JSON.parse(inventoryForModel(inv) ?? '{}') as { capabilities: { templates: { persona: Record<string, unknown> }[] }[] };
     const persona = view.capabilities[0]?.templates[0]?.persona;
     assert.deepEqual(persona?.['axes'], { formality: 70 });
     assert.equal((persona?.['custom_notes'] as string).length, 500);
@@ -1328,8 +1328,8 @@ describe('workforce plan: what the model reads of the inventory is bounded (#246
       ...Array.from({ length: 5 }, (_, i) => capability(i, 'ready')),
       ...Array.from({ length: 1000 }, (_, i) => capability(100 + i, 'not_installed')),
     ];
-    const text = inventoryForModel(inventory({ capabilities }));
-    assert.ok(text.length <= MAX_INVENTORY_PROMPT_CHARS, String(text.length));
+    const text = inventoryForModel(inventory({ capabilities })) ?? '';
+    assert.ok(text !== '' && text.length <= MAX_INVENTORY_PROMPT_CHARS, String(text.length));
     const view = JSON.parse(text) as { capabilities: { id: string }[]; note?: string };
     for (let i = 0; i < 5; i += 1) assert.ok(view.capabilities.some((entry) => entry.id === `@acme/p${String(i)}`));
     assert.ok(view.capabilities.length < capabilities.length);
@@ -1368,7 +1368,7 @@ describe('workforce plan: what the model reads of the inventory is bounded (#246
   });
 
   it('sends a small inventory in full', () => {
-    const text = inventoryForModel(inventory({ capabilities: [capability(1, 'not_installed')] }));
+    const text = inventoryForModel(inventory({ capabilities: [capability(1, 'not_installed')] })) ?? '';
     const view = JSON.parse(text) as { capabilities: { description?: string; templates?: { instructions?: string }[] }[]; note?: string };
     assert.equal(view.capabilities[0]?.description?.length, 300);
     assert.equal(view.capabilities[0]?.templates?.[0]?.instructions?.length, 1500);

@@ -53,14 +53,18 @@ export interface WorkforcePlanModelDeps {
  * bounded where it cannot.
  */
 export async function withAbort<T>(call: (signal: AbortSignal) => Promise<T>, ms: number, signal: AbortSignal | undefined): Promise<T> {
-  const timeout = AbortSignal.timeout(ms);
-  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  // A referenced timer, not `AbortSignal.timeout` (unreferenced): a call that
+  // holds no handle of its own must still end at the timeout instead of
+  // leaving the promise pending once the event loop has nothing else to do.
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), ms);
+  const combined = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
   let onAbort: (() => void) | undefined;
   const aborted = new Promise<never>((_, reject) => {
     onAbort = () =>
       reject(
         new Error(
-          timeout.aborted
+          timeout.signal.aborted
             ? `the workforce planner's model call exceeded ${String(ms)} ms`
             : 'the workforce planner\'s model call was aborted',
         ),
@@ -74,6 +78,7 @@ export async function withAbort<T>(call: (signal: AbortSignal) => Promise<T>, ms
   try {
     return await Promise.race([call(combined), aborted]);
   } finally {
+    clearTimeout(timer);
     if (onAbort) combined.removeEventListener('abort', onAbort);
   }
 }
