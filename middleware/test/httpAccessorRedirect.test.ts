@@ -240,7 +240,7 @@ describe('ctx.http — redirects', () => {
     const http = createHttpAccessor({ agentId: 'a', outbound: ['localhost'] });
     let reads = 0;
     const init = {
-      get redirect(): RequestRedirect {
+      get redirect(): NonNullable<RequestInit['redirect']> {
         reads += 1;
         return reads <= 2 ? 'manual' : 'follow';
       },
