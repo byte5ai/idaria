@@ -48,14 +48,15 @@ export function listPackagelessEntries(
 }
 
 /**
- * Packages that left the core image and where they live now (#1942). An
+ * Plugins that left the core image and where they live now (#1942). An
  * instance that used the canvas before v0.201.0 still has these ids in its
- * registry; the warning says where to install them from.
+ * registry; the warning says where to install them from. `@idaria/canvas-core`
+ * is not listed: it is a library in idaria-ui-support now, no longer a plugin
+ * (idaria-ui-support#2), and `@idaria/ui-orchestrator` 0.6.1 replaces it.
  */
 export const RELOCATED_PACKAGES: Readonly<Record<string, string>> = {
   '@idaria/ui-orchestrator': 'byte5ai/idaria-ui-support',
   '@idaria/ui-channel': 'byte5ai/idaria-ui-support',
-  '@idaria/canvas-core': 'byte5ai/idaria-ui-support',
 };
 
 function relocationHint(entries: readonly PackagelessEntry[]): string {
