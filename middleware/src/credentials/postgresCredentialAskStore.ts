@@ -52,6 +52,7 @@ interface AskRow {
   credential_id: string;
   requester_kind: 'user' | 'role';
   requester_ref: string;
+  agent_id: string | null;
   owner_kind: 'user' | 'role';
   owner_ref: string;
   purpose: string;
@@ -66,7 +67,7 @@ interface AskRow {
   grant_id: string | null;
 }
 
-const COLUMNS = `id, credential_id, requester_kind, requester_ref, owner_kind, owner_ref,
+const COLUMNS = `id, credential_id, requester_kind, requester_ref, agent_id, owner_kind, owner_ref,
        purpose, mode, requested_grant_expires_at, requested_grant_valid_seconds, ask_expires_at, status,
        created_at, resolved_at, resolved_by, grant_id`;
 
@@ -79,6 +80,7 @@ function rowToAsk(row: AskRow): CredentialAsk {
     id: row.id,
     credentialId: row.credential_id,
     requester,
+    ...(row.agent_id ? { agentId: row.agent_id } : {}),
     owner,
     purpose: row.purpose,
     mode: row.mode,
@@ -112,8 +114,9 @@ export class PostgresCredentialAskStore implements CredentialAskStore {
       const result = await client.query<AskRow>(
         `INSERT INTO credential_asks (
            credential_id, requester_kind, requester_ref, owner_kind, owner_ref,
-           purpose, mode, requested_grant_expires_at, ask_expires_at, requested_grant_valid_seconds
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+           purpose, mode, requested_grant_expires_at, ask_expires_at, requested_grant_valid_seconds,
+           agent_id
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
          RETURNING ${COLUMNS}`,
         [
           input.credentialId,
@@ -126,6 +129,7 @@ export class PostgresCredentialAskStore implements CredentialAskStore {
           input.requestedGrantExpiresAt ?? null,
           input.askExpiresAt,
           input.requestedGrantValidSeconds ?? null,
+          input.agentId,
         ],
       );
       const row = result.rows[0];
@@ -205,8 +209,11 @@ export class PostgresCredentialAskStore implements CredentialAskStore {
       // #778 S1 — re-check the credential under a share lock (blocks a
       // concurrent revoke until this transaction ends). Revoked or gone
       // since the ask was made: close the ask as `expired`, no grant.
+      // ADR-0394 — the same for an ask that names no agent (made before the
+      // binding existed): its grant could not be used.
       const credential = await selectCredentialFactsForShare(client, ask.credentialId);
-      if (!isStillAskable(credential)) {
+      const agentId = ask.agentId;
+      if (!agentId || !isStillAskable(credential)) {
         await client.query(`UPDATE credential_asks SET status = 'expired' WHERE id = $1`, [id]);
         await client.query('COMMIT');
         return undefined;
@@ -220,14 +227,23 @@ export class PostgresCredentialAskStore implements CredentialAskStore {
         purpose: ask.purpose,
         grantedBy: resolvedBy,
         expiresAt: grantExpiry,
+        agentId,
       });
       const requesterRef = canonicalizePrincipalRef(ask.requester.kind, principalRef(ask.requester));
+      // ADR-0394 — one grant per person, credential and agent: this approval
+      // replaces an earlier one, in the same transaction.
+      await client.query(
+        `UPDATE credential_grants SET revoked_at = $5, revoked_by = $6
+          WHERE credential_id = $1 AND principal_kind = $2 AND principal_ref = $3
+            AND agent_id = $4 AND revoked_at IS NULL`,
+        [ask.credentialId, ask.requester.kind, requesterRef, agentId, now, resolvedBy],
+      );
       const grantResult = await client.query<{ id: string }>(
         `INSERT INTO credential_grants (
-           credential_id, principal_kind, principal_ref, mode, purpose, granted_by, expires_at
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7)
+           credential_id, principal_kind, principal_ref, mode, purpose, granted_by, expires_at, agent_id
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
          RETURNING id`,
-        [ask.credentialId, ask.requester.kind, requesterRef, ask.mode, ask.purpose, resolvedBy, grantExpiry ?? null],
+        [ask.credentialId, ask.requester.kind, requesterRef, ask.mode, ask.purpose, resolvedBy, grantExpiry ?? null, agentId],
       );
       const grantId = grantResult.rows[0]?.id;
       if (!grantId) throw new Error('credential grant insert returned no row');
@@ -278,6 +294,8 @@ interface CredentialFactsRow {
   owner_kind: string | null;
   owner_ref: string | null;
   revoked_at: Date | null;
+  created_by: string;
+  broker_host: string | null;
 }
 
 /**
@@ -297,7 +315,8 @@ async function selectCredentialFactsForShare(
   let row: CredentialFactsRow | undefined;
   try {
     const result = await client.query<CredentialFactsRow>(
-      `SELECT id, kind, owner_kind, owner_ref, revoked_at FROM credentials WHERE id = $1 FOR SHARE`,
+      `SELECT id, kind, owner_kind, owner_ref, revoked_at, created_by, broker_host
+         FROM credentials WHERE id = $1 FOR SHARE`,
       [credentialId],
     );
     row = result.rows[0];
@@ -312,7 +331,16 @@ async function selectCredentialFactsForShare(
         ? { kind: 'user', userId: row.owner_ref }
         : { kind: 'role', roleKey: row.owner_ref }
       : undefined;
-  return { id: row.id, kind: row.kind, owner, revokedAt: row.revoked_at ?? undefined };
+  return {
+    id: row.id,
+    kind: row.kind,
+    owner,
+    revokedAt: row.revoked_at ?? undefined,
+    createdBy: row.created_by,
+    // ADR-0394: presence is what askability reads; `broker_host` is only
+    // ever written together with the rest of the declaration.
+    ...(row.broker_host ? { broker: { host: row.broker_host } } : {}),
+  };
 }
 
 const PG_FOREIGN_KEY_VIOLATION = '23503';

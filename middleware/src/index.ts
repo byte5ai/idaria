@@ -5048,6 +5048,17 @@ async function main(): Promise<void> {
     createCredentialAskRouter({
       store: credentialAskStore,
       onResolved: (ask) => credentialBrokerRef.current?.onAskResolved(ask),
+      // ADR-0394: an ask names an existing agent the credential is attached
+      // to; its grant is bound to that agent.
+      agentById: (agentId) => {
+        const registry = getRegistry();
+        if (!registry) throw new Error('agent registry is not ready');
+        return registry.list().find((a) => a.agent.id === agentId)?.agent;
+      },
+      agentHoldsCredential: async (agentId, credentialId) => {
+        const held = await credentialBrokerRef.current?.grants.list(agentId);
+        return held?.some((g) => g.credentialId === credentialId) ?? false;
+      },
     }),
   );
   console.log(

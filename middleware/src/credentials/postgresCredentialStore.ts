@@ -74,6 +74,7 @@ interface GrantRow {
   consumed_at: Date | null;
   revoked_at: Date | null;
   revoked_by: string | null;
+  agent_id: string | null;
 }
 
 /** Postgres unique_violation. https://www.postgresql.org/docs/current/errcodes-appendix.html */
@@ -136,6 +137,7 @@ function rowToGrant(row: GrantRow): CredentialGrant {
     consumedAt: row.consumed_at ?? undefined,
     revokedAt: row.revoked_at ?? undefined,
     revokedBy: row.revoked_by ?? undefined,
+    ...(row.agent_id ? { agentId: row.agent_id } : {}),
   };
 }
 
@@ -146,7 +148,7 @@ const CREDENTIAL_COLUMNS = `id, name, kind, owner_kind, owner_ref, fingerprint,
        created_by, created_at, revoked_at, revoked_by`;
 
 const GRANT_COLUMNS = `id, credential_id, principal_kind, principal_ref, mode, purpose,
-       granted_by, granted_at, expires_at, consumed_at, revoked_at, revoked_by`;
+       granted_by, granted_at, expires_at, consumed_at, revoked_at, revoked_by, agent_id`;
 
 export class PostgresCredentialStore implements CredentialStore {
   constructor(
@@ -249,8 +251,8 @@ export class PostgresCredentialStore implements CredentialStore {
       const result = await this.pool.query<GrantRow>(
         `INSERT INTO credential_grants (
            credential_id, principal_kind, principal_ref, mode, purpose,
-           granted_by, expires_at
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7)
+           granted_by, expires_at, agent_id
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
          RETURNING ${GRANT_COLUMNS}`,
         [
           input.credentialId,
@@ -260,6 +262,7 @@ export class PostgresCredentialStore implements CredentialStore {
           input.purpose,
           input.grantedBy,
           input.expiresAt ?? null,
+          input.agentId ?? null,
         ],
       );
       const row = result.rows[0];
@@ -313,7 +316,8 @@ export class PostgresCredentialStore implements CredentialStore {
   async markGrantConsumed(id: CredentialGrantId, consumedAt: Date): Promise<boolean> {
     const result = await this.pool.query(
       `UPDATE credential_grants SET consumed_at = $2
-        WHERE id = $1 AND consumed_at IS NULL`,
+        WHERE id = $1 AND consumed_at IS NULL
+          AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2)`,
       [id, consumedAt],
     );
     return (result.rowCount ?? 0) > 0;
@@ -323,17 +327,20 @@ export class PostgresCredentialStore implements CredentialStore {
     credentialId: CredentialId,
     principal: Principal,
     now: Date,
+    agentId?: string,
   ): Promise<CredentialGrant | undefined> {
     const ref = canonicalizePrincipalRef(principal.kind, principalRef(principal));
     // Fetch non-revoked candidates and decide "active" with the SAME
     // `isGrantActive` function the in-memory store and the broker use — one
     // definition of "active", not a SQL copy that could drift from it.
+    // ADR-0394: the agent binding is matched exactly, NULL only with NULL.
     const result = await this.pool.query<GrantRow>(
       `SELECT ${GRANT_COLUMNS} FROM credential_grants
         WHERE credential_id = $1 AND principal_kind = $2 AND principal_ref = $3
           AND revoked_at IS NULL
+          AND agent_id IS NOT DISTINCT FROM $4::text
         ORDER BY granted_at DESC`,
-      [credentialId, principal.kind, ref],
+      [credentialId, principal.kind, ref, agentId ?? null],
     );
     for (const row of result.rows) {
       const grant = rowToGrant(row);

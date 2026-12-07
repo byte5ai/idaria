@@ -691,7 +691,11 @@ jobs:
           # migration 0135; roomAccess.pg, 6 tests); measured on a fresh
           # database: tests 941 before the binding test, 942 after it.
           # 942 → 945: turnColleagueContributions.pg (ADR-0390, 3 tests).
-          PG_TEST_FLOOR: '945'
+          # 945 → 952: a grant bound to the asking agent (ADR-0394, migration
+          # 0136; postgresCredentialAskStore.pg +3, postgresCredentialStore.pg
+          # +2, credentialGrantAgentBindingMigration.pg 2); measured on a
+          # fresh database.
+          PG_TEST_FLOOR: '952'
         run: |
           set -euo pipefail
           shopt -s nullglob

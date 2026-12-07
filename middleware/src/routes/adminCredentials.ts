@@ -73,6 +73,8 @@ export interface CredentialGrantDto {
   readonly id: string;
   readonly credential_id: string;
   readonly principal: string;
+  /** ADR-0394 — the one agent the grant may be used through; null = none. */
+  readonly agent_id: string | null;
   readonly mode: CredentialGrant['mode'];
   readonly purpose: string;
   readonly granted_by: string;
@@ -124,6 +126,7 @@ function toGrantDto(grant: CredentialGrant): CredentialGrantDto {
     id: grant.id,
     credential_id: grant.credentialId,
     principal: principalLabel(grant.principal),
+    agent_id: grant.agentId ?? null,
     mode: grant.mode,
     purpose: grant.purpose,
     granted_by: grant.grantedBy,

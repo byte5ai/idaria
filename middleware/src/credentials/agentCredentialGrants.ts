@@ -29,7 +29,8 @@ export interface AgentCredentialReach {
   readonly credentialId: string;
   readonly name: string;
   readonly kind: string;
-  /** The declared host a `service` credential may be sent to; null for `personal`. */
+  /** The declared host the credential may be sent to; null when it declares
+   *  none (it then cannot be used through the broker, ADR-0394). */
   readonly host: string | null;
 }
 
