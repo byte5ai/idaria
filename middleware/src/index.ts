@@ -430,6 +430,7 @@ import { resolveSessionSigningKey } from './auth/sessionSigningKey.js';
 import { SessionRevocationGuard } from './auth/sessionRevocation.js';
 import { runAuthMigrations } from './auth/migrator.js';
 import { runCoreMigrations } from './platform/coreMigrations.js';
+import { createInstanceIdentity } from './platform/instanceIdentity.js';
 import { runProfileStorageMigrations } from './profileStorage/migrator.js';
 import { LiveProfileStorageService } from './profileStorage/liveProfileStorageService.js';
 import { runProfileSnapshotMigrations } from './profileSnapshots/migrator.js';
@@ -4877,6 +4878,9 @@ async function main(): Promise<void> {
       },
       // #2318 — and is recorded in the admin audit (created later in boot).
       audit: () => adminAudit,
+      // #2461 (ADR-0397) — the installation id keys the browser chat cache;
+      // a write meant for another installation is refused.
+      instance: createInstanceIdentity(graphPool),
       // #2354 — live delivery signals, bound to the session like the
       // builder's event stream (same verdict path as requireAuth).
       deliveries: {

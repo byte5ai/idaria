@@ -132,6 +132,7 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'graph_embedding_model',
   'graph_nodes',
   'graph_set_updated_at',
+  'instance_identity',
   'integration_readerships',
   'mcp_call_log',
   'mcp_oauth_clients',
