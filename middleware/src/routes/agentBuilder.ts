@@ -4505,8 +4505,9 @@ export function mcpNode(s: McpServerRow) {
           ? s.configSchema
           : deriveMcpConfigSchema(s.endpoint, s.headers),
     /** #2529 / ADR-0402 — stored stdio config keys the spawn check refuses
-     *  (saved before the check, or imported); the server cannot start until
-     *  the operator removes them. Always empty for http/sse. */
+     *  (saved before the check, or imported). Once such a key has a value the
+     *  server does not start, and the config form cannot be saved until the
+     *  operator removes the field. Always empty for http/sse. */
     refusedEnvKeys: stdioRefusedEnvKeys(s),
   };
 }
