@@ -10,6 +10,57 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 1.120.0 — 2026-12-07
+
+No type changes; the documented behaviour of `HttpAccessor` (`ctx.http`) for redirects changes.
+
+- **Redirects are checked hop by hop.** `ctx.http` follows a redirect itself and applies the checks
+  of a first URL to every hop. A host a redirect leads to has to be one the plugin names
+  (`permissions.network.outbound`), or the call throws `HttpForbiddenError`. At most 10 hops per
+  call. A hop to another origin leaves `authorization`, `cookie`, `proxy-authorization` and `host`
+  behind. `redirect: 'manual'` and `redirect: 'error'` behave as before; `response.redirected` and
+  `response.url` read as after a followed redirect.
+
+## 1.119.0 — 2026-12-07
+
+No type changes; the contract of `HttpAccessor` (`ctx.http`) changes (ADR-0395).
+
+- **Declared request budget.** `permissions.network.rate_limit_per_minute` (a positive integer) in
+  the manifest sets the plugin's per-minute budget; the kernel caps it at 600 and uses 60 without a
+  declaration. The `permissions.network.rate_limit` this documentation used to announce never
+  existed. A plugin that needs the higher budget declares `compat.core: ">=1.119.0"`; an older
+  kernel ignores the key and keeps 60.
+- **Operator-set TLS trust.** TLS is always verified. For a host with a private CA the operator adds
+  the certificate per installed plugin and exact host; a plugin neither sets nor reads it. Requests
+  to such a host go through `undici`'s own `fetch` (the `Response` is undici's class; a global
+  `FormData` body is serialised by the kernel).
+## 1.118.0 — 2026-12-07
+
+Additive type; `ToolsAccessor.invoke` is narrowed at runtime (ADR-0393, #2417).
+
+- `ToolsAccessor.invoke(name, input, options?)` and `ToolInvokeOptions` (`{ agentId? }`): a
+  system module names the agent a call runs for, with the `agents.id` it holds from
+  `AgentEnvelope.agentId`. The kernel then runs the tool only when that agent itself may call
+  it. Any other plugin that names an agent is refused. A kernel older than 1.118.0 ignores the
+  option.
+- `ctx.tools.invoke` runs a tool only inside a grant. The plugin's own tools run as before.
+  Inside a turn of an agent that holds the plugin, and for a system module in any turn, the
+  kernel asks whether that agent may call the tool itself (plugin grants,
+  `kernel:<capability>` grants, base-only for the instance default). For any other plugin in
+  that turn, and with no agent, no
+  kernel tool runs, and another plugin's tool needs that plugin in `depends_on` (directly or
+  through the dependency chain). A refused call rejects with an error named
+  `ToolInvokePermissionError`, like the `memory` refusal (#909).
+- The kernel tools bound to one agent never run through `invoke`: `ask_user_choice`,
+  `suggest_follow_ups`, `get_chat_participants`, `find_free_slots`, `book_meeting`,
+  `query_knowledge_graph`.
+- A plugin that only invokes its own tools, or tools the turn's agent holds, needs no change.
+- **System modules:** one that runs another plugin's tool for an agent outside that agent's
+  turn (a fast lane, a canvas refresh) must name the agent. Without it the call is refused.
+- **Services:** `nativeToolRegistry` and `orchestratorRegistry` resolve for bundled modules
+  only; for every other plugin `ctx.services.get` throws `ServiceNotDeclaredError`, whatever
+  the manifest declares, and `ctx.services.provide` refuses the names.
+
 ## 1.117.0 — 2026-12-05
 
 Additive (ADR-0391).

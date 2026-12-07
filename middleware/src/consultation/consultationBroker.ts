@@ -36,7 +36,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { AgentSpeaker, Contribution } from '@idaria/plugin-api';
-import { withoutFoldedAiDisclosure, type ChatTurnInput, type SemanticAnswer, type TurnOrigin } from '@idaria/channel-sdk';
+import { isChatTurnError, withoutFoldedAiDisclosure, type ChatTurnInput, type SemanticAnswer, type TurnOrigin } from '@idaria/channel-sdk';
 import {
   archetypeOmits,
   audienceRoomFor,
@@ -49,6 +49,7 @@ import {
   labelSummary,
   runAsConsultation,
   speakerFor,
+  outsideAgentTurn,
   turnContext,
   unionLabels,
   violationSummary,
@@ -300,6 +301,26 @@ function ownFailedText(locale: string | undefined): string {
   return isGerman(locale) ? 'Ich konnte gerade nicht antworten.' : 'I could not answer right now.';
 }
 
+/**
+ * ADR-0404 — B's turn ended degraded: a tool of B committed, then the turn
+ * threw. Not "could not answer": what ran stands, and asking again would run
+ * it twice (#506). Tool ids only, never inputs or outputs.
+ */
+function incompleteText(speaker: AgentSpeaker, locale: string | undefined, tools: readonly string[]): string {
+  const list = tools.join(', ');
+  return isGerman(locale)
+    ? `${speaker.displayName} hat bereits ausgeführt: ${list}. Die Antwort danach ist fehlgeschlagen; nicht erneut anfragen, ohne das zu prüfen.`
+    : `${speaker.displayName} already ran: ${list}. The answer after that failed; do not ask again without checking it.`;
+}
+
+/** The same fact as B's own message, through B's bot. */
+function ownIncompleteText(locale: string | undefined, tools: readonly string[]): string {
+  const list = tools.join(', ');
+  return isGerman(locale)
+    ? `Bereits ausgeführt: ${list}. Danach ist meine Antwort fehlgeschlagen; bitte vor einer Wiederholung prüfen.`
+    : `Already ran: ${list}. My answer failed after that; please check before repeating.`;
+}
+
 /** B's long answer was split and a later part did not arrive. */
 function partialText(speaker: AgentSpeaker, locale: string | undefined): string {
   return isGerman(locale)
@@ -380,8 +401,12 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
     };
     try {
       return await Promise.race([
-        turnContext.run(outer, () =>
-          runAsConsultation(scope, () => entry.built.bundle.agent.chat(turn)),
+        // ADR-0393 — the consulted agent's work is its own from the first
+        // step, never the asker's: its turn opens inside, as its own.
+        outsideAgentTurn(() =>
+          turnContext.run(outer, () =>
+            runAsConsultation(scope, () => entry.built.bundle.agent.chat(turn)),
+          ),
         ),
         deadline,
       ]);
@@ -819,6 +844,21 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
       const ask = async (): Promise<Said> => {
         const envelope = inTeam ? grantedSystems(to) : consultationEnvelope(grant, from, to);
         let run = await attempt(envelope, grant.memoryAccess);
+        // ADR-0404 — B's turn ended degraded: a tool of B committed, a later
+        // step threw. The notice is no contribution, and no second attempt
+        // runs (it could repeat what committed). Shown as failed.
+        if (run.answer.degraded === true) {
+          log(
+            `[consultation] ${from.agent.slug} → ${to.agent.slug} incomplete after committed tools` +
+              `${run.answer.correlationId ? ` (correlationId=${run.answer.correlationId})` : ''}`,
+          );
+          const tools = run.answer.committedTools ?? [];
+          return {
+            ...failure('failed', 'incomplete', run.toTurnId),
+            text: incompleteText(toSpeaker, locale, tools),
+            ownText: ownIncompleteText(locale, tools),
+          };
+        }
         if (run.outcome.kind === 'none') {
           // Regenerate from permitted context only: no memory and no tools.
           // Without tools the second run cannot repeat a write the first one
@@ -870,7 +910,9 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
         said = await ask();
       } catch (err) {
         const reason = err instanceof ConsultTimeoutError ? 'timeout' : 'error';
-        log(`[consultation] ${from.agent.slug} → ${to.agent.slug} ${reason}: ${err instanceof Error ? err.name : 'unknown'}`);
+        // ADR-0404 — the reference joins this line to B's `turn failed` line.
+        const reference = isChatTurnError(err) && err.correlationId ? ` (correlationId=${err.correlationId})` : '';
+        log(`[consultation] ${from.agent.slug} → ${to.agent.slug} ${reason}: ${err instanceof Error ? err.name : 'unknown'}${reference}`);
         // A failed run is shown as failed, never dropped (spec §5.4 step 4).
         said = failure('failed', reason, undefined);
       } finally {

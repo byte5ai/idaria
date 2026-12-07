@@ -160,12 +160,15 @@ export interface PluginContext {
 
   /** OB-29-2 — namespaced knowledge-graph accessor. Present iff the
    *  manifest declares `permissions.graph.entity_systems` with at least
-   *  one namespace string AND a `knowledgeGraph` provider is registered.
-   *  Wraps the underlying `KnowledgeGraph` service with namespace-
-   *  validation: ingestEntities/ingestFacts calls whose `system` string
-   *  isn't in the manifest declaration throw `KgEntityNamespaceError`.
-   *  Read methods (searchTurns, findEntityCapturedTurns, getNeighbors)
-   *  pass through unchanged. */
+   *  one namespace that is not a kernel node namespace (ADR-0167). A
+   *  `knowledgeGraph` provider is not required for presence: it is resolved
+   *  when a call reaches the graph, which throws `KgServiceUnavailableError`
+   *  if none is registered. Entity and fact writes outside the declared
+   *  systems, and facts without a `fact:` id, throw
+   *  `KgEntityNamespaceError`. searchTurns,
+   *  findEntityCapturedTurns and getNeighbors are held to the turn's graph
+   *  read boundary and throw `GraphServiceRefusedError` (`no-boundary`) where
+   *  none is set (ADR-0040, ADR-0044). */
   readonly knowledgeGraph?: KnowledgeGraphAccessor;
 
   /** OB-29-3 — host-LLM accessor. Present iff the manifest declares
@@ -924,8 +927,40 @@ export interface ToolsAccessor {
    *  (`/memories/orchestrators/<agentSlug>/plugins/<pluginId>/`), with the
    *  same default-Agent read-only legacy fallback — and rejects when the
    *  manifest declares no `permissions.memory` or no memory store is
-   *  published. */
-  invoke?(name: string, input: unknown): Promise<string>;
+   *  published.
+   *
+   *  Every other tool runs only inside a grant (ADR-0393), else the call
+   *  rejects with an error named `ToolInvokePermissionError`:
+   *  - the plugin's own tool: always;
+   *  - inside a turn of an agent that holds this plugin, and for a system
+   *    module in any turn: what that agent itself may call (its plugin
+   *    grants and `kernel:<capability>` grants; the instance default holds
+   *    the base modules only). The manifest widens nothing here. For any
+   *    other plugin in that turn the call counts as one with no agent;
+   *  - a system module that runs a tool FOR an agent outside that agent's
+   *    turn names the agent ({@link ToolInvokeOptions.agentId}); the kernel
+   *    then asks the same question for that agent;
+   *  - with no agent: no kernel tool; another plugin's tool only when that
+   *    plugin is listed in `depends_on`, directly or through the dependency
+   *    chain.
+   *  Never invocable here: a tool that runs only as the agent's own tool
+   *  call (the credential broker) and the kernel tools bound to one agent
+   *  (`ask_user_choice`, `suggest_follow_ups`, `get_chat_participants`,
+   *  `find_free_slots`, `book_meeting`, `query_knowledge_graph`). */
+  invoke?(name: string, input: unknown, options?: ToolInvokeOptions): Promise<string>;
+}
+
+/** Options of {@link ToolsAccessor.invoke} (ADR-0393). */
+export interface ToolInvokeOptions {
+  /**
+   * `agents.id` of the agent this call runs for: the same id as
+   * `AgentEnvelope.agentId`. The kernel then runs the tool only when that
+   * agent itself may call it. System modules only, like `agentEnvelope@1`;
+   * any other plugin that names an agent is refused, for every tool name. An
+   * id the kernel serves no enabled agent for is refused too. A kernel older
+   * than plugin-api 1.118.0 ignores the option.
+   */
+  readonly agentId?: string;
 }
 
 export interface ToolRegistrationOptions {
@@ -1667,9 +1702,8 @@ export interface ScratchDirAccessor {
 }
 
 /**
- * HTTP accessor — a thin wrapper around global `fetch` that enforces the
- * outbound allow-list declared in the plugin's manifest and applies a
- * per-plugin rate limit.
+ * HTTP accessor — `fetch` with the outbound allow-list declared in the
+ * plugin's manifest and a per-plugin rate limit.
  *
  * Allow-list matching (v1):
  *   - Exact hostname: `api.example.com` matches only `api.example.com`
@@ -1679,9 +1713,28 @@ export interface ScratchDirAccessor {
  *     :80 and :443. Port-specific allow-listing is reserved for a later
  *     hardening pass.
  *
- * Rate-limit (v1): simple token bucket, 60 requests per rolling minute.
- * Violations throw `HttpRateLimitError`. Per-plugin config override lands
- * in a future revision alongside `permissions.network.rate_limit`.
+ * Rate limit: a token bucket per plugin and minute. The budget is what the
+ * manifest declares as `permissions.network.rate_limit_per_minute` (a
+ * positive integer), capped by the kernel at 600; 60 without a declaration
+ * (ADR-0395). Violations throw `HttpRateLimitError`. A plugin cannot change
+ * its budget at runtime.
+ *
+ * TLS: certificates are always verified, and a plugin has no way to switch
+ * that off or to pass its own trust. For a host with a private CA the
+ * OPERATOR adds the CA certificate for that plugin and that host (ADR-0395);
+ * it applies only to hosts this allow-list names. Requests to such a host are
+ * sent with `undici`'s own `fetch`: the returned `Response` is undici's class,
+ * so do not test it with `instanceof Response`.
+ *
+ * Redirects: the kernel follows a redirect itself, hop by hop, and every hop
+ * passes the same checks as the URL that was asked. A host a redirect leads
+ * to therefore has to be on this allow-list too, or the call throws
+ * `HttpForbiddenError`. At most 10 hops; one call costs one unit of the
+ * budget. Method and body follow the Fetch standard. A hop to another origin
+ * leaves `authorization`, `cookie`, `proxy-authorization` and `host` behind;
+ * other headers travel on. `redirect: 'manual'` and `redirect: 'error'` in
+ * `init` behave as with `fetch`; `response.redirected` and `response.url`
+ * read as after a followed redirect.
  *
  * Errors: unknown-host requests throw `HttpForbiddenError`. Network /
  * transport failures surface as whatever fetch itself throws.
@@ -2026,11 +2079,11 @@ export class SubAgentBudgetExceededError extends Error {
 
 /**
  * Plugin-facing knowledge-graph accessor. Wraps the host's `knowledgeGraph`
- * service with namespace-validation on writes, and exposes a curated subset
- * of read methods. Plugins MUST declare their custom system namespaces in
- * `manifest.permissions.graph.entity_systems` to enable writes. `'odoo'` and
- * `'confluence'` are declared like any other system by the plugin that
- * writes them; the kernel's node namespaces (`'turn'`, `'session'`, …) are
+ * service with namespace-validation on writes, and exposes a curated,
+ * turn-bounded subset of read methods. Plugins MUST declare their custom
+ * system namespaces in `manifest.permissions.graph.entity_systems` to enable
+ * writes. `'odoo'` and `'confluence'` are declared like any other system by
+ * the plugin that writes them; the kernel's node namespaces (`'turn'`, `'session'`, …) are
  * never an entity system (ADR-0167).
  *
  * Why a wrapper?
@@ -2042,9 +2095,14 @@ export class SubAgentBudgetExceededError extends Error {
  *   3. Symmetric: parallels `SubAgentAccessor` (whitelist + permission
  *      errors) and `MemoryAccessor` (scope-isolation).
  *
- * Read methods (searchTurns, findEntityCapturedTurns, getNeighbors, stats)
- * pass through unchanged — read access is governed by `permissions.graph.reads`
- * which lives separately and is not yet enforced at the kernel boundary.
+ * Reads (ADR-0040, ADR-0044): searchTurns, findEntityCapturedTurns and
+ * getNeighbors answer only within the current turn's graph read boundary.
+ * Where no boundary is set (activation, jobs, routes, webhooks, a turn before
+ * the kernel bound it) they throw `GraphServiceRefusedError` (`no-boundary`);
+ * a boundary that admits nothing gives an empty result. Under a Privacy
+ * Shield, content of turns stored `unprotected` is left out. getNeighbors
+ * returns Turn nodes without colleague contributions (ADR-0390). `stats` is
+ * not bounded. `permissions.graph.reads` does not gate this accessor.
  */
 export interface KnowledgeGraphAccessor {
   /**
@@ -2064,15 +2122,18 @@ export interface KnowledgeGraphAccessor {
    */
   ingestFacts(facts: FactIngest[]): Promise<FactIngestResult>;
 
-  /** Full-text search over Turn nodes. Read-only, no namespace check. */
+  /** Full-text search over the Turn nodes the turn may see. Read-only, no
+   *  namespace check. */
   searchTurns(opts: SearchTurnsOptions): Promise<TurnSearchHit[]>;
 
-  /** Entity-anchored Turn lookup. Read-only, no namespace check. */
+  /** Entity-anchored Turn lookup, over the turns the turn may see. Read-only,
+   *  no namespace check. */
   findEntityCapturedTurns(
     opts: EntityCapturedTurnsOptions,
   ): Promise<EntityCapturedTurnsHit[]>;
 
-  /** Direct neighbours of a node. Read-only, no namespace check. */
+  /** The direct neighbours of a node that the turn may see. Read-only, no
+   *  namespace check. */
   getNeighbors(nodeId: string): Promise<GraphNode[]>;
 
   /** Coarse counts for the UI / sanity checks. */
@@ -2352,24 +2413,33 @@ export class RawModelServiceRefusedError extends Error {
 }
 
 /**
- * ADR-0044 — why the bounded form of a graph service refused a call:
+ * ADR-0044 — why a bounded graph service or accessor refused a call:
  *  - `kernel-only`: the method reads or changes data across users and agents
  *    (memorable knowledge, ACL audit, purges, topics, review queues,
- *    datasets, run traces). Only the kernel's own modules call it.
+ *    datasets, run traces, `entityRefBus.beginCollection`), or a plugin
+ *    without the raw service tried to `ctx.services.replace` a bounded one.
  *  - `no-boundary`: the method reads turns, sessions, neighbours, plans or
- *    processes, and no turn boundary is set (activation, jobs, routes, a
- *    webhook). Plugins read these only inside a turn.
- *  - `out-of-scope`: a plan read or write outside the turn's own
- *    conversation, or a process written into another agent's scope.
+ *    processes, or writes plans or processes, and no turn boundary is set
+ *    (activation, jobs, routes, a webhook). Plugins do this only inside a
+ *    turn.
+ *  - `out-of-scope`: a plan write outside the turn's own conversation (a plan
+ *    read there answers as missing), a plan call in a turn without a
+ *    conversation scope, a plan write on a plan that reads as missing where
+ *    the method has to read it first (under a Privacy Shield, or `deletePlan`
+ *    of an unknown plan), or a process write the turn may not make (another
+ *    agent's scope, or a context-bound turn).
  */
 export type GraphServiceRefusal = 'kernel-only' | 'no-boundary' | 'out-of-scope';
 
 /**
- * ADR-0044 — thrown by the bounded `knowledgeGraph@1` / `processMemory@1` /
- * `memoryStore@1` service a plugin resolves through `ctx.services.get`, and by
- * `topicClustering@1`, which is kernel-only for plugins. Inside a turn its
- * reads are held to the turn's graph read boundary (ADR-0040); this error is
- * for the calls the boundary cannot answer.
+ * ADR-0044 — thrown by the bounded `knowledgeGraph@1` / `processMemory@1`
+ * service a plugin resolves through `ctx.services.get`, by the
+ * `ctx.knowledgeGraph` reads, by `topicClustering@1` (kernel-only for
+ * plugins), by `entityRefBus@1.beginCollection` (ADR-0257), and by
+ * `ctx.services.replace` of a bounded service, `memoryStore` included. Inside
+ * a turn, reads are held to the turn's graph read boundary (ADR-0040); this
+ * error is for the calls the boundary cannot answer. A path refused by the
+ * bounded `memoryStore@1` is not this error: it throws `MemoryPathError`.
  */
 export class GraphServiceRefusedError extends Error {
   public readonly pluginId: string;

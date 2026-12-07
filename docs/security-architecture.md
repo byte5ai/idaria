@@ -941,10 +941,58 @@ not read).
   still run, a stale extract) has no network at all. `$config.*` hosts of a
   draft manifest are not resolved in preview.
 
+- **TLS trust and request budget of `ctx.http`** (ADR-0395,
+  `src/platform/{tlsTrustDispatcher,pluginTlsTrust,httpRateLimit}.ts`).
+  `ctx.http` verifies TLS against Node's default trust store; no setting
+  switches verification off. For a host with a private CA or a self-signed
+  certificate the operator adds the certificate for **one installed plugin
+  and one exact host**: `PUT /api/v1/admin/runtime/installed/:id/grants` with
+  `tls_trust: [{ host, ca_pem }]` (the complete set; operator session; one
+  `plugin.grants_change` audit row with hosts and SHA-256 fingerprints; the
+  plugin is re-activated). A host is accepted and applied only when the
+  plugin names it (manifest hosts, `$config.*` hosts, the operator's
+  `host_list` hosts in `allowlist` mode; never "any public host", never a
+  wildcard), so an entry cannot widen where a plugin may go. The value is
+  reduced to its certificates; any other PEM block (a private key) refuses
+  it. The entries live on the plugin's installed-registry entry as
+  `http_tls_trust`, outside `config`, which `ctx.config` and setup fields
+  cannot reach, and leave with the plugin on uninstall. The dispatcher uses
+  the extra certificates only for connections to the named host (any port),
+  checks the certificate against that host's name and sets
+  `rejectUnauthorized` itself, so `NODE_TLS_REJECT_UNAUTHORIZED` does not
+  reach it; a redirect to another host is verified against the default
+  store. A plugin that cannot be restarted in place (#1860) keeps the trust
+  it was activated with until the next restart, and the grants view says
+  `restart_pending`. Allow-list, room host prohibition,
+  model endpoint block, budget and the `public-web` address check apply as
+  before. Each activation that applies or ignores an entry logs a
+  `[security-audit]` line. Accepted risk: whoever holds the key of an added
+  CA can impersonate that one host towards that one plugin. The request
+  budget is the manifest's `permissions.network.rate_limit_per_minute`,
+  capped at 600 per minute, 60 without a declaration, shown as
+  `permissions_summary.network_rate_limit_per_minute`.
+
+- **Redirects of `ctx.http`** (`src/platform/httpRedirect.ts`). The HTTP
+  client never follows a redirect by itself. `ctx.http` asks for
+  `redirect: 'manual'` and follows hop by hop; every hop passes the checks of
+  a first URL before a request is sent to it: scheme, room host prohibition,
+  model endpoint block, the allow-list (or, in `public-web` mode, the address
+  check, at connect time through the guarded dispatcher as well). A hop that
+  fails a check throws the same error a first URL would, and no request
+  reaches it. At most 10 hops per call; one call costs one unit of the
+  budget. Method and body follow the Fetch standard (303, and POST on
+  301/302, become GET without body; 307/308 repeat the request). A hop to
+  another origin leaves `authorization`, `cookie`, `proxy-authorization` and
+  an explicit `host` header behind; other custom headers travel on, so a
+  credential in a custom header still reaches every named host a redirect
+  leads to. A caller's own `redirect: 'manual'` or `'error'` stands. The
+  returned response reads `redirected: true` and the last hop's `url`.
+
 Residual risks of the sandbox (in-process, a policy, not a boundary against
 hostile code): a plugin that imports its own `undici` or opens sockets with
-`node:net`/`node:tls` directly is not seen (integration-odoo does so with
-`ODOO_INSECURE_TLS=true`: byte5ai/idaria-integration-odoo#10); the DNS-rebinding check runs
+`node:net`/`node:tls` directly is not seen (integration-odoo did so with
+`ODOO_INSECURE_TLS=true` until 0.7.0, byte5ai/idaria-integration-odoo#10; a
+host with a private CA now gets operator-set TLS trust, ADR-0395); the DNS-rebinding check runs
 only in `ctx.http`'s guarded dispatcher; bundled packages (system modules,
 built-in adapters) count as kernel code; a model server on a local or
 private host (a local Ollama) is not a model endpoint, because the host is
@@ -1034,9 +1082,86 @@ registry handler (`src/platform/pluginContext.ts`):
   `PostgresMemoryStore` escapes `%`, `_` and `\` in its `LIKE` prefix scans.
   Plugin ids may contain `_`, and an unescaped `_` would let `@omadi_/x` match
   `@idaria/x`'s tree on a directory rename or delete.
-- Only `memory` is routed; every other tool name keeps the registry dispatch.
-  A new native tool bound to shared or unscoped state must be routed or denied
-  the same way before it is registered.
+- Only `memory` is routed. Every other tool name reaches its registry handler
+  only inside a grant (next section). A new native tool bound to shared or
+  unscoped state must be routed or denied the same way before it is registered.
+
+### `ctx.tools.invoke` runs a tool only inside a grant (#2417, ADR-0393)
+
+`ctx.tools.invoke` used to ask no grant question (ADR-0366 listed it as a
+follow-up). The accessor now decides per call (`decideToolInvoke` in
+`src/platform/toolInvokeGrant.ts`, asked by `toolInvokeGate.ts`):
+
+| The call | What covers it |
+|---|---|
+| the plugin's own tool | always |
+| a kernel tool bound to one agent's own instances (`ask_user_choice`, `suggest_follow_ups`, `get_chat_participants`, `find_free_slots`, `book_meeting`, `query_knowledge_graph`) | never: its registry handler serves the most recently built agent, not the agent the call runs for |
+| runs for an agent | that agent's `Orchestrator.isToolGranted`, the question the tool loop asks. The instance default stays base only, a facilitator keeps its stricter rule. The calling plugin's manifest widens nothing here |
+| runs in an agent's turn or fast lane, but the agent does not hold the calling plugin and the caller is no system module | as with no agent |
+| no agent, kernel tool | never, base modules included. The way to open a capability is an operator grant on a manifest declaration (ADR-0407, follows) |
+| no agent, another plugin's tool | only when the caller lists the owning plugin in `depends_on`. No plugin kind is exempt |
+| `memory`, `modelDispatchOnly` tools | as before: own scope only (#909), never (#2319). Checked first |
+
+A refusal is a `ToolInvokePermissionError` naming plugin, tool and rule; the
+handler is not called.
+
+**Which agent a call runs for**, the first that applies:
+
+1. *A system module names it:* `ctx.tools.invoke(name, input, { agentId })`
+   (plugin-api 1.118.0), the `agents.id` from `AgentEnvelope.agentId`. Served
+   only for an enabled agent of the registry; unknown or disabled is a refusal.
+2. *Kernel code states it:* the fast lane's wrapper
+   (`wrapChatAgentWithFastPath`) enters `actingAgent.run(grants, …)` for the
+   triage, which runs before the agent's turn exists. What it states is the
+   agent's grant check itself. `actingAgent` is not in `@idaria/plugin-api`.
+3. *The turn is the agent's:* the kernel opens the agent turn where a turn
+   starts (`Orchestrator.chat` / `chatStream`, the subscription-CLI backend;
+   `openAgentTurn`) and ends it when the turn returns. A helper runs in its
+   agent's turn; a consulted agent runs outside the asker's
+   (`outsideAgentTurn`) and opens its own.
+
+For 2 and 3 the agent lends its reach only to code of its envelope: a plugin
+it holds (`Orchestrator.holdsPlugin`) or a system module. Any other plugin
+with code in that stretch acts on its own account.
+
+**The facts are the kernel's.** Whose turn it is lives in a store private to
+`turnContext.ts`. The turn scope (`TurnContextValue`, the `turnContext`
+service) is shared with plugins and is no authority for it. After the turn
+returned, work it left running is nobody's. The fast lane's statement
+(`actingAgent`) is equally private and ends when the triage returns. The
+service names `nativeToolRegistry` (every handler, no question asked) and
+`orchestratorRegistry` (every agent and its grant check) are resolved,
+replaced and published by bundled modules only (`BUNDLED_ONLY_SERVICE_NAMES`
+in `pluginServiceGrants.ts`; `services.provide` refuses them for other plugins
+also while the name is free). "Bundled" is where the kernel found the package
+(the package store of its own image, set in the catalogue wiring of
+`src/index.ts`), never something a manifest says; a package that takes a
+bundled id reads as installed (#789, #794). The other published services are
+being reviewed against the same rule; that lands separately.
+
+**Who may name an agent.** Only a plugin whose installed manifest says
+`kind: system-module`. The kind is read from the catalogue entry when the
+plugin's context is built, never from the call, and a system module enters an
+instance only on the operator's explicit confirmation
+(`install.system_module_confirmation_required`, `becomes_system_module` on
+update). It is the predicate that publishes `agentEnvelope@1`: a module that
+may run turns in an agent's envelope gains nothing by running one tool the
+agent holds. Every other plugin that passes `agentId` is refused before any
+tool is looked at. Plugins granted to an agent may not name it: outside a turn
+that would let a plugin choose among the agents that hold it.
+
+**No exception by kind.** A system module that names no agent is refused like
+any plugin (owner decision 2026-12-07). The first such refusal after an
+activation is logged once (plugin and tool name, never the input), because a
+canvas helper built before plugin-api 1.118.0 otherwise only shows fast-path
+misses.
+
+**Residual risks (accepted, ADR-0393).** A system module chooses the agent it
+names; the reach is that agent's grants, and it is the trust `agentEnvelope@1`
+already places in system modules. `depends_on` is the plugin's own
+declaration, not an operator grant. The plugin boundary is the contract of
+`ctx` and the published services; no accessor binds more. A streamed turn its
+consumer neither finishes nor closes is not ended.
 
 ### The audience floor is on by default (#2048)
 
@@ -1850,7 +1975,8 @@ was offered, and ran, `odoo_version` of an Odoo integration assigned to no
 orchestrator. `Orchestrator.isToolGranted` now gates them in all three places:
 the tool list, the prompt docs, and dispatch (refused by name, without naming
 the plugin). The subscription-CLI dispatcher (`ToolDispatchService`, loopback
-MCP) asks the same question. Kernel-registered tools (no owning plugin) stay
+MCP) asks the same question, and since ADR-0393 so does a plugin's
+`ctx.tools.invoke`. Kernel-registered tools (no owning plugin) stay
 ungated, and so does `memory`: its provider only backs the store, while the
 kernel scopes what each orchestrator reads and writes. An orchestrator without
 a grant set (legacy single-Agent boot) stays ungated, as for domain tools.

@@ -616,7 +616,9 @@ src/
   - Eine DomainTool-Instanz pro Sub-Agent (`query_odoo_accounting`,
     `query_odoo_hr`, `query_confluence_playbook`)
 - **Methoden:** `chat()` blockierend, `chatStream()` als Async-Generator
-  mit `ChatStreamEvent`-Events. Beide scopen ihren Turn via
+  mit `ChatStreamEvent`-Events. Beide enden auf dieselben drei Arten (Antwort,
+  degradiert, `ChatTurnError` bzw. `error`; ADR 0404, Abschnitt „Nicht-Stream-
+  Pfad `chat()`“ weiter unten). Beide scopen ihren Turn via
   `turnContext.run` bzw. `turnContext.enter` für EntityRef-Korrelation.
 - **System-Prompt:** Spricht Deutsch, liest zu Turn-Start `/memories/_rules`,
   nutzt Session-Transkripte nur auf Rückbezug, persistiert Learnings
@@ -954,6 +956,74 @@ MCP-Tool-Grant) steht in `inactive_grants`. Für jeden anderen Agenten stehen ge
 zählen nicht als verbundenes System und ändern `broad` nicht. `base_modules` listet die
 Basis-Tools jedes Agenten.
 
+### `ctx.tools.invoke` läuft nur innerhalb eines Grants (#2417, ADR-0393)
+
+`ctx.tools.invoke(name, input, options?)` führt einen Handler der kernelweiten Tool-Registry
+ohne Modell aus (Fast Lane, Canvas-Refresh). Vor #2417 stellte der Pfad keine Grant-Frage.
+Jetzt entscheidet `decideToolInvoke` (`src/platform/toolInvokeGrant.ts`, Fakten aus
+`toolInvokeGate.ts`) pro Aufruf:
+
+- **Eigenes Tool des Plugins:** läuft immer.
+- **Kernel-Tools, die an die Instanzen eines Agenten gebunden sind** (`KERNEL_NATIVE_TOOL_NAMES`:
+  `ask_user_choice`, `suggest_follow_ups`, `get_chat_participants`, `find_free_slots`,
+  `book_meeting`, `query_knowledge_graph`): laufen hier nie. Ihr Registry-Handler bedient den
+  zuletzt gebauten Agenten, nicht den, für den der Aufruf läuft.
+- **Der Aufruf läuft für einen Agenten:** es gilt allein `Orchestrator.isToolGranted` dieses
+  Agenten, also dieselbe Frage wie im Tool-Loop. Der Instanz-Standard bleibt bei den
+  Basis-Modulen, ein Facilitator bei seiner strengeren Regel. Das Manifest des aufrufenden
+  Plugins erweitert hier nichts. Für welchen Agenten, in dieser Reihenfolge:
+  1. Ein **System-Modul nennt ihn**: `invoke(name, input, { agentId })` (`ToolInvokeOptions`,
+     plugin-api 1.118.0) mit der `agents.id` aus `AgentEnvelope.agentId`. Nur für einen
+     aktivierten Agenten der Registry; unbekannt oder deaktiviert ist eine Ablehnung. Jedes
+     andere Plugin, das `agentId` übergibt, wird abgelehnt (Kind aus dem installierten
+     Manifest, dieselbe Prüfung wie `agentEnvelope@1`).
+  2. **Kernel-Code nennt ihn** über `actingAgent.run(grants, …)` (`@idaria/orchestrator`, kein
+     Teil von plugin-api): `wrapChatAgentWithFastPath` für die Triage (`fastPathAgent.ts`,
+     `grants: orchestrator` aus `buildOrchestrator.ts`), weil sie vor dem Turn läuft. Endet,
+     wenn die Triage zurückkehrt.
+  3. Der **Turn gehört dem Agenten**: `Orchestrator.chat`/`chatStream` und das
+     Subscription-CLI-Backend (`CliChatAgent.captureTurnContext`, `agentGrants: orchestrator`)
+     öffnen den Agenten-Turn (`openAgentTurn`) und beenden ihn, wenn der Turn zurückkehrt;
+     gelesen wird über `currentAgentTurn()`. Ein Helper (auch `createCliSubAgent`, ohne
+     `agentGrants`) läuft im Turn seines Agenten. Eine Konsultation läuft außerhalb des
+     fragenden Turns (`outsideAgentTurn` im `consultationBroker`), der Turn des Befragten
+     öffnet sich darin als eigener.
+
+  Bei 2 und 3 leiht der Agent seine Reichweite nur Code seiner Hülle: einem Plugin, das er
+  hält (`Orchestrator.holdsPlugin`), oder einem System-Modul. Ein Plugin, das dort nur Code
+  hat (Turn-Hook eines nicht gewährten Plugins, ein Service, den die Fast Lane fragt), handelt
+  auf eigene Rechnung.
+- **Ohne Agent** (Job, Route, Aktivierung, oder ein Turn-Scope, den kein Orchestrator geöffnet
+  hat): kein Kernel-Tool, auch kein Basis-Modul; das Tool eines anderen Plugins nur, wenn
+  dieses Plugin in `depends_on` steht (auch transitiv). Keine Ausnahme nach Plugin-Kind
+  (Owner-Entscheidung 2026-12-07). Der Weg für Kernel-Capabilities ohne Agent ist
+  `permissions.kernel_capabilities` mit Operator-Bestätigung (Owner-Entscheidung 2026-12-07,
+  ADR-0407, folgt); der Anschlusspunkt ist `decideOnOwnAccount` in `toolInvokeGrant.ts`.
+- `memory` (#909) und `modelDispatchOnly`-Tools (#2319) werden wie bisher davor entschieden.
+
+**Der Turn-Kontext entscheidet hier nichts.** Wessen Turn es ist, hält der Kernel in einem
+eigenen, modulprivaten Speicher (`turnContext.ts`), nicht im `TurnContextValue`, den Plugins
+über den Service `turnContext` mitbenutzen. `openAgentTurn`, `outsideAgentTurn`,
+`currentAgentTurn`, `currentAgentTurnKey` und `runGeneratorInAgentTurn` sind Kernel-Exporte von
+`@idaria/orchestrator` und keine Methoden des Service-Objekts. Wer im Kernel einen neuen
+Einstieg baut, der einen Agenten-Turn ohne `Orchestrator.chat`/`chatStream` oder `CliChatAgent`
+fährt, öffnet dort den Agenten-Turn, sonst gilt er für `tools.invoke` als „ohne Agent“; wer
+aus dem Turn eines Agenten einen anderen Agenten fragt, tut das in `outsideAgentTurn`.
+Sub-Scopes erben den Agenten-Turn automatisch (eigener `AsyncLocalStorage`). Nach der Rückkehr
+des Turns gilt weiterlaufende Arbeit als „ohne Agent“. Der Public-MCP-Endpunkt läuft bewusst
+ohne Agenten-Turn.
+
+**Nur gebündelte Module** lösen `nativeToolRegistry` und `orchestratorRegistry` auf, ersetzen
+oder veröffentlichen sie (`BUNDLED_ONLY_SERVICE_NAMES` in `pluginServiceGrants.ts`).
+
+Ein System-Modul, das keinen Agenten nennt (`ui-orchestrator` vor der Version für plugin-api
+1.118.0), wird abgelehnt, bei Plugin- wie bei Kernel-Tools; die erste Ablehnung nach einer
+Aktivierung steht einmal im Log
+(`without naming the agent it acts for`). Tests: `test/toolInvokeGrant.test.ts`,
+`test/pluginContextToolsInvokeGrants.test.ts`, `test/fastLaneActingAgent.test.ts`,
+`test/fastLaneGrantEndToEnd.test.ts`, `test/orchestrator/agentTurn.test.ts`,
+`test/cliAgentTurn.test.ts`, `test/pluginCatalogOrigin.test.ts`.
+
 ### Credential-Broker als Kernel-Capability `credentialBroker@1` (#2319, ADR-0290, ADR-0355)
 
 Zwei native Kernel-Tools, registriert in `credentials/credentialBrokerWiring.ts` (der
@@ -1211,9 +1281,10 @@ Credential-Änderung automatisch mit.
 wieder durchgeht und der Fehler vom Plugin selbst stammte) — PRs in
 `byte5ai/idaria-integration-odoo` (0.3.0) und
 `byte5ai/idaria-integration-confluence` (0.4.0). Beide ohne Status-Text (kein
-Locale im Plugin) und ohne Wechsel auf `ctx.http`: der Allow-List-Abgleich
-von `$config.*`-URLs gegen Hostnamen und das 60/min-Limit blockieren das noch
-(Kern-Follow-up).
+Locale im Plugin) und damals ohne Wechsel auf `ctx.http`: der Allow-List-Abgleich
+von `$config.*`-URLs gegen Hostnamen und das 60/min-Limit blockierten das.
+Erledigt: `$config.*`-URLs lösen auf ihren Host auf, integration-odoo nutzt
+seit 0.7.0 `ctx.http`, und das Budget deklariert das Manifest (ADR-0395, #2381).
 
 ### Aktivierungs-Ergebnis + Fehlercodes (#1456, #1497, #1496, #1492)
 
@@ -6543,7 +6614,7 @@ RECEIPT_RETENTION_DAYS=90           # bounded retention for turn_receipts
 # Odoo
 ODOO_URL, ODOO_DB, ODOO_LOGIN, ODOO_API_KEY
 ODOO_PROXY_MAX_BYTES=500000
-ODOO_INSECURE_TLS=false             # true nur lokal bei Private-CA
+# ODOO_INSECURE_TLS gibt es nicht mehr (seit integration-odoo 0.7.0 ohne Wirkung, 2026-12-07 aus dem Schema entfernt); Private-CA: TLS-Vertrauen pro Plugin-Host (ADR-0395)
 # Confluence
 CONFLUENCE_EMAIL, CONFLUENCE_API_TOKEN, CONFLUENCE_BASE_URL
 CONFLUENCE_SPACE_KEY=HOME
@@ -6687,10 +6758,12 @@ fetch-model` benutzt dieselbe Auflösung, statt sie nachzubauen.
 3. **`req.on('close')` feuert zu früh** in Express 5 (nach Body-Read,
    nicht nach Socket-Close). Auf `res.on('close')` mit
    `writableEnded`-Check wechseln. Siehe `routes/chat.ts`.
-4. **`ODOO_INSECURE_TLS` ist scoped**: nur der `OdooClient` nutzt einen
-   undici-Agent mit `rejectUnauthorized: false`. Global
-   `NODE_TLS_REJECT_UNAUTHORIZED=0` **nicht** setzen — kompromittiert
-   auch Anthropic-Verbindung.
+4. **`ODOO_INSECURE_TLS` gibt es nicht mehr** (ohne Wirkung seit integration-odoo 0.7.0,
+   am 2026-12-07 aus dem Kernel-Schema entfernt; eine gesetzte Variable wird ignoriert): alle
+   Odoo-Requests laufen über `ctx.http` mit TLS-Prüfung. Ein Odoo mit
+   privater CA bekommt das CA-Zertifikat als TLS-Vertrauen pro Plugin-Host
+   (ADR-0395, Grants-Route). Global `NODE_TLS_REJECT_UNAUTHORIZED=0`
+   **nicht** setzen — kompromittiert auch die Anthropic-Verbindung.
 
 ### Prompt-PII-Masking (#361): C1-Transformer-Detector (GLiNER-Sidecar)
 
@@ -7135,9 +7208,60 @@ degradiert markiert und darf von keinem Consumer als Antwort gerendert werden:
 - Ein degradierter Turn zählt **nicht** als „letzter Turn ok" im Operator-Health
   (`routes/chat.ts`), **nicht** als `ok` im Public-API-Key-Audit
   (`chatRouter.ts`), und der Verifier überspringt ihn im Stream ganz (kein
-  `verifier`-Event, `VerifierService.chatStream`). Der nicht-streamende Pfad
-  (`VerifierService.chat` → `runTurn`) sieht nie einen degradierten Turn: dort
-  wirft der Turn weiter, bevor der Verifier läuft.
+  `verifier`-Event, `VerifierService.chatStream`). Seit ADR 0404 gilt das auch
+  für `VerifierService.chat`: ein degradierter erster Durchlauf wird ohne Urteil
+  und ohne Retry ausgeliefert (`isUnverifiedDegraded`). Eine Verifier-Re-Entry
+  (`toolReplayLedger.mode === 'replay'`) wirft dagegen weiter, damit der
+  Verifier auf die erste Antwort zurückfällt.
+
+**Nicht-Stream-Pfad `chat()` (ADR 0404, `@idaria/channel-sdk` 0.3.27).** `chat()`
+endet auf dieselben drei Arten wie der Stream:
+
+| Ausgang | `chatStream()` | `chat()` / `runTurn()` |
+|---|---|---|
+| Antwort | `done` | `SemanticAnswer` |
+| Tool committet, später Throw | `done` mit `degraded`, `committedTools`, `correlationId` | `SemanticAnswer` mit denselben Feldern; `text` = lokalisierte Notiz (`expandDegradedResult`), persistiert der Marker |
+| Fehlgeschlagen, nichts committet | `error` mit `correlationId` und neu `stage` | wirft `ChatTurnError` (`code: 'idaria.chat_turn_error'`, `correlationId`, `stage`) |
+
+- **Ein Builder für beide Pfade:** `Orchestrator.degradedTurnResult` (Marker,
+  Session-Log-Zeile `emergency done`, `runTrace.status: 'error'`). Der
+  Nicht-Stream-Loop sammelt `committedToolNames` wie der Stream.
+- **`ChatTurnError`** entsteht genau einmal, in `runTurnCore` um den ganzen
+  Turn (auch Screening, Privacy-Handle, Trace-Owner vor dem Turn-Scope) und
+  in `chat()` um die Auslieferung (`failedTurnError`): Logzeile `[orchestrator] turn failed (correlationId=…)` mit
+  dem Original, `message` ist ein fester Satz mit Stufe und Referenz, das
+  Original liegt nur in `cause`. Nicht gewrappt: `ToolReplayAbortError`,
+  `PromptMaskBlockedError`, `PrimaryModelUnavailableError` und ein schon
+  gebrandeter Fehler (verschachtelter Turn).
+- **`stage`** kommt aus Ort und Klasse, nie aus Text (`turnFailure.ts`): `model`
+  = Throw des eigenen Modellaufrufs (`completeWithFallback`/`streamMessageEvents`
+  markieren per WeakMap), `limit` = `TurnLimitError` (Iterationsgrenze, jetzt auf
+  beiden Pfaden derselbe Catch, also bei committetem Tool ebenfalls degradiert)
+  oder Abbruch durch den Aufrufer (`throwIfTurnAborted`), sonst `internal`.
+- **Operator-Aufzeichnungen** lesen das Original über `turnFailureDetail(err)`
+  (`@idaria/orchestrator`) plus Referenz: Workflow-Schritt (`runErrorFromThrow`,
+  `detail.correlationId`/`turnStage`), Trigger-Firing, Routinen-Lauf, Status-
+  Karte (`classifyTurnError`). Nutzer und Modell sehen es nie.
+- **Aufrufer und `degraded`:** Workflow-Schritt → `AgentStepIncompleteError`
+  (Schritt scheitert, kein Retry); Conductor-Builder → Fehler, kein
+  Korrekturversuch; Konsultation → Beitrag `failed` (`incomplete`) mit eigenem
+  Text „hat bereits ausgeführt: …, nicht erneut anfragen“, kein zweiter
+  Versuch; Trigger → Notiz zustellen, Firing als Fehler vermerken; Routine →
+  Notiz statt Template zustellen, Lauf `error`; Facilitator-Turn
+  (`agentTurn@2`) → `failed` mit Tool-Ids und Referenz, die Historie bekommt den
+  Marker (der nächste Turn weiß, was lief); der Facilitator-Wrapper leert eine
+  degradierte Notiz nie;
+  `POST /api/chat` → 200 mit `degraded`, `committedTools`, `correlationId`
+  (Fehler: 500 mit `correlationId` und `stage`). Identitätsprüfung und
+  Answer-Details lassen die Notiz unverändert bzw. vergessen den Scope. Der
+  Discretion-Egress-Guard (`guardAnswerEgress`/`guardStreamedDone`) behält bei
+  einer zurückgehaltenen Antwort Notiz und Felder (nur Tool-Ids und Referenz).
+  Trigger- und Routinen-Records laufen durch `redactRunErrorMessage`.
+- **Dekoration `turn_error_details`** (Registry, Kanäle `['teams']`): Stufe,
+  Referenz, Zeit, bei degradiert die Tool-Ids — nie Meldung, Stack oder `cause`.
+- **Nicht umgestellt:** `CliChatAgent` (Subscription-CLI) wirft weiter ungebrandet;
+  Adapter nutzen dort ihren Fallback-Text. `error.message` des Streams trägt
+  weiter den Originaltext (eigene Änderung).
 
 **Contract-Erweiterung — AI-Act-Kennzeichnung (Epic #642).** Der Ausgangs-Contract
 trägt die KI-Kennzeichnung zusätzlich zum Antworttext:
@@ -7586,6 +7710,15 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 
 ## 13. Offene Roadmap
 
+- **TLS-Vertrauen pro Plugin-Host (ADR-0395, #2381) — Reste:** (1) Operator-UI in
+  `idaria-admin`: im Freigaben-Bereich eines Plugins die genannten Hosts mit CA-Zertifikat
+  (Upload/Einfügen, Fingerprint, Ablaufdatum, „greift nicht“) pflegen und das Budget
+  `network_rate_limit_per_minute` in der Rechte-Übersicht zeigen; bis dahin per
+  `PUT …/installed/:id/grants`. (2) integration-odoo: `rate_limit_per_minute` im Manifest
+  deklarieren, Hilfetext von `odoo_insecure_tls` auf das TLS-Vertrauen umstellen,
+  `compat.core` >= 1.119.0. (3) `ctx.net` (rohes TCP mit `tls: true`) kennt das
+  TLS-Vertrauen nicht.
+
 - **Chat-Installationen delegiert (ADR-0392) — Reste:** Der Kernel hängt das delegierte Token
   des Mandanten-Sign-ins an jede Chat-Installation und -Entfernung
   (`platform/teamsDelegatedChatActor.ts`, eingespeist in `getTeamsProvisioner`); Connector
@@ -7629,6 +7762,14 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   des Standards anzeigen und auf einen benannten Agenten verschieben; die Reach-Antwort liefert
   dafür seit #2423 `instance_default`, `kernel_capabilities` und `inactive_grants`), auf `idaria.byte5.net` nach dem Deploy prüfen, welche
   Grants der Instanz-Standard verliert, und sie auf einen benannten Agenten legen.
+
+- **`ctx.tools.invoke` nur innerhalb eines Grants (ADR-0393) — Reste:** (1) `ui-orchestrator`
+  in `idaria-ui-support` nennt den Agenten des Canvas-Turns (`{ agentId }`) und wird
+  veröffentlicht; bis dahin fehlen dem Canvas Fast-Path, Refresh, Zeilendetails und native
+  deterministische Aktionen. (2) Operator-Grant für Kernel-Capabilities ohne Agent (ADR-0407).
+  (3) Übrige veröffentlichte Services gegen dieselbe Regel prüfen. (4) `agentToolInvoker@1`
+  stilllegen (führt seit ADR-0366 kein Plugin-Tool mehr aus). (5) Weiteren Kernel-Code, der
+  „welcher Agent“ fragt, auf den Agenten-Turn des Kernels umstellen.
 
 - **Operator-UI im eigenen Repo (ADR 0364) — Reste:** Deploy-Key
   `IDARIA_ADMIN_DEPLOY_KEY` (read-only, auf `byte5ai/idaria-admin`) als Repo-Secret
@@ -12284,6 +12425,44 @@ geändert hat, steht unten in „S3b: Contract-Schritt“.
   den Aufrufstapel; installiert vor jeder Plugin-Aktivierung in `src/index.ts`.
 - Im Expand-Schritt Schalter `PLUGIN_EGRESS_MODE` (§10), seit S3b immer
   `enforce`. Restrisiken: security-architecture §4.
+- **TLS-Vertrauen und Budget von `ctx.http` (ADR-0395, #2381).** `ctx.http`
+  prüft TLS immer gegen Nodes Standard-Vertrauensspeicher; einen Schalter zum
+  Abschalten gibt es nicht. Für einen Host mit privater CA hinterlegt der
+  Operator das Zertifikat pro installiertem Plugin und exaktem Host über die
+  Grants-Route: `PUT /api/v1/admin/runtime/installed/:id/grants` mit
+  `tls_trust: [{ host, ca_pem }]` (vollständige Menge; fehlender Schlüssel
+  lässt sie unberührt). `GET` derselben Route liefert
+  `declared.network_hosts` (die Hosts, die das Plugin nennt) und
+  `granted.tls_trust` (Host, Zertifikate mit Fingerprint und Gültigkeit, wer,
+  wann, `applies`). Angenommen und angewendet wird nur ein Host, den das
+  Plugin nennt (Manifest, `$config.*`, `host_list` im `allowlist`-Modus);
+  Fehlercodes `runtime.invalid_tls_trust` und
+  `runtime.tls_trust_host_not_allowed`. Gespeichert am Eintrag der
+  Installed-Registry als `http_tls_trust`, außerhalb von `config`
+  (`ctx.config` erreicht es nicht). Der Dispatcher
+  (`src/platform/tlsTrustDispatcher.ts`) nutzt das Zertifikat nur für
+  Verbindungen zu diesem Host (jeder Port) und setzt `rejectUnauthorized`
+  selbst, `NODE_TLS_REJECT_UNAUTHORIZED` greift dort nicht; ein Redirect auf
+  einen anderen Host wird gegen den Standardspeicher geprüft. Kann ein Plugin
+  nicht im laufenden Betrieb neu gestartet werden (#1860), meldet die
+  Grants-Antwort `restart_pending`: die laufende Instanz behält bis zum
+  Neustart das Vertrauen, mit dem sie aktiviert wurde. Audit `plugin.grants_change` mit Hosts und
+  Fingerprints, Logzeile `[security-audit]` bei jeder Aktivierung. Das
+  Budget pro Minute deklariert das Manifest
+  (`permissions.network.rate_limit_per_minute`, Deckel 600, Standard 60,
+  sichtbar als `permissions_summary.network_rate_limit_per_minute`);
+  `src/platform/httpRateLimit.ts`.
+- **Redirects von `ctx.http`** (`src/platform/httpRedirect.ts`). Der HTTP-Client
+  folgt keinem Redirect selbst. `ctx.http` fragt mit `redirect: 'manual'` und
+  geht Station für Station; jede Station durchläuft vor dem Request dieselben
+  Prüfungen wie die erste URL (Schema, Raum-Verbot, Modell-Sperre, Allow-List
+  bzw. Adressprüfung in `public-web`). Höchstens 10 Stationen
+  (`MAX_REDIRECT_HOPS`), ein Aufruf kostet eine Einheit des Budgets. Methode
+  und Body nach Fetch-Standard; beim Wechsel der Origin bleiben
+  `authorization`, `cookie`, `proxy-authorization` und `host` zurück.
+  `redirect: 'manual'` und `'error'` des Aufrufers gelten unverändert;
+  `res.redirected` und `res.url` stimmen weiter. Tests:
+  `test/httpAccessorRedirect.test.ts`.
 
 ### `claude-cli` (`run_loop`)
 
@@ -12663,9 +12842,10 @@ Spec 2042 §5.10, ADR-0014/0017. Folgt auf S3b (#2152).
   `agent.plugin_grant_revoked`); ein neuer solcher Grant wird weiter abgelehnt.
   Der Boot-Abgleich schreibt nur ein Warn-Log (das Admin-Audit existiert dann
   noch nicht).
-- **integration-odoo:** eigenes `undici` mit `ODOO_INSECURE_TLS=true` umgeht
-  die Egress-Prüfung, als Residualrisiko dokumentiert,
-  byte5ai/idaria-integration-odoo#10.
+- **integration-odoo:** eigenes `undici` mit `ODOO_INSECURE_TLS=true` umging
+  die Egress-Prüfung (byte5ai/idaria-integration-odoo#10). Erledigt: seit
+  0.7.0 läuft alles über `ctx.http`, und ein Host mit privater CA bekommt
+  TLS-Vertrauen pro Plugin-Host (ADR-0395, #2381).
 
 ## Routinen, Welle 5: Ausführung (W22) (2026-11-26)
 

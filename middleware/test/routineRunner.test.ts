@@ -7,6 +7,7 @@ import type {
   ChatTurnResult,
   SemanticAnswer,
 } from '@idaria/channel-sdk';
+import { ChatTurnError } from '@idaria/channel-sdk';
 import type { JobHandler, JobSpec } from '@idaria/plugin-api';
 
 import {
@@ -821,6 +822,47 @@ describe('RoutineRunner — run-once delivery path', () => {
     assert.equal(ins.toolCalls, 0);
     assert.equal(ins.tenant, baseInput.tenant);
     assert.equal(ins.userId, baseInput.userId);
+  });
+
+  it('ADR-0404 — a degraded run delivers the expanded notice and is recorded as an error', async () => {
+    const stub = makeStubOrchestrator();
+    const orchestrator: OrchestratorLike = {
+      runTurn: async () => ({
+        answer: '<turn-incomplete tools="tool_a" ref="ref-7"></turn-incomplete>',
+        toolCalls: 1,
+        iterations: 2,
+        degraded: true,
+        committedTools: ['tool_a'],
+        correlationId: 'ref-7',
+      }),
+      expandDegraded: (result) => ({ ...result, answer: 'Dieser Turn wurde nicht abgeschlossen. tool_a' }),
+    };
+    const sender = new StubSender();
+    const h = makeHarness({ orchestrator, agentCallsRef: stub.calls, sender });
+    const routine = await h.runner.createRoutine(baseInput);
+
+    await h.scheduler.fire(routine.id);
+
+    assert.equal(sender.calls.length, 1, 'the recipient learns what already ran');
+    assert.equal(sender.calls[0]!.message.text, 'Dieser Turn wurde nicht abgeschlossen. tool_a');
+    assert.equal(sender.calls[0]!.message.degraded, true);
+    const ins = h.runsStore.inserts[0]!;
+    assert.equal(ins.status, 'error');
+    assert.match(ins.errorMessage ?? '', /tool_a.*ref-7/);
+  });
+
+  it('ADR-0404 — a failed run records the original detail with the reference', async () => {
+    const stub = makeStubOrchestrator({
+      throwError: new ChatTurnError({ correlationId: 'ref-8', stage: 'model', cause: new Error('provider 529') }),
+    });
+    const h = makeHarness({ orchestrator: stub.orchestrator, agentCallsRef: stub.calls, sender: new StubSender() });
+    const routine = await h.runner.createRoutine(baseInput);
+
+    await h.scheduler.fire(routine.id);
+
+    const ins = h.runsStore.inserts[0]!;
+    assert.equal(ins.status, 'error');
+    assert.match(ins.errorMessage ?? '', /provider 529 \(reference ref-8\)/);
   });
 
   it('persists the run-trace JSONB blob when the orchestrator returned one', async () => {

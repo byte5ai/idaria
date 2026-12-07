@@ -164,6 +164,10 @@ interface ChatAnswerLike {
   text: string;
   /** #2085 — `text` without side-channel rows, when the turn delivered any. */
   textWithoutData?: string;
+  /** ADR-0404 — a tool committed and a later step threw; `text` is a notice. */
+  degraded?: true;
+  committedTools?: readonly string[];
+  correlationId?: string;
 }
 
 export class ConductorBuilderAgent {
@@ -237,6 +241,16 @@ export class ConductorBuilderAgent {
         `conductor builder turn (Agent '${slug}')`,
       )) as ChatAnswerLike;
 
+      // ADR-0404 — a degraded turn is no builder reply, and the
+      // self-correction attempt must not run it again (a committed tool call
+      // would run twice). The message names only tool ids and the reference.
+      if (answer?.degraded === true) {
+        const tools = (answer.committedTools ?? []).join(', ') || 'unknown';
+        throw new Error(
+          `builder turn did not finish after tools had already run (${tools})` +
+            `${answer.correlationId ? `, reference ${answer.correlationId}` : ''}; not repeated automatically`,
+        );
+      }
       // #2085 — parse the prose, never side-channel rows rendered into `text`.
       const raw = typeof answer?.textWithoutData === 'string' ? answer.textWithoutData : answer?.text;
       const text = typeof raw === 'string' ? raw : '';

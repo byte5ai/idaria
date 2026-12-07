@@ -1,5 +1,5 @@
 import { lookup as dnsLookup } from 'node:dns';
-import { isIP } from 'node:net';
+import { isIP, type LookupFunction } from 'node:net';
 import { Agent } from 'undici';
 
 /**
@@ -139,43 +139,47 @@ export function parseIpv6(ip: string): Uint8Array | null {
 }
 
 /**
+ * The connect-time address check: resolves the hostname, refuses the
+ * connection if ANY resolved address is non-public, and hands the caller
+ * exactly the address it validated. Shared by every dispatcher that has to
+ * hold `public-web` to public addresses.
+ */
+export const publicOnlyLookup: LookupFunction = (hostname, options, callback) => {
+  dnsLookup(hostname, { all: true, verbatim: true }, (err, addresses) => {
+    if (err) {
+      callback(err, '', 0);
+      return;
+    }
+    if (addresses.length === 0) {
+      callback(new Error(`no address for '${hostname}'`), '', 0);
+      return;
+    }
+    for (const a of addresses) {
+      if (!isPublicIp(a.address)) {
+        callback(
+          new Error(
+            `SSRF guard: '${hostname}' resolves to non-public address ${a.address}`,
+          ),
+          '',
+          0,
+        );
+        return;
+      }
+    }
+    if (options.all === true) {
+      callback(null, addresses);
+    } else {
+      callback(null, addresses[0]!.address, addresses[0]!.family);
+    }
+  });
+};
+
+/**
  * An undici dispatcher whose connect step refuses any hostname that resolves
  * to a non-public address. Pass it as the `dispatcher` of a `fetch` call.
  * Used only in `public-web` audit mode — the static-allow-list modes trust
  * the operator/manifest to have named their hosts deliberately.
  */
 export function createGuardedAgent(): Agent {
-  return new Agent({
-    connect: {
-      lookup(hostname, options, callback) {
-        dnsLookup(hostname, { all: true, verbatim: true }, (err, addresses) => {
-          if (err) {
-            callback(err, '', 0);
-            return;
-          }
-          if (addresses.length === 0) {
-            callback(new Error(`no address for '${hostname}'`), '', 0);
-            return;
-          }
-          for (const a of addresses) {
-            if (!isPublicIp(a.address)) {
-              callback(
-                new Error(
-                  `SSRF guard: '${hostname}' resolves to non-public address ${a.address}`,
-                ),
-                '',
-                0,
-              );
-              return;
-            }
-          }
-          if (options.all === true) {
-            callback(null, addresses);
-          } else {
-            callback(null, addresses[0]!.address, addresses[0]!.family);
-          }
-        });
-      },
-    },
-  });
+  return new Agent({ connect: { lookup: publicOnlyLookup } });
 }

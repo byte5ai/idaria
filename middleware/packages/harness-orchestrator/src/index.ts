@@ -27,6 +27,9 @@ export type {
 
 // Per-turn Sonnet/Opus routing config (attached to AgentRuntimeConfig).
 export { routeTurnModel } from './modelRouter.js';
+// ADR-0404 — stage of a failed turn and the detail for operator records.
+export { TurnLimitError, toChatTurnError, turnErrorStage, turnFailureDetail } from './turnFailure.js';
+export { turnIncompleteMarker } from './orchestrator.js';
 // ADR-0366 — base modules and kernel capabilities.
 export {
   BASE_MODULE_TOOL_NAMES,
@@ -41,6 +44,9 @@ export {
   kernelCapabilityEntries,
   kernelCapabilityOfTool,
 } from './kernelCapabilities.js';
+// ADR-0393 — kernel tools whose registry handler serves one agent's own
+// instances; `ctx.tools.invoke` never runs them.
+export { KERNEL_NATIVE_TOOL_NAMES } from './orchestrator.js';
 export type { KernelCapabilityEntry, KernelCapabilityId, KernelToolGrantInput } from './kernelCapabilities.js';
 export type {
   ModelRoutingConfig,
@@ -913,6 +919,11 @@ export type {
   SessionConfigSnapshot,
 } from './chatSessionStore.js';
 
+// ADR-0393 — the agent a kernel wrapper acts for outside that agent's turn.
+export { actingAgent, currentActingAgent } from './actingAgent.js';
+// The fast lane's wrapper, the one place that states an acting agent.
+export { wrapChatAgentWithFastPath } from './fastPathAgent.js';
+export type { FastPathAgentDeps, FastPathTriagePort } from './fastPathAgent.js';
 // Per-turn AsyncLocalStorage context
 export {
   turnContext,
@@ -924,8 +935,16 @@ export {
   buildDateHeader,
   // Teardown failures are reported, never thrown — see `runGeneratorInContext`.
   onTurnTeardownError,
+  // ADR-0393 — kernel-only: which agent's turn a call runs inside.
+  openAgentTurn,
+  outsideAgentTurn,
+  currentAgentTurn,
+  currentAgentTurnKey,
+  runGeneratorInAgentTurn,
 } from './turnContext.js';
 export type {
+  AgentTurn,
+  AgentTurnGrants,
   SubAgentMemoryHandler,
   TurnClock,
   TurnContextValue,

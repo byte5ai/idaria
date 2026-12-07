@@ -637,14 +637,6 @@ export const ConfigSchema = z.object({
   ODOO_LOGIN: z.string().optional(),
   ODOO_API_KEY: z.string().optional(),
   ODOO_PROXY_MAX_BYTES: z.coerce.number().int().positive().default(500_000),
-  // Opt-out of TLS verification for the Odoo connection only. Needed on
-  // machines whose cert store doesn't include the ODOO_URL's CA (typical for
-  // internal / private-CA-signed instances). Scoped to the Odoo client; does
-  // NOT affect Anthropic or any other outgoing call.
-  ODOO_INSECURE_TLS: z
-    .enum(['true', 'false'])
-    .transform((v) => v === 'true')
-    .default(false),
 
   // Diagram rendering (Kroki + Tigris/SeaweedFS). When all required fields are
   // present, the orchestrator exposes `render_diagram` and the middleware

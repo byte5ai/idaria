@@ -239,8 +239,8 @@ function shieldActive(): boolean {
  * applied to a plugin's turn search: the options to pass down plus an exact
  * scope check for the hits (the `agentScopePrefix` pre-filter is a LIKE).
  * `null` = this search sees no turns — the turn may see none, or no boundary
- * is set (ADR-0044: outside a turn, or in a turn before its boundary is
- * bound, a plugin search sees nothing).
+ * is set. The plugin reads never get that far without a boundary: they throw
+ * `no-boundary` first (ADR-0044, {@link boundedTurnReads}).
  */
 export function boundTurnSearch<
   T extends {

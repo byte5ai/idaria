@@ -265,6 +265,19 @@ export type {
   ApplyAiDisclosureResult,
 } from './aiDisclosure.js';
 
+// ADR-0404 — the failure contract of the non-stream path `chat()`.
+export {
+  CHAT_TURN_ERROR_CODE,
+  CHAT_TURN_ERROR_STAGES,
+  ChatTurnError,
+  isChatTurnError,
+} from './chatTurnError.js';
+export type {
+  ChatTurnErrorFields,
+  ChatTurnErrorInit,
+  ChatTurnErrorStage,
+} from './chatTurnError.js';
+
 // #1094 — wording for a degraded turn (a tool committed, a later step threw).
 // Composed at the delivery boundary through the same locale mechanism as the
 // AI-Act marking above; the orchestrator itself emits only a language-free
