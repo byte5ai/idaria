@@ -827,6 +827,21 @@ This keeps the supply chain explicit:
   unless the step sets `human.strictApproval` (§7a); an EXPLICIT rejection
   never advances on an unguarded transition in either mode (#1698, §7a).
 
+### Plugins are trusted code in the kernel's process (ADR-0411, #2528)
+
+Every plugin runs in the kernel's Node process; no worker, child process or
+isolate separates them. A plugin is therefore trusted code with the kernel's
+privileges: it can read the process environment, the vault master key and
+every secret the kernel holds in memory, open its own database connection
+and sockets, and patch shared built-ins. Installing a plugin, from a registry,
+as an uploaded ZIP, through a profile import, or by approving a Builder or
+self-extension draft, means trusting its publisher like the kernel itself.
+The in-process controls below (facades, bounded services, grants, the egress
+guard) hold against mistakes and over-reach of honest code, not against a
+hostile plugin. Today every plugin on the default registry is published by
+byte5; before a third-party publisher's plugin can be installed from it, a
+new ADR revisits this rule (latest review 2027-06-07).
+
 ### The agent/plugin boundary, the model gateway and the plugin network sandbox (spec 2042 §5.10, ADR-0014/0017)
 
 Only agents are actors. These rules hold for every plugin and are enforced
@@ -931,7 +946,17 @@ not read).
   and counted once per plugin, host and reason. A fault of the guard itself
   lets the request through, so it never takes the kernel's own network down.
   `GET /api/v1/admin/model-gateway` lists what the gateway and the guard
-  refused since boot.
+  refused since boot. **Redirects (#2518):** a plugin's own `fetch` is not
+  left to the client's redirect handling. The guard follows hop by hop with
+  the helper `ctx.http` uses (`httpRedirect.ts`, at most 10 hops), and every
+  hop passes the same check before anything is sent to it (`enforce`
+  refuses it, `observe` records it). The URL checked is the URL sent: the
+  input is read once, `init` copied member by member and a `Request`
+  rebuilt with the platform's constructor (a subclass's getters are not read
+  again). A caller's own `redirect: 'manual'` or `'error'`, from `init` or a
+  `Request`, stands. A `Request` body stays a stream, so a 307/308 hop with
+  it fails, as the Fetch standard says. `node:http(s)` follows no redirect,
+  and the kernel's own requests are passed on untouched.
 - **Builder previews** (`src/platform/previewEgressRoots.ts`, ADR-0017) are
   guarded the same way: while a preview is open its extract is a root of its
   own (`preview:<agentId>#n`, never the installed plugin's id) with the draft
@@ -3776,7 +3801,13 @@ actual request goes through a guarded `undici` `Agent` that re-checks the
 resolved address to defend against DNS-rebinding between the precheck and
 the connection. A subscription URL is also checked at creation time
 (`assertOutboundUrlAllowed`), so an operator gets an immediate 400 rather
-than only discovering the block on the first delivery attempt.
+than only discovering the block on the first delivery attempt. A redirect is
+not followed by the client (#2519): `postWebhook` follows hop by hop with
+`platform/httpRedirect.ts` (at most 10 hops, one timeout for the chain), and
+every hop passes `assertOutboundUrlAllowed` before anything is sent to it, so
+neither the body nor the signature header reaches a refused hop. A redirect
+from http to https keeps working; 307/308 repeat the signed POST, 301/302/303
+turn it into a GET without body, as the Fetch standard says.
 
 **The payload is data, never executor state (#1702).** A correctly signed
 delivery decides the run's *initial context*, so every key in it that the
@@ -8032,10 +8063,22 @@ are checked where they are saved (`PUT …/mcp-servers/:id/config`,
 `MCP_STDIO_RESERVED_ENV_KEYS` / `…_PREFIXES` (reserved runtime, loader and shell
 variables; case-sensitive on POSIX, case-insensitive on Windows). Before every
 spawn `stdioChildEnv` refuses a reserved or malformed key again, so a row saved
-earlier or imported from a registry fails to connect with the key named instead
-of starting with it. The list is best effort: the operator who writes the
+earlier fails to connect with the key named instead of starting with it; the
+server list names such keys (`refusedEnvKeys`, #2529). A registry import runs
+the same schema check before anything is stored (`422
+invalid_mcp_config_schema`, #2532), and so does the registry self-heal of older
+imports. The list is best effort: the operator who writes the
 command line is trusted (ADR-0211). A removed or no-longer-secret field has its
 Vault secret deleted.
+
+The command line is split into arguments before non-secret config values are
+substituted, each into its own argument (`McpServerConfig.argv`, #2531): a value
+cannot add, remove or split arguments, though a value in a standalone slot is
+still read by the server as whatever it says (a leading `-` is an option).
+Secret values never reach the command line; they are passed as variables only.
+When the config environment cannot be resolved (Vault or database error), no
+child is spawned (`config_env_unavailable`, #2530); a child already running
+keeps its environment and keeps serving.
 
 With `MCP_STDIO_RUN_AS` set (the container image sets `idaria-mcp`), the child
 is started through `sudo -n -E -H -u idaria-mcp --`. The sudoers rule

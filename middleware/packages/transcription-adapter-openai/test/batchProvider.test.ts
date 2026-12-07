@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 
 import {
   TranscriptionRequestError,
@@ -162,5 +164,35 @@ describe('createOpenAiBatchTranscriber', () => {
       (err: unknown) =>
         err instanceof TranscriptionRequestError && err.status === 401,
     );
+  });
+});
+
+describe('createOpenAiBatchTranscriber redirects (#2520, ADR 0200)', () => {
+  it('fails on a redirect instead of sending key and audio to another host', async () => {
+    const paths: string[] = [];
+    const server = createServer((req, res) => {
+      paths.push(req.url ?? '');
+      req.resume();
+      req.on('end', () => {
+        // A hop on the same server: were it followed, its path would show below.
+        res.writeHead(307, { location: '/elsewhere/v1/audio/transcriptions' });
+        res.end();
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    try {
+      const { port } = server.address() as AddressInfo;
+      // The default transport (undici), not a fake: the option has to hold on the wire.
+      const transcriber = createOpenAiBatchTranscriber({
+        baseUrl: `http://127.0.0.1:${String(port)}`,
+        apiKey: 'sk-test',
+        model: 'gpt-transcribe',
+        timeoutMs: 5_000,
+      });
+      await assert.rejects(transcriber.transcribeFile({ bytes: new Uint8Array([1, 2, 3]) }), TypeError);
+      assert.deepEqual(paths, ['/v1/audio/transcriptions']);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

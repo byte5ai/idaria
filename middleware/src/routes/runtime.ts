@@ -46,6 +46,7 @@ import type { JsonFileFailureCode, JsonFileFieldSpec } from '../plugins/setupJso
 import type { PublicPathGrantRegistry } from '../platform/publicPathGrants.js';
 import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import type { SecretVault } from '../secrets/vault.js';
 import {
@@ -128,6 +129,8 @@ interface RuntimeDeps {
   sqlGrantStore?: PluginSqlGrantStore;
   /** ADR-0407 — operator grants of kernel capabilities without an agent. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** #2522 — see `GrantRouteDeps.tearDownPluginSandbox`. */
+  tearDownPluginSandbox?: PluginSandboxTeardown;
   /** #1347 — consent changes land in the admin audit trail. */
   audit?: Pick<AdminAuditLog, 'record'>;
   /** #1453 — the plugins' pushed `ctx.status`, so `GET /installed` can report

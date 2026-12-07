@@ -203,4 +203,15 @@ describe('publish tool — ADR-0407 reserved plugin sandbox namespace', () => {
     assert.match(result, /^Error: publish — .*reserved/);
     assert.equal(backend.provisionCalls.length, 0);
   });
+
+  it('#2521 — refuses a call outside any turn, before any sandbox call', async () => {
+    const backend = new StubBackend();
+    const runtime = spyRuntime();
+    const store = new InMemoryPublishStore();
+    const handler = createPublishHandler({ sandboxBackend: backend, runtime, store });
+    const result = await handler(VALID_INPUT);
+    assert.match(result, /^Error: publish — refused: this call runs outside a conversation/);
+    assert.equal(backend.provisionCalls.length, 0);
+    assert.equal(await store.getVersion('todo-app', 1), undefined);
+  });
 });

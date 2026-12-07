@@ -203,6 +203,7 @@ import { resolveSkillManifestSigningKey } from './services/skillManifestSigningK
 import { createCredentialAskRouter } from './routes/credentialAsks.js';
 import { createAdminCredentialsRouter } from './routes/adminCredentials.js';
 import { createAdminSandboxesRouter } from './routes/adminSandboxes.js';
+import { createPluginSandboxTeardown } from './platform/pluginSandboxTeardown.js';
 import { createAdminPublishRouter } from './routes/adminPublish.js';
 import { listPublishApps } from './services/publishAppCatalog.js';
 import { PostgresPublishStore } from '@idaria/publish';
@@ -424,7 +425,7 @@ import {
 } from './routes/conductorWebhooksInbound.js';
 import { WEBHOOK_POST_ACTION_ID, invokeWebhookPostAction } from './conductor/webhookPostAction.js';
 import { parseMcpActionId } from './conductor/mcpActionId.js';
-import { mcpRowToConfig } from './agents/subAgentToolHydration.js';
+import { mcpRowToConfig, withStoredStdioArgv } from './agents/subAgentToolHydration.js';
 import { createMcpInputReplayer } from './services/mcpInputReplayer.js';
 import { createMcpActionInvoker, listMcpActions } from './conductor/mcpActionInvoker.js';
 import { OAuthClient } from './auth/oauthClient.js';
@@ -1053,6 +1054,19 @@ async function main(): Promise<void> {
   const kernelCapabilityGrantStore = createLazyKernelCapabilityGrantStore(() =>
     serviceRegistry.get<Pool>('graphPool'),
   );
+  // #2522 — a plugin's own sandbox (ADR-0407) is removed on uninstall and on
+  // revoke of `kernel:sandbox`. Same lazy pool as the grant store.
+  let pluginSandboxRegistry: { readonly pool: Pool; readonly registry: PostgresSandboxRegistry } | undefined;
+  const tearDownPluginSandbox = createPluginSandboxTeardown({
+    registry: () => {
+      const pool = serviceRegistry.get<Pool>('graphPool');
+      if (!pool) return undefined;
+      if (pluginSandboxRegistry?.pool !== pool) {
+        pluginSandboxRegistry = { pool, registry: new PostgresSandboxRegistry(pool) };
+      }
+      return pluginSandboxRegistry.registry;
+    },
+  });
   const notificationRouter = new NotificationRouter();
 
   // Phase B+ — directory aggregator for the /operator/channels dashboard.
@@ -2535,6 +2549,7 @@ async function main(): Promise<void> {
     publicPathGrantStore,
     sqlGrantStore,
     kernelCapabilityGrantStore,
+    tearDownPluginSandbox,
     agentPluginBindingStore,
     builtInOptOuts,
     // #1860 — orchestrator-extras wraps `knowledgeGraph` with `replace`; a hot
@@ -4026,10 +4041,15 @@ async function main(): Promise<void> {
     // Host MCP service for plugin ctx.mcp (epic #459 W5, issue #458):
     // resolved lazily by createPluginContext, exactly like the 'llm'
     // provider. Grants are read live per call (deny-by-default).
+    // #2531 — a plugin's stdio config gets the stored row's per-argument argv.
+    const pluginMcpConfig = async (cfg: McpServerConfig): Promise<McpServerConfig> =>
+      cfg.transport === 'stdio' && mcpAuditStore
+        ? withStoredStdioArgv(cfg, (await mcpAuditStore.listMcpServers()).find((r) => r.id === cfg.id))
+        : cfg;
     serviceRegistry.provide('mcp', {
-      listTools: (cfg: McpServerConfig) => mcpManager.listTools(cfg),
-      callTool: (cfg: McpServerConfig, toolName: string, args: Record<string, unknown>) =>
-        mcpManager.callTool(cfg, toolName, args),
+      listTools: async (cfg: McpServerConfig) => mcpManager.listTools(await pluginMcpConfig(cfg)),
+      callTool: async (cfg: McpServerConfig, toolName: string, args: Record<string, unknown>) =>
+        mcpManager.callTool(await pluginMcpConfig(cfg), toolName, args),
       listServers: async () => (mcpAuditStore ? mcpAuditStore.listMcpServers() : []),
       listGrantedServerIds: async (pluginId: string) =>
         mcpAuditStore ? mcpAuditStore.listGrantedServerIdsForPlugin(pluginId) : [],
@@ -7671,6 +7691,7 @@ async function main(): Promise<void> {
       store: uploadedPackageStore,
       // ADR-0407 — an update prunes the kernel-capability grants it no longer declares.
       kernelCapabilityGrantStore,
+      tearDownPluginSandbox,
       catalog: pluginCatalog,
       packagesDir: uploadedPackagesDir,
       limits: {
@@ -7913,6 +7934,8 @@ async function main(): Promise<void> {
       sqlGrantStore,
       // ADR-0407 — the third grant of the consent surface.
       kernelCapabilityGrantStore,
+      // #2522 — revoking `kernel:sandbox` removes the plugin's own sandbox.
+      tearDownPluginSandbox,
       // #1347 — who opened or closed which path lands in admin_audit.
       ...(adminAudit ? { audit: adminAudit } : {}),
       // #1556 follow-up — the posture banner's open field count.

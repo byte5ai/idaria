@@ -205,9 +205,11 @@ origin that ADR-0393 avoided for kinds.
   sandbox that is code execution with the network reach of the sandbox profile, which is wider
   than the plugin's own declared network permissions. That is what the operator grants, the
   dialog says so, and the audit row records who did.
-- ⚪ **Neutral:** Follow-ups: the plugin's sandbox container is not torn down on revoke or
-  uninstall (the sandbox reaper removes it); a reinstall under the same id may find its files
-  until then.
+- ⚪ **Neutral:** The plugin's sandbox container is torn down on uninstall, on a fresh install
+  under the same id, and whenever the `kernel:sandbox` grant ends (revoke on the consent
+  surface, or an update that drops or asks anew for it), best effort and logged
+  (`createPluginSandboxTeardown`, #2522). A container that cannot be removed stays listed in
+  `/admin/sandboxes`.
 - ⚪ **Neutral:** Migration 0137 adds one table. The admin UI shows the declaration in the
   plugin's manifest panel, the install step, the update dialog and the grants panel.
 
@@ -256,8 +258,9 @@ origin that ADR-0393 avoided for kinds.
   [ADR-0048](0048-one-ingest-pipeline-and-error-contract.md) — the one ingest pipeline the
   update confirmation lives in.
 - Code: `runInPluginSandbox`, `currentPluginSandboxScope`, `isReservedPluginSandboxScope`
-  (`middleware/packages/harness-orchestrator/src/tools/pluginSandboxScope.ts`, read in
-  `executeTool.ts` and `publishTool.ts`), `parseKernelCapabilitiesDeclaration`, `AGENTLESS_GRANTABLE_KERNEL_CAPABILITIES`,
+  (`middleware/packages/harness-orchestrator/src/tools/pluginSandboxScope.ts`, read by
+  `resolveSandboxScopeKey` in `sandboxScopeKey.ts`, which `execute`, `publish` and
+  `publish_rollback` share), `parseKernelCapabilitiesDeclaration`, `AGENTLESS_GRANTABLE_KERNEL_CAPABILITIES`,
   `readKernelCapabilityGrant`, `pruneUndeclaredKernelCapabilityGrants`
   (`middleware/src/platform/pluginKernelCapabilityGrants.ts`), `PluginKernelCapabilityGrantStore`
   (`middleware/src/platform/pluginKernelCapabilityGrantStore.ts`),
@@ -267,3 +270,10 @@ origin that ADR-0393 avoided for kinds.
   `PackageUploadService.ingest`, `decideToolInvoke`
   (`middleware/src/platform/toolInvokeGrant.ts`), migration
   `middleware/migrations/0137_plugin_kernel_capability_grants.sql`.
+- Follow-ups (#2521–#2524, no change to the decision): a call of `execute`, `publish` or
+  `publish_rollback` outside any turn is refused unless the kernel states the scope, and the
+  publish tools check ownership with or without sharing (#2521); the sandbox teardown above
+  (#2522); the grant is read only for a call on the plugin's own account and gives up after
+  `KERNEL_CAPABILITY_GRANT_READ_TIMEOUT_MS`, failing closed (#2523); `onMigrate` runs without
+  the operator grant, because the hook runs before the operator confirmed the new version
+  (`createMigrationContext`, #2524).
