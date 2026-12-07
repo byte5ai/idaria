@@ -1096,7 +1096,8 @@ export function createPluginContext(
 
   // OB-29-2 — KnowledgeGraphAccessor: present iff the manifest declares
   // permissions.graph.entity_systems with at least one namespace that is not
-  // a kernel node namespace (ADR-0167) AND a 'knowledgeGraph' provider is registered.
+  // a kernel node namespace (ADR-0167). The 'knowledgeGraph' provider is
+  // resolved lazily and is not required for presence.
   const knowledgeGraph = createKnowledgeGraphAccessor({
     callerAgentId: agentId,
     entitySystems: extractEntitySystems(agentId, catalog),
@@ -1677,8 +1678,8 @@ function createKnowledgeGraphAccessor(
   if (entitySystems.length === 0) return undefined;
   // We don't pre-resolve the KG impl: doing it lazily lets the plugin
   // boot even when the kg-provider activates later (provider-ordering is
-  // not deterministic across restarts). The first ingest call resolves —
-  // throwing KgServiceUnavailableError if no provider is around.
+  // not deterministic across restarts). Each call that reaches the graph
+  // resolves it, throwing KgServiceUnavailableError if no provider is around.
   const guard = entityWriteGuard(callerAgentId, entitySystems);
   function resolveKg(): KnowledgeGraph {
     const kg = serviceRegistry.get<KnowledgeGraph>(
