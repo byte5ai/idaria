@@ -22,7 +22,6 @@ import {
   MemoryBinder,
   NativeToolRegistry,
   Orchestrator,
-  turnContext,
   type ContextMemoryMode,
   type GraphReadScope,
 } from '@idaria/orchestrator';

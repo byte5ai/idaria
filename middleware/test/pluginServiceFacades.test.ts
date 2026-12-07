@@ -363,6 +363,7 @@ describe('ADR-0408 · guard', () => {
       '../src/channels/turnOriginGuard.ts',
       '../src/channels/pluginServiceFacades.ts',
       '../src/platform/agentEnvelopeService.ts',
+      '../src/plugins/routines/scopedRoutinesIntegration.ts',
     ]) {
       const source = readFileSync(join(here, file), 'utf8');
       assert.equal(/new Proxy\s*\(/.test(source), false, `${file} must not hand plugins a Proxy (ADR-0408)`);

@@ -71,6 +71,7 @@ import {
   graphScopeFor,
   graphSessionAccess,
   kernelGraphReadView,
+  currentAgentTurnKey,
   currentTurnIsShielded,
   type GraphReadScope,
 } from '@idaria/orchestrator';
@@ -360,7 +361,12 @@ export function boundedTurnReads(kg: () => TurnReadGraph, pluginId: string, capa
       const graph = kg();
       const hits = await graph.findEntities(opts);
       const bound = currentBoundary();
-      if (!bound || bound.kind === 'user') return hits;
+      // Outside every agent turn (a job, activation): master data, all hits.
+      // #2551 — inside one without the kernel's boundary (before the binding,
+      // on the plugin's own account, acting for another agent) only entities
+      // no turn captured, never more than the turn itself would see.
+      if (!bound && currentAgentTurnKey() === undefined) return hits;
+      if (bound?.kind === 'user') return hits;
       if (hits.length === 0) return hits;
       const viewer = currentGraphNodeViewer();
       const visible = viewer ? graphNodeFilter(graph, viewer) : async () => false;

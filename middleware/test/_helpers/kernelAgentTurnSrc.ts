@@ -25,6 +25,7 @@ export function inKernelAgentTurn<T>(scope: TurnContextValue, fn: () => Promise<
       publishAgentTurnGraphRead(GRANTS_EVERYTHING, {
         boundary,
         shielded: scope.privacyHandle !== undefined,
+        ...(scope.privacyHandle !== undefined ? { privacyHandle: scope.privacyHandle } : {}),
         turnId: scope.turnId,
         ...(scope.sessionScope !== undefined ? { sessionScope: scope.sessionScope } : {}),
       });

@@ -27,7 +27,6 @@ import {
   runStoredProcessToolSpec,
   writeProcessToolSpec,
 } from '@idaria/orchestrator/dist/tools/processMemoryTool.js';
-import { turnContext } from '@idaria/orchestrator';
 import { inKernelAgentTurn } from './_helpers/kernelAgentTurn.js';
 
 // ---------------------------------------------------------------------------
@@ -310,7 +309,6 @@ describe('query_processes handler · agent boundary', () => {
   ];
 
   it('in a turn bound to an agent, the store filters by agent before the limit', async () => {
-    const { turnContext } = await import('@idaria/orchestrator');
     const service = makeFake({ queryResult: ownAndForeign() });
     const handler = createQueryProcessesHandler(service);
     const result = await inKernelAgentTurn(

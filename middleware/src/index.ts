@@ -4419,7 +4419,9 @@ async function main(): Promise<void> {
     serviceRegistry.provide(
       ROUTINES_INTEGRATION_SERVICE_NAME,
       perCallerService((caller) =>
-        routinesIntegrationFor(
+        caller.pluginId === KERNEL_SERVICE_CALLER.pluginId
+          ? kernelRoutines
+          : routinesIntegrationFor(
           kernelRoutines,
           caller,
           {
@@ -4429,7 +4431,6 @@ async function main(): Promise<void> {
               false,
             routineChannelOf: async (routineId) => (await routinesHandleForScope.store.get(routineId))?.channel,
           },
-          caller.pluginId === KERNEL_SERVICE_CALLER.pluginId,
           (m) => console.warn(m),
         ),
       ),

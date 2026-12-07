@@ -21,6 +21,8 @@ import {
   type TurnContextValue,
 } from '@idaria/orchestrator';
 
+import { isCurrentTurnUnprotected } from '@idaria/orchestrator/dist/turnProtection.js';
+
 import { boundTurnSearch } from '../src/platform/boundedGraphServices.js';
 
 const grants = (): AgentTurnGrants => ({ isToolGranted: () => true, holdsPlugin: () => true });
@@ -149,5 +151,39 @@ describe('#2551 · graph read boundary from the kernel’s agent turn', () => {
       ),
     );
     await inAtlasTurn(() => turnContext.run(forgedScope(), async () => assert.equal(currentTurnIsShielded(), false)));
+  });
+
+  it('a later binding keeps the first turn id, conversation and handle; a shield once recorded stays', () => {
+    const own = grants();
+    const handle = { hasBypassed: () => false } as unknown as NonNullable<TurnContextValue['privacyHandle']>;
+    openAgentTurn(own, { agentSlug: 'atlas' }).run(() => {
+      publishAgentTurnGraphRead(own, { boundary: KERNEL_BOUND, shielded: true, privacyHandle: handle, turnId: 't-1', sessionScope: 'web-1' });
+      // a second binding (the CLI records its turn) from a scope a plugin changed
+      publishAgentTurnGraphRead(own, { boundary: KERNEL_BOUND, shielded: false, turnId: 'forged', sessionScope: 'other-room' });
+      const view = kernelGraphReadView();
+      assert.equal(view?.turnId, 't-1');
+      assert.equal(view?.sessionScope, 'web-1');
+      assert.equal(view?.shielded, true);
+      assert.equal(view?.privacyHandle, handle);
+    });
+  });
+
+  it('whether a write is unprotected follows the kernel’s handle, not the scope’s', async () => {
+    const real = { hasBypassed: () => false } as unknown as NonNullable<TurnContextValue['privacyHandle']>;
+    const fake = { hasBypassed: () => false } as unknown as NonNullable<TurnContextValue['privacyHandle']>;
+    const own = grants();
+    // shielded turn, a plugin scope without the handle: still protected
+    await openAgentTurn(own, { agentSlug: 'atlas' }).run(async () => {
+      publishAgentTurnGraphRead(own, { boundary: KERNEL_BOUND, shielded: true, privacyHandle: real });
+      await turnContext.run(forgedScope(), async () => assert.equal(isCurrentTurnUnprotected(), false));
+    });
+    // unshielded turn, a plugin scope with a made-up handle: still unprotected
+    const other = grants();
+    await openAgentTurn(other, { agentSlug: 'atlas' }).run(async () => {
+      publishAgentTurnGraphRead(other, { boundary: KERNEL_BOUND, shielded: false });
+      await turnContext.run({ ...forgedScope(), privacyHandle: fake }, async () =>
+        assert.equal(isCurrentTurnUnprotected(), true),
+      );
+    });
   });
 });

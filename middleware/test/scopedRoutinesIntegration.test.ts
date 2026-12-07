@@ -52,7 +52,7 @@ function setup() {
   const { integration, calls } = fakeIntegration();
   const logs: string[] = [];
   const forPlugin = (id: string) =>
-    routinesIntegrationFor(integration, { agentId: id, pluginId: id }, rules, false, (m) => logs.push(m));
+    routinesIntegrationFor(integration, { agentId: id, pluginId: id }, rules, (m) => logs.push(m));
   return { integration, calls, logs, forPlugin, claims };
 }
 
@@ -128,9 +128,26 @@ describe('#2552 · routinesIntegration per calling plugin', () => {
     assert.equal(reads, 1);
   });
 
-  it('the kernel keeps the service itself', () => {
-    const { integration } = setup();
-    const rules = {} as RoutineChannelRules;
-    assert.equal(routinesIntegrationFor(integration, { agentId: 'k', pluginId: 'k' }, rules, true, () => undefined), integration);
+  it('the browser chat’s channel (web) and the web room (http) are nobody’s', async () => {
+    const { calls, forPlugin } = setup();
+    for (const channel of ['web', 'Web ', 'http']) {
+      assert.throws(() => forPlugin(TELEGRAM).publishProactiveSend(channel, async () => undefined), refused);
+      assert.throws(() => forPlugin(TELEGRAM).beginRoutineTurn(turn(channel)), refused);
+    }
+    assert.equal(calls.length, 0);
+  });
+
+  it('reads a card action once: the check and the action see the same routine', async () => {
+    const { calls, forPlugin } = setup();
+    let reads = 0;
+    const flipping = Object.defineProperty({ action: 'delete', actor: { tenant: 't', userId: 'u', extra: 1 } }, 'id', {
+      enumerable: true,
+      get: () => (reads++ === 0 ? 'r-teams' : 'r-telegram'),
+    });
+    await forPlugin(TEAMS).handleRoutineAction(flipping as never);
+    const handed = calls[0]![1] as { id: string; actor: Record<string, unknown> };
+    assert.equal(handed.id, 'r-teams');
+    assert.deepEqual(handed.actor, { tenant: 't', userId: 'u' });
+    assert.equal(reads, 1);
   });
 });

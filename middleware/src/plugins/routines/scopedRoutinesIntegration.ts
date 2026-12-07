@@ -1,5 +1,8 @@
 import type { RoutineTurnInput, RoutinesIntegration, ServiceCaller } from '@idaria/plugin-api';
 
+import { PUBLIC_API_CHANNEL_ID } from '../../channels/turnOriginGuard.js';
+import { WEB_ROUTINE_CHANNEL } from './webChatProactiveSender.js';
+
 /**
  * #2552 / ADR-0409 rule 4 — `routinesIntegration@1` per calling plugin.
  *
@@ -11,8 +14,11 @@ import type { RoutineTurnInput, RoutinesIntegration, ServiceCaller } from '@idar
  * ADR-0409): every member that takes a channel, or acts on a routine of one,
  * is refused to a plugin that is not a channel plugin holding it. Holding is
  * the channel-type claim of ADR-0302 (first claim wins, the act claims a free
- * type, as registering a provider does). The kernel's own reads keep the
- * service itself.
+ * type, as registering a provider does). The channels the kernel delivers to
+ * itself (`web`, the browser chat, and `http`) are nobody's. A channel plugin
+ * that holds its channel still states `canTargetOthers` from its own
+ * governance (the trust ADR-0302 places in it); no other plugin can. The
+ * kernel's own reads keep the service itself (`index.ts`).
  */
 
 /** What the kernel answers about the calling plugin and the routines. */
@@ -39,8 +45,8 @@ export class RoutineChannelRefusedError extends Error {
   }
 }
 
-/** The kernel's web room (`http`) is nobody's; `api` only the Public API channel's (ADR-0182). */
-const PUBLIC_API_CHANNEL_ID = '@idaria/channel-api';
+/** Channels only the kernel delivers to: the browser chat's routines and the web room. */
+const KERNEL_CHANNELS: ReadonlySet<string> = new Set([WEB_ROUTINE_CHANNEL, 'http']);
 
 type Log = (message: string) => void;
 
@@ -55,24 +61,37 @@ function snapshotTurn(info: RoutineTurnInput): RoutineTurnInput {
   return copy as unknown as RoutineTurnInput;
 }
 
-/**
- * The service `caller` gets. `isKernel`: the kernel's own reads, which keep
- * `integration` itself.
- */
+/** A card action read once into plain fields (the check and the action see the same id). */
+function snapshotAction(
+  input: Parameters<RoutinesIntegration['handleRoutineAction']>[0],
+): Parameters<RoutinesIntegration['handleRoutineAction']>[0] {
+  const source = (input ?? {}) as unknown as Record<string, unknown>;
+  const action = source['action'];
+  const id = source['id'];
+  const rawActor = source['actor'];
+  // the two fields the card scope reads (`cardActorScope`), read once
+  const actor =
+    rawActor !== null && typeof rawActor === 'object'
+      ? { tenant: (rawActor as Record<string, unknown>)['tenant'], userId: (rawActor as Record<string, unknown>)['userId'] }
+      : rawActor;
+  return { action, id, ...(actor !== undefined ? { actor } : {}) } as Parameters<
+    RoutinesIntegration['handleRoutineAction']
+  >[0];
+}
+
+/** The service a plugin (`caller`) gets; the kernel's own reads keep `integration`. */
 export function routinesIntegrationFor(
   integration: RoutinesIntegration,
   caller: ServiceCaller,
   rules: RoutineChannelRules,
-  isKernel: boolean,
   log: Log,
 ): RoutinesIntegration {
-  if (isKernel) return integration;
   const pluginId = caller.agentId;
 
   const holds = (channel: unknown): boolean => {
     if (typeof channel !== 'string') return false;
     const type = channel.trim().toLowerCase();
-    if (type === '' || type === 'http') return false;
+    if (type === '' || KERNEL_CHANNELS.has(type)) return false;
     if (type === 'api' && pluginId !== PUBLIC_API_CHANNEL_ID) return false;
     return rules.isChannelPlugin(pluginId) && rules.holdsChannelType(pluginId, type);
   };
@@ -109,8 +128,9 @@ export function routinesIntegrationFor(
       return integration.publishProactiveSend(channel, send);
     },
     async handleRoutineAction(input) {
-      await assertRoutineHeld('handleRoutineAction', input?.id);
-      return integration.handleRoutineAction(input);
+      const stated = snapshotAction(input);
+      await assertRoutineHeld('handleRoutineAction', stated.id);
+      return integration.handleRoutineAction(stated);
     },
     buildRoutineSmartCardAttachment: (input) => integration.buildRoutineSmartCardAttachment(input),
     buildRoutineListSmartCardAttachment: (input) => integration.buildRoutineListSmartCardAttachment(input),

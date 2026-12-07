@@ -185,6 +185,24 @@ describe('ADR-0255 borrowPool with the table guard', () => {
     assert.equal(released(), true);
   });
 
+  it('#2527 · a released client is closed for the borrower; callback-style connect is served', async () => {
+    const { pool } = fakePool();
+    let releases = 0;
+    const client = await guarded(Object.assign(pool, {
+      connect: () => Promise.resolve({ query: () => Promise.resolve({ rows: [] }), release: () => void (releases += 1) }),
+    }) as unknown as Pool).connect();
+    client.release();
+    client.release();
+    assert.equal(releases, 1, 'released once');
+    await assert.rejects(() => client.query('SELECT 1'), PoolLifecycleError);
+    const viaCallback = await new Promise<PoolClient | undefined>((resolve, reject) => {
+      (guarded(pool).connect as unknown as (cb: (e: unknown, c?: PoolClient) => void) => void)((err, c) =>
+        err ? reject(err) : resolve(c),
+      );
+    });
+    assert.deepEqual(Reflect.ownKeys(viaCallback!).sort(), ['query', 'release']);
+  });
+
   it('#2527 · reaches no pg object and refuses writes', async () => {
     const { pool } = fakePool();
     const borrowed = guarded(pool);

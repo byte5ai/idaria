@@ -7,7 +7,11 @@ import { turnContext } from './turnContext.js';
  * turn's dispatch; no turn context counts as unprotected (fail closed).
  */
 export function isCurrentTurnUnprotected(): boolean {
-  const privacy = turnContext.current()?.privacyHandle;
+  // #2551 / ADR-0409 — inside an agent turn whose memory the kernel bound,
+  // the handle the kernel recorded decides; a handle a plugin put into (or
+  // took out of) the scope does not. Outside one, the scope as before.
+  const view = kernelGraphReadView();
+  const privacy = view !== undefined ? view.privacyHandle : turnContext.current()?.privacyHandle;
   return privacy === undefined || privacy.hasBypassed?.() === true;
 }
 

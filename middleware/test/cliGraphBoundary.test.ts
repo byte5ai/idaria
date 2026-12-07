@@ -19,6 +19,7 @@ import { CliChatAgent, type CliChatAgentDeps } from '../packages/harness-orchest
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import { Orchestrator, type OrchestratorOptions } from '../packages/harness-orchestrator/src/orchestrator.js';
 import { turnContext, type GraphReadScope } from '../packages/harness-orchestrator/src/turnContext.js';
+import { kernelGraphReadView } from '../packages/harness-orchestrator/src/kernelTurnIdentity.js';
 import { scriptedModel, text } from './_helpers/replayTurnFixture.js';
 
 const knowledgeGraph = new Proxy(
@@ -148,5 +149,34 @@ describe('CLI turn graph boundary (ADR-0044 follow-up)', () => {
     assert.ok(runInTurnContext, 'the loopback server was built');
     const bound = runInTurnContext(() => turnContext.current()?.graphReadScope?.value);
     assert.equal(bound?.kind, 'user', 'a tool call sees the turn boundary, not none');
+  });
+
+  it('#2551: with its agent turn (agentGrants), the binding records the boundary on the kernel’s record', async () => {
+    const orchestrator = orchestratorWithoutMemory();
+    let runInTurnContext: (<T>(fn: () => T) => T) | undefined;
+    const agent = new CliChatAgent({
+      dispatch: { listDispatchableToolSpecs: () => [], agentSlug: 'mira' } as unknown as CliChatAgentDeps['dispatch'],
+      createLoopbackServer: ((opts: { runInTurnContext: <T>(fn: () => T) => T }) => {
+        runInTurnContext = opts.runInTurnContext;
+        return {
+          start: async () => ({ url: 'http://127.0.0.1:1/mcp', port: 1, bearer: 'bearer' }),
+          stop: async () => {},
+        };
+      }) as never,
+      resolveCliVersion: async () => '2.1.187',
+      logger: { info: () => undefined, warn: () => undefined },
+      discretionTurnFields: (input) => orchestrator.cliDiscretionTurnFields(input),
+      bindTurnMemory: (input) => orchestrator.bindCliTurnMemory(input),
+      agentGrants: orchestrator,
+      spawnFn: fakeChild as unknown as CliChatAgentDeps['spawnFn'],
+    });
+    for await (const _ev of agent.chatStream(INPUT)) {
+      // drain
+    }
+    assert.ok(runInTurnContext, 'the loopback server was built');
+    const view = runInTurnContext(() => kernelGraphReadView());
+    assert.equal(view?.boundary.kind, 'user');
+    assert.equal(view?.boundary.kind === 'user' ? view.boundary.userId : undefined, 'u1');
+    assert.equal(view?.sessionScope, 'web-1');
   });
 });

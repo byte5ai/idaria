@@ -9,7 +9,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
-import { turnContext, type GraphReadScope } from '@idaria/orchestrator';
+import { type GraphReadScope } from '@idaria/orchestrator';
 import {
   PROCESS_MEMORY_SERVICE_NAME,
   planNodeId,

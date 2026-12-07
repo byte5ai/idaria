@@ -20,6 +20,7 @@ import {
   currentAgentTurn,
   today,
   turnContext,
+  type AgentTurnGraphRead,
   type AgentTurnIdentity,
   type GraphReadScope,
   type TurnContextValue,
@@ -50,6 +51,8 @@ export interface KernelGraphReadView {
   /** The turn's id and own conversation, as the kernel bound them. */
   readonly turnId?: string;
   readonly sessionScope?: string;
+  /** The turn's privacy handle, as the kernel recorded it. */
+  readonly privacyHandle?: AgentTurnGraphRead['privacyHandle'];
 }
 
 /**
@@ -66,13 +69,14 @@ export function kernelGraphReadView(): KernelGraphReadView | undefined {
   if (turn === undefined) return undefined;
   const acting = currentActingAgent();
   if (acting !== undefined && acting !== turn.grants) return undefined;
-  const { boundary, shielded, turnId, sessionScope } = turn.graphRead;
+  const { boundary, shielded, turnId, sessionScope, privacyHandle } = turn.graphRead;
   return {
     boundary,
     shielded,
     identity: turn.identity,
     ...(turnId !== undefined ? { turnId } : {}),
     ...(sessionScope !== undefined ? { sessionScope } : {}),
+    ...(privacyHandle !== undefined ? { privacyHandle } : {}),
   };
 }
 

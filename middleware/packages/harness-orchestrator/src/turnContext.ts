@@ -566,11 +566,13 @@ interface AgentTurnState {
  */
 export interface AgentTurnGraphRead {
   readonly boundary: GraphReadScope;
-  /** The turn had a privacy handle when its memory was bound. */
+  /** The turn runs under a privacy shield. */
   readonly shielded: boolean;
-  /** The turn's id (`TurnContextValue.turnId`) when its memory was bound. */
+  /** The turn's privacy handle, when the kernel knows it (`isCurrentTurnUnprotected`). */
+  readonly privacyHandle?: PrivacyTurnHandle;
+  /** The turn's id. */
   readonly turnId?: string;
-  /** The turn's own conversation (`TurnContextValue.sessionScope`) when its memory was bound. */
+  /** The turn's own conversation (raw session scope). */
   readonly sessionScope?: string;
 }
 
@@ -673,17 +675,28 @@ export function currentAgentTurn():
  * call runs in, when that turn is `owner`'s (the orchestrator whose memory
  * binding computed them). Kernel code only. Any other turn, or none, is left
  * as it is: an agent never writes another agent's boundary.
+ *
+ * A turn binds its memory more than once (the subscription-CLI path binds
+ * again to record the turn, after its tools ran). The boundary is the
+ * kernel's computation and is replaced; turn id, conversation and privacy
+ * handle are kept from the first record, and a shield once recorded stays:
+ * a later call cannot carry values a plugin put into the scope since.
  */
 export function publishAgentTurnGraphRead(owner: AgentTurnGrants, graphRead: AgentTurnGraphRead): void {
   const state = agentTurnStorage.getStore();
   if (state === undefined || state === null || state.grants !== owner) return;
+  const before = state.graphRead;
+  const nonEmpty = (value: unknown): string | undefined =>
+    typeof value === 'string' && value !== '' ? value : undefined;
+  const privacyHandle = before ? before.privacyHandle : graphRead.privacyHandle;
+  const turnId = before ? before.turnId : nonEmpty(graphRead.turnId);
+  const sessionScope = before ? before.sessionScope : nonEmpty(graphRead.sessionScope);
   state.graphRead = Object.freeze({
     boundary: Object.freeze(structuredClone(graphRead.boundary)),
-    shielded: graphRead.shielded === true,
-    ...(typeof graphRead.turnId === 'string' && graphRead.turnId !== '' ? { turnId: graphRead.turnId } : {}),
-    ...(typeof graphRead.sessionScope === 'string' && graphRead.sessionScope !== ''
-      ? { sessionScope: graphRead.sessionScope }
-      : {}),
+    shielded: before?.shielded === true || graphRead.shielded === true || privacyHandle !== undefined,
+    ...(privacyHandle !== undefined ? { privacyHandle } : {}),
+    ...(turnId !== undefined ? { turnId } : {}),
+    ...(sessionScope !== undefined ? { sessionScope } : {}),
   });
 }
 

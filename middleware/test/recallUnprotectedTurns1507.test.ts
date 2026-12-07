@@ -14,7 +14,7 @@ import type { Pool, PoolClient, QueryResult } from 'pg';
 
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import { NeonKnowledgeGraph } from '@idaria/knowledge-graph-neon';
-import { createPrivacyTurnHandle, turnContext } from '@idaria/orchestrator';
+import { createPrivacyTurnHandle } from '@idaria/orchestrator';
 import type { SearchTurnsOptions } from '@idaria/plugin-api';
 import { boundTurnSearch } from '../src/platform/pluginContext.js';
 import { ContextRetriever } from '@idaria/orchestrator-extras';

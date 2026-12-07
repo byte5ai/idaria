@@ -110,10 +110,19 @@ function guardedQuery(
  */
 function guardedPoolFacade(pool: Pool, pluginId: string): Pool {
   const query = guardedQuery((...args: unknown[]) => (pool.query as (...a: unknown[]) => unknown)(...args), pluginId);
+  const connect = async (): Promise<PoolClient> => guardedClientFacade(await pool.connect(), pluginId);
   return Object.freeze({
     query: (...args: unknown[]) => query(...args),
-    async connect(): Promise<PoolClient> {
-      return guardedClientFacade(await pool.connect(), pluginId);
+    // pg's callback form too: a callback the facade ignored would leave the
+    // connection checked out for good
+    connect(callback?: unknown): Promise<PoolClient> | undefined {
+      if (typeof callback !== 'function') return connect();
+      const done = callback as (err: unknown, client?: PoolClient, release?: (err?: Error | boolean) => void) => void;
+      connect().then(
+        (client) => done(undefined, client, (err?: Error | boolean) => client.release(err)),
+        (err: unknown) => done(err),
+      );
+      return undefined;
     },
     end(): never {
       throw new PoolLifecycleError(pluginId, 'end');
@@ -121,12 +130,30 @@ function guardedPoolFacade(pool: Pool, pluginId: string): Pool {
   }) as unknown as Pool;
 }
 
-/** A checked-out client for a guarded borrower: `query` (guarded) and `release`. */
+/**
+ * A checked-out client for a guarded borrower: `query` (guarded) and
+ * `release`. After `release` the connection is back in the pool and may be
+ * someone else's: `query` refuses and a second `release` does nothing.
+ */
 function guardedClientFacade(client: PoolClient, pluginId: string): PoolClient {
-  const query = guardedQuery((...args: unknown[]) => (client.query as (...a: unknown[]) => unknown)(...args), pluginId);
+  let released = false;
+  const query = guardedQuery((...args: unknown[]) => {
+    if (released) throw new PoolLifecycleError(pluginId, 'connect().query after release()');
+    return (client.query as (...a: unknown[]) => unknown)(...args);
+  }, pluginId);
   return Object.freeze({
-    query: (...args: unknown[]) => query(...args),
-    release: (err?: Error | boolean) => client.release(err),
+    query: (...args: unknown[]) => {
+      try {
+        return query(...args);
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    },
+    release: (err?: Error | boolean) => {
+      if (released) return;
+      released = true;
+      client.release(err);
+    },
   }) as unknown as PoolClient;
 }
 

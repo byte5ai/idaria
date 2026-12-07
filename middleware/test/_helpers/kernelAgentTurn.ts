@@ -38,6 +38,7 @@ export function inKernelAgentTurn<T>(
       publishAgentTurnGraphRead(grants, {
         boundary,
         shielded: scope.privacyHandle !== undefined,
+        ...(scope.privacyHandle !== undefined ? { privacyHandle: scope.privacyHandle } : {}),
         turnId: scope.turnId,
         ...(scope.sessionScope !== undefined ? { sessionScope: scope.sessionScope } : {}),
       });

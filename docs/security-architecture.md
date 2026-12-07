@@ -1072,7 +1072,10 @@ handed out per calling plugin (`scopedRoutinesIntegration.ts`): filing a
 routine turn (`userId`, `canTargetOthers`), registering a proactive sender,
 moving a routine's delivery ref and pressing its card buttons are refused
 unless the caller is a channel plugin that holds the channel (ADR-0302 claim,
-ADR-0409 rule 4); refusals are `[security-audit]` log lines.
+ADR-0409 rule 4); `web` (the browser chat's routines) and `http` are nobody's.
+A holding channel plugin still states `canTargetOthers` from its own
+governance (the trust ADR-0302 places in it). Refusals are `[security-audit]`
+log lines.
 
 ### Recipient grants: where a proactive message may go (criterion 24)
 
@@ -1286,13 +1289,17 @@ The surfaces that boundary must cover, and how each one does:
 - **Where the boundary is read (#2551, ADR-0409):** the memory binding writes
   the boundary into the turn scope's `graphReadScope` holder and onto the
   kernel's record of the agent turn (`publishAgentTurnGraphRead`), with the
-  shield, the turn id and the own conversation. Every boundary reader (the
-  bounded graph services, the node viewer, the process tools) asks the
-  kernel's record (`kernelGraphReadView`), never the scope a plugin can run
-  code under: a boundary in a scope alone is none, a plugin's own account
-  (`runForNoAgent`) and an acting scope of another agent read none, a hook
-  after the turn ended reads within its turn's. A scope may add a shield,
-  never lift the turn's.
+  shield, the privacy handle, the turn id and the own conversation (the
+  in-process turn hands its own values; a later binding replaces only the
+  boundary and never drops a shield). The boundary readers (the bounded
+  graph services, the node viewer, the process tools, the kernel's
+  `query_knowledge_graph`, the "unprotected write" check) ask the kernel's
+  record (`kernelGraphReadView`), never the scope a plugin can run code under:
+  a boundary in a scope alone is none, a plugin's own account
+  (`runForNoAgent`) and an acting scope of another agent read none
+  (`findEntities` there keeps only entities no turn captured), a hook after
+  the turn ended reads within its turn's. A scope may add a shield, never
+  lift the turn's.
 - **Plugin services (ADR-0044):** `ctx.services.get('knowledgeGraph' |
   'processMemory' | 'memoryStore')` hands a plugin a bounded form
   (`boundedGraphServices.ts`). Turn, session, neighbour, plan and process
