@@ -415,6 +415,8 @@ import { DirectoryService } from './directory/directoryService.js';
 import { DirectoryStore } from './directory/directoryStore.js';
 import { unlinkPersonIdentities } from './directory/directoryLinks.js';
 import { createDirectoryConnectRedirect, createDirectoryConnectRouter } from './directory/directoryConnectRoutes.js';
+import type { KernelChannelResolver } from './channels/pluginServiceFacades.js';
+import { AGENT_RUNTIME_PLUGIN_ID } from './plugins/capabilityPlugins.js';
 import { channelResolverFor, chatAgentBundleFor, createOriginTypeCheck } from './channels/turnOriginGuard.js';
 import {
   createConductorWebhooksInboundRouter,
@@ -2088,11 +2090,13 @@ async function main(): Promise<void> {
     perCallerService((caller) => chatAgentBundleFor(bundle, caller, mayStateTurnOrigin, logOriginGuard)) as unknown as {
       readonly agent: ChatAgent;
     },
+    { providers: [AGENT_RUNTIME_PLUGIN_ID] },
   );
-  serviceRegistry.decorateOnProvide<{ resolve(...args: never[]): unknown }>(CHANNEL_RESOLVER_SERVICE, (resolver) =>
-    perCallerService((caller) => channelResolverFor(resolver, caller, mayStateTurnOrigin, logOriginGuard)) as unknown as {
-      resolve(...args: never[]): unknown;
-    },
+  serviceRegistry.decorateOnProvide<KernelChannelResolver>(CHANNEL_RESOLVER_SERVICE, (resolver) =>
+    perCallerService((caller) =>
+      channelResolverFor(resolver, caller, mayStateTurnOrigin, logOriginGuard),
+    ) as unknown as KernelChannelResolver,
+    { providers: [AGENT_RUNTIME_PLUGIN_ID] },
   );
   serviceRegistry.provide('consultation', consultationBroker);
   // The offering snapshot is read once the pool exists (after plugin
