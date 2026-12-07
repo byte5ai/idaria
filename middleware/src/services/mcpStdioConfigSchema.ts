@@ -43,15 +43,16 @@ function fieldOf(raw: unknown): McpConfigField | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const f = raw as Record<string, unknown>;
   if (typeof f.key !== 'string') return undefined;
-  const label = f.label === undefined ? f.key : f.label;
+  const label = f.label === undefined || f.label === null ? f.key : f.label;
   const type = f.type === undefined ? 'string' : f.type;
-  if (typeof label !== 'string' || label.length > MAX_LABEL_LENGTH) return undefined;
+  if (typeof label !== 'string') return undefined;
   if (type !== 'string' && type !== 'number') return undefined;
   if (f.required !== undefined && typeof f.required !== 'boolean') return undefined;
   if (f.secret !== undefined && typeof f.secret !== 'boolean') return undefined;
   return {
     key: f.key,
-    label,
+    // A registry description can be long; the form sends it back on every save.
+    label: label.slice(0, MAX_LABEL_LENGTH),
     type,
     required: f.required === true,
     secret: f.secret === true,
@@ -79,14 +80,24 @@ export function validateStdioConfigSchema(
   for (const item of raw) {
     const field = fieldOf(item);
     if (!field) {
-      return { code: 'config_schema_invalid', message: 'a config field could not be read' };
+      const key = (item as { key?: unknown } | null)?.key;
+      return {
+        code: 'config_schema_invalid',
+        message: 'a config field could not be read',
+        ...(typeof key === 'string' ? { key: key.slice(0, MAX_KEY_LENGTH) } : {}),
+      };
     }
     const { key } = field;
     const named = STDIO_ENV_KEY_PATTERN.test(key) || placeholders.has(key);
-    if (!named || key.length > MAX_KEY_LENGTH || stdioEnvKeyRefusal(key) === 'invalid') {
-      return { code: 'config_key_invalid', message: 'a config key is not an environment variable name', key };
+    const refusal = stdioEnvKeyRefusal(key);
+    if (!named || key.length > MAX_KEY_LENGTH || refusal === 'invalid') {
+      return {
+        code: 'config_key_invalid',
+        message: 'a config key is not an environment variable name',
+        key: key.slice(0, MAX_KEY_LENGTH),
+      };
     }
-    if (stdioEnvKeyRefusal(key) === 'reserved') {
+    if (refusal === 'reserved') {
       return { code: 'config_key_reserved', message: 'this environment variable cannot be set by a server config', key };
     }
     if (seen.has(key)) {

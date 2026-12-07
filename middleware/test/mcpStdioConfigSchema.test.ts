@@ -57,11 +57,35 @@ describe('validateStdioConfigSchema (#2414)', () => {
     assert.ok(Array.isArray(out));
   });
 
-  it('refuses reserved names, also in another case and by prefix', () => {
-    for (const key of ['PATH', 'node_options', 'LD_PRELOAD', 'DYLD_INSERT_LIBRARIES']) {
+  it('refuses reserved names and prefixes', () => {
+    for (const key of ['PATH', 'NODE_OPTIONS', 'LD_PRELOAD', 'DYLD_INSERT_LIBRARIES']) {
       const out = validateStdioConfigSchema([field(key)], 'cmd');
       assert.equal(Array.isArray(out) ? 'accepted' : out.code, 'config_key_reserved', key);
     }
+  });
+
+  it('matches reserved names by case on POSIX, ignoring case on Windows', () => {
+    assert.equal(stdioEnvKeyRefusal('path', 'linux'), null);
+    assert.equal(stdioEnvKeyRefusal('env', 'darwin'), null);
+    assert.equal(stdioEnvKeyRefusal('path', 'win32'), 'reserved');
+    assert.equal(stdioEnvKeyRefusal('ld_preload', 'win32'), 'reserved');
+  });
+
+  it('keeps lower-case placeholders such as {env} and {path} on POSIX', () => {
+    if (process.platform === 'win32') return;
+    const out = validateStdioConfigSchema([field('env'), field('path')], 'srv --env {env} --root {path}');
+    assert.ok(Array.isArray(out));
+  });
+
+  it('shortens a long label instead of refusing it', () => {
+    const out = validateStdioConfigSchema([field('A', { label: 'x'.repeat(500) })], 'cmd');
+    assert.ok(Array.isArray(out));
+    assert.equal(out[0]?.label.length, 200);
+  });
+
+  it('accepts exactly the maximum number of fields', () => {
+    const max = Array.from({ length: STDIO_CONFIG_MAX_FIELDS }, (_, i) => field(`K${String(i)}`));
+    assert.ok(Array.isArray(validateStdioConfigSchema(max, 'cmd')));
   });
 
   it('refuses a reserved name even as a placeholder', () => {
@@ -72,7 +96,7 @@ describe('validateStdioConfigSchema (#2414)', () => {
   it('refuses duplicates, malformed fields and too many fields', () => {
     const dup = validateStdioConfigSchema([field('A'), field('A')], 'cmd');
     assert.equal(Array.isArray(dup) ? 'accepted' : dup.code, 'config_key_duplicate');
-    for (const bad of [null, 'A', { key: 1 }, { key: 'A', type: 'bool' }, { key: 'A', secret: 'yes' }]) {
+    for (const bad of [null, 'A', { key: 1 }, { key: 'A', type: 'bool' }, { key: 'A', secret: 'yes' }, { key: 'A', label: 3 }]) {
       const out = validateStdioConfigSchema([bad], 'cmd');
       assert.equal(Array.isArray(out) ? 'accepted' : out.code, 'config_schema_invalid');
     }

@@ -45,9 +45,10 @@ export const MCP_STDIO_SUDO_COMMAND = 'sudo';
 export const MCP_STDIO_LOCALE_ENV_KEYS: readonly string[] = ['LANG', 'LC_ALL', 'LC_CTYPE', 'TZ'];
 
 /**
- * #2414 — variables a row's config may not set: they steer how the runtime,
- * the loader or the shell starts the server, not the server itself. Checked
- * when the config is saved and again before every spawn.
+ * #2414 / ADR-0402 — variables a row's config may not set: reserved runtime,
+ * loader and shell variables that act on how the server starts rather than on
+ * the server. Best effort, a second line behind the operator who writes the
+ * command (ADR-0211); checked when the config is saved and before every spawn.
  */
 export const MCP_STDIO_RESERVED_ENV_KEYS: readonly string[] = [
   'PATH',
@@ -66,26 +67,45 @@ export const MCP_STDIO_RESERVED_ENV_KEYS: readonly string[] = [
   'PERL5LIB',
   'PERL5OPT',
   'PERLLIB',
+  'PYTHONINSPECT',
+  'PYTHONUSERBASE',
   'RUBYLIB',
   'RUBYOPT',
+  'CDPATH',
+  'GCONV_PATH',
+  'GLIBC_TUNABLES',
+  'OPENSSL_CONF',
+  'JAVA_TOOL_OPTIONS',
+  '_JAVA_OPTIONS',
+  'JDK_JAVA_OPTIONS',
 ];
 
-/** Prefixes of reserved variables (dynamic loader settings). */
-export const MCP_STDIO_RESERVED_ENV_PREFIXES: readonly string[] = ['LD_', 'DYLD_'];
+/** Prefixes of reserved variables (dynamic loader, exported shell functions). */
+export const MCP_STDIO_RESERVED_ENV_PREFIXES: readonly string[] = ['LD_', 'DYLD_', 'BASH_FUNC_'];
 
-/** Whether a config key names a variable the row may not set. */
-export function isReservedStdioEnvKey(key: string): boolean {
-  const upper = key.toUpperCase();
+/**
+ * Whether a config key names a variable the row may not set. Names are
+ * case-sensitive on POSIX (a lower-case `{path}` placeholder is harmless);
+ * Windows treats `path` as `PATH`, so there the match ignores case.
+ */
+export function isReservedStdioEnvKey(
+  key: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  const name = platform === 'win32' ? key.toUpperCase() : key;
   return (
-    MCP_STDIO_RESERVED_ENV_KEYS.includes(upper) ||
-    MCP_STDIO_RESERVED_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix))
+    MCP_STDIO_RESERVED_ENV_KEYS.includes(name) ||
+    MCP_STDIO_RESERVED_ENV_PREFIXES.some((prefix) => name.startsWith(prefix))
   );
 }
 
 /** Why a config key cannot be handed to a child as a variable, or `null`. */
-export function stdioEnvKeyRefusal(key: string): 'invalid' | 'reserved' | null {
+export function stdioEnvKeyRefusal(
+  key: string,
+  platform: NodeJS.Platform = process.platform,
+): 'invalid' | 'reserved' | null {
   if (key === '' || key.includes('=') || key.includes('\0')) return 'invalid';
-  return isReservedStdioEnvKey(key) ? 'reserved' : null;
+  return isReservedStdioEnvKey(key, platform) ? 'reserved' : null;
 }
 
 /**

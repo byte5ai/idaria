@@ -2284,13 +2284,14 @@ export function createAgentBuilderRouter(
           // and its Vault secret deleted.
           const posted = body.schema as McpConfigField[];
           if (stdioSchema) {
-            await l.graph.setMcpServerConfigSchema(id, stdioSchema as never);
-            after.schemaFields = stdioSchema.length;
-            // A removed (or no longer secret) field must not leave its
-            // secret behind in the Vault.
+            // A removed (or no longer secret) field must not leave its secret
+            // behind in the Vault; deleted first, so a failure leaves the
+            // stored schema as it was.
             for (const key of droppedStdioSecretKeys(row.configSchema, stdioSchema)) {
               await options.mcpConfig?.deleteSecret(id, key);
             }
+            await l.graph.setMcpServerConfigSchema(id, stdioSchema as never);
+            after.schemaFields = stdioSchema.length;
           } else {
             const { schema } = reconcileConfigSchema(row.endpoint, row.headers, posted);
             await l.graph.setMcpServerConfigSchema(id, schema as never);
