@@ -4744,6 +4744,43 @@ export class Orchestrator {
   }
 
   /**
+   * ADR-0404 — the CLI runtime's degraded turn (a bridge tool committed, a
+   * later step failed): the session-log row with the turn-incomplete marker
+   * as its answer, written like the in-process `emergency done`, so the next
+   * turn knows the tool ran. Nothing else: no facts, excerpt, promotion or
+   * hooks, because there is no answer to learn from.
+   */
+  public async recordCliDegradedTurn(
+    input: ChatTurnInput,
+    turn: CliCompletedTurn,
+  ): Promise<{ readonly turnId?: string }> {
+    if (!input.sessionScope || !this.sessionLogger) return {};
+    const turnMemory = await this.bindTurnMemoryForTurn(input);
+    const { userId: _rawTraceOwner, ...traceWithoutOwner } = turn.runTrace;
+    const privacy = turn.wireView !== undefined ? turnContext.current()?.privacyHandle : undefined;
+    const turnId = await this.turnRecords.recordRow(
+      {
+        entry: {
+          scope: input.sessionScope,
+          userMessage: input.userMessage,
+          assistantAnswer: turn.answer,
+          toolCalls: turn.toolCalls,
+          iterations: turn.iterations,
+          ...(input.userId ? { userId: input.userId } : {}),
+          ...turnOwnersField(turnMemory),
+          runTrace: { ...traceWithoutOwner, ...runTraceUserSpread(input) },
+          ...(privacy !== undefined && turn.wireView !== undefined
+            ? maskedRowView(privacy, turn.wireView.userMessage, turn.wireView.answer)
+            : { unprotected: true }),
+        },
+        entityRefs: [],
+      },
+      'cli emergency done',
+    );
+    return turnId !== undefined ? { turnId } : {};
+  }
+
+  /**
    * Issue #1391 — persist a turn the subscription CLI answered, the way the
    * in-process `done` branch persists its own: the session-log row (markdown
    * transcript, chat-session mirror and the graph's `Session` / `Turn` / `Run`

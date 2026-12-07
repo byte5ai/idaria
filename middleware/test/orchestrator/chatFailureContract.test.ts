@@ -421,3 +421,49 @@ describe('ADR-0404 — expanding a degraded result', () => {
     assert.equal(orch.expandDegradedResult(plain, { userMessage: DE }), plain);
   });
 });
+
+describe('ADR-0404 — Orchestrator.recordCliDegradedTurn (CLI runtime)', () => {
+  it('writes the marker row with the error trace, unprotected without a privacy handle', async () => {
+    const logged: SessionLogEntry[] = [];
+    const orch = build([], logged);
+    const marker = '<turn-incomplete tools="create_routine" ref="r-1"></turn-incomplete>';
+    const result = await orch.recordCliDegradedTurn(
+      { userMessage: 'Lege die Routine an.', sessionScope: 's-cli-row' },
+      {
+        turnId: 'r-1',
+        answer: marker,
+        toolCalls: 1,
+        iterations: 1,
+        runTrace: {
+          scope: 's-cli-row',
+          startedAt: new Date(0).toISOString(),
+          finishedAt: new Date(0).toISOString(),
+          durationMs: 0,
+          status: 'error',
+          error: 'CLI exited with code 1',
+          iterations: 1,
+          orchestratorToolCalls: [],
+          agentInvocations: [],
+          model: 'sonnet',
+          provider: 'claude-cli',
+        },
+      },
+    );
+    assert.equal(result.turnId, 'turn:s-cli-row:stub');
+    assert.equal(logged.length, 1);
+    assert.equal(logged[0]!.assistantAnswer, marker);
+    assert.equal(logged[0]!.runTrace?.status, 'error');
+    assert.equal(logged[0]!.unprotected, true);
+  });
+
+  it('writes nothing without a session scope', async () => {
+    const logged: SessionLogEntry[] = [];
+    const orch = build([], logged);
+    const result = await orch.recordCliDegradedTurn(
+      { userMessage: 'x' },
+      { turnId: 'r', answer: 'm', toolCalls: 0, iterations: 0, runTrace: {} as never },
+    );
+    assert.deepEqual(result, {});
+    assert.equal(logged.length, 0);
+  });
+});
