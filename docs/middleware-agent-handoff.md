@@ -7350,9 +7350,41 @@ endet auf dieselben drei Arten wie der Stream:
   Trigger- und Routinen-Records laufen durch `redactRunErrorMessage`.
 - **Dekoration `turn_error_details`** (Registry, Kanäle `['teams']`): Stufe,
   Referenz, Zeit, bei degradiert die Tool-Ids — nie Meldung, Stack oder `cause`.
-- **Nicht umgestellt:** `CliChatAgent` (Subscription-CLI) wirft weiter ungebrandet;
-  Adapter nutzen dort ihren Fallback-Text. `error.message` des Streams trägt
-  weiter den Originaltext (eigene Änderung).
+- **Subscription-CLI (`CliChatAgent`)** hält denselben Vertrag: Committet gilt
+  ein Bridge-Tool, sobald der Loopback-Dispatch ohne Fehler zurückkam
+  (`cliTurnFailure.ts`, `committingDispatch`, äußerste Hülle), nicht erst, wenn
+  die CLI das `tool_result` druckt. Scheitert der Turn danach, endet
+  `runLifecycle` mit einem degradierten `done` (lokalisierte Notiz, Marker-Zeile
+  über `recordDegradedTurn` → `Orchestrator.recordCliDegradedTurn`, Session-Log
+  `cli emergency done`, ohne Fakten/Excerpt/Hooks; `runTrace.error` nur erste
+  Zeile, max. 300 Zeichen); sonst wirft `chat()` `ChatTurnError` mit der
+  CLI-Turn-Id als Referenz. Ein Bridge-Call, der beim Abbruch noch läuft, wird
+  bis `FORCE_KILL_DELAY_MS` abgewartet; läuft er dann noch, zählt er als
+  committet (Ausgang unbekannt), nie „nichts ausgeführt“. Hat
+  `v4_render_answer` schon gerendert, bleibt diese Antwort (`answerSource:
+  'privacy-render'`) mit den degraded-Feldern. Stufen: Idle-/Gesamt-Timeout und
+  `error_max_turns` = `limit`, sonstiges `is_error`-Ergebnis = `model`, sonst
+  `internal`. stderr und CLI-Text stehen nur im Log (`turn failed`,
+  `turn failed after committed tools`, mit `correlationId`). Ein degradierter
+  Turn eines CLI-Sub-Agenten (`createCliSubAgent`) geht als Tool-Ergebnis „did
+  not finish … already ran: … Do not ask it to repeat them“ an das rufende
+  Modell (kein `Error:`-Ergebnis, kein Re-Prompt).
+- **`error.message` des Streams ist öffentlich:** Orchestrator und CLI setzen
+  `composeTurnFailedText(locale, stage, correlationId)` (DE/EN, „Deine Anfrage
+  ist fehlgeschlagen. Es wurde keine Aktion abgeschlossen.“ + Stufen-Satz +
+  „Referenz: …“), nie den geworfenen Text. Das Original hängt serverseitig am
+  Event (`withTurnFailureCause`/`turnFailureCauseOf`, ein `Symbol.for`-Schlüssel:
+  `JSON.stringify` lässt ihn weg, Spread behält ihn), daraus liest
+  `routes/chat.ts` die Status-Karte (Klasse `cli_timeout`/`cli_incompatible`
+  bleibt erkennbar; `classifyTurnError` prüft die Klasse am `cause`). Das
+  degradierte `done` des Orchestrators geht ohne `runTrace.error` hinaus.
+  Fängt eine Route selbst einen Fehler (außerhalb des Turns: `/api/chat`,
+  `/api/chat/stream`, NDJSON-API `chatRouter.ts`), antwortet sie mit dem festen
+  Satz eines `ChatTurnError`, neu gebaut nur aus Stufe und Referenz (ein
+  gebrandeter Fehler behält seine, sonst wird eine erzeugt und mitgeloggt).
+  Die Admin-UI (`idaria-admin`, `provider-error-message.ts`) klassifiziert
+  Provider-Fehler bisher am Rohtext; mit dieser Änderung fällt das dort auf
+  „generic“ zurück, bis sie `stage` liest.
 
 **Contract-Erweiterung — AI-Act-Kennzeichnung (Epic #642).** Der Ausgangs-Contract
 trägt die KI-Kennzeichnung zusätzlich zum Antworttext:
@@ -7800,6 +7832,11 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 ---
 
 ## 13. Offene Roadmap
+
+- **Delegierter Teams-Sign-out (ADR 0403) — Rest:** Die Operator-UI (`byte5ai/idaria-admin`,
+  `revokeTeamsSignIn`) liest aus `DELETE /api/v1/operator/teams/sign-in` nur `signIn`. Offen:
+  nach dem Abmelden zeigen, dass die Tenant-Freigabe bleibt (`tenantGrant: 'unchanged'`), mit
+  Link `adminConsentUrl`; Funktion umbenennen. Danach Pin-Bump hier.
 
 - **TLS-Vertrauen pro Plugin-Host (ADR-0395, #2381) — Reste:** (1) Operator-UI in
   `idaria-admin`: im Freigaben-Bereich eines Plugins die genannten Hosts mit CA-Zertifikat
@@ -10628,6 +10665,23 @@ neben dem Satz eines älteren Builds wird ignoriert; Read-Validierung),
 `test/agentTeamsIdentityStore.pg.test.ts` (Siegel auf echtem Postgres, simulierter
 Alt-Build-Write),
 `test/teamsProvisioningLastError.test.ts` (Legacy-Round-Trip Producer ↔ Classifier).
+
+### Delegierter Teams-Sign-out (ADR 0403)
+
+`DELETE /api/v1/operator/teams/sign-in` löscht das gespeicherte Token-Set des Mandanten
+(`TeamsDelegatedSignInService.signOut`). Bei Microsoft wird nichts widerrufen: die
+Tenant-Freigabe für die Publisher-App bleibt, ein Refresh-Token bleibt dort bis zu seinem
+Ablauf gültig. Die Antwort sagt das: `{ ok, cleared: true, tenantGrant: 'unchanged',
+adminConsentUrl?, remote, signIn }`. `adminConsentUrl` erscheint nur als absolute
+`https:`-URL; `remote` ist die Anweisung des Connectors (`outcome`, `note`,
+`adminConsentUrl?`), aus den benannten Feldern neu gebaut, `null` ohne Connector-Antwort.
+Der Kernel ruft `forgetLocalDelegatedTokens` (Connector >= 0.15.0), sonst das veraltete
+`revokeDelegatedSignIn`, sonst nichts (`delegatedSignOutOf`); der Store wird in jedem Fall
+geleert. `supportsDelegatedCatalogUpload` prüft nur noch die fünf Arbeitsmethoden. Ob ein
+abgelaufenes Token still erneuert wird, entscheidet allein `recoverableByRefresh === true`
+(`isRecoverableByRefresh`); der Rückfall auf `reason` ist entfallen. Die Freigabe zu
+entziehen bleibt Handarbeit im Entra-Portal. Ein Device-Code-Flow überlebt keinen
+Neustart (bewusst, ADR 0403 Punkt 7, byte5ai/idaria-m365-connector#13 bleibt dafür offen).
 
 ## Abo-Parität: der Weg ohne API-Key (Runde 5, Wave 3)
 

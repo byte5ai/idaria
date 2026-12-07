@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-07
 - **Deciders:** idaria maintainers (issue #2414, Sweep 5)

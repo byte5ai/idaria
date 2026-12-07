@@ -2014,6 +2014,14 @@ for chat installs and removals only, so Teams names the signed-in administrator 
   set "Assignment required" on its service principal and assign only the signing-in
   administrators (setup guide of the connector).
 
+- **Sign-out forgets, it does not revoke (ADR-0403).** `DELETE /api/v1/operator/teams/sign-in`
+  deletes the kernel's only copy of the token set. Nothing changes at Microsoft: the tenant's
+  consent for the publisher app stays and the refresh token stays valid there until it
+  expires. Microsoft offers no per-token revocation; `revokeSignInSessions` would end every
+  session of the administrator and deleting the grant needs `DelegatedPermissionGrant.ReadWrite.All`.
+  The answer says `tenantGrant: 'unchanged'`; withdrawing the consent is a manual step in
+  the Entra portal.
+
 ## 5c. Per-orchestrator plugin assignment covers native plugin tools (#1598)
 
 Since #983 an orchestrator refuses a domain tool whose plugin is not in its
@@ -8024,10 +8032,22 @@ are checked where they are saved (`PUT …/mcp-servers/:id/config`,
 `MCP_STDIO_RESERVED_ENV_KEYS` / `…_PREFIXES` (reserved runtime, loader and shell
 variables; case-sensitive on POSIX, case-insensitive on Windows). Before every
 spawn `stdioChildEnv` refuses a reserved or malformed key again, so a row saved
-earlier or imported from a registry fails to connect with the key named instead
-of starting with it. The list is best effort: the operator who writes the
+earlier fails to connect with the key named instead of starting with it; the
+server list names such keys (`refusedEnvKeys`, #2529). A registry import runs
+the same schema check before anything is stored (`422
+invalid_mcp_config_schema`, #2532), and so does the registry self-heal of older
+imports. The list is best effort: the operator who writes the
 command line is trusted (ADR-0211). A removed or no-longer-secret field has its
 Vault secret deleted.
+
+The command line is split into arguments before non-secret config values are
+substituted, each into its own argument (`McpServerConfig.argv`, #2531): a value
+cannot add, remove or split arguments, though a value in a standalone slot is
+still read by the server as whatever it says (a leading `-` is an option).
+Secret values never reach the command line; they are passed as variables only.
+When the config environment cannot be resolved (Vault or database error), no
+child is spawned (`config_env_unavailable`, #2530); a child already running
+keeps its environment and keeps serving.
 
 With `MCP_STDIO_RUN_AS` set (the container image sets `idaria-mcp`), the child
 is started through `sudo -n -E -H -u idaria-mcp --`. The sudoers rule

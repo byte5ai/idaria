@@ -23,6 +23,7 @@ import { KERNEL_NATIVE_TOOL_NAMES } from '../../packages/harness-orchestrator/sr
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
 import { REPLAYED_ANSWER_MASKED_NOTE } from '../../packages/harness-orchestrator/src/replayedAnswerNote.js';
 import { resetModelGatewayForTests, setModelCallHalts } from '@idaria/usage-telemetry';
+import { causeOf, rejectsWithCause } from '../_helpers/turnFailureCause.js';
 
 // Unit tests for the M2 stream-json → idaria mapping. The `claude -p
 // --output-format stream-json` terminal `result` line is the authoritative
@@ -127,7 +128,7 @@ describe('StreamJsonParser (M2 stream-json mapping)', () => {
 
     await assert.rejects(
       agent.chat({ userMessage: 'hello from test' }),
-      /terminal result line/,
+      rejectsWithCause(/terminal result line/),
     );
   });
 });
@@ -647,7 +648,9 @@ describe('CliChatAgent CLI version gate, spawn log and turn budget (OM-85, OM-94
       cliVersion: '2.1.246',
       fail: { code: 1, stderr: "error: unknown option '--setting-sources'\n" },
     });
-    await assert.rejects(agent.chat({ userMessage: 'hi' }), (error: unknown) => {
+    await assert.rejects(agent.chat({ userMessage: 'hi' }), (thrown: unknown) => {
+      // ADR-0404 — the config error rides the branded failure's cause.
+      const error = causeOf(thrown);
       assert.ok(error instanceof CliIncompatibleError);
       assert.equal(error.code, 'cli_incompatible');
       assert.match(error.message, /2\.1\.246/);
@@ -663,7 +666,7 @@ describe('CliChatAgent CLI version gate, spawn log and turn budget (OM-85, OM-94
 
   it('logs the spawn without the prompt and the exit code of an ordinary failure', async () => {
     const { agent, logged } = makeAgent({ fail: { code: 2, stderr: 'Not logged in\nsecond line' } });
-    await assert.rejects(agent.chat({ userMessage: 'SECRET PROMPT TEXT' }), /CLI exited with code 2: Not logged in/);
+    await assert.rejects(agent.chat({ userMessage: 'SECRET PROMPT TEXT' }), rejectsWithCause(/CLI exited with code 2: Not logged in/));
 
     const spawned = logged.find((entry) => entry.message === 'spawning claude CLI');
     assert.ok(spawned, 'the spawn is logged');
@@ -1556,14 +1559,14 @@ describe('CliChatAgent ends a running turn (spec 2042 criterion 37)', () => {
   it('criterion 37: a running claude-cli turn stops at its deadline (spawnTimeoutMs)', async () => {
     const { agent, kills } = makeHangingAgent({ spawnTimeoutMs: 150 });
     const started = Date.now();
-    await assert.rejects(agent.chat({ userMessage: 'hang' }), /CLI timed out after 150ms/);
+    await assert.rejects(agent.chat({ userMessage: 'hang' }), rejectsWithCause(/CLI timed out after 150ms/));
     assert.ok(Date.now() - started < 5_000, 'the turn ended near its deadline');
     assert.deepEqual(kills.slice(0, 1), ['SIGTERM']);
   });
 
   it('criterion 37: a running claude-cli turn stops on idle timeout', async () => {
     const { agent, kills } = makeHangingAgent({ idleTimeoutMs: 150 });
-    await assert.rejects(agent.chat({ userMessage: 'hang' }), /CLI idle timeout after 150ms/);
+    await assert.rejects(agent.chat({ userMessage: 'hang' }), rejectsWithCause(/CLI idle timeout after 150ms/));
     assert.deepEqual(kills.slice(0, 1), ['SIGTERM']);
   });
 
@@ -1576,7 +1579,8 @@ describe('CliChatAgent ends a running turn (spec 2042 criterion 37)', () => {
         while (!spawned()) await new Promise((r) => setTimeout(r, 10));
         setModelCallHalts({ agents: new Map([['sales', 'runaway']]) });
       })();
-      await assert.rejects(turn, (err: unknown) => {
+      await assert.rejects(turn, (thrown: unknown) => {
+        const err = causeOf(thrown);
         assert.ok(err instanceof Error);
         assert.equal((err as { code?: unknown }).code, 'kill_switch');
         assert.match(err.message, /runaway/);

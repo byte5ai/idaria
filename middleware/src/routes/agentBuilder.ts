@@ -51,7 +51,9 @@ import { assertWorkingModeAllowed } from '../services/workingModeContract.js';
 
 import {
   isDeprecatedMcpTransport,
+  isMcpConfigEnvUnavailable,
   looksUnauthorized,
+  stdioEnvKeyRefusal,
   McpManager,
   mcpNativeToolName,
   mcpNativeToolNameCollision,
@@ -76,6 +78,7 @@ import {
   parseRequiresTools,
   mcpRowToConfig,
   substituteMcpConfig,
+  unfilledMcpPlaceholders,
   deriveMcpConfigSchema,
 } from '../agents/subAgentToolHydration.js';
 import { sessionIdentity } from '../auth/sessionIdentity.js';
@@ -106,6 +109,7 @@ import {
   droppedStdioSecretKeys,
   isStdioSchemaRefusal,
   validateStdioConfigSchema,
+  type StdioSchemaRefusal,
 } from '../services/mcpStdioConfigSchema.js';
 import {
   checkMcpName,
@@ -734,7 +738,12 @@ export function createAgentBuilderRouter(
   async function resolveServerConfigSchema(
     graph: AgentGraphStore,
     row: McpServerRow,
-  ): Promise<{ schema: readonly McpConfigField[]; missing: string[] }> {
+  ): Promise<{
+    schema: readonly McpConfigField[];
+    missing: string[];
+    /** #2532 — the registry schema the self-heal refused, when it did. */
+    refusal?: StdioSchemaRefusal;
+  }> {
     // #1912 — for http/sse the fields ARE the endpoint/header placeholders, so
     // a stored schema is reconciled with them (new placeholders appear, gone
     // ones drop). A stdio schema declares environment variables and is kept.
@@ -744,6 +753,7 @@ export function createAgentBuilderRouter(
         : row.configSchema.length > 0
           ? row.configSchema
           : deriveMcpConfigSchema(row.endpoint, row.headers);
+    let refusal: StdioSchemaRefusal | undefined;
     // Registry fallback only for stdio: an http/sse schema IS its placeholders,
     // and re-reading env fields from the registry would churn on every read.
     if (
@@ -757,8 +767,15 @@ export function createAgentBuilderRouter(
         if (registry) {
           const entry = await mcpRegistryClient.resolve(await toRegistryConfig(registry), row.name);
           if (entry.configSchema && entry.configSchema.length > 0) {
-            schema = entry.configSchema;
-            await graph.setMcpServerConfigSchema(row.id, schema as never);
+            // #2532 / ADR-0402 — registry names pass the same check as an
+            // operator save; a refused schema is not stored.
+            const checked = validateStdioConfigSchema(entry.configSchema, row.endpoint);
+            if (isStdioSchemaRefusal(checked)) {
+              refusal = checked;
+            } else {
+              schema = checked;
+              await graph.setMcpServerConfigSchema(row.id, schema as never);
+            }
           }
         }
       } catch {
@@ -774,7 +791,7 @@ export function createAgentBuilderRouter(
         f.secret ? !secretsSet[f.key] : row.config[f.key] == null || row.config[f.key] === '',
       )
       .map((f) => f.key);
-    return { schema, missing };
+    return { schema, missing, ...(refusal ? { refusal } : {}) };
   }
 
   function live(res: Response): Live | undefined {
@@ -2067,15 +2084,14 @@ export function createAgentBuilderRouter(
       // #1912 — a SECRET field with a value in the Vault is configured too: it
       // is filled into the endpoint at connect time (`getConfigEndpoint`).
       const secretsSet = options.mcpConfig ? await options.mcpConfig.secretsSet(row) : {};
-      const placeholders = (
-        substituteMcpConfig(row.endpoint ?? '', row.config).match(/\{[^}]+\}/g) ?? []
-      ).filter((p) => secretsSet[p.slice(1, -1)] !== true);
+      // #2531 — read from the template: a filled value may contain braces.
+      const placeholders = unfilledMcpPlaceholders(row.endpoint ?? '', row.config, secretsSet);
       if (placeholders.length > 0) {
         res.status(422).json({
           error: 'mcp_endpoint_placeholder',
           serverId: row.id,
           serverName: row.name,
-          placeholders: [...new Set(placeholders)],
+          placeholders,
         });
         return;
       }
@@ -2084,7 +2100,13 @@ export function createAgentBuilderRouter(
       // Self-heal the schema for pre-capture imports and prompt the config form
       // with a clear 422 instead of letting the process crash into an opaque
       // 502 — "nicht erst gegen einen Fehler laufen lassen" (issue #459).
-      const { missing } = await resolveServerConfigSchema(l.graph, row);
+      const { missing, refusal } = await resolveServerConfigSchema(l.graph, row);
+      // #2532 — the registry declares a name ADR-0402 refuses: nothing was
+      // stored, and the server is not started without the fields it needs.
+      if (refusal) {
+        res.status(422).json({ error: 'invalid_mcp_config_schema', serverId: row.id, ...refusal });
+        return;
+      }
       if (missing.length > 0) {
         res.status(422).json({
           error: 'mcp_config_required',
@@ -2134,6 +2156,11 @@ export function createAgentBuilderRouter(
       // auth branch below is skipped on purpose — `describeAuth` would fetch
       // OAuth metadata from the very host that was just refused.
       if (isMcpEndpointRefusal(err)) {
+        res.status(502).json({ error: 'mcp_discover_failed', code: err.code, message: err.message });
+        return;
+      }
+      // #2530 — the stdio config env could not be resolved: nothing was started.
+      if (isMcpConfigEnvUnavailable(err)) {
         res.status(502).json({ error: 'mcp_discover_failed', code: err.code, message: err.message });
         return;
       }
@@ -3480,6 +3507,18 @@ export function createAgentBuilderRouter(
         });
         return;
       }
+      // #2532 / ADR-0402 — a stdio entry's fields become environment
+      // variables: its schema passes the operator-save check before anything
+      // is stored, so a reserved name is refused here, not at the first spawn.
+      let configSchema: readonly McpConfigField[] = entry.configSchema ?? [];
+      if (entry.transport === 'stdio') {
+        const checked = validateStdioConfigSchema(configSchema, entry.endpoint);
+        if (isStdioSchemaRefusal(checked)) {
+          res.status(422).json({ error: 'invalid_mcp_config_schema', ...checked });
+          return;
+        }
+        configSchema = checked;
+      }
       const row = await l.graph.createMcpServer({
         name: entry.name,
         transport: entry.transport,
@@ -3490,7 +3529,7 @@ export function createAgentBuilderRouter(
         license: entry.license,
         author: entry.author,
         sourceUrl: entry.sourceUrl,
-        configSchema: entry.configSchema ?? [],
+        configSchema,
       });
       if (row.transport === 'stdio') await recordStdioServerSaved(req, row, 'marketplace');
       else await auditMcpServer(req, row.id, 'mcp_server.create', null, mcpServerAuditView(row));
@@ -4465,7 +4504,23 @@ export function mcpNode(s: McpServerRow) {
         : s.configSchema.length > 0
           ? s.configSchema
           : deriveMcpConfigSchema(s.endpoint, s.headers),
+    /** #2529 / ADR-0402 — stored stdio config keys the spawn check refuses
+     *  (saved before the check, or imported). Once such a key has a value the
+     *  server does not start, and the config form cannot be saved until the
+     *  operator removes the field. Always empty for http/sse. */
+    refusedEnvKeys: stdioRefusedEnvKeys(s),
   };
+}
+
+/** #2529 — the stored stdio config keys `stdioEnvKeyRefusal` refuses, with why. */
+export function stdioRefusedEnvKeys(
+  s: Pick<McpServerRow, 'transport' | 'configSchema'>,
+): Array<{ key: string; reason: 'reserved' | 'invalid' }> {
+  if (s.transport !== 'stdio') return [];
+  return s.configSchema.flatMap((f) => {
+    const reason = stdioEnvKeyRefusal(f.key);
+    return reason ? [{ key: f.key, reason }] : [];
+  });
 }
 
 function scheduleNode(s: ScheduleRow) {

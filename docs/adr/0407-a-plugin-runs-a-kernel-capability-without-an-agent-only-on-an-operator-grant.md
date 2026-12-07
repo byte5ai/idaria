@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-07
 - **Deciders:** Owner (byte5), decision of 2026-12-07 on issue #2417 ("F12": the way for a

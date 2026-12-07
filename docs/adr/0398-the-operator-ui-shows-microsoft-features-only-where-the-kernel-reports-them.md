@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-07
 - **Deciders:** owner (Marcel, decision of 2026-12-07: B with D for direct links), sweep 5 cluster S5-06

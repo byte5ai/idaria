@@ -81,13 +81,16 @@ export function classifyTurnError(err: unknown): TurnOutcome {
     ? `${firstLine(turnFailureDetail(err))}${err.correlationId ? ` (correlationId=${err.correlationId})` : ''}`
     : firstLine(err instanceof Error ? err.message : String(err));
 
-  if (err instanceof CliIncompatibleError) {
+  // A wrapped turn failure (ADR-0404) is classified by its original: the CLI
+  // bridge's errors reach here as the `cause` of a `ChatTurnError`.
+  const original = isChatTurnError(err) ? ((err as { cause?: unknown }).cause ?? err) : err;
+  if (original instanceof CliIncompatibleError) {
     return {
       status: 'failed',
       at,
       errorCode: 'cli_incompatible',
       errorMessage: message,
-      ...(err.cliVersion !== undefined ? { cliVersion: err.cliVersion } : {}),
+      ...(original.cliVersion !== undefined ? { cliVersion: original.cliVersion } : {}),
       minCliVersion: RESTRICTED_FLAG_MIN_CLI_VERSION,
     };
   }

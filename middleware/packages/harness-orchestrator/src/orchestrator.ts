@@ -231,11 +231,14 @@ import {
 import { trackLiveTurnTool } from './liveTurns.js';
 import {
   TurnLimitError,
+  composeTurnFailedText,
   markModelCallFailure,
   markTurnLimitFailure,
   markingModelFailures,
   toChatTurnError,
   turnErrorStage,
+  turnIncompleteMarker,
+  withTurnFailureCause,
 } from './turnFailure.js';
 import { LoopGuard } from './loopGuard.js';
 import { fastLaneToolResultNote } from './fastLaneHandoff.js';
@@ -1622,26 +1625,13 @@ const PSEUDONYM_UNRESOLVED_NOTICE_EN =
  */
 export const PSEUDONYM_UNRESOLVED_NOTICE = `${PSEUDONYM_UNRESOLVED_NOTICE_DE} / ${PSEUDONYM_UNRESOLVED_NOTICE_EN}`;
 
-/**
- * #1094 — the neutral, language-free stand-in for a degraded turn's answer.
- *
- * The branch below used to compose an English sentence ("The requested action
- * (…) completed successfully, but …"). That was wrong twice over: it is prose
- * hardcoded in the orchestrator, so a German UI showed English while every
- * other user-facing text is localized; and it reads as a success, so it was
- * persisted as the turn's assistant answer and the NEXT turn's model consumed
- * "completed successfully" as context for a turn that threw.
- *
- * A marker instead of a sentence, following the `<mcp-auth-required …>`
- * convention already in use for machine blocks that ride the answer text:
- * language-free and parseable. It is what the session log persists; what a
- * channel receives is the notice `expandDegradedDoneEvent` composes from the
- * event fields at the delivery boundary. `web-ui/app/_lib/turnIncomplete.ts`
- * parses this exact shape as a fallback for text that is still the marker.
- *
- * Tool names are emitted verbatim minus anything that could break the
- * attribute quoting — defensive only: native tool names are `[a-z_]`.
- */
+/** ADR-0404 — a run trace without its failure detail, for an event that
+ *  leaves the kernel (the detail stays in the persisted row and the log). */
+function withoutFailureText<T extends { readonly error?: string }>(trace: T): Omit<T, 'error'> {
+  const { error: _detail, ...rest } = trace;
+  return rest;
+}
+
 /** ADR-0404 — the degraded fields of a result or `done`, or `{}`: tool ids
  *  and the reference only, so they survive a withheld answer. */
 function degradedFieldsOf(turn: {
@@ -1657,15 +1647,6 @@ function degradedFieldsOf(turn: {
   };
 }
 
-export function turnIncompleteMarker(
-  committedTools: readonly string[],
-  correlationId: string | undefined,
-): string {
-  const safe = (value: string): string => value.replace(/[^A-Za-z0-9_.:-]/g, '');
-  const tools = committedTools.map(safe).filter((t) => t.length > 0).join(',');
-  const ref = correlationId === undefined ? '' : safe(correlationId);
-  return `<turn-incomplete tools="${tools}"${ref ? ` ref="${ref}"` : ''}></turn-incomplete>`;
-}
 
 /**
  * #2300 — a tool input built from the user's words (the fast lane's resolved
@@ -4760,6 +4741,43 @@ export class Orchestrator {
       refusalFor: (error) =>
         error instanceof PromptMaskBlockedError ? promptMaskBlockedAnswer(error) : undefined,
     };
+  }
+
+  /**
+   * ADR-0404 — the CLI runtime's degraded turn (a bridge tool committed, a
+   * later step failed): the session-log row with the turn-incomplete marker
+   * as its answer, written like the in-process `emergency done`, so the next
+   * turn knows the tool ran. Nothing else: no facts, excerpt, promotion or
+   * hooks, because there is no answer to learn from.
+   */
+  public async recordCliDegradedTurn(
+    input: ChatTurnInput,
+    turn: CliCompletedTurn,
+  ): Promise<{ readonly turnId?: string }> {
+    if (!input.sessionScope || !this.sessionLogger) return {};
+    const turnMemory = await this.bindTurnMemoryForTurn(input);
+    const { userId: _rawTraceOwner, ...traceWithoutOwner } = turn.runTrace;
+    const privacy = turn.wireView !== undefined ? turnContext.current()?.privacyHandle : undefined;
+    const turnId = await this.turnRecords.recordRow(
+      {
+        entry: {
+          scope: input.sessionScope,
+          userMessage: input.userMessage,
+          assistantAnswer: turn.answer,
+          toolCalls: turn.toolCalls,
+          iterations: turn.iterations,
+          ...(input.userId ? { userId: input.userId } : {}),
+          ...turnOwnersField(turnMemory),
+          runTrace: { ...traceWithoutOwner, ...runTraceUserSpread(input) },
+          ...(privacy !== undefined && turn.wireView !== undefined
+            ? maskedRowView(privacy, turn.wireView.userMessage, turn.wireView.answer)
+            : { unprotected: true }),
+        },
+        entityRefs: [],
+      },
+      'cli emergency done',
+    );
+    return turnId !== undefined ? { turnId } : {};
   }
 
   /**
@@ -10139,35 +10157,48 @@ export class Orchestrator {
           traceCollector,
           entityCollection,
         });
-        yield {
-          type: 'done',
-          answer: degraded.answer,
-          toolCalls: degraded.toolCalls,
-          iterations: degraded.iterations,
-          degraded: true,
-          committedTools: degraded.committedTools ?? [],
-          ...(degraded.correlationId ? { correlationId: degraded.correlationId } : {}),
-          ...(degraded.turnId ? { turnId: degraded.turnId } : {}),
-          ...(degraded.runTrace ? { runTrace: degraded.runTrace } : {}),
-        };
+        yield withTurnFailureCause<Extract<ChatStreamEvent, { type: 'done' }>>(
+          {
+            type: 'done',
+            answer: degraded.answer,
+            toolCalls: degraded.toolCalls,
+            iterations: degraded.iterations,
+            degraded: true,
+            committedTools: degraded.committedTools ?? [],
+            ...(degraded.correlationId ? { correlationId: degraded.correlationId } : {}),
+            ...(degraded.turnId ? { turnId: degraded.turnId } : {}),
+            // The run trace goes out without its failure text: web chat and
+            // API clients receive this event, and the detail is the
+            // operator's (persisted with the row, and riding the event for
+            // server-side readers, `turnFailureCauseOf`).
+            ...(degraded.runTrace ? { runTrace: withoutFailureText(degraded.runTrace) } : {}),
+          },
+          err,
+        );
       } else {
+        const correlationId = turnContext.currentTurnId() ?? undefined;
         console.error(
-          `[orchestrator] turn failed (correlationId=${turnContext.currentTurnId() ?? 'unknown'}):`,
+          `[orchestrator] turn failed (correlationId=${correlationId ?? 'unknown'}):`,
           err instanceof Error ? (err.stack ?? err.message) : err,
         );
-        yield {
-          type: 'error',
-          // #641 — the token that makes this failure diagnosable. Same value as
-          // the one in the `console.error` above, so a log query by it is exact.
-          ...(turnContext.currentTurnId()
-            ? { correlationId: turnContext.currentTurnId() as string }
-            : {}),
-          // ADR-0404 — where the turn stopped, from place and class.
-          stage: turnErrorStage(err),
-          // Unchanged on purpose (ADR-0404, Neutral): the stream's message is
-          // a separate change.
-          message: err instanceof Error ? err.message : String(err),
-        };
+        // ADR-0404 — where the turn stopped, from place and class.
+        const stage = turnErrorStage(err);
+        yield withTurnFailureCause<Extract<ChatStreamEvent, { type: 'error' }>>(
+          {
+            type: 'error',
+            // #641 — the token that makes this failure diagnosable. Same value
+            // as the one in the `console.error` above, so a log query by it is
+            // exact.
+            ...(correlationId ? { correlationId } : {}),
+            stage,
+            // The public sentence from stage and reference, never the thrown
+            // text: web chat and API clients render `message`. The original
+            // is in the log line above and rides the event for server-side
+            // readers only (`turnFailureCauseOf`, the status card).
+            message: composeTurnFailedText(this.turnLocale(input), stage, correlationId),
+          },
+          toChatTurnError(err, correlationId),
+        );
       }
     } finally {
       entityCollection?.drain();
