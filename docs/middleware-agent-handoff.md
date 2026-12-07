@@ -10336,6 +10336,23 @@ neben dem Satz eines älteren Builds wird ignoriert; Read-Validierung),
 Alt-Build-Write),
 `test/teamsProvisioningLastError.test.ts` (Legacy-Round-Trip Producer ↔ Classifier).
 
+### Delegierter Teams-Sign-out (ADR 0403)
+
+`DELETE /api/v1/operator/teams/sign-in` löscht das gespeicherte Token-Set des Mandanten
+(`TeamsDelegatedSignInService.signOut`). Bei Microsoft wird nichts widerrufen: die
+Tenant-Freigabe für die Publisher-App bleibt, ein Refresh-Token bleibt dort bis zu seinem
+Ablauf gültig. Die Antwort sagt das: `{ ok, cleared: true, tenantGrant: 'unchanged',
+adminConsentUrl?, remote, signIn }`. `adminConsentUrl` erscheint nur als absolute
+`https:`-URL; `remote` ist die Anweisung des Connectors (`outcome`, `note`,
+`adminConsentUrl?`), aus den benannten Feldern neu gebaut, `null` ohne Connector-Antwort.
+Der Kernel ruft `forgetLocalDelegatedTokens` (Connector >= 0.15.0), sonst das veraltete
+`revokeDelegatedSignIn`, sonst nichts (`delegatedSignOutOf`); der Store wird in jedem Fall
+geleert. `supportsDelegatedCatalogUpload` prüft nur noch die fünf Arbeitsmethoden. Ob ein
+abgelaufenes Token still erneuert wird, entscheidet allein `recoverableByRefresh === true`
+(`isRecoverableByRefresh`); der Rückfall auf `reason` ist entfallen. Die Freigabe zu
+entziehen bleibt Handarbeit im Entra-Portal. Ein Device-Code-Flow überlebt keinen
+Neustart (bewusst, ADR 0403 Punkt 7, byte5ai/idaria-m365-connector#13 bleibt dafür offen).
+
 ## Abo-Parität: der Weg ohne API-Key (Runde 5, Wave 3)
 
 Der Orchestrator kann seit Runde 4 rein auf dem Claude-Abo laufen (Provider `claude-cli`).

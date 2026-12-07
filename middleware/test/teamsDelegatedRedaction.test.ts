@@ -14,7 +14,7 @@
  *   1. THE REDACTOR itself — the choke point every log and error path uses.
  *   2. THE TOKEN STORE's operator-facing projection (`describe`), which is the
  *      only thing routes are allowed to render.
- *   3. THE SIGN-IN SERVICE's public surface — start, poll, status, revoke —
+ *   3. THE SIGN-IN SERVICE's public surface — start, poll, status, sign-out —
  *      including its LOG OUTPUT, captured and searched.
  *   4. THE ROUTER's actual HTTP responses, searched as raw bytes. A leak that
  *      survives every unit-level guard still has to cross this wire, so this
@@ -262,7 +262,15 @@ describe('#924 sign-in surface holds the flow handle server-side', () => {
       },
       getDelegatedSignInStatus: () => ({ signedIn: false }),
       refreshDelegatedToken: () => Promise.resolve(tokenSet()),
-      revokeDelegatedSignIn: () => ({ revoked: true }),
+      // The real connector shape (0.6.0+, ADR-0403). A provider that
+      // misbehaves and echoes the tokens back must still not leak them
+      // through `remote`: the service rebuilds the answer from named fields.
+      revokeDelegatedSignIn: (input) => ({
+        outcome: 'discard-stored-tokens' as const,
+        adminConsentUrl: 'https://login.microsoftonline.com/tenant-1/adminconsent',
+        note: 'Discard the stored tokens.',
+        ...(input.tokens as object),
+      }),
     };
   }
 

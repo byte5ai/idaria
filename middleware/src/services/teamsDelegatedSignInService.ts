@@ -33,9 +33,11 @@
  */
 
 import {
+  adminConsentUrlOf,
+  delegatedSignOutOf,
   redactDelegated,
   supportsDelegatedCatalogUpload,
-  type DelegatedRevokeResult,
+  type DelegatedForgetResult,
   type DelegatedTokenSet,
   type DeviceCodeStart,
   type TeamsDelegatedProvisionerMethods,
@@ -52,6 +54,24 @@ import type {
 export type DelegatedProvisionerPort = Partial<TeamsDelegatedProvisionerMethods>;
 
 /** Structural subset of `TeamsDelegatedTokenStore` (platform/teamsDelegatedTokenStore). */
+/**
+ * What {@link TeamsDelegatedSignInService.signOut} answers (ADR-0403). No
+ * field carries a secret.
+ */
+export interface DelegatedSignOutResult {
+  /** The kernel's stored token set is gone. Always true. */
+  readonly cleared: true;
+  /** Nothing changed at Microsoft: the tenant's consent for the publisher
+   *  app is still granted and is withdrawn by hand in the Entra portal. */
+  readonly tenantGrant: 'unchanged';
+  /** Where an administrator withdraws that consent, when the connector named
+   *  it as an absolute `https:` URL. */
+  readonly adminConsentUrl?: string;
+  /** The connector's own answer, validated; `null` when it was not asked
+   *  (nobody signed in, no connector, or no sign-out method) or failed. */
+  readonly remote: DelegatedForgetResult | null;
+}
+
 export interface DelegatedTokenCustody {
   read(): Promise<DelegatedTokenSet | undefined>;
   write(tokens: DelegatedTokenSet): Promise<void>;
@@ -270,32 +290,40 @@ export class TeamsDelegatedSignInService {
   }
 
   /**
-   * Sign out: tell the connector, then forget the record.
+   * Sign out: forget the stored token set (ADR-0403).
    *
-   * The local clear happens EVEN IF the remote revoke fails or is unsupported.
-   * A middleware that kept credentials it was told to drop because a network
-   * call failed would be holding a token the operator believes is gone; the
-   * remote outcome is reported alongside, so nothing is hidden.
+   * Nothing is revoked at Microsoft. The connector's sign-out call is
+   * synchronous and local — it tells us to discard what we hold and names
+   * where the tenant's consent, which survives, can be withdrawn. The answer
+   * says so in `tenantGrant: 'unchanged'`.
+   *
+   * The local clear happens EVEN IF the connector call throws or no connector
+   * offers one. Keeping a credential the operator was told is gone, because a
+   * helper failed, would be the worse outcome; the connector's answer is
+   * reported alongside as `remote`.
    */
-  async revoke(): Promise<{
-    readonly cleared: true;
-    readonly remote: DelegatedRevokeResult | null;
-  }> {
+  async signOut(): Promise<DelegatedSignOutResult> {
     const current = await this.tokens.read();
     this.pending = undefined;
-    let remote: DelegatedRevokeResult | null = null;
-    const provisioner = this.getProvisioner();
-    if (current !== undefined && typeof provisioner?.revokeDelegatedSignIn === 'function') {
+    let remote: DelegatedForgetResult | null = null;
+    const signOut = delegatedSignOutOf(this.getProvisioner());
+    if (current !== undefined && signOut !== undefined) {
       try {
-        remote = provisioner.revokeDelegatedSignIn({ tokens: current });
+        remote = signOut({ tokens: current });
       } catch (err) {
         this.log(
-          `[teams-delegated] remote revoke failed, clearing locally anyway: ${redactedMessage(err)}`,
+          `[teams-delegated] connector sign-out call failed, clearing locally anyway: ${redactedMessage(err)}`,
         );
       }
     }
     await this.tokens.clear();
-    return { cleared: true, remote };
+    const safe = remote === null ? null : publicForgetResult(remote);
+    return {
+      cleared: true,
+      tenantGrant: 'unchanged',
+      ...(safe?.adminConsentUrl !== undefined ? { adminConsentUrl: safe.adminConsentUrl } : {}),
+      remote: safe,
+    };
   }
 
   /** The pending flow, unless it has expired — an expired handle is dead
@@ -338,6 +366,26 @@ export class TeamsDelegatedSignInService {
 
 /** Microsoft's own floor when the connector reports nothing usable. */
 const DEFAULT_POLL_INTERVAL_SECONDS = 5;
+
+/**
+ * The connector's sign-out answer, rebuilt from the fields the contract names
+ * (ADR-0403) before it goes to a browser. The value comes from another
+ * package: an unknown `outcome` or extra keys are dropped rather than passed
+ * on, and the consent URL survives only as an absolute `https:` URL — it is
+ * rendered as a link.
+ */
+function publicForgetResult(raw: DelegatedForgetResult): DelegatedForgetResult | null {
+  const value = raw as Partial<Record<keyof DelegatedForgetResult, unknown>> | null;
+  if (value === null || typeof value !== 'object') return null;
+  const outcome = value.outcome;
+  if (outcome !== 'discard-stored-tokens' && outcome !== 'not-signed-in') return null;
+  const adminConsentUrl = adminConsentUrlOf(value);
+  return {
+    outcome,
+    note: typeof value.note === 'string' ? value.note : '',
+    ...(adminConsentUrl !== undefined ? { adminConsentUrl } : {}),
+  };
+}
 
 /**
  * An error's message with every secret-grade field stripped.

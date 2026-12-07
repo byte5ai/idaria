@@ -15,7 +15,7 @@
  * agent row owns.
  *
  * MIRRORED, NOT IMPORTED — same rule as `teamsProvisionerService.ts`, whose
- * accessor interface these six methods hang off as OPTIONAL members. The
+ * accessor interface these methods hang off as OPTIONAL members. The
  * connector is not vendored in this checkout and the middleware may be newer
  * than the connector installed next to it, so nothing here may be called
  * without {@link supportsDelegatedCatalogUpload} first.
@@ -138,15 +138,11 @@ export interface DelegatedForgetResult {
 }
 
 /**
- * @deprecated ADR-0403. The result type of `revokeDelegatedSignIn`, kept until
- * the kernel's sign-out reads {@link DelegatedForgetResult}. It never matched
- * what a connector returns (every published version, 0.6.0 to 0.14.x, answers
- * the shape of {@link DelegatedForgetResult}); do not branch on `revoked`.
+ * @deprecated ADR-0403. The old name of {@link DelegatedForgetResult}. The
+ * kernel used to mirror it as `{ revoked, reason? }`, which no connector ever
+ * returned (0.6.0 to 0.14.x answer the shape of {@link DelegatedForgetResult}).
  */
-export interface DelegatedRevokeResult {
-  readonly revoked: boolean;
-  readonly reason?: string;
-}
+export type DelegatedRevokeResult = DelegatedForgetResult;
 
 export interface UploadToCatalogDelegatedInput {
   readonly packageZip: Uint8Array;
@@ -211,7 +207,7 @@ export interface TeamsDelegatedProvisionerMethods {
    */
   revokeDelegatedSignIn(input: {
     readonly tokens?: DelegatedTokenSet;
-  }): DelegatedRevokeResult;
+  }): DelegatedForgetResult;
   /**
    * Connector >= 0.15.0 only (ADR-0403) — ABSENT on older installs; fall back
    * to {@link revokeDelegatedSignIn}, and to no provider call at all when
@@ -237,10 +233,16 @@ export type DelegatedCapableProvisioner = Partial<TeamsDelegatedProvisionerMetho
  * `supportsTeamLookup`: the contract is mirrored, not imported, so a
  * middleware newer than its connector must ASK before it calls.
  *
- * All six methods are checked together on purpose. They are one feature —
- * a connector that could upload but not sign in would leave the operator with
- * a capability they can never satisfy, and reporting it as available would
- * light up a button that cannot work.
+ * The five methods that do the work are checked together on purpose. They
+ * are one feature — a connector that could upload but not sign in would leave
+ * the operator with a capability they can never satisfy, and reporting it as
+ * available would light up a button that cannot work.
+ *
+ * NO SIGN-OUT METHOD IS REQUIRED (ADR-0403). Signing out is the kernel
+ * forgetting its own copy; the provider's answer is advisory. Requiring
+ * `revokeDelegatedSignIn` here used to tie the whole feature to a name that
+ * is now deprecated — see {@link delegatedSignOutOf} for how sign-out picks
+ * between the two names.
  */
 export function supportsDelegatedCatalogUpload(
   provisioner: DelegatedCapableProvisioner | undefined,
@@ -251,9 +253,32 @@ export function supportsDelegatedCatalogUpload(
     typeof provisioner.startDelegatedSignIn === 'function' &&
     typeof provisioner.pollDelegatedSignIn === 'function' &&
     typeof provisioner.getDelegatedSignInStatus === 'function' &&
-    typeof provisioner.refreshDelegatedToken === 'function' &&
-    typeof provisioner.revokeDelegatedSignIn === 'function'
+    typeof provisioner.refreshDelegatedToken === 'function'
   );
+}
+
+/** The provider's sign-out call, bound and ready, as {@link delegatedSignOutOf} returns it. */
+export type DelegatedSignOutCall = (input: {
+  readonly tokens?: DelegatedTokenSet;
+}) => DelegatedForgetResult;
+
+/**
+ * Which sign-out method the installed connector offers (ADR-0403):
+ * `forgetLocalDelegatedTokens` (>= 0.15.0) when present, else the deprecated
+ * `revokeDelegatedSignIn` (0.6.0 to 0.14.x), else `undefined` — and then the
+ * caller makes no provider call and still clears its own store.
+ *
+ * Returned bound to the provisioner, so the caller cannot lose `this`.
+ */
+export function delegatedSignOutOf(
+  provisioner: DelegatedCapableProvisioner | undefined,
+): DelegatedSignOutCall | undefined {
+  if (provisioner === undefined) return undefined;
+  const forget = provisioner.forgetLocalDelegatedTokens;
+  if (typeof forget === 'function') return forget.bind(provisioner);
+  const revoke = provisioner.revokeDelegatedSignIn;
+  if (typeof revoke === 'function') return revoke.bind(provisioner);
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -355,8 +380,9 @@ export function delegatedStepOf(err: unknown): string | undefined {
 }
 
 /**
- * The consent URL of a `DelegatedConsentRequiredError`, when it carried one
- * that is safe to put in front of an operator.
+ * The consent URL of a `DelegatedConsentRequiredError` (or of a
+ * {@link DelegatedForgetResult}), when it carried one that is safe to put in
+ * front of an operator.
  *
  * Validated rather than trusted: only an absolute `https:` URL is returned.
  * The value ends up in a link and in `last_error`, so a `javascript:` or a
@@ -373,12 +399,16 @@ export function adminConsentUrlOf(err: unknown): string | undefined {
   }
 }
 
-/** Is a token-expiry failure fixable by a silent refresh (no human)? */
+/**
+ * Is a token-expiry failure fixable by a silent refresh (no human)?
+ *
+ * Decided on the boolean ALONE (ADR-0403): only a literal `true` refreshes.
+ * `reason` is diagnostic; the fallback that derived the answer from it was
+ * removed because every published connector (0.6.0 onwards) sets the boolean.
+ * A provider that omits it gets the safe answer — a human signs in again.
+ */
 export function isRecoverableByRefresh(err: DelegatedTokenExpiredLike): boolean {
-  if (err.recoverableByRefresh === true) return true;
-  if (err.recoverableByRefresh === false) return false;
-  // An older connector may report the reason without the boolean.
-  return err.reason === 'access-token-expired';
+  return (err as { recoverableByRefresh?: unknown }).recoverableByRefresh === true;
 }
 
 // ---------------------------------------------------------------------------

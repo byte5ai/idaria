@@ -156,11 +156,15 @@ Chosen option: **A**, with the status method documented rather than changed, and
 ### B — Real revocation
 
 - 🟢 "Revoke" would mean revoke.
-- 🔴 Microsoft's identity platform has no endpoint that revokes one refresh token. The two
-  routes Graph offers both overshoot: `revokeSignInSessions` invalidates every refresh token
-  and session of the signed-in administrator across all applications, and deleting the
-  permission grant needs `DelegatedPermissionGrant.ReadWrite.All`, a tenant-wide permission
-  over every application's consent, held for the sake of one sign-out.
+- 🔴 Microsoft's identity platform documents no endpoint that revokes one refresh token; its
+  revocation table lists only user-wide and session-wide routes. The two routes Graph
+  offers both overshoot: `revokeSignInSessions` invalidates every refresh token and browser
+  session of the signed-in administrator across all applications (and needs
+  `User.RevokeSessions.All`), and deleting the permission grant needs
+  `DelegatedPermissionGrant.ReadWrite.All`, a tenant-wide permission over every
+  application's consent, held for the sake of one sign-out. Neither ends access tokens
+  already issued. (Checked against Microsoft Learn on 2026-12-07: "Refresh tokens",
+  `user: revokeSignInSessions`, `Delete oAuth2PermissionGrant`.)
 - 🔴 Deleting the grant withdraws the tenant's admin consent, which is more than a sign-out:
   the next sign-in needs a consenting administrator again. Deleting the publisher app instead
   reserves its `uniqueName` for 30 days and blocks the next sign-in (byte5ai/idaria#916).
