@@ -22,7 +22,7 @@
 // Everything runs `npm` with --ignore-scripts. Nothing here reads a secret.
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -182,8 +182,10 @@ function readTree(root) {
   const walk = (dir) => {
     for (const entry of readdirSync(dir)) {
       const full = path.join(dir, entry);
-      if (statSync(full).isDirectory()) walk(full);
-      else files.set(path.relative(root, full).split(path.sep).join('/'), readFileSync(full));
+      const stat = lstatSync(full);
+      if (stat.isDirectory()) walk(full);
+      else if (stat.isFile()) files.set(path.relative(root, full).split(path.sep).join('/'), readFileSync(full));
+      else throw new Error(`not a regular file in a tarball: ${path.relative(root, full)}`);
     }
   };
   walk(root);
@@ -278,6 +280,10 @@ function main(argv) {
     for (const { name, version, file } of entries) {
       if (!known.has(name)) failWith([`plan names ${name}, which is not an SDK package`]);
       if (path.basename(file) !== file) failWith([`plan names a file outside ${out}: ${file}`]);
+      const packed = JSON.parse(execFileSync('tar', ['-xOzf', path.join(out, file), 'package/package.json'], { encoding: 'utf8' }));
+      if (packed.name !== name || packed.version !== version) {
+        failWith([`${file} holds ${packed.name}@${packed.version}, the plan says ${name}@${version}`]);
+      }
       if (isPublished(name, version)) {
         console.log(`= ${name}@${version} is already on npm, skipped`);
         continue;

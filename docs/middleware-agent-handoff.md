@@ -12957,15 +12957,18 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
   Version des Pakets anheben (plugin-api zusätzlich Snapshot + CHANGELOG nach ADR 0049).
   Braucht die npm-Registry; ein Registry-Fehler macht den Schritt rot, nicht grün.
 - **Release:** `auto-release.yml` → `sdk-pack` (nur lesen, `npm ci --ignore-scripts`, baut
-  die vier, packt und prüft, Artefakt `sdk-tarballs`) → `publish-sdk` (`id-token: write`,
+  die vier, packt und prüft, Artefakt `sdk-tarballs`) → `publish-sdk` (Environment
+  `npm-publish`, `id-token: write`, Actions per SHA gepinnt,
   npm 11.21.3, veröffentlicht nur Versionen, die npm noch nicht hat; ältere als `latest` unter
   Dist-Tag `previous`). Beide laufen nur, wenn die Repo-Variable `NPM_PUBLISH_ENABLED` = `true`
   ist und `publish-release` erfolgreich war.
 - **Einschalten (Owner):** npm-Organisation `idaria` mit 2FA anlegen; weil npm einen Trusted
   Publisher nur für ein existierendes Paket annimmt, je Paket einmal von Hand einen Platzhalter
   `0.0.0-placeholder` mit `--tag placeholder` veröffentlichen; je Paket als Trusted Publisher
-  `byte5ai`/`idaria`, Workflow `auto-release.yml`, ohne Environment, Aktion „npm publish“
-  eintragen; dann `NPM_PUBLISH_ENABLED=true` setzen. Kein `NPM_TOKEN`. Der Publish-Job setzt
+  `byte5ai`/`idaria`, Workflow `auto-release.yml`, **Environment `npm-publish`**, Aktion
+  „npm publish“ eintragen; in GitHub das Environment `npm-publish` anlegen und auf den Branch
+  `main` beschränken (npm prüft nur den Dateinamen, nicht den Branch); je Paket „disallow
+  tokens“; dann `NPM_PUBLISH_ENABLED=true` setzen. Kein `NPM_TOKEN`. Der Publish-Job setzt
   den Platzhalter nicht voraus und ersetzt ihn als `latest`.
 - **Kernel unverändert:** Der Kernel installiert nie von npm; Plugins laufen weiter gegen die
   Workspace-Pakete im Image (`ensureHostNodeModulesLink`, `checkCoreCompat`).

@@ -78,20 +78,30 @@ ranges and a lockfile instead of whatever happens to lie next to them.
    from the release tag: for each of the four packages it publishes the version in
    `package.json` if npm does not have it yet. Every version on npm is therefore contained
    in a published core release. Nobody publishes by hand and no plugin repository
-   publishes SDK packages. A version older than the current `latest` (releases finish out
+   publishes SDK packages. The one exception is the owner's one-off bootstrap (item 5). A version older than the current `latest` (releases finish out
    of order, [ADR-0370](0370-releases-are-tagged-one-at-a-time-and-built-in-parallel.md))
    is published under the dist-tag `previous`, so `latest` never moves backwards.
 4. **How it authenticates.** The npm organisation `idaria` belongs to byte5 and requires
-   two-factor authentication. Each package names this repository and the workflow file
-   `auto-release.yml` as its trusted publisher; the workflow publishes with its OIDC
-   token, and npm attaches a provenance attestation. The repository holds no npm token.
-   The job that holds `id-token: write` runs no install scripts and no build: a read-only
-   job installs with `--ignore-scripts`, builds and checks the four packages and hands
-   over the tarballs; the publishing job only publishes them. The workflow runs on
-   `push` to `main` only, never for a pull request.
-5. **Off until the organisation exists.** The two jobs run only when the repository
-   variable `NPM_PUBLISH_ENABLED` is `true`. The owner sets it once the organisation and
-   the four trusted publishers exist; until then a release publishes nothing to npm.
+   two-factor authentication. Each package names this repository, the workflow file
+   `auto-release.yml` and the GitHub environment `npm-publish` as its trusted publisher;
+   the publishing job runs in that environment, publishes with its OIDC token, and npm
+   attaches a provenance attestation. The repository holds no npm token. npm trusts the
+   workflow file name, not the branch, so a pushed branch carrying its own copy of the
+   file could otherwise mint an accepted token; the environment, which allows deployments
+   from `main` only, is what binds publishing to `main`. The job that holds
+   `id-token: write` runs no install scripts and no build: a read-only job installs with
+   `--ignore-scripts`, builds and checks the four packages and hands over the tarballs;
+   the publishing job checks that each tarball is the package and version it expects and
+   only publishes them. The actions in both jobs are pinned to commit SHAs. The workflow
+   runs on `push` to `main` only, never for a pull request.
+5. **Off until the owner switches it on.** The two jobs run only when the repository
+   variable `NPM_PUBLISH_ENABLED` is `true`; until then a release publishes nothing to
+   npm. The owner sets it after a one-off bootstrap: create the organisation, publish a
+   placeholder `0.0.0-placeholder` of each package by hand (npm accepts a trusted
+   publisher only for an existing package), register the four trusted publishers, create
+   the environment `npm-publish` limited to `main`, and disallow token publishing on each
+   package. The placeholder is the only version not built by the release workflow; the
+   first release replaces it as `latest`.
 6. **A version is immutable in content.** CI (`middleware checks`) packs each of the four
    packages and fails when npm already has the same version with different content: files
    byte for byte, `package.json` in the fields a consumer resolves through (`exports`,
@@ -129,8 +139,17 @@ ranges and a lockfile instead of whatever happens to lie next to them.
 - 🟢 **Good:** The scope belongs to byte5, and each version carries a provenance
   attestation pointing at the release workflow run.
 - 🟢 **Good:** Third-party authors get the SDK the way they get every other dependency.
-- 🔴 **Bad:** The four packages become a public artefact that cannot be withdrawn; a
-  version published by mistake can only be deprecated.
+- 🔴 **Bad:** The four packages become a public artefact that practically cannot be
+  withdrawn: npm allows an unpublish only shortly after publishing and while nothing
+  depends on the version; after that a version published by mistake can only be
+  deprecated.
+- 🔴 **Bad:** Provenance proves where a version was built, not that it is harmless. The
+  read-only job runs `tsc` and the toolchain from the lockfile; a malicious
+  devDependency or a merged lockfile change could alter `dist/` and still ship with a
+  valid attestation. Review of lockfile changes stays the guard.
+- 🔴 **Bad:** "Nobody publishes by hand" is enforced by npm settings (two-factor, token
+  publishing disallowed, few owners), not by the code: an owner with a local login can
+  still publish.
 - 🔴 **Bad:** `channel-sdk`, `plugin-ui-helpers` and `llm-provider-api` now need the
   version discipline `plugin-api` already has; the content check enforces a bump, not the
   right kind of bump.
