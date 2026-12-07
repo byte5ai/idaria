@@ -555,6 +555,8 @@ export class InstallService {
       // whatever an earlier install under this id left behind (a purge at
       // uninstall is best effort). Strict: a failure fails the install.
       await this.deps.kernelCapabilityGrantStore?.revokeAllExcept(job.plugin_id, []);
+      // #2522 — and with no sandbox of an earlier install under this id.
+      await this.deps.tearDownPluginSandbox?.(job.plugin_id, 'install');
       if (Object.keys(secrets).length > 0) {
         await this.deps.vault.setMany(job.plugin_id, secrets);
       }

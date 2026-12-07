@@ -91,6 +91,8 @@ function makeSqlStore(state: SqlStoreState): PluginSqlGrantStore {
 
 interface PathStoreState {
   rows: Map<string, PublicPathGrantRow>;
+  /** idaria-admin#51 — the list read rejects, as a database that is down would. */
+  failList?: Error;
 }
 
 function pathKey(pluginId: string, prefix: string): string {
@@ -132,7 +134,7 @@ function makeCapStore(state: CapStoreState): PluginKernelCapabilityGrantStore {
 function makePathStore(state: PathStoreState): PublicPathGrantStore {
   return {
     listForPlugin: (pluginId) =>
-      Promise.resolve(
+      state.failList ? Promise.reject(state.failList) : Promise.resolve(
         new Set(
           [...state.rows.values()]
             .filter((r) => r.pluginId === pluginId)
@@ -1125,7 +1127,7 @@ void describe('ADR-0407 — kernel capabilities are a third grant of the consent
     }
   });
 
-  void it('#2522 — revoking kernel:sandbox removes the plugin\'s own sandbox, once', async () => {
+  void it('#2522 — a change that leaves kernel:sandbox ungranted removes the plugin\'s own sandbox', async () => {
     const sandboxTeardowns: Array<readonly [string, string]> = [];
     const h = await makeHarness({ ...base, declareCaps: [SANDBOX], grantedCaps: [SANDBOX], sandboxTeardowns });
     try {
@@ -1135,7 +1137,8 @@ void describe('ADR-0407 — kernel capabilities are a third grant of the consent
       assert.equal((await putGrants(h, { kernel_capabilities: [] })).status, 200);
       assert.deepEqual(sandboxTeardowns, [[PLUGIN, 'revoke']]);
       assert.equal((await putGrants(h, { kernel_capabilities: [] })).status, 200);
-      assert.deepEqual(sandboxTeardowns, [[PLUGIN, 'revoke']], 'a plugin that no longer holds it has no sandbox to remove');
+      // Not conditioned on the prior state, which a failed read reports as "none".
+      assert.deepEqual(sandboxTeardowns, [[PLUGIN, 'revoke'], [PLUGIN, 'revoke']]);
     } finally {
       await h.close();
     }
@@ -1253,16 +1256,17 @@ void describe('idaria-admin#51 — a save from a stale view is refused', () => {
     try {
       const loaded = await revisionOf(h);
       // Another tab revokes P_TWO.
-      assert.equal((await putGrants(h, { public_paths: [P_ONE], revision: loaded })).status, 200);
+      assert.equal((await putGrants(h, { public_paths: [P_ONE], expected_revision: loaded })).status, 200);
       // The stale panel saves its whole form, which still has P_TWO ticked.
-      const stale = await putGrants(h, { public_paths: [P_ONE, P_TWO], revision: loaded });
+      const stale = await putGrants(h, { public_paths: [P_ONE, P_TWO], expected_revision: loaded });
       assert.equal(stale.status, 409);
-      const body = (await stale.json()) as { code: string; revision: string };
-      assert.equal(body.code, 'runtime.grants_stale');
-      assert.equal(body.revision, await revisionOf(h));
+      const body = (await stale.json()) as { code: string; expected_revision: string; current_revision: string };
+      assert.equal(body.code, 'runtime.grants_revision_conflict');
+      assert.equal(body.expected_revision, loaded);
+      assert.equal(body.current_revision, await revisionOf(h));
       assert.equal(h.pathState.rows.has(pathKey(PLUGIN, P_TWO)), false, 'the revoked path stays revoked');
       // After a reload the same change goes through.
-      assert.equal((await putGrants(h, { public_paths: [P_ONE, P_TWO], revision: body.revision })).status, 200);
+      assert.equal((await putGrants(h, { public_paths: [P_ONE, P_TWO], expected_revision: body.current_revision })).status, 200);
       assert.equal(h.pathState.rows.has(pathKey(PLUGIN, P_TWO)), true);
     } finally {
       await h.close();
@@ -1273,13 +1277,27 @@ void describe('idaria-admin#51 — a save from a stale view is refused', () => {
     const h = await makeHarness({ declareCaps: [SANDBOX], activationNeedsSql: false });
     try {
       const r0 = await revisionOf(h);
-      assert.equal((await putGrants(h, { sql: true, revision: r0 })).status, 200);
+      assert.equal((await putGrants(h, { sql: true, expected_revision: r0 })).status, 200);
       const r1 = await revisionOf(h);
       assert.notEqual(r1, r0);
-      assert.equal((await putGrants(h, { kernel_capabilities: [SANDBOX], revision: r1 })).status, 200);
+      assert.equal((await putGrants(h, { kernel_capabilities: [SANDBOX], expected_revision: r1 })).status, 200);
       const r2 = await revisionOf(h);
       assert.notEqual(r2, r1);
-      assert.equal((await putGrants(h, { sql: false, revision: r1 })).status, 409);
+      assert.equal((await putGrants(h, { sql: false, expected_revision: r1 })).status, 409);
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('a save whose base cannot be read is refused with 503 and writes nothing', async () => {
+    const h = await makeHarness({ declareSql: false, activationNeedsSql: false, grantedPaths: [P_ONE] });
+    try {
+      const loaded = await revisionOf(h);
+      h.pathState.failList = new Error('database down');
+      const res = await putGrants(h, { public_paths: [P_ONE, P_TWO], expected_revision: loaded });
+      assert.equal(res.status, 503);
+      assert.equal(((await res.json()) as { code: string }).code, 'runtime.grants_unreadable');
+      assert.equal(h.pathState.rows.has(pathKey(PLUGIN, P_TWO)), false);
     } finally {
       await h.close();
     }
@@ -1289,8 +1307,8 @@ void describe('idaria-admin#51 — a save from a stale view is refused', () => {
     const h = await makeHarness({ declareSql: false, activationNeedsSql: false, grantedPaths: [P_ONE] });
     try {
       assert.equal((await putGrants(h, { public_paths: [] })).status, 200);
-      assert.equal((await putGrants(h, { public_paths: [], revision: 7 })).status, 400);
-      assert.equal((await putGrants(h, { public_paths: [], revision: '' })).status, 400);
+      assert.equal((await putGrants(h, { public_paths: [], expected_revision: 7 })).status, 400);
+      assert.equal((await putGrants(h, { public_paths: [], expected_revision: '' })).status, 400);
     } finally {
       await h.close();
     }

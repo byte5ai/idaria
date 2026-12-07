@@ -160,7 +160,9 @@ async function readWithTimeout<T>(read: () => Promise<T>, timeoutMs: number): Pr
     // settles, and it is cleared as soon as the race is decided.
     timer = setTimeout(() => resolve({ ok: false, why: `timed out after ${String(timeoutMs)} ms` }), timeoutMs);
   });
-  const attempt = read().then(
+  // `Promise.resolve().then(read)`: a store that throws synchronously is a
+  // failed read like any other, not a rejection that skips the clean-up.
+  const attempt = Promise.resolve().then(read).then(
     (value): TimedRead<T> => ({ ok: true, value }),
     (err: unknown): TimedRead<T> => ({ ok: false, why: `failed: ${err instanceof Error ? err.message : String(err)}` }),
   );

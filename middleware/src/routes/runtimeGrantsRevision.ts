@@ -2,16 +2,21 @@
  * idaria-admin#51 — the revision of one plugin's consent, so a save from a
  * stale grants panel cannot put back what was revoked elsewhere.
  *
- * `GET …/grants` answers `revision`; a `PUT` that sends it back is refused
- * with 409 `runtime.grants_stale` when the consent on record changed since,
- * and the panel reloads. A `PUT` without `revision` is applied as before, so
- * older admin UIs keep working.
+ * `GET …/grants` answers `revision`; a `PUT` that sends it back as
+ * `expected_revision` is refused with 409 `runtime.grants_revision_conflict`
+ * (`expected_revision`, `current_revision`, the ADR-0216/0277 shape) when the
+ * consent on record changed since, and the panel reloads. A `PUT` without it
+ * is applied unchecked, as in ADR-0216, so older admin UIs keep working.
  *
  * The revision is a digest of what is on record (`GrantSnapshot`: public
- * paths, SQL ledger, TLS trust, kernel capabilities), not a stored counter:
- * no migration, and two reads of the same state always agree. A change and
- * its revert give the same revision again, which is correct here: the panel
- * then shows exactly what is on record.
+ * paths, SQL ledger, TLS trust, kernel capabilities), not a stored counter.
+ * ADR-0277 turned a content hash down for agent config because of its
+ * read-then-write window; here that window is closed by the one-consent-
+ * change-per-plugin lock (`consentInFlight` in runtimeGrants.ts), which holds
+ * across the check and the write, in the one kernel process an instance runs
+ * today (the same assumption as #2517). No migration, and a change and its
+ * revert give the same revision again, which is correct here: the panel then
+ * shows exactly what is on record.
  */
 
 import { createHash } from 'node:crypto';

@@ -7686,6 +7686,7 @@ async function main(): Promise<void> {
       store: uploadedPackageStore,
       // ADR-0407 — an update prunes the kernel-capability grants it no longer declares.
       kernelCapabilityGrantStore,
+      tearDownPluginSandbox,
       catalog: pluginCatalog,
       packagesDir: uploadedPackagesDir,
       limits: {

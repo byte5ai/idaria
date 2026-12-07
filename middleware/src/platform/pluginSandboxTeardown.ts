@@ -3,9 +3,12 @@
  * use it.
  *
  * A plugin that holds the operator grant for `kernel:sandbox` runs `execute`
- * in its own sandbox scope, `plugin:<id>` (`runInPluginSandbox`). On uninstall
- * and on revoke of that grant the kernel tears that container down instead of
- * leaving it to the sandbox's general clean-up.
+ * in its own sandbox scope, `plugin:<id>` (`runInPluginSandbox`). On uninstall,
+ * on revoke of that grant (consent surface, or an update that drops or asks
+ * anew for it) and on a fresh install under the same id, the kernel tears that
+ * container down instead of leaving it to the sandbox's general clean-up. The
+ * container name follows from the scope, so a container left over would
+ * otherwise be attached to again by a later grant.
  *
  * Best effort and logged: the uninstall or the consent change it follows has
  * already happened and must not fail over a container. A container that could
@@ -19,7 +22,8 @@
 import { PLUGIN_SANDBOX_SCOPE_PREFIX } from '@idaria/orchestrator';
 import { tearDownScopeSandbox, type DockerExec, type SandboxRegistry } from '@idaria/sandbox';
 
-export type PluginSandboxTeardownCause = 'uninstall' | 'revoke';
+/** `install`: a fresh install clears what an earlier install under the id left. */
+export type PluginSandboxTeardownCause = 'uninstall' | 'revoke' | 'install';
 
 /** Never throws. */
 export type PluginSandboxTeardown = (pluginId: string, cause: PluginSandboxTeardownCause) => Promise<void>;

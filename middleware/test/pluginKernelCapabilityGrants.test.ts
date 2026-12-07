@@ -278,6 +278,7 @@ describe('ADR-0407 the ingest of an update', () => {
       await registry.register({ id: ID, installed_version: '1.0.0', installed_at: '2026-12-01T00:00:00.000Z', status: 'active', config: {} });
     }
     const grants = memoryStore({ [ID]: opts.granted });
+    const sandboxTeardowns: Array<readonly [string, string]> = [];
     if (opts.brokenStore) {
       grants.store.revokeAllExcept = () => Promise.reject(new Error('database down'));
     }
@@ -289,6 +290,10 @@ describe('ADR-0407 the ingest of an update', () => {
       hostDependencies: {},
       registry,
       kernelCapabilityGrantStore: grants.store,
+      tearDownPluginSandbox: (pluginId, cause) => {
+        sandboxTeardowns.push([pluginId, cause]);
+        return Promise.resolve();
+      },
       onPackageReady: () => Promise.resolve(),
       log: () => undefined,
     });
@@ -303,7 +308,7 @@ describe('ADR-0407 the ingest of an update', () => {
         uploadedBy: 'operator@example.test',
         ...(confirm ? { confirmArchetype: true } : {}),
       }) as Promise<{ ok: boolean; code?: string; message?: string; details?: Record<string, unknown> }>;
-    return { ingest, packages, grants };
+    return { ingest, packages, grants, sandboxTeardowns };
   }
 
   it('is refused until confirmed and names the new capability; confirming grants nothing', async () => {
@@ -324,6 +329,8 @@ describe('ADR-0407 the ingest of an update', () => {
     const done = await h.ingest();
     assert.equal(done.ok, true, done.message ?? 'no message');
     assert.equal(h.grants.rows.get(ID)?.size ?? 0, 0);
+    // #2522 — and with it the plugin's own sandbox.
+    assert.deepEqual(h.sandboxTeardowns, [[ID, 'revoke']]);
   });
 
   it('a version that keeps the capability keeps its grant and asks nothing', async () => {
@@ -331,6 +338,7 @@ describe('ADR-0407 the ingest of an update', () => {
     const done = await h.ingest();
     assert.equal(done.ok, true, done.message ?? 'no message');
     assert.deepEqual([...(h.grants.rows.get(ID) ?? [])], [SANDBOX]);
+    assert.deepEqual(h.sandboxTeardowns, [], 'a kept grant keeps its sandbox');
   });
 
   it('a leftover grant never answers a new request: a capability the new version adds starts ungranted', async () => {
