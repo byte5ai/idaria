@@ -95,10 +95,10 @@ describe('#2551 · graph read boundary from the kernel’s agent turn', () => {
   });
 
   it('the recorded boundary is a frozen copy', () => {
-    const boundary = { ...KERNEL_BOUND } as { -readonly [K in keyof GraphReadScope]: unknown };
+    const boundary: Record<string, unknown> = { ...KERNEL_BOUND };
     const own = grants();
     openAgentTurn(own, { agentSlug: 'atlas' }).run(() => {
-      publishAgentTurnGraphRead(own, { boundary: boundary as GraphReadScope, shielded: false });
+      publishAgentTurnGraphRead(own, { boundary: boundary as unknown as GraphReadScope, shielded: false });
       boundary['userId'] = 'u-boss';
       const view = kernelGraphReadView();
       assert.equal(view?.boundary.kind === 'user' ? view.boundary.userId : undefined, 'u-anna');

@@ -52,7 +52,7 @@ describe('agentEnvelope@1', () => {
     const registry = new ServiceRegistry();
     registry.provide(
       AGENT_ENVELOPE_SERVICE_NAME,
-      agentEnvelopeService((id) => kinds[id] as never, () => source, (agent) => `facade of ${agent}`),
+      agentEnvelopeService<string>((id) => kinds[id] as never, () => source, (agent) => `facade of ${agent}`),
     );
     const caller = (id: string) => ({ agentId: id, pluginId: id });
     const forHelper = registry.get<AgentEnvelopeResolver>(AGENT_ENVELOPE_SERVICE_NAME, caller('@idaria/ui-orchestrator'));
