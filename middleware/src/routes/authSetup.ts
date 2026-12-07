@@ -4,7 +4,11 @@ import type { Request, RequestHandler, Response } from 'express';
 import { credentialEpoch } from '../auth/loginDevices.js';
 import type { LoginRateLimiter } from '../auth/loginRateLimiter.js';
 import { hashPassword } from '../auth/passwordHasher.js';
-import { checkNewPassword, MAX_PASSWORD_LENGTH } from '../auth/passwordPolicy.js';
+import {
+  describePasswordViolation,
+  passwordLengthLimits,
+  type PasswordPolicy,
+} from '../auth/passwordPolicy.js';
 import { isValidLoginEmail } from '../auth/loginEmail.js';
 import { LOCAL_PROVIDER_ID } from '../auth/providers/LocalPasswordProvider.js';
 import type { ProviderRegistry } from '../auth/providerRegistry.js';
@@ -76,6 +80,9 @@ export async function resolveSetupState(deps: SetupStateDeps): Promise<SetupStat
 
 export interface SetupRouteDeps extends SetupStateDeps {
   userStore: Pick<UserStore, 'count' | 'createFirstAdmin' | 'markLoginNow'>;
+  /** The active password policy (ADR 0396). Required: a wizard without one
+   *  would accept any password. */
+  passwordPolicy: PasswordPolicy;
   /** The sign-in limiter's global argon2 capacity (§10m). The wizard's hash
    *  takes a slot like a login does, so parallel setup requests cannot run
    *  more argon2 at once than `AUTH_LOGIN_MAX_INFLIGHT` allows. */
@@ -267,17 +274,18 @@ export function createSetupHandler(deps: SetupRouteDeps): RequestHandler {
       res.status(400).json({ code: 'auth.setup_invalid_email' });
       return;
     }
-    const violation = checkNewPassword(body.password);
-    if (violation === 'too_short') {
-      res.status(400).json({ code: 'auth.setup_password_too_short' });
-      return;
-    }
-    if (violation === 'too_long') {
-      // Sign-in refuses anything longer, so storing it would create an admin
-      // nobody can sign in as.
+    // The shared policy (ADR 0396), one code per reason. `too_long` matters
+    // beyond strength: sign-in refuses anything longer, so storing it would
+    // create an admin nobody can sign in as.
+    const violation = deps.passwordPolicy.check(body.password, {
+      email: body.email,
+      displayName: body.displayName,
+    });
+    if (violation !== null) {
       res.status(400).json({
-        code: 'auth.setup_password_too_long',
-        message: `the password may be at most ${String(MAX_PASSWORD_LENGTH)} characters long`,
+        code: `auth.setup_password_${violation}`,
+        message: describePasswordViolation(violation, deps.passwordPolicy),
+        ...passwordLengthLimits(deps.passwordPolicy),
       });
       return;
     }
