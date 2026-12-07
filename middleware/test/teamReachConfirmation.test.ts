@@ -252,7 +252,7 @@ describe('ADR-0388: a confirmation is tied to the checks that were shown', () =>
 
   it('passes when the token is for what applies now', async () => {
     const token = await tokenOf(['management'], [ODOO]);
-    assert.match(token, /^brc2:[0-9a-f]{64}$/);
+    assert.match(token, /^brc3:[0-9a-f]{64}$/);
     const gate = await grant({ confirmed: true, confirmToken: token, leads: ['management'], plugins: [ODOO] });
     assert.equal(gate.ok, true);
   });

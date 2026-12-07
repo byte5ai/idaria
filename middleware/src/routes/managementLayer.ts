@@ -209,6 +209,8 @@ export function createOperatorDefaultAgentsRouter(options: ManagementLayerRouter
           confirmToken: body.confirmToken,
           actor,
           instanceDefault: isInstanceEntry && currentInstanceAgent !== agentId,
+          // ADR-0410 — the confirmation binds the entry it was shown for.
+          target: { principal, channel_type: body.channel_type },
         });
         if (!gate.ok) {
           res.status(gate.status).json(gate.body);
