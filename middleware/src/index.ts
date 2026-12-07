@@ -7461,7 +7461,7 @@ async function main(): Promise<void> {
       // that leave with the plugin.
       ...(adminAudit ? { audit: adminAudit } : {}),
       grantsOf: (pluginId) =>
-        readGrantSnapshot({ publicPathGrantStore, sqlGrantStore }, pluginId),
+        readGrantSnapshot({ publicPathGrantStore, sqlGrantStore, installedRegistry }, pluginId),
       // #1463 — a capability the local catalog cannot provide may be provided
       // by the Hub's newer version of an installed parent.
       // Only offered where the wizard can act on it: Hub installs go through

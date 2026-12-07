@@ -14,6 +14,18 @@ import { publicPaths } from '../auth/publicPaths.js';
 import type { InstalledAgent, InstalledRegistry } from '../plugins/installedRegistry.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import { activationResultOf } from '../plugins/activationFailure.js';
+import {
+  checkTlsTrustRequest,
+  namedHostsOf,
+  parseTlsTrustBody,
+  tlsTrustChanges,
+  tlsTrustSnapshotOf,
+  tlsTrustViewOf,
+  writeTlsTrust,
+  type TlsTrustRequestEntry,
+  type TlsTrustSnapshotEntry,
+  type TlsTrustView,
+} from './runtimeGrantsTlsTrust.js';
 
 /**
  * Epic #470 C16 (issue #817) — ONE operator consent surface for the two grants
@@ -61,6 +73,18 @@ import { activationResultOf } from '../plugins/activationFailure.js';
  * manifest, not the request body. For the same reason `granted_by` comes from
  * the session, never from the body: a consent record that the consenting party
  * can dictate records nothing.
+ *
+ * TLS TRUST IS THE THIRD KEY (ADR-0395)
+ * -------------------------------------
+ * `tls_trust: [{ host, ca_pem }]` is the complete set of hosts for which the
+ * operator adds a certificate to what `ctx.http` trusts. It follows the two
+ * rules above: an absent key leaves it alone, a present one replaces the set.
+ * The plugin declares nothing for it, and it is still bounded by the
+ * declaration: a host is accepted only when the plugin's `ctx.http` names it
+ * (manifest hosts, `$config.*` hosts, the operator's `host_list` hosts in
+ * `allowlist` mode). Trust for a host the plugin cannot reach would be a
+ * setting with no effect today and an unreviewed one the day it can.
+ * The entries live on the installed-registry entry, outside `config`.
  */
 
 /** The subset of `RuntimeDeps` this surface needs. Declared here rather than
@@ -77,6 +101,10 @@ export interface GrantRouteDeps {
    *  reads the resulting state from — this route never infers success from the
    *  absence of a throw. */
   reactivate?: (agentId: string) => Promise<unknown>;
+  /** #1860 — whether a re-activation of the plugin was put off to the next
+   *  restart (another plugin wraps one of its services). The running instance
+   *  then still has the consent it was activated with, and the view says so. */
+  restartPending?: (agentId: string) => boolean;
   /** #2043 — runs after a consent change was written and the plugin was
    *  re-activated, for kernel state that is DERIVED from grants (which plugin
    *  is the facilitation engine). Without it that state waited for a cache to
@@ -109,6 +137,9 @@ export interface GrantsView {
     readonly sql: SqlPermission | null;
     readonly public_paths: readonly string[];
     readonly optional_requires: readonly string[];
+    /** ADR-0395 — the hosts this plugin's `ctx.http` names, resolved. Only
+     *  these can carry TLS trust. */
+    readonly network_hosts: readonly string[];
   };
   readonly granted: {
     /** EFFECTIVE consent: a row exists AND its ledger still matches the
@@ -119,8 +150,15 @@ export interface GrantsView {
      *  different table" instead of the indistinguishable "not granted". */
     readonly sql_ledger: string | null;
     readonly public_paths: readonly string[];
+    /** ADR-0395 — operator-set TLS trust of `ctx.http`, per host. */
+    readonly tls_trust: readonly TlsTrustView[];
   };
   readonly state: InstalledAgent['status'];
+  /** #1860 — the consent on record is not yet what the running plugin has:
+   *  its re-activation waits for the next restart. Matters most for a
+   *  removal (TLS trust, ADR-0395): until then the running instance keeps
+   *  what was removed. Omitted: false. */
+  readonly restart_pending?: boolean;
   readonly missing: readonly MissingGrant[];
   /** Consent whose declaration disappeared (plugin downgraded, manifest
    *  edited). It grants nothing today; an operator should still see it. */
@@ -142,6 +180,9 @@ interface GrantError {
 export interface GrantRequest {
   readonly sql?: boolean;
   readonly publicPaths?: readonly string[];
+  /** ADR-0395 — the complete TLS trust set, already checked by
+   *  {@link parseGrantBody}: host normalised, `caPem` certificates only. */
+  readonly tlsTrust?: readonly TlsTrustRequestEntry[];
 }
 
 /** #825 — re-exported from `plugins/grantGap.ts`, which owns the manifest reads
@@ -176,19 +217,24 @@ export async function buildGrantsView(
     missing,
   } = await readGrantGap(deps, id);
 
+  const networkHosts = namedHostsOf(deps, id);
+
   return {
     id,
     declared: {
       sql: declaredSql,
       public_paths: [...declaredPaths],
       optional_requires: [...optionalRequires],
+      network_hosts: networkHosts,
     },
     granted: {
       sql: sqlEffective,
       sql_ledger: sqlLedger,
       public_paths: declaredPaths.filter((path) => grantedPaths.has(path)),
+      tls_trust: tlsTrustViewOf(deps, id, networkHosts),
     },
     state: entry?.status ?? 'inactive',
+    ...(deps.restartPending?.(id) === true ? { restart_pending: true } : {}),
     missing: [...missing],
     orphaned_public_paths: [...grantedPaths].filter(
       (path) => !declaredPaths.includes(path),
@@ -281,6 +327,11 @@ function checkGrantRequest(
     }
   }
 
+  if (request.tlsTrust !== undefined) {
+    const refusal = checkTlsTrustRequest(deps, id, request.tlsTrust);
+    if (refusal) return refusal;
+  }
+
   return null;
 }
 
@@ -331,6 +382,10 @@ export async function applyGrants(
     deps.publicPathGrants?.setGranted(id, next);
   }
 
+  if (request.tlsTrust !== undefined) {
+    await writeTlsTrust(deps, id, request.tlsTrust, actor);
+  }
+
   if (request.sql === false) {
     await deps.sqlGrantStore?.revoke(id);
   } else if (request.sql === true) {
@@ -372,17 +427,24 @@ export async function resyncPublicPathGrants(
 export interface GrantSnapshot {
   readonly public_paths: readonly string[];
   readonly sql: { readonly ledger: string } | null;
+  /** ADR-0395 — hosts with operator-set TLS trust and the SHA-256
+   *  fingerprints of their certificates. Present only when there are any, so
+   *  rows of plugins without TLS trust read as they always did. */
+  readonly tls_trust?: readonly TlsTrustSnapshotEntry[];
 }
 
 export async function readGrantSnapshot(
-  deps: Pick<GrantRouteDeps, 'publicPathGrantStore' | 'sqlGrantStore'>,
+  deps: Pick<GrantRouteDeps, 'publicPathGrantStore' | 'sqlGrantStore'> &
+    Partial<Pick<GrantRouteDeps, 'installedRegistry'>>,
   pluginId: string,
 ): Promise<GrantSnapshot> {
   const paths = (await deps.publicPathGrantStore?.listForPlugin(pluginId)) ?? new Set<string>();
   const sql = await deps.sqlGrantStore?.get(pluginId);
+  const tlsTrust = tlsTrustSnapshotOf(deps.installedRegistry?.get(pluginId));
   return {
     public_paths: [...paths].sort(),
     sql: sql ? { ledger: sql.ledger } : null,
+    ...(tlsTrust.length > 0 ? { tls_trust: tlsTrust } : {}),
   };
 }
 
@@ -414,8 +476,18 @@ async function auditGrantChange(
   const opened = after.public_paths.filter((p) => !prior.public_paths.includes(p));
   const closed = prior.public_paths.filter((p) => !after.public_paths.includes(p));
   const sqlChanged = prior.sql?.ledger !== after.sql?.ledger;
+  const { set: trustSet, removed: trustRemoved } = tlsTrustChanges(prior.tls_trust, after.tls_trust);
   // Unknown prior state: record every request, since "no change" cannot be shown.
-  if (before !== undefined && opened.length === 0 && closed.length === 0 && !sqlChanged) return;
+  if (
+    before !== undefined &&
+    opened.length === 0 &&
+    closed.length === 0 &&
+    !sqlChanged &&
+    trustSet.length === 0 &&
+    trustRemoved.length === 0
+  ) {
+    return;
+  }
 
   const actor = auditActorFromRequest(req);
   const changes = [
@@ -428,6 +500,8 @@ async function auditGrantChange(
             : `revoked SQL ledger ${JSON.stringify(prior.sql?.ledger)}`,
         ]
       : []),
+    ...(trustSet.length > 0 ? [`set TLS trust for ${JSON.stringify(trustSet)}`] : []),
+    ...(trustRemoved.length > 0 ? [`removed TLS trust for ${JSON.stringify(trustRemoved)}`] : []),
   ];
   log(
     `[grants] ${actor.email ?? 'unknown actor'} changed consent for ${JSON.stringify(pluginId)}: ${changes.join('; ')}`,
@@ -474,11 +548,11 @@ export function parseGrantBody(raw: unknown): GrantRequest | GrantError {
     return {
       status: 400,
       code: 'runtime.invalid_grants',
-      message: 'body must be an object with `sql` and/or `public_paths`',
+      message: 'body must be an object with `sql`, `public_paths` and/or `tls_trust`',
     };
   }
-  const body = raw as { sql?: unknown; public_paths?: unknown };
-  const request: { sql?: boolean; publicPaths?: string[] } = {};
+  const body = raw as { sql?: unknown; public_paths?: unknown; tls_trust?: unknown };
+  const request: { sql?: boolean; publicPaths?: string[]; tlsTrust?: TlsTrustRequestEntry[] } = {};
 
   if (body.sql !== undefined) {
     if (typeof body.sql !== 'boolean') {
@@ -503,12 +577,21 @@ export function parseGrantBody(raw: unknown): GrantRequest | GrantError {
     }
     request.publicPaths = [...new Set(body.public_paths as string[])];
   }
-  if (request.sql === undefined && request.publicPaths === undefined) {
+  if (body.tls_trust !== undefined) {
+    const parsed = parseTlsTrustBody(body.tls_trust);
+    if ('code' in parsed) return parsed;
+    request.tlsTrust = parsed.entries;
+  }
+  if (
+    request.sql === undefined &&
+    request.publicPaths === undefined &&
+    request.tlsTrust === undefined
+  ) {
     return {
       status: 400,
       code: 'runtime.invalid_grants',
       message:
-        'body must set at least one of `sql` or `public_paths` — a request ' +
+        'body must set at least one of `sql`, `public_paths` or `tls_trust` — a request ' +
         'that grants and revokes nothing is more likely a mistyped key than ' +
         'an intent',
     };

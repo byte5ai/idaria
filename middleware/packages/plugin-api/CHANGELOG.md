@@ -8,6 +8,20 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 1.119.0 — 2026-12-07
+
+No type changes; the contract of `HttpAccessor` (`ctx.http`) changes (ADR-0395).
+
+- **Declared request budget.** `permissions.network.rate_limit_per_minute` (a positive integer) in
+  the manifest sets the plugin's per-minute budget; the kernel caps it at 600 and uses 60 without a
+  declaration. The `permissions.network.rate_limit` this documentation used to announce never
+  existed. A plugin that needs the higher budget declares `compat.core: ">=1.119.0"`; an older
+  kernel ignores the key and keeps 60.
+- **Operator-set TLS trust.** TLS is always verified. For a host with a private CA the operator adds
+  the certificate per installed plugin and exact host; a plugin neither sets nor reads it. Requests
+  to such a host go through `undici`'s own `fetch` (the `Response` is undici's class; a global
+  `FormData` body is serialised by the kernel).
+
 ## 1.117.0 — 2026-12-05
 
 Additive (ADR-0391).
