@@ -10,6 +10,7 @@ import {
   resolveAddressedBot,
   type DefaultChannelBotKey,
 } from './channelBotOwnership.js';
+import type { SemanticAnswer } from '@idaria/channel-sdk';
 import type { JsonObject, JsonValue, Step } from '@idaria/conductor-core';
 
 import { renderActionInput, renderAgentPrompt, renderAgentRef } from './runInterpolation.js';
@@ -199,6 +200,10 @@ export class RealStepEffects implements StepEffects {
     } finally {
       stopTyping();
     }
+    // ADR-0404 — a tool of the turn committed and a later step threw: the
+    // notice is no step result. The step fails, the run is not continued on
+    // it, and nothing repeats the turn (the committed call would run twice).
+    if (answer.degraded === true) throw new AgentStepIncompleteError(step.id, answer);
 
     // #330 C3 — structured verdicts: mirror of the action-step's `data` field.
     // A fenced ```json block in the agent's answer becomes `result.data`, so
@@ -405,5 +410,27 @@ function assertChannelOriginAllows(
         `permissions only — configure this step for '${owner.agentSlug}', or trigger the workflow ` +
         `another way.`,
     );
+  }
+}
+
+/**
+ * ADR-0404 — an agent step whose turn ended degraded: a tool call committed,
+ * a later step of the turn threw. Carries the tool ids and the reference for
+ * the run record (`runErrorFromThrow` stores the message, redacted); never
+ * the notice text, which is written for a person in a chat.
+ */
+export class AgentStepIncompleteError extends Error {
+  readonly committedTools: readonly string[];
+  readonly correlationId?: string;
+
+  constructor(stepId: string, answer: Pick<SemanticAnswer, 'committedTools' | 'correlationId'>) {
+    const tools = answer.committedTools ?? [];
+    super(
+      `agent step '${stepId}': the turn did not finish after tools had already run (${tools.join(', ') || 'unknown'})` +
+        `${answer.correlationId ? `, reference ${answer.correlationId}` : ''}; not repeated automatically`,
+    );
+    this.name = 'AgentStepIncompleteError';
+    this.committedTools = [...tools];
+    if (answer.correlationId) this.correlationId = answer.correlationId;
   }
 }

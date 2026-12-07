@@ -27,6 +27,9 @@ export type {
 
 // Per-turn Sonnet/Opus routing config (attached to AgentRuntimeConfig).
 export { routeTurnModel } from './modelRouter.js';
+// ADR-0404 — stage of a failed turn and the detail for operator records.
+export { TurnLimitError, toChatTurnError, turnErrorStage, turnFailureDetail } from './turnFailure.js';
+export { turnIncompleteMarker } from './orchestrator.js';
 // ADR-0407 — the sandbox of a plugin's operator-granted `execute`.
 export {
   PLUGIN_SANDBOX_SCOPE_PREFIX,
