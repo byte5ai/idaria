@@ -81,6 +81,7 @@ describe('registry entries without a package', () => {
     const registry = await registryOf([
       { id: '@idaria/ui-orchestrator', status: 'active' },
       { id: '@idaria/ui-channel', status: 'active' },
+      { id: '@idaria/canvas-core', status: 'errored' },
       { id: 'de.byte5.legacy', status: 'active' },
     ]);
     const warnings: string[] = [];
@@ -90,6 +91,7 @@ describe('registry entries without a package', () => {
       /@idaria\/ui-channel, @idaria\/ui-orchestrator ship outside the core image now: install from byte5ai\/idaria-ui-support\./,
     );
     assert.ok(!/de\.byte5\.legacy ships/.test(warnings[0]!), 'other entries get no relocation hint');
+    assert.ok(!/canvas-core ships/.test(warnings[0]!) && !/canvas-core[^.]*install from/.test(warnings[0]!), 'canvas-core is a library now, not an install target');
 
     const plain: string[] = [];
     warnPackagelessEntries(await registryOf([{ id: 'de.byte5.legacy', status: 'active' }]), [store()], (m) => plain.push(m));

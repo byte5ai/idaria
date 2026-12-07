@@ -683,7 +683,6 @@ install like any other plugin, from the Hub or as a ZIP, under their old ids:
 |---|---|---|
 | `@idaria/ui-channel` | 0.2.0 | the canvas WebSocket (`/idaria-ui/canvas`) the desktop app and canvas hosts connect to |
 | `@idaria/ui-orchestrator` | 0.2.0 | `canvasChatAgent@1`, which answers every canvas turn |
-| `@idaria/canvas-core` | 0.3.0 | only a plugin that requires `canvasValidator@1` |
 
 The channel and the orchestrator work only together: install both.
 
