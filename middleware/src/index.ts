@@ -623,6 +623,7 @@ import { installProcessGuards } from './platform/processGuards.js';
 import { PluginRouteRegistry } from './platform/pluginRouteRegistry.js';
 import { PublicPathGrantRegistry } from './platform/publicPathGrants.js';
 import { createLazyPublicPathGrantStore } from './platform/publicPathGrantStore.js';
+import { createLazyKernelCapabilityGrantStore } from './platform/pluginKernelCapabilityGrantStore.js';
 import { createPluginRawBodyMount } from './platform/pluginRawBodyMount.js';
 import { createPublicPathMount } from './platform/publicPathMount.js';
 import { buildResolutionChain } from './platform/pluginContext.js';
@@ -1041,6 +1042,13 @@ async function main(): Promise<void> {
   // Late-bound for the same reason as the public-path store: `graphPool` is
   // published by a PLUGIN, well after this line runs.
   const sqlGrantStore = createServiceRegistryBackedSqlGrantStore(() =>
+    serviceRegistry.get<Pool>('graphPool'),
+  );
+  // ADR-0407 — operator grants of kernel capabilities a plugin runs without an
+  // agent. One store for the runtimes (read per call by the invoke gate), the consent route
+  // (write), the install service (purge on uninstall) and the ingest (prune
+  // on update). Late-bound like the two above.
+  const kernelCapabilityGrantStore = createLazyKernelCapabilityGrantStore(() =>
     serviceRegistry.get<Pool>('graphPool'),
   );
   const notificationRouter = new NotificationRouter();
@@ -2311,6 +2319,8 @@ async function main(): Promise<void> {
     // published by a plugin THIS runtime activates, ~600 lines below where the
     // runtime is built, so a store bound here would be permanently null.
     sqlGrantStore,
+    // ADR-0407 — kernel capabilities a plugin runs without an agent.
+    kernelCapabilityGrantStore,
     // #2088 — an archetype plugin's database: own schema, own login roles,
     // never the pool above. The roles connect to the address the kernel
     // itself uses (through the pooler when that is a pooled address).
@@ -2520,6 +2530,7 @@ async function main(): Promise<void> {
     // previous package's database and unauthenticated routes.
     publicPathGrantStore,
     sqlGrantStore,
+    kernelCapabilityGrantStore,
     agentPluginBindingStore,
     builtInOptOuts,
     // #1860 — orchestrator-extras wraps `knowledgeGraph` with `replace`; a hot
@@ -7518,7 +7529,7 @@ async function main(): Promise<void> {
       // that leave with the plugin.
       ...(adminAudit ? { audit: adminAudit } : {}),
       grantsOf: (pluginId) =>
-        readGrantSnapshot({ publicPathGrantStore, sqlGrantStore, installedRegistry }, pluginId),
+        readGrantSnapshot({ publicPathGrantStore, sqlGrantStore, installedRegistry, kernelCapabilityGrantStore }, pluginId),
       // #1463 — a capability the local catalog cannot provide may be provided
       // by the Hub's newer version of an installed parent.
       // Only offered where the wizard can act on it: Hub installs go through
@@ -7643,6 +7654,8 @@ async function main(): Promise<void> {
     });
     packageUploadService = new PackageUploadService({
       store: uploadedPackageStore,
+      // ADR-0407 — an update prunes the kernel-capability grants it no longer declares.
+      kernelCapabilityGrantStore,
       catalog: pluginCatalog,
       packagesDir: uploadedPackagesDir,
       limits: {
@@ -7883,6 +7896,8 @@ async function main(): Promise<void> {
       publicPathGrants,
       // Epic #470 C16 (#817) — the half C7 shipped a gate for but no answer to.
       sqlGrantStore,
+      // ADR-0407 — the third grant of the consent surface.
+      kernelCapabilityGrantStore,
       // #1347 — who opened or closed which path lands in admin_audit.
       ...(adminAudit ? { audit: adminAudit } : {}),
       // #1556 follow-up — the posture banner's open field count.
@@ -9132,6 +9147,8 @@ async function main(): Promise<void> {
     // idaria#838 — channels that declare `permissions.sql` get the grant
     // check and kernel-run migrations of ADR-0050, like the tool runtime.
     sqlGrantStore,
+    // ADR-0407 — and the operator grants of kernel capabilities.
+    kernelCapabilityGrantStore,
     packagePathOf: (agentId) => channelPluginResolver.packagePathOf(agentId),
     coreApi: channelCoreApi,
     routes: routeRegistry,
