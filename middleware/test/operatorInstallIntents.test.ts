@@ -35,6 +35,22 @@ describe('operator install intents', () => {
     assert.ok(OPERATOR_INSTALL_INTENT_TTL_MS <= 10 * 60_000);
   });
 
+  it('#2516: a run that ends voids only its own note, not a newer one for the same room', () => {
+    const intents = new OperatorInstallIntents(() => 0);
+    const first = intents.note('lead', 'teams', 'team-1', 'user:olga@example.org');
+    const second = intents.note('lead', 'teams', 'Team-1', 'user:piet@example.org');
+    assert.notEqual(first, second);
+    intents.forget('lead', 'teams', 'team-1', first);
+    assert.equal(intents.take('lead', 'teams', ['team-1']), 'user:piet@example.org');
+    // Its own id voids it; an uninstall (no id) voids whatever note the room has.
+    const third = intents.note('lead', 'teams', 'team-1', 'user:olga@example.org');
+    intents.forget('lead', 'teams', 'team-1', third);
+    assert.equal(intents.take('lead', 'teams', ['team-1']), undefined);
+    intents.note('lead', 'teams', 'team-1', 'user:olga@example.org');
+    intents.forget('lead', 'teams', 'team-1');
+    assert.equal(intents.take('lead', 'teams', ['team-1']), undefined);
+  });
+
   it('forgets a note that aged out', () => {
     const clock = { now: 0 };
     const intents = new OperatorInstallIntents(() => clock.now, 1_000);

@@ -189,7 +189,8 @@ describe('teams provisioning — republish of an installed identity (#914)', () 
 
     const result = await runner.enqueue({ agentId: 'agent-1', teamId: 'team-42' });
 
-    assert.deepEqual(result, { status: 'installed', agentId: 'agent-1' });
+    // #2516 — the room was recorded already: nothing installed, no arrival follows.
+    assert.deepEqual(result, { status: 'installed', agentId: 'agent-1', alreadyInstalled: true });
     assert.deepEqual(provisioner.calls, []);
     assert.deepEqual(assetLoads, []);
     assert.equal(store.row.state, 'installed');

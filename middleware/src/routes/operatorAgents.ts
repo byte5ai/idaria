@@ -1367,6 +1367,11 @@ function runInstalled(result: unknown): boolean {
   return typeof result === 'object' && result !== null && (result as { status?: unknown }).status === 'installed';
 }
 
+/** #2516 — an `installed` run that found the room already recorded: it installed nothing, so no arrival follows. */
+function runFoundInstalled(result: unknown): boolean {
+  return runInstalled(result) && (result as { alreadyInstalled?: unknown }).alreadyInstalled === true;
+}
+
 /** A `{ status: 'rejected' }` run result carries its reason in `detail`. The
  *  runner RESOLVES with it instead of rejecting, so a bare `.catch()` would
  *  drop it silently. */
@@ -1501,11 +1506,13 @@ function startProvisioningRun(
     readonly republish?: boolean;
     readonly targetKind?: TeamsTargetKind;
     /**
-     * The run was refused, failed, halted or stopped: whatever installs the
-     * app later is not this request's doing (#2459 N4). Not called for
-     * `installed`. A `halted` run that resumes after a sign-in and installs
-     * within the note's lifetime then has an unknown inviter: fails closed
-     * (only the team of a lead available to everyone comes along).
+     * The run installed nothing: it was refused, failed, halted or stopped,
+     * or it ended `installed` for a room that was already recorded, so no
+     * arrival follows (#2516). Whatever installs the app later is not this
+     * request's doing (#2459 N4). Not called for a run that installed. A
+     * `halted` run that resumes after a sign-in and installs within the
+     * note's lifetime then has an unknown inviter: fails closed (only the
+     * team of a lead available to everyone comes along).
      */
     readonly onNoInstall?: () => void;
   },
@@ -1524,7 +1531,7 @@ function startProvisioningRun(
     .then((result: unknown) => {
       const refused = rejectedRunDetail(result);
       if (refused === null) {
-        if (!runInstalled(result)) opts?.onNoInstall?.();
+        if (!runInstalled(result) || runFoundInstalled(result)) opts?.onNoInstall?.();
         return;
       }
       opts?.onNoInstall?.();
@@ -1885,14 +1892,18 @@ export interface OperatorAgentsRouterOptions {
    * that operator as the person who invited the agent, since Teams reports
    * the installing app instead. `operatorPrincipal` is the signed-in person
    * as every routed web turn names them (`requestPrincipal`), not a scope.
+   * Returns the id of the note, which the run of this request voids it by
+   * (#2516).
    */
-  onOperatorTeamsInstall?: ((agentId: string, targetId: string, operatorPrincipal: string) => void) | undefined;
+  onOperatorTeamsInstall?: ((agentId: string, targetId: string, operatorPrincipal: string) => string | undefined) | undefined;
   /**
    * ADR-0386 — that install did not happen (refused, failed to start, or the
    * run ended without installing, #2459 N4) or was undone: the note of who asked for it is void, so nobody who adds the
-   * agent there later is taken for that operator.
+   * agent there later is taken for that operator. #2516 — with `noteId` (the
+   * run of one request ended) only that request's note is void; without it
+   * (the app was taken out of the room) any note for the room.
    */
-  onOperatorTeamsInstallVoid?: ((agentId: string, targetId: string) => void) | undefined;
+  onOperatorTeamsInstallVoid?: ((agentId: string, targetId: string, noteId?: string) => void) | undefined;
   /**
    * ADR-0386 — the ends of a coupled room the platform does not report: the
    * kernel took an agent's Teams app out of a room itself, or the agent is
@@ -5104,10 +5115,14 @@ export function createOperatorAgentsRouter(
         updated.displayName,
       );
       const operator = requestPrincipal(req);
-      if (operator) options.onOperatorTeamsInstall?.(agent.id, target.id, operator);
+      const noteId = operator ? options.onOperatorTeamsInstall?.(agent.id, target.id, operator) : undefined;
       startProvisioningRun(deps, agent, target.id, {
         targetKind: target.kind,
-        onNoInstall: () => options.onOperatorTeamsInstallVoid?.(agent.id, target.id),
+        // #2516 — only this request's note: a newer request for the same
+        // room keeps its own. No note, nothing to void.
+        ...(noteId !== undefined
+          ? { onNoInstall: () => options.onOperatorTeamsInstallVoid?.(agent.id, target.id, noteId) }
+          : {}),
       });
       res.status(202).json({
         ok: true,

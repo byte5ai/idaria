@@ -750,6 +750,10 @@ describe('createOperatorAgentsRouter', () => {
   let sessionStore: { list: () => Promise<unknown[]> };
   /** ADR-0386 — what the routes told the coupling, and whether the agent still existed then. */
   let couplingCalls: string[] = [];
+  /** #2516 — the signed-in operator of the next requests; unset = no session. */
+  let operatorEmail: string | undefined;
+  /** …and how many install notes the routes took so far. */
+  let notes = 0;
   let teamsStore: FakeTeamsIdentityStore;
   let teamsRunner: FakeTeamsRunner;
   let provisionerInstalled: boolean;
@@ -794,6 +798,10 @@ describe('createOperatorAgentsRouter', () => {
     installedPlugins = undefined;
     const app = express();
     app.use(express.json());
+    app.use((req, _res, next) => {
+      if (operatorEmail !== undefined) (req as unknown as { session: { email: string } }).session = { email: operatorEmail };
+      next();
+    });
     app.use(
       '/api/v1/operator/agents',
       createOperatorAgentsRouter({
@@ -801,8 +809,13 @@ describe('createOperatorAgentsRouter', () => {
         onTeamChanged: () => {
           couplingCalls.push('team changed');
         },
-        onOperatorTeamsInstallVoid: (agentId: string, targetId: string) => {
-          couplingCalls.push(`install void:${agentId}:${targetId}`);
+        onOperatorTeamsInstall: (agentId: string, targetId: string, operator: string) => {
+          notes += 1;
+          couplingCalls.push(`install note:${agentId}:${targetId}:${operator}`);
+          return `note-${String(notes)}`;
+        },
+        onOperatorTeamsInstallVoid: (agentId: string, targetId: string, noteId?: string) => {
+          couplingCalls.push(`install void:${agentId}:${targetId}${noteId !== undefined ? `:${noteId}` : ''}`);
         },
         teamCoupling: {
           agentLeftRoom: async (channelType: string, agentId: string, rooms: readonly string[]) => {
@@ -876,6 +889,8 @@ describe('createOperatorAgentsRouter', () => {
 
   afterEach(() => {
     couplingCalls = [];
+    operatorEmail = undefined;
+    notes = 0;
     reachCatalog = undefined;
     store = new FakeConfigStore();
     graph = new FakeGraphStore();
@@ -3550,7 +3565,25 @@ describe('createOperatorAgentsRouter', () => {
     assert.deepEqual(couplingCalls, [], 'the install started: the note of who asked for it stands');
   });
 
-  it('B9: POST /:slug/teams voids the note of who asked when the install does not start', async () => {
+  it('#2516 — a run that ends voids only the note of its own request', async () => {
+    operatorEmail = 'olga@example.org';
+    const agent = await store.createAgent({ slug: 'sales', name: 'Sales' });
+    seedIdentity(agent.id, { state: 'catalog_uploaded', teamId: null });
+    teamsRunner.enqueueResult = { status: 'failed', agentId: agent.id, reason: 'error', detail: 'graph said no' };
+    const res = await fetch(`${baseUrl}/sales/teams`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ team_id: 'bbbbbbbb-0000-4000-8000-000000000002' }),
+    });
+    assert.equal(res.status, 202);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(couplingCalls, [
+      `install note:${agent.id}:bbbbbbbb-0000-4000-8000-000000000002:user:olga@example.org`,
+      `install void:${agent.id}:bbbbbbbb-0000-4000-8000-000000000002:note-1`,
+    ]);
+  });
+
+  it('#2516 — a request without a note of its own voids nothing when its run ends', async () => {
     const agent = await store.createAgent({ slug: 'sales', name: 'Sales' });
     seedIdentity(agent.id, { state: 'catalog_uploaded', teamId: null });
     teamsRunner.enqueueError = new Error('queue down');
@@ -3561,10 +3594,29 @@ describe('createOperatorAgentsRouter', () => {
     });
     assert.equal(res.status, 202);
     await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.deepEqual(couplingCalls, [`install void:${agent.id}:bbbbbbbb-0000-4000-8000-000000000002`]);
+    assert.deepEqual(couplingCalls, [], 'another request\'s note for the room stays');
+  });
+
+  it('B9: POST /:slug/teams voids the note of who asked when the install does not start', async () => {
+    operatorEmail = 'olga@example.org';
+    const agent = await store.createAgent({ slug: 'sales', name: 'Sales' });
+    seedIdentity(agent.id, { state: 'catalog_uploaded', teamId: null });
+    teamsRunner.enqueueError = new Error('queue down');
+    const res = await fetch(`${baseUrl}/sales/teams`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ team_id: 'bbbbbbbb-0000-4000-8000-000000000002' }),
+    });
+    assert.equal(res.status, 202);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(couplingCalls, [
+      `install note:${agent.id}:bbbbbbbb-0000-4000-8000-000000000002:user:olga@example.org`,
+      `install void:${agent.id}:bbbbbbbb-0000-4000-8000-000000000002:note-1`,
+    ]);
   });
 
   it('#2459 N4: POST /:slug/teams voids the note when the run ends without installing, keeps it when it installs', async () => {
+    operatorEmail = 'olga@example.org';
     const agent = await store.createAgent({ slug: 'sales', name: 'Sales' });
     seedIdentity(agent.id, { state: 'catalog_uploaded', teamId: null });
     teamsRunner.enqueueResult = { status: 'failed', agentId: agent.id, reason: 'error', detail: 'graph said no' };
@@ -3574,14 +3626,22 @@ describe('createOperatorAgentsRouter', () => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ team_id: 'bbbbbbbb-0000-4000-8000-000000000002' }),
       });
+    const NOTE = `install note:${agent.id}:bbbbbbbb-0000-4000-8000-000000000002:user:olga@example.org`;
     assert.equal((await post()).status, 202);
     await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.deepEqual(couplingCalls, [`install void:${agent.id}:bbbbbbbb-0000-4000-8000-000000000002`]);
+    assert.deepEqual(couplingCalls, [NOTE, `install void:${agent.id}:bbbbbbbb-0000-4000-8000-000000000002:note-1`]);
     couplingCalls.length = 0;
     teamsRunner.enqueueResult = { status: 'installed', agentId: agent.id };
     assert.equal((await post()).status, 202);
     await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.deepEqual(couplingCalls, [], 'an install that happened keeps the note');
+    assert.deepEqual(couplingCalls, [NOTE], 'an install that happened keeps the note');
+    // #2516 — `installed` for a room that was already recorded installed
+    // nothing: no arrival follows, so the note goes now, not after ten minutes.
+    couplingCalls.length = 0;
+    teamsRunner.enqueueResult = { status: 'installed', agentId: agent.id, alreadyInstalled: true };
+    assert.equal((await post()).status, 202);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(couplingCalls, [NOTE, `install void:${agent.id}:bbbbbbbb-0000-4000-8000-000000000002:note-3`]);
   });
 
   it('POST /:slug/teams is idempotent for the team the agent is already installed in', async () => {
