@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-07
 - **Deciders:** owner (Marcel, decision of 2026-12-07: A, reviewed when the Hub opens to third-party publishers)

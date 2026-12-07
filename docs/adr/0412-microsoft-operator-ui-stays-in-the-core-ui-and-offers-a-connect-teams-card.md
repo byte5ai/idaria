@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-07
 - **Deciders:** owner (Marcel, decision of 2026-12-07: keep ADR-0398 with a review date, add the card)
