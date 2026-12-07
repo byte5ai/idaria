@@ -14,6 +14,7 @@ import {
 import type { ChatTriageOutcome, ChatTriageRequest } from '@idaria/fast-path';
 import type { CaptureDisclosure, DataPayload, DataPlanGuard } from '@idaria/plugin-api';
 
+import { actingAgent } from './actingAgent.js';
 import { isValidSessionId } from './chatSessionStore.js';
 import { fastLaneCallOf } from './fastLaneHandoff.js';
 import type { SessionLogEntry } from './sessionLogger.js';
@@ -251,7 +252,7 @@ export function wrapChatAgentWithFastPath(inner: ChatAgent, deps: FastPathAgentD
     }
     let outcome: ChatTriageOutcome;
     try {
-      outcome = await fp.triageChatTurn({
+      const request: ChatTriageRequest = {
         channel,
         permittedTools,
         ...(toolDefinitions !== undefined ? { toolDefinitions } : {}),
@@ -260,7 +261,13 @@ export function wrapChatAgentWithFastPath(inner: ChatAgent, deps: FastPathAgentD
         ...(deps.checkPlan !== undefined ? { checkPlan: deps.checkPlan } : {}),
         ...(deps.checkSummary !== undefined ? { checkSummary: deps.checkSummary } : {}),
         userMessage: input.userMessage,
-      });
+      };
+      // ADR-0393 — the triage runs a tool for this agent before its turn
+      // exists; stating the agent lets the kernel check its grant on the call.
+      outcome =
+        deps.agentSlug !== undefined
+          ? await actingAgent.run(deps.agentSlug, () => fp.triageChatTurn(request))
+          : await fp.triageChatTurn(request);
     } catch (err) {
       deps.log(`[fast-path] miss channel=${channel} reason=triage-threw: ${err instanceof Error ? err.message : String(err)}`);
       return { kind: 'agent', input };

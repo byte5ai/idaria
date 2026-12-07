@@ -1034,9 +1034,62 @@ registry handler (`src/platform/pluginContext.ts`):
   `PostgresMemoryStore` escapes `%`, `_` and `\` in its `LIKE` prefix scans.
   Plugin ids may contain `_`, and an unescaped `_` would let `@omadi_/x` match
   `@idaria/x`'s tree on a directory rename or delete.
-- Only `memory` is routed; every other tool name keeps the registry dispatch.
-  A new native tool bound to shared or unscoped state must be routed or denied
-  the same way before it is registered.
+- Only `memory` is routed. Every other tool name reaches its registry handler
+  only inside a grant (next section). A new native tool bound to shared or
+  unscoped state must be routed or denied the same way before it is registered.
+
+### `ctx.tools.invoke` runs a tool only inside a grant (#2417, ADR-0393)
+
+Before #2417 `ctx.tools.invoke` asked no grant question: any plugin could run
+any handler of the kernel-wide registry, kernel capabilities (ADR-0366) and
+other plugins' tools included, in a turn of an agent that held none of them or
+with no agent at all. The accessor now decides per call
+(`decideToolInvoke`, `src/platform/toolInvokeGrant.ts`):
+
+| The call | What covers it |
+|---|---|
+| the plugin's own tool | always |
+| runs for an agent | that agent's `Orchestrator.isToolGranted`, the question the tool loop asks. The instance default stays base only, a facilitator keeps its stricter rule. The calling plugin's manifest widens nothing here |
+| no agent, base module | runs |
+| no agent, kernel capability | only when the manifest lists it under `permissions.kernel_capabilities` |
+| no agent, another plugin's tool | only when the caller lists the owning plugin in `depends_on`. No plugin kind is exempt |
+| `memory`, `modelDispatchOnly` tools | as before: own scope only (#909), never (#2319). Checked first |
+
+A refusal is a `ToolInvokePermissionError` naming plugin, tool and rule; the
+handler is not called.
+
+**Which agent a call runs for**, the first that applies:
+
+1. *A system module names it:* `ctx.tools.invoke(name, input, { agentId })`
+   (plugin-api 1.118.0), the `agents.id` from `AgentEnvelope.agentId`. Served
+   only for an enabled agent of the registry; unknown or disabled is a refusal,
+   not a fallback.
+2. *Kernel code states it:* the fast lane's wrapper
+   (`wrapChatAgentWithFastPath`) enters `actingAgent.run(slug, …)` for the
+   triage, which runs before the agent's turn exists. `actingAgent` is not in
+   `@idaria/plugin-api`.
+3. *The turn context names it.* An agent the kernel cannot resolve there (no
+   registry, unknown slug) holds the base modules only.
+
+**Who may name an agent.** Only a plugin whose installed manifest says
+`kind: system-module`. The kind is read from the catalogue entry when the
+plugin's context is built, never from the call, and a system module enters an
+instance only on the operator's explicit confirmation
+(`install.system_module_confirmation_required`, `becomes_system_module` on
+update). It is the predicate that publishes `agentEnvelope@1`: a module that
+may run turns in an agent's envelope gains nothing by running one tool the
+agent holds. Every other plugin that passes `agentId` is refused on every
+call. Plugins granted to an agent may not name it: outside a turn that would
+let a plugin choose among the agents that hold it.
+
+**No exception by kind.** A system module that names no agent is refused like
+any plugin (owner decision 2026-12-07). The first such refusal of a plugin is
+logged once (plugin and tool name, never the input), because a canvas helper
+built before plugin-api 1.118.0 otherwise only shows fast-path misses.
+
+**Residual risk (accepted, ADR-0393).** A system module chooses the agent it
+names; the reach is that agent's grants, and it is the trust `agentEnvelope@1`
+already places in system modules.
 
 ### The audience floor is on by default (#2048)
 
@@ -1850,7 +1903,8 @@ was offered, and ran, `odoo_version` of an Odoo integration assigned to no
 orchestrator. `Orchestrator.isToolGranted` now gates them in all three places:
 the tool list, the prompt docs, and dispatch (refused by name, without naming
 the plugin). The subscription-CLI dispatcher (`ToolDispatchService`, loopback
-MCP) asks the same question. Kernel-registered tools (no owning plugin) stay
+MCP) asks the same question, and since ADR-0393 so does a plugin's
+`ctx.tools.invoke`. Kernel-registered tools (no owning plugin) stay
 ungated, and so does `memory`: its provider only backs the store, while the
 kernel scopes what each orchestrator reads and writes. An orchestrator without
 a grant set (legacy single-Agent boot) stays ungated, as for domain tools.

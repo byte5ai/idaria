@@ -337,6 +337,15 @@ export interface PluginPermissionsSummary {
    * the network/memory chips. Loader defaults to `[]`.
    */
   public_paths?: string[];
+  /**
+   * ADR-0393 (`permissions.kernel_capabilities`): kernel capability ids
+   * (`sandbox`, `calendar`, …) the plugin asks to run through
+   * `ctx.tools.invoke` when no agent's grant covers the call: a job, a
+   * route, activation. Inside an agent's turn the agent's own `kernel:*`
+   * grant decides and this list is not read. Unknown ids are dropped at load
+   * time. Loader defaults to `[]`.
+   */
+  kernel_capabilities?: string[];
 }
 
 export type PluginInstallState =

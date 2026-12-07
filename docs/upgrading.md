@@ -359,6 +359,29 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — `ctx.tools.invoke` runs a tool only inside a grant (ADR 0393)
+
+plugin-api 1.118.0. A plugin's `ctx.tools.invoke` now runs a tool only when a grant covers
+the call ([ADR-0393](adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md)).
+
+- **Update the canvas helper together with the kernel.** `ui-orchestrator` (the
+  "UI Presentation Helper" from `idaria-ui-support`) needs the version built for plugin-api
+  1.118.0, which names the agent a canvas turn belongs to. An older version keeps answering
+  canvas turns through the agent, but loses the canvas fast path, canvas refresh, row details
+  and native deterministic actions. The kernel log then carries one line per plugin:
+  `system module '…' ran '…' through ctx.tools.invoke without naming the agent it acts for`.
+  The new plugin version also runs on an older kernel, so install it first, then update the
+  kernel.
+- **Plugin authors.** Invoking the plugin's own tools needs no change. Inside an agent's turn
+  the call runs only for tools that agent itself may call. Outside a turn, a kernel capability
+  needs its id under `permissions.kernel_capabilities` in the manifest (`sandbox`, `publish`,
+  `processMemory`, `routines`, `triggers`, `transcription`, `calendar`, `selfExtension`), and
+  another plugin's tool needs that plugin under `depends_on`. A system module that runs a tool
+  for an agent names it: `ctx.tools.invoke(name, input, { agentId })` with the id from
+  `AgentEnvelope.agentId`. A refused call rejects with an error named
+  `ToolInvokePermissionError`.
+- No migration, no new environment variable.
+
 ## Next release — plugin UIs: no inline styles, no own page title (ADR 0367)
 
 - The plugin UI bundle (`/p/<id>/ui/…`) is served with `style-src 'self'`; `'unsafe-inline'`

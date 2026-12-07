@@ -909,6 +909,8 @@ export type {
   SessionConfigSnapshot,
 } from './chatSessionStore.js';
 
+// ADR-0393 — the agent a kernel wrapper acts for outside that agent's turn.
+export { actingAgent } from './actingAgent.js';
 // Per-turn AsyncLocalStorage context
 export {
   turnContext,

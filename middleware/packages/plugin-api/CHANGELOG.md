@@ -8,6 +8,26 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 1.118.0 — 2026-12-07
+
+Additive type; `ToolsAccessor.invoke` is narrowed at runtime (ADR-0393, #2417).
+
+- `ToolsAccessor.invoke(name, input, options?)` and `ToolInvokeOptions` (`{ agentId? }`): a
+  system module names the agent a call runs for, with the `agents.id` it holds from
+  `AgentEnvelope.agentId`. The kernel then runs the tool only when that agent itself may call
+  it. Any other plugin that names an agent is refused. A kernel older than 1.118.0 ignores the
+  option.
+- `ctx.tools.invoke` runs a tool only inside a grant. The plugin's own tools run as before.
+  Inside an agent's turn the kernel asks whether that agent may call the tool itself (plugin
+  grants, `kernel:<capability>` grants, base-only for the instance default). With no agent, a
+  kernel capability needs its id under the new manifest key `permissions.kernel_capabilities`
+  (`sandbox`, `publish`, `processMemory`, `routines`, `triggers`, `transcription`, `calendar`,
+  `selfExtension`), and another plugin's tool needs that plugin in `depends_on`. A refused call
+  rejects with an error named `ToolInvokePermissionError`, like the `memory` refusal (#909).
+- A plugin that only invokes its own tools, or tools the turn's agent holds, needs no change.
+- **System modules:** one that runs another plugin's tool for an agent outside that agent's
+  turn (a fast lane, a canvas refresh) must name the agent. Without it the call is refused.
+
 ## 1.117.0 — 2026-12-05
 
 Additive (ADR-0391).

@@ -922,6 +922,40 @@ Instanz-Standard eine `kernel:*`-Zeile pro Capability; neue Agenten starten ohne
 Standard schon hat, bleiben gespeichert, wirken aber nicht. Die Registry loggt sie einmal pro
 Änderung (`grants inactive (ADR-0366)`).
 
+### `ctx.tools.invoke` läuft nur innerhalb eines Grants (#2417, ADR-0393)
+
+`ctx.tools.invoke(name, input, options?)` führt einen Handler der kernelweiten Tool-Registry
+ohne Modell aus (Fast Lane, Canvas-Refresh). Vor #2417 stellte der Pfad keine Grant-Frage.
+Jetzt entscheidet `decideToolInvoke` (`src/platform/toolInvokeGrant.ts`) pro Aufruf:
+
+- **Eigenes Tool des Plugins:** läuft immer.
+- **Der Aufruf läuft für einen Agenten:** es gilt allein `Orchestrator.isToolGranted` dieses
+  Agenten, also dieselbe Frage wie im Tool-Loop. Der Instanz-Standard bleibt bei den
+  Basis-Modulen, ein Facilitator bei seiner strengeren Regel. Das Manifest des aufrufenden
+  Plugins erweitert hier nichts. Für welchen Agenten, in dieser Reihenfolge:
+  1. Ein **System-Modul nennt ihn**: `invoke(name, input, { agentId })` (`ToolInvokeOptions`,
+     plugin-api 1.118.0) mit der `agents.id` aus `AgentEnvelope.agentId`. Nur für einen
+     aktivierten Agenten der Registry; unbekannt oder deaktiviert ist eine Ablehnung. Jedes
+     andere Plugin, das `agentId` übergibt, wird abgelehnt (Kind aus dem installierten
+     Manifest, dieselbe Prüfung wie `agentEnvelope@1`).
+  2. **Kernel-Code nennt ihn** über `actingAgent` (`@idaria/orchestrator`, kein Teil von
+     plugin-api): `wrapChatAgentWithFastPath` für die ganze Triage (`fastPathAgent.ts`), weil
+     sie vor dem Turn läuft.
+  3. Der **Turn-Kontext** nennt ihn. Kann der Kernel ihn dort nicht auflösen (keine Registry,
+     unbekannter Slug), gelten nur die Basis-Module.
+- **Ohne Agent** (Job, Route, Aktivierung): Basis-Module laufen; eine Kernel-Capability nur,
+  wenn das Manifest sie unter `permissions.kernel_capabilities` nennt (Ids wie oben, ohne
+  `kernel:`-Präfix; unbekannte Ids verwirft der Loader mit Warnung, sichtbar in
+  `permissions_summary.kernel_capabilities`); das Tool eines anderen Plugins nur, wenn dieses
+  Plugin in `depends_on` steht. Keine Ausnahme nach Plugin-Kind (Owner-Entscheidung 2026-12-07).
+- `memory` (#909) und `modelDispatchOnly`-Tools (#2319) werden wie bisher davor entschieden.
+
+Ein System-Modul, das keinen Agenten nennt (`ui-orchestrator` vor der Version für plugin-api
+1.118.0), wird abgelehnt; die erste Ablehnung je Plugin steht einmal im Log (`without naming
+the agent it acts for`). Tests: `test/toolInvokeGrant.test.ts`,
+`test/pluginContextToolsInvokeGrants.test.ts`, `test/fastLaneActingAgent.test.ts`,
+`test/manifestKernelCapabilities.test.ts`.
+
 ### Credential-Broker als Kernel-Capability `credentialBroker@1` (#2319, ADR-0290, ADR-0355)
 
 Zwei native Kernel-Tools, registriert in `credentials/credentialBrokerWiring.ts` (der
@@ -7571,6 +7605,12 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   des Standards anzeigen und auf einen benannten Agenten verschieben), Kernel-Capabilities in
   der Reach-Anzeige (`agentReach.ts`), auf `idaria.byte5.net` nach dem Deploy prüfen, welche
   Grants der Instanz-Standard verliert, und sie auf einen benannten Agenten legen.
+
+- **`ctx.tools.invoke` nur innerhalb eines Grants (ADR-0393) — Reste:** (1) `ui-orchestrator`
+  in `idaria-ui-support` nennt den Agenten des Canvas-Turns (`{ agentId }`) und wird
+  veröffentlicht; bis dahin fehlen dem Canvas Fast-Path, Refresh, Zeilendetails und native
+  deterministische Aktionen. (2) Install-Dialog in `idaria-admin` zeigt
+  `permissions_summary.kernel_capabilities` neben den übrigen Berechtigungen.
 
 - **Operator-UI im eigenen Repo (ADR 0364) — Reste:** Deploy-Key
   `IDARIA_ADMIN_DEPLOY_KEY` (read-only, auf `byte5ai/idaria-admin`) als Repo-Secret
