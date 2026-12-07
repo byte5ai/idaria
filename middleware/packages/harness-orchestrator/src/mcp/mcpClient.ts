@@ -174,6 +174,13 @@ export interface McpServerConfig {
   readonly transport: McpTransportKind;
   /** URL for http/sse, or a shell command line for stdio. */
   readonly endpoint: string | null;
+  /**
+   * #2531 — stdio only: the command line already split into arguments, with
+   * config values substituted into each argument after the split, so a value
+   * with spaces or quotes stays one argument. When set, the transport spawns
+   * exactly this and does not split `endpoint` again. Ignored for http/sse.
+   */
+  readonly argv?: readonly string[];
   /** Non-sensitive headers for http/sse. Secrets resolve via `secretRef`. */
   readonly headers?: Record<string, string>;
   /** Epic #459 — environment variables for a stdio command (config values +
@@ -2210,7 +2217,7 @@ export class McpManager {
       throw new Error(`MCP server "${cfg.name}" has no endpoint configured`);
     }
     if (cfg.transport === 'stdio') {
-      const [command, ...args] = splitCommand(cfg.endpoint);
+      const [command, ...args] = cfg.argv ?? splitCommand(cfg.endpoint);
       if (!command) {
         throw new Error(`MCP server "${cfg.name}" stdio command is empty`);
       }

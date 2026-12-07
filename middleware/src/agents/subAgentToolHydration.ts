@@ -27,6 +27,7 @@ import {
   mcpNativeHandler,
   mcpToolNameFromRef,
   mcpToolToNativeSpec,
+  splitCommand,
   turnContext,
   MEMORY_TOOL_NAME,
   type DomainTool,
@@ -231,9 +232,23 @@ export function deriveMcpConfigSchema(
   );
 }
 
+/**
+ * #2531 — the argv of a stdio command line: the stored command is split FIRST,
+ * then non-secret config values are substituted into each argument. A value
+ * with spaces, quotes or shell characters therefore stays exactly one
+ * argument and cannot change how the command line is split.
+ */
+export function stdioArgvFromRow(
+  endpoint: string,
+  config: Record<string, unknown> | undefined,
+): string[] {
+  return splitCommand(endpoint).map((arg) => substituteMcpConfig(arg, config));
+}
+
 /** Coerce a `mcp_servers` row into the client config the manager consumes.
  *  Non-secret `{key}` placeholders in the endpoint + headers are substituted
- *  from `row.config`; secret ones are injected as headers at connect time. */
+ *  from `row.config`; secret ones are injected as headers at connect time.
+ *  A stdio row also carries its argv, split before substitution (#2531). */
 export function mcpRowToConfig(row: McpServerRow): McpServerConfig {
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(row.headers ?? {})) {
@@ -244,6 +259,9 @@ export function mcpRowToConfig(row: McpServerRow): McpServerConfig {
     name: row.name,
     transport: row.transport,
     endpoint: row.endpoint ? substituteMcpConfig(row.endpoint, row.config) : row.endpoint,
+    ...(row.transport === 'stdio' && row.endpoint
+      ? { argv: stdioArgvFromRow(row.endpoint, row.config) }
+      : {}),
     ...(Object.keys(headers).length > 0 ? { headers } : {}),
     ...(row.privacyBypass ? { privacyBypass: true } : {}),
   };

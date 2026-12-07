@@ -380,6 +380,9 @@ export {
   mcpToolToLocalSubAgentTool,
   mcpToolToNativeSpec,
   renderToolResult,
+  // #2531 — the kernel splits a stdio command line before it substitutes
+  // config values per argument (`mcpRowToConfig`).
+  splitCommand,
   // W3-A — the inner half of the timeout hierarchy; see the ORDERING INVARIANT
   // block next to `DEFAULT_MCP_CALL_MAX_TOTAL_TIMEOUT_MS`.
   resolveMcpCallTimeouts,
