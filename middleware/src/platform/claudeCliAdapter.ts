@@ -266,6 +266,15 @@ function spawnClaude(
       child.kill('SIGKILL');
       reject(new Error('claude-cli completion timed out'));
     }, COMPLETE_TIMEOUT_MS);
+    // ADR-0399 — the caller gave up: the CLI process ends with it.
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      child.kill('SIGKILL');
+      reject(new Error('claude-cli completion was aborted'));
+    };
+    if (req.signal?.aborted) onAbort();
+    else req.signal?.addEventListener('abort', onAbort, { once: true });
+    child.once('exit', () => req.signal?.removeEventListener('abort', onAbort));
 
     child.stdout.on('data', (d: Buffer) => {
       bytes += d.length;
@@ -281,6 +290,7 @@ function spawnClaude(
     });
     child.on('error', (err) => {
       clearTimeout(timer);
+      req.signal?.removeEventListener('abort', onAbort);
       reject(err);
     });
     child.on('exit', (code) => {

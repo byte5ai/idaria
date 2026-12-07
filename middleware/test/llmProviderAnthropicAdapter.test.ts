@@ -652,6 +652,25 @@ test('betas map to the anthropic-beta header; absence sends no options', async (
   assert.equal(calls[1]?.options, undefined);
 });
 
+test('a caller signal reaches the SDK request options, with or without betas (ADR-0399)', async () => {
+  const calls: Array<{ options: unknown }> = [];
+  const client = {
+    messages: {
+      create: async (_params: unknown, options?: unknown) => {
+        calls.push({ options });
+        return textResponse();
+      },
+    },
+  } as unknown as Anthropic;
+  const provider = createAnthropicProvider({ client });
+  const signal = new AbortController().signal;
+  const base = { model: 'claude-opus-4-8', maxTokens: 64, messages: [{ role: 'user' as const, content: [{ type: 'text' as const, text: 'Hi' }] }] };
+  await provider.complete({ ...base, signal });
+  assert.deepEqual(calls[0]?.options, { signal });
+  await provider.complete({ ...base, signal, betas: ['context-management-2025-06-27'] });
+  assert.deepEqual(calls[1]?.options, { headers: { 'anthropic-beta': 'context-management-2025-06-27' }, signal });
+});
+
 test('classifyAnthropicError covers the historical retry taxonomy', () => {
   assert.deepEqual(classifyAnthropicError({ status: 429 }), {
     retryable: true,
