@@ -15,7 +15,7 @@
  * agent row owns.
  *
  * MIRRORED, NOT IMPORTED — same rule as `teamsProvisionerService.ts`, whose
- * accessor interface these six methods hang off as OPTIONAL members. The
+ * accessor interface these methods hang off as OPTIONAL members. The
  * connector is not vendored in this checkout and the middleware may be newer
  * than the connector installed next to it, so nothing here may be called
  * without {@link supportsDelegatedCatalogUpload} first.
@@ -114,10 +114,35 @@ export interface DelegatedSignInStatus {
   readonly clientId?: string;
 }
 
-export interface DelegatedRevokeResult {
-  readonly revoked: boolean;
-  readonly reason?: string;
+/**
+ * What {@link TeamsDelegatedProvisionerMethods.forgetLocalDelegatedTokens}
+ * answers (ADR-0403). It is an INSTRUCTION to the caller, not a report of
+ * something that happened at Microsoft: the provider holds no tokens and makes
+ * no network call, so the tenant's consent for the publisher app is exactly
+ * what it was before.
+ */
+export interface DelegatedForgetResult {
+  /**
+   * `'discard-stored-tokens'`: a credential was passed in and the caller must
+   * delete it from its own store. `'not-signed-in'`: nothing to do.
+   */
+  readonly outcome: 'discard-stored-tokens' | 'not-signed-in';
+  /**
+   * Where a tenant administrator withdraws the consent that this call leaves
+   * in place. Present only when a credential was passed in. Validate before
+   * rendering, like {@link adminConsentUrlOf} does for the consent error.
+   */
+  readonly adminConsentUrl?: string;
+  /** One operator-facing sentence, safe to render verbatim. */
+  readonly note: string;
 }
+
+/**
+ * @deprecated ADR-0403. The old name of {@link DelegatedForgetResult}. The
+ * kernel used to mirror it as `{ revoked, reason? }`, which no connector ever
+ * returned (0.6.0 to 0.14.x answer the shape of {@link DelegatedForgetResult}).
+ */
+export type DelegatedRevokeResult = DelegatedForgetResult;
 
 export interface UploadToCatalogDelegatedInput {
   readonly packageZip: Uint8Array;
@@ -140,9 +165,10 @@ export interface UploadToCatalogDelegatedResult {
 }
 
 /**
- * The six methods the connector gained in 0.6.0. Declared as a standalone
- * interface so `TeamsProvisionerAccessor` can mix them in as OPTIONAL members
- * without this file having to know about that one.
+ * The six methods the connector gained in 0.6.0, and the one it gains with
+ * ADR-0403 (`forgetLocalDelegatedTokens`, connector >= 0.15.0). Declared as a
+ * standalone interface so `TeamsProvisionerAccessor` can mix them in as
+ * OPTIONAL members without this file having to know about that one.
  */
 export interface TeamsDelegatedProvisionerMethods {
   uploadToCatalogDelegated(
@@ -154,17 +180,48 @@ export interface TeamsDelegatedProvisionerMethods {
   pollDelegatedSignIn(input: {
     readonly flowHandle: string;
   }): Promise<DeviceCodePollResult>;
-  /** SYNC by contract — do not await it into a promise-typed seam. */
+  /**
+   * SYNC by contract — do not await it into a promise-typed seam.
+   *
+   * A pure description of the token set passed in (ADR-0403): no network
+   * call, no token validation. `signedIn: true` means "a credential is
+   * stored", never "Microsoft still accepts it"; that is only knowable by
+   * using it. The kernel answers the operator's status from its own store
+   * (`teamsDelegatedTokenStore.describe`) and does not need this method.
+   */
   getDelegatedSignInStatus(input: {
     readonly tokens?: DelegatedTokenSet;
   }): DelegatedSignInStatus;
   refreshDelegatedToken(input: {
     readonly tokens: DelegatedTokenSet;
   }): Promise<DelegatedTokenSet>;
-  /** SYNC by contract. */
+  /**
+   * SYNC by contract.
+   *
+   * @deprecated ADR-0403: the name promises a revocation that cannot happen
+   * in a synchronous call. Same behaviour as
+   * {@link forgetLocalDelegatedTokens}, which a caller prefers when present.
+   * Stays on `teamsProvisioner@1` for its whole life: kernels released before
+   * ADR-0403 require it in `supportsDelegatedCatalogUpload`, so a connector
+   * that dropped it would switch their delegated publishing off.
+   */
   revokeDelegatedSignIn(input: {
     readonly tokens?: DelegatedTokenSet;
-  }): DelegatedRevokeResult;
+  }): DelegatedForgetResult;
+  /**
+   * Connector >= 0.15.0 only (ADR-0403) — ABSENT on older installs; fall back
+   * to {@link revokeDelegatedSignIn}, and to no provider call at all when
+   * neither exists. Signing out never depends on the connector: the kernel
+   * clears its own store either way.
+   *
+   * SYNC and local by contract: no network call, nothing changes at
+   * Microsoft. The provider holds no tokens, so the answer tells the CALLER to
+   * discard what it stored and names where the tenant's consent, which
+   * survives, can be withdrawn by hand.
+   */
+  forgetLocalDelegatedTokens?(input: {
+    readonly tokens?: DelegatedTokenSet;
+  }): DelegatedForgetResult;
 }
 
 /** Structural shape of an accessor that publishes the delegated half. */
@@ -176,10 +233,16 @@ export type DelegatedCapableProvisioner = Partial<TeamsDelegatedProvisionerMetho
  * `supportsTeamLookup`: the contract is mirrored, not imported, so a
  * middleware newer than its connector must ASK before it calls.
  *
- * All six methods are checked together on purpose. They are one feature —
- * a connector that could upload but not sign in would leave the operator with
- * a capability they can never satisfy, and reporting it as available would
- * light up a button that cannot work.
+ * The five methods that do the work are checked together on purpose. They
+ * are one feature — a connector that could upload but not sign in would leave
+ * the operator with a capability they can never satisfy, and reporting it as
+ * available would light up a button that cannot work.
+ *
+ * NO SIGN-OUT METHOD IS REQUIRED (ADR-0403). Signing out is the kernel
+ * forgetting its own copy; the provider's answer is advisory. Requiring
+ * `revokeDelegatedSignIn` here used to tie the whole feature to a name that
+ * is now deprecated — see {@link delegatedSignOutOf} for how sign-out picks
+ * between the two names.
  */
 export function supportsDelegatedCatalogUpload(
   provisioner: DelegatedCapableProvisioner | undefined,
@@ -190,9 +253,32 @@ export function supportsDelegatedCatalogUpload(
     typeof provisioner.startDelegatedSignIn === 'function' &&
     typeof provisioner.pollDelegatedSignIn === 'function' &&
     typeof provisioner.getDelegatedSignInStatus === 'function' &&
-    typeof provisioner.refreshDelegatedToken === 'function' &&
-    typeof provisioner.revokeDelegatedSignIn === 'function'
+    typeof provisioner.refreshDelegatedToken === 'function'
   );
+}
+
+/** The provider's sign-out call, bound and ready, as {@link delegatedSignOutOf} returns it. */
+export type DelegatedSignOutCall = (input: {
+  readonly tokens?: DelegatedTokenSet;
+}) => DelegatedForgetResult;
+
+/**
+ * Which sign-out method the installed connector offers (ADR-0403):
+ * `forgetLocalDelegatedTokens` (>= 0.15.0) when present, else the deprecated
+ * `revokeDelegatedSignIn` (0.6.0 to 0.14.x), else `undefined` — and then the
+ * caller makes no provider call and still clears its own store.
+ *
+ * Returned bound to the provisioner, so the caller cannot lose `this`.
+ */
+export function delegatedSignOutOf(
+  provisioner: DelegatedCapableProvisioner | undefined,
+): DelegatedSignOutCall | undefined {
+  if (provisioner === undefined) return undefined;
+  const forget = provisioner.forgetLocalDelegatedTokens;
+  if (typeof forget === 'function') return forget.bind(provisioner);
+  const revoke = provisioner.revokeDelegatedSignIn;
+  if (typeof revoke === 'function') return revoke.bind(provisioner);
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -239,8 +325,18 @@ export type DelegatedTokenExpiredReason =
 
 export interface DelegatedTokenExpiredLike extends Error {
   readonly name: 'DelegatedTokenExpiredError';
+  /** Diagnostic only (ADR-0403): for logs and operator copy, never for the
+   *  decision whether to refresh. */
   readonly reason?: DelegatedTokenExpiredReason;
-  readonly recoverableByRefresh?: boolean;
+  /**
+   * REQUIRED by contract (ADR-0403), and the only field that decides between
+   * "refresh silently" and "a human signs in again". Every connector that
+   * throws this error sets it (0.6.0 onwards). The value still arrives from
+   * another module graph at runtime, so read it through
+   * {@link isRecoverableByRefresh}; anything but a literal `true` means a
+   * human is needed.
+   */
+  readonly recoverableByRefresh: boolean;
 }
 
 export interface DeviceCodeFlowLike extends Error {
@@ -284,8 +380,9 @@ export function delegatedStepOf(err: unknown): string | undefined {
 }
 
 /**
- * The consent URL of a `DelegatedConsentRequiredError`, when it carried one
- * that is safe to put in front of an operator.
+ * The consent URL of a `DelegatedConsentRequiredError` (or of a
+ * {@link DelegatedForgetResult}), when it carried one that is safe to put in
+ * front of an operator.
  *
  * Validated rather than trusted: only an absolute `https:` URL is returned.
  * The value ends up in a link and in `last_error`, so a `javascript:` or a
@@ -302,12 +399,16 @@ export function adminConsentUrlOf(err: unknown): string | undefined {
   }
 }
 
-/** Is a token-expiry failure fixable by a silent refresh (no human)? */
+/**
+ * Is a token-expiry failure fixable by a silent refresh (no human)?
+ *
+ * Decided on the boolean ALONE (ADR-0403): only a literal `true` refreshes.
+ * `reason` is diagnostic; the fallback that derived the answer from it was
+ * removed because every published connector (0.6.0 onwards) sets the boolean.
+ * A provider that omits it gets the safe answer — a human signs in again.
+ */
 export function isRecoverableByRefresh(err: DelegatedTokenExpiredLike): boolean {
-  if (err.recoverableByRefresh === true) return true;
-  if (err.recoverableByRefresh === false) return false;
-  // An older connector may report the reason without the boolean.
-  return err.reason === 'access-token-expired';
+  return (err as { recoverableByRefresh?: unknown }).recoverableByRefresh === true;
 }
 
 // ---------------------------------------------------------------------------

@@ -2014,6 +2014,14 @@ for chat installs and removals only, so Teams names the signed-in administrator 
   set "Assignment required" on its service principal and assign only the signing-in
   administrators (setup guide of the connector).
 
+- **Sign-out forgets, it does not revoke (ADR-0403).** `DELETE /api/v1/operator/teams/sign-in`
+  deletes the kernel's only copy of the token set. Nothing changes at Microsoft: the tenant's
+  consent for the publisher app stays and the refresh token stays valid there until it
+  expires. Microsoft offers no per-token revocation; `revokeSignInSessions` would end every
+  session of the administrator and deleting the grant needs `DelegatedPermissionGrant.ReadWrite.All`.
+  The answer says `tenantGrant: 'unchanged'`; withdrawing the consent is a manual step in
+  the Entra portal.
+
 ## 5c. Per-orchestrator plugin assignment covers native plugin tools (#1598)
 
 Since #983 an orchestrator refuses a domain tool whose plugin is not in its
