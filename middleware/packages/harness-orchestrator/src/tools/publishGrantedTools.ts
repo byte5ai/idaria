@@ -43,6 +43,9 @@ export function createGrantCheckedPublishHandler(options: CreateGrantCheckedPubl
     if (appId === undefined) return inner(input);
 
     const callerScopeKey = resolveScopeKey();
+    if (callerScopeKey === undefined) {
+      return 'Error: publish — refused: this conversation has no sandbox of its own (its scope is reserved).';
+    }
     const decision = await checkPublishAccess(
       { store: options.store, grants: options.sharing.grants, roles: options.sharing.roles },
       { appId, callerScopeKey, capability: 'write' },
@@ -63,6 +66,9 @@ export function createGrantCheckedPublishRollbackHandler(
     if (appId === undefined) return inner(input);
 
     const callerScopeKey = resolveScopeKey();
+    if (callerScopeKey === undefined) {
+      return 'Error: publish_rollback — refused: this conversation has no sandbox of its own (its scope is reserved).';
+    }
     const decision = await checkPublishAccess(
       { store: options.store, grants: options.sharing.grants, roles: options.sharing.roles },
       { appId, callerScopeKey, capability: 'write' },

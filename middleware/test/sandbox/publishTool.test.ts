@@ -194,3 +194,13 @@ describe('publish tool — permitted publishes reach the sandbox and the version
     assert.match(result, /^Error: publish — docker not available/);
   });
 });
+
+describe('publish tool — ADR-0407 reserved plugin sandbox namespace', () => {
+  it('refuses a turn whose scope falls into the plugin namespace, before any sandbox call', async () => {
+    const backend = new StubBackend();
+    const handler = createPublishHandler({ sandboxBackend: backend, runtime: spyRuntime(), store: new InMemoryPublishStore() });
+    const result = await runInTurn('plugin:@acme/caller', () => handler(VALID_INPUT));
+    assert.match(result, /^Error: publish — .*reserved/);
+    assert.equal(backend.provisionCalls.length, 0);
+  });
+});

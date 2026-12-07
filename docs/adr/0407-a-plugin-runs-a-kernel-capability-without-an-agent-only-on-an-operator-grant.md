@@ -93,7 +93,8 @@ to a plugin by default.
 A plugin granted `kernel:sandbox` runs `execute` in a sandbox of its own. When the gate
 allows a call through this grant, the kernel states the sandbox scope `plugin:<plugin id>`
 itself, whatever turn the call happens to run in; the plugin cannot choose or name it, and the
-scope prefix `plugin:` is reserved so no conversation can share it. One plugin therefore never
+scope prefix `plugin:` is reserved: `execute` and `publish` refuse a turn whose scope falls
+into it, so no conversation can share a plugin's sandbox. One plugin therefore never
 sees another plugin's or an agent's sandbox, and an agent never sees the plugin's. The command
 rules of the sandbox apply as for every caller; the operator's switch for the sandbox
 (`sandbox_execute_enabled`) still decides whether the tool exists at all.
@@ -150,8 +151,11 @@ for a kernel tool of a capability the calling plugin holds an operator grant for
 widen any other case:
 
 - A call that runs for an agent (named by a system module, stated by kernel code, or inside
-  the agent's turn) is decided by that agent's grants alone. A plugin's operator grant is the
-  plugin's own reach, not the agent's.
+  the turn of an agent that holds the calling plugin) is decided by that agent's grants alone.
+  A plugin's operator grant is the plugin's own reach, not the agent's. Code of a plugin that
+  runs inside the turn of an agent that does not hold it acts on its own account (ADR-0393),
+  so its grant applies there, and the call still runs in the plugin's own sandbox, never in the
+  turn's.
 - Agent-bound kernel tools and `modelDispatchOnly` tools are refused before the grant is read.
 - Base modules are not capabilities, so they cannot be granted; with no agent they stay refused.
 
@@ -199,6 +203,9 @@ origin that ADR-0393 avoided for kinds.
   sandbox that is code execution with the network reach of the sandbox profile, which is wider
   than the plugin's own declared network permissions. That is what the operator grants, the
   dialog says so, and the audit row records who did.
+- ⚪ **Neutral:** Follow-ups: the plugin's sandbox container is not torn down on revoke or
+  uninstall (the sandbox reaper removes it); a reinstall under the same id may find its files
+  until then.
 - ⚪ **Neutral:** Migration 0137 adds one table. The admin UI shows the declaration in the
   plugin's manifest panel, the install step, the update dialog and the grants panel.
 
@@ -246,7 +253,9 @@ origin that ADR-0393 avoided for kinds.
   and [ADR-0052](0052-plugin-routes-auth-modes-and-public-path-grants.md) — the precedents;
   [ADR-0048](0048-one-ingest-pipeline-and-error-contract.md) — the one ingest pipeline the
   update confirmation lives in.
-- Code: `parseKernelCapabilitiesDeclaration`, `AGENTLESS_GRANTABLE_KERNEL_CAPABILITIES`,
+- Code: `runInPluginSandbox`, `currentPluginSandboxScope`, `isReservedPluginSandboxScope`
+  (`middleware/packages/harness-orchestrator/src/tools/pluginSandboxScope.ts`, read in
+  `executeTool.ts` and `publishTool.ts`), `parseKernelCapabilitiesDeclaration`, `AGENTLESS_GRANTABLE_KERNEL_CAPABILITIES`,
   `readKernelCapabilityGrant`, `pruneUndeclaredKernelCapabilityGrants`
   (`middleware/src/platform/pluginKernelCapabilityGrants.ts`), `PluginKernelCapabilityGrantStore`
   (`middleware/src/platform/pluginKernelCapabilityGrantStore.ts`),
