@@ -1439,7 +1439,7 @@ describe('#2459 — co-invitation follow-ups (N2, N5)', () => {
     await arrival;
     assert.equal(t.statusOf('management', 'accounting'), 'ended');
     assert.match(t.records.get('management>accounting')?.detail ?? '', new RegExp(INVITE_STILL_OPEN));
-    assert.deepEqual(t.removals, []);
+    assert.equal(t.removals.length, 0);
     // The platform delivers it after all: taken out.
     t.clock.now += 5_000;
     await t.coInvite.onBotAdded(botAdded('bot:acc', { addedBy: undefined }));
