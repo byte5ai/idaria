@@ -359,6 +359,31 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — `ctx.tools.invoke` runs a tool only inside a grant (ADR 0393)
+
+plugin-api 1.118.0. A plugin's `ctx.tools.invoke` now runs a tool only when a grant covers
+the call ([ADR-0393](adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md)).
+
+- **Update the canvas helper first, then the kernel.** `ui-orchestrator` (the
+  "UI Presentation Helper" from `idaria-ui-support`) needs the version built for plugin-api
+  1.118.0, which names the agent a canvas turn belongs to. That version also runs on an older
+  kernel, so the order is: (1) update the plugin, (2) update the kernel. With an older plugin
+  version on the new kernel, canvas turns are still answered by the agent, but the canvas
+  fast path, canvas refresh, row details and native deterministic actions stop; an action may
+  end without a visible answer. The kernel log then carries one line per activation:
+  `system module '…' ran '…' through ctx.tools.invoke without naming the agent it acts for`.
+- **Plugin authors.** Invoking the plugin's own tools needs no change. Inside an agent's turn
+  the call runs only for tools that agent itself may call, and only for a plugin that agent
+  holds (or a system module). Outside a turn no kernel tool runs, and another plugin's tool needs that plugin under
+  `depends_on` (directly or through the dependency chain). A system module that runs a tool for an agent names it:
+  `ctx.tools.invoke(name, input, { agentId })` with the id from `AgentEnvelope.agentId`. The
+  kernel's question cards, calendar, roster and graph tools never run through
+  `ctx.tools.invoke`. A refused call rejects with an error named `ToolInvokePermissionError`.
+- **Services.** `nativeToolRegistry` and `orchestratorRegistry` are no longer resolvable by a
+  plugin that is not bundled, whatever its manifest declares
+  (`ServiceNotDeclaredError`). Register tools with `ctx.tools.register`.
+- No migration, no new environment variable.
+
 ## Next release — stdio MCP config keys are checked (ADR 0402)
 
 - The config fields of a stdio MCP server are environment variables of its process. Saving
@@ -658,7 +683,6 @@ install like any other plugin, from the Hub or as a ZIP, under their old ids:
 |---|---|---|
 | `@idaria/ui-channel` | 0.2.0 | the canvas WebSocket (`/idaria-ui/canvas`) the desktop app and canvas hosts connect to |
 | `@idaria/ui-orchestrator` | 0.2.0 | `canvasChatAgent@1`, which answers every canvas turn |
-| `@idaria/canvas-core` | 0.3.0 | only a plugin that requires `canvasValidator@1` |
 
 The channel and the orchestrator work only together: install both.
 
@@ -680,6 +704,10 @@ and keeps advertising the canvas `wsUrl`), but the canvas connection fails: the
 WebSocket upgrade is a 404.
 
 **A new instance** has no canvas until both plugins are installed.
+
+An old `@idaria/canvas-core` registry entry is a leftover: it is a library in
+`idaria-ui-support` now, not a plugin. Uninstall the entry; the boot warning for
+it gives no install hint on purpose.
 
 ## Upgrading past v0.181.1 — one error contract for plugin uploads, Hub installs and the builder
 

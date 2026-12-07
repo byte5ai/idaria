@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — superseded in part by [ADR-0394](0394-a-personal-credential-is-used-through-the-broker-under-its-owners-grant-for-one-agent.md) (for a `personal` credential the account's grant must also be bound to the calling agent; the gap of #2383 is closed)
 
 - **Date:** 2026-11-28
 - **Deciders:** idaria maintainers; decided while implementing #2319 (wave 9, W51), following

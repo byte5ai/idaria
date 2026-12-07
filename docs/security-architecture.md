@@ -941,10 +941,58 @@ not read).
   still run, a stale extract) has no network at all. `$config.*` hosts of a
   draft manifest are not resolved in preview.
 
+- **TLS trust and request budget of `ctx.http`** (ADR-0395,
+  `src/platform/{tlsTrustDispatcher,pluginTlsTrust,httpRateLimit}.ts`).
+  `ctx.http` verifies TLS against Node's default trust store; no setting
+  switches verification off. For a host with a private CA or a self-signed
+  certificate the operator adds the certificate for **one installed plugin
+  and one exact host**: `PUT /api/v1/admin/runtime/installed/:id/grants` with
+  `tls_trust: [{ host, ca_pem }]` (the complete set; operator session; one
+  `plugin.grants_change` audit row with hosts and SHA-256 fingerprints; the
+  plugin is re-activated). A host is accepted and applied only when the
+  plugin names it (manifest hosts, `$config.*` hosts, the operator's
+  `host_list` hosts in `allowlist` mode; never "any public host", never a
+  wildcard), so an entry cannot widen where a plugin may go. The value is
+  reduced to its certificates; any other PEM block (a private key) refuses
+  it. The entries live on the plugin's installed-registry entry as
+  `http_tls_trust`, outside `config`, which `ctx.config` and setup fields
+  cannot reach, and leave with the plugin on uninstall. The dispatcher uses
+  the extra certificates only for connections to the named host (any port),
+  checks the certificate against that host's name and sets
+  `rejectUnauthorized` itself, so `NODE_TLS_REJECT_UNAUTHORIZED` does not
+  reach it; a redirect to another host is verified against the default
+  store. A plugin that cannot be restarted in place (#1860) keeps the trust
+  it was activated with until the next restart, and the grants view says
+  `restart_pending`. Allow-list, room host prohibition,
+  model endpoint block, budget and the `public-web` address check apply as
+  before. Each activation that applies or ignores an entry logs a
+  `[security-audit]` line. Accepted risk: whoever holds the key of an added
+  CA can impersonate that one host towards that one plugin. The request
+  budget is the manifest's `permissions.network.rate_limit_per_minute`,
+  capped at 600 per minute, 60 without a declaration, shown as
+  `permissions_summary.network_rate_limit_per_minute`.
+
+- **Redirects of `ctx.http`** (`src/platform/httpRedirect.ts`). The HTTP
+  client never follows a redirect by itself. `ctx.http` asks for
+  `redirect: 'manual'` and follows hop by hop; every hop passes the checks of
+  a first URL before a request is sent to it: scheme, room host prohibition,
+  model endpoint block, the allow-list (or, in `public-web` mode, the address
+  check, at connect time through the guarded dispatcher as well). A hop that
+  fails a check throws the same error a first URL would, and no request
+  reaches it. At most 10 hops per call; one call costs one unit of the
+  budget. Method and body follow the Fetch standard (303, and POST on
+  301/302, become GET without body; 307/308 repeat the request). A hop to
+  another origin leaves `authorization`, `cookie`, `proxy-authorization` and
+  an explicit `host` header behind; other custom headers travel on, so a
+  credential in a custom header still reaches every named host a redirect
+  leads to. A caller's own `redirect: 'manual'` or `'error'` stands. The
+  returned response reads `redirected: true` and the last hop's `url`.
+
 Residual risks of the sandbox (in-process, a policy, not a boundary against
 hostile code): a plugin that imports its own `undici` or opens sockets with
-`node:net`/`node:tls` directly is not seen (integration-odoo does so with
-`ODOO_INSECURE_TLS=true`: byte5ai/idaria-integration-odoo#10); the DNS-rebinding check runs
+`node:net`/`node:tls` directly is not seen (integration-odoo did so with
+`ODOO_INSECURE_TLS=true` until 0.7.0, byte5ai/idaria-integration-odoo#10; a
+host with a private CA now gets operator-set TLS trust, ADR-0395); the DNS-rebinding check runs
 only in `ctx.http`'s guarded dispatcher; bundled packages (system modules,
 built-in adapters) count as kernel code; a model server on a local or
 private host (a local Ollama) is not a model endpoint, because the host is
@@ -1055,9 +1103,86 @@ registry handler (`src/platform/pluginContext.ts`):
   `PostgresMemoryStore` escapes `%`, `_` and `\` in its `LIKE` prefix scans.
   Plugin ids may contain `_`, and an unescaped `_` would let `@omadi_/x` match
   `@idaria/x`'s tree on a directory rename or delete.
-- Only `memory` is routed; every other tool name keeps the registry dispatch.
-  A new native tool bound to shared or unscoped state must be routed or denied
-  the same way before it is registered.
+- Only `memory` is routed. Every other tool name reaches its registry handler
+  only inside a grant (next section). A new native tool bound to shared or
+  unscoped state must be routed or denied the same way before it is registered.
+
+### `ctx.tools.invoke` runs a tool only inside a grant (#2417, ADR-0393)
+
+`ctx.tools.invoke` used to ask no grant question (ADR-0366 listed it as a
+follow-up). The accessor now decides per call (`decideToolInvoke` in
+`src/platform/toolInvokeGrant.ts`, asked by `toolInvokeGate.ts`):
+
+| The call | What covers it |
+|---|---|
+| the plugin's own tool | always |
+| a kernel tool bound to one agent's own instances (`ask_user_choice`, `suggest_follow_ups`, `get_chat_participants`, `find_free_slots`, `book_meeting`, `query_knowledge_graph`) | never: its registry handler serves the most recently built agent, not the agent the call runs for |
+| runs for an agent | that agent's `Orchestrator.isToolGranted`, the question the tool loop asks. The instance default stays base only, a facilitator keeps its stricter rule. The calling plugin's manifest widens nothing here |
+| runs in an agent's turn or fast lane, but the agent does not hold the calling plugin and the caller is no system module | as with no agent |
+| no agent, kernel tool | never, base modules included. The way to open a capability is an operator grant on a manifest declaration (ADR-0407, follows) |
+| no agent, another plugin's tool | only when the caller lists the owning plugin in `depends_on`. No plugin kind is exempt |
+| `memory`, `modelDispatchOnly` tools | as before: own scope only (#909), never (#2319). Checked first |
+
+A refusal is a `ToolInvokePermissionError` naming plugin, tool and rule; the
+handler is not called.
+
+**Which agent a call runs for**, the first that applies:
+
+1. *A system module names it:* `ctx.tools.invoke(name, input, { agentId })`
+   (plugin-api 1.118.0), the `agents.id` from `AgentEnvelope.agentId`. Served
+   only for an enabled agent of the registry; unknown or disabled is a refusal.
+2. *Kernel code states it:* the fast lane's wrapper
+   (`wrapChatAgentWithFastPath`) enters `actingAgent.run(grants, …)` for the
+   triage, which runs before the agent's turn exists. What it states is the
+   agent's grant check itself. `actingAgent` is not in `@idaria/plugin-api`.
+3. *The turn is the agent's:* the kernel opens the agent turn where a turn
+   starts (`Orchestrator.chat` / `chatStream`, the subscription-CLI backend;
+   `openAgentTurn`) and ends it when the turn returns. A helper runs in its
+   agent's turn; a consulted agent runs outside the asker's
+   (`outsideAgentTurn`) and opens its own.
+
+For 2 and 3 the agent lends its reach only to code of its envelope: a plugin
+it holds (`Orchestrator.holdsPlugin`) or a system module. Any other plugin
+with code in that stretch acts on its own account.
+
+**The facts are the kernel's.** Whose turn it is lives in a store private to
+`turnContext.ts`. The turn scope (`TurnContextValue`, the `turnContext`
+service) is shared with plugins and is no authority for it. After the turn
+returned, work it left running is nobody's. The fast lane's statement
+(`actingAgent`) is equally private and ends when the triage returns. The
+service names `nativeToolRegistry` (every handler, no question asked) and
+`orchestratorRegistry` (every agent and its grant check) are resolved,
+replaced and published by bundled modules only (`BUNDLED_ONLY_SERVICE_NAMES`
+in `pluginServiceGrants.ts`; `services.provide` refuses them for other plugins
+also while the name is free). "Bundled" is where the kernel found the package
+(the package store of its own image, set in the catalogue wiring of
+`src/index.ts`), never something a manifest says; a package that takes a
+bundled id reads as installed (#789, #794). The other published services are
+being reviewed against the same rule; that lands separately.
+
+**Who may name an agent.** Only a plugin whose installed manifest says
+`kind: system-module`. The kind is read from the catalogue entry when the
+plugin's context is built, never from the call, and a system module enters an
+instance only on the operator's explicit confirmation
+(`install.system_module_confirmation_required`, `becomes_system_module` on
+update). It is the predicate that publishes `agentEnvelope@1`: a module that
+may run turns in an agent's envelope gains nothing by running one tool the
+agent holds. Every other plugin that passes `agentId` is refused before any
+tool is looked at. Plugins granted to an agent may not name it: outside a turn
+that would let a plugin choose among the agents that hold it.
+
+**No exception by kind.** A system module that names no agent is refused like
+any plugin (owner decision 2026-12-07). The first such refusal after an
+activation is logged once (plugin and tool name, never the input), because a
+canvas helper built before plugin-api 1.118.0 otherwise only shows fast-path
+misses.
+
+**Residual risks (accepted, ADR-0393).** A system module chooses the agent it
+names; the reach is that agent's grants, and it is the trust `agentEnvelope@1`
+already places in system modules. `depends_on` is the plugin's own
+declaration, not an operator grant. The plugin boundary is the contract of
+`ctx` and the published services; no accessor binds more. A streamed turn its
+consumer neither finishes nor closes is not ended.
 
 ### The audience floor is on by default (#2048)
 
@@ -1363,6 +1488,33 @@ B never saw.
 A typed reply is turned into a `card_answer` only for a question the receiving identity posted itself (`identityFor(agent, channel)` equals the event's `receivedByChannelKey`), only where the channel leaves the message alone (it reported it, or a process reads everything), and never for a forwarded message. The kernel sets `answererVerified: true` from the channel's statement of who wrote the message, so the authenticity of the sender rests on the channel plugin, as it does for `emitConversationMessage`. Like a native card, a question takes an answer from anyone in the conversation until it closes (at most seven days); each answer is one event and the receiver decides which counts. `core.reportConversationMessage` is scoped like `emitConversationMessage`: a channel reports only events of its own channel type (`test/scopedCoreApi.test.ts`).
 
 Explicit addressing by agent id (`metadata.agentId`, canvas and UI pickers) goes through `ChannelResolver.resolveAgent`: the agent is checked like any routing target (status, tombstone, channel and sender availability). A refusal is answered by the management layer as a `system` notice naming the agent. It never becomes another agent, and a platform without `resolveAgent` refuses the turn. A provisioned bot identity on the channel key outranks the id, so a bot never answers for another agent (`test/channelResolverExplicitAgent.test.ts`, `test/dispatcherAgentAddressing.test.ts`).
+
+### Kernel capabilities a plugin runs without an agent: operator grant only (ADR-0407, #2417)
+
+`ctx.tools.invoke` runs no kernel tool for a call that runs for no agent (ADR-0393). The one
+exception is an operator grant: a plugin asks in `permissions.kernel_capabilities`, and the
+operator grants each capability for that plugin on its consent surface
+(`PUT …/runtime/installed/:id/grants`, `plugin.grants_change` audit row).
+
+- The declaration grants nothing. Only capabilities on the hand-kept list
+  `AGENTLESS_GRANTABLE_KERNEL_CAPABILITIES` can be declared (today `kernel:sandbox`); a
+  capability without a defined owner for a call without a turn is never grantable.
+- In effect is declared ∩ granted, read on every call the gate would allow through it, so a
+  revoke counts from the next call. A revoke is one statement that fails loudly.
+- A grant survives a version change only for a capability both versions declare: the ingest
+  deletes every other row of the plugin before the swap and fails when it cannot. A row left
+  over from an earlier version never answers a later request. An update that adds a capability
+  needs the update confirmation, which grants nothing; uninstall deletes every grant.
+- What `kernel:sandbox` grants is code execution with the sandbox profile's network reach,
+  wider than the plugin's own network permissions. The install step and the grants panel say
+  so; the audit row records who granted it.
+- A call that runs for an agent whose envelope holds the plugin (or that a system module
+  names) is decided by that agent's grants alone; the plugin's grant does not widen them.
+  Code of a plugin inside the turn of an agent that does not hold it acts on its own account,
+  so its grant applies there, in its own sandbox. Agent-bound kernel tools and
+  `modelDispatchOnly` tools stay refused.
+- A granted sandbox call runs in a sandbox of the plugin's own: the kernel states the scope
+  `plugin:<id>` itself, whatever turn the call runs in, and the prefix is reserved.
 
 ## 4a. Third-party npm dependencies: audit gate, Dependabot scope, the desktop runtime
 
@@ -1871,7 +2023,8 @@ was offered, and ran, `odoo_version` of an Odoo integration assigned to no
 orchestrator. `Orchestrator.isToolGranted` now gates them in all three places:
 the tool list, the prompt docs, and dispatch (refused by name, without naming
 the plugin). The subscription-CLI dispatcher (`ToolDispatchService`, loopback
-MCP) asks the same question. Kernel-registered tools (no owning plugin) stay
+MCP) asks the same question, and since ADR-0393 so does a plugin's
+`ctx.tools.invoke`. Kernel-registered tools (no owning plugin) stay
 ungated, and so does `memory`: its provider only backs the store, while the
 kernel scopes what each orchestrator reads and writes. An orchestrator without
 a grant set (legacy single-Agent boot) stays ungated, as for domain tools.
@@ -5783,10 +5936,19 @@ own. The rules below replace that.
    carry neither the secret nor the fingerprint. Each revocation is an admin
    audit row (`credential.revoke`, `credential.grant_revoke`) without secret
    material. ADR-0360 records this rule.
+9. **An ask names an agent and a credential the broker can serve (#2383, ADR-0394).** Create
+   requires `agentId` (400 `credential_ask.agent_required`; an id no agent has answers 400
+   `credential_ask.unknown_agent`, an agent the credential is not attached to 400
+   `credential_ask.agent_not_granted`, unreadable agents 503
+   `credential_ask.agents_unavailable`) and refuses a credential without an egress declaration set
+   by its owner (400 `credential_ask.create_failed`). The grant an approval creates is bound
+   to that agent; an ask that names none (made before migration 0136) closes as `expired` on
+   approval, like an ask whose credential was revoked. See §10ze.
 
 Two consequences follow. A credential-creation surface must store a personal
 credential's owner as `user:<idaria_user_id>`, or nobody can ever approve an
-ask against it. And the approve-time re-check compares askability, not
+ask against it; since ADR-0394 it must also record that same id as `created_by`
+and let nobody store a personal credential for somebody else. And the approve-time re-check compares askability, not
 ownership: a pending ask created before S1 with a client-forged owner is not
 closed by it. No production code path creates credentials today (nothing in
 `middleware/src` calls `createCredential`), so such a row can only come from an
@@ -7388,8 +7550,9 @@ body, and the right password answers `auth.user_disabled` with no cookie),
 ## 10n. Credential broker egress (#578, #778 S3a)
 
 `CredentialBroker` (`middleware/src/credentials/broker.ts`) stamps a
-`service` credential onto an outbound request so the caller never holds the
-secret. Its checks (credential, grant, host, method, path) decide whether
+credential that carries an egress declaration (a `service` credential, and
+since ADR-0394 a `personal` one, see §10ze) onto an outbound request so the
+caller never holds the secret. Its checks (credential, grant, host, method, path) decide whether
 the request may leave. Once it has left, the upstream answers, so the
 boundary has to cover the response too. S3a hardens both sides before any
 agent can reach the broker (#778 S3b wires the agent tool): on the request
@@ -8163,9 +8326,9 @@ keys on the next restart, and whoever the operator installs under that id
 receives them — the same trust any installed plugin gets for its own scope.
 Pinned by `middleware/test/uiOrchestratorKeyMirror.test.ts`.
 
-The canvas channel (`@idaria/ui-channel`) and the canvas protocol
-(`@idaria/canvas-core`) moved to the same repository, so their ids are not
-reserved either. Neither receives mirrored keys. The canvas WebSocket stays a
+The canvas channel (`@idaria/ui-channel`) moved to the same repository, so its
+id is not reserved either; the canvas protocol (`@idaria/canvas-core`) is a
+library there now, not a plugin (idaria-ui-support#2). Neither receives mirrored keys. The canvas WebSocket stays a
 kernel route: `WebSocketRegistry` authenticates every upgrade (session,
 whitelist, per-frame session check) before the channel's handler sees the
 socket, whoever installed the package under that id; without the channel the
@@ -8449,8 +8612,62 @@ capped (20 names, 64 characters).
 
 **Residual risk.** The fingerprint is unsalted, vendor headers have no per-credential allow-list,
 and some secret transformations are not scrubbed (§10n follow-ups). The Privacy Shield is the
-second line for those. An approved personal-credential ask mints a grant the broker cannot redeem
-yet (#2383). A notice that finds no reachable channel is only logged; the ask waits in the inbox.
+second line for those. A notice that finds no reachable channel is only logged; the ask waits in
+the inbox.
+
+**Personal credentials (#2383, ADR-0394, 2026-12-07).** Until #2383 an approved ask recorded a
+grant the broker refused, because it served `service` credentials only. The broker now serves
+any credential that carries an egress declaration and refuses one without
+(`no-egress-declaration`, which replaces `not-a-service-credential`). A `personal` credential
+adds three conditions, each fail-closed and each read from stored facts or the turn, never
+from tool input (`credentials/brokerEligibility.ts`, `broker.ts`):
+
+1. **The declaration is the owner's.** Credentials are written once and never updated, so
+   `created_by` names who set the declaration; it must be the owning user's id
+   (`declaration-not-by-owner`). Where a personal secret may be sent is the owner's decision.
+2. **The grant is bound to the calling agent.** An ask names its agent (the agent of the turn
+   for `credential_ask`; on the HTTP create a required `agentId` of an existing agent the
+   credential is attached to, else 400 `agent_required` / `unknown_agent` /
+   `agent_not_granted`), and the
+   approval writes it onto the grant (`credential_grants.agent_id`, migration 0136). The broker
+   gets the agent from the tool, which reads it from the turn. The store matches the binding
+   exactly and the broker compares it again: a grant bound to one agent is never used for
+   another, and a grant bound to no agent never serves a personal credential. Attaching the
+   credential to a second agent therefore does not reach an approval given for the first.
+3. **The grant was given by the owner.** `granted_by` must be the owning user's id
+   (`grant-not-by-owner`). The owner-only approval of §10c writes exactly that; a grant from
+   any other path is not honoured for a personal credential.
+
+The account rule of ADR-0355 and the operator's agent grant are unchanged, so a personal
+credential passes three gates: the operator attached it to the agent, its owner approved this
+person through this agent, and the request fits the owner's declaration. Host, method, path,
+the `once` gate, stamping and the scrub of §10n apply as for a `service` credential.
+
+Askable means usable: `assertAskableCredential` refuses an ask against a credential the broker
+could not serve (`no_egress_declaration`, `declaration_not_by_owner`), so the owner is not asked
+for a permission nobody can use, and the approval re-checks it together with the ask's agent.
+Grants approved before migration 0136 name no agent and stay unusable for a personal
+credential; the person asks again. `agent_id` is text without a foreign key: a grant that names
+a deleted agent matches no caller, and neither a cascade nor `SET NULL` can turn a bound grant
+into an unbound one.
+
+One grant per person, credential and agent: an approval revokes an earlier grant for the same
+three in the same transaction, so revoking the grant leaves none behind. The `credential_ask`
+tool also keeps one open ask per person, credential and agent, and refuses an `agent` field in
+its input like a principal (`identity_from_turn`). Marking a `once` grant used fails for a grant
+revoked or expired in the meantime, so the last gate sees a revocation that landed after the
+grant was read; for a standing grant that window (a few store round-trips) is accepted. Every
+ask body names the agent (`agent_id`, `agent_name`), and the `credential.broker_use` audit row
+carries `agentId` (what the binding was compared with) and `grantId`. A kind the broker does not
+know gets the owner rules, never the administrative ones.
+
+Residual: no surface creates credentials yet (#778 S2), so a usable personal credential needs an
+out-of-band insert that follows rule 1. That surface must let a person store their own personal
+credential only, and must check a declared host against the outbound rules of ADR-0108, because
+the author of a declaration is then a person and not only an operator. The grant is bound to an
+agent's id, not to its configuration: an operator who changes the agent after the approval
+changes what acts under it, within the owner's declaration. The ask inbox of the operator UI
+does not show the agent yet (the routes deliver it); that has to land before S2.
 
 ## 11. Reviewer checklist
 

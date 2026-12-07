@@ -21,7 +21,7 @@ import {
   AgentConfigRevisionConflictError,
   ConfigStore,
 } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { AgentTeamStore, TeamMembershipError } from '../src/agentTeams/agentTeamStore.js';
+import { AgentTeamStore, INVITE_STILL_OPEN, TeamMembershipError } from '../src/agentTeams/agentTeamStore.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'agentTeams',
@@ -383,6 +383,54 @@ describe('agent teams (pg, ADR-0384/0386)', { skip: !pgAvailable }, () => {
       await teams.noteOnInvite(ended!, 'x', true);
       await invite('hr');
       assert.equal((await teams.invitesOfLead(id('management')))[0]?.removalPending, false);
+    });
+
+    it('#2459 — marks an end while the kernel request was open, and notes only on ended rows', async () => {
+      await teams.addMember(id('management'), id('hr'), 'op');
+      await teams.addMember(id('management'), id('accounting'), 'op');
+      await invite('hr', { status: 'failed', broughtByKernel: false });
+      await invite('accounting');
+      const ended = await teams.endInRoom('teams', ['team-1'], id('management'), 'lead', 'member');
+      const byMember = new Map(ended.map((r) => [r.memberAgentId, r.detail]));
+      assert.equal(byMember.get(id('hr')), `lead; ${INVITE_STILL_OPEN}`);
+      assert.equal(byMember.get(id('accounting')), 'lead');
+      await invite('hr', { status: 'failed', broughtByKernel: false });
+      assert.equal((await teams.endOfPair(id('management'), id('hr'), 'left'))[0]?.detail, `left; ${INVITE_STILL_OPEN}`);
+      // N5 — the lead is back: a late note from the removal leaves the fresh
+      // row as it is, except that the bot (out after all) is no longer the kernel's.
+      await invite('accounting');
+      await teams.noteOnInvite(ended.find((r) => r.memberAgentId === id('accounting'))!, 'lead; the member was taken out with it', false, true);
+      const fresh = (await teams.invitesOfLead(id('management'))).find((r) => r.memberAgentId === id('accounting'));
+      assert.equal(fresh?.status, 'invited');
+      assert.equal(fresh?.broughtByKernel, false);
+      assert.equal(fresh?.detail, null);
+      // Without `takenOut` a fresh row is not touched at all.
+      await invite('accounting');
+      await teams.noteOnInvite(ended.find((r) => r.memberAgentId === id('accounting'))!, 'x', true);
+      const untouched = (await teams.invitesOfLead(id('management'))).find((r) => r.memberAgentId === id('accounting'));
+      assert.equal(untouched?.broughtByKernel, true);
+      assert.equal(untouched?.removalPending, false);
+      // On the ended row the note lands and the kernel no longer has the bot.
+      const [again] = await teams.endInRoom('teams', ['team-1'], id('management'), 'lead', 'member');
+      assert.equal(await teams.noteOnInvite(again!, 'lead; the member was taken out with it', false, true), false);
+      const out = (await teams.invitesOfLead(id('management'))).find((r) => r.memberAgentId === id('accounting'));
+      assert.equal(out?.detail, 'lead; the member was taken out with it');
+      assert.equal(out?.broughtByKernel, false);
+      // A claim for a late arrival lands only on an ended row.
+      const claimed = await teams.claimEndedForRemoval(again!, 'lead');
+      assert.equal(claimed?.broughtByKernel, true);
+      await invite('accounting');
+      assert.equal(await teams.claimEndedForRemoval(again!, 'lead'), undefined);
+      // A taken-out bot on a fresh row: the row stops counting it as the kernel's.
+      assert.equal(await teams.noteOnInvite(again!, 'lead; the member was taken out with it', false, true), true);
+      const freshOut = (await teams.invitesOfLead(id('management'))).find((r) => r.memberAgentId === id('accounting'));
+      assert.equal(freshOut?.status, 'invited');
+      assert.equal(freshOut?.broughtByKernel, false);
+      // An old failed request is no open request: not marked.
+      await invite('hr', { status: 'failed', broughtByKernel: false });
+      await pool.query(`UPDATE conversation_team_invites SET updated_at = now() - interval '1 day' WHERE member_agent_id = $1`, [id('hr')]);
+      const [old] = await teams.endOfPair(id('management'), id('hr'), 'left');
+      assert.equal(old?.detail, 'left');
     });
 
     it('says which leads hold a member in a room', async () => {

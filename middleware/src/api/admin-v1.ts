@@ -271,6 +271,11 @@ export interface PluginPermissionsSummary {
    *  extra operator step. Ignored for non-web_scanner plugins (forced
    *  `single-host`). Optional; the loader leaves it undefined when absent. */
   network_default_audit_mode?: 'single-host' | 'allowlist' | 'public-web';
+  /** ADR-0395: the per-minute request budget of `ctx.http` this plugin gets,
+   *  from `permissions.network.rate_limit_per_minute`, already capped by the
+   *  kernel (600). Absent when the manifest declares none or an unusable
+   *  value; the budget is then the default of 60. */
+  network_rate_limit_per_minute?: number;
   /** OB-29-1: agentId whitelist this plugin may call via `ctx.subAgent.ask`.
    *  Wildcards allowed (`'de.byte5.agent.*'`). Optional to keep legacy
    *  fixtures buildable; the loader always populates with `[]` when the
@@ -337,6 +342,16 @@ export interface PluginPermissionsSummary {
    * the network/memory chips. Loader defaults to `[]`.
    */
   public_paths?: string[];
+  /**
+   * ADR-0407 (`permissions.kernel_capabilities`): grant ids of kernel
+   * capabilities (`kernel:sandbox`) the plugin asks to run through
+   * `ctx.tools.invoke` when the call runs for no agent. A request, never a
+   * grant: only the operator's confirmation on the consent surface puts one
+   * in effect. Inside an agent's call that agent's grants decide and this
+   * list is not read. Entries that are not grantable are dropped at load
+   * time. Loader defaults to `[]`.
+   */
+  kernel_capabilities?: string[];
 }
 
 export type PluginInstallState =
@@ -1079,7 +1094,11 @@ export type InstallJobState =
  */
 export type MissingGrant =
   | { readonly kind: 'sql'; readonly ledger: string }
-  | { readonly kind: 'public_path'; readonly path: string };
+  | { readonly kind: 'public_path'; readonly path: string }
+  // ADR-0407 — a declared kernel capability (`kernel:<capability>`) the
+  // operator has not granted. Never fails the activation: the plugin runs and
+  // the capability is refused when it is used without an agent.
+  | { readonly kind: 'kernel_capability'; readonly capability: string };
 
 /**
  * #1456 — WHY an activation failed, as a closed set the UI can translate.

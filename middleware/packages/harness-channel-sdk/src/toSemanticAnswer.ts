@@ -385,6 +385,16 @@ export function toSemanticAnswer(
     // the raw stream can reconcile deltas vs the final text. Omitted for the
     // ordinary `'model'` case.
     ...(r.answerIsError === true ? { answerIsError: true } : {}),
+    // ADR-0404 — a degraded turn (a tool committed, a later step threw):
+    // the truth rides the fields, the notice is already the text. Copied so a
+    // consumer cannot mutate the kernel's own list.
+    ...(r.degraded === true
+      ? {
+          degraded: true as const,
+          committedTools: [...(r.committedTools ?? [])],
+          ...(r.correlationId ? { correlationId: r.correlationId } : {}),
+        }
+      : {}),
     ...(r.answerSource && r.answerSource !== 'model'
       ? { answerSource: r.answerSource }
       : {}),

@@ -14,6 +14,7 @@ import {
   type ExecuteToolAuditEvent,
 } from '../../packages/harness-orchestrator/src/tools/executeTool.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
+import { runInPluginSandbox } from '../../packages/harness-orchestrator/src/tools/pluginSandboxScope.js';
 import {
   getCommandPolicyMetrics,
   resetCommandPolicyMetrics,
@@ -188,5 +189,30 @@ describe('execute tool — permitted commands reach the sandbox', () => {
     const handler = createExecuteHandler({ backend });
     const result = await runInTurn('personal:u1', () => handler({ command: 'echo hi' }));
     assert.match(result, /^Error: execute — sandbox failure: docker not available/);
+  });
+});
+
+describe('execute tool — ADR-0407 plugin sandboxes', () => {
+  it('runs in the scope the kernel stated for a plugin, whatever turn it runs in', async () => {
+    const backend = new StubBackend();
+    const handler = createExecuteHandler({ backend });
+    await runInTurn('personal:u1', () => runInPluginSandbox('@acme/caller', () => handler({ command: 'echo hi' })));
+    await runInPluginSandbox('@acme/caller', () => handler({ command: 'echo hi' }));
+    assert.deepEqual(
+      backend.provisionCalls.map((c) => c.scopeKey),
+      ['plugin:@acme/caller', 'plugin:@acme/caller'],
+    );
+  });
+
+  it('refuses a turn whose scope falls into the reserved plugin namespace', async () => {
+    const backend = new StubBackend();
+    const handler = createExecuteHandler({ backend });
+    const raw = await runInTurn('plugin:@acme/caller', () => handler({ command: 'echo hi' }));
+    assert.match(raw, /^Error: execute — .*reserved/);
+    assert.equal(backend.provisionCalls.length, 0);
+  });
+
+  it('needs a plugin id', async () => {
+    await assert.rejects(runInPluginSandbox('  ', () => Promise.resolve('x')));
   });
 });

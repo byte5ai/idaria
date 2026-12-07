@@ -1,31 +1,41 @@
 {
   "name": "@idaria/channel-sdk",
-  "version": "0.3.26",
-  "private": true,
+  "version": "0.3.28",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "!dist/**/*.map",
+    "!dist/**/*.tsbuildinfo"
+  ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     }
   },
-  "files": [
-    "dist"
-  ],
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "clean": "rm -rf dist"
   },
   "peerDependencies": {
-    "@idaria/plugin-api": "*",
+    "@idaria/plugin-api": "^1.0.0",
     "express": "^5.0.0"
   },
   "engines": {
     "node": ">=20"
   },
-  "description": "Channel SDK for byte5 Harness \u2014 contracts shared by every channel plugin (Teams, Slack, Telegram, WhatsApp, Discord, custom webhooks). Defines ChannelPlugin / CoreApi / IncomingTurn / ChannelUserRef / PlatformIdentity. Semantic outgoing-message contracts and channel-agnostic store interfaces land here incrementally as connector packages extract them.",
-  "license": "MIT"
+  "description": "Channel SDK for idaria: the contracts every channel plugin (Teams, Slack, Telegram, WhatsApp, Discord, custom webhooks) compiles against, such as ChannelPlugin, CoreApi, IncomingTurn, ChannelUserRef and PlatformIdentity.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/byte5ai/idaria.git",
+    "directory": "middleware/packages/harness-channel-sdk"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
 }

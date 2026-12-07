@@ -69,6 +69,7 @@ import type { Pool } from 'pg';
 import type { DomainTool } from '@idaria/orchestrator';
 import {
   MEMORY_TOOL_NAME,
+  runInPluginSandbox,
   today,
   turnContext,
 } from '@idaria/orchestrator';
@@ -106,7 +107,14 @@ import type { NativeToolRegistry } from '@idaria/orchestrator';
 import type { PluginRouteRegistry } from './pluginRouteRegistry.js';
 import type { NotificationRouter } from './notificationRouter.js';
 import type { UiRouteCatalog } from './uiRouteCatalog.js';
-import { createHttpAccessor, isAuditMode, type AuditMode } from './httpAccessor.js';
+import {
+  createHttpAccessor,
+  isAuditMode,
+  isNamedHttpHost,
+  namedHttpHosts,
+  type AuditMode,
+} from './httpAccessor.js';
+import { readStoredTlsTrust } from './pluginTlsTrust.js';
 import { audienceDeniesHost } from './audienceHostPolicy.js';
 import { createNetAccessor, type NetTarget } from './netAccessor.js';
 import { signFlowState, verifyFlowState } from './flowState.js';
@@ -126,6 +134,7 @@ import {
 import type { ServiceRegistry } from './serviceRegistry.js';
 import {
   createServiceGrantGate,
+  isBundledOnlyServiceName,
   declaresServiceMajor,
   legacyServiceGrantsFor,
   isRawModelServiceName,
@@ -175,6 +184,13 @@ export {
   type UiRoutesAccessor,
 } from '@idaria/plugin-api';
 import { nativeToolResultText } from '@idaria/plugin-api';
+import {
+  ToolInvokePermissionError,
+  createToolInvokeGate,
+  type AgentGrantsRegistry,
+} from './toolInvokeGate.js';
+import type { PluginKernelCapabilityGrantStore } from './pluginKernelCapabilityGrantStore.js';
+import { readKernelCapabilityGrant } from './pluginKernelCapabilityGrants.js';
 
 export interface CreatePluginContextOptions {
   agentId: string;
@@ -192,6 +208,10 @@ export interface CreatePluginContextOptions {
    *  dispose that the plugin's AgentHandle.close() must invoke to symmetric-
    *  ally hot-unregister on deactivate. */
   nativeToolRegistry: NativeToolRegistry;
+  /** ADR-0407 — operator grants of kernel capabilities this plugin may run
+   *  without an agent. Read per call, only for a call that could need one;
+   *  absent = nothing is granted. */
+  kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
   /** Kernel-wide plugin-route registry. `ctx.routes.register(prefix, router)`
    *  appends to this; the kernel mounts the queue onto the main app after all
    *  activates have completed. */
@@ -465,7 +485,15 @@ export function createPluginContext(
     // duplicate-provider when the name is already live, so the worst a plugin
     // can do is claim a name nobody holds — and claiming it is what
     // `provides:` is for.
+    //
+    // The exception is a name the kernel itself decides by (ADR-0393): only a
+    // bundled module publishes those, also while the name is still free.
     provide<T>(name: string, impl: T): () => void {
+      if (isBundledOnlyServiceName(name) && catalogEntry?.origin !== 'bundled') {
+        throw new Error(
+          `ctx.services.provide('${name}'): plugin '${agentId}' may not publish this service — the kernel decides by it, and only a bundled module provides it`,
+        );
+      }
       return serviceRegistry.provide(name, impl, agentId);
     },
     // #788 (follow-up) — `replace` IS gated, because it is the one verb that
@@ -661,6 +689,22 @@ export function createPluginContext(
     catalog.get(agentId)?.plugin.permissions_summary.network_web_scanner ===
     true;
   const auditConfig = extractAuditConfig(agentId, catalog, registry);
+  // ADR-0395 — the declared, kernel-capped budget, and the operator's TLS
+  // trust for the hosts this plugin names. Both are read here, at activation;
+  // a change re-activates the plugin (grants route).
+  const httpRateLimit =
+    catalog.get(agentId)?.plugin.permissions_summary.network_rate_limit_per_minute;
+  const tlsTrust = appliedTlsTrust(
+    agentId,
+    registry,
+    {
+      outbound: outboundHosts,
+      webScanner,
+      extraHosts: auditConfig.extraHosts,
+      ...(auditConfig.auditMode ? { auditMode: auditConfig.auditMode } : {}),
+    },
+    log,
+  );
   const http: HttpAccessor | undefined =
     outboundHosts.length > 0 || webScanner
       ? createHttpAccessor({
@@ -671,6 +715,8 @@ export function createPluginContext(
           ...(auditConfig.auditMode
             ? { auditMode: auditConfig.auditMode }
             : {}),
+          ...(httpRateLimit !== undefined ? { rateLimitPerMinute: httpRateLimit } : {}),
+          tlsTrust,
           // #575 — the room's host prohibitions, asked per request rather than
           // captured here: the accessor is built once at activation and the
           // audience changes within a turn, so a value bound now would be a
@@ -694,6 +740,18 @@ export function createPluginContext(
     tcpTargets.length > 0
       ? createNetAccessor({ agentId, allowed: tcpTargets })
       : undefined;
+
+  // ADR-0393 — what `tools.invoke` may run. The manifest facts are read once,
+  // from the catalogue entry of the INSTALLED plugin: a changed manifest
+  // reaches a plugin only through a new activation, and nothing the plugin
+  // says at run time changes its kind.
+  const toolInvokeGate = createToolInvokeGate({
+    pluginId: agentId,
+    installedKind: catalogEntry?.plugin.kind,
+    dependsOn: chain.filter((id) => id !== agentId),
+    agentRegistry: () => serviceRegistry.get<AgentGrantsRegistry>(ORCHESTRATOR_REGISTRY_SERVICE),
+    warn: (line) => console.warn(line),
+  });
 
   // Tools accessor: funnel plugin-contributed tool registrations into the
   // kernel's NativeToolRegistry. Plugin captures the returned dispose handle
@@ -778,7 +836,10 @@ export function createPluginContext(
           : {}),
       });
     },
-    async invoke(name, input) {
+    async invoke(name, input, options) {
+      // ADR-0393 — who may name an agent is decided before any tool is looked
+      // at, `memory` included.
+      toolInvokeGate.assertMayNameAgent(name, options?.agentId);
       // #909 — the registry's `memory` handler is the memory PROVIDER's,
       // bound to the undecorated root store. Dispatching to it here would let
       // any plugin read/write every Agent's tree, with or without
@@ -810,7 +871,27 @@ export function createPluginContext(
           `tools.invoke: plugin '${agentId}' may not invoke '${name}' — it runs only as the agent's own tool call`,
         );
       }
+      // ADR-0393 — a tool runs here only inside a grant: the grant of the
+      // agent the call runs for, or a dependency this plugin declares.
+      // ADR-0407 — the operator's grant is read only for a call that runs for
+      // no agent and names a kernel tool of a capability, and per call, so a
+      // revoke counts at once.
+      const operatorKernelCapabilities =
+        toolInvokeGate.operatorGrantCandidate(name, entry, options?.agentId) !== undefined
+          ? await readKernelCapabilityGrant({
+              pluginId: agentId,
+              declared: catalog.get(agentId)?.plugin.permissions_summary.kernel_capabilities ?? [],
+              store: opts.kernelCapabilityGrantStore,
+            })
+          : undefined;
+      const via = toolInvokeGate.assertCovered(name, entry, options?.agentId, operatorKernelCapabilities);
       // S3c — the caller gets the model-facing text of a structured result.
+      if (via === 'operator_grant') {
+        // ADR-0407 — a call on the plugin's own account runs in its own
+        // sandbox, never in a turn's or a shared one.
+        const handler = entry.handler;
+        return nativeToolResultText(await runInPluginSandbox(agentId, () => Promise.resolve(handler(input))));
+      }
       return nativeToolResultText(await entry.handler(input));
     },
   };
@@ -1096,7 +1177,8 @@ export function createPluginContext(
 
   // OB-29-2 — KnowledgeGraphAccessor: present iff the manifest declares
   // permissions.graph.entity_systems with at least one namespace that is not
-  // a kernel node namespace (ADR-0167) AND a 'knowledgeGraph' provider is registered.
+  // a kernel node namespace (ADR-0167). The 'knowledgeGraph' provider is
+  // resolved lazily and is not required for presence.
   const knowledgeGraph = createKnowledgeGraphAccessor({
     callerAgentId: agentId,
     entitySystems: extractEntitySystems(agentId, catalog),
@@ -1677,8 +1759,8 @@ function createKnowledgeGraphAccessor(
   if (entitySystems.length === 0) return undefined;
   // We don't pre-resolve the KG impl: doing it lazily lets the plugin
   // boot even when the kg-provider activates later (provider-ordering is
-  // not deterministic across restarts). The first ingest call resolves —
-  // throwing KgServiceUnavailableError if no provider is around.
+  // not deterministic across restarts). Each call that reaches the graph
+  // resolves it, throwing KgServiceUnavailableError if no provider is around.
   const guard = entityWriteGuard(callerAgentId, entitySystems);
   function resolveKg(): KnowledgeGraph {
     const kg = serviceRegistry.get<KnowledgeGraph>(
@@ -2065,18 +2147,8 @@ function isPathUnderPrefix(child: string, parent: string): boolean {
   return child.startsWith(withSlash);
 }
 
-/**
- * #909 — `ctx.tools.invoke` refused a call the plugin's manifest does not
- * cover (today: `memory` without `permissions.memory`). Kernel-local on
- * purpose: no plugin-api export, so the public surface is unchanged; callers
- * that need to tell it apart match on `name`.
- */
-class ToolInvokePermissionError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ToolInvokePermissionError';
-  }
-}
+/** The registry key of the `MultiOrchestratorRegistry` (published in `index.ts`). */
+const ORCHESTRATOR_REGISTRY_SERVICE = 'orchestratorRegistry';
 
 function memoryDeclared(agentId: string, catalog: PluginCatalog): boolean {
   const entry = catalog.get(agentId);
@@ -2242,6 +2314,68 @@ export function extractAuditConfig(
     ...(auditMode ? { auditMode } : {}),
     extraHosts,
   };
+}
+
+/**
+ * ADR-0395 — the hosts `ctx.http` names for an installed plugin, resolved the
+ * way its context resolves them: manifest hosts, `$config.*` hosts through
+ * the plugin's resolution chain, and the operator's `host_list` hosts in
+ * `allowlist` mode. The TLS trust consent offers and accepts only these.
+ */
+export function namedHttpHostsOf(
+  agentId: string,
+  catalog: PluginCatalog,
+  registry: InstalledRegistry,
+): string[] {
+  const chain = buildResolutionChain(agentId, catalog);
+  const configGet = (key: string): unknown => {
+    for (const id of chain) {
+      const value = registry.get(id)?.config[key];
+      if (value !== undefined && value !== null) return value;
+    }
+    return undefined;
+  };
+  const audit = extractAuditConfig(agentId, catalog, registry);
+  return namedHttpHosts({
+    outbound: extractOutboundAllowlist(agentId, catalog, configGet),
+    webScanner: catalog.get(agentId)?.plugin.permissions_summary.network_web_scanner === true,
+    extraHosts: audit.extraHosts,
+    ...(audit.auditMode ? { auditMode: audit.auditMode } : {}),
+  }).hosts;
+}
+
+/**
+ * ADR-0395 — the stored TLS trust that applies to this activation: entries
+ * whose host the plugin names. An entry for any other host (the manifest or
+ * the configured host changed since the operator set it) stays stored, shows
+ * as not applied in the grants view, and is said here once per activation.
+ */
+function appliedTlsTrust(
+  agentId: string,
+  registry: InstalledRegistry,
+  hostsOf: Parameters<typeof namedHttpHosts>[0],
+  log: (...args: unknown[]) => void,
+): Array<{ host: string; caPem: string }> {
+  const stored = readStoredTlsTrust(registry.get(agentId), (index) => {
+    log(
+      `[security-audit] ctx.http of ${agentId}: stored TLS trust entry ${String(index)} is not a well-formed entry and is ignored`,
+    );
+  });
+  if (stored.length === 0) return [];
+  const named = namedHttpHosts(hostsOf).hosts;
+  const applied = stored.filter((entry) => isNamedHttpHost(named, entry.host));
+  const ignored = stored.filter((entry) => !applied.includes(entry));
+  if (applied.length > 0) {
+    log(
+      `[security-audit] ctx.http of ${agentId} trusts an operator-set certificate for: ${applied.map((e) => e.host).join(', ')}`,
+    );
+  }
+  if (ignored.length > 0) {
+    log(
+      `[security-audit] ctx.http of ${agentId}: stored TLS trust is not applied for ${ignored.map((e) => e.host).join(', ')} — the plugin does not name that host`,
+    );
+  }
+  return applied.map((entry) => ({ host: entry.host, caPem: entry.ca_pem }));
 }
 
 /**

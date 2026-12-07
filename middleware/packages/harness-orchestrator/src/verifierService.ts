@@ -357,6 +357,14 @@ export class VerifierService implements ChatAgent {
     // does (`releasesWithoutVerification`).
     // #1877 — a turn that did not run (the `model_unavailable` notice) has
     // nothing to check either; the notice goes out as it is.
+    // ADR-0404 — a degraded turn (a tool committed, a later step threw) is
+    // no answer to judge and never retried: a retry would run the committed
+    // call again. Its marker becomes the localized notice, as in `chat()`.
+    if (isUnverifiedDegraded(first.result)) {
+      return toSemanticAnswer(
+        this.orchestrator.expandDegradedResult(await this.delivered(first, ledger, egress), input),
+      );
+    }
     if (
       first.result.pendingUserChoice ||
       first.result.systemNotice !== undefined ||
@@ -621,6 +629,13 @@ export class VerifierService implements ChatAgent {
  *  handed over, and which pass it was (`FIRST_PASS`, then 1, 2, …). */
 interface PassTurn extends EgressTurn {
   readonly pass: number;
+}
+
+/** ADR-0404 — a degraded first pass, delivered as it is in every mode. The
+ *  exception is the stream's too (`releasesWithoutVerification`): an answer
+ *  Privacy Shield v4 already rendered is a real answer and is judged. */
+function isUnverifiedDegraded(result: ChatTurnResult): boolean {
+  return result.degraded === true && result.answerSource !== 'privacy-render';
 }
 
 /** Runs one pass through the egress ledger (mark held → run → collect). */

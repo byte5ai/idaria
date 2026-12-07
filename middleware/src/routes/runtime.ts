@@ -45,6 +45,7 @@ import { extractFromJsonFile } from '../plugins/setupJsonFile.js';
 import type { JsonFileFailureCode, JsonFileFieldSpec } from '../plugins/setupJsonFile.js';
 import type { PublicPathGrantRegistry } from '../platform/publicPathGrants.js';
 import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
+import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import type { SecretVault } from '../secrets/vault.js';
 import {
@@ -125,6 +126,8 @@ interface RuntimeDeps {
    *  503 for an `sql: true` request when it is absent, and reports the SQL grant
    *  as ungranted (the fail-closed reading the activation path already uses). */
   sqlGrantStore?: PluginSqlGrantStore;
+  /** ADR-0407 — operator grants of kernel capabilities without an agent. */
+  kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
   /** #1347 — consent changes land in the admin audit trail. */
   audit?: Pick<AdminAuditLog, 'record'>;
   /** #1453 — the plugins' pushed `ctx.status`, so `GET /installed` can report

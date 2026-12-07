@@ -56,11 +56,13 @@ export type CredentialGrantId = string;
 
 /**
  * `personal` — owned by a single principal, who is asked before an agent may
- * use it (phase 3, keychain-asks).
+ * use it (phase 3, keychain-asks). Since ADR-0394 it is reached through the
+ * broker too, under the grant its owner approved for one agent.
  *
- * `service` — an org-wide credential with no single owner; only reachable
- * through the broker (phase 2), which is the only thing ever allowed to see
- * the plaintext.
+ * `service` — an org-wide credential with no single owner.
+ *
+ * Both kinds are only reachable through the broker (phase 2), which is the
+ * only thing ever allowed to see the plaintext.
  */
 export type CredentialKind = 'personal' | 'service';
 
@@ -71,8 +73,10 @@ export const CREDENTIAL_KINDS: readonly CredentialKind[] = Object.freeze(['perso
 export type CredentialInjectionScheme = 'bearer' | 'header' | 'basic-password' | 'query-param';
 
 /**
- * A `service` credential's egress declaration: where it may be sent, and how.
- * Absent for `personal` credentials, which have no broker involvement.
+ * A credential's egress declaration: where it may be sent, and how. Without
+ * one the broker refuses the credential, whatever its kind. On a `personal`
+ * credential the declaration is its owner's (ADR-0394): the broker serves it
+ * only when the owner created the credential.
  */
 export interface CredentialBrokerDeclaration {
   /** Exact host the secret may be stamped onto (`api.example.com`). No
@@ -149,6 +153,13 @@ export interface CredentialGrant {
   readonly purpose: string;
   readonly grantedBy: string;
   readonly grantedAt: Date;
+  /**
+   * ADR-0394 — the one agent this grant may be used through. Set when the
+   * grant comes from an approved ask (the agent that asked). A grant without
+   * it is not bound to an agent; the broker accepts such a grant only for a
+   * `service` credential.
+   */
+  readonly agentId?: string;
   readonly expiresAt?: Date;
   readonly consumedAt?: Date;
   readonly revokedAt?: Date;
@@ -171,6 +182,8 @@ export interface NewCredentialGrantInput {
   readonly purpose: string;
   readonly grantedBy: string;
   readonly expiresAt?: Date;
+  /** See {@link CredentialGrant.agentId}. */
+  readonly agentId?: string;
 }
 
 /**
@@ -189,6 +202,11 @@ export function validateNewGrantInput(input: NewCredentialGrantInput): void {
   }
   if (input.mode === 'once' && !input.expiresAt) {
     throw new Error('a "once" credential grant requires expiresAt');
+  }
+  // A blank binding would read as "bound" and match no agent, or as
+  // "unbound", depending on who compares: refuse it instead.
+  if (input.agentId !== undefined && input.agentId.trim().length === 0) {
+    throw new Error('a credential grant agentId, when given, must not be empty');
   }
 }
 
@@ -237,17 +255,26 @@ export interface CredentialStore {
   /** @returns whether a row was actually revoked. */
   revokeGrant(id: CredentialGrantId, revokedBy: string): Promise<boolean>;
   /** Marks a `once` grant consumed. No-op-safe to call twice; the second call
-   *  returns `false` because nothing changed. */
+   *  returns `false` because nothing changed. Also `false` for a grant that
+   *  is revoked or has expired at `consumedAt`: the consume is the last gate
+   *  before a secret leaves, so a revocation that landed after the grant was
+   *  read still stops the use. */
   markGrantConsumed(id: CredentialGrantId, consumedAt: Date): Promise<boolean>;
   /**
    * The active (unrevoked, unexpired, unconsumed-if-`once`) grant for this
    * principal + credential, evaluated against `now`. `undefined` when none
    * exists — the caller (the broker) treats that as a refusal.
+   *
+   * ADR-0394 — the binding is matched exactly: with `agentId`, only a grant
+   * bound to that agent; without it, only a grant bound to no agent. A grant
+   * bound to one agent is never returned for another, or for a call that
+   * names none.
    */
   activeGrant(
     credentialId: CredentialId,
     principal: Principal,
     now: Date,
+    agentId?: string,
   ): Promise<CredentialGrant | undefined>;
 }
 
@@ -361,6 +388,7 @@ export class InMemoryCredentialStore implements CredentialStore {
       grantedBy: input.grantedBy,
       grantedAt: new Date(),
       expiresAt: input.expiresAt,
+      ...(input.agentId !== undefined ? { agentId: input.agentId } : {}),
     };
     this.grants.set(id, grant);
     return grant;
@@ -389,7 +417,8 @@ export class InMemoryCredentialStore implements CredentialStore {
 
   async markGrantConsumed(id: CredentialGrantId, consumedAt: Date): Promise<boolean> {
     const grant = this.grants.get(id);
-    if (!grant || grant.consumedAt) return false;
+    if (!grant || grant.consumedAt || grant.revokedAt) return false;
+    if (grant.expiresAt && grant.expiresAt.getTime() <= consumedAt.getTime()) return false;
     this.grants.set(id, { ...grant, consumedAt });
     return true;
   }
@@ -398,10 +427,13 @@ export class InMemoryCredentialStore implements CredentialStore {
     credentialId: CredentialId,
     principal: Principal,
     now: Date,
+    agentId?: string,
   ): Promise<CredentialGrant | undefined> {
-    for (const grant of this.grants.values()) {
+    // Newest first, like the Postgres store (`ORDER BY granted_at DESC`).
+    for (const grant of Array.from(this.grants.values()).reverse()) {
       if (grant.credentialId !== credentialId) continue;
       if (!principalsMatch(grant.principal, principal)) continue;
+      if (grant.agentId !== agentId) continue;
       if (isGrantActive(grant, now)) return grant;
     }
     return undefined;

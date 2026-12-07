@@ -104,6 +104,7 @@ describe('ingest error contract (#1477)', () => {
       'package.duplicate_version',
       'package.downgrade_blocked',
       'package.incompatible_core',
+      'package.grant_cleanup_failed',
     ]) {
       assert.equal(ingestFailureStatus(code), 409, code);
     }

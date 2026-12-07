@@ -2670,7 +2670,10 @@ readonly payload: unknown;
 export interface ToolsAccessor {
 register(spec: NativeToolSpec, handler: NativeToolHandler, options?: ToolRegistrationOptions): () => void;
 registerHandler(name: string, handler: NativeToolHandler, options?: ToolRegistrationOptions): () => void;
-invoke?(name: string, input: unknown): Promise<string>;
+invoke?(name: string, input: unknown, options?: ToolInvokeOptions): Promise<string>;
+}
+export interface ToolInvokeOptions {
+readonly agentId?: string;
 }
 export interface ToolRegistrationOptions {
 readonly promptDoc?: string;

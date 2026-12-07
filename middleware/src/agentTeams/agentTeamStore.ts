@@ -132,6 +132,25 @@ const MAX_INVITES_LISTED = 200;
 export const TEAM_INVITE_OPEN: readonly TeamInviteStatus[] = ['invited', 'already_present', 'needs_human', 'failed'];
 const OPEN_STATUSES_SQL = TEAM_INVITE_OPEN.map((status) => `'${status}'`).join(', ');
 
+/**
+ * #2459 N2 — appended to the detail of a row that ends while the kernel's
+ * request for the member was still open: `failed` (it timed out here and may
+ * still complete on the platform) and written within
+ * {@link INVITE_STILL_OPEN_WINDOW_MS}. A member bot that arrives shortly
+ * after for such a row came for a lead that is gone, and is taken out again.
+ * An older `failed` row is a request nobody answered; it is not marked, so a
+ * person who adds the bot later keeps it.
+ */
+export const INVITE_STILL_OPEN = 'the kernel request for the member was still open';
+/** How long a kernel request counts as still open (the co-invitation's arrival window). */
+export const INVITE_STILL_OPEN_WINDOW_MS = 10 * 60 * 1000;
+
+/** The SQL detail of an ending row: `detail`, marked when the request was still open. */
+function endDetailSql(detail: string): string {
+  return `CASE WHEN status = 'failed' AND updated_at > now() - interval '${String(INVITE_STILL_OPEN_WINDOW_MS)} milliseconds'
+    THEN ${detail} || '; ${INVITE_STILL_OPEN}' ELSE ${detail} END`;
+}
+
 function mapEdge(row: EdgeDbRow): TeamEdge {
   return {
     leadAgentId: row.lead_agent_id,
@@ -353,20 +372,61 @@ export class AgentTeamStore {
    * Note on one row what became of the member's bot after the room ended.
    * `removalPending`: the channel could not confirm the removal and may be
    * asked again; the mark keeps the time of the first such attempt.
+   * `takenOut`: the bot is out, the row no longer says the kernel has one there.
+   *
+   * Only an `ended` row is touched (#2459 N5): a removal takes up to the
+   * provider's timeout, and a lead that returned meanwhile has a fresh row
+   * that must not be overwritten from the old snapshot. When the bot is out
+   * and the row is fresh, that row only stops counting the bot as the
+   * kernel's (a person who adds it later keeps it); returns `true` then.
    */
   async noteOnInvite(
     record: Pick<TeamInviteRecord, 'channelType' | 'conversationId' | 'leadAgentId' | 'memberAgentId'>,
     detail: string,
     removalPending = false,
-  ): Promise<void> {
+    takenOut = false,
+  ): Promise<boolean> {
+    if (takenOut) {
+      const fresh = await this.pool.query(
+        `UPDATE conversation_team_invites SET brought_by_kernel = false, updated_at = now()
+          WHERE channel_type = $1 AND conversation_id = $2 AND lead_agent_id = $3 AND member_agent_id = $4
+            AND status <> 'ended' AND brought_by_kernel`,
+        [record.channelType, record.conversationId, record.leadAgentId, record.memberAgentId],
+      );
+      if ((fresh.rowCount ?? 0) > 0) return true;
+    }
     await this.pool.query(
       `UPDATE conversation_team_invites
           SET detail = $5,
               removal_pending_since = CASE WHEN $6 THEN COALESCE(removal_pending_since, now()) ELSE NULL END,
+              brought_by_kernel = CASE WHEN $7 THEN false ELSE brought_by_kernel END,
               updated_at = now()
-        WHERE channel_type = $1 AND conversation_id = $2 AND lead_agent_id = $3 AND member_agent_id = $4`,
-      [record.channelType, record.conversationId, record.leadAgentId, record.memberAgentId, detail, removalPending],
+        WHERE channel_type = $1 AND conversation_id = $2 AND lead_agent_id = $3 AND member_agent_id = $4
+          AND status = 'ended'`,
+      [record.channelType, record.conversationId, record.leadAgentId, record.memberAgentId, detail, removalPending, takenOut],
     );
+    return false;
+  }
+
+  /**
+   * #2459 N2 — an ended row whose member bot arrived late: the bot is the
+   * kernel's to take out. Written only while the row is still `ended`;
+   * `undefined` when a lead came back meanwhile.
+   */
+  async claimEndedForRemoval(
+    record: Pick<TeamInviteRecord, 'channelType' | 'conversationId' | 'leadAgentId' | 'memberAgentId'>,
+    detail: string,
+  ): Promise<TeamInviteRecord | undefined> {
+    const { rows } = await this.pool.query<InviteDbRow>(
+      `UPDATE conversation_team_invites
+          SET detail = $5, brought_by_kernel = true, removal_pending_since = NULL, updated_at = now()
+        WHERE channel_type = $1 AND conversation_id = $2 AND lead_agent_id = $3 AND member_agent_id = $4
+          AND status = 'ended'
+        RETURNING ${INVITE_COLUMNS}`,
+      [record.channelType, record.conversationId, record.leadAgentId, record.memberAgentId, detail],
+    );
+    const row = rows[0];
+    return row === undefined ? undefined : mapInvite(row);
   }
 
   /** Ended rows whose member the kernel still has to take out, marked within `maxAgeMs`. */
@@ -425,7 +485,7 @@ export class AgentTeamStore {
     const { rows } = await this.pool.query<InviteDbRow>(
       `UPDATE conversation_team_invites
           SET status = 'ended',
-              detail = CASE WHEN lead_agent_id = $3 THEN $4 ELSE $5 END,
+              detail = ${endDetailSql('CASE WHEN lead_agent_id = $3 THEN $4 ELSE $5 END')},
               invite_url = NULL,
               updated_at = now()
         WHERE channel_type = $1
@@ -446,7 +506,7 @@ export class AgentTeamStore {
     const { rows } = await this.pool.query<InviteDbRow>(
       `UPDATE conversation_team_invites
           SET status = 'ended',
-              detail = CASE WHEN lead_agent_id = $1 THEN $2 ELSE $3 END,
+              detail = ${endDetailSql('CASE WHEN lead_agent_id = $1 THEN $2 ELSE $3 END')},
               invite_url = NULL,
               updated_at = now()
         WHERE (lead_agent_id = $1 OR member_agent_id = $1)
@@ -476,7 +536,7 @@ export class AgentTeamStore {
   async endOfPair(leadAgentId: string, memberAgentId: string, detail: string): Promise<readonly TeamInviteRecord[]> {
     const { rows } = await this.pool.query<InviteDbRow>(
       `UPDATE conversation_team_invites
-          SET status = 'ended', detail = $3, invite_url = NULL, updated_at = now()
+          SET status = 'ended', detail = ${endDetailSql('$3::text')}, invite_url = NULL, updated_at = now()
         WHERE lead_agent_id = $1 AND member_agent_id = $2
           AND status IN (${OPEN_STATUSES_SQL})
         RETURNING ${INVITE_COLUMNS}`,

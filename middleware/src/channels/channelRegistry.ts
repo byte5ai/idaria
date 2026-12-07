@@ -1,4 +1,6 @@
 import { createPluginContext } from '../platform/pluginContext.js';
+import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import { pruneUndeclaredKernelCapabilityGrants } from '../platform/pluginKernelCapabilityGrants.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import { readSqlGrant, runDeclaredSqlBoot } from '../plugins/pluginSqlBoot.js';
 import { ChannelTypeClaims, scopeCoreApiToChannel } from './scopedCoreApi.js';
@@ -90,6 +92,10 @@ export interface ChannelRegistryDeps {
    * ungranted and no migration runs.
    */
   sqlGrantStore?: PluginSqlGrantStore;
+  /** ADR-0407 — operator grants of kernel capabilities without an agent:
+   *  handed to the plugin's context (read per call) and cleaned up at
+   *  activation for capabilities the installed manifest no longer declares. */
+  kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
   /** The installed package root of a channel, where its migrations live. */
   packagePathOf?: (agentId: string) => string | undefined;
   coreApi: CoreApi;
@@ -203,8 +209,18 @@ export class DefaultChannelRegistry implements ChannelRegistry {
         tag: 'channels',
       }));
 
+    await pruneUndeclaredKernelCapabilityGrants({
+      pluginId: agentId,
+      declared: this.deps.catalog.get(agentId)?.plugin.permissions_summary.kernel_capabilities ?? [],
+      store: this.deps.kernelCapabilityGrantStore,
+      log: (m) => console.log(m),
+      tag: 'channels',
+    });
     const ctx = createPluginContext({
       agentId,
+      ...(this.deps.kernelCapabilityGrantStore
+        ? { kernelCapabilityGrantStore: this.deps.kernelCapabilityGrantStore }
+        : {}),
       vault: this.deps.vault,
       registry: this.deps.installedRegistry,
       catalog: this.deps.catalog,

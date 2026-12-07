@@ -19,6 +19,14 @@
 //                        retired `extension` already is a system module, so
 //                        its move to `system-module` needs none.
 //
+//   adds_kernel_capabilities  (ADR-0407) the new version asks for a kernel
+//                        capability without an agent that the installed
+//                        version did not ask for. Confirming the update
+//                        GRANTS NOTHING: the capability stays "requested,
+//                        not granted" until the operator grants it on the
+//                        plugin's consent surface. The confirmation only
+//                        makes sure the update dialog showed the request.
+//
 // A plain version bump of an archetype plugin needs no confirmation.
 
 import { effectiveKind, type Plugin, type PluginArchetype } from '../api/admin-v1.js';
@@ -28,9 +36,11 @@ export type ArchetypeUpdateReason =
   | 'becomes_archetype'
   | 'descriptor_changed'
   | 'moves_database'
-  | 'becomes_system_module';
+  | 'becomes_system_module'
+  | 'adds_kernel_capabilities';
 
 type Described = Pick<Plugin, 'kind' | 'archetype'> & {
+  readonly permissions_summary?: Pick<Plugin['permissions_summary'], 'kernel_capabilities'>;
   readonly requires?: readonly string[];
   readonly optional_requires?: readonly string[];
 };
@@ -58,4 +68,20 @@ export function archetypeUpdateReasons(installed: Described, next: Described): A
   else if (enforcedPart(installed.archetype) !== enforcedPart(next.archetype)) reasons.push('descriptor_changed');
   if (ownsItsDatabase(next) && !ownsItsDatabase(installed)) reasons.push('moves_database');
   return reasons;
+}
+
+/** ADR-0407 — kernel capabilities the new version asks for and the installed
+ *  one did not, in the new version's declaration order. */
+export function addedKernelCapabilities(installed: Described, next: Described): string[] {
+  const before = new Set(installed.permissions_summary?.kernel_capabilities ?? []);
+  return (next.permissions_summary?.kernel_capabilities ?? []).filter((capability) => !before.has(capability));
+}
+
+/** Every reason an update of an installed plugin needs the operator's
+ *  explicit confirmation: the archetype/kind reasons and ADR-0407's. */
+export function updateConfirmationReasons(installed: Described, next: Described): ArchetypeUpdateReason[] {
+  const reasons = archetypeUpdateReasons(installed, next);
+  return addedKernelCapabilities(installed, next).length > 0
+    ? [...reasons, 'adds_kernel_capabilities']
+    : reasons;
 }

@@ -610,7 +610,11 @@ cleanup). NICHT für one-shot UI-Triggered Actions — dafür POST-Routes
 Bevorzugter Pfad für jeden Plugin-externen HTTP-Call. Manifest-deklarierte
 Hosts in `spec.network.outbound` werden zur Laufzeit gegen die fetch-URL
 gechecked; unknown hosts werfen `HttpForbiddenError`. Per-Plugin
-Rate-Limit (60 req/min) eingebaut.
+Rate-Limit eingebaut: 60 req/min (ein handgeschriebenes Manifest kann
+`permissions.network.rate_limit_per_minute` deklarieren, der Kern deckelt bei
+600; die Builder-Spec hat dafür kein Feld). TLS wird immer geprüft; für einen
+Host mit privater CA hinterlegt der Operator das Zertifikat pro Plugin und
+Host (ADR-0395), das Plugin kann das nicht.
 
 ```typescript
 if (ctx.http) {

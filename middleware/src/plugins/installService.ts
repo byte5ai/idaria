@@ -25,6 +25,7 @@ import type {
 import { isInstallableKind } from '../api/admin-v1.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
+import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
 import type { SecretVault } from '../secrets/vault.js';
 import {
   activationErrorCodeOf,
@@ -160,6 +161,9 @@ export interface InstallServiceDeps {
    */
   publicPathGrantStore?: PublicPathGrantStore;
   sqlGrantStore?: PluginSqlGrantStore;
+  /** ADR-0407 — kernel capabilities granted without an agent; purged on
+   *  uninstall so a reinstall is asked again. */
+  kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
   /** OM-95 — late-resolved orchestrator config store. Bindings are purged only
    *  on real uninstall; `onUninstall` also runs during `reactivate()`. */
   agentPluginBindingStore?: () => AgentPluginBindingStore | undefined;
@@ -543,6 +547,10 @@ export class InstallService {
     let hookError: ActivationFailure | undefined;
 
     try {
+      // ADR-0407 — a fresh install starts with no kernel-capability grant,
+      // whatever an earlier install under this id left behind (a purge at
+      // uninstall is best effort). Strict: a failure fails the install.
+      await this.deps.kernelCapabilityGrantStore?.revokeAllExcept(job.plugin_id, []);
       if (Object.keys(secrets).length > 0) {
         await this.deps.vault.setMany(job.plugin_id, secrets);
       }
@@ -649,7 +657,10 @@ export class InstallService {
       this.transition(job, 'active', 'Installation abgeschlossen', 'completed');
       return;
     }
-    if (activation.missing.length > 0) {
+    // ADR-0407 — an ungranted kernel capability never stops an activation,
+    // so it is not why one failed: granting it would not help.
+    const blocking = activation.missing.filter((grant) => grant.kind !== 'kernel_capability');
+    if (blocking.length > 0) {
       this.transition(
         job,
         'errored',
@@ -1089,6 +1100,17 @@ export class InstallService {
     } catch (err) {
       console.error(
         `[install] SQL grant purge failed for ${agentId}:`,
+        err instanceof Error ? err.message : err,
+      );
+    }
+    try {
+      const removed = await this.deps.kernelCapabilityGrantStore?.revokeAllForPlugin(agentId);
+      if (removed) {
+        console.log(`[install] removed ${String(removed)} kernel-capability grant(s) for ${agentId}`);
+      }
+    } catch (err) {
+      console.error(
+        `[install] kernel-capability grant purge failed for ${agentId}:`,
         err instanceof Error ? err.message : err,
       );
     }

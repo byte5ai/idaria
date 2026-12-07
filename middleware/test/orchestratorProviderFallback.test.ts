@@ -259,10 +259,13 @@ describe('fallback scope across the tool loop (#1033 W3, advisor round)', () => 
   it('a CROSS-provider fallback is not taken after iteration 0 — the error propagates', async () => {
     const seen: LlmRequest[] = [];
     const orchestrator = build({ provider: 'openai', model: 'gpt-5.5' }, seen);
-    await assert.rejects(
-      orchestrator.runTurn({ userMessage: 'hallo', sessionScope: 's-x' }),
-      /rate_limit_error/,
-    );
+    // ADR-0404 — the `memory` call of iteration 0 committed, so the
+    // propagated failure ends the turn degraded instead of rejecting; the
+    // cause stays on the run trace.
+    const result = await orchestrator.runTurn({ userMessage: 'hallo', sessionScope: 's-x' });
+    assert.equal(result.degraded, true);
+    assert.deepEqual(result.committedTools, ['memory']);
+    assert.match(result.runTrace?.error ?? '', /rate_limit_error/);
     assert.equal(seen.length, 0, 'the other-wire provider never saw the transcript');
   });
 

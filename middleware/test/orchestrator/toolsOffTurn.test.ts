@@ -6,6 +6,8 @@
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
+import { isChatTurnError } from '../../packages/harness-channel-sdk/src/chatTurnError.js';
+
 import type {
   LlmProvider,
   LlmRequest,
@@ -125,7 +127,11 @@ describe('toolsOff turns (#2217)', () => {
     const seen: LlmRequest[] = [];
     await assert.rejects(
       orchestratorWith(seen, toolUseResponse).chat({ userMessage: 'go', toolsOff: true }),
-      (err: unknown) => err instanceof ToolsOffViolationError || /without tools/.test(String(err)),
+      // ADR-0404 — `chat()` rejects with a ChatTurnError; the class is its cause.
+      (err: unknown) => {
+        const cause = (err as { cause?: unknown }).cause;
+        return isChatTurnError(err) && (cause instanceof ToolsOffViolationError || /without tools/.test(String(cause)));
+      },
     );
     assert.equal(seen.length, 1, 'no second request: nothing was dispatched to answer');
   });

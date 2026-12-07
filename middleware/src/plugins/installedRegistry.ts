@@ -16,6 +16,7 @@ import type {
   ISO8601,
   PluginInstallOrigin,
 } from '../api/admin-v1.js';
+import type { StoredTlsTrustEntry } from '../platform/pluginTlsTrust.js';
 import { toActivationFailure, type ActivationFailure } from './activationFailure.js';
 
 /**
@@ -81,6 +82,13 @@ export interface InstalledAgent {
    *  meantime) and the entry can be auto-reset to 'active'. Cleared
    *  on success or via `clearActivationError`. */
   unresolved_requires?: string[];
+  /** ADR-0395 — operator-set TLS trust of `ctx.http`, one entry per host.
+   *  Deliberately NOT inside `config`: `ctx.config` reads and writes only
+   *  `config`, so a plugin can neither see nor change which certificates the
+   *  operator trusts for it. Written only by the grants route
+   *  (`routes/runtimeGrants.ts`), read through `readStoredTlsTrust`
+   *  (`platform/pluginTlsTrust.ts`), gone with the entry on uninstall. */
+  http_tls_trust?: StoredTlsTrustEntry[];
 }
 
 /** Number of consecutive activation failures tolerated before the entry is

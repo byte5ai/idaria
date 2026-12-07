@@ -404,7 +404,7 @@ describe('operator teams router (ADR-0384)', () => {
       {
         member: 'accounting',
         grants: ['plugin:@acme/integration-odoo'],
-        systems: [{ key: 'plugin:@acme/integration-odoo', name: 'Odoo' }],
+        systems: [{ key: 'plugin:@acme/integration-odoo', name: 'Odoo', read: true, write: true }],
       },
     ]);
     assert.equal(teams.edges.length, 0, 'nothing was written');
@@ -416,7 +416,7 @@ describe('operator teams router (ADR-0384)', () => {
     // Confirmed: written, and the confirmation is audited.
     audits = [];
     // ADR-0388 — a token for other checks than apply now holds the request again.
-    const wrong = await put('management', 'accounting', { confirmBroadReach: true, confirmToken: 'brc1:other' });
+    const wrong = await put('management', 'accounting', { confirmBroadReach: true, confirmToken: 'brc2:other' });
     assert.equal(wrong.status, 409);
     assert.equal((await json(wrong))['staleConfirmation'], true);
     assert.equal(teams.edges.length, 1, 'only hr was written');

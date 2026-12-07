@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — superseded in part by [ADR-0394](0394-a-personal-credential-is-used-through-the-broker-under-its-owners-grant-for-one-agent.md) (the broker also serves a `personal` credential that carries its owner's egress declaration; a grant from an approved ask is bound to the asking agent)
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers (recorded retroactively from the code on main); issue

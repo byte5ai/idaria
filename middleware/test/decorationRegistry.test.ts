@@ -27,6 +27,7 @@ const EXPECTED_IDS = [
   'mcp_input_form',
   'routine_list',
   'answer_details',
+  'turn_error_details',
 ];
 
 describe('decoration registry', () => {
