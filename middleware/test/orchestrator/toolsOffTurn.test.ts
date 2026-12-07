@@ -7,6 +7,8 @@ import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import { isChatTurnError } from '../../packages/harness-channel-sdk/src/chatTurnError.js';
+import { turnFailureCauseOf } from '../../packages/harness-orchestrator/src/turnFailure.js';
+import { causeOf } from '../_helpers/turnFailureCause.js';
 
 import type {
   LlmProvider,
@@ -141,7 +143,8 @@ describe('toolsOff turns (#2217)', () => {
     let refused = false;
     try {
       for await (const ev of orchestratorWith(seen, toolUseResponse).chatStream({ userMessage: 'go', toolsOff: true })) {
-        if (ev.type === 'error' && /without tools/.test(JSON.stringify(ev))) refused = true;
+        // ADR-0404 — the refusal is the event's server-side cause.
+        if (ev.type === 'error' && /without tools/.test(String(causeOf(turnFailureCauseOf(ev))))) refused = true;
       }
     } catch (err) {
       refused = err instanceof ToolsOffViolationError || /without tools/.test(String(err));

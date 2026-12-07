@@ -715,7 +715,9 @@ jobs:
           # 0136; postgresCredentialAskStore.pg +3, postgresCredentialStore.pg
           # +2, credentialGrantAgentBindingMigration.pg 2); measured on a
           # fresh database.
-          PG_TEST_FLOOR: '952'
+          # 952 → 969: main measured ran=969 skipped=0 (CI run 47808787403 at
+          # a62ef8ad; earlier runs 962, 962, 957) after the Sweep 5 merges.
+          PG_TEST_FLOOR: '969'
         run: |
           set -euo pipefail
           shopt -s nullglob
