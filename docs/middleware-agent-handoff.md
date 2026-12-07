@@ -12452,6 +12452,17 @@ geändert hat, steht unten in „S3b: Contract-Schritt“.
   (`permissions.network.rate_limit_per_minute`, Deckel 600, Standard 60,
   sichtbar als `permissions_summary.network_rate_limit_per_minute`);
   `src/platform/httpRateLimit.ts`.
+- **Redirects von `ctx.http`** (`src/platform/httpRedirect.ts`). Der HTTP-Client
+  folgt keinem Redirect selbst. `ctx.http` fragt mit `redirect: 'manual'` und
+  geht Station für Station; jede Station durchläuft vor dem Request dieselben
+  Prüfungen wie die erste URL (Schema, Raum-Verbot, Modell-Sperre, Allow-List
+  bzw. Adressprüfung in `public-web`). Höchstens 10 Stationen
+  (`MAX_REDIRECT_HOPS`), ein Aufruf kostet eine Einheit des Budgets. Methode
+  und Body nach Fetch-Standard; beim Wechsel der Origin bleiben
+  `authorization`, `cookie`, `proxy-authorization` und `host` zurück.
+  `redirect: 'manual'` und `'error'` des Aufrufers gelten unverändert;
+  `res.redirected` und `res.url` stimmen weiter. Tests:
+  `test/httpAccessorRedirect.test.ts`.
 
 ### `claude-cli` (`run_loop`)
 

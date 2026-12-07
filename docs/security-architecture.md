@@ -972,6 +972,22 @@ not read).
   capped at 600 per minute, 60 without a declaration, shown as
   `permissions_summary.network_rate_limit_per_minute`.
 
+- **Redirects of `ctx.http`** (`src/platform/httpRedirect.ts`). The HTTP
+  client never follows a redirect by itself. `ctx.http` asks for
+  `redirect: 'manual'` and follows hop by hop; every hop passes the checks of
+  a first URL before a request is sent to it: scheme, room host prohibition,
+  model endpoint block, the allow-list (or, in `public-web` mode, the address
+  check, at connect time through the guarded dispatcher as well). A hop that
+  fails a check throws the same error a first URL would, and no request
+  reaches it. At most 10 hops per call; one call costs one unit of the
+  budget. Method and body follow the Fetch standard (303, and POST on
+  301/302, become GET without body; 307/308 repeat the request). A hop to
+  another origin leaves `authorization`, `cookie`, `proxy-authorization` and
+  an explicit `host` header behind; other custom headers travel on, so a
+  credential in a custom header still reaches every named host a redirect
+  leads to. A caller's own `redirect: 'manual'` or `'error'` stands. The
+  returned response reads `redirected: true` and the last hop's `url`.
+
 Residual risks of the sandbox (in-process, a policy, not a boundary against
 hostile code): a plugin that imports its own `undici` or opens sockets with
 `node:net`/`node:tls` directly is not seen (integration-odoo did so with
