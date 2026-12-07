@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-07
 - **Deciders:** Owner decision of 2026-12-07 (issue sweep 5, #2461): A+B, and the existing
