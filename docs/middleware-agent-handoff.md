@@ -183,7 +183,11 @@ src/
   Übersetzen nach Teilfehler liefert den Rest. Das Modell kann keine Verfügbarkeit setzen und
   nichts gewähren, was nicht installiert ist (`sanitizeModelPlan`). Team-Schritte brauchen die
   Team-Beziehung (`teams` im Inventar und `compile: { teamRequest: teamMemberRequest }` in `createOperatorWorkforceRouter`, Route `PUT /agents/:lead/team/members/:member`); ohne sie
-  stehen sie mit `request: null` in der Liste. Audit: `workforce.plan_generate`.
+  stehen sie mit `request: null` in der Liste. Audit: `workforce.plan_generate`, auch für
+  abgebrochene (Client weg, Operator-Job abgebrochen oder abgelaufen) und gescheiterte Läufe
+  (Planer-Timeout, Modellfehler, unlesbare Antwort, zu groß) mit `outcome`
+  `generated`/`aborted`/`failed`, `error_code` und `attempts` (begonnene Modellaufrufe, `0` ohne
+  Aufruf); der Prompt nur als Länge und SHA-256.
   **Systeme verbinden:** Das Inventar trägt je Fähigkeit einen `state` (Readiness des Stores,
   `readinessOf`) und nimmt Pakete auf, die der Store nur anbietet (`listOfferedPlugins`,
   `not_installed`). Nicht verbundene Systeme sind Warnungen (`capability_not_installed`,

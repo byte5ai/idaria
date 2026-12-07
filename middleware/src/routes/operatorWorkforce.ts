@@ -189,37 +189,61 @@ export function createOperatorWorkforceRouter(options: OperatorWorkforceRouterOp
       // Held while the model is asked, released once its calls ended or were
       // cancelled (ADR-0399), so one operator never runs two plans at once.
       if (operator !== undefined) planning.add(operator);
-      let result: Awaited<ReturnType<typeof generateWorkforcePlan>>;
+      // The prompt itself stays out of the audit; its hash ties a run to it.
+      // Every run that reached the model step is recorded, also one that was
+      // aborted or failed, because model calls may have been made (#2533);
+      // `attempts` says how many (0 when the inventory or draft was too large).
+      const audit = (outcome: Record<string, unknown>): Promise<void> =>
+        options
+          .recordAudit?.({
+            actor,
+            action: 'workforce.plan_generate',
+            target: 'workforce:plan',
+            after: {
+              model: model.modelId,
+              prompt_chars: body.prompt.length,
+              prompt_sha256: createHash('sha256').update(body.prompt, 'utf8').digest('hex'),
+              follow_up: draft !== undefined,
+              ...outcome,
+            },
+          })
+          .catch((err: unknown) => {
+            console.error('[security-audit] workforce.plan_generate could not be recorded:', err instanceof Error ? err.message : err);
+          }) ?? Promise.resolve();
+      let run: { ok: true; result: Awaited<ReturnType<typeof generateWorkforcePlan>> } | { ok: false; err: unknown };
       try {
-        result = await generateWorkforcePlan({
-          prompt: body.prompt,
-          ...(draft?.plan ? { draft: draft.plan } : {}),
-          inventory,
-          model,
-          signal,
-        });
+        run = {
+          ok: true,
+          result: await generateWorkforcePlan({
+            prompt: body.prompt,
+            ...(draft?.plan ? { draft: draft.plan } : {}),
+            inventory,
+            model,
+            signal,
+          }),
+        };
+      } catch (err) {
+        run = { ok: false, err };
       } finally {
         if (operator !== undefined) planning.delete(operator);
       }
-      // The prompt itself stays out of the audit; its hash ties a plan to it.
-      await options
-        .recordAudit?.({
-          actor,
-          action: 'workforce.plan_generate',
-          target: 'workforce:plan',
-          after: {
-            model: result.modelId,
-            attempts: result.attempts,
-            prompt_chars: body.prompt.length,
-            prompt_sha256: createHash('sha256').update(body.prompt, 'utf8').digest('hex'),
-            follow_up: draft !== undefined,
-            agents: result.plan.agents.map((agent) => agent.slug),
-            blocked: hasBlockingIssue(result.issues),
-          },
-        })
-        .catch((err: unknown) => {
-          console.error('[security-audit] workforce.plan_generate could not be recorded:', err instanceof Error ? err.message : err);
+      if (!run.ok) {
+        const { err } = run;
+        await audit({
+          outcome: signal.aborted ? 'aborted' : 'failed',
+          error_code: err instanceof WorkforcePlanGenerationError ? `workforce.${err.code}` : 'workforce.internal_error',
+          // Unknown for an error from outside the generator.
+          attempts: err instanceof WorkforcePlanGenerationError ? err.modelCalls : null,
         });
+        throw err;
+      }
+      const { result } = run;
+      await audit({
+        outcome: 'generated',
+        attempts: result.attempts,
+        agents: result.plan.agents.map((agent) => agent.slug),
+        blocked: hasBlockingIssue(result.issues),
+      });
       res.json(respond(result.plan, result.issues, inventory));
     } catch (err) {
       if (err instanceof WorkforcePlanGenerationError) {

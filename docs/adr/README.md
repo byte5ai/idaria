@@ -67,7 +67,7 @@ that date.
 
 | #    | Title                                                              | Status   | Date       |
 | ---- | ------------------------------------------------------------------ | -------- | ---------- |
-| 0001 | [Plugin distribution via signed ZIP packages](0001-plugin-distribution-via-signed-zip.md) | Accepted | 2026-06-03 |
+| 0001 | [Plugin distribution via signed ZIP packages](0001-plugin-distribution-via-signed-zip.md) — "signed" means SHA-256-pinned; no publisher signature exists (see its implementation note) | Accepted | 2026-06-03 |
 | 0002 | [MIT license for the open-source core](0002-mit-license-for-oss-core.md) | Accepted | 2026-06-03 |
 | 0003 | [Capability-based, multi-provider middleware](0003-capability-based-multi-provider-middleware.md) | Accepted; Superseded in part by 0053 | 2026-06-03 |
 | 0004 | [Knowledge graph as the agent memory substrate](0004-knowledge-graph-as-memory-substrate.md) | Accepted | 2026-06-03 |

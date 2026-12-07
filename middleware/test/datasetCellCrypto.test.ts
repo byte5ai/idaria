@@ -71,9 +71,17 @@ describe('cell crypto primitive', () => {
     const t = encryptCell(KEY, 'E-Mail', 'anna@example.com');
     assert.equal(decryptCell({ ...KEY, ownerIdariaUserId: 'user-2' }, 'E-Mail', t), undefined);
     assert.equal(decryptCell(KEY, 'Telefon', t), undefined);
-    const body = t.slice(ENCRYPTED_CELL_PREFIX.length);
-    const flipped = body.slice(0, -2) + (body.endsWith('A') ? 'BB' : 'AA');
-    assert.equal(decryptCell(KEY, 'E-Mail', `${ENCRYPTED_CELL_PREFIX}${flipped}`), undefined);
+    // Flip bits in the decoded bytes, not in the base64 text: the last base64
+    // character may carry padding bits the decoder ignores (#2505).
+    const raw = Buffer.from(t.slice(ENCRYPTED_CELL_PREFIX.length), 'base64url');
+    const tamper = (index: number): string => {
+      const copy = Buffer.from(raw);
+      copy[index] = (copy[index] ?? 0) ^ 0x01;
+      return `${ENCRYPTED_CELL_PREFIX}${copy.toString('base64url')}`;
+    };
+    assert.equal(decryptCell(KEY, 'E-Mail', tamper(raw.length - 1)), undefined, 'ciphertext');
+    assert.equal(decryptCell(KEY, 'E-Mail', tamper(12)), undefined, 'auth tag');
+    assert.equal(decryptCell(KEY, 'E-Mail', tamper(0)), undefined, 'IV');
     assert.equal(decryptCell(KEY, 'E-Mail', 'enc1:tooshort'), undefined);
     assert.equal(decryptCell(KEY, 'E-Mail', 'plain'), undefined);
   });

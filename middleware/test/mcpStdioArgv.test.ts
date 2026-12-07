@@ -11,7 +11,7 @@ import {
   mcpRowToConfig,
   stdioArgvFromRow,
   unfilledMcpPlaceholders,
-  withStoredStdioArgv,
+  pluginMcpConfig,
 } from '../src/agents/subAgentToolHydration.js';
 
 /**
@@ -73,13 +73,10 @@ describe('stdio MCP argv (#2531)', () => {
     assert.deepEqual(stdioArgvFromRow('srv {args}', { args: '--a --b' }), ['srv', '--a --b']);
   });
 
-  it('gives a plugin-built stdio config the stored row argv (ctx.mcp)', () => {
+  it('gives a plugin call the stored row argv (ctx.mcp)', () => {
     const stored = stdioRow('srv --v {v}', { v: 'x y' });
-    const pluginCfg = { id: stored.id, name: stored.name, transport: 'stdio' as const, endpoint: 'srv --v {v}' };
-    assert.deepEqual(withStoredStdioArgv(pluginCfg, stored).argv, ['srv', '--v', 'x y']);
-    assert.equal(withStoredStdioArgv(pluginCfg, undefined), pluginCfg);
-    const httpCfg = { ...pluginCfg, transport: 'http' as const };
-    assert.equal(withStoredStdioArgv(httpCfg, stored), httpCfg);
+    assert.deepEqual(pluginMcpConfig(stored.id, [stored])?.argv, ['srv', '--v', 'x y']);
+    assert.equal(pluginMcpConfig('other-id', [stored]), undefined);
   });
 
   it('never fills a placeholder from Object.prototype', () => {
