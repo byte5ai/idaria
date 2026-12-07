@@ -52,7 +52,7 @@ describe('team reach confirmation', () => {
     assert.equal(gate.body.reach.broad, false);
     // What everyone would reach: the member's grants and the systems they open.
     assert.deepEqual(gate.body.exposed, [
-      { member: 'hr', grants: [`plugin:${ODOO}`], systems: [{ key: `plugin:${ODOO}`, name: 'Odoo' }] },
+      { member: 'hr', grants: [`plugin:${ODOO}`], systems: [{ key: `plugin:${ODOO}`, name: 'Odoo', read: true, write: true }] },
     ]);
     assert.match(gate.body.message, /confirmBroadReach/);
   });
@@ -122,7 +122,7 @@ describe('a grant to a member of a lead everyone may use', () => {
     assert.equal(body.slug, 'hr');
     assert.deepEqual(body.leads, ['management']);
     assert.deepEqual(body.exposed, [
-      { member: 'hr', grants: [`plugin:${ODOO}`], systems: [{ key: `plugin:${ODOO}`, name: 'Odoo' }] },
+      { member: 'hr', grants: [`plugin:${ODOO}`], systems: [{ key: `plugin:${ODOO}`, name: 'Odoo', read: true, write: true }] },
     ]);
   });
 
@@ -252,7 +252,7 @@ describe('ADR-0388: a confirmation is tied to the checks that were shown', () =>
 
   it('passes when the token is for what applies now', async () => {
     const token = await tokenOf(['management'], [ODOO]);
-    assert.match(token, /^brc1:[0-9a-f]{64}$/);
+    assert.match(token, /^brc2:[0-9a-f]{64}$/);
     const gate = await grant({ confirmed: true, confirmToken: token, leads: ['management'], plugins: [ODOO] });
     assert.equal(gate.ok, true);
   });
@@ -287,6 +287,35 @@ describe('ADR-0388: a confirmation is tied to the checks that were shown', () =>
     const reworded = body.changes.map((check) => ({ ...check, message: 'something else' }));
     assert.equal(confirmTokenOf(reworded), body.confirmToken);
     assert.equal(confirmTokenOf([...body.changes].reverse()), body.confirmToken);
+  });
+
+  it('#2459 2e — binds read and write per system, and the kernel capabilities shown', async () => {
+    const gate = await grant({ confirmed: false, leads: ['management'], plugins: [ODOO] });
+    if (gate.ok) return;
+    const body = gate.body as BroadReachRefusalBody;
+    const first = body.changes[0];
+    assert.ok(first && first.reach.systems.length > 0);
+    const flipped = body.changes.map((check) => ({
+      ...check,
+      reach: { ...check.reach, systems: check.reach.systems.map((s) => ({ ...s, write: !s.write })) },
+    }));
+    assert.notEqual(confirmTokenOf(flipped), body.confirmToken, 'a write added on a reached system changes the token');
+    const withKernel = body.changes.map((check) => ({
+      ...check,
+      reach: { ...check.reach, kernel_capabilities: [{ id: 'kernel:sandbox', name: 'Code sandbox', tools: ['execute'] }] },
+    }));
+    assert.notEqual(confirmTokenOf(withKernel), body.confirmToken);
+    // …and per exposed member too, not only for the first reach shown.
+    const exposedFlip = body.changes.map((check) => ({
+      ...check,
+      exposed: (check.exposed ?? []).map((entry) => ({
+        ...entry,
+        systems: entry.systems.map((s) => ({ ...s, write: !s.write })),
+      })),
+    }));
+    if (body.changes.some((check) => (check.exposed ?? []).some((entry) => entry.systems.length > 0))) {
+      assert.notEqual(confirmTokenOf(exposedFlip), body.confirmToken);
+    }
   });
 
   it('without a token an older client confirms what applies now; with nothing left to confirm a token is no obstacle', async () => {

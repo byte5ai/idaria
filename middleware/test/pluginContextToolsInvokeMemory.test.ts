@@ -26,6 +26,7 @@ import { createPluginContext } from '../src/platform/pluginContext.js';
 type CtxOpts = Parameters<typeof createPluginContext>[0];
 
 const PLUGIN_ID = 'caller';
+const DYNAMICS_PLUGIN_ID = 'dynamics';
 const SECRET_PATH = '/memories/orchestrators/other-agent/secret.md';
 const SECRET = 'TOP-SECRET-OTHER-AGENT';
 
@@ -53,7 +54,9 @@ function makeCatalog(memoryPermission: boolean): PluginCatalog {
       graph_writes: [],
       network_outbound: [],
     },
-    depends_on: [],
+    // ADR-0393 — outside a turn another plugin's tool runs only for a
+    // declared dependant.
+    depends_on: [DYNAMICS_PLUGIN_ID],
     provides: [],
     requires: [],
   } as unknown as Plugin;
@@ -90,7 +93,10 @@ async function makeHarness(opts: {
   const registryMemoryCalls: unknown[] = [];
   const registryOtherCalls: unknown[] = [];
   const rootHandler = new MemoryToolHandler(rootStore);
-  const entries = new Map<string, { handler: (input: unknown) => Promise<string>; modelDispatchOnly?: boolean }>([
+  const entries = new Map<
+    string,
+    { handler: (input: unknown) => Promise<string>; modelDispatchOnly?: boolean; agentId?: string }
+  >([
     [
       // #2319 — a kernel tool that only the model's own tool loop may run.
       'credential_request',
@@ -118,6 +124,7 @@ async function makeHarness(opts: {
           registryOtherCalls.push(input);
           return 'fetchxml-result';
         },
+        agentId: DYNAMICS_PLUGIN_ID,
       },
     ],
   ]);

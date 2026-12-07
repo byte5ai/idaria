@@ -48,7 +48,7 @@ import type { ConsultationTurnState } from './consultation/consultTool.js';
  *   (unit tests, ad-hoc invocations) so callers never need a guard.
  */
 /**
- * The graph boundary of a turn whose agent restricts it (see
+ * The graph read boundary of a turn (see
  * `TurnContextValue.graphReadScope`):
  *  - `conversation` (`enforce-strict`): turns of this graph scope only;
  *    `scope: null` = none.
@@ -391,13 +391,15 @@ export interface TurnContextValue {
    */
   memoryFileRead?: { value: boolean };
   /**
-   * Which turns of the knowledge graph this turn may read, set once the
-   * kernel has bound the turn's context memory (`enforce-strict`, `members`).
-   * Read by every graph read that is not the kernel's own recall — today the
-   * plugin `KnowledgeGraphAccessor` — so a domain tool cannot search past the
-   * boundary the recall legs keep. Empty box = unrestricted (every other
-   * mode). Mutable holder for the same shallow-copy reason as
-   * {@link memoryFileRead}.
+   * Which turns of the knowledge graph this turn may read ({@link
+   * GraphReadScope}), set in every context-memory mode once the kernel has
+   * bound the turn's memory. Read by graph and process reads outside the
+   * kernel's own recall (the plugin `KnowledgeGraphAccessor`, the bounded
+   * plugin services, the process tools), so a domain tool cannot search past
+   * the boundary the recall legs keep. An empty box is not a grant: plugin
+   * turn reads throw `GraphServiceRefusedError` (`no-boundary`, ADR-0044) and
+   * the process tools see none. Mutable holder for the same shallow-copy
+   * reason as {@link memoryFileRead}.
    */
   graphReadScope?: { value?: GraphReadScope };
   /**
@@ -522,6 +524,91 @@ export interface SubAgentMemoryHandler {
 }
 
 const storage = new AsyncLocalStorage<TurnContextValue>();
+
+/**
+ * The grant check of the agent a turn belongs to (`Orchestrator.isToolGranted`,
+ * `Orchestrator.holdsPlugin`).
+ */
+export interface AgentTurnGrants {
+  isToolGranted(name: string, pluginId: string | undefined, orchestratorScope?: string): boolean;
+  /** Whether the agent holds the plugin: its tools are part of the agent's envelope. */
+  holdsPlugin(pluginId: string): boolean;
+}
+
+/**
+ * ADR-0393 — whose turn the current call runs in, as the KERNEL established
+ * it. Kept in a store of its own, private to this module, and deliberately
+ * not in {@link TurnContextValue}: that object is shared with plugins (the
+ * `turnContext` service) and is no authority for whose turn it is.
+ *
+ * `null` marks a stretch that is outside every agent turn although one is on
+ * the stack: one agent's turn asking another agent ({@link outsideAgentTurn}).
+ */
+interface AgentTurnState {
+  readonly grants: AgentTurnGrants;
+  /** False once the turn ended: work that outlives the turn is not the agent's. */
+  active: boolean;
+}
+
+const agentTurnStorage = new AsyncLocalStorage<AgentTurnState | null>();
+
+/** One agent turn the kernel opened ({@link openAgentTurn}). */
+export interface AgentTurn {
+  /** Runs `fn` inside the turn. */
+  run<T>(fn: () => T): T;
+  /** Ends the turn. Whatever was started inside it stops counting as the agent's. */
+  end(): void;
+}
+
+/**
+ * Opens a turn of the agent whose grant check is `grants`. Kernel code only:
+ * this is not a method of the published `turnContext` service.
+ */
+export function openAgentTurn(grants: AgentTurnGrants): AgentTurn {
+  const state: AgentTurnState = { grants, active: true };
+  return {
+    run: (fn) => agentTurnStorage.run(state, fn),
+    end: () => {
+      state.active = false;
+    },
+  };
+}
+
+/**
+ * Runs `fn` outside every agent turn. For the kernel code that lets one
+ * agent's turn ask another agent: what the asked agent does before and after
+ * its own turn opens is not the asker's.
+ */
+export function outsideAgentTurn<T>(fn: () => T): T {
+  return agentTurnStorage.run(null, fn);
+}
+
+/** The grant check of the agent whose running turn the current call is in. */
+export function currentAgentTurn(): { readonly grants: AgentTurnGrants } | undefined {
+  const state = agentTurnStorage.getStore();
+  return state?.active === true ? { grants: state.grants } : undefined;
+}
+
+/**
+ * Which agent turn the current call was started in, ended or not: an opaque
+ * identity to compare with `===`. `undefined` where no agent turn is on the
+ * stack, `null` inside {@link outsideAgentTurn}.
+ */
+export function currentAgentTurnKey(): object | null | undefined {
+  return agentTurnStorage.getStore();
+}
+
+/**
+ * {@link turnContext.runGenerator} for an agent turn: every advance of the
+ * generator runs inside `agentTurn` and inside the turn scope `value`.
+ */
+export function runGeneratorInAgentTurn<T>(
+  agentTurn: AgentTurn,
+  value: TurnContextValue,
+  makeGenerator: () => AsyncGenerator<T>,
+): AsyncGenerator<T> {
+  return runGeneratorInContext(value, makeGenerator, agentTurn.run);
+}
 
 export const turnContext = {
   /** Runs `fn` with `value` as the active turn. Use from regular async fns. */
@@ -737,14 +824,17 @@ export function currentAgentTurnExecutionContext():
 async function* runGeneratorInContext<T>(
   value: TurnContextValue,
   makeGenerator: () => AsyncGenerator<T>,
+  /** An outer scope every advance runs in as well (an agent turn). */
+  outer: <R>(fn: () => R) => R = (fn) => fn(),
 ): AsyncGenerator<T> {
+  const inScope = <R>(fn: () => R): R => outer(() => storage.run(value, fn));
   // Create inside the scope too: a factory that reads the context eagerly
   // (before its first yield) then behaves the same as one that reads it later.
-  const inner = storage.run(value, makeGenerator);
+  const inner = inScope(makeGenerator);
   let exhausted = false;
   try {
     for (;;) {
-      const step = await storage.run(value, () => inner.next());
+      const step = await inScope(() => inner.next());
       if (step.done) {
         exhausted = true;
         return;
@@ -768,7 +858,7 @@ async function* runGeneratorInContext<T>(
     // still gets the original reason.
     if (!exhausted) {
       try {
-        await storage.run(value, async () => {
+        await inScope(async () => {
           await inner.return(undefined);
         });
       } catch (err: unknown) {

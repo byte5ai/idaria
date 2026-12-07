@@ -20,6 +20,7 @@ import type {
 
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import type { AgentRoomPresence, TeamEdge, TeamInviteInput, TeamInviteRecord } from '../src/agentTeams/agentTeamStore.js';
+import { INVITE_STILL_OPEN } from '../src/agentTeams/agentTeamStore.js';
 import { TEAM_INVITE_ACTOR, TeamCoInvite, type TeamCoInviteDeps } from '../src/agentTeams/teamCoInvite.js';
 
 const CHANNEL = 'testchat';
@@ -57,6 +58,11 @@ function setup(world: World) {
   const removals: CoInviteRemovalRequest[] = [];
   let roomChanges = 0;
   const audits: AuditEntryInput[] = [];
+  // As the store: a row that ends while the kernel's request was still open is marked (#2459 N2).
+  const endDetail = (record: TeamInviteRecord, detail: string): string =>
+    record.status === 'failed' && clock.now - record.updatedAt.getTime() <= 10 * 60_000
+      ? `${detail}; ${INVITE_STILL_OPEN}`
+      : detail;
   const keyOf = (r: Pick<TeamInviteRecord, 'leadAgentId' | 'memberAgentId'>): string =>
     `${r.leadAgentId}>${r.memberAgentId}`;
   const store: TeamCoInviteDeps['store'] = {
@@ -84,7 +90,7 @@ function setup(world: World) {
         const inRoom = rooms.includes(record.conversationId) || (record.scopeId !== null && rooms.includes(record.scopeId));
         const settled = OPEN.includes(record.status);
         if (!inRoom || !settled || (record.leadAgentId !== agentId && record.memberAgentId !== agentId)) continue;
-        const next = { ...record, status: 'ended' as const, detail: record.leadAgentId === agentId ? asLead : asMember };
+        const next = { ...record, status: 'ended' as const, updatedAt: new Date(clock.now), detail: endDetail(record, record.leadAgentId === agentId ? asLead : asMember) };
         records.set(key, next);
         ended.push(next);
       }
@@ -95,7 +101,7 @@ function setup(world: World) {
       for (const [key, record] of records) {
         const settled = OPEN.includes(record.status);
         if (!settled || (record.leadAgentId !== agentId && record.memberAgentId !== agentId)) continue;
-        const next = { ...record, status: 'ended' as const, detail: record.leadAgentId === agentId ? asLead : asMember };
+        const next = { ...record, status: 'ended' as const, updatedAt: new Date(clock.now), detail: endDetail(record, record.leadAgentId === agentId ? asLead : asMember) };
         records.set(key, next);
         ended.push(next);
       }
@@ -105,7 +111,7 @@ function setup(world: World) {
       const key = `${leadAgentId}>${memberAgentId}`;
       const record = records.get(key);
       if (!record || !OPEN.includes(record.status)) return [];
-      const next = { ...record, status: 'ended' as const, detail };
+      const next = { ...record, status: 'ended' as const, updatedAt: new Date(clock.now), detail: endDetail(record, detail) };
       records.set(key, next);
       return [next];
     },
@@ -113,10 +119,26 @@ function setup(world: World) {
       [...records.values()].filter(
         (record) => record.memberAgentId === memberAgentId && (record.status === 'invited' || record.status === 'already_present'),
       ),
-    noteOnInvite: async (record, detail, removalPending = false) => {
+    noteOnInvite: async (record, detail, removalPending = false, takenOut = false) => {
       const key = keyOf(record);
       const current = records.get(key);
-      if (current) records.set(key, { ...current, detail, removalPending });
+      // As the store: only an ended row (#2459 N5); a fresh row only stops counting the bot.
+      if (takenOut && current && current.status !== 'ended' && current.broughtByKernel) {
+        records.set(key, { ...current, broughtByKernel: false });
+        return true;
+      }
+      if (current?.status === 'ended') {
+        records.set(key, { ...current, detail, removalPending, ...(takenOut ? { broughtByKernel: false } : {}) });
+      }
+      return false;
+    },
+    claimEndedForRemoval: async (record, detail) => {
+      const key = keyOf(record);
+      const current = records.get(key);
+      if (current?.status !== 'ended') return undefined;
+      const next = { ...current, detail, broughtByKernel: true, removalPending: false, updatedAt: new Date(clock.now) };
+      records.set(key, next);
+      return next;
     },
     pendingRemovals: async () =>
       [...records.values()].filter((record) => record.status === 'ended' && record.removalPending === true),
@@ -1265,5 +1287,162 @@ describe('team co-invitation', () => {
     subscriber?.(base);
     await new Promise((resolve) => setTimeout(resolve, 10));
     assert.equal(t.requests.length, 2);
+  });
+});
+
+describe('#2459 — co-invitation follow-ups (N2, N5)', () => {
+  const leftEvent = (keys: readonly string[]): MembersRemovedEvent => ({
+    kind: 'members_removed',
+    channelId: 'test.channel',
+    channelType: CHANNEL,
+    conversationId: CONVERSATION,
+    conversationType: 'group',
+    members: [],
+    occurredAt: new Date(0).toISOString(),
+    removedBotChannelKeys: keys,
+  });
+
+  it('N2: a member bot that arrives after its kernel request timed out and its lead left is taken out, and is no lead', async () => {
+    const t = setup({
+      teams: [
+        ['management', 'accounting'],
+        ['accounting', 'clerk'],
+      ],
+      bots: { management: 'bot:mgmt', accounting: 'bot:acc', clerk: 'bot:clerk' },
+      provider: () => new Promise<CoInviteOutcome>(() => undefined),
+      remove: async () => ({ status: 'removed' }),
+    });
+    await t.coInvite.onBotAdded(botAdded('bot:mgmt'));
+    assert.equal(t.statusOf('management', 'accounting'), 'failed');
+    await t.coInvite.onMembersRemoved(leftEvent(['bot:mgmt']));
+    assert.equal(t.statusOf('management', 'accounting'), 'ended');
+    // The platform delivers the member a moment later.
+    t.clock.now += 5_000;
+    assert.deepEqual(await t.coInvite.onBotAdded(botAdded('bot:acc', { addedBy: undefined })), []);
+    assert.deepEqual(t.removals.map((r) => r.memberChannelKey), ['bot:acc']);
+    assert.equal(t.records.get('management>accounting')?.broughtByKernel, false, 'out again');
+    assert.equal(t.statusOf('accounting', 'clerk'), undefined, 'it brought no team of its own');
+    assert.equal(t.presences.has(`${CONVERSATION}>accounting`), false, 'and is no presence of its own');
+  });
+
+  it('N2: much later the same bot is a person\'s doing, and stays', async () => {
+    const t = setup({
+      teams: [['management', 'accounting']],
+      bots: { management: 'bot:mgmt', accounting: 'bot:acc' },
+      provider: () => new Promise<CoInviteOutcome>(() => undefined),
+      remove: async () => ({ status: 'removed' }),
+    });
+    await t.coInvite.onBotAdded(botAdded('bot:mgmt'));
+    await t.coInvite.onMembersRemoved(leftEvent(['bot:mgmt']));
+    t.clock.now += 11 * 60_000;
+    await t.coInvite.onBotAdded(botAdded('bot:acc'));
+    assert.deepEqual(t.removals, []);
+  });
+
+  it('N2: the lead leaves while the channel is asked; the late answer does not couple the room', async () => {
+    let answer!: (outcome: CoInviteOutcome) => void;
+    const t = setup({
+      teams: [['management', 'accounting']],
+      bots: { management: 'bot:mgmt', accounting: 'bot:acc' },
+      provider: () =>
+        new Promise<CoInviteOutcome>((resolve) => {
+          answer = resolve;
+        }),
+      remove: async () => ({ status: 'removed' }),
+    });
+    const arrival = t.coInvite.onBotAdded(botAdded('bot:mgmt'));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await t.coInvite.onMembersRemoved(leftEvent(['bot:mgmt']));
+    answer({ status: 'invited' });
+    await arrival;
+    assert.equal(t.statusOf('management', 'accounting'), 'ended');
+    assert.deepEqual(t.removals.map((r) => r.memberChannelKey), ['bot:acc'], 'the bot it brought goes again');
+  });
+
+  it('N5: a removal that finishes after the lead came back leaves the fresh row as it is', async () => {
+    let finishRemoval!: () => void;
+    const t = setup({
+      teams: [['management', 'accounting']],
+      bots: { management: 'bot:mgmt', accounting: 'bot:acc' },
+      remove: () =>
+        new Promise<CoInviteRemoval>((resolve) => {
+          finishRemoval = () => resolve({ status: 'removed' });
+        }),
+    });
+    await t.coInvite.onBotAdded(botAdded('bot:mgmt'));
+    assert.equal(t.statusOf('management', 'accounting'), 'invited');
+    const leaving = t.coInvite.onMembersRemoved(leftEvent(['bot:mgmt']));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    // The lead is back before the platform confirmed the removal.
+    await t.coInvite.onBotAdded(botAdded('bot:mgmt'));
+    assert.equal(t.statusOf('management', 'accounting'), 'invited');
+    finishRemoval();
+    await leaving;
+    assert.equal(t.statusOf('management', 'accounting'), 'invited', 'the old snapshot did not overwrite it');
+    // The bot is out after all: the fresh row no longer counts it as the kernel's.
+    assert.equal(t.records.get('management>accounting')?.broughtByKernel, false);
+  });
+
+  it('N2: an old failed request is not marked when its lead leaves; a person who adds the bot then keeps it', async () => {
+    const t = setup({
+      teams: [['management', 'accounting']],
+      bots: { management: 'bot:mgmt', accounting: 'bot:acc' },
+      provider: () => new Promise<CoInviteOutcome>(() => undefined),
+      remove: async () => ({ status: 'removed' }),
+    });
+    await t.coInvite.onBotAdded(botAdded('bot:mgmt'));
+    assert.equal(t.statusOf('management', 'accounting'), 'failed');
+    // Days later the lead leaves, and right after a person adds the member.
+    t.clock.now += 3 * 24 * 60 * 60_000;
+    await t.coInvite.onMembersRemoved(leftEvent(['bot:mgmt']));
+    assert.doesNotMatch(t.records.get('management>accounting')?.detail ?? '', new RegExp(INVITE_STILL_OPEN));
+    t.clock.now += 5_000;
+    await t.coInvite.onBotAdded(botAdded('bot:acc'));
+    assert.deepEqual(t.removals, []);
+  });
+
+  it('N2: the member bot arrives while the call runs, the call then times out: the bot is the kernel\'s', async () => {
+    let fail!: () => void;
+    const t = setup({
+      teams: [['management', 'accounting']],
+      bots: { management: 'bot:mgmt', accounting: 'bot:acc' },
+      provider: () =>
+        new Promise<CoInviteOutcome>((resolve) => {
+          fail = () => resolve({ status: 'failed', detail: 'timeout' });
+        }),
+      remove: async () => ({ status: 'removed' }),
+    });
+    const arrival = t.coInvite.onBotAdded(botAdded('bot:mgmt'));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.deepEqual(await t.coInvite.onBotAdded(botAdded('bot:acc', { addedBy: undefined })), []);
+    fail();
+    await arrival;
+    assert.equal(t.statusOf('management', 'accounting'), 'invited');
+    assert.equal(t.records.get('management>accounting')?.broughtByKernel, true);
+  });
+
+  it('N2: the lead leaves while the channel is asked and the call fails: the row is marked, the bot not removed yet', async () => {
+    let fail!: () => void;
+    const t = setup({
+      teams: [['management', 'accounting']],
+      bots: { management: 'bot:mgmt', accounting: 'bot:acc' },
+      provider: () =>
+        new Promise<CoInviteOutcome>((resolve) => {
+          fail = () => resolve({ status: 'failed', detail: 'timeout' });
+        }),
+      remove: async () => ({ status: 'removed' }),
+    });
+    const arrival = t.coInvite.onBotAdded(botAdded('bot:mgmt'));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await t.coInvite.onMembersRemoved(leftEvent(['bot:mgmt']));
+    fail();
+    await arrival;
+    assert.equal(t.statusOf('management', 'accounting'), 'ended');
+    assert.match(t.records.get('management>accounting')?.detail ?? '', new RegExp(INVITE_STILL_OPEN));
+    assert.equal(t.removals.length, 0);
+    // The platform delivers it after all: taken out.
+    t.clock.now += 5_000;
+    await t.coInvite.onBotAdded(botAdded('bot:acc', { addedBy: undefined }));
+    assert.deepEqual(t.removals.map((r) => r.memberChannelKey), ['bot:acc']);
   });
 });
