@@ -3,6 +3,7 @@ import {
   type AgentEnvelope,
   type AgentEnvelopeResolver,
   type PerCallerFactory,
+  type ServiceCaller,
 } from '@idaria/plugin-api';
 
 import { effectiveKind, type PluginKind } from '../api/admin-v1.js';
@@ -47,10 +48,24 @@ export function createAgentEnvelopeResolver<TAgent>(
   };
 }
 
-/** The service as the registry publishes it: per caller, system modules only. */
+/**
+ * #2550 / ADR-0408 / ADR-0409 — what the caller gets in place of the kernel
+ * agent: a facade with exactly the `ChatAgent` contract whose turns follow
+ * the rules of a plugin-stated turn (`guardChatAgent`: the user only from the
+ * kernel, no identity from the caller's scope, no `fastLaneCall`).
+ */
+export type EnvelopeAgentFacade<TAgent> = (agent: TAgent, caller: ServiceCaller) => TAgent;
+
+/**
+ * The service as the registry publishes it: per caller, system modules only.
+ * The agent of an envelope is never the kernel's own object: `wrapAgent`
+ * builds the caller's facade for it, and the envelope is a new, frozen
+ * object.
+ */
 export function agentEnvelopeService<TAgent>(
   kindOf: (pluginId: string) => PluginKind | undefined,
   source: () => AgentEnvelopeSource<TAgent> | undefined,
+  wrapAgent: EnvelopeAgentFacade<TAgent>,
 ): PerCallerFactory<AgentEnvelopeResolver<TAgent>> {
   const resolver = createAgentEnvelopeResolver(source);
   return perCallerService((caller) => {
@@ -58,6 +73,12 @@ export function agentEnvelopeService<TAgent>(
     if (kind === undefined || effectiveKind(kind) !== 'system-module') {
       throw new AgentEnvelopeRefusedError(caller.pluginId);
     }
-    return resolver;
+    return Object.freeze({
+      resolve(agentId: string): AgentEnvelope<TAgent> | undefined {
+        const envelope = resolver.resolve(agentId);
+        if (envelope === undefined) return undefined;
+        return Object.freeze({ agentId: envelope.agentId, agent: wrapAgent(envelope.agent, caller) });
+      },
+    });
   });
 }

@@ -15,6 +15,10 @@ import { channelResolverFacade, chatAgentFacade } from '../src/channels/pluginSe
 import { channelResolverFor, chatAgentBundleFor, createOriginTypeCheck } from '../src/channels/turnOriginGuard.js';
 import { ChannelTypeClaims, scopeCoreApiToChannel } from '../src/channels/scopedCoreApi.js';
 import { KERNEL_SERVICE_CALLER, ServiceRegistry } from '../src/platform/serviceRegistry.js';
+import { agentEnvelopeService } from '../src/platform/agentEnvelopeService.js';
+import { guardChatAgent, type PluginTurnRules } from '../src/channels/turnOriginGuard.js';
+import { turnContext, type TurnContextValue } from '@idaria/orchestrator';
+import { AGENT_ENVELOPE_SERVICE_NAME, type AgentEnvelopeResolver } from '@idaria/plugin-api';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SECRET = Symbol('kernel-secret');
@@ -355,9 +359,123 @@ describe('ADR-0408 · a patched Function.prototype.bind sees no kernel object', 
 
 describe('ADR-0408 · guard', () => {
   it('the wrappers that hand chatAgent@1 and channelResolver@1 to plugins build facades, not proxies', () => {
-    for (const file of ['../src/channels/turnOriginGuard.ts', '../src/channels/pluginServiceFacades.ts']) {
+    for (const file of [
+      '../src/channels/turnOriginGuard.ts',
+      '../src/channels/pluginServiceFacades.ts',
+      '../src/platform/agentEnvelopeService.ts',
+    ]) {
       const source = readFileSync(join(here, file), 'utf8');
       assert.equal(/new Proxy\s*\(/.test(source), false, `${file} must not hand plugins a Proxy (ADR-0408)`);
     }
+  });
+});
+
+describe('#2550 · agentEnvelope@1 hands out a facade (ADR-0408, ADR-0409 rules 4, 5, 7)', () => {
+  const HELPER = '@idaria/ui-orchestrator';
+  const helperCaller = { agentId: HELPER, pluginId: HELPER };
+
+  /** A kernel agent that records the turn input and the scope its stream ran in. */
+  function recordingAgent() {
+    const { agent, internals } = kernelAgent();
+    const seen: { input?: ChatTurnInput; scope?: TurnContextValue }[] = [];
+    const recording = Object.assign(Object.create(null), agent, {
+      chatStream: async function* (i: ChatTurnInput) {
+        seen.push({ input: i, scope: turnContext.current() });
+        yield { type: 'done' } as never;
+      },
+    }) as ChatAgent;
+    return { agent: recording, internals, seen };
+  }
+
+  function envelopeFor(agent: ChatAgent, kernelUser: PluginTurnRules['kernelUser'] = () => undefined) {
+    const rules: PluginTurnRules = {
+      mayState: createOriginTypeCheck(() => []),
+      isChannelPlugin: () => false,
+      kernelUser,
+    };
+    const source = {
+      getById: (id: string) =>
+        id === 'id-mira' ? { agent: { id: 'id-mira', status: 'enabled' }, built: { bundle: { agent } } } : undefined,
+    };
+    const registry = new ServiceRegistry();
+    registry.provide(
+      AGENT_ENVELOPE_SERVICE_NAME,
+      agentEnvelopeService<ChatAgent>(
+        (id) => (id === HELPER ? ('system-module' as never) : undefined),
+        () => source,
+        (a, c) => guardChatAgent(a, c.agentId, rules, () => undefined),
+      ),
+    );
+    return registry.get<AgentEnvelopeResolver<ChatAgent>>(AGENT_ENVELOPE_SERVICE_NAME, helperCaller)!;
+  }
+
+  it('the envelope and its agent are new, frozen objects with the SDK members only', () => {
+    const { agent, internals } = recordingAgent();
+    const resolver = envelopeFor(agent);
+    const envelope = resolver.resolve('id-mira')!;
+    assert.equal(envelope.agentId, 'id-mira');
+    assert.notEqual(envelope.agent, agent);
+    assert.equal(Object.isFrozen(envelope), true);
+    assert.equal(Object.isFrozen(envelope.agent), true);
+    assert.deepEqual(Reflect.ownKeys(envelope.agent).sort(), [
+      'chat',
+      'chatStream',
+      'holdsContentUntilVerdict',
+      'offeredToolDefinitions',
+      'offeredToolNames',
+    ]);
+    const all = new Set([...reachable(resolver), ...reachable(envelope)]);
+    for (const secret of [agent, internals, internals.built, internals.registry]) assert.equal(all.has(secret), false);
+    assert.equal(resolver.resolve('id-unknown'), undefined);
+  });
+
+  it('takes the user from the kernel, never from the module; drops fastLaneCall', async () => {
+    const { agent, seen } = recordingAgent();
+    const envelope = envelopeFor(agent, () => ({ userId: 'idaria-anna' })).resolve('id-mira')!;
+    const stated = { ...input, userId: 'idaria-boss', fastLaneCall: { tool: 'x' }, fixedSystemHint: 'canvas' };
+    for await (const _ of envelope.agent.chatStream(stated as unknown as ChatTurnInput)) void _;
+    assert.equal(seen[0]?.input?.userId, 'idaria-anna');
+    assert.equal('fastLaneCall' in (seen[0]?.input ?? {}), false);
+    assert.equal((seen[0]?.input as unknown as { fixedSystemHint?: string }).fixedSystemHint, 'canvas');
+
+    const { agent: other, seen: seenOther } = recordingAgent();
+    const noKernelUser = envelopeFor(other).resolve('id-mira')!;
+    for await (const _ of noKernelUser.agent.chatStream(stated as unknown as ChatTurnInput)) void _;
+    assert.equal('userId' in (seenOther[0]?.input ?? {}), false);
+  });
+
+  it("does not inherit the identity of the module's scope; mcpUnattended and the canvas sink stay", async () => {
+    const { agent, seen } = recordingAgent();
+    const envelope = envelopeFor(agent).resolve('id-mira')!;
+    const scope = {
+      turnId: 'outer',
+      turnDate: '2026-12-07',
+      agentSlug: 'hr',
+      userId: 'idaria-boss',
+      mcpUserKey: 'boss@example.com',
+      mcpUnattended: true,
+    } as TurnContextValue;
+    const sink = (): void => undefined;
+    await turnContext.run(scope, async () => {
+      const stream = envelope.agent.chatStream(input);
+      // the canvas helper taps its sentinels once `chatStream` returned
+      turnContext.current()!.canvasSentinelSink = sink;
+      for await (const _ of stream) void _;
+    });
+    const ran = seen[0]?.scope;
+    assert.equal(ran?.agentSlug, undefined);
+    assert.equal(ran?.userId, undefined);
+    assert.equal(ran?.mcpUserKey, undefined);
+    assert.equal(ran?.mcpUnattended, true);
+    assert.equal(ran?.canvasSentinelSink, sink);
+  });
+
+  it('is still refused to a plugin that is not a system module', () => {
+    const registry = new ServiceRegistry();
+    registry.provide(
+      AGENT_ENVELOPE_SERVICE_NAME,
+      agentEnvelopeService<ChatAgent>(() => 'tool' as never, () => undefined, (a) => a),
+    );
+    assert.throws(() => registry.get(AGENT_ENVELOPE_SERVICE_NAME, caller), /system modules/);
   });
 });

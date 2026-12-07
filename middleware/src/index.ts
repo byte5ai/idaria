@@ -421,6 +421,7 @@ import { AGENT_RUNTIME_PLUGIN_ID } from './plugins/capabilityPlugins.js';
 import {
   channelResolverFor,
   chatAgentBundleFor,
+  guardChatAgent,
   createOriginTypeCheck,
   type PluginTurnRules,
 } from './channels/turnOriginGuard.js';
@@ -3195,10 +3196,14 @@ async function main(): Promise<void> {
   // Spec 2042 §5.2 — one agent's envelope for a system module working on its
   // behalf (the canvas presentation helper): a lookup in the live agent
   // registry, resolved per call (the registry is rebuilt on reactivation).
+  // #2550 / ADR-0408 / ADR-0409 — the envelope's agent is a facade with the
+  // `ChatAgent` contract, and its turns follow the rules of `chatAgent@1`.
   serviceRegistry.provide(
     AGENT_ENVELOPE_SERVICE_NAME,
-    agentEnvelopeService(kindOfPlugin, () =>
-      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
+    agentEnvelopeService<ChatAgent>(
+      kindOfPlugin,
+      () => serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
+      (agent, caller) => guardChatAgent(agent, caller.agentId, pluginTurnRules, logOriginGuard),
     ),
   );
   // Spec 2042 §5.3 / criterion 40 — the agents a person may address in a
