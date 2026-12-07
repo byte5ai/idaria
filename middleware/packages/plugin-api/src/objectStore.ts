@@ -1,11 +1,12 @@
 /**
  * Object-store contract of the `tigrisStore` service (ADR 0405 decision 2).
  *
- * The kernel's S3 wrapper (Tigris in production, SeaweedFS in docker-compose)
- * lives in `@idaria/diagrams` and is published as the service `tigrisStore`.
- * Plugins that resolve it (`ctx.services.get<TigrisStore>('tigrisStore')`) and
- * map its errors used to import both symbols from `@idaria/diagrams`, a kernel
- * package that is not on npm. They live here now; `@idaria/diagrams`
+ * The kernel publishes its attachment store as the service `tigrisStore`: the
+ * S3 wrapper of `@idaria/diagrams` (Tigris, SeaweedFS) when a bucket is
+ * configured, otherwise the local-directory store, whose misses look like an
+ * S3 404. Plugins that resolve it (`ctx.services.get<TigrisStore>('tigrisStore')`)
+ * and map its errors used to import both symbols from `@idaria/diagrams`, a
+ * kernel package that is not on npm. They live here now; `@idaria/diagrams`
  * re-exports them, so its own callers are unchanged.
  */
 
