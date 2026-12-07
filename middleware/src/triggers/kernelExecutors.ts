@@ -11,7 +11,7 @@
  * cannot breed triggers.
  */
 
-import { renderTableText, type ChatTurnInput, type SemanticAnswer } from '@idaria/channel-sdk';
+import { isChatTurnError, renderTableText, type ChatTurnInput, type SemanticAnswer } from '@idaria/channel-sdk';
 import type { AgentSpeaker, AnswerEmitter } from '@idaria/plugin-api';
 import { meterModelCalls, meterUsageCost } from '@idaria/usage-telemetry';
 import {
@@ -25,12 +25,14 @@ import {
   runWithSeededDiscretion,
   today,
   turnContext,
+  turnFailureDetail,
   UNKNOWN_READERS,
   violationSummary,
   type FieldRightSources,
   type Readers,
 } from '@idaria/orchestrator';
 
+import { redactRunErrorMessage } from '../conductor/runError.js';
 import { storeContextChecks, type ContextLivenessProbe } from './contextChecks.js';
 import type { ConversationReaders } from './conversationReaders.js';
 import { toTableData, type DataActionRunner } from './dataActions.js';
@@ -285,7 +287,9 @@ export function createKernelExecutors(deps: KernelExecutorDeps): StepExecutors {
             try {
               return { answer: await chat() };
             } catch (err) {
-              return { error: err instanceof Error ? err.message : String(err) };
+              // ADR-0404 — the firing record is the operator's: the original
+              // detail (`cause`) and the reference, not the fixed sentence.
+              return { error: turnFailureRecord(err) };
             }
           },
           { limit: trigger.modelCallsPerFiring },
@@ -295,6 +299,15 @@ export function createKernelExecutors(deps: KernelExecutorDeps): StepExecutors {
       const modelCalls = metered.value.modelCalls;
       const result = metered.value.value;
       if ('error' in result) return { delivered: false, costUsd, modelCalls, error: result.error };
+      // ADR-0404 — a tool committed and a later step threw. The firing is
+      // recorded as failed (an error never re-runs a firing); its recipients
+      // get the notice, which names what already ran, instead of nothing.
+      if (result.answer.degraded === true) {
+        const incomplete = degradedTurnRecord(result.answer);
+        if (isHeadless(trigger)) return { delivered: false, costUsd, modelCalls, error: incomplete };
+        const sent = await send(trigger, result.answer);
+        return { delivered: sent.delivered, costUsd, modelCalls, error: incomplete };
+      }
       if (isHeadless(trigger)) {
         // A schedule's effect is what its tools did; the turn completing is
         // the outcome. A refused model call still means it did not finish.
@@ -321,4 +334,19 @@ export function createKernelExecutors(deps: KernelExecutorDeps): StepExecutors {
         : { delivered: false, costUsd, modelCalls, error: `answer not delivered: ${sent.reason}` };
     },
   };
+}
+
+/** ADR-0404 — a failed firing's record: original detail plus reference. */
+function turnFailureRecord(err: unknown): string {
+  const reference = isChatTurnError(err) && err.correlationId ? ` (reference ${err.correlationId})` : '';
+  // Redacted like a workflow run error: credentials and provider handles
+  // never land in the stored record (`redactRunErrorMessage`).
+  return redactRunErrorMessage(`${turnFailureDetail(err)}${reference}`);
+}
+
+/** ADR-0404 — a degraded firing's record: tool ids and reference, no notice text. */
+function degradedTurnRecord(answer: SemanticAnswer): string {
+  const tools = (answer.committedTools ?? []).join(', ') || 'unknown';
+  const reference = answer.correlationId ? `, reference ${answer.correlationId}` : '';
+  return `the turn did not finish after tools had already run (${tools})${reference}`;
 }

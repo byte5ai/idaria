@@ -167,6 +167,20 @@ const DECLARATIONS: readonly DecorationDeclaration[] = [
     },
     channels: ['teams', 'web'],
   },
+  {
+    // ADR-0404. Not `answer_details`: a failed turn has no answer whose
+    // provenance could be opened, and the two are admitted separately.
+    id: 'turn_error_details',
+    kind: 'details',
+    purpose:
+      'A collapsed details element under the notice of a failed or incomplete turn, with the stage, the reference and the tools that had already run.',
+    justification: {
+      kind: 'next_action',
+      action:
+        'Copy the reference for support and see what already ran before repeating the request; the notice text carries the same reference in every channel.',
+    },
+    channels: ['teams'],
+  },
 ];
 
 /** The registry, frozen. Order is the order of the table in the spec. */

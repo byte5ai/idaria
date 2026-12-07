@@ -243,6 +243,35 @@ export interface SemanticAnswer {
   answerIsError?: boolean;
 
   /**
+   * ADR-0404 — a DEGRADED turn on the non-stream path, the sibling of
+   * `done.degraded` (ADR-0072): a tool call of this turn had committed and a
+   * later step threw, so the side effect stands and no answer was generated.
+   * `text` is then the localized turn-incomplete notice
+   * (`composeTurnIncompleteText`), which already names the tools and the
+   * reference, so a connector that ignores this field still tells the person
+   * the truth. `chat()` resolves with it instead of rejecting, because a
+   * rejected turn gets repeated and the committed call would run twice (#506).
+   * A caller that retries failed turns must not retry this one; a caller that
+   * uses the answer as a result must not treat it as one. Absent on a kernel
+   * that predates the field (there such a turn is a thrown error).
+   */
+  degraded?: true;
+
+  /**
+   * ADR-0404 — the tools that committed before the throw: distinct tool ids
+   * in first-commit order, never inputs or outputs. Present only alongside
+   * {@link degraded}.
+   */
+  committedTools?: readonly string[];
+
+  /**
+   * ADR-0404 — the turn's reference (#641), the token the kernel's
+   * `turn failed` log line quotes. Present only alongside {@link degraded}; a
+   * failed turn carries it on the thrown `ChatTurnError` instead.
+   */
+  correlationId?: string;
+
+  /**
    * idaria UI canvas surface payload (idaria-canvas-protocol/1.0). Present when a
    * canvas-aware turn produced an initial primitive tree. Channels not declaring
    * the `'canvas'` capability ignore it. Additive optional field (see stability

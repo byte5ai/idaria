@@ -616,7 +616,9 @@ src/
   - Eine DomainTool-Instanz pro Sub-Agent (`query_odoo_accounting`,
     `query_odoo_hr`, `query_confluence_playbook`)
 - **Methoden:** `chat()` blockierend, `chatStream()` als Async-Generator
-  mit `ChatStreamEvent`-Events. Beide scopen ihren Turn via
+  mit `ChatStreamEvent`-Events. Beide enden auf dieselben drei Arten (Antwort,
+  degradiert, `ChatTurnError` bzw. `error`; ADR 0404, Abschnitt „Nicht-Stream-
+  Pfad `chat()`“ weiter unten). Beide scopen ihren Turn via
   `turnContext.run` bzw. `turnContext.enter` für EntityRef-Korrelation.
 - **System-Prompt:** Spricht Deutsch, liest zu Turn-Start `/memories/_rules`,
   nutzt Session-Transkripte nur auf Rückbezug, persistiert Learnings
@@ -7206,9 +7208,60 @@ degradiert markiert und darf von keinem Consumer als Antwort gerendert werden:
 - Ein degradierter Turn zählt **nicht** als „letzter Turn ok" im Operator-Health
   (`routes/chat.ts`), **nicht** als `ok` im Public-API-Key-Audit
   (`chatRouter.ts`), und der Verifier überspringt ihn im Stream ganz (kein
-  `verifier`-Event, `VerifierService.chatStream`). Der nicht-streamende Pfad
-  (`VerifierService.chat` → `runTurn`) sieht nie einen degradierten Turn: dort
-  wirft der Turn weiter, bevor der Verifier läuft.
+  `verifier`-Event, `VerifierService.chatStream`). Seit ADR 0404 gilt das auch
+  für `VerifierService.chat`: ein degradierter erster Durchlauf wird ohne Urteil
+  und ohne Retry ausgeliefert (`isUnverifiedDegraded`). Eine Verifier-Re-Entry
+  (`toolReplayLedger.mode === 'replay'`) wirft dagegen weiter, damit der
+  Verifier auf die erste Antwort zurückfällt.
+
+**Nicht-Stream-Pfad `chat()` (ADR 0404, `@idaria/channel-sdk` 0.3.27).** `chat()`
+endet auf dieselben drei Arten wie der Stream:
+
+| Ausgang | `chatStream()` | `chat()` / `runTurn()` |
+|---|---|---|
+| Antwort | `done` | `SemanticAnswer` |
+| Tool committet, später Throw | `done` mit `degraded`, `committedTools`, `correlationId` | `SemanticAnswer` mit denselben Feldern; `text` = lokalisierte Notiz (`expandDegradedResult`), persistiert der Marker |
+| Fehlgeschlagen, nichts committet | `error` mit `correlationId` und neu `stage` | wirft `ChatTurnError` (`code: 'idaria.chat_turn_error'`, `correlationId`, `stage`) |
+
+- **Ein Builder für beide Pfade:** `Orchestrator.degradedTurnResult` (Marker,
+  Session-Log-Zeile `emergency done`, `runTrace.status: 'error'`). Der
+  Nicht-Stream-Loop sammelt `committedToolNames` wie der Stream.
+- **`ChatTurnError`** entsteht genau einmal, in `runTurnCore` um den ganzen
+  Turn (auch Screening, Privacy-Handle, Trace-Owner vor dem Turn-Scope) und
+  in `chat()` um die Auslieferung (`failedTurnError`): Logzeile `[orchestrator] turn failed (correlationId=…)` mit
+  dem Original, `message` ist ein fester Satz mit Stufe und Referenz, das
+  Original liegt nur in `cause`. Nicht gewrappt: `ToolReplayAbortError`,
+  `PromptMaskBlockedError`, `PrimaryModelUnavailableError` und ein schon
+  gebrandeter Fehler (verschachtelter Turn).
+- **`stage`** kommt aus Ort und Klasse, nie aus Text (`turnFailure.ts`): `model`
+  = Throw des eigenen Modellaufrufs (`completeWithFallback`/`streamMessageEvents`
+  markieren per WeakMap), `limit` = `TurnLimitError` (Iterationsgrenze, jetzt auf
+  beiden Pfaden derselbe Catch, also bei committetem Tool ebenfalls degradiert)
+  oder Abbruch durch den Aufrufer (`throwIfTurnAborted`), sonst `internal`.
+- **Operator-Aufzeichnungen** lesen das Original über `turnFailureDetail(err)`
+  (`@idaria/orchestrator`) plus Referenz: Workflow-Schritt (`runErrorFromThrow`,
+  `detail.correlationId`/`turnStage`), Trigger-Firing, Routinen-Lauf, Status-
+  Karte (`classifyTurnError`). Nutzer und Modell sehen es nie.
+- **Aufrufer und `degraded`:** Workflow-Schritt → `AgentStepIncompleteError`
+  (Schritt scheitert, kein Retry); Conductor-Builder → Fehler, kein
+  Korrekturversuch; Konsultation → Beitrag `failed` (`incomplete`) mit eigenem
+  Text „hat bereits ausgeführt: …, nicht erneut anfragen“, kein zweiter
+  Versuch; Trigger → Notiz zustellen, Firing als Fehler vermerken; Routine →
+  Notiz statt Template zustellen, Lauf `error`; Facilitator-Turn
+  (`agentTurn@2`) → `failed` mit Tool-Ids und Referenz, die Historie bekommt den
+  Marker (der nächste Turn weiß, was lief); der Facilitator-Wrapper leert eine
+  degradierte Notiz nie;
+  `POST /api/chat` → 200 mit `degraded`, `committedTools`, `correlationId`
+  (Fehler: 500 mit `correlationId` und `stage`). Identitätsprüfung und
+  Answer-Details lassen die Notiz unverändert bzw. vergessen den Scope. Der
+  Discretion-Egress-Guard (`guardAnswerEgress`/`guardStreamedDone`) behält bei
+  einer zurückgehaltenen Antwort Notiz und Felder (nur Tool-Ids und Referenz).
+  Trigger- und Routinen-Records laufen durch `redactRunErrorMessage`.
+- **Dekoration `turn_error_details`** (Registry, Kanäle `['teams']`): Stufe,
+  Referenz, Zeit, bei degradiert die Tool-Ids — nie Meldung, Stack oder `cause`.
+- **Nicht umgestellt:** `CliChatAgent` (Subscription-CLI) wirft weiter ungebrandet;
+  Adapter nutzen dort ihren Fallback-Text. `error.message` des Streams trägt
+  weiter den Originaltext (eigene Änderung).
 
 **Contract-Erweiterung — AI-Act-Kennzeichnung (Epic #642).** Der Ausgangs-Contract
 trägt die KI-Kennzeichnung zusätzlich zum Antworttext:
