@@ -15,7 +15,8 @@ import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import type { LlmProvider, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
-import type { ChatStreamEvent, ChatTurnInput, ChatTurnResult, SemanticAnswer } from '../../packages/harness-channel-sdk/src/chatAgent.js';
+import type { ChatStreamEvent, ChatTurnInput, ChatTurnResult } from '../../packages/harness-channel-sdk/src/chatAgent.js';
+import type { SemanticAnswer } from '../../packages/harness-channel-sdk/src/outgoing.js';
 import {
   CHAT_TURN_ERROR_CODE,
   ChatTurnError,

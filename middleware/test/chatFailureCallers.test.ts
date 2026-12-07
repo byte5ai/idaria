@@ -153,7 +153,7 @@ describe('ADR-0404 kernel callers: a degraded turn is no result and is not repea
   it('a failed workflow step records the original detail and the reference (operator record)', () => {
     const record = runErrorFromThrow(failed(), { stepKind: 'agent', ref: 'lena' });
     assert.equal(record.code, 'effect_threw');
-    assert.match(record.message, /upstream 529 overloaded/);
+    assert.match(record.message ?? '', /upstream 529 overloaded/);
     assert.equal(record.detail?.['correlationId'], 'ref-500');
     assert.equal(record.detail?.['turnStage'], 'model');
   });
