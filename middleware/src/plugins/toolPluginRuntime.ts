@@ -169,7 +169,8 @@ export interface ToolPluginRuntimeDeps {
   /** Deterministic-action autodiscovery: manifest capability entries declaring
    *  `deterministic_action: true` are resolved into this registry on
    *  (de)activation so the ui-orchestrator can dispatch them without a model
-   *  turn (`agentToolInvoker@1`). Optional — absent in narrow test contexts. */
+   *  turn (through `ctx.tools.invoke` for the turn's agent, ADR-0393). Optional
+   *  — absent in narrow test contexts. */
   deterministicActionRegistry?: {
     register(pluginId: string, toolIds: readonly string[]): void;
     unregister(pluginId: string): void;

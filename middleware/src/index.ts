@@ -2261,38 +2261,6 @@ async function main(): Promise<void> {
   });
   modelCatalogSync.start(config.LLM_MODEL_DISCOVERY_INTERVAL_MS);
 
-  // agentToolInvoker — the kernel half of the deterministic-action fast-path.
-  // Lets the ui-orchestrator run ONE plugin tool by id directly (no model
-  // loop) when a canvas action names a deterministic tool. This deliberately
-  // does NOT add these tools to the main orchestrator's offered-tool list.
-  // Spec 2042 §5.10 — the tools are the ones capability plugins registered
-  // with the kernel; plugin tools have no streaming variant.
-  //
-  // #1598 — the canvas runs on the standard orchestrator (chatAgent@1), so a
-  // tool reached here must belong to a plugin assigned to it. Without a
-  // registry (Postgres-less boot) there is no assignment to check.
-  const standardOrchestratorGrants = (toolId: string): boolean => {
-    const owner = pluginToolOwner(nativeToolRegistry, toolId);
-    if (owner === undefined) return true; // nothing to run — invoke answers undefined
-    const registry =
-      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry');
-    // ADR-0366 — without a registry the legacy bundle is the instance default
-    // and holds the base modules only: no plugin tool runs here.
-    if (!registry) return false;
-    // #2055 — the canvas runs on the instance's default agent.
-    const slug = registry.instanceDefaultSlug();
-    const standard = slug ? registry.get(slug)?.built.orchestrator : undefined;
-    return standard?.isToolGranted(toolId, owner) === true;
-  };
-  serviceRegistry.provide('agentToolInvoker', {
-    invoke: (toolId: string, input: unknown): Promise<string | undefined> =>
-      standardOrchestratorGrants(toolId)
-        ? invokePluginTool(nativeToolRegistry, toolId, input)
-        : Promise.resolve(undefined),
-    hasStream: (): boolean => false,
-    invokeStream: (): AsyncGenerator<string> => (async function* () {})(),
-  });
-
   // Runtime for capability, model, archetype and system-module plugins
   // (`pluginRuntimeOf` → `tool`). Their activate() registers directly into
   // the kernel's native-tool / route registries.

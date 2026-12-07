@@ -384,6 +384,20 @@ the call ([ADR-0393](adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md)).
   (`ServiceNotDeclaredError`). Register tools with `ctx.tools.register`.
 - No migration, no new environment variable.
 
+## Next release — `agentToolInvoker@1` is gone (#2508)
+
+- **Update the canvas helper first.** The kernel no longer publishes `agentToolInvoker@1`, the
+  service the canvas' deterministic actions fell back to. Since ADR 0366 it ran no plugin tool
+  (it checked tools against the instance default agent, which holds the base modules only), so
+  nothing that works today stops. `ui-orchestrator` 0.6.0 or later (the "UI Presentation Helper"
+  from `idaria-ui-support`) runs its tools through `ctx.tools.invoke` for the agent of the turn
+  (ADR 0393) and does not use the service; older versions declared it as optional and still
+  activate. Update the plugin anyway, before or with the kernel.
+- **Plugin authors.** Run a tool for an agent with `ctx.tools.invoke(name, input, { agentId })`
+  (system modules, plugin-api 1.118.0). `ctx.services.get('agentToolInvoker')` now answers
+  `undefined`.
+- No migration, no new environment variable.
+
 ## Next release — stdio MCP config keys are checked (ADR 0402)
 
 - The config fields of a stdio MCP server are environment variables of its process. Saving
