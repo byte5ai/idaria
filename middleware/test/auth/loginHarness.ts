@@ -34,6 +34,7 @@ import {
   type LoginRateLimiter,
 } from '../../src/auth/loginRateLimiter.js';
 import { hashPassword } from '../../src/auth/passwordHasher.js';
+import { relaxedPasswordPolicy } from '../../src/auth/passwordPolicy.js';
 import type { PasswordAuthResult, PasswordProvider } from '../../src/auth/providers/AuthProvider.js';
 import {
   LOCAL_PROVIDER_ID,
@@ -261,6 +262,9 @@ export async function harness(opts: HarnessOptions = {}): Promise<Harness> {
       publicBaseUrl: 'https://idaria.example',
       defaultReturnPath: '/',
       setupAllowed: opts.emptyStore === true,
+      // The suites on this harness are about the limiter, not about password
+      // strength (ADR 0396): their fixtures use short passwords.
+      passwordPolicy: relaxedPasswordPolicy(),
       ...(opts.unwired
         ? {}
         : {
@@ -291,6 +295,7 @@ export async function harness(opts: HarnessOptions = {}): Promise<Harness> {
     createAdminUsersRouter({
       userStore: store as unknown as UserStore,
       audit: { record: async () => undefined } as unknown as AdminAuditLog,
+      passwordPolicy: relaxedPasswordPolicy(),
       loginLimiter: limiter,
       loginDevices: devices,
     }),

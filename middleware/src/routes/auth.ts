@@ -11,6 +11,11 @@ import {
 import {
   LOCAL_PROVIDER_ID,
 } from '../auth/providers/LocalPasswordProvider.js';
+import {
+  defaultPasswordPolicy,
+  passwordLengthLimits,
+  type PasswordPolicy,
+} from '../auth/passwordPolicy.js';
 import { ENTRA_PROVIDER_ID } from '../auth/providers/EntraProvider.js';
 import type { ProviderRegistry } from '../auth/providerRegistry.js';
 import {
@@ -140,6 +145,13 @@ interface AuthDeps {
    * process-wide guard so the admin unlock paths reach the same state.
    */
   loginLimiter?: LoginGuardDeps;
+  /**
+   * The active password policy (ADR 0396): what `POST /setup` enforces and
+   * what `GET /providers` tells the wizard while it is open. Optional so
+   * harnesses keep compiling, but never off: without it the router uses the
+   * strict policy. Production passes the policy resolved at boot.
+   */
+  passwordPolicy?: PasswordPolicy;
 }
 
 const PKCE_COOKIE = 'harness_auth_pkce';
@@ -173,6 +185,7 @@ const PKCE_COOKIE_MAX_AGE_S = 600;
 export function createAuthRouter(deps: AuthDeps): Router {
   const router = Router();
   const loginGuard = deps.loginLimiter ?? defaultLoginGuard();
+  const passwordPolicy = deps.passwordPolicy ?? defaultPasswordPolicy();
   const devices =
     loginGuard.devices ??
     createLoginDevices({ signingKey: deps.signingKey, epochs: usersTableEpochs(deps.userStore) });
@@ -188,6 +201,12 @@ export function createAuthRouter(deps: AuthDeps): Router {
       providers: deps.registry.summaries(),
       setup_required: state === 'available',
       setup_token_required: deps.setupToken !== undefined,
+      // ADR 0396 — the lengths the wizard's password field must meet, and
+      // only while the wizard is open: this route is public, and a claimed
+      // instance does not tell a stranger how weak a password it accepts.
+      // Signed-in operators read the whole policy at
+      // /api/v1/admin/auth/password-policy.
+      ...(state === 'available' ? { password_policy: passwordLengthLimits(passwordPolicy) } : {}),
     });
   });
 
@@ -488,6 +507,7 @@ export function createAuthRouter(deps: AuthDeps): Router {
       registry: deps.registry,
       userStore: deps.userStore,
       loginCapacity: loginGuard.limiter,
+      passwordPolicy,
       ...(deps.setupToken !== undefined ? { setupToken: deps.setupToken } : {}),
       ...(deps.vault ? { vault: deps.vault } : {}),
       ...(deps.reactivate ? { reactivate: deps.reactivate } : {}),
