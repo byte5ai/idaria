@@ -7,7 +7,12 @@ import { fileURLToPath } from 'node:url';
 
 import { McpManager, type McpServerRow } from '@idaria/orchestrator';
 
-import { mcpRowToConfig, stdioArgvFromRow } from '../src/agents/subAgentToolHydration.js';
+import {
+  mcpRowToConfig,
+  stdioArgvFromRow,
+  unfilledMcpPlaceholders,
+  withStoredStdioArgv,
+} from '../src/agents/subAgentToolHydration.js';
 
 /**
  * #2531 — a stdio command line is split into arguments BEFORE config values
@@ -57,6 +62,36 @@ describe('stdio MCP argv (#2531)', () => {
   it('leaves unknown placeholders and is a no-op without config', () => {
     assert.deepEqual(stdioArgvFromRow('srv {missing} x', { other: 'y' }), ['srv', '{missing}', 'x']);
     assert.deepEqual(stdioArgvFromRow('srv "a b"', undefined), ['srv', 'a b']);
+  });
+
+  it('drops an argument only an empty value made empty, keeps a literal empty one', () => {
+    assert.deepEqual(stdioArgvFromRow('srv --flag {opt} tail', { opt: '' }), ['srv', '--flag', 'tail']);
+    assert.deepEqual(stdioArgvFromRow('srv "" tail', {}), ['srv', '', 'tail']);
+  });
+
+  it('no longer lets one value stand for several arguments', () => {
+    assert.deepEqual(stdioArgvFromRow('srv {args}', { args: '--a --b' }), ['srv', '--a --b']);
+  });
+
+  it('gives a plugin-built stdio config the stored row argv (ctx.mcp)', () => {
+    const stored = stdioRow('srv --v {v}', { v: 'x y' });
+    const pluginCfg = { id: stored.id, name: stored.name, transport: 'stdio' as const, endpoint: 'srv --v {v}' };
+    assert.deepEqual(withStoredStdioArgv(pluginCfg, stored).argv, ['srv', '--v', 'x y']);
+    assert.equal(withStoredStdioArgv(pluginCfg, undefined), pluginCfg);
+    const httpCfg = { ...pluginCfg, transport: 'http' as const };
+    assert.equal(withStoredStdioArgv(httpCfg, stored), httpCfg);
+  });
+
+  it('never fills a placeholder from Object.prototype', () => {
+    assert.deepEqual(stdioArgvFromRow('srv {constructor} {toString}', {}), ['srv', '{constructor}', '{toString}']);
+  });
+
+  it('finds unfilled placeholders in the template, not in filled values', () => {
+    // A JSON value has braces; it is data, not an unfilled placeholder.
+    assert.deepEqual(unfilledMcpPlaceholders('srv --json {j}', { j: '{"a":1}' }, {}), []);
+    assert.deepEqual(unfilledMcpPlaceholders('srv {a} {b} {a} {s}', { a: 'x' }, { s: true }), ['{b}']);
+    assert.deepEqual(unfilledMcpPlaceholders('srv {a}', { a: null }, {}), ['{a}']);
+    assert.deepEqual(unfilledMcpPlaceholders('srv {constructor}', {}, {}), ['{constructor}']);
   });
 
   it('does not substitute a value into another value', () => {

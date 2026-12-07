@@ -78,6 +78,7 @@ import {
   parseRequiresTools,
   mcpRowToConfig,
   substituteMcpConfig,
+  unfilledMcpPlaceholders,
   deriveMcpConfigSchema,
 } from '../agents/subAgentToolHydration.js';
 import { sessionIdentity } from '../auth/sessionIdentity.js';
@@ -2078,15 +2079,14 @@ export function createAgentBuilderRouter(
       // #1912 — a SECRET field with a value in the Vault is configured too: it
       // is filled into the endpoint at connect time (`getConfigEndpoint`).
       const secretsSet = options.mcpConfig ? await options.mcpConfig.secretsSet(row) : {};
-      const placeholders = (
-        substituteMcpConfig(row.endpoint ?? '', row.config).match(/\{[^}]+\}/g) ?? []
-      ).filter((p) => secretsSet[p.slice(1, -1)] !== true);
+      // #2531 — read from the template: a filled value may contain braces.
+      const placeholders = unfilledMcpPlaceholders(row.endpoint ?? '', row.config, secretsSet);
       if (placeholders.length > 0) {
         res.status(422).json({
           error: 'mcp_endpoint_placeholder',
           serverId: row.id,
           serverName: row.name,
-          placeholders: [...new Set(placeholders)],
+          placeholders,
         });
         return;
       }

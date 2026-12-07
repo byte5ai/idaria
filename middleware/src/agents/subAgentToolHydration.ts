@@ -200,8 +200,28 @@ export function substituteMcpConfig(
 ): string {
   if (!config) return value;
   return value.replace(/\{([^}]+)\}/g, (match, key: string) =>
-    key in config && config[key] != null ? String(config[key]) : match,
+    // Own keys only: `{constructor}` must not resolve to Object.prototype's.
+    Object.hasOwn(config, key) && config[key] != null ? String(config[key]) : match,
   );
+}
+
+/**
+ * The `{placeholder}`s of a template that no non-secret config value and no
+ * stored secret fills, read from the template itself: a filled-in VALUE that
+ * contains braces (a JSON argument, say) is data, not an unfilled placeholder.
+ */
+export function unfilledMcpPlaceholders(
+  template: string,
+  config: Record<string, unknown> | undefined,
+  secretsSet: Readonly<Record<string, boolean>>,
+): string[] {
+  const out = new Set<string>();
+  for (const m of template.matchAll(/\{([^}]+)\}/g)) {
+    const key = m[1]!;
+    const filled = config !== undefined && Object.hasOwn(config, key) && config[key] != null;
+    if (!filled && secretsSet[key] !== true) out.add(m[0]);
+  }
+  return [...out];
 }
 
 /** Derive config fields from `{key}` placeholders in an endpoint + header values
@@ -236,13 +256,33 @@ export function deriveMcpConfigSchema(
  * #2531 — the argv of a stdio command line: the stored command is split FIRST,
  * then non-secret config values are substituted into each argument. A value
  * with spaces, quotes or shell characters therefore stays exactly one
- * argument and cannot change how the command line is split.
+ * argument and cannot change how the command line is split; a value can no
+ * longer stand for several arguments either. An argument that only the
+ * substitution made empty (an optional field left blank) is dropped, as the
+ * old whole-line split dropped it.
  */
 export function stdioArgvFromRow(
   endpoint: string,
   config: Record<string, unknown> | undefined,
 ): string[] {
-  return splitCommand(endpoint).map((arg) => substituteMcpConfig(arg, config));
+  return splitCommand(endpoint).flatMap((arg) => {
+    const value = substituteMcpConfig(arg, config);
+    return value === '' && arg !== '' ? [] : [value];
+  });
+}
+
+/**
+ * #2531 — a plugin's `ctx.mcp` builds its config from the raw row. A stdio
+ * child is pooled per server id and shared with the runtime, so the kernel
+ * gives a plugin's stdio config the same per-argument argv before it reaches
+ * the manager. Everything else of the plugin's config is left as it is.
+ */
+export function withStoredStdioArgv(
+  cfg: McpServerConfig,
+  row: McpServerRow | undefined,
+): McpServerConfig {
+  if (cfg.transport !== 'stdio' || row?.transport !== 'stdio' || !row.endpoint) return cfg;
+  return { ...cfg, argv: stdioArgvFromRow(row.endpoint, row.config) };
 }
 
 /** Coerce a `mcp_servers` row into the client config the manager consumes.
