@@ -154,7 +154,7 @@ function isMissing(err: unknown): boolean {
   return (err as NodeJS.ErrnoException | null)?.code === 'ENOENT';
 }
 
-/** Shaped so `isNotFound()` from `@idaria/diagrams` recognises it, like an S3 404. */
+/** Shaped so `isNotFound()` (`@idaria/plugin-api`) recognises it, like an S3 404. */
 function notFound(): Error {
   const err = new Error('object not found');
   err.name = 'NotFound';
