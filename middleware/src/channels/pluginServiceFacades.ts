@@ -18,6 +18,16 @@ import type {
 
 type TurnInputGuard = (input: ChatTurnInput) => ChatTurnInput;
 
+/**
+ * Where the kernel call of a facade runs (#2525): `call` around `chat`,
+ * `callStream` around every advance of `chatStream`. Without one, in the caller's
+ * own async context.
+ */
+export interface TurnCallScope {
+  call<T>(fn: () => T): T;
+  callStream<T>(make: () => AsyncGenerator<T>): AsyncGenerator<T>;
+}
+
 /** A JSON-shaped value, copied so the receiver shares nothing with the kernel. */
 function copyData<T>(value: T): T {
   return structuredClone(value);
@@ -57,18 +67,24 @@ function toolDefinitionFacade(def: ChatAgentToolDefinition): ChatAgentToolDefini
  * the SDK interface and nothing else. Every turn input passes `guard` first.
  * The optional members exist exactly when the kernel agent has them.
  */
-export function chatAgentFacade(agent: ChatAgent, guard: TurnInputGuard): ChatAgent {
+export function chatAgentFacade(agent: ChatAgent, guard: TurnInputGuard, scope?: TurnCallScope): ChatAgent {
   // closures, not `bind`: nothing a plugin can patch runs with the kernel object
   const offeredToolNames =
     typeof agent.offeredToolNames === 'function' ? () => agent.offeredToolNames!() : undefined;
   const offeredToolDefinitions =
     typeof agent.offeredToolDefinitions === 'function' ? () => agent.offeredToolDefinitions!() : undefined;
   const facade: ChatAgent = {
-    chat: (input) => agent.chat(guard(snapshotTurnInput(input))),
+    chat: (input) => {
+      const checked = guard(snapshotTurnInput(input));
+      return scope ? scope.call(() => agent.chat(checked)) : agent.chat(checked);
+    },
     chatStream: (input, observer) => {
-      // started here, like the kernel call it stands for; the plugin iterates
+      // checked here, like the kernel call it stands for; the plugin iterates
       // a generator of its own, not the kernel's
-      const inner = agent.chatStream(guard(snapshotTurnInput(input)), observer);
+      const checked = guard(snapshotTurnInput(input));
+      const inner = scope
+        ? scope.callStream(() => agent.chatStream(checked, observer))
+        : agent.chatStream(checked, observer);
       return (async function* () {
         return yield* inner;
       })();

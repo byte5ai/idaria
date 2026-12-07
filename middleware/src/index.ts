@@ -418,7 +418,13 @@ import { unlinkPersonIdentities } from './directory/directoryLinks.js';
 import { createDirectoryConnectRedirect, createDirectoryConnectRouter } from './directory/directoryConnectRoutes.js';
 import type { KernelChannelResolver } from './channels/pluginServiceFacades.js';
 import { AGENT_RUNTIME_PLUGIN_ID } from './plugins/capabilityPlugins.js';
-import { channelResolverFor, chatAgentBundleFor, createOriginTypeCheck } from './channels/turnOriginGuard.js';
+import {
+  channelResolverFor,
+  chatAgentBundleFor,
+  createOriginTypeCheck,
+  type PluginTurnRules,
+} from './channels/turnOriginGuard.js';
+import { currentHandedTurn } from './channels/handedTurn.js';
 import {
   createConductorWebhooksInboundRouter,
   type ConductorWebhookInboundDeps,
@@ -775,7 +781,7 @@ import { createOrchestratorDispatcher } from './channels/orchestratorDispatcher.
 import { deriveChannelType } from './channels/channelType.js';
 import type { FactExtractor } from '@idaria/orchestrator-extras';
 import { backfillGraph } from '@idaria/orchestrator-extras';
-import { currentDispatchCaller, looksUnauthorized, turnContext } from '@idaria/orchestrator';
+import { currentDispatchCaller, kernelTurnIdentity, looksUnauthorized, turnContext } from '@idaria/orchestrator';
 import { mcpReadToolInvoker } from './triggers/mcpReadTool.js';
 import { ConsultationStore } from './consultation/consultationStore.js';
 import { AgentTeamStore } from './agentTeams/agentTeamStore.js';
@@ -2098,17 +2104,29 @@ async function main(): Promise<void> {
     channelTypesOfPluginRef.current
       ? channelTypesOfPluginRef.current(pluginId)
       : [deriveChannelType(pluginId, { manifest: pluginCatalog.get(pluginId)?.plugin.channel })];
-  const mayStateTurnOrigin = createOriginTypeCheck(channelTypesFor);
+  // #2525 / #2526 / ADR-0409 — and names the turn's user only when it holds
+  // the turn's channel; otherwise the user is the kernel's (the agent turn,
+  // else the turn the dispatcher handed out) or none. `fastLaneCall` is never
+  // taken from a plugin.
+  const pluginTurnRules: PluginTurnRules = {
+    mayState: createOriginTypeCheck(channelTypesFor),
+    isChannelPlugin: (pluginId) => pluginCatalog.get(pluginId)?.plugin.kind === 'channel',
+    kernelUser: () => {
+      const identity = kernelTurnIdentity();
+      if (identity !== undefined) return identity.userId ? { userId: identity.userId } : {};
+      return currentHandedTurn();
+    },
+  };
   const logOriginGuard = (m: string): void => console.warn(m);
   serviceRegistry.decorateOnProvide<{ readonly agent: ChatAgent }>(CHAT_AGENT_SERVICE, (bundle) =>
-    perCallerService((caller) => chatAgentBundleFor(bundle, caller, mayStateTurnOrigin, logOriginGuard)) as unknown as {
+    perCallerService((caller) => chatAgentBundleFor(bundle, caller, pluginTurnRules, logOriginGuard)) as unknown as {
       readonly agent: ChatAgent;
     },
     { providers: [AGENT_RUNTIME_PLUGIN_ID] },
   );
   serviceRegistry.decorateOnProvide<KernelChannelResolver>(CHANNEL_RESOLVER_SERVICE, (resolver) =>
     perCallerService((caller) =>
-      channelResolverFor(resolver, caller, mayStateTurnOrigin, logOriginGuard),
+      channelResolverFor(resolver, caller, pluginTurnRules, logOriginGuard),
     ) as unknown as KernelChannelResolver,
     { providers: [AGENT_RUNTIME_PLUGIN_ID] },
   );
