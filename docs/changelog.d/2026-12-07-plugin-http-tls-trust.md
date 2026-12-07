@@ -21,4 +21,5 @@ plugin-api 1.119.0 (documentation of `HttpAccessor` only). ADR-0395.
 
 Operator step for an Odoo (or any host) with a private CA: set the TLS trust for the plugin and the
 host; `NODE_EXTRA_CA_CERTS` is no longer needed for it. The operator UI for this follows in
-`idaria-admin`.
+`idaria-admin`. `ODOO_INSECURE_TLS` leaves the kernel's config schema: nothing has read it since
+integration-odoo 0.7.0, and a value still set in the environment is ignored.

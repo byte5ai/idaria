@@ -6493,7 +6493,7 @@ RECEIPT_RETENTION_DAYS=90           # bounded retention for turn_receipts
 # Odoo
 ODOO_URL, ODOO_DB, ODOO_LOGIN, ODOO_API_KEY
 ODOO_PROXY_MAX_BYTES=500000
-ODOO_INSECURE_TLS=false             # stillgelegt seit integration-odoo 0.7.0, ohne Wirkung; Private-CA: TLS-Vertrauen pro Plugin-Host (ADR-0395)
+# ODOO_INSECURE_TLS gibt es nicht mehr (seit integration-odoo 0.7.0 ohne Wirkung, 2026-12-07 aus dem Schema entfernt); Private-CA: TLS-Vertrauen pro Plugin-Host (ADR-0395)
 # Confluence
 CONFLUENCE_EMAIL, CONFLUENCE_API_TOKEN, CONFLUENCE_BASE_URL
 CONFLUENCE_SPACE_KEY=HOME
@@ -6637,7 +6637,8 @@ fetch-model` benutzt dieselbe Auflösung, statt sie nachzubauen.
 3. **`req.on('close')` feuert zu früh** in Express 5 (nach Body-Read,
    nicht nach Socket-Close). Auf `res.on('close')` mit
    `writableEnded`-Check wechseln. Siehe `routes/chat.ts`.
-4. **`ODOO_INSECURE_TLS` ist stillgelegt** (integration-odoo 0.7.0): alle
+4. **`ODOO_INSECURE_TLS` gibt es nicht mehr** (ohne Wirkung seit integration-odoo 0.7.0,
+   am 2026-12-07 aus dem Kernel-Schema entfernt; eine gesetzte Variable wird ignoriert): alle
    Odoo-Requests laufen über `ctx.http` mit TLS-Prüfung. Ein Odoo mit
    privater CA bekommt das CA-Zertifikat als TLS-Vertrauen pro Plugin-Host
    (ADR-0395, Grants-Route). Global `NODE_TLS_REJECT_UNAUTHORIZED=0`
@@ -7544,8 +7545,7 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   `PUT …/installed/:id/grants`. (2) integration-odoo: `rate_limit_per_minute` im Manifest
   deklarieren, Hilfetext von `odoo_insecure_tls` auf das TLS-Vertrauen umstellen,
   `compat.core` >= 1.119.0. (3) `ctx.net` (rohes TCP mit `tls: true`) kennt das
-  TLS-Vertrauen nicht. (4) `ODOO_INSECURE_TLS` steht noch im Kernel-Schema
-  (`src/config.ts`) und wird von nichts gelesen; entfernen.
+  TLS-Vertrauen nicht.
 
 - **Chat-Installationen delegiert (ADR-0392) — Reste:** Der Kernel hängt das delegierte Token
   des Mandanten-Sign-ins an jede Chat-Installation und -Entfernung
