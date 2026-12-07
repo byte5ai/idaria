@@ -1,0 +1,221 @@
+/**
+ * ADR-0408 — `chatAgent@1` and `channelResolver@1` reach a plugin as facades
+ * with exactly the members of their SDK contract: no kernel object is
+ * reachable through them, and writing on them changes nothing in the kernel.
+ */
+import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import type { ChannelBindingResolver, ChatAgent, ChatTurnInput } from '@idaria/channel-sdk';
+
+import { channelResolverFacade, chatAgentFacade } from '../src/channels/pluginServiceFacades.js';
+import { channelResolverFor, chatAgentBundleFor, createOriginTypeCheck } from '../src/channels/turnOriginGuard.js';
+import { KERNEL_SERVICE_CALLER } from '../src/platform/serviceRegistry.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const SECRET = Symbol('kernel-secret');
+const mayState = createOriginTypeCheck(() => ['teams']);
+const caller = { agentId: '@acme/plugin', pluginId: '@acme/plugin' };
+const input = { userMessage: 'hi', sessionScope: 's' } as unknown as ChatTurnInput;
+
+/** A kernel-like agent: SDK members plus internals a plugin must not reach. */
+function kernelAgent() {
+  const calls: string[] = [];
+  const internals = { built: { orchestrator: { secret: true } }, registry: { getById: () => 'raw' } };
+  const agent = {
+    ...internals,
+    legacy: { chat: () => 'unguarded' },
+    [SECRET]: internals,
+    holdsContentUntilVerdict: true,
+    async chat(i: ChatTurnInput) {
+      calls.push(`chat:${i.userMessage}`);
+      return { text: 'ok' } as never;
+    },
+    async *chatStream(i: ChatTurnInput) {
+      calls.push(`stream:${i.userMessage}`);
+      yield { type: 'done' } as never;
+    },
+    offeredToolNames: () => new Set(['a']),
+    offeredToolDefinitions: () => [
+      {
+        name: 'a',
+        description: 'd',
+        input_schema: { type: 'object', properties: {} },
+        readOnly: true,
+        invoke: async (x: unknown) => `ran:${JSON.stringify(x)}`,
+        extra: internals,
+      },
+    ],
+  };
+  return { agent: agent as unknown as ChatAgent, internals, calls };
+}
+
+/** Every value reachable through own properties, symbols, getters and prototypes. */
+function reachable(root: unknown): Set<unknown> {
+  const seen = new Set<unknown>();
+  const visit = (v: unknown): void => {
+    if (v === null || (typeof v !== 'object' && typeof v !== 'function') || seen.has(v)) return;
+    seen.add(v);
+    if (v === Object.prototype || v === Function.prototype) return;
+    for (const key of Reflect.ownKeys(v as object)) {
+      const desc = Object.getOwnPropertyDescriptor(v, key);
+      if (!desc) continue;
+      if ('value' in desc) visit(desc.value);
+      else if (desc.get) {
+        try {
+          visit(desc.get.call(v));
+        } catch {
+          /* a throwing getter reaches nothing */
+        }
+      }
+    }
+    visit(Object.getPrototypeOf(v));
+  };
+  visit(root);
+  return seen;
+}
+
+describe('ADR-0408 · chatAgent facade', () => {
+  it('has exactly the SDK members', () => {
+    const { agent } = kernelAgent();
+    const facade = chatAgentFacade(agent, (i) => i);
+    assert.deepEqual(Reflect.ownKeys(facade).sort(), [
+      'chat',
+      'chatStream',
+      'holdsContentUntilVerdict',
+      'offeredToolDefinitions',
+      'offeredToolNames',
+    ]);
+    assert.equal(facade.holdsContentUntilVerdict, true);
+    assert.equal((facade as unknown as { legacy?: unknown }).legacy, undefined);
+  });
+
+  it('leaves the optional members out when the kernel agent has none', () => {
+    const facade = chatAgentFacade({ chat: async () => ({}) as never, chatStream: async function* () {} }, (i) => i);
+    assert.deepEqual(Reflect.ownKeys(facade).sort(), ['chat', 'chatStream', 'holdsContentUntilVerdict']);
+  });
+
+  it('reaches no kernel object, also not through tool definitions or a stream', async () => {
+    const { agent, internals } = kernelAgent();
+    const facade = chatAgentFacade(agent, (i) => i);
+    const defs = facade.offeredToolDefinitions!();
+    const stream = facade.chatStream(input);
+    const all = new Set([...reachable(facade), ...reachable(defs), ...reachable(stream), ...reachable(facade.offeredToolNames!())]);
+    for (const secret of [agent, internals, internals.built, internals.registry]) assert.equal(all.has(secret), false);
+    assert.deepEqual(Object.keys(defs[0]!).sort(), ['description', 'input_schema', 'invoke', 'name', 'readOnly']);
+    for await (const _ of stream) void _;
+  });
+
+  it('copies data out: writes on the facade or its answers change nothing in the kernel', () => {
+    const { agent } = kernelAgent();
+    const facade = chatAgentFacade(agent, (i) => i);
+    assert.throws(() => {
+      (facade as unknown as Record<string, unknown>).chat = () => 'hijacked';
+    }, TypeError);
+    const defs = facade.offeredToolDefinitions!();
+    (defs[0]!.input_schema as Record<string, unknown>).type = 'string';
+    (facade.offeredToolNames!() as Set<string>).add('b');
+    assert.equal(agent.offeredToolDefinitions!()[0]!.input_schema.type, 'object');
+    assert.equal(facade.offeredToolNames!().has('b'), false);
+  });
+
+  it('runs a tool through the kernel closure and guards every turn input', async () => {
+    const { agent, calls } = kernelAgent();
+    const facade = chatAgentFacade(agent, (i) => ({ ...i, userMessage: `guarded ${i.userMessage}` }));
+    assert.equal(await facade.offeredToolDefinitions!()[0]!.invoke!({ q: 1 }), 'ran:{"q":1}');
+    await facade.chat(input);
+    for await (const _ of facade.chatStream(input)) void _;
+    assert.deepEqual(calls, ['chat:guarded hi', 'stream:guarded hi']);
+  });
+});
+
+describe('ADR-0408 · channelResolver facade', () => {
+  function kernelResolver() {
+    const { agent, internals } = kernelAgent();
+    const seen: unknown[] = [];
+    const answer = () => ({
+      decision: 'bound',
+      agent: { built: internals.built, agent: { id: 'a1', slug: 'karen' } },
+      chatAgent: agent,
+      speaker: { kind: 'agent', slug: 'karen', displayName: 'Karen' },
+      exclusive: false,
+      match: 'binding',
+      options: internals,
+    });
+    const resolver = {
+      options: internals,
+      resolve: (...args: unknown[]) => (seen.push(args), answer()),
+      resolveAgent: (...args: unknown[]) => (seen.push(args), answer()),
+    };
+    return { resolver, internals, agent, seen };
+  }
+
+  it('has exactly resolve and resolveAgent, answers with the SDK fields only', () => {
+    const { resolver } = kernelResolver();
+    const facade = channelResolverFor(resolver, caller, mayState, () => undefined) as ChannelBindingResolver;
+    assert.deepEqual(Reflect.ownKeys(facade).sort(), ['resolve', 'resolveAgent']);
+    const answer = facade.resolve('teams', 'k');
+    assert.deepEqual(Object.keys(answer).sort(), ['chatAgent', 'decision', 'exclusive', 'match', 'speaker']);
+    assert.deepEqual(answer.speaker, { kind: 'agent', slug: 'karen', displayName: 'Karen' });
+  });
+
+  it('leaves resolveAgent out when the kernel resolver has none', () => {
+    const facade = channelResolverFacade({ resolve: () => ({ decision: 'reject' }) }, (a) => a);
+    assert.deepEqual(Reflect.ownKeys(facade), ['resolve']);
+    assert.deepEqual(facade.resolve('x', 'y'), { decision: 'reject' });
+  });
+
+  it('reaches no kernel object through an answer', () => {
+    const { resolver, internals, agent } = kernelResolver();
+    const facade = channelResolverFor(resolver, caller, mayState, () => undefined) as ChannelBindingResolver;
+    const all = new Set([
+      ...reachable(facade),
+      ...reachable(facade.resolve('teams', 'k')),
+      ...reachable(facade.resolveAgent!('a1', { channelType: 'web', channelKey: 'k' })),
+    ]);
+    for (const secret of [resolver, agent, internals, internals.built, internals.registry]) {
+      assert.equal(all.has(secret), false);
+    }
+  });
+
+  it('hands the kernel plain arguments, read once', () => {
+    const { resolver, seen } = kernelResolver();
+    const facade = channelResolverFor(resolver, caller, mayState, () => undefined) as ChannelBindingResolver;
+    let reads = 0;
+    const context = {
+      get principal() {
+        reads += 1;
+        return reads === 1 ? 'user:a' : 'user:b';
+      },
+      locale: 'de',
+      sneaky: { x: 1 },
+    };
+    facade.resolve('teams', 'k', context as never);
+    assert.deepEqual(seen[0], ['teams', 'k', { principal: 'user:a', locale: 'de' }]);
+    assert.equal(reads, 1);
+  });
+
+  it('keeps the kernel resolver for the kernel itself', () => {
+    const { resolver } = kernelResolver();
+    assert.equal(channelResolverFor(resolver, KERNEL_SERVICE_CALLER, mayState, () => undefined), resolver);
+  });
+
+  it('chatAgent@1 hands a plugin the facade, not the kernel agent', () => {
+    const { agent } = kernelAgent();
+    const bundle = chatAgentBundleFor({ agent }, caller, mayState, () => undefined);
+    assert.notEqual(bundle.agent, agent);
+    assert.equal(Object.isFrozen(bundle.agent), true);
+  });
+});
+
+describe('ADR-0408 · guard', () => {
+  it('the wrappers that hand chatAgent@1 and channelResolver@1 to plugins build facades, not proxies', () => {
+    for (const file of ['../src/channels/turnOriginGuard.ts', '../src/channels/pluginServiceFacades.ts']) {
+      const source = readFileSync(join(here, file), 'utf8');
+      assert.equal(/new Proxy\s*\(/.test(source), false, `${file} must not hand plugins a Proxy (ADR-0408)`);
+    }
+  });
+});

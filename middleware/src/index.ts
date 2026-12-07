@@ -413,6 +413,7 @@ import { DirectoryService } from './directory/directoryService.js';
 import { DirectoryStore } from './directory/directoryStore.js';
 import { unlinkPersonIdentities } from './directory/directoryLinks.js';
 import { createDirectoryConnectRedirect, createDirectoryConnectRouter } from './directory/directoryConnectRoutes.js';
+import type { KernelChannelResolver } from './channels/pluginServiceFacades.js';
 import { channelResolverFor, chatAgentBundleFor, createOriginTypeCheck } from './channels/turnOriginGuard.js';
 import {
   createConductorWebhooksInboundRouter,
@@ -2072,10 +2073,8 @@ async function main(): Promise<void> {
       readonly agent: ChatAgent;
     },
   );
-  serviceRegistry.decorateOnProvide<{ resolve(...args: never[]): unknown }>(CHANNEL_RESOLVER_SERVICE, (resolver) =>
-    perCallerService((caller) => channelResolverFor(resolver, caller, mayStateTurnOrigin, logOriginGuard)) as unknown as {
-      resolve(...args: never[]): unknown;
-    },
+  serviceRegistry.decorateOnProvide<KernelChannelResolver>(CHANNEL_RESOLVER_SERVICE, (resolver) =>
+    perCallerService((caller) => channelResolverFor(resolver, caller, mayStateTurnOrigin, logOriginGuard)) as unknown as KernelChannelResolver,
   );
   serviceRegistry.provide('consultation', consultationBroker);
   // The offering snapshot is read once the pool exists (after plugin

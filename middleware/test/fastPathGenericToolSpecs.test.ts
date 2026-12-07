@@ -615,6 +615,11 @@ describe('sub-agent tools — orchestrator wiring', () => {
     assert.equal(await def?.invoke?.({ entity: 'accounts' }), '[]');
     assert.deepEqual(handled, [{ entity: 'accounts' }]);
     assert.deepEqual(asked, [], 'no sub-agent model loop');
+    // ADR-0408 — the direct invoke checks its domain tool like a model turn
+    // would: once that tool is gone, the old definition no longer runs.
+    assert.equal(built.bundle.raw.unregisterDomainTool(VIA), true);
+    await assert.rejects(() => def!.invoke!({ entity: 'accounts' }), /no longer offered/);
+    assert.equal(handled.length, 1);
   });
 });
 
