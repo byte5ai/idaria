@@ -118,7 +118,10 @@ describe('ADR-0390: in the next round the lead sees what its team member deliver
     mock.method(console, 'log', () => undefined);
     mock.method(console, 'error', () => undefined);
   });
-  afterEach(() => mock.restoreAll());
+  afterEach(() => {
+    mock.timers.reset();
+    mock.restoreAll();
+  });
 
   it('keeps the readable wording with the lead\'s turn and shows it as the member\'s message', async () => {
     const { rounds, storedTurns, stored } = lead({ view: READABLE });
@@ -198,6 +201,20 @@ describe('ADR-0390: in the next round the lead sees what its team member deliver
     assert.equal(first?.['assistantAnswer'], '');
     assert.equal(first?.['colleagueContributions'], undefined);
     assert.ok(!sent.includes('Beitrag von Lohnbert'));
+  });
+
+  it('keeps the refused turn empty when the next round is written in the same millisecond (#2512)', async () => {
+    // The clock stands still: both rounds are written at the same instant.
+    // The turn id is millisecond-keyed, so the second round used to land on
+    // the first one's record and put its answer there.
+    mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-07T10:00:00.000Z') });
+    const { rounds, storedTurns } = lead({ view: READABLE, reachable: () => [] });
+    const { second } = await rounds();
+    assert.equal(second.answer, 'Seit 2019.');
+    const turns = await storedTurns();
+    assert.deepEqual(turns.map((t) => t['assistantAnswer']), ['', 'Seit 2019.']);
+    assert.deepEqual(turns.map((t) => t['userMessage']), [ROUND_1.userMessage, ROUND_2.userMessage]);
+    assert.equal(turns[0]?.['colleagueContributions'], undefined);
   });
 
   it('stores and shows nothing when the turn keeps no labels', async () => {
