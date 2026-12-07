@@ -80,7 +80,7 @@ export interface PublishSharingDeps {
 export interface CheckPublishAccessArgs {
   readonly appId: string;
   /** The calling turn's session scope key (e.g. `personal:u1`), the same
-   *  string `execute`/`publish`'s `resolveScopeKey()` provisions a sandbox
+   *  string `resolveSandboxScopeKey()` (`sandboxScopeKey.ts`) provisions a sandbox
    *  under. */
   readonly callerScopeKey: string;
   readonly capability: PublishCapabilityKind;
@@ -93,13 +93,19 @@ export type PublishAccessDecision =
       readonly reason: 'no_grant' | 'denied' | 'principal_unresolvable' | 'grant_lookup_unresolved';
     };
 
+/**
+ * Without sharing deps (#2521: a deployment with no `GrantStore`) there is no
+ * share to hold, so only the owner and the first publish of a fresh `appId`
+ * pass; every other scope is refused with `no_grant`.
+ */
 export async function checkPublishAccess(
-  deps: { readonly store: Pick<PublishStore, 'getVersion'> } & PublishSharingDeps,
+  deps: { readonly store: Pick<PublishStore, 'getVersion'> } & Partial<PublishSharingDeps>,
   args: CheckPublishAccessArgs,
 ): Promise<PublishAccessDecision> {
   const v1 = await deps.store.getVersion(args.appId, 1);
   if (!v1) return { allowed: true, reason: 'unpublished' };
   if (v1.sourceScopeKey === args.callerScopeKey) return { allowed: true, reason: 'owner' };
+  if (deps.grants === undefined || deps.roles === undefined) return { allowed: false, reason: 'no_grant' };
 
   const principal = principalForScope(args.callerScopeKey);
   if (!principal) return { allowed: false, reason: 'principal_unresolvable' };

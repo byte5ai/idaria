@@ -14,14 +14,7 @@ import {
   modelProviderDeniedTo,
 } from './pluginEgressGuard.js';
 import { DEFAULT_HTTP_RATE_LIMIT_PER_MINUTE } from './httpRateLimit.js';
-import {
-  MAX_REDIRECT_HOPS,
-  discardBody,
-  initForRedirect,
-  isRedirect,
-  markRedirected,
-  redirectTargetOf,
-} from './httpRedirect.js';
+import { followRedirects } from './httpRedirect.js';
 import {
   HttpBlockedAddressError,
   createGuardedAgent,
@@ -299,24 +292,15 @@ export function createHttpAccessor(opts: {
 
       // The client never follows a redirect by itself: a hop it followed
       // would be a request to a URL none of the checks above has seen.
-      let current = first;
-      let hopInit: RequestInit = { ...init, redirect: 'manual' };
-      for (let hops = 0; ; hops += 1) {
-        const response = await send(current, host, hopInit);
-        if (!isRedirect(response)) return hops > 0 ? markRedirected(response) : response;
-        // Nobody reads a redirect answer; its connection is released before
-        // anything below can throw.
-        await discardBody(response);
-        const next = redirectTargetOf(response, current);
-        if (hops >= MAX_REDIRECT_HOPS) {
-          throw new TypeError(
-            `ctx.http: more than ${String(MAX_REDIRECT_HOPS)} redirects, last from '${current.host}'`,
-          );
-        }
-        host = await checkTarget(next);
-        hopInit = initForRedirect(hopInit, response.status, current, next);
-        current = next;
-      }
+      return followRedirects({
+        first,
+        init: init ?? {},
+        who: 'ctx.http',
+        send: (url, hopInit) => send(url, host, hopInit),
+        checkHop: async (next) => {
+          host = await checkTarget(next);
+        },
+      });
     },
   };
 }

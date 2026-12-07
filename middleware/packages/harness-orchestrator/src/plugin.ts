@@ -151,13 +151,11 @@ import {
 import {
   PUBLISH_SYSTEM_PROMPT_DOC,
   PUBLISH_TOOL_NAME,
-  createPublishHandler,
   publishToolSpec,
 } from './tools/publishTool.js';
 import {
   PUBLISH_ROLLBACK_SYSTEM_PROMPT_DOC,
   PUBLISH_ROLLBACK_TOOL_NAME,
-  createPublishRollbackHandler,
   publishRollbackToolSpec,
 } from './tools/publishRollbackTool.js';
 import {
@@ -1164,14 +1162,12 @@ export async function activate(
   // publish/rollback loop with zero extra Postgres setup, just without
   // surviving a restart.
   //
-  // #581 P3 — sharing. When `audienceGrants` (the same `GrantStore` #575
-  // already publishes as a service — see `audienceGrants` above) is
-  // configured, both handlers are wrapped with a grant check: the app's
-  // OWNER (the scope that published its version 1) always passes, any
-  // other scope needs a `publish:write:<appId>` grant. No `GrantStore`
-  // configured ⇒ no sharing concept exists yet in this deployment, so the
-  // raw P2 handlers run exactly as they did before P3 — never a behavior
-  // change for a deployment that has not opted into grants at all.
+  // #581 P3 — sharing. Both handlers are wrapped with an access check: the
+  // app's OWNER (the scope that published its version 1) always passes. When
+  // `audienceGrants` (the same `GrantStore` #575 already publishes as a
+  // service — see `audienceGrants` above) is configured, another scope passes
+  // with a `publish:write:<appId>` grant; without it (#2521) there is no share
+  // to hold and only the owner passes.
   // `RoleSourceRegistryImpl` here is a fresh, empty registry (no role
   // sources registered): role-based publish grants therefore resolve to
   // nothing today — a known v1 gap, not a silent lie, since no role
@@ -1191,17 +1187,18 @@ export async function activate(
     const publishSharing = audienceGrants
       ? { grants: audienceGrants, roles: new RoleSourceRegistryImpl() }
       : undefined;
-    const publishHandler = publishSharing
-      ? createGrantCheckedPublishHandler({
-          sandboxBackend: publishSandboxBackend,
-          runtime: publishRuntime,
-          store: publishStore,
-          sharing: publishSharing,
-        })
-      : createPublishHandler({ sandboxBackend: publishSandboxBackend, runtime: publishRuntime, store: publishStore });
-    const publishRollbackHandler = publishSharing
-      ? createGrantCheckedPublishRollbackHandler({ store: publishStore, sharing: publishSharing })
-      : createPublishRollbackHandler({ store: publishStore });
+    // #2521 — the access-checked wrappers run with or without sharing: the
+    // ownership rule holds either way, sharing only adds grants on top.
+    const publishHandler = createGrantCheckedPublishHandler({
+      sandboxBackend: publishSandboxBackend,
+      runtime: publishRuntime,
+      store: publishStore,
+      ...(publishSharing ? { sharing: publishSharing } : {}),
+    });
+    const publishRollbackHandler = createGrantCheckedPublishRollbackHandler({
+      store: publishStore,
+      ...(publishSharing ? { sharing: publishSharing } : {}),
+    });
     disposePublishTools.push(
       nativeToolRegistry.register(PUBLISH_TOOL_NAME, {
         handler: publishHandler,
@@ -1217,7 +1214,7 @@ export async function activate(
       }),
     );
     ctx.log(
-      `[harness-orchestrator] sandbox_publish_enabled=true — registered publish/publish_rollback native tools (${graphPool ? 'Postgres' : 'in-memory'} store, sharing ${publishSharing ? 'ON' : 'off (no GrantStore configured)'}, ${sandboxLimitsSummary})`,
+      `[harness-orchestrator] sandbox_publish_enabled=true — registered publish/publish_rollback native tools (${graphPool ? 'Postgres' : 'in-memory'} store, sharing ${publishSharing ? 'ON' : 'off (no GrantStore configured, owner only)'}, ${sandboxLimitsSummary})`,
     );
   } else {
     ctx.log('[harness-orchestrator] sandbox_publish_enabled not set — skipping publish/publish_rollback native tools');

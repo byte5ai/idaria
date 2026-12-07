@@ -21,6 +21,7 @@ interface CapturedRequest {
 interface Scripted {
   status: number;
   payload: unknown;
+  headers?: Record<string, string>;
 }
 
 let server: Server;
@@ -39,7 +40,7 @@ before(async () => {
         authorization: req.headers.authorization,
         body: raw.length > 0 ? JSON.parse(raw) : undefined,
       });
-      res.writeHead(next.status, { 'content-type': 'application/json' });
+      res.writeHead(next.status, { 'content-type': 'application/json', ...next.headers });
       res.end(JSON.stringify(next.payload));
     });
   });
@@ -112,6 +113,17 @@ describe('createOpenAiEmbeddingClient', () => {
       assert.equal(err.status, 429);
       return true;
     });
+  });
+
+  it('fails on a redirect instead of following it (#2520, ADR 0200)', async () => {
+    next = { status: 307, payload: {}, headers: { location: '/elsewhere/v1/embeddings' } };
+    const c = client();
+
+    await assert.rejects(c.embed('hello'), (err: Error) => {
+      assert.equal(err.name, 'EmbeddingError');
+      return true;
+    });
+    assert.deepEqual(captured.map((r) => r.url), ['/v1/embeddings']);
   });
 
   it('throws when the response carries no vector', async () => {

@@ -26,6 +26,7 @@ import { isInstallableKind } from '../api/admin-v1.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
 import type { SecretVault } from '../secrets/vault.js';
 import {
   activationErrorCodeOf,
@@ -164,6 +165,9 @@ export interface InstallServiceDeps {
   /** ADR-0407 — kernel capabilities granted without an agent; purged on
    *  uninstall so a reinstall is asked again. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** #2522 — removes the plugin's own sandbox (`plugin:<id>`, ADR-0407) on a
+   *  real uninstall. Best effort; never throws. */
+  tearDownPluginSandbox?: PluginSandboxTeardown;
   /** OM-95 — late-resolved orchestrator config store. Bindings are purged only
    *  on real uninstall; `onUninstall` also runs during `reactivate()`. */
   agentPluginBindingStore?: () => AgentPluginBindingStore | undefined;
@@ -551,6 +555,8 @@ export class InstallService {
       // whatever an earlier install under this id left behind (a purge at
       // uninstall is best effort). Strict: a failure fails the install.
       await this.deps.kernelCapabilityGrantStore?.revokeAllExcept(job.plugin_id, []);
+      // #2522 — and with no sandbox of an earlier install under this id.
+      await this.deps.tearDownPluginSandbox?.(job.plugin_id, 'install');
       if (Object.keys(secrets).length > 0) {
         await this.deps.vault.setMany(job.plugin_id, secrets);
       }
@@ -1019,6 +1025,8 @@ export class InstallService {
     // un-granted; anything else is consent the operator gave to a package that
     // is no longer there.
     await this.purgeGrants(agentId);
+    // #2522 — the plugin's own sandbox leaves with its kernel-capability grant.
+    await this.deps.tearDownPluginSandbox?.(agentId, 'uninstall');
     // #478 — contributed workflow templates leave the catalog with the plugin.
     this.deps.conductorTemplates?.()?.unregisterPluginTemplates(agentId);
     await this.deps.registry.remove(agentId);

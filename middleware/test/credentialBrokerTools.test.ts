@@ -10,6 +10,8 @@ import { InMemoryCredentialStore, makePrincipal, type EncryptedSecretMaterial, t
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import { turnContext, type TurnContextValue } from '@idaria/orchestrator';
 
+import { inKernelAgentTurn } from './_helpers/kernelAgentTurn.js';
+
 import { InMemoryCredentialAskStore } from '../src/credentials/asks.js';
 import {
   AgentCredentialGrantSnapshot,
@@ -129,7 +131,7 @@ async function personalCredential(h: Harness, name = 'otto-token'): Promise<stri
 }
 
 function inTurn<T>(fn: () => Promise<T>, extra: Partial<TurnContextValue> = {}): Promise<T> {
-  return turnContext.run(
+  return inKernelAgentTurn(
     { turnId: 't1', turnDate: '2026-11-28', agentSlug: AGENT.slug, accountUserId: ACCOUNT, ...extra } as TurnContextValue,
     fn,
   );

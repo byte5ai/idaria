@@ -1330,6 +1330,7 @@ export * from './agentEnvelope.js';
 export * from './agentDirectory.js';
 export * from './batchJobs.js';
 export * from './recallQuery.js';
+export * from './objectStore.js';
 
 // ===== knowledgeGraph.d.ts =====
 import type { EntityRef } from './entityRef.js';
@@ -2480,6 +2481,20 @@ recordFollow(_agentId: string, _nudgeId: string, _turnId: string): Promise<void>
 recordRegression(_agentId: string, _nudgeId: string): Promise<void>;
 suppress(_agentId: string, _nudgeId: string, _until: Date): Promise<void>;
 }
+
+// ===== objectStore.d.ts =====
+import type { Readable } from 'node:stream';
+export interface TigrisStore {
+exists(key: string): Promise<boolean>;
+put(key: string, body: Buffer, contentType?: string): Promise<void>;
+getStream(key: string): Promise<{
+stream: Readable;
+contentType: string | undefined;
+contentLength: number | undefined;
+}>;
+delete?(key: string): Promise<void>;
+}
+export declare function isNotFound(err: unknown): boolean;
 
 // ===== palaiaExcerpt.d.ts =====
 import type { EntryType, MemorableKind } from './knowledgeGraph.js';

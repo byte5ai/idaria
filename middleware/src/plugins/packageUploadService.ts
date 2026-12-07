@@ -28,6 +28,8 @@ import {
 } from './installedRegistry.js';
 import { addedKernelCapabilities, updateConfirmationReasons } from './archetypeUpdateConfirmation.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
+import { kernelCapabilityGrantId } from '@idaria/orchestrator';
 import type { PluginCatalog, PluginCatalogEntry } from './manifestLoader.js';
 import { loadManifestFromPath } from './manifestLoader.js';
 import { checkPluginBoundary } from './pluginBoundary.js';
@@ -184,6 +186,9 @@ export interface PackageUploadServiceDeps {
    *  removed when it replaces the installed one, so an old confirmation never
    *  covers a later version that asks again. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** #2522 — removes the plugin's own sandbox when a version change ends its
+   *  `kernel:sandbox` grant. Best effort; never throws. */
+  tearDownPluginSandbox?: PluginSandboxTeardown;
   catalog: PluginCatalog;
   /** Absolute paths: root for uploads + staging-root + index-path (logging only). */
   packagesDir: string;
@@ -659,6 +664,9 @@ export class PackageUploadService {
             console.log(
               `[package-upload] ${plugin.id}: removed kernel-capability grant(s) ${removed.join(', ')} — version ${plugin.version} asks anew or no longer asks`,
             );
+          }
+          if (removed.includes(kernelCapabilityGrantId('sandbox'))) {
+            await this.deps.tearDownPluginSandbox?.(plugin.id, 'revoke');
           }
         } catch (err) {
           console.error(

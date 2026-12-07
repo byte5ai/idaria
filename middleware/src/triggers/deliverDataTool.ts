@@ -11,7 +11,7 @@
  * like any tool the model dispatches there.
  */
 
-import { guardToolEgress, MAX_DATA_PAYLOADS_PER_TURN, personalFieldsWithheld, turnContext } from '@idaria/orchestrator';
+import { guardToolEgress, MAX_DATA_PAYLOADS_PER_TURN, kernelTurnIdentity, personalFieldsWithheld, turnContext } from '@idaria/orchestrator';
 import type { NativeToolSpec } from '@idaria/plugin-api';
 
 import { MAX_TABLE_ROWS, toTableData, type DataActionRunner } from './dataActions.js';
@@ -45,7 +45,8 @@ export function createDeliverDataHandler(deps: DeliverDataDeps): (input: unknown
   return async (input: unknown): Promise<string> => {
     const ctx = turnContext.current();
     const collector = ctx?.dataSideChannel;
-    const agentSlug = ctx?.agentSlug;
+    // #2507 / ADR-0409 — the agent of the kernel's turn, not the scope's copy.
+    const agentSlug = kernelTurnIdentity()?.agentSlug;
     if (!collector || !agentSlug) return 'Error: (no_turn) data can only be delivered as part of an answer.';
     const raw = isRecord(input) ? input : {};
     const tool = typeof raw['tool'] === 'string' ? raw['tool'].trim() : '';

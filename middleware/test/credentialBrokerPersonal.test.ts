@@ -22,6 +22,8 @@ import {
 } from '@idaria/channel-sdk';
 import { turnContext, type TurnContextValue } from '@idaria/orchestrator';
 
+import { inKernelAgentTurn } from './_helpers/kernelAgentTurn.js';
+
 import { InMemoryCredentialAskStore } from '../src/credentials/asks.js';
 import {
   AgentCredentialGrantSnapshot,
@@ -128,7 +130,7 @@ interface Turn {
 }
 
 function inTurn<T>(fn: () => Promise<T>, turn: Turn = {}): Promise<T> {
-  return turnContext.run(
+  return inKernelAgentTurn(
     {
       turnId: 't1',
       turnDate: '2026-12-07',

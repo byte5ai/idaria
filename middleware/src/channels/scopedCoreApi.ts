@@ -41,7 +41,9 @@ import type {
   MeetingSourceProvider,
   SessionEvent,
 } from '@idaria/channel-sdk';
-import { CHANNEL_TYPE_BY_USER_KIND } from './turnOriginGuard.js';
+import { runGeneratorInTurnScope, runInTurnScope, scopeWithoutIdentity, turnContext } from '@idaria/orchestrator';
+
+import { CHANNEL_TYPE_BY_USER_KIND, PUBLIC_API_CHANNEL_ID, isApiKeyUserRef } from './turnOriginGuard.js';
 import type { SessionCapabilitySnapshot } from '@idaria/plugin-api';
 
 /** Which channel plugin acts for which channel type. First claim wins; a
@@ -92,6 +94,19 @@ function snapshotIncomingTurn(turn: IncomingTurn): IncomingTurn {
   return copy;
 }
 
+/** A plugin-chosen value for a log line: one line, at most 64 characters. */
+function logSafe(value: unknown): string {
+  return String(value).replace(/[^\x20-\x7e]/g, '?').slice(0, 64);
+}
+
+/** A turn the scoped CoreApi refuses: it yields nothing and throws `message`. */
+function refusedTurn(message: string): AsyncGenerator<ChatStreamEvent> {
+  // eslint-disable-next-line require-yield -- a refused turn yields nothing; the throw is its only event
+  return (async function* (): AsyncGenerator<ChatStreamEvent> {
+    throw new Error(message);
+  })();
+}
+
 export function scopeCoreApiToChannel(
   core: CoreApi,
   channelId: string,
@@ -127,31 +142,45 @@ export function scopeCoreApiToChannel(
 
   // #2324 / ADR-0302 — a turn is this channel's own: its id is stamped (the
   // dispatcher reads it for the manifest block and the reserved `api` origin),
-  // an origin of another channel's type is dropped, and a sender of another
-  // channel's kind is refused before any identity is minted from it.
+  // and a sender of another channel's kind is refused before any identity is
+  // minted from it.
+  // #2525 / ADR-0409 — the sender (`userRef`, which becomes the turn's
+  // `userId`) is only taken together with this channel: a turn that states
+  // the origin of a channel type another plugin holds is refused (no longer
+  // run with the origin dropped and the sender kept), an API-key sender
+  // (`custom`, `key:<uuid>`) is the API channel's alone, and the turn does not
+  // inherit the identity fields of the scope the plugin called from.
   if (typeof core.handleTurnStream === 'function') {
     const handleTurnStream = core.handleTurnStream.bind(core);
     scoped.handleTurnStream = (stated: IncomingTurn): AsyncIterable<ChatStreamEvent> => {
       const turn = snapshotIncomingTurn(stated);
       const userKindType = turn?.userRef ? CHANNEL_TYPE_BY_USER_KIND[turn.userRef.kind] : undefined;
       if (userKindType !== undefined && foreign('start a turn as a sender', userKindType)) {
-        // eslint-disable-next-line require-yield -- a refused turn yields nothing; the throw is its only event
-        return (async function* (): AsyncIterable<ChatStreamEvent> {
-          throw new Error(
-            `channel '${channelId}' cannot start a turn for a '${turn.userRef.kind}' sender: channel type '${userKindType}' belongs to another channel`,
-          );
-        })();
+        return refusedTurn(
+          `channel '${channelId}' cannot start a turn for a '${turn.userRef.kind}' sender: channel type '${userKindType}' belongs to another channel`,
+        );
+      }
+      if (channelId !== PUBLIC_API_CHANNEL_ID && isApiKeyUserRef(turn?.userRef)) {
+        log(`[security-audit] ${channelId} tried to start a turn as an API-key sender — refused`);
+        return refusedTurn(`channel '${channelId}' cannot start a turn for an API-key sender: that sender is the API channel's`);
       }
       const origin = turn?.metadata?.['origin'] as { channelType?: unknown } | undefined;
       const originType = origin !== null && typeof origin === 'object' ? origin.channelType : undefined;
       const reserved = typeof originType === 'string' && ['http', 'api'].includes(originType.trim().toLowerCase());
-      const dropOrigin = originType !== undefined && !reserved && foreign('state a turn origin', originType);
-      let metadata = turn?.metadata;
-      if (dropOrigin && metadata) {
-        const { origin: _dropped, ...rest } = metadata;
-        metadata = rest;
+      if (originType !== undefined && !reserved && foreign('state a turn origin', originType)) {
+        log(
+          `[security-audit] ${channelId} stated the origin of a channel type it does not hold (${logSafe(originType)}) — turn refused`,
+        );
+        return refusedTurn(
+          `channel '${channelId}' cannot start a turn for channel type '${String(originType)}': it belongs to another channel`,
+        );
       }
-      return handleTurnStream({ ...turn, channelId, ...(metadata ? { metadata } : {}) });
+      const scope = scopeWithoutIdentity(turnContext.current());
+      // started now, in that scope, like the kernel call it stands for
+      const stream = runInTurnScope(scope, () => handleTurnStream({ ...turn, channelId }));
+      return runGeneratorInTurnScope(scope, async function* () {
+        yield* stream;
+      });
     };
   }
 

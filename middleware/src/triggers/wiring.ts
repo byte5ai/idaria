@@ -7,6 +7,7 @@
 import {
   currentDiscretion,
   currentDispatchCaller,
+  kernelTurnIdentity,
   fieldClassList,
   resolvedTurnLabels,
   turnContext,
@@ -123,7 +124,8 @@ export interface TriggerWiring {
 function currentTurn(deps: TriggerWiringDeps): TriggerToolTurn | undefined {
   const ctx = routineTurnContext.current();
   if (!ctx) return undefined;
-  const agentSlug = ctx.agentSlug ?? turnContext.currentAgentSlug() ?? currentDispatchCaller()?.agentSlug;
+  // #2507 / ADR-0409 — the kernel's agent turn, never the turn scope's copy.
+  const agentSlug = ctx.agentSlug ?? kernelTurnIdentity()?.agentSlug ?? currentDispatchCaller()?.agentSlug;
   if (!agentSlug) return undefined;
   const agent = deps.agentBySlug(agentSlug);
   if (!agent) return undefined;
