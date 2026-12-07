@@ -5,7 +5,7 @@
 Proposed
 
 - **Date:** 2026-12-07
-- **Deciders:** owner (Marcel), sweep 5 cluster S5-06
+- **Deciders:** owner (Marcel, decision of 2026-12-07: B with D for direct links), sweep 5 cluster S5-06
 - **Supersedes:** —
 
 ## Context and Problem Statement
@@ -39,7 +39,7 @@ the instance has, early enough to decide whether a nav entry, tab or section exi
 
 ## Decision Outcome
 
-Chosen option: **B**, with **D** only for direct links, because it is the one option that lets
+Chosen option: **B**, with **D** only for direct links (owner decision of 2026-12-07), because it is the one option that lets
 the navigation decide without extra requests while keeping a single derivation per flag.
 
 - **The contract.** `GET /api/v1/operator/capabilities` (session-gated, `Cache-Control:
@@ -63,10 +63,13 @@ the navigation decide without extra requests while keeping a single derivation p
 - **The UI fails open.** When the summary cannot be loaded (older kernel, 500), the UI shows
   what it showed before this record, so a UI ahead of its kernel never hides a working
   feature.
-- **What the UI gates.** The Directory nav entry, the tenant Teams sign-in section, the Teams
-  identity panes of an agent, the Teams pane of the identity tab, the Teams-specific peer
-  hints, the facilitator readiness request for a Teams identity, and the Entra hint on the
-  users page. The agent tab that held the Teams identity and the own bots of other channels
+- **What the UI gates.** The Directory nav entry (`entraDirectory`), the tenant Teams sign-in
+  section and the Teams identity panes of an agent, the Teams pane of the identity tab and
+  the facilitator readiness request for a Teams identity (`teamsProvisioner`), the
+  Teams-specific peer hints (`teamsChannel` / `teamsProvisioner`), and the Entra hint on the
+  users page (`entraSignIn`). The tenant sign-in section gates on the provisioner rather than
+  `teamsSignIn`, so a connector too old for the delegated sign-in still shows its upgrade
+  hint. The agent tab that held the Teams identity and the own bots of other channels
   is called "Channels"; only its Teams part is gated.
 - **Direct links (D).** A bookmarked page whose capability is missing shows one "not set up
   on this instance" state with a link to the plugin catalogue, not an error or an empty table.
@@ -84,9 +87,9 @@ the navigation decide without extra requests while keeping a single derivation p
   pin that runs ahead of its kernel falls back to showing everything.
 - 🔴 **Bad:** hidden features are less discoverable on a fresh install; the plugin catalogue
   is the only way in until a "connect Microsoft" entry point exists.
-- ⚪ **Neutral:** open owner questions — whether a fresh install should advertise the
-  Microsoft features (a "Connect Microsoft Teams" card), and whether option C is the long-term
-  direction. Either needs its own record.
+- ⚪ **Neutral:** not decided here — whether a fresh install should advertise the Microsoft
+  features (a "Connect Microsoft Teams" card). Option C stays a possible long-term direction;
+  option A was rejected. Either step needs its own record.
 
 ## Pros and Cons of the Options
 
