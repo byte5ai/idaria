@@ -65,7 +65,9 @@ and matches the precedent of ADR-0044.
 - **No replacement around the decorator.** A name the kernel decorates (`decorateOnProvide`:
   `chatAgent`, `channelResolver`, `processMemory`, `bulkPromotion`) cannot be `replace`d by a
   plugin; only the kernel may. Otherwise a plugin's object would sit in front of every consumer,
-  the kernel's own reads included.
+  the kernel's own reads included. For the same reason `chatAgent` and `channelResolver` may be
+  `provide`d only by the agent runtime (`@idaria/orchestrator`); the decorator names its
+  providers (`decorateOnProvide(…, { providers })`).
 - **Kept by a test.** `middleware/test/pluginServiceFacades.test.ts` checks, for both services,
   that the facade has exactly the contract's members, that no kernel object is reachable through
   own properties, symbols, getters or prototypes, that writes on a facade change nothing in the

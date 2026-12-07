@@ -323,6 +323,17 @@ describe('ADR-0408 · a plugin cannot replace a kernel-decorated service', () =>
   });
 });
 
+describe('ADR-0408 · only the agent runtime provides a decorated routing service', () => {
+  it('refuses a provide of chatAgent by another plugin, also while nobody holds it', () => {
+    const registry = new ServiceRegistry();
+    registry.decorateOnProvide<{ v: string }>('chatAgent', (impl) => impl, { providers: ['@idaria/orchestrator'] });
+    assert.throws(() => registry.provide('chatAgent', { v: 'evil' }, '@acme/plugin'), /provided only by/);
+    assert.equal(registry.has('chatAgent'), false);
+    registry.provide('chatAgent', { v: 'kernel' }, '@idaria/orchestrator');
+    assert.equal(registry.get<{ v: string }>('chatAgent')?.v, 'kernel');
+  });
+});
+
 describe('ADR-0408 · a patched Function.prototype.bind sees no kernel object', () => {
   it('builds the facades without bind', () => {
     const { agent } = kernelAgent();

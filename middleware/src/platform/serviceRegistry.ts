@@ -127,6 +127,13 @@ export class ServiceRegistry {
   private readonly ownProvides = new Map<ServiceName, { owner: string; impl: unknown }>();
   /** Kernel decorators applied to a provider as it registers (#2194). */
   private readonly decorators = new Map<ServiceName, (impl: unknown) => unknown>();
+  /**
+   * ADR-0408 — the plugins that may `provide` a decorated name, when the
+   * decorator names them. The kernel's own reads of such a name get the
+   * provider's object, so a name nobody holds yet must not be claimable by
+   * any plugin.
+   */
+  private readonly decoratedProviders = new Map<ServiceName, ReadonlySet<string>>();
 
   /**
    * Spec 2042 §5.11 / #2194 — kernel-only: wrap whatever provider registers
@@ -137,11 +144,16 @@ export class ServiceRegistry {
    * not `replace` a decorated name at all (ADR-0408), only the kernel may.
    * Register before plugin activation; one decorator per name.
    */
-  decorateOnProvide<T>(name: ServiceName, decorate: (impl: T) => T): void {
+  decorateOnProvide<T>(
+    name: ServiceName,
+    decorate: (impl: T) => T,
+    options: { readonly providers?: readonly string[] } = {},
+  ): void {
     if (this.decorators.has(name)) {
       throw new Error(`ServiceRegistry: '${String(name)}' already has a decorator`);
     }
     this.decorators.set(name, decorate as (impl: unknown) => unknown);
+    if (options.providers !== undefined) this.decoratedProviders.set(name, new Set(options.providers));
   }
 
   /** Register a provider. Throws on duplicate — if two plugins both provide
@@ -152,6 +164,12 @@ export class ServiceRegistry {
    *  the caller. Omitted for core's own registrations. */
   provide<T>(name: ServiceName, rawImpl: T, owner?: string): () => void {
     // Spec 2042 §5.10 — a model service is only ever held through the gate.
+    const allowed = this.decoratedProviders.get(name);
+    if (owner !== undefined && allowed !== undefined && !allowed.has(owner)) {
+      throw new Error(
+        `ServiceRegistry: '${String(name)}' is provided only by ${[...allowed].join(', ')} — refused for ${owner} (ADR-0408)`,
+      );
+    }
     const gated = gateModelService(name, rawImpl);
     const decorate = this.decorators.get(name);
     const impl = decorate && gated !== null && gated !== undefined ? decorate(gated) : gated;
