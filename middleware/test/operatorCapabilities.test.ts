@@ -28,7 +28,7 @@ const DELEGATED = {
   revokeDelegatedSignIn: async () => undefined,
 } as unknown as ReturnType<OperatorCapabilitySources['teamsProvisioner']>;
 
-function sources(overrides: Partial<OperatorCapabilitySources> & { services?: string[] } = {}): OperatorCapabilitySources {
+function sources(overrides: Partial<Omit<OperatorCapabilitySources, 'services'>> & { services?: readonly string[] } = {}): OperatorCapabilitySources {
   const names = new Set(overrides.services ?? []);
   const { services: _ignored, ...rest } = overrides;
   return {
