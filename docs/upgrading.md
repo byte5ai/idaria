@@ -384,6 +384,16 @@ the call ([ADR-0393](adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md)).
   (`ServiceNotDeclaredError`). Register tools with `ctx.tools.register`.
 - No migration, no new environment variable.
 
+## Next release — kernel tool names are reserved (#2511)
+
+- **Plugin authors.** `ctx.tools.register` and `ctx.tools.registerHandler` refuse a name the
+  kernel registers itself (for example `memory`, `ask_user_choice`, `consult`, `execute`,
+  `publish`, `manage_routine`, `book_meeting`), also before the first agent is built. The
+  plugin's activation fails with an error named `ReservedKernelToolNameError`. Rename the tool;
+  no plugin in the idaria repositories is affected. Bundled modules that provide such a tool by
+  design (the memory providers) are unchanged.
+- No migration, no new environment variable.
+
 ## Next release — stdio MCP config keys are checked (ADR 0402)
 
 - The config fields of a stdio MCP server are environment variables of its process. Saving
