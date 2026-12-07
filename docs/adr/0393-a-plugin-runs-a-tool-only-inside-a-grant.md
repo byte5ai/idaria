@@ -217,12 +217,10 @@ updated.
   a plugin in an agent's turn learns the same from the agent's offered tools.
 - ⚪ **Neutral:** `actingAgent` is a second ambient scope next to the turn scope. It is
   entered in one place and read in one place.
-- ⚪ **Neutral:** Other consumers of `agentSlug` (the per-agent memory namespace of
-  `ctx.memory`) still read the plain field. That is drift against this record's second
-  driver and a follow-up.
+- ⚪ **Neutral:** This record changes what `ctx.tools.invoke` reads. Other readers of the turn
+  scope keep reading `agentSlug`; moving them onto the seal is a follow-up.
 - ⚪ **Neutral:** Follow-ups: the `ui-orchestrator` release that names its agent
-  (`idaria-ui-support`); retiring `agentToolInvoker@1`; moving the remaining readers of
-  `agentSlug` that decide reach onto the seal.
+  (`idaria-ui-support`); retiring `agentToolInvoker@1`; the remaining readers of `agentSlug`.
 
 ## Pros and Cons of the Options
 

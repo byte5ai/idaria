@@ -1102,8 +1102,8 @@ names; the reach is that agent's grants, and it is the trust `agentEnvelope@1`
 already places in system modules. `depends_on` is the plugin's own
 declaration, not an operator grant. Code that goes around `ctx` (imports of
 kernel packages by path, process globals) is outside what an accessor can
-enforce. Other readers of `agentSlug`, such as the per-agent namespace of
-`ctx.memory`, still read the plain field (follow-up).
+enforce. This section covers `ctx.tools.invoke`; other readers of the turn
+scope keep reading `agentSlug` (follow-up).
 
 ### The audience floor is on by default (#2048)
 
