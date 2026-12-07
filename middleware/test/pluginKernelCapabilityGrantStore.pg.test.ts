@@ -70,6 +70,23 @@ describe('plugin kernel-capability grants (pg, migration 0137)', { skip: !pgAvai
     assert.deepEqual([...(await store.listForPlugin('@t/b'))], ['kernel:sandbox']);
   });
 
+  it('revokes all but the kept capabilities in one statement and names what went', async () => {
+    await store.grant('@t/c', 'kernel:sandbox', 'op@example.test');
+    await store.grant('@t/c', 'kernel:publish', 'op@example.test');
+    assert.deepEqual(await store.revokeAllExcept('@t/c', ['kernel:sandbox']), ['kernel:publish']);
+    assert.deepEqual(await store.revokeAllExcept('@t/c', []), ['kernel:sandbox']);
+    assert.deepEqual(await store.revokeAllExcept('@t/c', []), []);
+  });
+
+  it('a strict revoke that cannot run throws instead of answering "done"', async () => {
+    const broken = new Pool({ connectionString: PG_URL, max: 1, options: '-c search_path=no_such_schema_here' });
+    try {
+      await assert.rejects(new PostgresPluginKernelCapabilityGrantStore(broken).revokeAllExcept('@t/c', []));
+    } finally {
+      await broken.end();
+    }
+  });
+
   it('a read that fails answers "nothing granted"', async () => {
     const broken = new Pool({ connectionString: PG_URL, max: 1, options: '-c search_path=no_such_schema_here' });
     try {
