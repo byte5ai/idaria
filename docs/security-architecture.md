@@ -7105,27 +7105,81 @@ client. An over-long password (more than 1024 characters) is refused as
 `invalid_credentials` before the users-table lookup: argon2's pre-hash is
 linear in the input, and the JSON body limit is 10 MB.
 
-**One password policy for sign-in and every setter.** The maximum lives in
-`auth/passwordPolicy.ts` together with the setters' minimum of 8, both counted
-in UTF-16 code units (`string.length`), the unit sign-in counts in. Every
-place that sets a password applies it: the first-run wizard (400
-`auth.setup_password_too_short` or `auth.setup_password_too_long`), the admin
-create and reset routes, a reset of your own row included (400
-`admin_users.password_too_short` or `admin_users.password_too_long`), and the
-`ADMIN_BOOTSTRAP_PASSWORD` env seed. Each checks before it hashes or writes,
-so a refused password changes neither the stored hash nor the session version.
-The env seed falls back to the wizard for a password under 8 characters as
-before, and stops the boot with an error for one over 1024, before any account
-is created; with users already present it does not run, so the value is not
-read. Passwords stored above 1024 characters before this rule existed are not
+**Password policy: one rule for every setter, two modes (ADR 0396).** The rule
+lives in `auth/passwordPolicy.ts`. Every place that sets a password applies
+it: the first-run wizard, the admin create and reset routes (a reset of your
+own row included) and the `ADMIN_BOOTSTRAP_PASSWORD` env seed. Each checks
+before it hashes or writes, so a refused password changes neither the stored
+hash nor the session version. Sign-in applies only the maximum.
+
+- `strict` is the default wherever `NODE_ENV` is not exactly `development`,
+  which includes the shipped image and the desktop app. At least 15
+  characters, because a local account has no second factor. The whole
+  password must not be on the bundled common-password list, and must not be
+  one shorter unit written repeatedly. The account's and the instance's own
+  words add no length: the e-mail address and its parts, the display name,
+  `idaria` and the host name of `PUBLIC_BASE_URL` are removed, and what
+  remains must still have 15 characters. No composition rules, no expiry.
+- `relaxed` is the default under `NODE_ENV=development` (the compose stacks):
+  at least 8 characters and nothing else.
+- `AUTH_PASSWORD_POLICY=strict|relaxed` overrides the default in either
+  direction. A router that was given no policy uses the strict one.
+
+The maximum is 1024 in both modes, counted in UTF-16 code units, the unit
+sign-in counts in, so no setter can store a password sign-in refuses. The
+minimum counts Unicode code points after NFC. The password is hashed as sent;
+normalisation is for counting and comparing only.
+
+A refusal names one reason: `too_short`, `too_long`, `common` or
+`contains_identifier`, as `auth.setup_password_<reason>` on the wizard and
+`admin_users.password_<reason>` on the admin routes (400, with `min_length`
+and `max_length`). The env seed logs the reason, never the value, and falls
+back to the wizard; a value over 1024 stops the boot before any account is
+created, and with users already present the seed does not run, so the value
+is not read.
+
+*The common-password list* (`auth/data/common-passwords.sha256-64.txt`, built
+by `scripts/build-common-passwords.mjs`) holds no password text: each entry
+of the source (the NCSC / Have I Been Pwned top 100,000, entries of 12
+characters and more) is the first 8 bytes of the SHA-256 of its folded form.
+The check is local; nothing is sent anywhere. A missing or malformed file
+stops the boot in strict mode, so a packaging mistake cannot remove the check
+unnoticed. At 15 characters the list is thin (about 1,200 entries); the
+repetition and context rules carry more of the weight. A password such as a
+keyboard walk with a year passes all three.
+
+*Relaxed is never silent, and never public.* The kernel logs a warning on
+every boot, and `GET /api/v1/admin/auth/password-policy` (session required)
+reports mode, its source and the two lengths; the admin UI warns from there.
+The public `/health` says nothing about it, like the master-key posture (§8),
+and the public `GET /api/v1/auth/providers` carries the two lengths only
+while the setup wizard is open, never the mode. The warning is advice: an
+operator can run a deployment relaxed.
+
+*Accounts with an older password.* The server cannot judge a stored hash. At
+sign-in, after the password verified, `LocalPasswordProvider` runs the check
+a setter would. A password the active policy would refuse sets
+`users.password_below_policy_at` (auth migration `0004`) and writes one
+`auth.password_below_policy` audit row; the sign-in is not refused. The mark
+is cleared by any password change and by a sign-in the policy is content
+with, and it is bound to the hash that was verified. Column, audit row and
+log line carry no reason and no length. Residual: every operator, and anyone
+who can read the `users` table, learns that the account's password is short,
+common or built from its own name; an account that has not signed in since
+the rule changed is not marked. There is no forced change, because there is
+no self-service password change to send the user to.
+
+Passwords stored above 1024 characters before the maximum existed are not
 migrated and keep being refused at sign-in. A password reset by another admin
 is the way back in. A sole admin in that state needs a fix in the database,
 because the `ADMIN_BOOTSTRAP_*` seed runs on an empty users table only. Tests:
-`middleware/test/auth/passwordPolicy.test.ts` (the shared bounds and the
-counting), and 1024 accepted, 1025 refused with hash and session version
-unchanged in `setupRoute.test.ts`, `adminUsersRoute.test.ts`,
-`bootstrap.test.ts` and `logoutRevokesSession.test.ts` (a reset of your own
-row through the real gate).
+`middleware/test/auth/passwordPolicy.test.ts` (modes, units, list, context
+words, boot), `passwordPolicySignIn.test.ts` (the mark and its audit row),
+`userStorePasswordBelowPolicy.pg.test.ts` (migration `0004`), and per reason
+in `setupRoute.test.ts`, `adminUsersRoute.test.ts` and `bootstrap.test.ts`;
+1024 accepted and 1025 refused with hash and session version unchanged also
+in `logoutRevokesSession.test.ts` (a reset of your own row through the real
+gate).
 
 **Configuration.** `AUTH_LOGIN_CLIENT_ADDRESS` (`socket` | `xff:1..8` |
 `header:<name>`; a bad value stops the boot with a config error),
