@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — refined by [ADR-0412](0412-microsoft-operator-ui-stays-in-the-core-ui-and-offers-a-connect-teams-card.md) (Microsoft screens stay in the core UI; "Connect Microsoft Teams" card)
 
 - **Date:** 2026-12-07
 - **Deciders:** owner (Marcel, decision of 2026-12-07: B with D for direct links), sweep 5 cluster S5-06
