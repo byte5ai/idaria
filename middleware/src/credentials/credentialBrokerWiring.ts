@@ -12,7 +12,7 @@
 import type { Pool } from 'pg';
 
 import { formatPrincipal, type CredentialStore, type EncryptedSecretMaterial } from '@idaria/channel-sdk';
-import { turnContext, type ConfigStore } from '@idaria/orchestrator';
+import { currentDispatchCaller, kernelTurnIdentity, type ConfigStore } from '@idaria/orchestrator';
 import type { NativeToolSpec } from '@idaria/plugin-api';
 import type { Router } from 'express';
 
@@ -157,7 +157,7 @@ export function wireCredentialBroker(deps: CredentialBrokerWiringDeps): Credenti
     unseal: deps.unseal,
     // Read inside the call's async context, so the agent of the turn is known.
     onAudit: (event) => {
-      void deps.recordAudit(brokerAuditEntry(event, turnContext.current()?.agentSlug)).catch((err: unknown) => {
+      void deps.recordAudit(brokerAuditEntry(event, kernelTurnIdentity()?.agentSlug ?? currentDispatchCaller()?.agentSlug)).catch((err: unknown) => {
         deps.log(`[security-audit] credential.broker_use could not be recorded — ${err instanceof Error ? err.message : String(err)}`);
       });
     },

@@ -546,8 +546,58 @@ export interface AgentTurnGrants {
  */
 interface AgentTurnState {
   readonly grants: AgentTurnGrants;
+  /** #2507 — who the turn is for, as the kernel established it at turn start. */
+  readonly identity: AgentTurnIdentity | undefined;
   /** False once the turn ended: work that outlives the turn is not the agent's. */
   active: boolean;
+}
+
+/**
+ * #2507 / ADR-0409 — the identity the kernel established for an agent turn:
+ * the agent and the person it runs for. Taken where the kernel opens the turn,
+ * from values the kernel computed, and frozen. The fields of the same names on
+ * {@link TurnContextValue} are the turn scope's copy, which plugins can read
+ * and run code under (the `turnContext` service); a reader that decides reach
+ * or ownership asks this record ({@link currentAgentTurn}, `kernelTurnIdentity`).
+ */
+export interface AgentTurnIdentity {
+  /** The agent's slug (`TurnContextValue.agentSlug`). */
+  readonly agentSlug: string;
+  /** The turn's user id as the kernel accepted it (`ChatTurnInput.userId`). */
+  readonly userId?: string;
+  /** The canonical idaria user id resolved at turn start. */
+  readonly resolvedIdariaUserId?: string;
+  /** The account the turn speaks for (ADR-0290 / ADR-0355). */
+  readonly accountUserId?: string;
+  /** The identity MCP OAuth tokens are keyed to. */
+  readonly mcpUserKey?: string;
+  /** An entry point with nobody to answer (ADR-0206). */
+  readonly mcpUnattended?: boolean;
+}
+
+/** The identity fields of a turn scope, the ones {@link AgentTurnIdentity} answers. */
+export const TURN_IDENTITY_FIELDS = [
+  'agentSlug',
+  'userId',
+  'resolvedIdariaUserId',
+  'accountUserId',
+  'mcpUserKey',
+  'mcpUnattended',
+] as const satisfies ReadonlyArray<keyof AgentTurnIdentity & keyof TurnContextValue>;
+
+/** A frozen copy of `identity` with only its own, set fields. */
+export function freezeAgentTurnIdentity(identity: AgentTurnIdentity): AgentTurnIdentity {
+  const copy: Record<string, unknown> = { agentSlug: String(identity.agentSlug) };
+  for (const field of TURN_IDENTITY_FIELDS) {
+    if (field === 'agentSlug') continue;
+    const value = identity[field];
+    if (field === 'mcpUnattended') {
+      if (value === true) copy[field] = true;
+    } else if (typeof value === 'string' && value !== '') {
+      copy[field] = value;
+    }
+  }
+  return Object.freeze(copy) as unknown as AgentTurnIdentity;
 }
 
 const agentTurnStorage = new AsyncLocalStorage<AgentTurnState | null>();
@@ -561,11 +611,16 @@ export interface AgentTurn {
 }
 
 /**
- * Opens a turn of the agent whose grant check is `grants`. Kernel code only:
- * this is not a method of the published `turnContext` service.
+ * Opens a turn of the agent whose grant check is `grants`, for `identity`
+ * (#2507). Kernel code only: this is not a method of the published
+ * `turnContext` service.
  */
-export function openAgentTurn(grants: AgentTurnGrants): AgentTurn {
-  const state: AgentTurnState = { grants, active: true };
+export function openAgentTurn(grants: AgentTurnGrants, identity?: AgentTurnIdentity): AgentTurn {
+  const state: AgentTurnState = {
+    grants,
+    identity: identity !== undefined ? freezeAgentTurnIdentity(identity) : undefined,
+    active: true,
+  };
   return {
     run: (fn) => agentTurnStorage.run(state, fn),
     end: () => {
@@ -583,10 +638,12 @@ export function outsideAgentTurn<T>(fn: () => T): T {
   return agentTurnStorage.run(null, fn);
 }
 
-/** The grant check of the agent whose running turn the current call is in. */
-export function currentAgentTurn(): { readonly grants: AgentTurnGrants } | undefined {
+/** The grant check and identity of the agent whose running turn the current call is in. */
+export function currentAgentTurn():
+  | { readonly grants: AgentTurnGrants; readonly identity: AgentTurnIdentity | undefined }
+  | undefined {
   const state = agentTurnStorage.getStore();
-  return state?.active === true ? { grants: state.grants } : undefined;
+  return state?.active === true ? { grants: state.grants, identity: state.identity } : undefined;
 }
 
 /**
@@ -608,6 +665,24 @@ export function runGeneratorInAgentTurn<T>(
   makeGenerator: () => AsyncGenerator<T>,
 ): AsyncGenerator<T> {
   return runGeneratorInContext(value, makeGenerator, agentTurn.run);
+}
+
+/**
+ * Runs `fn` in the turn scope `value`, or with no turn scope at all when
+ * `value` is `undefined` (#2525: a plugin-stated turn must not inherit the
+ * identity of the scope the plugin called from). Kernel code only: not a
+ * method of the published `turnContext` service.
+ */
+export function runInTurnScope<T>(value: TurnContextValue | undefined, fn: () => T): T {
+  return storage.run(value as TurnContextValue, fn);
+}
+
+/** {@link runInTurnScope} for an async generator: every advance runs in `value`. */
+export function runGeneratorInTurnScope<T>(
+  value: TurnContextValue | undefined,
+  makeGenerator: () => AsyncGenerator<T>,
+): AsyncGenerator<T> {
+  return runGeneratorInContext(value, makeGenerator);
 }
 
 export const turnContext = {
@@ -822,12 +897,13 @@ export function currentAgentTurnExecutionContext():
  * the `storage.run` wrapping of every `next()`.
  */
 async function* runGeneratorInContext<T>(
-  value: TurnContextValue,
+  /** `undefined` runs the generator with no turn scope at all. */
+  value: TurnContextValue | undefined,
   makeGenerator: () => AsyncGenerator<T>,
   /** An outer scope every advance runs in as well (an agent turn). */
   outer: <R>(fn: () => R) => R = (fn) => fn(),
 ): AsyncGenerator<T> {
-  const inScope = <R>(fn: () => R): R => outer(() => storage.run(value, fn));
+  const inScope = <R>(fn: () => R): R => outer(() => storage.run(value as TurnContextValue, fn));
   // Create inside the scope too: a factory that reads the context eagerly
   // (before its first yield) then behaves the same as one that reads it later.
   const inner = inScope(makeGenerator);
@@ -862,7 +938,7 @@ async function* runGeneratorInContext<T>(
           await inner.return(undefined);
         });
       } catch (err: unknown) {
-        reportTurnTeardownError(value.turnId, err);
+        reportTurnTeardownError(value?.turnId ?? '', err);
       }
     }
   }

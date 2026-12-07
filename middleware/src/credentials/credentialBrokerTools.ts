@@ -3,10 +3,10 @@
  * the tools `credential_request` and `credential_ask`.
  *
  * Every call, in this order, fail-closed:
- *  1. a turn with an agent (`turnContext`) — the call runs in that agent's
- *     envelope (ADR-0016), never another's;
- *  2. the account the turn speaks for (`TurnContextValue.accountUserId`,
- *     ADR-0355). Never read from the tool input: an input naming a principal
+ *  1. a turn with an agent (the kernel's agent turn, ADR-0409) — the call
+ *     runs in that agent's envelope (ADR-0016), never another's;
+ *  2. the account the turn speaks for (`AgentTurnIdentity.accountUserId`,
+ *     ADR-0355, ADR-0409). Never read from the tool input: an input naming a principal
  *     is refused (`identity_from_turn`), as the asks route does;
  *  3. the operator's grant of this credential to this agent, read live;
  *  4. for a request: the broker (ADR-0102) — the account's own credential
@@ -24,7 +24,7 @@
  */
 
 import { formatPrincipal, makePrincipal, type CredentialStore, type Principal } from '@idaria/channel-sdk';
-import { currentDispatchCaller, turnContext } from '@idaria/orchestrator';
+import { currentDispatchCaller, kernelTurnIdentity, turnContext } from '@idaria/orchestrator';
 import type { NativeToolSpec } from '@idaria/plugin-api';
 
 import {
@@ -136,13 +136,25 @@ function refuse(code: string, message: string): string {
   return `Error: (${code}) ${message}`;
 }
 
-function currentAgentSlug(): string | undefined {
-  return turnContext.current()?.agentSlug ?? turnContext.currentAgentSlug() ?? currentDispatchCaller()?.agentSlug;
+/**
+ * The agent a call runs for. #2507 / ADR-0409 — what the kernel established
+ * (agent turn, acting agent), else the public MCP caller; the turn scope only
+ * for the offer gate, which decides nothing (`openCall` asks again).
+ */
+function currentAgentSlug(forOffer: boolean): string | undefined {
+  return (
+    kernelTurnIdentity()?.agentSlug ??
+    (forOffer ? turnContext.current()?.agentSlug : undefined) ??
+    currentDispatchCaller()?.agentSlug
+  );
 }
 
 /** The agent of the turn, for the offer gate. */
-export function currentBrokerAgent(deps: Pick<CredentialBrokerToolDeps, 'agentBySlug'>): CredentialBrokerAgent | undefined {
-  const slug = currentAgentSlug();
+export function currentBrokerAgent(
+  deps: Pick<CredentialBrokerToolDeps, 'agentBySlug'>,
+  forOffer = true,
+): CredentialBrokerAgent | undefined {
+  const slug = currentAgentSlug(forOffer);
   return slug ? deps.agentBySlug(slug) : undefined;
 }
 
@@ -160,14 +172,15 @@ interface CallFrame {
 
 /** Steps 1 and 2 of the module header, plus the input shape. */
 function openCall(deps: CredentialBrokerToolDeps, rawInput: unknown): CallFrame | string {
-  const agent = currentBrokerAgent(deps);
+  const agent = currentBrokerAgent(deps, false);
   if (!agent) return refuse('no_turn', 'credentials can only be used by an agent inside a turn.');
   const input = isRecord(rawInput) ? rawInput : {};
   const named = IDENTITY_FIELDS.find((field) => input[field] !== undefined);
   if (named) {
     return refuse('identity_from_turn', `\`${named}\` is not accepted: who is calling, and through which agent, comes from the conversation, never from the input.`);
   }
-  const accountUserId = turnContext.current()?.accountUserId;
+  // #2507 — the account the kernel established for the turn.
+  const accountUserId = kernelTurnIdentity()?.accountUserId;
   const principal = accountUserId ? makePrincipal('user', accountUserId) : undefined;
   if (!principal) {
     return refuse(

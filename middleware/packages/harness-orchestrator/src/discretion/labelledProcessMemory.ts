@@ -37,7 +37,7 @@ import type {
   WriteProcessResult,
 } from '@idaria/plugin-api';
 
-import { turnContext } from '../turnContext.js';
+import { kernelTurnIdentity } from '../kernelTurnIdentity.js';
 import type { DiscretionPort } from './port.js';
 import { labelTurnWithSubjects, mergeSubjectWithTurn } from './toolFlow.js';
 
@@ -103,7 +103,8 @@ export class LabelledProcessMemory implements ProcessMemoryService {
   }
 
   private async keep(id: string): Promise<void> {
-    await mergeSubjectWithTurn(this.port, SUBJECT, id, turnContext.currentAgentSlug() ?? 'default');
+    // #2507 / ADR-0409 — the agent the kernel established, not the scope's copy.
+    await mergeSubjectWithTurn(this.port, SUBJECT, id, kernelTurnIdentity()?.agentSlug ?? 'default');
   }
 }
 

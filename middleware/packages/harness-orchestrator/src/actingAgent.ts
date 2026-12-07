@@ -1,6 +1,12 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { currentAgentTurnKey, type AgentTurnGrants } from './turnContext.js';
+import {
+  currentAgentTurnKey,
+  outsideAgentTurn,
+  freezeAgentTurnIdentity,
+  type AgentTurnGrants,
+  type AgentTurnIdentity,
+} from './turnContext.js';
 
 /**
  * ADR-0393 — the agent kernel code is acting for OUTSIDE that agent's own
@@ -17,6 +23,8 @@ import { currentAgentTurnKey, type AgentTurnGrants } from './turnContext.js';
  */
 interface ActingScope {
   readonly grants: AgentTurnGrants;
+  /** #2507 — the agent and person the stated work is for, frozen at entry. */
+  readonly identity: AgentTurnIdentity | undefined;
   /** The agent turn the scope was entered in ({@link currentAgentTurnKey}). */
   readonly enteredIn: object | null | undefined;
   /** False once the stated work returned: a timer it left behind acts for nobody. */
@@ -26,9 +34,17 @@ interface ActingScope {
 const storage = new AsyncLocalStorage<ActingScope>();
 
 export const actingAgent = {
-  /** Runs `fn` as acting for the agent whose grant check is `grants`, until it settles. */
-  async run<T>(grants: AgentTurnGrants, fn: () => Promise<T>): Promise<T> {
-    const scope: ActingScope = { grants, enteredIn: currentAgentTurnKey(), active: true };
+  /**
+   * Runs `fn` as acting for the agent whose grant check is `grants`, for
+   * `identity` (#2507), until it settles.
+   */
+  async run<T>(grants: AgentTurnGrants, fn: () => Promise<T>, identity?: AgentTurnIdentity): Promise<T> {
+    const scope: ActingScope = {
+      grants,
+      identity: identity !== undefined ? freezeAgentTurnIdentity(identity) : undefined,
+      enteredIn: currentAgentTurnKey(),
+      active: true,
+    };
     try {
       return await storage.run(scope, fn);
     } finally {
@@ -36,6 +52,19 @@ export const actingAgent = {
     }
   },
 };
+
+/**
+ * #2507 / ADR-0409 — runs `fn` for no agent: outside every agent turn and
+ * every acting scope, so neither the grant check nor `kernelTurnIdentity()`
+ * finds an agent in it. For work the kernel runs on a plugin's own account
+ * (`ctx.tools.invoke` on an operator grant or a declared dependency).
+ */
+export function runForNoAgent<T>(fn: () => T): T {
+  const none: ActingScope = { grants: NO_GRANTS, identity: undefined, enteredIn: null, active: false };
+  return storage.run(none, () => outsideAgentTurn(fn));
+}
+
+const NO_GRANTS: AgentTurnGrants = { isToolGranted: () => false, holdsPlugin: () => false };
 
 /**
  * The grant check of the agent kernel code currently acts for, or `undefined`.
@@ -46,8 +75,17 @@ export const actingAgent = {
  * belongs to its agent, never to the scope around it.
  */
 export function currentActingAgent(): AgentTurnGrants | undefined {
+  return currentActingScope()?.grants;
+}
+
+/** The identity the current acting scope was stated with ({@link currentActingAgent}). */
+export function currentActingIdentity(): AgentTurnIdentity | undefined {
+  return currentActingScope()?.identity;
+}
+
+function currentActingScope(): ActingScope | undefined {
   const scope = storage.getStore();
   if (scope === undefined || !scope.active) return undefined;
   if (currentAgentTurnKey() !== scope.enteredIn) return undefined;
-  return scope.grants;
+  return scope;
 }

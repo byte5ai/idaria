@@ -6454,7 +6454,15 @@ export class Orchestrator {
     const dataSideChannel = this.dataCollectorFor(boundLedger);
     const floorFields = this.audienceFloorFor(input, parent, runTraceUserId);
     // ADR-0393 — this agent's turn, as the kernel knows it; ends with it.
-    const agentTurn = openAgentTurn(this);
+    // #2507 / ADR-0409 — with the identity established above, frozen.
+    const agentTurn = openAgentTurn(this, {
+      agentSlug: this.agentId,
+      ...(input.userId ? { userId: input.userId } : {}),
+      ...(resolvedIdariaUserId ? { resolvedIdariaUserId } : {}),
+      ...(accountUserId ? { accountUserId } : {}),
+      ...(mcpUserKey ? { mcpUserKey } : {}),
+      ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
+    });
     const core = await agentTurn.run(async () => turnContext.run(
       {
         turnId,
@@ -8644,7 +8652,15 @@ export class Orchestrator {
 
     const streamFloorFields = this.audienceFloorFor(input, parent, runTraceUserId);
     // ADR-0393 — this agent's turn, as the kernel knows it; ends with it.
-    const agentTurn = openAgentTurn(this);
+    // #2507 / ADR-0409 — with the identity established above, frozen.
+    const agentTurn = openAgentTurn(this, {
+      agentSlug: this.agentId,
+      ...(input.userId ? { userId: input.userId } : {}),
+      ...(resolvedIdariaUserId ? { resolvedIdariaUserId } : {}),
+      ...(accountUserId ? { accountUserId } : {}),
+      ...(mcpUserKey ? { mcpUserKey } : {}),
+      ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
+    });
     const context: TurnContextValue = {
       turnId,
       // #2376 / #2379 (ADR-0350) — one reading, in the speaker's zone if known.

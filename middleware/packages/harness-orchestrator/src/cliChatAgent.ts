@@ -62,6 +62,7 @@ import {
 // Aliased: `turnContext` is already a parameter name inside this module
 // (the caller's captured async context), and the store is a different thing.
 import { buildToolCallContext, runWithToolCallContext } from './toolCallContext.js';
+import { turnIdentityOf } from './kernelTurnIdentity.js';
 import {
   openAgentTurn,
   buildDateHeader,
@@ -1514,7 +1515,20 @@ export class CliChatAgent implements ChatAgent {
     // ADR-0393 — with a grant check of its own this turn is this agent's,
     // also inside another agent's turn (a consulted agent on this backend).
     // Without one (a CLI sub-agent) it stays in the turn it was called in.
-    const agentTurn = this.deps.agentGrants !== undefined ? openAgentTurn(this.deps.agentGrants) : undefined;
+    // #2507 / ADR-0409 — with the identity of the scope this turn was called
+    // in, the kernel's (a plugin-stated turn reaches here through the
+    // `chatAgent@1` facade, which drops the plugin scope's identity first).
+    const agentTurn =
+      this.deps.agentGrants !== undefined
+        ? openAgentTurn(
+            this.deps.agentGrants,
+            turnIdentityOf(
+              this.deps.dispatch.agentSlug ?? 'default',
+              snapshot(() => turnContextStore.current()),
+              input.userId,
+            ),
+          )
+        : undefined;
     const inAgentTurn = <T>(fn: () => T): T => (agentTurn !== undefined ? agentTurn.run(fn) : fn());
     const runInTurnContext = <T>(fn: () => T): T =>
       snapshot(() =>

@@ -54,6 +54,7 @@ import { RAW_EMAIL, countingService, drain, echoingProvider } from '../_helpers/
 import { discretionAllowsRoom } from '../../src/triggers/triggerTools.js';
 import { firingFieldClasses, roomFieldClasses } from '../../src/triggers/kernelExecutors.js';
 import { text, toolCalls } from '../_helpers/replayTurnFixture.js';
+import { inKernelAgentTurn } from '../_helpers/kernelAgentTurn.js';
 
 const PERSONAL = fieldCapability('personal');
 /** A `user:` principal; `makePrincipal` only refuses an empty id. */
@@ -348,7 +349,7 @@ describe('field rights per audience member: through a real turn (criterion 18)',
           { kind: 'resolved', principal: user('c'), capabilities: new Set(['tool:*', PERSONAL]), denials: new Set([PERSONAL]) },
         ],
       });
-    const status = await turnContext.run(
+    const status = await inKernelAgentTurn(
       { turnId: 't', turnDate: '2026-11-23', agentSlug: 'mira', dataSideChannel: collector, audienceFloor: floor },
       () => handler({ tool: 'list_people' }),
     );

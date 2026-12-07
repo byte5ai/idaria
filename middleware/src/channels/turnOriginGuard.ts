@@ -12,10 +12,21 @@
 
 import type { ChannelBindingResolver, ChatAgent, ChatTurnInput, ChannelUserKind } from '@idaria/channel-sdk';
 import type { ServiceCaller } from '@idaria/plugin-api';
+import {
+  runGeneratorInTurnScope,
+  runInTurnScope,
+  scopeWithoutIdentity,
+  turnContext,
+} from '@idaria/orchestrator';
 
 import { KERNEL_SERVICE_CALLER } from '../platform/serviceRegistry.js';
 
-import { channelResolverFacade, chatAgentFacade, type KernelChannelResolver } from './pluginServiceFacades.js';
+import {
+  channelResolverFacade,
+  chatAgentFacade,
+  type KernelChannelResolver,
+  type TurnCallScope,
+} from './pluginServiceFacades.js';
 
 /** The Public API channel plugin, the one channel that may state an `api` origin (ADR-0182). */
 export const PUBLIC_API_CHANNEL_ID = '@idaria/channel-api';
@@ -45,6 +56,56 @@ export const CHANNEL_TYPE_BY_USER_KIND: Readonly<Partial<Record<ChannelUserKind,
   'discord-user': 'discord',
   'whatsapp-phone': 'whatsapp',
 };
+
+/**
+ * #2525 — whether `ref` is an API-key sender: the `custom` kind with the
+ * `key:` prefix the API channel gives its keys. The dispatcher turns such a
+ * sender into the `api` channel identity of that key, so only the API channel
+ * may state one.
+ */
+export function isApiKeyUserRef(ref: unknown): boolean {
+  if (ref === null || typeof ref !== 'object') return false;
+  const { kind, id } = ref as { kind?: unknown; id?: unknown };
+  return kind === 'custom' && typeof id === 'string' && id.startsWith('key:');
+}
+
+/** The sender the kernel established for the work in progress (#2525). */
+export interface KernelTurnUser {
+  readonly userId?: string;
+  readonly channelIdentity?: ChatTurnInput['channelIdentity'];
+}
+
+/**
+ * ADR-0302 + ADR-0409 — what the kernel checks on a turn a plugin states
+ * through `chatAgent@1`.
+ */
+export interface PluginTurnRules {
+  /** Whether a plugin may state a channel type as origin (ADR-0302). */
+  readonly mayState: OriginTypeCheck;
+  /**
+   * Whether the plugin is a channel plugin: a turn it states with neither an
+   * origin nor a channel identity is a turn of its own channel, and it names
+   * its sender (`userId`).
+   */
+  readonly isChannelPlugin: (pluginId: string) => boolean;
+  /**
+   * The sender the kernel established for the work in progress (the agent
+   * turn, else the turn the dispatcher handed out), or `undefined`. Taken for
+   * a plugin that does not hold the turn's channel.
+   */
+  readonly kernelUser: () => KernelTurnUser | undefined;
+}
+
+/**
+ * The ADR-0302 check alone: every caller counts as a channel plugin and there
+ * is no kernel turn to take a user from. For unit tests of the origin check;
+ * the kernel wires {@link PluginTurnRules} in full.
+ */
+function rulesOf(rules: PluginTurnRules | OriginTypeCheck): PluginTurnRules {
+  return typeof rules === 'function'
+    ? { mayState: rules, isChannelPlugin: () => true, kernelUser: () => undefined }
+    : rules;
+}
 
 type Log = (message: string) => void;
 
@@ -81,11 +142,89 @@ export function guardTurnInputOrigin<T extends Pick<ChatTurnInput, 'origin' | 'c
 }
 
 /**
- * A `ChatAgent` whose `chat` / `chatStream` drop an origin `pluginId` may not
- * state. ADR-0408: a facade with the SDK members only, never the kernel agent.
+ * #2525 / #2526 / ADR-0409 — a turn input a plugin states, with what the
+ * kernel does not take from it:
+ *
+ *  - an `origin` / `channelIdentity` of a channel the plugin does not hold
+ *    (ADR-0302, {@link guardTurnInputOrigin});
+ *  - `fastLaneCall`: the kernel's fast-lane wrapper sets it below this facade,
+ *    no plugin does (the verifier counts it as evidence);
+ *  - `userId`, unless the plugin is a channel plugin that holds the channel
+ *    of the turn: the origin or channel identity it states passed the check,
+ *    or it states neither (the turn is its own channel's). Otherwise the
+ *    sender is the kernel's
+ *    ({@link PluginTurnRules.kernelUser}) or there is none.
  */
-export function guardChatAgent(agent: ChatAgent, pluginId: string, mayState: OriginTypeCheck, log: Log): ChatAgent {
-  return chatAgentFacade(agent, (input) => guardTurnInputOrigin(input, pluginId, mayState, log));
+export function guardPluginStatedTurn<T extends ChatTurnInput>(
+  input: T,
+  pluginId: string,
+  rules: PluginTurnRules,
+  log: Log,
+): T {
+  if (input === null || typeof input !== 'object') return input;
+  const checked = guardTurnInputOrigin(input, pluginId, rules.mayState, log);
+  const dropped =
+    (input.origin !== undefined && checked.origin === undefined) ||
+    (input.channelIdentity !== undefined && checked.channelIdentity === undefined);
+  const out = { ...checked } as Record<string, unknown>;
+  if (out['fastLaneCall'] !== undefined) {
+    delete out['fastLaneCall'];
+    log(`[security-audit] turn-origin-guard: plugin ${pluginId} stated a fastLaneCall — dropped, only the kernel's fast lane sets it`);
+  }
+  // Only a channel plugin names a sender, and only for a channel it holds:
+  // nothing it stated was dropped (an origin-less turn is its own channel's).
+  // A plugin of another kind "holds" only the type derived from its own id,
+  // which names no channel.
+  const holdsChannel = rules.isChannelPlugin(pluginId) && !dropped;
+  if (holdsChannel) return out as T;
+  const kernel = rules.kernelUser();
+  const stated = typeof input.userId === 'string' && input.userId !== '' ? input.userId : undefined;
+  delete out['userId'];
+  if (kernel?.userId) out['userId'] = kernel.userId;
+  if (out['channelIdentity'] === undefined && kernel?.channelIdentity) {
+    out['channelIdentity'] = { ...kernel.channelIdentity };
+  }
+  if (stated !== undefined && stated !== kernel?.userId) {
+    log(
+      `[security-audit] turn-origin-guard: plugin ${pluginId} named the user of a turn whose channel it does not hold — ${
+        kernel?.userId ? "replaced by the kernel's" : 'dropped'
+      }`,
+    );
+  }
+  return out as T;
+}
+
+/**
+ * #2525 — a plugin-stated turn runs in the scope the plugin called from, minus
+ * that scope's identity fields (`agentSlug`, `userId`, `mcpUserKey`, …): the
+ * turn establishes its own, and a value a plugin put into its scope is not one
+ * the kernel accepts (`orchestrator.ts` inherits `mcpUserKey` from the scope it
+ * is called in).
+ */
+const pluginStatedTurnScope: TurnCallScope = {
+  call: (fn) => runInTurnScope(scopeWithoutIdentity(turnContext.current()), fn),
+  callStream: (make) => {
+    const scope = scopeWithoutIdentity(turnContext.current());
+    // started now, in that scope (the agent captures its context at the call,
+    // #1016), and advanced in it
+    const inner = runInTurnScope(scope, make);
+    return runGeneratorInTurnScope(scope, () => inner);
+  },
+};
+
+/**
+ * A `ChatAgent` whose `chat` / `chatStream` take from a turn only what
+ * `pluginId` may state ({@link guardPluginStatedTurn}). ADR-0408: a facade
+ * with the SDK members only, never the kernel agent.
+ */
+export function guardChatAgent(
+  agent: ChatAgent,
+  pluginId: string,
+  rules: PluginTurnRules | OriginTypeCheck,
+  log: Log,
+): ChatAgent {
+  const full = rulesOf(rules);
+  return chatAgentFacade(agent, (input) => guardPluginStatedTurn(input, pluginId, full, log), pluginStatedTurnScope);
 }
 
 const isKernel = (caller: ServiceCaller): boolean => caller.pluginId === KERNEL_SERVICE_CALLER.pluginId;
@@ -99,11 +238,11 @@ const isKernel = (caller: ServiceCaller): boolean => caller.pluginId === KERNEL_
 export function chatAgentBundleFor<B extends { readonly agent: ChatAgent }>(
   bundle: B,
   caller: ServiceCaller,
-  mayState: OriginTypeCheck,
+  rules: PluginTurnRules | OriginTypeCheck,
   log: Log,
 ): B | { readonly agent: ChatAgent } {
   if (isKernel(caller)) return bundle;
-  return Object.freeze({ agent: guardChatAgent(bundle.agent, caller.agentId, mayState, log) });
+  return Object.freeze({ agent: guardChatAgent(bundle.agent, caller.agentId, rules, log) });
 }
 
 /**
@@ -115,9 +254,9 @@ export function chatAgentBundleFor<B extends { readonly agent: ChatAgent }>(
 export function channelResolverFor<R extends KernelChannelResolver>(
   resolver: R,
   caller: ServiceCaller,
-  mayState: OriginTypeCheck,
+  rules: PluginTurnRules | OriginTypeCheck,
   log: Log,
 ): R | ChannelBindingResolver {
   if (isKernel(caller)) return resolver;
-  return channelResolverFacade(resolver, (agent) => guardChatAgent(agent, caller.agentId, mayState, log));
+  return channelResolverFacade(resolver, (agent) => guardChatAgent(agent, caller.agentId, rules, log));
 }

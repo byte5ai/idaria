@@ -133,6 +133,7 @@ function toChannelKind(ref: {
 import type { ChannelManifestBlock } from '../api/admin-v1.js';
 import type { TurnDispatcher } from './coreApi.js';
 import { resolveDispatchService } from './dispatchService.js';
+import { handedTurnOf, runGeneratorAsHandedTurn } from './handedTurn.js';
 
 /**
  * Minimal structural dependencies of the orchestrator dispatcher, injected so
@@ -456,14 +457,20 @@ export function createOrchestratorDispatcher(
         ...(input.target !== undefined ? { target: input.target } : {}),
       };
       const chosen = agent;
+      // #2525 / ADR-0409 — the sender this turn was accepted with, for a
+      // plugin in its path that passes it on through `chatAgent@1` without
+      // holding the channel (the canvas helper).
+      const handed = handedTurnOf(turnInput);
       if (handedTurn && handedSender) {
         const turn = handedTurn;
-        yield* runGeneratorAsRoutedSender(handedSender, () =>
-          runGeneratorInExecutionContext(turn, () => chosen.chatStream(turnInput)),
+        yield* runGeneratorAsHandedTurn(handed, () =>
+          runGeneratorAsRoutedSender(handedSender, () =>
+            runGeneratorInExecutionContext(turn, () => chosen.chatStream(turnInput)),
+          ),
         );
         return;
       }
-      yield* chosen.chatStream(turnInput);
+      yield* runGeneratorAsHandedTurn(handed, () => chosen.chatStream(turnInput));
     },
   };
 }
