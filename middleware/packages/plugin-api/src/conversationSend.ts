@@ -86,6 +86,13 @@ export type ConversationSendOutcome =
    *  `cardMessageId` is the card and the `messageId` of every `card_answer`
    *  event for it. */
   | { outcome: 'delivered'; messageId?: string; cardMessageId?: string }
+  /**
+   * ADR-0406 — `code` is a stable identifier of the failure class
+   * (lower snake case, never built from platform text). `message` is a fixed
+   * sentence the plugin wrote for that code: no text of the platform's error,
+   * no response body, no URL, token or id. The original failure goes to the
+   * plugin's log, next to the same `code`.
+   */
   | { outcome: 'unreachable'; code: string; message: string };
 
 /** What a channel can do with a conversation send, as its plugin declared it. */

@@ -77,7 +77,8 @@ export interface AgentIdentityDescription {
 export interface AgentIdentityRefusal {
   readonly ok: false;
   readonly code: AgentIdentityRefusalCode;
-  /** Operator-readable, no secret in it. */
+  /** Operator-readable, no secret in it. ADR-0406 — a fixed sentence of the
+   *  plugin, never the text of a platform error or a response body. */
   readonly message: string;
 }
 
@@ -89,7 +90,8 @@ export type AgentIdentityProvisionOutcome = { readonly ok: true } | AgentIdentit
 export interface AgentIdentityStatus {
   /** `running`: the plugin serves the bot. `stopped`: credentials missing or revoked. */
   readonly state: 'running' | 'stopped' | 'unknown';
-  /** Operator-readable, no secret in it. */
+  /** Operator-readable, no secret in it. ADR-0406 — a fixed sentence of the
+   *  plugin, never the text of a platform error or a response body. */
   readonly detail?: string;
 }
 
