@@ -23,11 +23,16 @@
  * `query` and `connect` pass through. For a plugin that is not bundled, every
  * statement first goes through the table guard (ADR-0255,
  * `sqlTableGuard.ts`): a SQL grant covers the plugin's own tables, and a
- * statement naming a kernel table is refused. Such a borrower also loses the
- * members that hand out what the guard cannot see: the pool's listeners
- * (`on('connect')` receives core's raw clients), its `options` (the
- * connection string), `Client`, and every `_`-prefixed internal. Bundled
- * modules are reviewed in this repository and keep the pool as before.
+ * statement naming a kernel table is refused. #2527 / ADR-0408 — such a
+ * borrower gets a facade, not the pool: a frozen object with `query` and
+ * `connect` (and `end`, which refuses), and from `connect()` a client facade
+ * with `query` and `release`. Nothing else of the pool or the client is
+ * reachable (listeners that receive core's raw clients, the connection
+ * options, `Client`, the wire connection, `_`-prefixed internals, members
+ * `pg` adds later). The Hub plugins that borrow the pool use exactly these
+ * members. Bundled modules are reviewed in this repository, hand the pool to
+ * stores typed on `pg` (a listen connection uses client listeners) and keep
+ * the lifecycle-guarded pool below.
  *
  * What is blocked for every borrower is LIFECYCLE: `end` and the listener-clearing methods.
  * Those are core's to call, they affect every other consumer of the pool, and
@@ -67,65 +72,10 @@ const FORBIDDEN_POOL_METHODS: ReadonlySet<string> = new Set([
   'removeAllListeners',
 ]);
 
-/** ADR-0255 — what a guarded borrower may not reach on the pool: listeners
- *  receive core's raw clients, `options` holds the connection string, and
- *  `Client` opens a connection of its own. `_`-prefixed internals too. */
-const LISTENER_MEMBERS = ['on', 'once', 'addListener', 'prependListener', 'prependOnceListener'] as const;
-
-const GUARDED_POOL_MEMBERS: ReadonlySet<string> = new Set([
-  ...LISTENER_MEMBERS,
-  'options',
-  'Client',
-  'constructor',
-]);
-
-/** ADR-0255 — what a guarded borrower may not reach on a client: the wire
- *  connection takes raw protocol messages past `query`. */
-const GUARDED_CLIENT_MEMBERS: ReadonlySet<string> = new Set([
-  ...LISTENER_MEMBERS,
-  'connection',
-  'connectionParameters',
-  'password',
-  'constructor',
-]);
-
 export interface BorrowPoolOptions {
   /** ADR-0255 — check each statement against the kernel's tables. Set for
-   *  every plugin that is not bundled. */
+   *  every plugin that is not bundled; such a plugin gets the facade. */
   readonly guardStatements?: boolean;
-}
-
-function hiddenMember(prop: string | symbol, members: ReadonlySet<string>): boolean {
-  return typeof prop === 'string' && (members.has(prop) || prop.startsWith('_'));
-}
-
-/**
- * The reflection traps of a guarded borrower: a hidden member has no
- * descriptor, is not `in` the object and is not listed, so
- * `Object.getOwnPropertyDescriptor(pool, 'options')` reaches nothing the
- * `get` trap hides. Writes and deletes of any member are refused.
- */
-function hidingTraps<T extends object>(members: ReadonlySet<string>, pluginId: string): ProxyHandler<T> {
-  return {
-    getOwnPropertyDescriptor(target, prop) {
-      return hiddenMember(prop, members) ? undefined : Reflect.getOwnPropertyDescriptor(target, prop);
-    },
-    has(target, prop) {
-      return !hiddenMember(prop, members) && Reflect.has(target, prop);
-    },
-    ownKeys(target) {
-      return Reflect.ownKeys(target).filter((key) => !hiddenMember(key, members));
-    },
-    set(_target, prop) {
-      throw new PoolLifecycleError(pluginId, `set ${String(prop)}`);
-    },
-    defineProperty(_target, prop) {
-      throw new PoolLifecycleError(pluginId, `define ${String(prop)}`);
-    },
-    deleteProperty(_target, prop) {
-      throw new PoolLifecycleError(pluginId, `delete ${String(prop)}`);
-    },
-  };
 }
 
 /**
@@ -154,28 +104,53 @@ function guardedQuery(
 }
 
 /**
- * Wrap the pool for one plugin. Returns a Proxy so the wrapper cannot drift
+ * #2527 / ADR-0408 — the pool a plugin that is not bundled gets: exactly
+ * `query` and `connect`, closures over the pool (no `bind`, no Proxy), every
+ * statement through the table guard; `end` refuses with the lifecycle error.
+ */
+function guardedPoolFacade(pool: Pool, pluginId: string): Pool {
+  const query = guardedQuery((...args: unknown[]) => (pool.query as (...a: unknown[]) => unknown)(...args), pluginId);
+  return Object.freeze({
+    query: (...args: unknown[]) => query(...args),
+    async connect(): Promise<PoolClient> {
+      return guardedClientFacade(await pool.connect(), pluginId);
+    },
+    end(): never {
+      throw new PoolLifecycleError(pluginId, 'end');
+    },
+  }) as unknown as Pool;
+}
+
+/** A checked-out client for a guarded borrower: `query` (guarded) and `release`. */
+function guardedClientFacade(client: PoolClient, pluginId: string): PoolClient {
+  const query = guardedQuery((...args: unknown[]) => (client.query as (...a: unknown[]) => unknown)(...args), pluginId);
+  return Object.freeze({
+    query: (...args: unknown[]) => query(...args),
+    release: (err?: Error | boolean) => client.release(err),
+  }) as unknown as PoolClient;
+}
+
+/**
+ * Wrap the pool for one plugin: a facade for a plugin that is not bundled
+ * ({@link guardedPoolFacade}), the lifecycle guard below for a bundled one.
+ * The bundled form is a Proxy so the wrapper cannot drift
  * out of date as `pg`'s surface grows: a new passthrough method needs no
  * change here, while anything named in {@link FORBIDDEN_POOL_METHODS} throws
  * however it is reached.
  */
 export function borrowPool(pool: Pool, pluginId: string, options: BorrowPoolOptions = {}): Pool {
-  const guarded = options.guardStatements === true;
+  if (options.guardStatements === true) return guardedPoolFacade(pool, pluginId);
   return new Proxy(pool, {
-    ...(guarded ? hidingTraps<Pool>(GUARDED_POOL_MEMBERS, pluginId) : {}),
     get(target, prop, receiver) {
       if (typeof prop === 'string' && FORBIDDEN_POOL_METHODS.has(prop)) {
         return () => {
           throw new PoolLifecycleError(pluginId, prop);
         };
       }
-      if (guarded && hiddenMember(prop, GUARDED_POOL_MEMBERS)) {
-        throw new PoolLifecycleError(pluginId, String(prop));
-      }
       if (prop === 'connect') {
         return async function connect(): Promise<PoolClient> {
           const client = await target.connect();
-          return borrowClient(client, pluginId, guarded);
+          return borrowClient(client, pluginId);
         };
       }
       const value = Reflect.get(target, prop, receiver) as unknown;
@@ -183,8 +158,7 @@ export function borrowPool(pool: Pool, pluginId: string, options: BorrowPoolOpti
       // the instance, so a method invoked with the Proxy as `this` would read
       // through this trap on every internal property access.
       if (typeof value !== 'function') return value;
-      const bound = (value as (...args: unknown[]) => unknown).bind(target);
-      return guarded && prop === 'query' ? guardedQuery(bound, pluginId) : bound;
+      return (value as (...args: unknown[]) => unknown).bind(target);
     },
   });
 }
@@ -192,11 +166,10 @@ export function borrowPool(pool: Pool, pluginId: string, options: BorrowPoolOpti
 /**
  * Wrap a checked-out client so it cannot be used to reach the pool it came
  * from. `release` and `query` pass through — both are how a borrower is meant
- * to use a client; `query` through the table guard when `guarded`.
+ * to use a client.
  */
-function borrowClient(client: PoolClient, pluginId: string, guarded: boolean): PoolClient {
+function borrowClient(client: PoolClient, pluginId: string): PoolClient {
   return new Proxy(client, {
-    ...(guarded ? hidingTraps<PoolClient>(GUARDED_CLIENT_MEMBERS, pluginId) : {}),
     get(target, prop, receiver) {
       // `pg` hangs the owning Pool off the client. Without this the guard is
       // one property access deep: `(await pool.connect()).pool.end()`.
@@ -208,13 +181,9 @@ function borrowClient(client: PoolClient, pluginId: string, guarded: boolean): P
           throw new PoolLifecycleError(pluginId, `connect().${prop}`);
         };
       }
-      if (guarded && hiddenMember(prop, GUARDED_CLIENT_MEMBERS)) {
-        throw new PoolLifecycleError(pluginId, `connect().${String(prop)}`);
-      }
       const value = Reflect.get(target, prop, receiver) as unknown;
       if (typeof value !== 'function') return value;
-      const bound = (value as (...args: unknown[]) => unknown).bind(target);
-      return guarded && prop === 'query' ? guardedQuery(bound, pluginId) : bound;
+      return (value as (...args: unknown[]) => unknown).bind(target);
     },
   });
 }

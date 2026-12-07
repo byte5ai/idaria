@@ -14,6 +14,16 @@ import { currentExecutionContext, runInExecutionContext } from '@idaria/usage-te
  * or plugin, only ever holds the wrapped object, so no embedding or
  * transcription runs past the gate. Everything else on the object (model id,
  * dimensions, provider id) passes through unchanged.
+ *
+ * #2527 — checked against ADR-0408 (plugin-facing kernel services are
+ * contract facades): the objects wrapped here and in `inboundProcessing` are
+ * published by provider plugins (the embedding and transcription adapters,
+ * the decision model, `@idaria/orchestrator-extras`' topic detector), not by
+ * the kernel, so no kernel object reaches a consumer through these wrappers.
+ * The Proxy adds the gate to the provider's own object and is no facade: a
+ * member a provider adds beyond its contract passes through ungated, as the
+ * provider's own code would run it anyway. The Hub's only provider
+ * (`decisionModel@1`) publishes its contract members only.
  */
 
 /** Service name → the methods that run the model, and the operation each is. */
