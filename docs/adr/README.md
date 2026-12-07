@@ -379,7 +379,7 @@ that date.
 | 0392 | [A chat install runs as the signed-in administrator when the sign-in allows it](0392-a-chat-install-runs-as-the-signed-in-admin-when-the-sign-in-allows-it.md) | Accepted | 2026-12-05 |
 | 0397 | [The browser chat cache belongs to one installation and one account](0397-the-browser-chat-cache-belongs-to-one-installation-and-one-account.md) | Proposed | 2026-12-07 |
 | 0402 | [stdio config env keys are validated, reserved names are refused](0402-stdio-config-env-keys-are-validated-and-reserved-names-refused.md) | Proposed | 2026-12-07 |
-| 0403 | [The delegated sign-out of `teamsProvisioner@1` forgets local tokens and says so; `recoverableByRefresh` is required](0403-the-delegated-sign-out-forgets-local-tokens-and-recoverable-by-refresh-is-required.md) | Proposed | 2026-12-07 |
+| 0403 | [The delegated sign-out of `teamsProvisioner@1` forgets local tokens and says so; `recoverableByRefresh` is required](0403-the-delegated-sign-out-forgets-local-tokens-and-recoverable-by-refresh-is-required.md) | Accepted | 2026-12-07 |
 
 ### The agent model (0012–0022)
 
