@@ -6,7 +6,11 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import { HttpForbiddenError } from '@idaria/plugin-api';
 
 import { createHttpAccessor } from '../src/platform/httpAccessor.js';
-import { MAX_REDIRECT_HOPS, initForRedirect } from '../src/platform/httpRedirect.js';
+import {
+  MAX_REDIRECT_HOPS,
+  initForRedirect,
+  redirectTargetOf,
+} from '../src/platform/httpRedirect.js';
 import { PluginEgressRefusedError } from '../src/platform/pluginEgressGuard.js';
 import { HttpBlockedAddressError } from '../src/platform/ssrfGuard.js';
 
@@ -58,6 +62,10 @@ describe('ctx.http — redirects', () => {
         });
         if (req.url === '/go') {
           res.writeHead(answer.status, { location: answer.location }).end('moved');
+          return;
+        }
+        if (req.url === '/bad-location') {
+          res.writeHead(302, { location: 'http://[' }).end('moved');
           return;
         }
         if (req.url === '/loop') {
@@ -227,6 +235,73 @@ describe('ctx.http — redirects', () => {
     assert.deepEqual(seen.map((r) => r.path), ['/go']);
   });
 
+  it('reads the caller\'s redirect option once', async () => {
+    answer = { status: 302, location: viaAddress('/done') };
+    const http = createHttpAccessor({ agentId: 'a', outbound: ['localhost'] });
+    let reads = 0;
+    const init = {
+      get redirect(): RequestRedirect {
+        reads += 1;
+        return reads <= 2 ? 'manual' : 'follow';
+      },
+    };
+    const res = await http.fetch(viaName('/go'), init);
+    assert.equal(res.status, 302, 'the answer is handed back, nothing is followed');
+    assert.equal(reads, 1);
+    assert.deepEqual(seen.map((r) => r.path), ['/go'], 'no request may reach the hop');
+  });
+
+  it('fails on a location that is no URL and releases the answer', async () => {
+    const http = createHttpAccessor({ agentId: 'a', outbound: ['localhost'] });
+    await assert.rejects(() => http.fetch(viaName('/bad-location')), /names no valid URL/);
+
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const scanner = createHttpAccessor({
+      agentId: 'a',
+      outbound: [],
+      webScanner: true,
+      auditMode: 'public-web',
+      guardedFetch: async () => new Response(body, { status: 302, headers: { location: 'http://[' } }),
+    });
+    await assert.rejects(() => scanner.fetch('https://public.example/start'), /names no valid URL/);
+    assert.equal(cancelled, true);
+  });
+
+  it('turns a PUT into a GET on 303 and keeps a HEAD', async () => {
+    answer = { status: 303, location: '/done' };
+    const http = createHttpAccessor({ agentId: 'a', outbound: ['localhost'] });
+    await http.fetch(viaName('/go'), { method: 'PUT', body: 'x' });
+    await http.fetch(viaName('/go'), { method: 'HEAD' });
+    assert.deepEqual(
+      seen.map((r) => [r.method, r.body]),
+      [
+        ['PUT', 'x'],
+        ['GET', ''],
+        ['HEAD', ''],
+        ['HEAD', ''],
+      ],
+    );
+  });
+
+  it('sends a form again on 307', async () => {
+    answer = { status: 307, location: '/done' };
+    const http = createHttpAccessor({ agentId: 'a', outbound: ['localhost'] });
+    const form = new FormData();
+    form.set('field', 'value');
+    const res = await http.fetch(viaName('/go'), { method: 'POST', body: form });
+    assert.equal(res.status, 200);
+    assert.equal(seen.length, 2);
+    for (const request of seen) {
+      assert.match(request.contentType ?? '', /^multipart\/form-data/);
+      assert.match(request.body, /name="field"\r\n\r\nvalue/);
+    }
+  });
+
   it('returns a redirect answer without location as it is', async () => {
     const http = createHttpAccessor({
       agentId: 'a',
@@ -237,6 +312,18 @@ describe('ctx.http — redirects', () => {
     });
     const res = await http.fetch('https://public.example/start');
     assert.equal(res.status, 304);
+  });
+});
+
+describe('redirectTargetOf', () => {
+  const answer = (location: string): Response =>
+    new Response(null, { status: 302, headers: { location } });
+
+  it('resolves a relative location and keeps the fragment that was asked', () => {
+    const asked = new URL('https://a.example/x/y?q=1#part');
+    assert.equal(redirectTargetOf(answer('../z'), asked).href, 'https://a.example/z#part');
+    assert.equal(redirectTargetOf(answer('/z#own'), asked).href, 'https://a.example/z#own');
+    assert.equal(redirectTargetOf(answer('//b.example/z'), asked).href, 'https://b.example/z#part');
   });
 });
 
@@ -268,9 +355,15 @@ describe('initForRedirect', () => {
     }
   });
 
-  it('refuses to repeat a body that can be read only once', () => {
+  it('refuses a body that can be read only once, except on 303', () => {
     const body = new ReadableStream<Uint8Array>();
-    assert.throws(() => initForRedirect({ method: 'POST', body }, 307, from, same), /read only once/);
+    for (const status of [301, 302, 307, 308]) {
+      assert.throws(
+        () => initForRedirect({ method: 'POST', body }, status, from, same),
+        /read only once/,
+        String(status),
+      );
+    }
     assert.equal(initForRedirect({ method: 'POST', body }, 303, from, same).body, undefined);
   });
 });

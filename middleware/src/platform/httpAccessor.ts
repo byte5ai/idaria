@@ -18,6 +18,7 @@ import {
   MAX_REDIRECT_HOPS,
   discardBody,
   initForRedirect,
+  isRedirect,
   markRedirected,
   redirectTargetOf,
 } from './httpRedirect.js';
@@ -275,7 +276,7 @@ export function createHttpAccessor(opts: {
   };
 
   return {
-    async fetch(url: string, init?: RequestInit): Promise<Response> {
+    async fetch(url: string, callerInit?: RequestInit): Promise<Response> {
       const first = safeParseUrl(url);
       if (!first) {
         throw new TypeError(`ctx.http: invalid URL '${url}'`);
@@ -286,8 +287,13 @@ export function createHttpAccessor(opts: {
         throw new HttpRateLimitError(agentId);
       }
 
+      // Every option is read once, here. What is decided below and what the
+      // client is handed are then the same values, whatever object the
+      // caller passed.
+      const init: RequestInit | undefined = callerInit ? { ...callerInit } : undefined;
+
       // `manual` and `error` are the caller's own choice and follow nothing.
-      if (init?.redirect !== undefined && init.redirect !== 'follow') {
+      if (init?.redirect === 'manual' || init?.redirect === 'error') {
         return send(first, host, init);
       }
 
@@ -297,9 +303,11 @@ export function createHttpAccessor(opts: {
       let hopInit: RequestInit = { ...init, redirect: 'manual' };
       for (let hops = 0; ; hops += 1) {
         const response = await send(current, host, hopInit);
-        const next = redirectTargetOf(response, current);
-        if (!next) return hops > 0 ? markRedirected(response) : response;
+        if (!isRedirect(response)) return hops > 0 ? markRedirected(response) : response;
+        // Nobody reads a redirect answer; its connection is released before
+        // anything below can throw.
         await discardBody(response);
+        const next = redirectTargetOf(response, current);
         if (hops >= MAX_REDIRECT_HOPS) {
           throw new TypeError(
             `ctx.http: more than ${String(MAX_REDIRECT_HOPS)} redirects, last from '${current.host}'`,

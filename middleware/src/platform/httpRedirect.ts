@@ -32,20 +32,29 @@ const BODY_HEADERS = [
 const ORIGIN_BOUND_HEADERS = ['authorization', 'cookie', 'host', 'proxy-authorization'] as const;
 
 /**
- * The URL a redirect answer points to, resolved against the URL that was
- * asked. `undefined` when the answer is not a redirect or names no location;
- * such an answer is the caller's to read. A location that is not a URL is an
- * error, as in the Fetch standard.
+ * Whether an answer is a redirect to follow: one of the five redirect
+ * statuses with a location. Any other answer, a 304 or a 3xx without
+ * location included, is the caller's to read.
  */
-export function redirectTargetOf(response: Response, requested: URL): URL | undefined {
-  if (!REDIRECT_STATUSES.has(response.status)) return undefined;
-  const location = response.headers.get('location');
-  if (location === null) return undefined;
+export function isRedirect(response: Response): boolean {
+  return REDIRECT_STATUSES.has(response.status) && response.headers.get('location') !== null;
+}
+
+/**
+ * The URL a redirect answer ({@link isRedirect}) points to, resolved against
+ * the URL that was asked; it keeps that URL's fragment when it has none of
+ * its own. A location that is not a URL is an error, as in the Fetch
+ * standard.
+ */
+export function redirectTargetOf(response: Response, requested: URL): URL {
+  let target: URL;
   try {
-    return new URL(location, requested);
+    target = new URL(response.headers.get('location') ?? '', requested);
   } catch {
     throw new TypeError(`ctx.http: redirect from '${requested.host}' names no valid URL`);
   }
+  if (target.hash === '') target.hash = requested.hash;
+  return target;
 }
 
 /** Release the connection of an answer nobody reads. */
@@ -60,7 +69,8 @@ export async function discardBody(response: Response): Promise<void> {
 /**
  * The answer of the last hop, saying what a followed redirect says. Its `url`
  * is already the last hop's; `redirected` would read `false`, because the
- * client itself followed nothing.
+ * client itself followed nothing. The answer is changed in place: a copy
+ * would be another class than the client's and would lose `url`.
  */
 export function markRedirected(response: Response): Response {
   Object.defineProperty(response, 'redirected', { value: true, configurable: true });
@@ -79,9 +89,10 @@ function isReplayable(body: unknown): boolean {
  * The `init` of the request to the next hop.
  *
  * 303 turns everything but HEAD into a GET, 301 and 302 turn a POST into a
- * GET; the body and its headers go with it. 307 and 308 repeat the request,
- * which a body that can be read only once cannot do. A hop to another origin
- * leaves the origin-bound headers behind.
+ * GET; the body and its headers go with it. 307 and 308 repeat the request.
+ * A body that can be read only once is an error on every status but 303, as
+ * in the Fetch standard. A hop to another origin leaves the origin-bound
+ * headers behind.
  */
 export function initForRedirect(
   init: RequestInit,
@@ -95,9 +106,9 @@ export function initForRedirect(
     ((status === 301 || status === 302) && method === 'POST');
   const crossOrigin = from.origin !== to.origin;
 
-  if (!becomesGet && !isReplayable(init.body)) {
+  if (status !== 303 && !isReplayable(init.body)) {
     throw new TypeError(
-      `ctx.http: redirect ${String(status)} from '${from.host}' repeats the request, and its body can be read only once`,
+      `ctx.http: redirect ${String(status)} from '${from.host}' cannot be followed, the request body can be read only once`,
     );
   }
   if (!becomesGet && !crossOrigin) return init;
