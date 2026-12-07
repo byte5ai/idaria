@@ -99,6 +99,9 @@ export function createOpenAiBatchTranscriber(
         method: 'POST',
         headers: { Authorization: `Bearer ${options.apiKey}` },
         body: form,
+        // Requests go to the declared host only (ADR 0200, #2520): a redirect
+        // fails the call instead of carrying the key and the audio elsewhere.
+        redirect: 'error',
         signal,
       });
       if (!response.ok) {
