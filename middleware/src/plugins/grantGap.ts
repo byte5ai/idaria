@@ -81,14 +81,7 @@ export function declaredPublicPathsOf(
   return deps.catalog?.get(id)?.plugin.permissions_summary?.public_paths ?? [];
 }
 
-/**
- * Read the manifest's declarations and both grant tables, and derive the gap
- * between them.
- *
- * Never throws: both stores already fail closed on read (a lookup that cannot
- * be satisfied answers "no grant"), and a derivation that threw would take down
- * the very surfaces that exist to explain a broken install.
- */
+/** ADR-0407 — `permissions.kernel_capabilities` of the installed manifest. */
 export function declaredKernelCapabilitiesOf(
   deps: GrantGapDeps,
   id: string,
@@ -96,6 +89,14 @@ export function declaredKernelCapabilitiesOf(
   return deps.catalog?.get(id)?.plugin.permissions_summary?.kernel_capabilities ?? [];
 }
 
+/**
+ * Read the manifest's declarations and the three grant tables, and derive the
+ * gap between them.
+ *
+ * Never throws: the stores already fail closed on read (a lookup that cannot
+ * be satisfied answers "no grant"), and a derivation that threw would take down
+ * the very surfaces that exist to explain a broken install.
+ */
 export async function readGrantGap(
   deps: GrantGapDeps,
   id: string,

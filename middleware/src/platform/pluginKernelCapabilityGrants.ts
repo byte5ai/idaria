@@ -3,11 +3,12 @@
  * agent (`permissions.kernel_capabilities`), and what of it is in effect.
  *
  * The manifest asks; the operator grants per capability on the plugin's
- * consent surface (`routes/runtimeGrants.ts`); the kernel reads the grant when
- * it builds the plugin's context. In effect is what the installed manifest
- * declares AND the operator granted, nothing else. A grant whose declaration
- * is gone is deleted when it is read, so a later version that asks again is
- * asked like a first request.
+ * consent surface (`routes/runtimeGrants.ts`); the gate reads the grant on
+ * every call it would allow through it, so a revoke counts at once. In effect
+ * is what the installed manifest declares AND the operator granted, nothing
+ * else. A version change keeps a grant only for a capability both versions
+ * declare (`PackageUploadService`, step 9a''), so a later version that asks
+ * again is asked like a first request.
  *
  * The gate of ADR-0393 asks the result at one point only: a call that runs
  * for no agent, for a kernel tool of a granted capability.
@@ -102,26 +103,20 @@ export interface ReadKernelCapabilityGrantInput {
   /** `permissions_summary.kernel_capabilities` of the INSTALLED manifest. */
   readonly declared: readonly string[];
   readonly store: PluginKernelCapabilityGrantStore | undefined;
-  readonly log: (line: string) => void;
-  readonly tag: string;
 }
 
 /**
- * Read what is in effect for one plugin and delete grants whose capability
- * the installed manifest no longer declares. Never throws: the store's reads
- * fail closed, and a failed delete leaves a row that is not in effect anyway
- * (it is filtered by the declaration) and is retried at the next read.
- *
- * Returns capability ids (`sandbox`), the form the gate compares with
- * `kernelCapabilityOfTool`.
+ * What is in effect for one plugin now: declared ∩ granted ∩ grantable, as
+ * capability ids (`sandbox`), the form the gate compares with
+ * `kernelCapabilityOfTool`. Never throws: the store's reads fail closed, so an
+ * unreadable table means nothing is in effect.
  */
 export async function readKernelCapabilityGrant(
   input: ReadKernelCapabilityGrantInput,
 ): Promise<ReadonlySet<KernelCapabilityId>> {
-  const { pluginId, declared, store, log, tag } = input;
-  if (!store) return new Set();
+  const { pluginId, declared, store } = input;
+  if (!store || declared.length === 0) return new Set();
   const granted = await store.listForPlugin(pluginId);
-  await pruneUndeclaredKernelCapabilityGrants({ pluginId, declared, granted, store, log, tag });
   const effective = new Set<KernelCapabilityId>();
   for (const grantId of effectiveKernelCapabilities(declared, granted)) {
     const capability = capabilityIdOfGrant(grantId);
@@ -129,38 +124,32 @@ export async function readKernelCapabilityGrant(
       effective.add(capability);
     }
   }
-  if (effective.size > 0) {
-    log(`[${tag}] ${pluginId}: operator-granted kernel capabilities without an agent: ${[...effective].join(', ')}`);
-  }
   return effective;
 }
 
 export interface PruneInput {
   readonly pluginId: string;
   readonly declared: readonly string[];
-  /** What is on record; read by the caller when it has it already. */
-  readonly granted?: ReadonlySet<string>;
   readonly store: PluginKernelCapabilityGrantStore | undefined;
   readonly log: (line: string) => void;
   readonly tag: string;
 }
 
 /**
- * Delete grants whose capability `declared` does not contain. Run when the
- * kernel reads the grant at activation and when an update replaces the
- * installed version, so an old confirmation never covers a later request.
+ * Best-effort clean-up when the kernel reads the grant (activation, and with
+ * it a bundled module whose version came with the image): delete grants whose
+ * capability `declared` does not contain. The binding clean-up is the ingest's
+ * (`PackageUploadService`, step 9a''), which fails the ingest when it cannot
+ * delete; here a failure is logged and the row stays out of effect anyway,
+ * because what is in effect is always filtered by the declaration.
  * Returns the removed capability grant ids. Never throws.
  */
 export async function pruneUndeclaredKernelCapabilityGrants(input: PruneInput): Promise<string[]> {
   const { pluginId, declared, store, log, tag } = input;
   if (!store) return [];
-  const removed: string[] = [];
+  let removed: string[] = [];
   try {
-    const granted = input.granted ?? (await store.listForPlugin(pluginId));
-    for (const capability of granted) {
-      if (declared.includes(capability)) continue;
-      if (await store.revoke(pluginId, capability)) removed.push(capability);
-    }
+    removed = await store.revokeAllExcept(pluginId, declared);
   } catch (err) {
     log(
       `[${tag}] ${pluginId}: could not remove kernel-capability grants it no longer declares (not in effect either way): ${

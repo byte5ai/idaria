@@ -12,8 +12,11 @@ entries are dropped with a warning when the manifest is read
 
 An update whose new version asks for a capability the installed one did not needs the update
 confirmation (`package.archetype_confirmation_required`, reason `adds_kernel_capabilities`);
-confirming the update grants nothing. A grant the new version no longer declares is removed,
-and uninstall removes all of them. A missing grant never stops the plugin from activating.
+confirming the update grants nothing. A grant survives a version change only for a capability
+both versions declare; when the clean-up cannot be written the ingest fails
+(`package.grant_cleanup_failed`). Uninstall removes all grants. A missing grant never stops the
+plugin from activating. Granting `kernel:sandbox` means code execution in a sandbox of the
+plugin's own, with the network reach of the sandbox profile.
 
 **Migration 0137 `plugin_kernel_capability_grants`** adds one table (plugin, capability, who
 granted it, when). Additive and idempotent.

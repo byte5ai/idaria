@@ -1256,12 +1256,18 @@ Die Anfrage gewährt nichts; erst der Operator bestätigt pro Capability.
 - **Speicher:** Tabelle `plugin_kernel_capability_grants` (Migration 0137), Store
   `platform/pluginKernelCapabilityGrantStore.ts` (lesend fail-closed, late-bound über
   `graphPool`).
+- **Wirkung:** Das Gate (ADR-0393) liest den Grant bei jedem Aufruf, den es darüber zulassen
+  würde (`readKernelCapabilityGrant`, deklariert ∩ gewährt ∩ freigebbar, lesend fail-closed);
+  ein Widerruf zählt ab dem nächsten Aufruf. Ein so zugelassener `execute` läuft im
+  Sandbox-Scope `plugin:<id>`, den der Kernel selbst setzt.
 - **Update:** fordert die neue Version eine Capability an, die die installierte nicht hatte,
   verlangt der Ingest die Update-Bestätigung (`package.archetype_confirmation_required`, Grund
   `adds_kernel_capabilities`, `details.kernel_capabilities`). Die Bestätigung gewährt nichts.
-  Grants, die die neue Version nicht mehr deklariert, löscht der Ingest vor dem Tausch (Schritt
-  `9a''`) und die Aktivierung beim Lesen (`readKernelCapabilityGrant`); eine spätere Version,
-  die wieder fragt, wird neu gefragt.
+  Vor dem Tausch (Schritt `9a''`) löscht der Ingest alle Grants des Plugins außer denen für
+  Capabilities, die beide Versionen deklarieren; bei einem nicht installierten Plugin alle.
+  Scheitert das Löschen, scheitert der Ingest (`package.grant_cleanup_failed`). Die Aktivierung
+  wiederholt die Bereinigung als Best Effort (`pruneUndeclaredKernelCapabilityGrants`, z. B.
+  für gebündelte Module).
 - **Deinstallation** löscht alle Kernel-Capability-Grants des Plugins (`InstallService.purgeGrants`).
 
 ### Keyless-Provider werden wirklich geprüft (#1460)

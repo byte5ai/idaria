@@ -100,6 +100,7 @@ function pathKey(pluginId: string, prefix: string): string {
 interface CapStoreState {
   /** `${pluginId}::${capability}` → granted_by */
   rows: Map<string, string>;
+  failRevoke?: Error;
 }
 
 function makeCapStore(state: CapStoreState): PluginKernelCapabilityGrantStore {
@@ -118,6 +119,12 @@ function makeCapStore(state: CapStoreState): PluginKernelCapabilityGrantStore {
       const mine = ofPlugin(pluginId);
       for (const capability of mine) state.rows.delete(`${pluginId}::${capability}`);
       return Promise.resolve(mine.length);
+    },
+    revokeAllExcept: (pluginId, keep) => {
+      if (state.failRevoke) return Promise.reject(state.failRevoke);
+      const removed = ofPlugin(pluginId).filter((c) => !keep.includes(c));
+      for (const capability of removed) state.rows.delete(`${pluginId}::${capability}`);
+      return Promise.resolve(removed.sort());
     },
   };
 }
@@ -1103,6 +1110,28 @@ void describe('ADR-0407 — kernel capabilities are a third grant of the consent
       assert.equal((await putGrants(h, { kernel_capabilities: [] })).status, 200);
       assert.equal(h.capState.rows.size, 0);
       assert.deepEqual(auditRows[0]?.after, { public_paths: [], sql: null, kernel_capabilities: [] });
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('a revoke that cannot be written fails loudly and leaves the grant on record', async () => {
+    const h = await makeHarness({ ...base, declareCaps: [SANDBOX], grantedCaps: [SANDBOX] });
+    try {
+      h.capState.failRevoke = new Error('database down');
+      const res = await putGrants(h, { kernel_capabilities: [] });
+      assert.equal(res.status, 500);
+      assert.equal(h.capState.rows.size, 1);
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('re-sending a granted set keeps who granted it', async () => {
+    const h = await makeHarness({ ...base, declareCaps: [SANDBOX], grantedCaps: [SANDBOX] });
+    try {
+      assert.equal((await putGrants(h, { kernel_capabilities: [SANDBOX] })).status, 200);
+      assert.equal(h.capState.rows.get(`${PLUGIN}::${SANDBOX}`), 'someone-earlier@example.com');
     } finally {
       await h.close();
     }

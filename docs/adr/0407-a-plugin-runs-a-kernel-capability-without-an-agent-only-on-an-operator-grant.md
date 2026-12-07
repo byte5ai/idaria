@@ -75,15 +75,14 @@ rule for `sql` and `public_paths`: a dropped entry is one capability fewer, neve
 **Which capabilities a plugin may be granted** is a hand-kept list
 (`AGENTLESS_GRANTABLE_KERNEL_CAPABILITIES`), not every capability of ADR-0366. A capability
 qualifies only when its tools can run through `ctx.tools.invoke` at all and its handlers have
-a defined owner for a call without a turn. An audit of the handlers on 2026-12-07 found:
+a defined owner for a call without a turn. A review of the handlers on 2026-12-07 found:
 
 | Capability | Without a turn | Grantable |
 |---|---|---|
-| `sandbox` (`execute`) | runs; needs an own sandbox per plugin (below) | yes |
-| `publish` | runs, but has no owner of its own without a turn | no |
-| `selfExtension` | runs, but files the proposal under a name that is not the plugin's | no |
-| `processMemory`, `routines`, `triggers`, `transcription` | refuse or find nothing without a turn and a person | no, no use |
-| `calendar` | not reachable through `ctx.tools.invoke`, acts for a signed-in person | no |
+| `sandbox` (`execute`) | can be given an owner: a sandbox of the plugin's own (below) | yes |
+| `publish`, `selfExtension` | no owner of the plugin's own without a turn | no |
+| `processMemory`, `routines`, `triggers`, `transcription` | need a turn and a person | no, no use |
+| `calendar` | acts for a signed-in person, runs only in an agent's own tool loop | no |
 
 A capability joins the list in a later change that gives it an owner for the agentless call and
 says so in a record that amends this one. A new kernel capability is therefore never grantable
@@ -91,12 +90,17 @@ to a plugin by default.
 
 ### The sandbox of a plugin
 
-Without a turn the sandbox tool falls back to one container that every caller without a turn
-shares. A plugin granted `kernel:sandbox` therefore runs `execute` in a sandbox of its own: the
-kernel binds the call to the scope `plugin:<plugin id>` when the gate allowed it through this
-grant, so one plugin never sees another's files or state, and nothing of an agent's sandbox.
-The command rules of the sandbox apply as for every caller; the operator's switch for the
-sandbox (`sandbox_execute_enabled`) still decides whether the tool exists at all.
+A plugin granted `kernel:sandbox` runs `execute` in a sandbox of its own. When the gate
+allows a call through this grant, the kernel states the sandbox scope `plugin:<plugin id>`
+itself, whatever turn the call happens to run in; the plugin cannot choose or name it, and the
+scope prefix `plugin:` is reserved so no conversation can share it. One plugin therefore never
+sees another plugin's or an agent's sandbox, and an agent never sees the plugin's. The command
+rules of the sandbox apply as for every caller; the operator's switch for the sandbox
+(`sandbox_execute_enabled`) still decides whether the tool exists at all.
+
+What the operator grants is code execution: commands of the plugin's choosing in a persistent
+container, with the network reach the sandbox profile gives it. The install step and the grants
+panel say so.
 
 ### The grant
 
@@ -124,11 +128,22 @@ The operator answers on the one consent surface of a plugin,
 
 ### What is in effect
 
-The kernel reads the grant when it builds the plugin's context, before activation, like the
-SQL grant. **In effect is what the installed manifest declares and the operator granted**, and
-nothing else. While reading it the kernel deletes grant rows whose capability the installed
-manifest no longer declares, with a log line. So a version that drops a capability ends its
-grant, and a later version that asks for it again is asked like a first request.
+**In effect is what the installed manifest declares and the operator granted**, and nothing
+else. The gate reads it on every call it would allow through it (`readKernelCapabilityGrant`),
+so a grant or a revoke counts from the next call, without waiting for a re-activation. A read
+that fails answers "nothing granted".
+
+A grant survives a version change only for a capability both versions declare. When a package
+of a plugin is ingested, the kernel deletes, before it swaps the version in, every grant row
+of that plugin except those (`PackageUploadService.ingest`, step `9a''`); for a plugin that is
+not installed it deletes them all. A delete that fails fails the ingest
+(`package.grant_cleanup_failed`). So a version that drops a capability ends its grant, and a
+row left over from an earlier version never answers a later request. Activation repeats the
+clean-up as a best effort (`pruneUndeclaredKernelCapabilityGrants`), which covers bundled
+modules whose version comes with the image.
+
+A revoke on the consent surface is one statement that fails loudly; it is never reported as
+done when the row could not be deleted.
 
 The gate of ADR-0393 consults the grant at exactly one point: a call that runs for no agent,
 for a kernel tool of a capability the calling plugin holds an operator grant for. It does not
@@ -152,14 +167,15 @@ widen any other case:
   `kernel_capabilities`). The update dialog names them. Confirming the update installs the
   version and grants nothing: the new capabilities appear as "requested, not granted" in the
   grants panel. The capabilities granted for the old version stay in effect while the new
-  version still declares them.
+  version still declares them; a capability the new version newly asks for starts ungranted
+  even if an earlier version once had it.
 - **Hub updates:** the kernel has no automatic plugin update today. Any future automatic path
   runs through the same ingest and the same reading of the grant, so it can never grant a
   capability; at most it is refused or leaves the capability ungranted.
 - **Uninstall:** all of the plugin's kernel-capability grants are deleted with its other
   grants and listed in the uninstall audit row. A reinstall asks again.
-- **Revoke:** the operator unticks the capability in the grants panel; the plugin is
-  re-activated and the next call is refused.
+- **Revoke:** the operator unticks the capability in the grants panel; the next call is
+  refused.
 
 ### Bundled modules
 
@@ -179,8 +195,10 @@ origin that ADR-0393 avoided for kinds.
 - 🔴 **Bad:** Only the sandbox is grantable today. A plugin that needs another capability
   without an agent waits for a change that gives that capability an owner without a turn.
 - 🔴 **Bad:** Accepted residual risk: once granted, the plugin decides when and with which input
-  it runs the capability, within that capability's own limits and in its own sandbox. That is
-  what the operator grants; the audit row records who did.
+  it runs the capability, within that capability's own limits and in its own sandbox. For the
+  sandbox that is code execution with the network reach of the sandbox profile, which is wider
+  than the plugin's own declared network permissions. That is what the operator grants, the
+  dialog says so, and the audit row records who did.
 - ⚪ **Neutral:** Migration 0137 adds one table. The admin UI shows the declaration in the
   plugin's manifest panel, the install step, the update dialog and the grants panel.
 
@@ -233,7 +251,7 @@ origin that ADR-0393 avoided for kinds.
   (`middleware/src/platform/pluginKernelCapabilityGrants.ts`), `PluginKernelCapabilityGrantStore`
   (`middleware/src/platform/pluginKernelCapabilityGrantStore.ts`),
   `readGrantGap` (`middleware/src/plugins/grantGap.ts`), `registerGrantRoutes`
-  (`middleware/src/routes/runtimeGrants.ts`), `kernelCapabilityUpdateReasons`
+  (`middleware/src/routes/runtimeGrants.ts`), `updateConfirmationReasons`, `addedKernelCapabilities`
   (`middleware/src/plugins/archetypeUpdateConfirmation.ts`), the prune step `9a''` of
   `PackageUploadService.ingest`, `decideToolInvoke`
   (`middleware/src/platform/toolInvokeGrant.ts`), migration

@@ -28,7 +28,6 @@ import {
 } from './installedRegistry.js';
 import { addedKernelCapabilities, updateConfirmationReasons } from './archetypeUpdateConfirmation.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
-import { pruneUndeclaredKernelCapabilityGrants } from '../platform/pluginKernelCapabilityGrants.js';
 import type { PluginCatalog, PluginCatalogEntry } from './manifestLoader.js';
 import { loadManifestFromPath } from './manifestLoader.js';
 import { checkPluginBoundary } from './pluginBoundary.js';
@@ -627,7 +626,9 @@ export class PackageUploadService {
             {
               reasons,
               archetype: plugin.archetype ?? null,
-              kernel_capabilities: addedKernelCapabilities(catalogEntry.plugin, plugin),
+              ...(reasons.includes('adds_kernel_capabilities')
+                ? { kernel_capabilities: addedKernelCapabilities(catalogEntry.plugin, plugin) }
+                : {}),
               from_version: catalogEntry.plugin.version,
               to_version: plugin.version,
             },
@@ -637,19 +638,36 @@ export class PackageUploadService {
       }
 
       // --- 9a''. Kernel-capability grants follow the declaration (ADR-0407) --
-      // A grant the new version no longer declares ends here, before the swap,
-      // also for a plugin that is not running (activation would prune it
-      // otherwise). Should the ingest fail further down, the installed version
-      // lost a grant it may still declare: the restrictive direction, and the
-      // operator grants it again on the consent surface. Never throws.
-      if (catalogEntry && this.deps.registry?.has(plugin.id)) {
-        await pruneUndeclaredKernelCapabilityGrants({
-          pluginId: plugin.id,
-          declared: plugin.permissions_summary.kernel_capabilities ?? [],
-          store: this.deps.kernelCapabilityGrantStore,
-          log: (line) => console.log(line),
-          tag: 'package-upload',
-        });
+      // A grant survives a version change only for a capability BOTH versions
+      // declare. Rows for capabilities the new version drops, and for ones it
+      // newly asks for (a leftover row from an earlier version must not answer
+      // a new request), are deleted before the swap; for a plugin that is not
+      // installed every row of its id goes. A failed delete fails the ingest:
+      // swapping in a version on top of a grant the operator never gave it is
+      // worse than asking the operator to retry.
+      if (this.deps.kernelCapabilityGrantStore) {
+        const installedNow = catalogEntry !== undefined && this.deps.registry?.has(plugin.id) === true;
+        const nextDeclared = plugin.permissions_summary.kernel_capabilities ?? [];
+        const keep = installedNow
+          ? (catalogEntry.plugin.permissions_summary?.kernel_capabilities ?? []).filter((capability) =>
+              nextDeclared.includes(capability),
+            )
+          : [];
+        try {
+          const removed = await this.deps.kernelCapabilityGrantStore.revokeAllExcept(plugin.id, keep);
+          if (removed.length > 0) {
+            console.log(
+              `[package-upload] ${plugin.id}: removed kernel-capability grant(s) ${removed.join(', ')} — version ${plugin.version} asks anew or no longer asks`,
+            );
+          }
+        } catch (err) {
+          return fail(
+            'package.grant_cleanup_failed',
+            `The kernel-capability grants of ${plugin.id} could not be brought in line with version ${plugin.version}; nothing was changed. Try again.`,
+            { cause: err instanceof Error ? err.message : String(err) },
+            { pluginId: plugin.id, toVersion: plugin.version },
+          );
+        }
       }
 
       // --- 9b. Migration-Hook (onMigrate) ----------------------------------

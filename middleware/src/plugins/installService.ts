@@ -653,7 +653,10 @@ export class InstallService {
       this.transition(job, 'active', 'Installation abgeschlossen', 'completed');
       return;
     }
-    if (activation.missing.length > 0) {
+    // ADR-0407 — an ungranted kernel capability never stops an activation,
+    // so it is not why one failed: granting it would not help.
+    const blocking = activation.missing.filter((grant) => grant.kind !== 'kernel_capability');
+    if (blocking.length > 0) {
       this.transition(
         job,
         'errored',

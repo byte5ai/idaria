@@ -1353,14 +1353,19 @@ operator grants each capability for that plugin on its consent surface
 - The declaration grants nothing. Only capabilities on the hand-kept list
   `AGENTLESS_GRANTABLE_KERNEL_CAPABILITIES` can be declared (today `kernel:sandbox`); a
   capability without a defined owner for a call without a turn is never grantable.
-- In effect is declared ∩ granted, read when the plugin's context is built. A grant whose
-  declaration is gone is deleted at the next update ingest or activation, so a confirmation
-  never carries over to a later version that asks again. An update that adds a capability
+- In effect is declared ∩ granted, read on every call the gate would allow through it, so a
+  revoke counts from the next call. A revoke is one statement that fails loudly.
+- A grant survives a version change only for a capability both versions declare: the ingest
+  deletes every other row of the plugin before the swap and fails when it cannot. A row left
+  over from an earlier version never answers a later request. An update that adds a capability
   needs the update confirmation, which grants nothing; uninstall deletes every grant.
+- What `kernel:sandbox` grants is code execution with the sandbox profile's network reach,
+  wider than the plugin's own network permissions. The install step and the grants panel say
+  so; the audit row records who granted it.
 - Inside an agent's call the agent's grants decide alone; the plugin's grant does not widen
   them. Agent-bound kernel tools and `modelDispatchOnly` tools stay refused.
-- A granted sandbox call runs in a sandbox of the plugin's own (`plugin:<id>`), never in the
-  container shared by callers without a turn and never in an agent's.
+- A granted sandbox call runs in a sandbox of the plugin's own: the kernel states the scope
+  `plugin:<id>` itself, whatever turn the call runs in, and the prefix is reserved.
 
 ## 4a. Third-party npm dependencies: audit gate, Dependabot scope, the desktop runtime
 

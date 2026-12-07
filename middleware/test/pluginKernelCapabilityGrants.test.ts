@@ -47,6 +47,12 @@ function memoryStore(initial: Record<string, readonly string[]> = {}) {
       rows.delete(id);
       return Promise.resolve(n);
     },
+    revokeAllExcept: (id, keep) => {
+      const mine = rows.get(id) ?? new Set<string>();
+      const removed = [...mine].filter((c) => !keep.includes(c)).sort();
+      rows.set(id, new Set([...mine].filter((c) => keep.includes(c))));
+      return Promise.resolve(removed);
+    },
   };
   return { store, rows };
 }
@@ -89,39 +95,37 @@ describe('ADR-0407 what is in effect', () => {
     assert.deepEqual(effectiveKernelCapabilities([SANDBOX], new Set()), []);
   });
 
-  it('reading at activation answers the capability ids and deletes grants the manifest no longer declares', async () => {
+  it('reading answers the capability ids in effect and writes nothing', async () => {
+    const { store, rows } = memoryStore({ '@t/p': [SANDBOX, 'kernel:publish'] });
+    const effective = await readKernelCapabilityGrant({ pluginId: '@t/p', declared: [SANDBOX], store });
+    assert.deepEqual([...effective], ['sandbox']);
+    assert.equal(rows.get('@t/p')?.size, 2);
+    assert.equal((await readKernelCapabilityGrant({ pluginId: '@t/p', declared: [], store })).size, 0);
+  });
+
+  it('the activation clean-up deletes grants the manifest no longer declares', async () => {
     const { store, rows } = memoryStore({ '@t/p': [SANDBOX, 'kernel:publish'] });
     const lines: string[] = [];
-    const effective = await readKernelCapabilityGrant({
+    const removed = await pruneUndeclaredKernelCapabilityGrants({
       pluginId: '@t/p',
       declared: [SANDBOX],
       store,
       log: (l) => lines.push(l),
       tag: 'test',
     });
-    assert.deepEqual([...effective], ['sandbox']);
+    assert.deepEqual(removed, ['kernel:publish']);
     assert.deepEqual([...(rows.get('@t/p') ?? [])], [SANDBOX]);
     assert.ok(lines.some((l) => /removed kernel-capability grant\(s\) kernel:publish/.test(l)));
   });
 
-  it('a version that drops a capability ends its grant; asking again later is a first request', async () => {
-    const { store, rows } = memoryStore({ '@t/p': [SANDBOX] });
-    await readKernelCapabilityGrant({ pluginId: '@t/p', declared: [], store, log: () => undefined, tag: 't' });
-    assert.equal(rows.get('@t/p')?.size, 0);
-    const later = await readKernelCapabilityGrant({ pluginId: '@t/p', declared: [SANDBOX], store, log: () => undefined, tag: 't' });
-    assert.equal(later.size, 0);
-  });
-
   it('no store means nothing in effect, and a failing store never throws', async () => {
-    assert.equal(
-      (await readKernelCapabilityGrant({ pluginId: '@t/p', declared: [SANDBOX], store: undefined, log: () => undefined, tag: 't' })).size,
-      0,
-    );
+    assert.equal((await readKernelCapabilityGrant({ pluginId: '@t/p', declared: [SANDBOX], store: undefined })).size, 0);
     const broken: PluginKernelCapabilityGrantStore = {
       listForPlugin: () => Promise.reject(new Error('down')),
       grant: () => Promise.reject(new Error('down')),
       revoke: () => Promise.reject(new Error('down')),
       revokeAllForPlugin: () => Promise.reject(new Error('down')),
+      revokeAllExcept: () => Promise.reject(new Error('down')),
     };
     const lines: string[] = [];
     assert.deepEqual(
@@ -174,7 +178,13 @@ describe('ADR-0407 the ingest of an update', () => {
       '',
     ].join('\n');
 
-  async function setup(opts: { installedCaps: string[]; nextCaps: string[]; granted: string[] }) {
+  async function setup(opts: {
+    installedCaps: string[];
+    nextCaps: string[];
+    granted: string[];
+    installed?: boolean;
+    brokenStore?: boolean;
+  }) {
     const seedDir = path.join(packagesDir, ID, '1.0.0');
     await fs.mkdir(seedDir, { recursive: true });
     await fs.writeFile(path.join(seedDir, 'manifest.yaml'), manifestOf('1.0.0', opts.installedCaps), 'utf-8');
@@ -210,8 +220,13 @@ describe('ADR-0407 the ingest of an update', () => {
       isBundledId: () => false,
     } as unknown as PluginCatalog;
     const registry = new InMemoryInstalledRegistry();
-    await registry.register({ id: ID, installed_version: '1.0.0', installed_at: '2026-12-01T00:00:00.000Z', status: 'active', config: {} });
+    if (opts.installed !== false) {
+      await registry.register({ id: ID, installed_version: '1.0.0', installed_at: '2026-12-01T00:00:00.000Z', status: 'active', config: {} });
+    }
     const grants = memoryStore({ [ID]: opts.granted });
+    if (opts.brokenStore) {
+      grants.store.revokeAllExcept = () => Promise.reject(new Error('database down'));
+    }
     const service = new PackageUploadService({
       store,
       catalog,
@@ -262,5 +277,27 @@ describe('ADR-0407 the ingest of an update', () => {
     const done = await h.ingest();
     assert.equal(done.ok, true, done.message ?? 'no message');
     assert.deepEqual([...(h.grants.rows.get(ID) ?? [])], [SANDBOX]);
+  });
+
+  it('a leftover grant never answers a new request: a capability the new version adds starts ungranted', async () => {
+    const h = await setup({ installedCaps: [], nextCaps: [SANDBOX], granted: [SANDBOX] });
+    const done = await h.ingest(true);
+    assert.equal(done.ok, true, done.message ?? 'no message');
+    assert.equal(h.grants.rows.get(ID)?.size ?? 0, 0);
+  });
+
+  it('a package of a plugin that is not installed starts with no grant at all', async () => {
+    const h = await setup({ installedCaps: [SANDBOX], nextCaps: [SANDBOX], granted: [SANDBOX], installed: false });
+    const done = await h.ingest();
+    assert.equal(done.ok, true, done.message ?? 'no message');
+    assert.equal(h.grants.rows.get(ID)?.size ?? 0, 0);
+  });
+
+  it('a failed clean-up fails the ingest and leaves the installed version', async () => {
+    const h = await setup({ installedCaps: [SANDBOX], nextCaps: [], granted: [SANDBOX], brokenStore: true });
+    const refused = await h.ingest();
+    assert.equal(refused.ok, false);
+    assert.equal(refused.code, 'package.grant_cleanup_failed');
+    assert.equal(h.packages.get(ID)?.version, '1.0.0');
   });
 });

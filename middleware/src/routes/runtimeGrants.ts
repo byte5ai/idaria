@@ -395,16 +395,16 @@ export async function applyGrants(
     deps.publicPathGrants?.setGranted(id, next);
   }
 
-  if (request.kernelCapabilities !== undefined) {
-    // Revocations first, grants last: a half-applied change narrows.
-    const next = new Set(request.kernelCapabilities);
-    const current =
-      (await deps.kernelCapabilityGrantStore?.listForPlugin(id)) ?? new Set<string>();
-    for (const capability of current) {
-      if (!next.has(capability)) await deps.kernelCapabilityGrantStore?.revoke(id, capability);
-    }
-    for (const capability of next) {
-      await deps.kernelCapabilityGrantStore?.grant(id, capability, actor);
+  if (request.kernelCapabilities !== undefined && deps.kernelCapabilityGrantStore) {
+    // Revocations first, grants last: a half-applied change narrows. The
+    // revoke is one statement that throws on failure — a read that failed
+    // closed must never turn a revoke into a silent no-op. Only capabilities
+    // not on record are written, so a re-sent set keeps who granted them.
+    const store = deps.kernelCapabilityGrantStore;
+    await store.revokeAllExcept(id, request.kernelCapabilities);
+    const current = await store.listForPlugin(id);
+    for (const capability of request.kernelCapabilities) {
+      if (!current.has(capability)) await store.grant(id, capability, actor);
     }
   }
 

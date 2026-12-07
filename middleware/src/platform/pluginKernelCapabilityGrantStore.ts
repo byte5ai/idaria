@@ -33,6 +33,13 @@ export interface PluginKernelCapabilityGrantStore {
   revoke(pluginId: string, capability: string): Promise<boolean>;
   /** Uninstall: drop every row of the plugin. Returns how many went. */
   revokeAllForPlugin(pluginId: string): Promise<number>;
+  /**
+   * Drop every row of the plugin whose capability is not in `keep`, in one
+   * statement, and return the removed capabilities. THROWS on failure: a
+   * revoke or a clean-up that silently did nothing would leave a grant in
+   * effect that the caller believes gone.
+   */
+  revokeAllExcept(pluginId: string, keep: readonly string[]): Promise<string[]>;
 }
 
 /** Used without a database: grants nothing, ever. */
@@ -42,6 +49,7 @@ export const NULL_KERNEL_CAPABILITY_GRANT_STORE: PluginKernelCapabilityGrantStor
     Promise.reject(new Error('kernel-capability grants require a database — none is configured')),
   revoke: () => Promise.resolve(false),
   revokeAllForPlugin: () => Promise.resolve(0),
+  revokeAllExcept: () => Promise.resolve([]),
 };
 
 export class PostgresPluginKernelCapabilityGrantStore implements PluginKernelCapabilityGrantStore {
@@ -81,6 +89,16 @@ export class PostgresPluginKernelCapabilityGrantStore implements PluginKernelCap
     return (result.rowCount ?? 0) > 0;
   }
 
+  async revokeAllExcept(pluginId: string, keep: readonly string[]): Promise<string[]> {
+    const result = await this.pool.query<{ capability: string }>(
+      `DELETE FROM plugin_kernel_capability_grants
+        WHERE plugin_id = $1 AND NOT (capability = ANY($2::text[]))
+        RETURNING capability`,
+      [pluginId, [...keep]],
+    );
+    return result.rows.map((row) => row.capability).sort();
+  }
+
   async revokeAllForPlugin(pluginId: string): Promise<number> {
     const result = await this.pool.query(
       `DELETE FROM plugin_kernel_capability_grants WHERE plugin_id = $1`,
@@ -107,5 +125,6 @@ export function createLazyKernelCapabilityGrantStore(
     grant: (pluginId, capability, grantedBy) => resolve().grant(pluginId, capability, grantedBy),
     revoke: (pluginId, capability) => resolve().revoke(pluginId, capability),
     revokeAllForPlugin: (pluginId) => resolve().revokeAllForPlugin(pluginId),
+    revokeAllExcept: (pluginId, keep) => resolve().revokeAllExcept(pluginId, keep),
   };
 }
