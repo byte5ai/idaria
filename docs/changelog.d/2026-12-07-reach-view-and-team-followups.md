@@ -13,3 +13,7 @@ The agent builder routes answer a `confirmToken` that is not a string or longer 
 ### Fixed — broad-reach check and write run under one lock (#2459)
 
 Every route that runs a broad-reach check (plugin grants, first-run flow, availability, team members, default agents, MCP tool grants, plugin MCP grants, agent builder edges) now holds one in-process lock from the check until its response is sent (`agents/broadReachLock.ts`). Two concurrent changes, such as adding a member and granting that member something, can no longer both pass against the state before the other's write.
+
+### Fixed — an operator's install note ends with a run that installs nothing (#2459)
+
+When the operator installs an agent into a Teams team or chat, the kernel notes the operator as the inviter of the coming arrival (ADR-0386). The note is now voided when the provisioning run ends without installing (failed, halted, stopped, retries exhausted), not only when it is refused, so an older recorded install of the same room no longer lends it to a person who adds the agent there afterwards. The check behind the note is a function of its own (`operatorOfKernelInstall`) with tests.

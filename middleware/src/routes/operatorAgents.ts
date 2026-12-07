@@ -1365,6 +1365,11 @@ export function refuseConflictingTeamRetarget(
 /** A `{ status: 'rejected' }` run result carries its reason in `detail`. The
  *  runner RESOLVES with it instead of rejecting, so a bare `.catch()` would
  *  drop it silently. */
+/** #2459 N4 — the run ended with the app installed. */
+function runInstalled(result: unknown): boolean {
+  return typeof result === 'object' && result !== null && (result as { status?: unknown }).status === 'installed';
+}
+
 function rejectedRunDetail(result: unknown): string | null {
   if (typeof result !== 'object' || result === null) return null;
   const record = result as { status?: unknown; detail?: unknown; reason?: unknown };
@@ -1492,7 +1497,16 @@ function startProvisioningRun(
   deps: OperatorTeamsIdentityDeps,
   agent: { readonly id: string; readonly slug: string },
   teamId: string,
-  opts?: { readonly republish?: boolean; readonly targetKind?: TeamsTargetKind; readonly onNotStarted?: () => void },
+  opts?: {
+    readonly republish?: boolean;
+    readonly targetKind?: TeamsTargetKind;
+    /**
+     * The run was refused, failed, halted or stopped: whatever installs the
+     * app later is not this request's doing (#2459 N4). Not called for
+     * `installed`.
+     */
+    readonly onNoInstall?: () => void;
+  },
 ): void {
   void Promise.resolve(
     deps.runner.enqueue({
@@ -1507,8 +1521,11 @@ function startProvisioningRun(
   )
     .then((result: unknown) => {
       const refused = rejectedRunDetail(result);
-      if (refused === null) return;
-      opts?.onNotStarted?.();
+      if (refused === null) {
+        if (!runInstalled(result)) opts?.onNoInstall?.();
+        return;
+      }
+      opts?.onNoInstall?.();
       console.warn(
         `[operator-agents] teams provisioning for '${agent.slug}' was refused: ${refused}`,
       );
@@ -1517,7 +1534,7 @@ function startProvisioningRun(
         .catch((persistErr: unknown) => logEnqueueFailurePersistError(agent.slug, persistErr));
     })
     .catch((err: unknown) => {
-      opts?.onNotStarted?.();
+      opts?.onNoInstall?.();
       console.error(
         `[operator-agents] teams provisioning enqueue for '${agent.slug}' failed:`,
         err,
@@ -1869,8 +1886,8 @@ export interface OperatorAgentsRouterOptions {
    */
   onOperatorTeamsInstall?: ((agentId: string, targetId: string, operatorPrincipal: string) => void) | undefined;
   /**
-   * ADR-0386 — that install did not happen (refused or failed to start) or
-   * was undone: the note of who asked for it is void, so nobody who adds the
+   * ADR-0386 — that install did not happen (refused, failed to start, or the
+   * run ended without installing, #2459 N4) or was undone: the note of who asked for it is void, so nobody who adds the
    * agent there later is taken for that operator.
    */
   onOperatorTeamsInstallVoid?: ((agentId: string, targetId: string) => void) | undefined;
@@ -5088,7 +5105,7 @@ export function createOperatorAgentsRouter(
       if (operator) options.onOperatorTeamsInstall?.(agent.id, target.id, operator);
       startProvisioningRun(deps, agent, target.id, {
         targetKind: target.kind,
-        onNotStarted: () => options.onOperatorTeamsInstallVoid?.(agent.id, target.id),
+        onNoInstall: () => options.onOperatorTeamsInstallVoid?.(agent.id, target.id),
       });
       res.status(202).json({
         ok: true,
