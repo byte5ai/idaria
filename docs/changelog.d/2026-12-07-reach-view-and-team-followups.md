@@ -9,3 +9,7 @@ The `confirmToken` of a broad-reach refusal (ADR-0388) is now `brc2:` and covers
 ### Fixed — agent builder broad-reach gate (#2459)
 
 The agent builder routes answer a `confirmToken` that is not a string or longer than 200 characters with 400 `invalid_confirm_token`, like the other routes, instead of treating it as absent. The plugin MCP grant takes its checks and its audit entries from one pass, and no longer asks about the instance default agent, whose stored grants are not used (ADR-0366).
+
+### Fixed — broad-reach check and write run under one lock (#2459)
+
+Every route that runs a broad-reach check (plugin grants, first-run flow, availability, team members, default agents, MCP tool grants, plugin MCP grants, agent builder edges) now holds one in-process lock from the check until its response is sent (`agents/broadReachLock.ts`). Two concurrent changes, such as adding a member and granting that member something, can no longer both pass against the state before the other's write.

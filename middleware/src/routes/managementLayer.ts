@@ -31,6 +31,7 @@ import { requireBroadReachConfirmation } from '../agents/broadReachGate.js';
 import type { ReachSources } from '../agents/agentReachSources.js';
 import { buildAgentDirectory } from '../platform/agentDirectoryService.js';
 import { respondFacilitatorRefusal } from '../platform/facilitatorGuard.js';
+import { broadReachLock } from '../agents/broadReachLock.js';
 
 export interface ManagementLayerRouterOptions {
   readonly getConfigStore: () => ConfigStore | undefined;
@@ -157,7 +158,7 @@ export function createOperatorDefaultAgentsRouter(options: ManagementLayerRouter
     }
   });
 
-  router.put('/', async (req: Request, res: Response) => {
+  router.put('/', broadReachLock, async (req: Request, res: Response) => {
     const svc = live(options);
     if (!svc) return unavailable(res);
     try {
