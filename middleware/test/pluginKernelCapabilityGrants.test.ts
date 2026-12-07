@@ -136,6 +136,60 @@ describe('ADR-0407 what is in effect', () => {
   });
 });
 
+describe('#2523 the grant read is bounded', () => {
+  it('a read slower than the timeout means nothing is in effect, and says so', async () => {
+    let settle: ((granted: ReadonlySet<string>) => void) | undefined;
+    const slow: PluginKernelCapabilityGrantStore = {
+      listForPlugin: () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+      grant: () => Promise.resolve(),
+      revoke: () => Promise.resolve(false),
+      revokeAllForPlugin: () => Promise.resolve(0),
+      revokeAllExcept: () => Promise.resolve([]),
+    };
+    const lines: string[] = [];
+    const started = Date.now();
+    const effective = await readKernelCapabilityGrant({
+      pluginId: '@t/p',
+      declared: [SANDBOX],
+      store: slow,
+      timeoutMs: 20,
+      warn: (l) => lines.push(l),
+    });
+    assert.equal(effective.size, 0);
+    assert.ok(Date.now() - started < 1_000, 'the read must not wait for the store');
+    assert.match(lines[0]!, /grant read for '@t\/p' timed out after 20 ms/);
+    // A late answer changes nothing about the call that was already refused.
+    settle?.(new Set([SANDBOX]));
+  });
+
+  it('a read that rejects means nothing is in effect, and never throws', async () => {
+    const lines: string[] = [];
+    const effective = await readKernelCapabilityGrant({
+      pluginId: '@t/p',
+      declared: [SANDBOX],
+      store: {
+        listForPlugin: () => Promise.reject(new Error('down')),
+        grant: () => Promise.resolve(),
+        revoke: () => Promise.resolve(false),
+        revokeAllForPlugin: () => Promise.resolve(0),
+        revokeAllExcept: () => Promise.resolve([]),
+      },
+      warn: (l) => lines.push(l),
+    });
+    assert.equal(effective.size, 0);
+    assert.match(lines[0]!, /failed: down/);
+  });
+
+  it('a read within the timeout answers what is in effect', async () => {
+    const { store } = memoryStore({ '@t/p': [SANDBOX] });
+    const effective = await readKernelCapabilityGrant({ pluginId: '@t/p', declared: [SANDBOX], store, timeoutMs: 1_000 });
+    assert.deepEqual([...effective], ['sandbox']);
+  });
+});
+
 describe('ADR-0407 an update that asks for a new capability', () => {
   const v = (caps: string[]) => ({ kind: 'tool', permissions_summary: { kernel_capabilities: caps } }) as never;
 

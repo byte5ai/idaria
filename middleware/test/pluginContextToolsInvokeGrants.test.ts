@@ -171,18 +171,31 @@ interface Harness {
   readonly operatorGrants: Set<string>;
   /** The sandbox scope the kernel stated for each `execute` that ran. */
   readonly executeScopes: (string | undefined)[];
+  /** #2523 — how often the operator's grant was read. */
+  readonly grantReads: () => number;
 }
 
 function harness(
   manifest: CallerManifest = {},
-  opts: { registry?: boolean; inCatalog?: boolean; operatorGrants?: readonly string[] } = {},
+  opts: {
+    registry?: boolean;
+    inCatalog?: boolean;
+    operatorGrants?: readonly string[];
+    /** #2523 — the grant read rejects, as a database that is down would. */
+    grantReadFails?: boolean;
+  } = {},
 ): Harness {
   const nativeToolRegistry = new NativeToolRegistry();
   const ran: string[] = [];
   const operatorGrants = new Set<string>(opts.operatorGrants ?? []);
   const executeScopes: (string | undefined)[] = [];
+  let grantReads = 0;
   const kernelCapabilityGrantStore: PluginKernelCapabilityGrantStore = {
-    listForPlugin: (pluginId) => Promise.resolve(pluginId === CALLER ? new Set(operatorGrants) : new Set()),
+    listForPlugin: (pluginId) => {
+      grantReads += 1;
+      if (opts.grantReadFails === true) return Promise.reject(new Error('database down'));
+      return Promise.resolve(pluginId === CALLER ? new Set(operatorGrants) : new Set());
+    },
     grant: () => Promise.resolve(),
     revoke: () => Promise.resolve(false),
     revokeAllForPlugin: () => Promise.resolve(0),
@@ -306,7 +319,17 @@ function harness(
       agentTurn.end();
     }
   };
-  return { ctx, invoke, inTurn, grantsOf, ran, nativeToolRegistry, operatorGrants, executeScopes };
+  return {
+    ctx,
+    invoke,
+    inTurn,
+    grantsOf,
+    ran,
+    nativeToolRegistry,
+    operatorGrants,
+    executeScopes,
+    grantReads: () => grantReads,
+  };
 }
 
 /** Runs `fn` and returns what went to `console.warn` meanwhile. */
@@ -785,5 +808,32 @@ describe('ADR-0407 — a kernel capability the operator granted the plugin', () 
     const h = harness({ ...declaring, kind: 'system-module' }, { operatorGrants: [SANDBOX] });
     assert.equal(await h.invoke(EXECUTE), 'execute: ok');
     assert.deepEqual(h.executeScopes, [`plugin:${CALLER}`]);
+  });
+
+  it("#2523 — is read only where it can decide: on the plugin's own account", async () => {
+    const h = harness(declaring, { operatorGrants: [SANDBOX] });
+    // An agent that holds the plugin decides by its own grant: no read.
+    await assertRefused(h, () => h.inTurn('plain', () => h.invoke(EXECUTE)), NOT_HELD);
+    assert.equal(await h.inTurn('dev', () => h.invoke(EXECUTE)), 'execute: ok');
+    assert.equal(h.grantReads(), 0);
+    // No agent, or an agent that does not hold the plugin: read per call.
+    assert.equal(await h.invoke(EXECUTE), 'execute: ok');
+    assert.equal(await h.inTurn('stranger', () => h.invoke(EXECUTE)), 'execute: ok');
+    assert.equal(h.grantReads(), 2);
+  });
+
+  it('#2523 — a system module in an agent turn is decided by that agent, without a read', async () => {
+    const h = harness({ ...declaring, kind: 'system-module' }, { operatorGrants: [SANDBOX] });
+    // `plain` holds the plugin but not the sandbox; `stranger` holds the sandbox.
+    await assertRefused(h, () => h.inTurn('plain', () => h.invoke(EXECUTE)), NOT_HELD);
+    assert.equal(await h.inTurn('stranger', () => h.invoke(EXECUTE)), 'execute: ok');
+    assert.equal(h.grantReads(), 0);
+  });
+
+  it('#2523 — a grant read that fails refuses the call with the usual reason', async () => {
+    const h = harness(declaring, { operatorGrants: [SANDBOX], grantReadFails: true });
+    const warnings = await capturingWarnings(() => assertRefused(h, () => h.invoke(EXECUTE), NEEDS_AGENT));
+    assert.equal(h.grantReads(), 1);
+    assert.ok(warnings.some((l) => /grant read for '@acme\/caller' failed: database down/.test(l)), warnings.join('\n'));
   });
 });

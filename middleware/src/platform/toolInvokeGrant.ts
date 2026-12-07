@@ -111,17 +111,34 @@ export function decideToolInvoke(req: ToolInvokeRequest): ToolInvokeDecision {
   if (agent.kind === 'named') {
     return agent.grants !== undefined ? decideForAgent(agent.grants, tool) : refuse('named_agent_unavailable');
   }
-  // An agent the kernel knows (its turn, or its fast lane) lends its reach
-  // only to code that is part of that agent's envelope: a plugin the agent
-  // holds, or a system module. Any other plugin with code in that stretch (a
-  // turn hook, a service the fast lane asks) acts on its own account.
-  if (
-    agent.kind !== 'none' &&
-    (req.callerIsSystemModule || agent.grants.holdsPlugin(req.callerPluginId))
-  ) {
-    return decideForAgent(agent.grants, tool);
-  }
+  if (agent.kind !== 'none' && agentLendsReach(req)) return decideForAgent(agent.grants, tool);
   return decideOnOwnAccount(req);
+}
+
+/**
+ * An agent the kernel knows (its turn, or its fast lane) lends its reach
+ * only to code that is part of that agent's envelope: a plugin the agent
+ * holds, or a system module. Any other plugin with code in that stretch (a
+ * turn hook, a service the fast lane asks) acts on its own account.
+ */
+function agentLendsReach(
+  req: Pick<ToolInvokeRequest, 'agent' | 'callerIsSystemModule' | 'callerPluginId'>,
+): boolean {
+  const { agent } = req;
+  if (agent.kind !== 'acting' && agent.kind !== 'turn') return false;
+  return req.callerIsSystemModule || agent.grants.holdsPlugin(req.callerPluginId);
+}
+
+/**
+ * #2523 — whether a call runs on the calling plugin's own account, the only
+ * place an operator grant (ADR-0407) can decide. A named agent, or an agent
+ * that lends its reach, decides by its own grant, so the kernel need not read
+ * the operator grant for those calls.
+ */
+export function runsOnOwnAccount(
+  req: Pick<ToolInvokeRequest, 'agent' | 'callerIsSystemModule' | 'callerPluginId'>,
+): boolean {
+  return req.agent.kind !== 'named' && !agentLendsReach(req);
 }
 
 /** No agent covers the call: what a plugin may do on its own account. */
