@@ -73,16 +73,17 @@ export interface OperatorAgentTeamsRouterOptions {
    */
   readonly teamCoupling?: Pick<TeamCoInvite, 'memberLeftTeam' | 'memberJoinedTeam'> | undefined;
   /**
+   * #2054 / ADR-0384 — what the broad-reach confirmation reads. With it, a
+   * member that holds anything beyond the base modules joins a lead
+   * everyone may use only with `confirmBroadReach: true`. Absent (test
+   * seams): nothing can be classified.
+   */
+  readonly reachSources?: () => ReachSources;
+  /**
    * ADR-0387 — who an agent's leads are available to, for the operator: every
    * lead reaches the member with the member's rights, so whoever may use one
    * of its leads has that access. Read only; absent = not shown.
    */
-  /**
-   * #2054 / ADR-0384 — what the broad-reach confirmation reads. With it, a
-   * member whose reach is broad joins a lead everyone may use only with
-   * `confirmBroadReach: true`. Absent (test seams): nothing can be classified.
-   */
-  readonly reachSources?: () => ReachSources;
   readonly listAvailabilityPrincipals?: () => Promise<readonly { readonly agentId: string; readonly principal: string }[]>;
 }
 

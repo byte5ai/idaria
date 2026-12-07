@@ -410,7 +410,7 @@ const AvailabilitySchema = z.object({
   principals: z
     .array(z.string().regex(/^(user|role):.+/, 'principals are user:<id> or role:<key>').max(320))
     .max(500),
-  /** #2054 / ADR-0384 — a lead with a broad-reach member becomes available to everyone. */
+  /** #2054 / ADR-0384 — confirms a lead becoming available to everyone while a member holds anything beyond the base modules. */
   confirmBroadReach: z.boolean().optional(),
   /** ADR-0388 — the `confirmToken` of the refusal that was shown. */
   confirmToken: z.string().max(200).optional(),
@@ -2511,8 +2511,8 @@ export function createOperatorAgentsRouter(
 
   /**
    * ADR-0384 — the direct members of a lead with their grants, for the
-   * broad-reach confirmation. A read that fails asks for the confirmation
-   * of nobody rather than blocking the availability edit on the team store.
+   * broad-reach confirmation. A read that fails fails the request (the
+   * route answers the error): the edit does not pass unchecked.
    */
   const teamMembersWithPlugins = async (
     store: ConfigStore,
