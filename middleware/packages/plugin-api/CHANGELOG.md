@@ -1,8 +1,10 @@
 # Changelog — `@idaria/plugin-api`
 
-The type contract every idaria plugin compiles against. The package is
-`private: true` and is not published to npm; plugin repositories consume it by
-`file:` link or a vendored `.d.ts` (epic #470, decision D1).
+The type contract every idaria plugin compiles against. Plugin repositories take
+it from npm as a `devDependency` with an exact version, published from the core
+release (ADR 0405); at runtime a plugin uses the host's copy. Until 2026-12-07 the
+package was `private: true` and consumed by `file:` link or a vendored `.d.ts`
+(epic #470, decision D1).
 
 Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin

@@ -61,10 +61,28 @@ keine Persona und keinen System-Prompt; Persona-Vorlagen liefert es als
 - Wenn dein Plugin eine **Nicht-Host-Dependency** braucht (z.B. ein Channel,
   der `@whiskeysockets/baileys` nutzt): zusätzlich `esbuild` als devDependency
   zum Bundlen (siehe §5).
-- Für Plugin-Repos, die `@idaria/*` aus einem Geschwisterverzeichnis beziehen
-  (`../odoo-bot/middleware/packages/*`, teils `../_idaria-main/…`): ein gebauter
-  Core-Checkout an einem dauerhaften Ort. Die Pakete liegen auf keiner Registry
-  (ADR 0158). Anlegen und aktualisieren aus einem Core-Checkout:
+- **SDK-Pakete von npm (ADR 0405).** `@idaria/plugin-api`, `@idaria/channel-sdk`,
+  `@idaria/plugin-ui-helpers` und `@idaria/llm-provider-api` werden aus dem
+  Core-Release öffentlich auf npm veröffentlicht, sobald die npm-Organisation steht
+  (bis dahin ist der Publish-Job aus; Stand prüfen mit
+  `npm view @idaria/plugin-api versions`). Liegen sie dort, bezieht ein Plugin-Repo sie
+  so, ganz ohne Core-Checkout:
+
+  | Wo | Eintrag |
+  |---|---|
+  | `devDependencies` | genutzte SDK-Pakete mit **exakter** Version (`"@idaria/plugin-api": "1.117.0"`) |
+  | `peerDependencies` | wie bisher (der Host liefert sie zur Laufzeit) |
+  | `manifest.yaml` `compat.core` | Untergrenze = exakte plugin-api-Version aus `devDependencies` (`>=1.117.0 <2.0`); das Packskript des Plugins prüft die Gleichheit, sobald das Repo umgestellt ist |
+  | Bundler | `@idaria/*` bleibt `external`, ins ZIP kommt nie `node_modules` |
+
+  Zur Laufzeit ändert sich nichts: das Plugin nutzt immer die Pakete des Hosts.
+  Kernel-Pakete außerhalb dieser vier (`orchestrator`, `verifier`, `diagrams`, …)
+  liegen nicht auf npm; was ein Plugin davon braucht, wandert ins SDK.
+- Solange die Pakete nicht auf npm liegen, oder für Repos, die noch nicht umgestellt
+  sind: `@idaria/*` aus einem Geschwisterverzeichnis
+  (`../odoo-bot/middleware/packages/*`, teils `../_idaria-main/…`), also ein gebauter
+  Core-Checkout an einem dauerhaften Ort. Anlegen und aktualisieren aus einem
+  Core-Checkout:
 
   ```bash
   node scripts/plugin-sdk-setup.mjs --link <Verzeichnis mit den Plugin-Checkouts>
@@ -551,11 +569,13 @@ Hinweise:
 - **Type-only Imports** (`import type { … }`) verschwinden im Bundle von selbst —
   `@idaria/plugin-api` taucht z.B. gar nicht als Runtime-Import auf, wenn nur Typen
   daraus genutzt werden.
-- `typecheck` läuft separat (`tsc --noEmit`). Für ein standalone-Repo, das nicht
-  neben dem Core-Checkout liegt, die `@idaria/*`-Typen via `tsconfig.paths` auf die
-  gebauten `.d.ts` mappen (siehe channel-whatsapp `tsconfig.json`).
-- Peer-`@idaria/*` sind nicht auf npm → `npm install` mit
-  `legacy-peer-deps=true` (`.npmrc`), sonst 404 beim Peer-Auto-Install.
+- `typecheck` läuft separat (`tsc --noEmit`). Die `@idaria/*`-Typen kommen aus den
+  npm-Paketen in `devDependencies` (§0, ADR 0405). Repos, die noch am
+  Geschwisterverzeichnis hängen, mappen sie via `tsconfig.paths` auf die gebauten
+  `.d.ts`; ein `paths`-Eintrag gewinnt vor `node_modules`, also beim Umstellen löschen.
+- Solange die Peer-`@idaria/*` nicht auf npm liegen: `npm install` mit
+  `legacy-peer-deps=true` (`.npmrc`), sonst 404 beim Peer-Auto-Install. Mit den
+  SDK-Paketen als `devDependencies` ist der Peer erfüllt und der Schalter entfällt.
 
 ---
 

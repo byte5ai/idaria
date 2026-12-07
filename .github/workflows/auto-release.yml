@@ -236,3 +236,114 @@ jobs:
 
           gh release edit "$TAG" --draft=false --latest=false
           echo "published $TAG (images: $IMAGES_RESULT); the latest flag stays with the desktop installers"
+
+  # ──────────────────────────────────────────────────────────────────────
+  # SDK packages on npm (ADR 0405). The four packages plugin repositories build
+  # against (`@idaria/plugin-api`, `channel-sdk`, `plugin-ui-helpers`,
+  # `llm-provider-api`) are published from the tag of a published release, so
+  # every version on npm is contained in a release. A version npm already has
+  # is skipped; one it has with different content fails (CI catches that in
+  # the pull request first: `middleware checks`).
+  #
+  # OFF until the repository variable NPM_PUBLISH_ENABLED is 'true'. Before
+  # setting it (owner, once; docs/middleware-agent-handoff.md "SDK-Pakete auf
+  # npm"): the npm organisation `idaria` exists (two-factor required); each of
+  # the four packages exists (npm accepts a trusted publisher only for an
+  # existing package, so the owner publishes `0.0.0-placeholder` once by hand)
+  # and names repository byte5ai/idaria, workflow `auto-release.yml` and
+  # environment `npm-publish` as its trusted publisher; the GitHub environment
+  # `npm-publish` allows deployments from `main` only. There is no npm token
+  # anywhere; the publish job authenticates with its OIDC token (npm trusted
+  # publishing) and npm attaches a provenance attestation.
+  #
+  # Why the environment: npm trusts the workflow FILE NAME, not the branch. A
+  # pushed branch whose own copy of this file runs on that branch would mint a
+  # token npm accepts. The environment's branch rule is what binds publishing
+  # to `main`.
+  #
+  # Actions in these two jobs are pinned to commit SHAs (every step of
+  # `publish-sdk` could request the OIDC token; `sdk-pack` builds what ships).
+  #
+  # Two jobs so the OIDC token is only in a job that runs no install scripts and
+  # no build: `sdk-pack` (read-only) installs with --ignore-scripts, builds the
+  # four packages, checks what each tarball holds and hands the tarballs over;
+  # `publish-sdk` holds `id-token: write` and only publishes those tarballs.
+  # Only `push` to `main` starts this workflow, so no pull request, and no fork,
+  # ever reaches either job.
+  #
+  # Recovery: a failed publish leaves the release as it is (images and notes
+  # are already out). Re-run `sdk-pack` and `publish-sdk`; versions npm already
+  # has are skipped. A skipped job cannot be re-run on its own: when a stuck
+  # draft was published by hand (see `publish-release`), this tag's SDK
+  # versions go out with the next release, which publishes every version npm
+  # does not have yet. A version published by mistake cannot be removed, only
+  # deprecated (`npm deprecate`, by an owner of the organisation).
+  sdk-pack:
+    needs: [release, publish-release]
+    if: ${{ needs.release.outputs.new_tag != '' && needs.publish-release.result == 'success' && vars.NPM_PUBLISH_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.release.outputs.new_tag }}
+          persist-credentials: false
+
+      # No npm cache on the publish path: what is installed comes from the
+      # lockfile's integrity hashes and nothing else.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install (no lifecycle scripts) and build the four SDK packages
+        working-directory: middleware
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build -w @idaria/plugin-api
+          npm run build -w @idaria/llm-provider-api
+          npm run build -w @idaria/plugin-ui-helpers
+          npm run build -w @idaria/channel-sdk
+
+      - name: Pack and check the tarballs
+        run: node .github/scripts/sdk-packages.mjs pack "$RUNNER_TEMP/sdk-tarballs"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sdk-tarballs
+          path: ${{ runner.temp }}/sdk-tarballs
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-sdk:
+    needs: [release, sdk-pack]
+    if: ${{ vars.NPM_PUBLISH_ENABLED == 'true' }}
+    environment: npm-publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write   # npm trusted publishing (OIDC) and provenance; nothing else
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.release.outputs.new_tag }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+
+      # Trusted publishing needs npm >= 11.5.1; Node 22 ships npm 10. Pinned.
+      - name: npm 11
+        run: npm install -g npm@11.21.3 --ignore-scripts --no-audit --no-fund
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sdk-tarballs
+          path: ${{ runner.temp }}/sdk-tarballs
+
+      - name: Publish the versions npm does not have yet
+        run: node .github/scripts/sdk-packages.mjs publish "$RUNNER_TEMP/sdk-tarballs"

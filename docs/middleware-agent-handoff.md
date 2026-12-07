@@ -13161,3 +13161,47 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
 - **Nur Darstellung:** Die Flags blenden in `idaria-admin` Nav-Einträge, Tabs und Abschnitte aus;
   jede Feature-Route behält ihre eigene Prüfung. Kann die UI die Zusammenfassung nicht laden
   (älterer Kernel), zeigt sie alles wie vorher.
+
+## SDK-Pakete auf npm (ADR 0405, #2493, 2026-12-07)
+
+- **Welche:** `@idaria/plugin-api`, `@idaria/channel-sdk`, `@idaria/plugin-ui-helpers`,
+  `@idaria/llm-provider-api`. Liste, Tarball-Regeln, Inhaltsprüfung und Publish stehen in
+  `.github/scripts/sdk-packages.mjs` (Tests `.github/scripts/sdk-packages.test.mjs`). Kein
+  anderes Workspace-Paket wird veröffentlicht.
+- **Tarball:** nur `dist/**/*.js`, `dist/**/*.d.ts`, `package.json`, `README.md`, `LICENSE`
+  (`files` mit `!dist/**/*.map`, `!dist/**/*.tsbuildinfo`). Keine `dependencies`, keine
+  Lifecycle-Skripte, Peers mit Bereich.
+- **CI:** `middleware checks` → Schritt „SDK packages fit to publish; published versions
+  unchanged“. Rot, wenn eine Version, die npm schon hat, anderen Inhalt bekäme: dann im PR die
+  Version des Pakets anheben (plugin-api zusätzlich Snapshot + CHANGELOG nach ADR 0049).
+  Braucht die npm-Registry; ein Registry-Fehler macht den Schritt rot, nicht grün. README und
+  CHANGELOG zählen nicht. Ist `NPM_PUBLISH_ENABLED` an, muss ein PR, der `src/` oder ein
+  Verbraucherfeld der `package.json` eines der vier ändert, auch dessen Version anheben
+  (Vergleich mit `HEAD^1` des Merge-Commits, `SDK_VERSION_BASE`). Achtung: ein TypeScript-
+  oder Toolchain-Update, das die erzeugten Dateien ändert, braucht dann einen Bump der
+  betroffenen veröffentlichten Pakete.
+- **Release:** `auto-release.yml` → `sdk-pack` (nur lesen, `npm ci --ignore-scripts`, baut
+  die vier, packt und prüft, Artefakt `sdk-tarballs`) → `publish-sdk` (Environment
+  `npm-publish`, `id-token: write`, Actions per SHA gepinnt,
+  npm 11.21.3, veröffentlicht nur Versionen, die npm noch nicht hat; ältere als `latest` unter
+  Dist-Tag `previous`). Beide laufen nur, wenn die Repo-Variable `NPM_PUBLISH_ENABLED` = `true`
+  ist und `publish-release` erfolgreich war.
+- **Einschalten (Owner):** npm-Organisation `idaria` mit 2FA anlegen; weil npm einen Trusted
+  Publisher nur für ein existierendes Paket annimmt, je Paket einmal von Hand einen Platzhalter
+  `0.0.0-placeholder` mit `--tag placeholder` veröffentlichen; je Paket als Trusted Publisher
+  `byte5ai`/`idaria`, Workflow `auto-release.yml`, **Environment `npm-publish`**, Aktion
+  „npm publish“ eintragen; in GitHub das Environment `npm-publish` anlegen und auf den Branch
+  `main` beschränken (npm prüft nur den Dateinamen, nicht den Branch); je Paket „disallow
+  tokens“; dann `NPM_PUBLISH_ENABLED=true` setzen. Kein `NPM_TOKEN`. Der Publish-Job setzt
+  den Platzhalter nicht voraus und ersetzt ihn als `latest`.
+- **Stand 2026-12-07:** Bootstrap erledigt. Org `idaria` mit 2FA, je Paket ein Platzhalter
+  (`latest` zeigt darauf), vier Trusted Publisher `byte5ai/idaria` / `auto-release.yml` /
+  Environment `npm-publish` (nur „npm publish“, Token-Publish gesperrt), GitHub-Environment
+  `npm-publish` nur für `main`. npm führt die Konfiguration als „pending validation“: der
+  erste echte Publish muss bis **2026-12-09 08:56 UTC** laufen, sonst die Trusted Publisher
+  neu anlegen. `NPM_PUBLISH_ENABLED` ist noch nicht gesetzt.
+- **Kernel unverändert:** Der Kernel installiert nie von npm; Plugins laufen weiter gegen die
+  Workspace-Pakete im Image (`ensureHostNodeModulesLink`, `checkCoreCompat`).
+- **Offen:** Umstellung der Plugin-Repos (Pilot, Wellen), `compat.core`-Prüfung in deren
+  Packskripten, Plugin-Starter ohne Stubs, Symbole aus `orchestrator`/`verifier`/`diagrams` ins
+  SDK heben; `scripts/plugin-sdk-setup.mjs` bleibt bis dahin.
