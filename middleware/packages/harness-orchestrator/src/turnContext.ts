@@ -550,6 +550,28 @@ interface AgentTurnState {
   readonly identity: AgentTurnIdentity | undefined;
   /** False once the turn ended: work that outlives the turn is not the agent's. */
   active: boolean;
+  /**
+   * #2551 — the turn's graph read boundary and shield, as the kernel's memory
+   * binding set them ({@link publishAgentTurnGraphRead}). Unset until then.
+   */
+  graphRead?: AgentTurnGraphRead;
+}
+
+/**
+ * #2551 / ADR-0409 — what a graph read inside an agent turn may see, as the
+ * kernel decided it: the boundary the memory binding computed (ADR-0044) and
+ * whether the turn runs under a privacy shield. The scope's
+ * `graphReadScope` and `privacyHandle` are the copies plugins can read and run
+ * code under; readers that bound a read ask this record.
+ */
+export interface AgentTurnGraphRead {
+  readonly boundary: GraphReadScope;
+  /** The turn had a privacy handle when its memory was bound. */
+  readonly shielded: boolean;
+  /** The turn's id (`TurnContextValue.turnId`) when its memory was bound. */
+  readonly turnId?: string;
+  /** The turn's own conversation (`TurnContextValue.sessionScope`) when its memory was bound. */
+  readonly sessionScope?: string;
 }
 
 /**
@@ -644,6 +666,43 @@ export function currentAgentTurn():
   | undefined {
   const state = agentTurnStorage.getStore();
   return state?.active === true ? { grants: state.grants, identity: state.identity } : undefined;
+}
+
+/**
+ * #2551 — records the graph read boundary and shield of the agent turn the
+ * call runs in, when that turn is `owner`'s (the orchestrator whose memory
+ * binding computed them). Kernel code only. Any other turn, or none, is left
+ * as it is: an agent never writes another agent's boundary.
+ */
+export function publishAgentTurnGraphRead(owner: AgentTurnGrants, graphRead: AgentTurnGraphRead): void {
+  const state = agentTurnStorage.getStore();
+  if (state === undefined || state === null || state.grants !== owner) return;
+  state.graphRead = Object.freeze({
+    boundary: Object.freeze(structuredClone(graphRead.boundary)),
+    shielded: graphRead.shielded === true,
+    ...(typeof graphRead.turnId === 'string' && graphRead.turnId !== '' ? { turnId: graphRead.turnId } : {}),
+    ...(typeof graphRead.sessionScope === 'string' && graphRead.sessionScope !== ''
+      ? { sessionScope: graphRead.sessionScope }
+      : {}),
+  });
+}
+
+/**
+ * #2551 — the graph read the kernel recorded for the agent turn the current
+ * call was started in, with that turn's grants and identity. Ended turns
+ * count: a hook that runs after the answer still reads within the boundary of
+ * its turn. `undefined` outside every agent turn and before the binding.
+ */
+export function agentTurnGraphRead():
+  | {
+      readonly grants: AgentTurnGrants;
+      readonly identity: AgentTurnIdentity | undefined;
+      readonly graphRead: AgentTurnGraphRead;
+    }
+  | undefined {
+  const state = agentTurnStorage.getStore();
+  if (state === undefined || state === null || state.graphRead === undefined) return undefined;
+  return { grants: state.grants, identity: state.identity, graphRead: state.graphRead };
 }
 
 /**

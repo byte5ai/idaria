@@ -21,6 +21,7 @@ import { ContextRetriever } from '@idaria/orchestrator-extras';
 import { createSessionBriefingService } from '@idaria/orchestrator-extras/dist/index.js';
 import { SESSION_SUMMARY_MARKER } from '@idaria/orchestrator-extras/dist/sessionSummaryGenerator.js';
 import type { PrivacyGuardService, TurnIngest } from '@idaria/plugin-api';
+import { inKernelAgentTurn } from './_helpers/kernelAgentTurn.js';
 
 function turn(
   scope: string,
@@ -304,7 +305,7 @@ describe('#1507 session-briefing summaries inherit the flag', () => {
 
 describe('#1507 a plugin turn search follows the turn shield', () => {
   const inTurn = <T>(shielded: boolean, fn: () => T): Promise<T> =>
-    turnContext.run(
+    inKernelAgentTurn(
       {
         turnId: 't',
         turnDate: '2026-10-28',

@@ -70,7 +70,8 @@ import {
   processWriteScope,
   graphScopeFor,
   graphSessionAccess,
-  turnContext,
+  kernelGraphReadView,
+  currentTurnIsShielded,
   type GraphReadScope,
 } from '@idaria/orchestrator';
 
@@ -225,13 +226,23 @@ function boundedEntityWrites(kg: KnowledgeGraph, pluginId: string, entitySystems
 // The turn's boundary
 // ---------------------------------------------------------------------------
 
-/** The current turn's graph read boundary; undefined = none is set. */
+/**
+ * The current turn's graph read boundary; undefined = none is set.
+ * #2551 / ADR-0409 — from the kernel's record of the agent turn, never from
+ * the turn scope: a plugin can run code under a scope of its own making.
+ */
 function currentBoundary(): GraphReadScope | undefined {
-  return turnContext.current()?.graphReadScope?.value;
+  return kernelGraphReadView()?.boundary;
 }
 
+/** The turn's shield, as the kernel recorded it; a scope may add one, never lift it. */
 function shieldActive(): boolean {
-  return turnContext.current()?.privacyHandle !== undefined;
+  return currentTurnIsShielded();
+}
+
+/** The turn's id as the kernel bound it (the plan reads' "own turn"). */
+function kernelTurnId(): string | undefined {
+  return kernelGraphReadView()?.turnId;
 }
 
 /**
@@ -652,21 +663,22 @@ function boundedPlans(
 
 /** A plan of the own conversation a plugin may read now (always without a shield). */
 async function planReadable(kg: KnowledgeGraph, plan: GraphNode): Promise<boolean> {
-  return !shieldActive() || isPlanReadableUnderShield(kg, plan, turnContext.current()?.turnId);
+  return !shieldActive() || isPlanReadableUnderShield(kg, plan, kernelTurnId());
 }
 
 async function filterReadablePlans(kg: KnowledgeGraph, plans: GraphNode[]): Promise<GraphNode[]> {
-  const turnId = turnContext.current()?.turnId;
+  const turnId = kernelTurnId();
   const keep = await Promise.all(plans.map((plan) => isPlanReadableUnderShield(kg, plan, turnId)));
   return plans.filter((_, i) => keep[i]);
 }
 
 /** The graph scope the turn's plans live under (as the plan runner writes them). */
 function ownPlanScope(): string | undefined {
-  const ctx = turnContext.current();
-  if (!ctx) return undefined;
-  const raw = ctx.sessionScope ?? ctx.turnId;
-  return raw ? graphScopeFor(ctx.agentSlug, raw) : undefined;
+  // #2551 — agent and conversation as the kernel bound the turn.
+  const view = kernelGraphReadView();
+  if (!view) return undefined;
+  const raw = view.sessionScope ?? view.turnId;
+  return raw ? graphScopeFor(view.identity?.agentSlug, raw) : undefined;
 }
 
 // ---------------------------------------------------------------------------

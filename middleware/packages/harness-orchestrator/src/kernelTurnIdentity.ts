@@ -16,10 +16,12 @@
 import { currentActingAgent, currentActingIdentity } from './actingAgent.js';
 import {
   TURN_IDENTITY_FIELDS,
+  agentTurnGraphRead,
   currentAgentTurn,
   today,
   turnContext,
   type AgentTurnIdentity,
+  type GraphReadScope,
   type TurnContextValue,
 } from './turnContext.js';
 
@@ -35,6 +37,43 @@ import {
 export function kernelTurnIdentity(): AgentTurnIdentity | undefined {
   if (currentActingAgent() !== undefined) return currentActingIdentity();
   return currentAgentTurn()?.identity;
+}
+
+/** #2551 — what a graph read in the work in progress may see, as the kernel decided it. */
+export interface KernelGraphReadView {
+  /** The boundary the turn's memory binding computed (ADR-0044). */
+  readonly boundary: GraphReadScope;
+  /** The turn had a privacy handle when its memory was bound. */
+  readonly shielded: boolean;
+  /** The agent and person of the turn ({@link kernelTurnIdentity}'s record). */
+  readonly identity: AgentTurnIdentity | undefined;
+  /** The turn's id and own conversation, as the kernel bound them. */
+  readonly turnId?: string;
+  readonly sessionScope?: string;
+}
+
+/**
+ * #2551 / ADR-0409 — the graph read boundary of the agent turn the current
+ * call runs in, from the kernel's record, never from the turn scope (which a
+ * plugin can run code under). `undefined` — no boundary, reads refused
+ * (ADR-0044, fail closed) — outside every agent turn, before the turn's
+ * memory is bound, on a plugin's own account (`runForNoAgent`), and where
+ * kernel code acts for another agent than the turn's (that agent's boundary
+ * is not this turn's).
+ */
+export function kernelGraphReadView(): KernelGraphReadView | undefined {
+  const turn = agentTurnGraphRead();
+  if (turn === undefined) return undefined;
+  const acting = currentActingAgent();
+  if (acting !== undefined && acting !== turn.grants) return undefined;
+  const { boundary, shielded, turnId, sessionScope } = turn.graphRead;
+  return {
+    boundary,
+    shielded,
+    identity: turn.identity,
+    ...(turnId !== undefined ? { turnId } : {}),
+    ...(sessionScope !== undefined ? { sessionScope } : {}),
+  };
 }
 
 /**

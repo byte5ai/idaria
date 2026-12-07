@@ -16,6 +16,7 @@ import { CaptureFilter, CaptureFilteringKnowledgeGraph } from '@idaria/orchestra
 import type { GraphNode, TurnIngest } from '@idaria/plugin-api';
 
 import { boundKnowledgeGraph, withoutColleagueContributions } from '../../src/platform/boundedGraphServices.js';
+import { inKernelAgentTurn } from '../_helpers/kernelAgentTurn.js';
 
 const SCOPE = 'atlas::web-1';
 const KEPT = [{ speaker: 'Lohnbert', text: '12 Personen sind aktiv.' }];
@@ -46,7 +47,7 @@ describe('ADR-0390: a plugin read of a turn carries no colleague contribution', 
     const bound: GraphReadScope = { kind: 'user', userId: 'u-a', agentScopePrefix: 'atlas::', ownScope: SCOPE };
     const bounded = boundKnowledgeGraph(graph, '@test/plugin');
     const inTurn = <T>(fn: () => Promise<T>): Promise<T> =>
-      turnContext.run(
+      inKernelAgentTurn(
         { turnId: 't-1', turnDate: '2026-12-04', agentSlug: 'atlas', graphReadScope: { value: bound } } as never,
         fn,
       );

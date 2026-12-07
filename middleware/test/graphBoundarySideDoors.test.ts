@@ -30,6 +30,7 @@ import type { LlmProvider } from '@idaria/llm-provider';
 import { nativeToolResultText, type SearchTurnsOptions } from '@idaria/plugin-api';
 
 import { boundTurnSearch } from '../src/platform/pluginContext.js';
+import { inKernelAgentTurn } from './_helpers/kernelAgentTurn.js';
 
 const SECRET = 'Kranich Budget 4,2 Mio';
 
@@ -79,7 +80,7 @@ describe('graph boundary — the registered (CLI-path) graph tool', () => {
 
 describe('graph boundary — a plugin’s turn search inside a restricted turn', () => {
   const within = async <T>(value: GraphReadScope | undefined, fn: () => Promise<T>): Promise<T> =>
-    turnContext.run(
+    inKernelAgentTurn(
       { turnId: 't', turnDate: '2026-10-06', graphReadScope: value ? { value } : {} },
       fn,
     );

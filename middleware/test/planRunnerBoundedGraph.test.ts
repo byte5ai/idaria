@@ -22,6 +22,7 @@ import {
 import { activate } from '@idaria/plugin-plan-runner';
 
 import { boundKnowledgeGraph, boundProcessMemory } from '../src/platform/boundedGraphServices.js';
+import { inKernelAgentTurn } from './_helpers/kernelAgentTurn.js';
 
 const PLUGIN = '@idaria/plugin-plan-runner';
 const STEPS = '[{"goal":"gather","dependsOn":[]},{"goal":"compute","dependsOn":[0]}]';
@@ -63,7 +64,7 @@ async function planRunner(processes: readonly ProcessRecord[] = []) {
 }
 
 function inTurn<T>(bound: GraphReadScope, fn: () => Promise<T>): Promise<T> {
-  return turnContext.run(
+  return inKernelAgentTurn(
     { turnId: 't-1', turnDate: '2026-11-25', agentSlug: 'atlas', sessionScope: 'web-1', graphReadScope: { value: bound } },
     fn,
   );

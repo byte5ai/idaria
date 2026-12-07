@@ -444,6 +444,7 @@ import { steeringBus } from './steeringBus.js';
 import { MEMORY_TOOL_NAME } from './registry/subAgentMemoryTool.js';
 import {
   openAgentTurn,
+  publishAgentTurnGraphRead,
   runGeneratorInAgentTurn,
   turnClock,
   turnContext,
@@ -6160,8 +6161,17 @@ export class Orchestrator {
     const binding = await this.resolveTurnMemory(input);
     // Publish the graph boundary for reads outside the kernel's own recall
     // (`TurnContextValue.graphReadScope` names the readers).
-    const box = turnContext.current()?.graphReadScope;
-    if (box) box.value = this.graphReadScopeFor(binding, input);
+    const scope = turnContext.current();
+    const boundary = this.graphReadScopeFor(binding, input);
+    if (scope?.graphReadScope) scope.graphReadScope.value = boundary;
+    // #2551 / ADR-0409 — and on the kernel's record of this agent's turn,
+    // which the boundary readers ask (the scope is the plugins' copy).
+    publishAgentTurnGraphRead(this, {
+      boundary,
+      shielded: scope?.privacyHandle !== undefined,
+      ...(scope?.turnId ? { turnId: scope.turnId } : {}),
+      ...(scope?.sessionScope ? { sessionScope: scope.sessionScope } : {}),
+    });
     return binding;
   }
 

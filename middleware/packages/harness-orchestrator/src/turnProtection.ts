@@ -1,3 +1,4 @@
+import { kernelGraphReadView } from './kernelTurnIdentity.js';
 import { turnContext } from './turnContext.js';
 
 /**
@@ -16,5 +17,7 @@ export function isCurrentTurnUnprotected(): boolean {
  * CLI, which has no shield) sends everything as it is anyway.
  */
 export function currentTurnIsShielded(): boolean {
-  return turnContext.current()?.privacyHandle !== undefined;
+  // #2551 / ADR-0409 — the kernel's record of the agent turn says whether
+  // it is shielded; the scope may add a shield, never lift the turn's.
+  return turnContext.current()?.privacyHandle !== undefined || kernelGraphReadView()?.shielded === true;
 }

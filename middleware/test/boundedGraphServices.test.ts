@@ -27,12 +27,13 @@ import {
   boundProcessMemory,
   boundTopicClustering,
 } from '../src/platform/boundedGraphServices.js';
+import { inKernelAgentTurn } from './_helpers/kernelAgentTurn.js';
 
 const PLUGIN = '@test/plugin';
 const ATLAS = 'atlas::';
 
 function inTurn<T>(bound: GraphReadScope | undefined, fn: () => Promise<T>, extra: Record<string, unknown> = {}): Promise<T> {
-  return turnContext.run(
+  return inKernelAgentTurn(
     { turnId: 't-1', turnDate: '2026-11-25', agentSlug: 'atlas', graphReadScope: bound ? { value: bound } : {}, ...extra },
     fn,
   );
