@@ -833,12 +833,11 @@ export function createAgentBuilderRouter(
     const token = confirmTokenIn(req, res);
     if (token === INVALID_TOKEN) return undefined;
     const [agents, rows] = await Promise.all([l.config.listAgents(), l.config.listAllAgentPlugins()]);
-    // ADR-0366 — the instance default does not use its stored grants: a
-    // server granted to a plugin it still has a row of widens nothing there.
-    const instanceDefault = l.registry?.instanceDefaultSlug();
-    const holders = agents.filter(
-      (a) => a.slug !== instanceDefault && rows.some((r) => r.agentId === a.id && r.pluginId === pluginId && r.enabled),
-    );
+    // The instance default is asked about like every holder (ADR-0401): it
+    // does not use its stored rows now (ADR-0366), but they become live the
+    // moment another agent becomes the instance default, and that move runs
+    // no grant check of its own.
+    const holders = agents.filter((a) => rows.some((r) => r.agentId === a.id && r.pluginId === pluginId && r.enabled));
     const confirmed = (req.body as { confirmBroadReach?: unknown } | undefined)?.confirmBroadReach === true;
     // One pass, for every agent that holds the plugin: one confirmation
     // covers them all, so the refusal names every check of every one of
@@ -856,7 +855,7 @@ export function createAgentBuilderRouter(
         proposed: { addPluginMcpGrants: [{ pluginId, mcpServerId }] },
         actor: auditActorFromRequest(req),
       });
-      // Only the instance default is refused outright, and it is not a holder here.
+      // Refused outright only with `instanceDefault`, which is not passed here.
       if (!evaluation.ok) continue;
       if (evaluation.checks.length > 0) refusedSlugs.push(agent.slug);
       checks.push(...evaluation.checks);

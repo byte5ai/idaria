@@ -156,11 +156,12 @@ describe('#2054 — a plugin MCP grant is checked for every agent holding the pl
     assert.deepEqual(h.audits.map((row) => row.action), ['mcp_server.plugin_grant_change']);
   });
 
-  it('#2459 2h — the instance default holding the plugin is not asked about: it does not use its grants (ADR-0366)', async () => {
+  it('#2459 2h / ADR-0401 — the instance default holding the plugin is asked about like any holder', async () => {
     h = await harness(['a-sales'], 'sales');
-    const ok = await put(h, { pluginId: ODOO, mcpServerId: JIRA });
-    assert.equal(ok.status, 200);
-    assert.deepEqual(h.audits.map((row) => row.action), ['mcp_server.plugin_grant_change']);
+    const refused = await put(h, { pluginId: ODOO, mcpServerId: JIRA });
+    assert.equal(refused.status, 409);
+    assert.deepEqual(refused.json['slugs'], ['sales']);
+    assert.equal(refused.json['error'], 'broad_reach_confirmation_required', 'a confirmation, not a base-only refusal');
   });
 
   it('#2459 2g — a confirmToken that is no string or too long answers 400, nothing written', async () => {
