@@ -311,6 +311,37 @@ describe('ADR-0403 TeamsDelegatedSignInService.signOut', () => {
     assert.equal(JSON.stringify(result).includes(REFRESH_TOKEN), false);
   });
 
+  it('drops a note that quotes a token, and cuts an overlong one', async () => {
+    const quoting = await signedInService({
+      ...workMethods(),
+      forgetLocalDelegatedTokens: (input) => answer(`discard ${input.tokens?.refreshToken ?? ''}`),
+    });
+    const dropped = await quoting.service.signOut();
+    assert.equal(dropped.remote?.note, '');
+    assert.equal(JSON.stringify(dropped).includes(REFRESH_TOKEN), false);
+
+    const long = await signedInService({
+      ...workMethods(),
+      forgetLocalDelegatedTokens: () => answer('x'.repeat(5000)),
+    });
+    assert.equal((await long.service.signOut()).remote?.note.length, 1000);
+  });
+
+  it('keeps a consent URL only with discard-stored-tokens', async () => {
+    const { service } = await signedInService({
+      ...workMethods(),
+      forgetLocalDelegatedTokens: () => ({
+        outcome: 'not-signed-in',
+        adminConsentUrl: CONSENT_URL,
+        note: 'n',
+      }),
+    });
+    const result = await service.signOut();
+    assert.equal(result.remote?.outcome, 'not-signed-in');
+    assert.equal('adminConsentUrl' in result, false);
+    assert.equal(result.remote !== null && 'adminConsentUrl' in result.remote, false);
+  });
+
   it('reports an unknown outcome as no answer instead of passing it on', async () => {
     const { service, store } = await signedInService({
       ...workMethods(),

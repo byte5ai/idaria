@@ -7535,6 +7535,11 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 
 ## 13. Offene Roadmap
 
+- **Delegierter Teams-Sign-out (ADR 0403) — Rest:** Die Operator-UI (`byte5ai/idaria-admin`,
+  `revokeTeamsSignIn`) liest aus `DELETE /api/v1/operator/teams/sign-in` nur `signIn`. Offen:
+  nach dem Abmelden zeigen, dass die Tenant-Freigabe bleibt (`tenantGrant: 'unchanged'`), mit
+  Link `adminConsentUrl`; Funktion umbenennen. Danach Pin-Bump hier.
+
 - **Chat-Installationen delegiert (ADR-0392) — Reste:** Der Kernel hängt das delegierte Token
   des Mandanten-Sign-ins an jede Chat-Installation und -Entfernung
   (`platform/teamsDelegatedChatActor.ts`, eingespeist in `getTeamsProvisioner`); Connector

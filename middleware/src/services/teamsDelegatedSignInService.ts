@@ -53,7 +53,6 @@ import type {
 /** Structural subset of the accessor — only the delegated half is needed. */
 export type DelegatedProvisionerPort = Partial<TeamsDelegatedProvisionerMethods>;
 
-/** Structural subset of `TeamsDelegatedTokenStore` (platform/teamsDelegatedTokenStore). */
 /**
  * What {@link TeamsDelegatedSignInService.signOut} answers (ADR-0403). No
  * field carries a secret.
@@ -72,6 +71,7 @@ export interface DelegatedSignOutResult {
   readonly remote: DelegatedForgetResult | null;
 }
 
+/** Structural subset of `TeamsDelegatedTokenStore` (platform/teamsDelegatedTokenStore). */
 export interface DelegatedTokenCustody {
   read(): Promise<DelegatedTokenSet | undefined>;
   write(tokens: DelegatedTokenSet): Promise<void>;
@@ -317,7 +317,8 @@ export class TeamsDelegatedSignInService {
       }
     }
     await this.tokens.clear();
-    const safe = remote === null ? null : publicForgetResult(remote);
+    const safe =
+      remote === null || current === undefined ? null : publicForgetResult(remote, current);
     return {
       cleared: true,
       tenantGrant: 'unchanged',
@@ -367,24 +368,41 @@ export class TeamsDelegatedSignInService {
 /** Microsoft's own floor when the connector reports nothing usable. */
 const DEFAULT_POLL_INTERVAL_SECONDS = 5;
 
+/** One operator-facing sentence; a longer `note` is cut, not rendered whole. */
+const MAX_FORGET_NOTE_LENGTH = 1000;
+
 /**
  * The connector's sign-out answer, rebuilt from the fields the contract names
  * (ADR-0403) before it goes to a browser. The value comes from another
  * package: an unknown `outcome` or extra keys are dropped rather than passed
- * on, and the consent URL survives only as an absolute `https:` URL — it is
- * rendered as a link.
+ * on, and the consent URL survives only as an absolute `https:` URL with
+ * `'discard-stored-tokens'` — it is rendered as a link. A `note` that quotes
+ * either token of the set just handed over is dropped: it is free text from
+ * another package and goes to a browser verbatim.
  */
-function publicForgetResult(raw: DelegatedForgetResult): DelegatedForgetResult | null {
+function publicForgetResult(
+  raw: DelegatedForgetResult,
+  tokens: DelegatedTokenSet,
+): DelegatedForgetResult | null {
   const value = raw as Partial<Record<keyof DelegatedForgetResult, unknown>> | null;
   if (value === null || typeof value !== 'object') return null;
   const outcome = value.outcome;
   if (outcome !== 'discard-stored-tokens' && outcome !== 'not-signed-in') return null;
-  const adminConsentUrl = adminConsentUrlOf(value);
+  const adminConsentUrl =
+    outcome === 'discard-stored-tokens' ? adminConsentUrlOf(value) : undefined;
   return {
     outcome,
-    note: typeof value.note === 'string' ? value.note : '',
+    note: safeNote(value.note, tokens),
     ...(adminConsentUrl !== undefined ? { adminConsentUrl } : {}),
   };
+}
+
+function safeNote(note: unknown, tokens: DelegatedTokenSet): string {
+  if (typeof note !== 'string') return '';
+  const quotesSecret = [tokens.accessToken, tokens.refreshToken].some(
+    (secret) => secret.length > 0 && note.includes(secret),
+  );
+  return quotesSecret ? '' : note.slice(0, MAX_FORGET_NOTE_LENGTH);
 }
 
 /**
