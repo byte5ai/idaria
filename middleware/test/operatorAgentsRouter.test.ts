@@ -1792,7 +1792,7 @@ describe('createOperatorAgentsRouter', () => {
     assert.equal(askedBody['change'], 'member_grant');
     assert.deepEqual(askedBody['leads'], ['management']);
     assert.deepEqual(askedBody['exposed'], [
-      { member: 'hr', grants: [`plugin:${TWO_SYSTEMS[1]}`], systems: [{ key: `plugin:${TWO_SYSTEMS[1]}`, name: 'Web search' }] },
+      { member: 'hr', grants: [`plugin:${TWO_SYSTEMS[1]}`], systems: [{ key: `plugin:${TWO_SYSTEMS[1]}`, name: 'Web search', read: true, write: true }] },
     ]);
     assert.equal((await store.listAgentPlugins(late.id)).length, 0, 'nothing was written');
     assert.deepEqual((askedBody['changes'] as { change: string }[]).map((c) => c.change), ['member_grant']);
