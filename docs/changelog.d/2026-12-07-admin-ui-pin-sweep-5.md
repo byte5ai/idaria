@@ -1,0 +1,3 @@
+### Admin UI pin: sweep-5 operator UI changes
+
+The shipped operator UI (`byte5ai/idaria-admin`) moves to `71480029`. The web chat keeps its cache per installation and account, and shows the failure stage instead of the core's raw error text. Workforce plans show filled fields without a checkbox. Microsoft features appear only where the kernel reports them. Manually created stdio MCP servers get environment variable fields. Plugin settings gain TLS trust per host and a request budget. The access settings follow the kernel's password policy (ADR 0396). The reach view follows ADR-0366. Credential asks and grants show the agent binding and declared service, and the operator can confirm kernel capabilities a plugin runs without an agent.
