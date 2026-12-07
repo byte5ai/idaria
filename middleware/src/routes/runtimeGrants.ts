@@ -3,7 +3,7 @@ import type { Request, Response, Router } from 'express';
 import type { SqlPermission } from '@idaria/plugin-api';
 
 import type { ActivationErrorCode, MissingGrant } from '../api/admin-v1.js';
-import { kernelCapabilityEntries, type KernelCapabilityEntry } from '@idaria/orchestrator';
+import { kernelCapabilityEntries, kernelCapabilityGrantId, type KernelCapabilityEntry } from '@idaria/orchestrator';
 
 import {
   declaredKernelCapabilitiesOf,
@@ -12,6 +12,7 @@ import {
   readGrantGap,
 } from '../plugins/grantGap.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import { LedgerAlreadyOwnedError } from '../platform/pluginSqlGrantStore.js';
 import type { PublicPathGrantRegistry } from '../platform/publicPathGrants.js';
@@ -109,6 +110,9 @@ export interface GrantRouteDeps {
   sqlGrantStore?: PluginSqlGrantStore;
   /** ADR-0407 — operator grants of kernel capabilities without an agent. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** #2522 — removes the plugin's own sandbox once a consent change revoked
+   *  `kernel:sandbox`. Best effort; never throws. */
+  tearDownPluginSandbox?: PluginSandboxTeardown;
   /** Tear the running instance down and bring it back up so the grant takes
    *  effect with no restart. `InstallService.reactivate` records the truthful
    *  outcome in the registry (#799), which is where {@link buildGrantsView}
@@ -816,6 +820,7 @@ async function commitGrantsExclusively(
   }
 
   await auditGrantChange(deps, req, id, before);
+  await tearDownRevokedPluginSandbox(deps, id, request, before);
 
   // TAKE EFFECT NOW, NOT AT NEXT BOOT.
   //
@@ -863,6 +868,26 @@ async function commitGrantsExclusively(
   }
 
   return buildGrantsView(deps, id);
+}
+
+const SANDBOX_GRANT_ID = kernelCapabilityGrantId('sandbox');
+
+/**
+ * #2522 — a change that leaves `kernel:sandbox` ungranted removes the
+ * plugin's own sandbox. Asked only when the change named the kernel
+ * capabilities and the sandbox was granted before (or the prior state is
+ * unknown); a plugin that never had it has no such sandbox.
+ */
+async function tearDownRevokedPluginSandbox(
+  deps: GrantRouteDeps,
+  id: string,
+  request: GrantRequest,
+  before: GrantSnapshot | undefined,
+): Promise<void> {
+  if (!deps.tearDownPluginSandbox || request.kernelCapabilities === undefined) return;
+  if (request.kernelCapabilities.includes(SANDBOX_GRANT_ID)) return;
+  if (before !== undefined && !(before.kernel_capabilities ?? []).includes(SANDBOX_GRANT_ID)) return;
+  await deps.tearDownPluginSandbox(id, 'revoke');
 }
 
 /**

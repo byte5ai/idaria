@@ -231,6 +231,8 @@ async function makeHarness(
     /** #2043 — the kernel follow-up for state derived from grants. */
     onGrantsChanged?: (agentId: string) => Promise<void>;
     onGrantsWritten?: (agentId: string) => Promise<void>;
+    /** #2522 — collects the plugin-sandbox teardowns the kernel asked for. */
+    sandboxTeardowns?: Array<readonly [string, string]>;
   } = {},
 ): Promise<Harness> {
   const declareSql = opts.declareSql ?? true;
@@ -275,6 +277,12 @@ async function makeHarness(
   const catalog = makeCatalog({ declareSql, declarePaths, declareCaps: opts.declareCaps ?? [] });
 
   const harness: Partial<Harness> = { activations: 0 };
+  const tearDownPluginSandbox = opts.sandboxTeardowns
+    ? (pluginId: string, cause: string): Promise<void> => {
+        opts.sandboxTeardowns?.push([pluginId, cause]);
+        return Promise.resolve();
+      }
+    : undefined;
 
   const vault = {
     get: () => Promise.resolve(undefined),
@@ -289,6 +297,7 @@ async function makeHarness(
     publicPathGrantStore,
     ...(sqlStore ? { sqlGrantStore: sqlStore } : {}),
     ...(kernelCapabilityGrantStore ? { kernelCapabilityGrantStore } : {}),
+    ...(tearDownPluginSandbox ? { tearDownPluginSandbox } : {}),
     onUninstall: () => Promise.resolve(),
     // THE PLUGIN ITSELF. It reaches for the database at activate exactly as a
     // real `permissions.sql` consumer does, and throws the real error type when
@@ -331,6 +340,7 @@ async function makeHarness(
       publicPathGrantStore,
       ...(sqlStore ? { sqlGrantStore: sqlStore } : {}),
       ...(kernelCapabilityGrantStore ? { kernelCapabilityGrantStore } : {}),
+      ...(tearDownPluginSandbox ? { tearDownPluginSandbox } : {}),
       reactivate: async (agentId) => {
         await installService.reactivate(agentId);
       },
@@ -1110,6 +1120,46 @@ void describe('ADR-0407 — kernel capabilities are a third grant of the consent
       assert.equal((await putGrants(h, { kernel_capabilities: [] })).status, 200);
       assert.equal(h.capState.rows.size, 0);
       assert.deepEqual(auditRows[0]?.after, { public_paths: [], sql: null });
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('#2522 — revoking kernel:sandbox removes the plugin\'s own sandbox, once', async () => {
+    const sandboxTeardowns: Array<readonly [string, string]> = [];
+    const h = await makeHarness({ ...base, declareCaps: [SANDBOX], grantedCaps: [SANDBOX], sandboxTeardowns });
+    try {
+      assert.equal((await putGrants(h, { kernel_capabilities: [SANDBOX] })).status, 200);
+      assert.equal((await putGrants(h, {})).status, 400);
+      assert.deepEqual(sandboxTeardowns, [], 'keeping or not naming the grant removes nothing');
+      assert.equal((await putGrants(h, { kernel_capabilities: [] })).status, 200);
+      assert.deepEqual(sandboxTeardowns, [[PLUGIN, 'revoke']]);
+      assert.equal((await putGrants(h, { kernel_capabilities: [] })).status, 200);
+      assert.deepEqual(sandboxTeardowns, [[PLUGIN, 'revoke']], 'a plugin that no longer holds it has no sandbox to remove');
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('#2522 — a revoke that could not be written removes no sandbox', async () => {
+    const sandboxTeardowns: Array<readonly [string, string]> = [];
+    const h = await makeHarness({ ...base, declareCaps: [SANDBOX], grantedCaps: [SANDBOX], sandboxTeardowns });
+    try {
+      h.capState.failRevoke = new Error('database down');
+      assert.equal((await putGrants(h, { kernel_capabilities: [] })).status, 500);
+      assert.deepEqual(sandboxTeardowns, []);
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('#2522 — uninstall removes the plugin\'s own sandbox', async () => {
+    const sandboxTeardowns: Array<readonly [string, string]> = [];
+    const h = await makeHarness({ ...base, declareCaps: [SANDBOX], grantedCaps: [SANDBOX], sandboxTeardowns });
+    try {
+      await h.installService.uninstall(PLUGIN);
+      assert.deepEqual(sandboxTeardowns, [[PLUGIN, 'uninstall']]);
+      assert.equal(h.capState.rows.size, 0);
     } finally {
       await h.close();
     }
