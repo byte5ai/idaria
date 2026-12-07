@@ -103,7 +103,7 @@ export function chatAgentBundleFor<B extends { readonly agent: ChatAgent }>(
   log: Log,
 ): B | { readonly agent: ChatAgent } {
   if (isKernel(caller)) return bundle;
-  return { agent: guardChatAgent(bundle.agent, caller.agentId, mayState, log) };
+  return Object.freeze({ agent: guardChatAgent(bundle.agent, caller.agentId, mayState, log) });
 }
 
 /**

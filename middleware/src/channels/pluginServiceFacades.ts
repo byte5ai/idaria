@@ -43,7 +43,8 @@ function toolDefinitionFacade(def: ChatAgentToolDefinition): ChatAgentToolDefini
  * The optional members exist exactly when the kernel agent has them.
  */
 export function chatAgentFacade(agent: ChatAgent, guard: TurnInputGuard): ChatAgent {
-  const offeredToolNames = typeof agent.offeredToolNames === 'function' ? agent.offeredToolNames.bind(agent) : undefined;
+  const offeredToolNames =
+    typeof agent.offeredToolNames === 'function' ? agent.offeredToolNames.bind(agent) : undefined;
   const offeredToolDefinitions =
     typeof agent.offeredToolDefinitions === 'function' ? agent.offeredToolDefinitions.bind(agent) : undefined;
   const facade: ChatAgent = {
@@ -89,7 +90,10 @@ function copyRouteContext(context: unknown): ChannelRouteContext | undefined {
 }
 
 /** One kernel routing answer, reduced to the fields of `ChannelResolveResult`. */
-function resolveResultFacade(result: unknown, wrapAgent: (agent: ChatAgent) => ChatAgent): ChannelResolveResult | undefined {
+function resolveResultFacade(
+  result: unknown,
+  wrapAgent: (agent: ChatAgent) => ChatAgent,
+): ChannelResolveResult | undefined {
   if (result === undefined || result === null || typeof result !== 'object') return undefined;
   const r = result as Record<string, unknown>;
   const decision = typeof r.decision === 'string' && DECISIONS.has(r.decision) ? r.decision : 'reject';
@@ -126,7 +130,8 @@ export function channelResolverFacade(
   wrapAgent: (agent: ChatAgent) => ChatAgent,
 ): ChannelBindingResolver {
   const answer = (result: unknown) => resolveResultFacade(result, wrapAgent) as ChannelResolveResult;
-  const resolveAgent = typeof resolver.resolveAgent === 'function' ? resolver.resolveAgent.bind(resolver) : undefined;
+  const resolveAgent =
+    typeof resolver.resolveAgent === 'function' ? resolver.resolveAgent.bind(resolver) : undefined;
   const facade: ChannelBindingResolver = {
     resolve: (channelType, channelKey, context) =>
       answer(resolver.resolve(String(channelType), String(channelKey), copyRouteContext(context))),

@@ -2074,7 +2074,9 @@ async function main(): Promise<void> {
     },
   );
   serviceRegistry.decorateOnProvide<KernelChannelResolver>(CHANNEL_RESOLVER_SERVICE, (resolver) =>
-    perCallerService((caller) => channelResolverFor(resolver, caller, mayStateTurnOrigin, logOriginGuard)) as unknown as KernelChannelResolver,
+    perCallerService((caller) =>
+      channelResolverFor(resolver, caller, mayStateTurnOrigin, logOriginGuard),
+    ) as unknown as KernelChannelResolver,
   );
   serviceRegistry.provide('consultation', consultationBroker);
   // The offering snapshot is read once the pool exists (after plugin

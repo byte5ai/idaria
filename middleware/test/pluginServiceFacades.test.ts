@@ -130,6 +130,47 @@ describe('ADR-0408 · chatAgent facade', () => {
     for await (const _ of facade.chatStream(input)) void _;
     assert.deepEqual(calls, ['chat:guarded hi', 'stream:guarded hi']);
   });
+  it('passes answers and stream events through whole, new optional fields included', async () => {
+    const answer = { text: 'ok', degraded: true, correlationId: 'c1', committedTools: ['x'] };
+    const events = [{ type: 'error', message: 'm', stage: 'tool' }, { type: 'done', answer }];
+    const agent = {
+      chat: async () => answer,
+      chatStream: async function* () {
+        for (const e of events) yield e;
+        return 'end';
+      },
+    } as unknown as ChatAgent;
+    const facade = chatAgentFacade(agent, (i) => i);
+    assert.equal(await facade.chat(input), answer);
+    const stream = facade.chatStream(input);
+    const seen: unknown[] = [];
+    let step = await stream.next();
+    while (!step.done) {
+      seen.push(step.value);
+      step = await stream.next();
+    }
+    assert.deepEqual(seen, events);
+    assert.equal(step.value, 'end');
+  });
+  it("ends the kernel stream when the plugin stops reading (its finally runs)", async () => {
+    let closed = false;
+    const agent = {
+      chat: async () => ({}) as never,
+      chatStream: async function* () {
+        try {
+          yield { type: 'a' };
+          yield { type: 'b' };
+        } finally {
+          closed = true;
+        }
+      },
+    } as unknown as ChatAgent;
+    for await (const _ of chatAgentFacade(agent, (i) => i).chatStream(input)) {
+      void _;
+      break;
+    }
+    assert.equal(closed, true);
+  });
 });
 
 describe('ADR-0408 · channelResolver facade', () => {
@@ -160,6 +201,19 @@ describe('ADR-0408 · channelResolver facade', () => {
     const answer = facade.resolve('teams', 'k');
     assert.deepEqual(Object.keys(answer).sort(), ['chatAgent', 'decision', 'exclusive', 'match', 'speaker']);
     assert.deepEqual(answer.speaker, { kind: 'agent', slug: 'karen', displayName: 'Karen' });
+  });
+
+  it('normalizes an answer: unknown decision → reject, unknown match dropped, data copied', () => {
+    const notice = { code: 'no_agent', text: 't', locale: 'de' };
+    const speaker = { kind: 'agent', slug: 'karen', displayName: 'Karen' };
+    const odd = channelResolverFacade({ resolve: () => ({ decision: 'maybe', match: 'guess' }) }, (a) => a);
+    assert.deepEqual(odd.resolve('x', 'y'), { decision: 'reject' });
+    const facade = channelResolverFacade({ resolve: () => ({ decision: 'bound', notice, speaker }) }, (a) => a);
+    const answer = facade.resolve('x', 'y');
+    assert.deepEqual(answer.notice, notice);
+    assert.notEqual(answer.notice, notice);
+    assert.notEqual(answer.speaker, speaker);
+    assert.equal(Object.isFrozen(answer), true);
   });
 
   it('leaves resolveAgent out when the kernel resolver has none', () => {

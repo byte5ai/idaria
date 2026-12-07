@@ -69,7 +69,9 @@ and matches the precedent of ADR-0044.
 - 🟢 **Good:** the SDK types and the run-time surface are the same; a member the kernel adds
   later is not visible to plugins until the contract names it.
 - 🟢 **Good:** the published channel plugins (Teams, Telegram, Discord, Slack, WhatsApp,
-  iMessage, the UI channel and the canvas helper) read only contract fields and keep working.
+  iMessage, the UI channel) and the canvas helper read only the members of these facades and
+  keep working. (The canvas helper also looks for a bundle member beyond `{ agent }`; that has
+  not been handed to plugins since ADR-0302 and is unchanged here.)
 - 🔴 **Bad:** a facade is a second place to touch when the SDK contract grows: a new member
   appears to plugins only once the facade maps it.
 - ⚪ **Neutral:** other plugin-facing wrappers that still forward a kernel object follow the same
