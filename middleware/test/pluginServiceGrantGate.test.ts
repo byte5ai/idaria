@@ -895,3 +895,70 @@ describe('services.get — ADR-0044 bounded graph services', () => {
     assert.equal(ctx.services.get('knowledgeGraph'), kgImpl);
   });
 });
+
+describe('ADR-0393: services the kernel decides by are a bundled module\'s only', () => {
+  const NAMES = ['nativeToolRegistry', 'orchestratorRegistry'];
+  const impl = { kernel: true };
+  const declaringEverything = (id: string): Plugin =>
+    pluginOf(
+      id,
+      NAMES.map((n) => `${n}@^1`),
+      NAMES.map((n) => `${n}@1`),
+    );
+
+  it('an installed plugin resolves and replaces neither, whatever its manifest declares', () => {
+    for (const name of NAMES) {
+      const upload = makeCtx('@test/reach', catalogOf(declaringEverything('@test/reach')));
+      upload.registry.provide(name, impl);
+      assert.throws(() => upload.ctx.services.get(name), { name: 'ServiceNotDeclaredError' }, name);
+      assert.throws(() => upload.ctx.services.getOptional(name), { name: 'ServiceNotDeclaredError' }, name);
+      assert.throws(() => upload.ctx.services.replace(name, {}), { name: 'ServiceNotDeclaredError' }, name);
+      assert.equal(upload.registry.get(name), impl, `${name} stays the kernel's`);
+    }
+  });
+
+  it('an installed plugin cannot publish one while the name is free', () => {
+    for (const name of NAMES) {
+      const upload = makeCtx('@test/reach', catalogOf(declaringEverything('@test/reach')));
+      assert.throws(() => upload.ctx.services.provide(name, impl), /may not publish this service/, name);
+      assert.equal(upload.registry.has(name), false, name);
+    }
+  });
+
+  it('an installed package sitting on a bundled id gets no more (#789)', () => {
+    for (const name of NAMES) {
+      const shadow = makeCtx(
+        '@idaria/orchestrator',
+        catalogWithOrigin('installed', [declaringEverything('@idaria/orchestrator')], ['@idaria/orchestrator']),
+      );
+      assert.throws(() => shadow.ctx.services.provide(name, impl), /may not publish this service/, name);
+      shadow.registry.provide(name, impl);
+      assert.throws(() => shadow.ctx.services.get(name), { name: 'ServiceNotDeclaredError' }, name);
+      assert.throws(() => shadow.ctx.services.replace(name, {}), { name: 'ServiceNotDeclaredError' }, name);
+    }
+  });
+
+  it('a plugin the catalogue does not know gets nothing', () => {
+    for (const name of NAMES) {
+      const unknown = makeCtx('@test/ghost', catalogOf());
+      assert.throws(() => unknown.ctx.services.provide(name, impl), /may not publish this service/, name);
+      unknown.registry.provide(name, impl);
+      assert.throws(() => unknown.ctx.services.get(name), { name: 'ServiceNotDeclaredError' }, name);
+    }
+  });
+
+  it('the bundled orchestrator module resolves the tool registry and publishes the agent registry', () => {
+    const bundled = makeCtx(
+      '@idaria/orchestrator',
+      catalogWithOrigin('bundled', [
+        pluginOf('@idaria/orchestrator', ['nativeToolRegistry@^1'], ['orchestratorRegistry@1']),
+      ]),
+    );
+    bundled.registry.provide('nativeToolRegistry', impl);
+    assert.equal(bundled.ctx.services.get('nativeToolRegistry'), impl);
+    const registry = { agents: true };
+    bundled.ctx.services.provide('orchestratorRegistry', registry);
+    assert.equal(bundled.registry.get('orchestratorRegistry'), registry);
+    assert.equal(bundled.ctx.services.get('orchestratorRegistry'), registry);
+  });
+});

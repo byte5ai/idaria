@@ -954,6 +954,74 @@ MCP-Tool-Grant) steht in `inactive_grants`. Für jeden anderen Agenten stehen ge
 zählen nicht als verbundenes System und ändern `broad` nicht. `base_modules` listet die
 Basis-Tools jedes Agenten.
 
+### `ctx.tools.invoke` läuft nur innerhalb eines Grants (#2417, ADR-0393)
+
+`ctx.tools.invoke(name, input, options?)` führt einen Handler der kernelweiten Tool-Registry
+ohne Modell aus (Fast Lane, Canvas-Refresh). Vor #2417 stellte der Pfad keine Grant-Frage.
+Jetzt entscheidet `decideToolInvoke` (`src/platform/toolInvokeGrant.ts`, Fakten aus
+`toolInvokeGate.ts`) pro Aufruf:
+
+- **Eigenes Tool des Plugins:** läuft immer.
+- **Kernel-Tools, die an die Instanzen eines Agenten gebunden sind** (`KERNEL_NATIVE_TOOL_NAMES`:
+  `ask_user_choice`, `suggest_follow_ups`, `get_chat_participants`, `find_free_slots`,
+  `book_meeting`, `query_knowledge_graph`): laufen hier nie. Ihr Registry-Handler bedient den
+  zuletzt gebauten Agenten, nicht den, für den der Aufruf läuft.
+- **Der Aufruf läuft für einen Agenten:** es gilt allein `Orchestrator.isToolGranted` dieses
+  Agenten, also dieselbe Frage wie im Tool-Loop. Der Instanz-Standard bleibt bei den
+  Basis-Modulen, ein Facilitator bei seiner strengeren Regel. Das Manifest des aufrufenden
+  Plugins erweitert hier nichts. Für welchen Agenten, in dieser Reihenfolge:
+  1. Ein **System-Modul nennt ihn**: `invoke(name, input, { agentId })` (`ToolInvokeOptions`,
+     plugin-api 1.118.0) mit der `agents.id` aus `AgentEnvelope.agentId`. Nur für einen
+     aktivierten Agenten der Registry; unbekannt oder deaktiviert ist eine Ablehnung. Jedes
+     andere Plugin, das `agentId` übergibt, wird abgelehnt (Kind aus dem installierten
+     Manifest, dieselbe Prüfung wie `agentEnvelope@1`).
+  2. **Kernel-Code nennt ihn** über `actingAgent.run(grants, …)` (`@idaria/orchestrator`, kein
+     Teil von plugin-api): `wrapChatAgentWithFastPath` für die Triage (`fastPathAgent.ts`,
+     `grants: orchestrator` aus `buildOrchestrator.ts`), weil sie vor dem Turn läuft. Endet,
+     wenn die Triage zurückkehrt.
+  3. Der **Turn gehört dem Agenten**: `Orchestrator.chat`/`chatStream` und das
+     Subscription-CLI-Backend (`CliChatAgent.captureTurnContext`, `agentGrants: orchestrator`)
+     öffnen den Agenten-Turn (`openAgentTurn`) und beenden ihn, wenn der Turn zurückkehrt;
+     gelesen wird über `currentAgentTurn()`. Ein Helper (auch `createCliSubAgent`, ohne
+     `agentGrants`) läuft im Turn seines Agenten. Eine Konsultation läuft außerhalb des
+     fragenden Turns (`outsideAgentTurn` im `consultationBroker`), der Turn des Befragten
+     öffnet sich darin als eigener.
+
+  Bei 2 und 3 leiht der Agent seine Reichweite nur Code seiner Hülle: einem Plugin, das er
+  hält (`Orchestrator.holdsPlugin`), oder einem System-Modul. Ein Plugin, das dort nur Code
+  hat (Turn-Hook eines nicht gewährten Plugins, ein Service, den die Fast Lane fragt), handelt
+  auf eigene Rechnung.
+- **Ohne Agent** (Job, Route, Aktivierung, oder ein Turn-Scope, den kein Orchestrator geöffnet
+  hat): kein Kernel-Tool, auch kein Basis-Modul; das Tool eines anderen Plugins nur, wenn
+  dieses Plugin in `depends_on` steht (auch transitiv). Keine Ausnahme nach Plugin-Kind
+  (Owner-Entscheidung 2026-12-07). Der Weg für Kernel-Capabilities ohne Agent ist
+  `permissions.kernel_capabilities` mit Operator-Bestätigung (Owner-Entscheidung 2026-12-07,
+  ADR-0407, folgt); der Anschlusspunkt ist `decideOnOwnAccount` in `toolInvokeGrant.ts`.
+- `memory` (#909) und `modelDispatchOnly`-Tools (#2319) werden wie bisher davor entschieden.
+
+**Der Turn-Kontext entscheidet hier nichts.** Wessen Turn es ist, hält der Kernel in einem
+eigenen, modulprivaten Speicher (`turnContext.ts`), nicht im `TurnContextValue`, den Plugins
+über den Service `turnContext` mitbenutzen. `openAgentTurn`, `outsideAgentTurn`,
+`currentAgentTurn`, `currentAgentTurnKey` und `runGeneratorInAgentTurn` sind Kernel-Exporte von
+`@idaria/orchestrator` und keine Methoden des Service-Objekts. Wer im Kernel einen neuen
+Einstieg baut, der einen Agenten-Turn ohne `Orchestrator.chat`/`chatStream` oder `CliChatAgent`
+fährt, öffnet dort den Agenten-Turn, sonst gilt er für `tools.invoke` als „ohne Agent“; wer
+aus dem Turn eines Agenten einen anderen Agenten fragt, tut das in `outsideAgentTurn`.
+Sub-Scopes erben den Agenten-Turn automatisch (eigener `AsyncLocalStorage`). Nach der Rückkehr
+des Turns gilt weiterlaufende Arbeit als „ohne Agent“. Der Public-MCP-Endpunkt läuft bewusst
+ohne Agenten-Turn.
+
+**Nur gebündelte Module** lösen `nativeToolRegistry` und `orchestratorRegistry` auf, ersetzen
+oder veröffentlichen sie (`BUNDLED_ONLY_SERVICE_NAMES` in `pluginServiceGrants.ts`).
+
+Ein System-Modul, das keinen Agenten nennt (`ui-orchestrator` vor der Version für plugin-api
+1.118.0), wird abgelehnt, bei Plugin- wie bei Kernel-Tools; die erste Ablehnung nach einer
+Aktivierung steht einmal im Log
+(`without naming the agent it acts for`). Tests: `test/toolInvokeGrant.test.ts`,
+`test/pluginContextToolsInvokeGrants.test.ts`, `test/fastLaneActingAgent.test.ts`,
+`test/fastLaneGrantEndToEnd.test.ts`, `test/orchestrator/agentTurn.test.ts`,
+`test/cliAgentTurn.test.ts`, `test/pluginCatalogOrigin.test.ts`.
+
 ### Credential-Broker als Kernel-Capability `credentialBroker@1` (#2319, ADR-0290, ADR-0355)
 
 Zwei native Kernel-Tools, registriert in `credentials/credentialBrokerWiring.ts` (der
@@ -7629,6 +7697,14 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   des Standards anzeigen und auf einen benannten Agenten verschieben; die Reach-Antwort liefert
   dafür seit #2423 `instance_default`, `kernel_capabilities` und `inactive_grants`), auf `idaria.byte5.net` nach dem Deploy prüfen, welche
   Grants der Instanz-Standard verliert, und sie auf einen benannten Agenten legen.
+
+- **`ctx.tools.invoke` nur innerhalb eines Grants (ADR-0393) — Reste:** (1) `ui-orchestrator`
+  in `idaria-ui-support` nennt den Agenten des Canvas-Turns (`{ agentId }`) und wird
+  veröffentlicht; bis dahin fehlen dem Canvas Fast-Path, Refresh, Zeilendetails und native
+  deterministische Aktionen. (2) Operator-Grant für Kernel-Capabilities ohne Agent (ADR-0407).
+  (3) Übrige veröffentlichte Services gegen dieselbe Regel prüfen. (4) `agentToolInvoker@1`
+  stilllegen (führt seit ADR-0366 kein Plugin-Tool mehr aus). (5) Weiteren Kernel-Code, der
+  „welcher Agent“ fragt, auf den Agenten-Turn des Kernels umstellen.
 
 - **Operator-UI im eigenen Repo (ADR 0364) — Reste:** Deploy-Key
   `IDARIA_ADMIN_DEPLOY_KEY` (read-only, auf `byte5ai/idaria-admin`) als Repo-Secret

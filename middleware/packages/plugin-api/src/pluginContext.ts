@@ -927,8 +927,40 @@ export interface ToolsAccessor {
    *  (`/memories/orchestrators/<agentSlug>/plugins/<pluginId>/`), with the
    *  same default-Agent read-only legacy fallback — and rejects when the
    *  manifest declares no `permissions.memory` or no memory store is
-   *  published. */
-  invoke?(name: string, input: unknown): Promise<string>;
+   *  published.
+   *
+   *  Every other tool runs only inside a grant (ADR-0393), else the call
+   *  rejects with an error named `ToolInvokePermissionError`:
+   *  - the plugin's own tool: always;
+   *  - inside a turn of an agent that holds this plugin, and for a system
+   *    module in any turn: what that agent itself may call (its plugin
+   *    grants and `kernel:<capability>` grants; the instance default holds
+   *    the base modules only). The manifest widens nothing here. For any
+   *    other plugin in that turn the call counts as one with no agent;
+   *  - a system module that runs a tool FOR an agent outside that agent's
+   *    turn names the agent ({@link ToolInvokeOptions.agentId}); the kernel
+   *    then asks the same question for that agent;
+   *  - with no agent: no kernel tool; another plugin's tool only when that
+   *    plugin is listed in `depends_on`, directly or through the dependency
+   *    chain.
+   *  Never invocable here: a tool that runs only as the agent's own tool
+   *  call (the credential broker) and the kernel tools bound to one agent
+   *  (`ask_user_choice`, `suggest_follow_ups`, `get_chat_participants`,
+   *  `find_free_slots`, `book_meeting`, `query_knowledge_graph`). */
+  invoke?(name: string, input: unknown, options?: ToolInvokeOptions): Promise<string>;
+}
+
+/** Options of {@link ToolsAccessor.invoke} (ADR-0393). */
+export interface ToolInvokeOptions {
+  /**
+   * `agents.id` of the agent this call runs for: the same id as
+   * `AgentEnvelope.agentId`. The kernel then runs the tool only when that
+   * agent itself may call it. System modules only, like `agentEnvelope@1`;
+   * any other plugin that names an agent is refused, for every tool name. An
+   * id the kernel serves no enabled agent for is refused too. A kernel older
+   * than plugin-api 1.118.0 ignores the option.
+   */
+  readonly agentId?: string;
 }
 
 export interface ToolRegistrationOptions {

@@ -48,12 +48,14 @@ import {
 // (the caller's captured async context), and the store is a different thing.
 import { buildToolCallContext, runWithToolCallContext } from './toolCallContext.js';
 import {
+  openAgentTurn,
   buildDateHeader,
   resolveTurnTimeZone,
   turnClock,
   turnContext as turnContextStore,
   type TurnClock,
   type TurnContextValue,
+  type AgentTurnGrants,
 } from './turnContext.js';
 import { failedContributionsField } from './consultation/consultTool.js';
 import { createDiscretionTurnState } from './discretion/turnLabels.js';
@@ -1116,6 +1118,14 @@ export interface CliChatAgentDeps {
    */
   readonly bindTurnMemory?: (input: ChatTurnInput) => Promise<CliTurnMemory | undefined>;
   /**
+   * ADR-0393 — the grant check of the agent whose turns this backend runs
+   * (the agent's `Orchestrator`). With it every turn is that agent's own,
+   * like an in-process turn, also inside another agent's turn (a consulted
+   * agent). Unset (a CLI sub-agent, unit tests): the turn stays in whatever
+   * agent turn it was called in, as an in-process helper does.
+   */
+  readonly agentGrants?: AgentTurnGrants;
+  /**
    * Spec 2042 §5.11 / #2194 — the discretion state (and the audience floor
    * whose field rights bound it) of a CLI turn, built the way the in-process
    * turn builds its own (conversation key, readers, field rights, a trigger's
@@ -1294,6 +1304,8 @@ interface CapturedTurnContext {
   readonly clock: TurnClock;
   /** #1098 — the cost-ledger and receipt key of this turn. */
   readonly cliTurnId: string;
+  /** ADR-0393 — ends this turn's agent turn ({@link CliChatAgentDeps.agentGrants}); safe to call twice. */
+  readonly endAgentTurn: () => void;
   /** ADR-0195 — the turn's own Privacy Shield ({@link CliChatAgentDeps.turnPrivacy}). */
   readonly privacy?: CliTurnPrivacy;
   /**
@@ -1452,12 +1464,19 @@ export class CliChatAgent implements ChatAgent {
     // snapshot predates it, so binding outside would be overwritten.
     const toolCall = buildToolCallContext(this.deps.dispatch.agentSlug ?? 'default', input);
     const scope: CapturedTurnContext['scope'] = {};
+    // ADR-0393 — with a grant check of its own this turn is this agent's,
+    // also inside another agent's turn (a consulted agent on this backend).
+    // Without one (a CLI sub-agent) it stays in the turn it was called in.
+    const agentTurn = this.deps.agentGrants !== undefined ? openAgentTurn(this.deps.agentGrants) : undefined;
+    const inAgentTurn = <T>(fn: () => T): T => (agentTurn !== undefined ? agentTurn.run(fn) : fn());
     const runInTurnContext = <T>(fn: () => T): T =>
       snapshot(() =>
-        runWithToolCallContext(toolCall, () => {
-          const value = scope.value;
-          return value ? turnContextStore.runScoped(value, fn) : fn();
-        }),
+        inAgentTurn(() =>
+          runWithToolCallContext(toolCall, () => {
+            const value = scope.value;
+            return value ? turnContextStore.runScoped(value, fn) : fn();
+          }),
+        ),
       );
     const guard = this.deps.turnOwnerGuard?.(input);
     const cliTurnId = randomUUID();
@@ -1479,6 +1498,7 @@ export class CliChatAgent implements ChatAgent {
       scope,
       clock,
       cliTurnId,
+      endAgentTurn: () => agentTurn?.end(),
       refused,
       ...(guard ? { assertTurnOwner: guard } : {}),
       ...(privacy !== undefined ? { privacy } : {}),
@@ -1684,6 +1704,19 @@ export class CliChatAgent implements ChatAgent {
    */
   public async chat(input: ChatTurnInput, hooks?: CliChatHooks): Promise<SemanticAnswer> {
     const turnContext = this.captureTurnContext(input);
+    try {
+      return await this.chatCaptured(input, turnContext, hooks);
+    } finally {
+      // ADR-0393 — on every exit, also a refused or a failed one.
+      turnContext.endAgentTurn();
+    }
+  }
+
+  private async chatCaptured(
+    input: ChatTurnInput,
+    turnContext: CapturedTurnContext,
+    hooks?: CliChatHooks,
+  ): Promise<SemanticAnswer> {
     if (turnContext.refused) return { text: this.refusalAnswer(input) };
     // Spec 2042 §5.10 — the same gateway admission as `chatStream()`: one CLI
     // run is one `run_loop` call, only inside an execution context, never
@@ -1800,6 +1833,7 @@ export class CliChatAgent implements ChatAgent {
   ): AsyncGenerator<ChatStreamEvent> {
     const turnContext = this.captureTurnContext(input);
     if (turnContext.refused) {
+      turnContext.endAgentTurn();
       return refusedTurnStream(this.refusalAnswer(input), this.deps.drainTurnCards);
     }
     return this.streamTurn(input, turnContext, observer);
@@ -1834,6 +1868,19 @@ export class CliChatAgent implements ChatAgent {
   }
 
   private async *streamTurn(
+    input: ChatTurnInput,
+    turnContext: CapturedTurnContext,
+    observer?: ChatStreamObserver,
+  ): AsyncGenerator<ChatStreamEvent> {
+    try {
+      yield* this.streamCapturedTurn(input, turnContext, observer);
+    } finally {
+      // ADR-0393 — on every exit, also a failed or an abandoned one.
+      turnContext.endAgentTurn();
+    }
+  }
+
+  private async *streamCapturedTurn(
     input: ChatTurnInput,
     turnContext: CapturedTurnContext,
     _observer?: ChatStreamObserver,
