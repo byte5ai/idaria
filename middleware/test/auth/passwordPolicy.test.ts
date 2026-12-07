@@ -109,6 +109,21 @@ describe('passwordPolicy: lengths', () => {
     assert.equal(strict().check(`${'é'.repeat(7)}-quartz`), 'too_short');
   });
 
+  it('normalising never makes a password count as longer than typed', () => {
+    // U+0958 is excluded from composition: NFC turns it into two code points.
+    const qa = 'क़';
+    assert.equal([...qa.normalize('NFC')].length, 2);
+    assert.equal(passwordLength(qa), 1);
+    assert.equal(strict().check(qa.repeat(8)), 'too_short');
+    // 14 of them plus a word of the account: the word still adds nothing.
+    assert.equal(
+      strict().check(`${qa}ख़ग़ज़ड़ढ़फ़क़ख़ग़ज़ड़-lovelace`, {
+        email: 'lovelace@example.org',
+      }),
+      'contains_identifier',
+    );
+  });
+
   it('the maximum counts UTF-16 units, as sign-in does', () => {
     const policy = relaxedPasswordPolicy();
     const astral = Array.from({ length: 512 }, (_, i) => String.fromCodePoint(0x1f300 + i)).join('');

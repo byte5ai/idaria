@@ -200,6 +200,32 @@ describe('sign-in with a password below the policy (ADR 0396)', () => {
     assert.equal(audit.length, 0);
   });
 
+  it('an audit row that cannot be written takes the mark back, so the next sign-in writes it', async () => {
+    const store = new Store();
+    await store.add('ada@example.org', WEAK);
+    const audit: AuditEntryInput[] = [];
+    let auditDown = true;
+    const provider = new LocalPasswordProvider(store as unknown as UserStore, {
+      policy: strict,
+      audit: {
+        record: async (entry) => {
+          if (auditDown) throw new Error('audit table is away');
+          audit.push(entry);
+        },
+      },
+      log: () => undefined,
+    });
+
+    const first = await provider.verify({ email: 'ada@example.org', password: WEAK });
+    assert.equal(first.outcome, 'success');
+    assert.equal(store.rows.get('ada@example.org')?.passwordBelowPolicyAt, null);
+
+    auditDown = false;
+    await provider.verify({ email: 'ada@example.org', password: WEAK });
+    assert.ok(store.rows.get('ada@example.org')?.passwordBelowPolicyAt instanceof Date);
+    assert.equal(audit.length, 1);
+  });
+
   it('without a wired policy the provider verifies and marks nothing', async () => {
     const store = new Store();
     await store.add('ada@example.org', WEAK);

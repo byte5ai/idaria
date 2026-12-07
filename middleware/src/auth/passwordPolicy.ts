@@ -21,7 +21,8 @@ import { loadCommonPasswords, type CommonPasswords } from './commonPasswords.js'
  * No composition rules and no expiry in either mode.
  *
  * Units. The MINIMUM counts Unicode code points after NFC, so a letter typed
- * as base plus combining mark counts once. The MAXIMUM counts UTF-16 code
+ * as base plus combining mark counts once (and never more than the code
+ * points typed, see `passwordLength`). The MAXIMUM counts UTF-16 code
  * units of the password as sent, the unit sign-in has always counted in: it
  * bounds the cost of one argon2 run, and a setter that counted differently
  * could store a password sign-in then refuses whatever is typed. A password
@@ -114,9 +115,16 @@ export function foldPassword(value: string): string {
   return value.normalize('NFC').toLowerCase().normalize('NFC');
 }
 
-/** Length in Unicode code points after NFC. */
+/**
+ * The length the minimum is compared with: Unicode code points after NFC, or
+ * as typed when that is fewer. NFC usually shortens (base plus combining mark
+ * becomes one character), but a few characters are excluded from composition
+ * and NFC splits them in two (U+0958 and its neighbours, some Hebrew
+ * presentation forms). Normalising must never make a password count as
+ * longer than what was typed.
+ */
 export function passwordLength(password: string): number {
-  return codePoints(password.normalize('NFC'));
+  return Math.min(codePoints(password), codePoints(password.normalize('NFC')));
 }
 
 function codePoints(value: string): number {
@@ -239,7 +247,10 @@ export function createPasswordPolicy(options: PasswordPolicyOptions): PasswordPo
       const words = usableWords([...instanceWords, ...subjectWords(subject)]);
       // Words anyone can guess from the account or the instance add no
       // strength: what is left without them has to carry the minimum.
-      if (codePoints(withoutWords(folded, words)) < minLength) return 'contains_identifier';
+      // Counted as the length rule counts: the password's length less what
+      // the words took, so folding cannot make the rest look longer.
+      const removed = codePoints(folded) - codePoints(withoutWords(folded, words));
+      if (passwordLength(password) - removed < minLength) return 'contains_identifier';
       return null;
     },
   };

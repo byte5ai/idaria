@@ -4844,7 +4844,7 @@ zur Länge) und `relaxed` (mindestens 8 Zeichen, für Entwicklungs-Stacks), umsc
 UTF-16-Codeeinheiten wie die Anmeldung. Ablehnungen nennen einen Grund
 (`auth.setup_password_<grund>`, `admin_users.password_<grund>` mit `too_short`, `too_long`,
 `common`, `contains_identifier`). Die Liste häufiger Passwörter liegt als gekürzte
-SHA-256-Werte in `src/auth/data/` (Skript `scripts/build-common-passwords.mjs`); fehlt sie,
+SHA-256-Werte in `src/auth/password-lists/` (Skript `scripts/build-common-passwords.mjs`); fehlt sie,
 startet der Kernel im Modus `strict` nicht. Die Anmeldung lehnt ein Bestandspasswort nie ab:
 Erfüllt es die aktive Policy nicht, setzt `LocalPasswordProvider` nach erfolgreicher Prüfung
 `users.password_below_policy_at` (Auth-Migration `0004`) und schreibt einmal die Audit-Zeile

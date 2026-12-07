@@ -35,7 +35,7 @@ falls back to the wizard with a log line that names the reason.
 `users.password_below_policy_at`. Additive and idempotent.
 
 The common-password list ships as truncated SHA-256 digests
-(`middleware/src/auth/data/common-passwords.sha256-64.txt`, about 20 KB, built
+(`middleware/src/auth/password-lists/common-passwords.sha256-64.txt`, about 20 KB, built
 by `middleware/scripts/build-common-passwords.mjs` from the NCSC / Have I Been
 Pwned top 100,000, entries of 12 characters and more). The image holds no
 password text, and the check makes no network call. The kernel refuses to

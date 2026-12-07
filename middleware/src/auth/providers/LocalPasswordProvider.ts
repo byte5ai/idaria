@@ -116,16 +116,27 @@ export class LocalPasswordProvider implements PasswordProvider {
       (watch.log ?? ((m: string) => console.warn(m)))(
         `[auth] sign-in: the password of local user ${user.email} (id=${user.id}) is below the active password policy (${watch.policy.mode}); the account is marked, an admin reset clears it`,
       );
-      await watch.audit?.record({
-        actor: { id: user.id, email: user.email },
-        action: 'auth.password_below_policy',
-        target: `user:${user.id}`,
-        after: {
-          provider: this.id,
-          policy_mode: watch.policy.mode,
-          min_length: watch.policy.minLength,
-        },
-      });
+      try {
+        await watch.audit?.record({
+          actor: { id: user.id, email: user.email },
+          action: 'auth.password_below_policy',
+          target: `user:${user.id}`,
+          after: {
+            provider: this.id,
+            policy_mode: watch.policy.mode,
+            min_length: watch.policy.minLength,
+          },
+        });
+      } catch (err) {
+        // The mark is what keeps later sign-ins from writing the row again.
+        // Without the row it has to go, so the next sign-in tries both anew.
+        await this.userStore.recordPasswordPolicyVerdict({
+          id: user.id,
+          passwordHash: user.passwordHash,
+          belowPolicy: false,
+        });
+        throw err;
+      }
     } catch (err) {
       console.error(
         '[auth] sign-in: could not record the password policy verdict:',

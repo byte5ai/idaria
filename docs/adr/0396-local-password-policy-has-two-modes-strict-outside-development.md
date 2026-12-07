@@ -103,7 +103,9 @@ does not tell a stranger about a weak posture; pointed to them, the owner chose 
 authenticated endpoint. For the same reason the public `GET /api/v1/auth/providers` carries
 the two lengths only while the setup wizard is open, and never the mode.
 
-**Units.** The minimum counts Unicode code points after NFC. The maximum counts UTF-16 code
+**Units.** The minimum counts Unicode code points after NFC, or as typed where that is
+fewer (a few characters are split by NFC; normalising never makes a password count as
+longer). The maximum counts UTF-16 code
 units of the password as sent, the unit sign-in has always used: it bounds the cost of one
 argon2 run, and it keeps the invariant that whatever a setter stores, sign-in accepts. A
 password within the maximum in UTF-16 units is within it in code points. Comparison with
@@ -118,7 +120,8 @@ names its reason: `too_short`, `too_long`, `common`, `contains_identifier`, as
 `min_length` and `max_length`). The environment seed logs the reason and falls back to the
 wizard; a value over the maximum still stops the boot, as before.
 
-**The common-password list** ships as `middleware/src/auth/data/common-passwords.sha256-64.txt`,
+**The common-password list** ships as
+`middleware/src/auth/password-lists/common-passwords.sha256-64.txt`,
 written by `middleware/scripts/build-common-passwords.mjs`:
 
 - Source: the 100,000 most frequent passwords of Have I Been Pwned's Pwned Passwords, as

@@ -7127,7 +7127,8 @@ hash nor the session version. Sign-in applies only the maximum.
 
 The maximum is 1024 in both modes, counted in UTF-16 code units, the unit
 sign-in counts in, so no setter can store a password sign-in refuses. The
-minimum counts Unicode code points after NFC. The password is hashed as sent;
+minimum counts Unicode code points after NFC, or as typed where that is fewer.
+The password is hashed as sent;
 normalisation is for counting and comparing only.
 
 A refusal names one reason: `too_short`, `too_long`, `common` or
@@ -7138,7 +7139,8 @@ back to the wizard; a value over 1024 stops the boot before any account is
 created, and with users already present the seed does not run, so the value
 is not read.
 
-*The common-password list* (`auth/data/common-passwords.sha256-64.txt`, built
+*The common-password list*
+(`auth/password-lists/common-passwords.sha256-64.txt`, built
 by `scripts/build-common-passwords.mjs`) holds no password text: each entry
 of the source (the NCSC / Have I Been Pwned top 100,000, entries of 12
 characters and more) is the first 8 bytes of the SHA-256 of its folded form.

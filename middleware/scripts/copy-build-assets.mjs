@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const middlewareRoot = resolve(here, '..');
 
-/** @type {Array<{ from: string; to: string }>} */
+/** @type {Array<{ from: string; to: string; required?: boolean }>} */
 const ASSETS = [
   {
     from: 'src/services/graph/migrations',
@@ -30,7 +30,9 @@ const ASSETS = [
   { from: 'src/auth/migrations', to: 'dist/auth/migrations' },
   // Common-password list of the strict password policy (ADR 0396), read by
   // auth/commonPasswords.ts next to its compiled module at boot.
-  { from: 'src/auth/data', to: 'dist/auth/data' },
+  // `required`: without it the kernel refuses to boot in strict mode, so a
+  // build that would ship without it fails here instead.
+  { from: 'src/auth/password-lists', to: 'dist/auth/password-lists', required: true },
   { from: 'src/plugins/routines/migrations', to: 'dist/plugins/routines/migrations' },
   { from: 'src/profileStorage/migrations', to: 'dist/profileStorage/migrations' },
   { from: 'src/profileSnapshots/migrations', to: 'dist/profileSnapshots/migrations' },
@@ -48,10 +50,11 @@ const ASSETS = [
 ];
 
 async function main() {
-  for (const { from, to } of ASSETS) {
+  for (const { from, to, required } of ASSETS) {
     const src = resolve(middlewareRoot, from);
     const dst = resolve(middlewareRoot, to);
     if (!existsSync(src)) {
+      if (required) throw new Error(`missing required source: ${from}`);
       console.warn(`[copy-build-assets] missing source: ${from} (skipped)`);
       continue;
     }

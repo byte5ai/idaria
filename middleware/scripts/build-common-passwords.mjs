@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Builds the common-password list the strict password policy checks against
-// (src/auth/data/common-passwords.sha256-64.txt, ADR 0396).
+// (src/auth/password-lists/common-passwords.sha256-64.txt, ADR 0396).
 //
 //   node scripts/build-common-passwords.mjs            # download, verify, write
 //   node scripts/build-common-passwords.mjs --check    # download, verify, compare with the committed file
@@ -50,7 +50,7 @@ const SOURCE = {
 const SOURCE_URL = `https://raw.githubusercontent.com/danielmiessler/SecLists/${SOURCE.commit}/${SOURCE.path}`;
 
 const here = dirname(fileURLToPath(import.meta.url));
-const OUTPUT = resolve(here, '..', 'src', 'auth', 'data', 'common-passwords.sha256-64.txt');
+const OUTPUT = resolve(here, '..', 'src', 'auth', 'password-lists', 'common-passwords.sha256-64.txt');
 
 /** Must stay identical to `foldPassword` in src/auth/passwordPolicy.ts. */
 function foldPassword(value) {

@@ -24,7 +24,9 @@ const SUPPORTED_FORMAT = 'sha256-64';
 
 export const COMMON_PASSWORDS_FILE = join(
   dirname(fileURLToPath(import.meta.url)),
-  'data',
+  // Not `data/`: middleware/.gitignore ignores that name, and a list that is
+  // on disk but not in the commit passes locally and is missing everywhere else.
+  'password-lists',
   'common-passwords.sha256-64.txt',
 );
 
