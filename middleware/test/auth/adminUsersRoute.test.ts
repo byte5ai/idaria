@@ -6,8 +6,10 @@ import { after, before, describe, it } from 'node:test';
 import express from 'express';
 
 import { AdminAuditLog, type AuditEntry } from '../../src/auth/adminAuditLog.js';
+import { commonPasswordsOf } from '../../src/auth/commonPasswords.js';
 import { LOCAL_PROVIDER_ID } from '../../src/auth/providers/LocalPasswordProvider.js';
 import { hashPassword, verifyPassword } from '../../src/auth/passwordHasher.js';
+import { createPasswordPolicy, relaxedPasswordPolicy } from '../../src/auth/passwordPolicy.js';
 import type { RevokedPrincipal } from '../../src/auth/sessionRevocation.js';
 import type {
   CreateUserInput,
@@ -186,11 +188,25 @@ describe('/api/v1/admin/users router', () => {
       if (session) (req as express.Request).session = session;
       next();
     });
+    // ADR 0396 — the same store behind the strict policy, for the cases that
+    // are about it. Every other case runs relaxed: they are about the routes.
+    app.use(
+      '/strict/api/v1/admin/users',
+      createAdminUsersRouter({
+        userStore: store as unknown as UserStore,
+        audit: audit as unknown as AdminAuditLog,
+        passwordPolicy: createPasswordPolicy({
+          mode: 'strict',
+          commonPasswords: commonPasswordsOf(['correcthorsebatterystaple']),
+        }),
+      }),
+    );
     app.use(
       '/api/v1/admin/users',
       createAdminUsersRouter({
         userStore: store as unknown as UserStore,
         audit: audit as unknown as AdminAuditLog,
+        passwordPolicy: relaxedPasswordPolicy(),
         sessions: {
           announce: (who) => {
             announced.push(who);
@@ -696,6 +712,115 @@ describe('/api/v1/admin/users router', () => {
     );
   });
 
+
+  // ── ADR 0396: the strict policy on create and reset ──────────────────────
+  const strictUrl = (): string => `${baseUrl}/strict/api/v1/admin/users`;
+  const postJson = (url: string, body: unknown): Promise<Response> =>
+    fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  it('strict: create refuses each reason with its own code and creates nothing', async () => {
+    setSession(adminSession());
+    const rowsBefore = store.rows.length;
+    const cases: Array<[password: string, code: string]> = [
+      ['only-14-chars!', 'admin_users.password_too_short'],
+      ['CorrectHorseBatteryStaple', 'admin_users.password_common'],
+      ['abcabcabcabcabcabc', 'admin_users.password_common'],
+      ['grace.hopper-idaria-1', 'admin_users.password_contains_identifier'],
+      ['q'.repeat(1025), 'admin_users.password_too_long'],
+    ];
+    for (const [password, code] of cases) {
+      const res = await postJson(strictUrl(), {
+        email: 'grace.hopper@example.org',
+        display_name: 'Grace Hopper',
+        password,
+      });
+      assert.equal(res.status, 400, code);
+      const body = (await res.json()) as Record<string, unknown>;
+      assert.equal(body['code'], code);
+      assert.equal(body['min_length'], 15, code);
+      assert.equal(body['max_length'], 1024, code);
+      assert.ok(!String(body['message']).includes(password), `${code}: no echo of the password`);
+    }
+    assert.equal(store.rows.length, rowsBefore);
+  });
+
+  it('strict: the display name sent with a create counts as a context word', async () => {
+    setSession(adminSession());
+    const body = { email: 'gh@example.org', display_name: 'Grace Hopper', password: 'hopper-hopper-2026' };
+    const refused = await postJson(strictUrl(), body);
+    assert.equal(refused.status, 400);
+    assert.equal(
+      ((await refused.json()) as { code?: string }).code,
+      'admin_users.password_contains_identifier',
+    );
+    // The same password for an account it says nothing about is fine.
+    const accepted = await postJson(strictUrl(), {
+      email: 'someone.else@example.org',
+      password: 'hopper-hopper-2026',
+    });
+    assert.equal(accepted.status, 201);
+  });
+
+  it('strict: reset judges by the account being reset and writes nothing when it refuses', async () => {
+    setSession(adminSession());
+    const target = await store.create({
+      email: 'alan.turing@example.org',
+      provider: LOCAL_PROVIDER_ID,
+      providerUserId: 'alan.turing@example.org',
+      passwordHash: await hashPassword('seed-pass-turing'),
+      displayName: 'Alan Turing',
+      role: 'admin',
+    });
+    const updatesBefore = store.patches.length;
+    const auditBefore = audit.entries.length;
+    for (const [password, code] of [
+      ['only-14-chars!', 'admin_users.password_too_short'],
+      ['CorrectHorseBatteryStaple', 'admin_users.password_common'],
+      ['alan.turing@example.org!', 'admin_users.password_contains_identifier'],
+      ['turing-turing-turing', 'admin_users.password_contains_identifier'],
+    ] as const) {
+      const res = await postJson(`${strictUrl()}/${target.id}/reset-password`, { password });
+      assert.equal(res.status, 400, code);
+      assert.equal(((await res.json()) as { code?: string }).code, code);
+    }
+    assert.equal(store.patches.length, updatesBefore,'a refused reset changes neither hash nor sessions');
+    assert.equal(audit.entries.length, auditBefore);
+
+    const ok = await postJson(`${strictUrl()}/${target.id}/reset-password`, {
+      password: 'vexing-quartz-lumber',
+    });
+    assert.equal(ok.status, 200);
+  });
+
+  it('users carry the below-policy mark as a time, or null', async () => {
+    setSession(adminSession());
+    const marked = await store.create({
+      email: 'marked@example.org',
+      provider: LOCAL_PROVIDER_ID,
+      providerUserId: 'marked@example.org',
+      passwordHash: await hashPassword('seed-pass-marked'),
+      displayName: 'Marked',
+      role: 'admin',
+    });
+    const since = new Date('2026-12-01T08:00:00.000Z');
+    (marked as UserRecord).passwordBelowPolicyAt = since;
+
+    const res = await fetch(`${baseUrl}/api/v1/admin/users`);
+    const body = (await res.json()) as {
+      users: Array<{ email: string; password_below_policy_since: string | null }>;
+    };
+    const byEmail = new Map(body.users.map((u) => [u.email, u.password_below_policy_since]));
+    assert.equal(byEmail.get('marked@example.org'), since.toISOString());
+    assert.equal(byEmail.get('admin@example.com'), null);
+
+    const detail = await fetch(`${baseUrl}/api/v1/admin/users/${marked.id}`);
+    const one = (await detail.json()) as { user: { password_below_policy_since: string | null } };
+    assert.equal(one.user.password_below_policy_since, since.toISOString());
+  });
 
   // #1318 — a non-UUID id is an unknown user (404), not a Postgres 22P02 (500).
   for (const [method, suffix, body] of [
