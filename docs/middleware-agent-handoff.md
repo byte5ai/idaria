@@ -12885,3 +12885,19 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
   `MCP_INPUT_REPLY_PREFIX` (`middleware/test/mcpInputReplyContract.test.ts`) und die
   Shell-Locales `de`/`en` (`desktop/test/shellLocale.test.mts`). Ändert sich eine Seite,
   zieht der Pin-Bump das Literal mit.
+
+## Operator-Capabilities: Microsoft-Funktionen nur, wo sie da sind (ADR 0398, #2464, 2026-12-07)
+
+- **Route:** `GET /api/v1/operator/capabilities` (Session-Gate, `Cache-Control: no-store`) →
+  `{ capabilities: { teamsChannel, teamsProvisioner, teamsSignIn, entraDirectory, entraSignIn } }`.
+  Code `middleware/src/routes/operatorCapabilities.ts`, verdrahtet in `src/index.ts` direkt nach
+  `/api/v1/operator/teams`. Fehler einer Probe → `500 { code: 'capabilities.unavailable' }`.
+- **Ableitung = Verdrahtung der Feature-Route** (`operatorCapabilityProbes`): `teamsChannel` aus
+  `registeredChannelTypes` (wie `channel_types` im Plugin-Katalog), `teamsProvisioner` = Service
+  `teamsProvisioner` plus Kernel-Identity-Store und Job-Runner (nur mit Postgres), `teamsSignIn`
+  zusätzlich `supportsDelegatedCatalogUpload` und `teamsDelegatedSignInService`, `entraDirectory`
+  nur mit gemounteter Directory-Route aus registrierten Quellen oder gespeicherten Sync-States,
+  `entraSignIn` aus der Auth-Provider-Registry (über `authProviderRegistryRef`, nur mit Postgres).
+- **Nur Darstellung:** Die Flags blenden in `idaria-admin` Nav-Einträge, Tabs und Abschnitte aus;
+  jede Feature-Route behält ihre eigene Prüfung. Kann die UI die Zusammenfassung nicht laden
+  (älterer Kernel), zeigt sie alles wie vorher.
