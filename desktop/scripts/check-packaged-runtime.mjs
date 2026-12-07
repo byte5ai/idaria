@@ -7,6 +7,9 @@ import path from 'node:path';
 
 export const RUNTIME_SENTINELS = [
   'idaria/middleware/dist/index.js',
+  // The desktop kernel runs the strict password policy (ADR 0396) and refuses
+  // to start without its common-password list.
+  'idaria/middleware/dist/auth/password-lists/common-passwords.sha256-64.txt',
   'idaria/middleware/node_modules/@idaria/plugin-api/package.json',
   'idaria/middleware/node_modules/@idaria/llm-adapter-anthropic/package.json',
   'idaria/middleware/node_modules/express/package.json',

@@ -9,7 +9,10 @@
  * client makes one by one after the operator confirmed the plan. Compiling
  * again after some of them ran lists only what is still missing.
  *
- * `/plan` is an operator job (`WORKFORCE_PLAN`, `operatorJobRoutes.ts`).
+ * `/plan` is an operator job (`WORKFORCE_PLAN`, `operatorJobRoutes.ts`). One
+ * operator runs one plan at a time (409 `workforce.plan_running`), and a plan
+ * nobody waits for any more (the client left, the job was cancelled or hit
+ * its deadline) aborts its model call.
  */
 
 import { createHash } from 'node:crypto';
@@ -18,6 +21,7 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 
 import { auditActorFromRequest, type AuditEntryInput } from '../auth/adminAuditLog.js';
+import { operatorJobSignal } from '../platform/modelWorkRuns.js';
 import { checkWorkforcePlan, hasBlockingIssue } from '../workforce/workforcePlanCheck.js';
 import {
   compileWorkforcePlan,
@@ -79,6 +83,8 @@ type WorkforcePlanCapability = Pick<InventoryCapability, 'id' | 'name' | 'kind' 
 
 export function createOperatorWorkforceRouter(options: OperatorWorkforceRouterOptions): Router {
   const router = Router();
+  /** Operators with a plan in flight. Per kernel process: a second replica would let one more through. */
+  const planning = new Set<string>();
 
   const respond = (
     plan: WorkforcePlan | null,
@@ -139,6 +145,20 @@ export function createOperatorWorkforceRouter(options: OperatorWorkforceRouterOp
   });
 
   router.post('/workforce/plan', async (req: Request, res: Response) => {
+    const actor = auditActorFromRequest(req);
+    // The same key the operator job is started under (`modelWorkRuns.ts`).
+    const operator = actor.email ?? actor.id;
+    // Aborted when nobody waits for the answer any more: the client closed
+    // the connection (also before this handler ran), or the operator job was
+    // cancelled or ran out of time.
+    const abandoned = new AbortController();
+    const onClose = (): void => {
+      if (!res.writableFinished) abandoned.abort();
+    };
+    res.once('close', onClose);
+    if (res.socket === null || res.socket.destroyed) abandoned.abort();
+    const jobSignal = operatorJobSignal(res);
+    const signal = jobSignal ? AbortSignal.any([abandoned.signal, jobSignal]) : abandoned.signal;
     try {
       const body = GenerateSchema.parse(req.body);
       const inventory = await inventoryOr503(res);
@@ -158,16 +178,33 @@ export function createOperatorWorkforceRouter(options: OperatorWorkforceRouterOp
         });
         return;
       }
-      const result = await generateWorkforcePlan({
-        prompt: body.prompt,
-        ...(draft?.plan ? { draft: draft.plan } : {}),
-        inventory,
-        model,
-      });
+      if (operator !== undefined && planning.has(operator)) {
+        res.status(409).json({
+          error: 'plan_running',
+          code: 'workforce.plan_running',
+          message: 'a workforce plan of yours is still being written; wait for it before asking for another',
+        });
+        return;
+      }
+      // Held while the model is asked, released once its calls ended or were
+      // cancelled (ADR-0399), so one operator never runs two plans at once.
+      if (operator !== undefined) planning.add(operator);
+      let result: Awaited<ReturnType<typeof generateWorkforcePlan>>;
+      try {
+        result = await generateWorkforcePlan({
+          prompt: body.prompt,
+          ...(draft?.plan ? { draft: draft.plan } : {}),
+          inventory,
+          model,
+          signal,
+        });
+      } finally {
+        if (operator !== undefined) planning.delete(operator);
+      }
       // The prompt itself stays out of the audit; its hash ties a plan to it.
       await options
         .recordAudit?.({
-          actor: auditActorFromRequest(req),
+          actor,
           action: 'workforce.plan_generate',
           target: 'workforce:plan',
           after: {
@@ -187,6 +224,14 @@ export function createOperatorWorkforceRouter(options: OperatorWorkforceRouterOp
     } catch (err) {
       if (err instanceof WorkforcePlanGenerationError) {
         console.warn(`[workforce] plan generation failed (${err.code}): ${err.message}`);
+        if (err.code === 'prompt_too_large') {
+          res.status(413).json({
+            error: err.code,
+            code: `workforce.${err.code}`,
+            message: 'the draft or the instance is too large for one plan; shorten the draft or plan in parts',
+          });
+          return;
+        }
         // The provider's own message stays in the log (it may name internals).
         res.status(502).json({
           error: err.code,
@@ -199,6 +244,8 @@ export function createOperatorWorkforceRouter(options: OperatorWorkforceRouterOp
         return;
       }
       fail(res, err);
+    } finally {
+      res.off('close', onClose);
     }
   });
 

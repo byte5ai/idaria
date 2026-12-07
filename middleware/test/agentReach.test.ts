@@ -186,3 +186,61 @@ describe('isCapabilityPlugin', () => {
     assert.deepEqual(capabilityPluginIds(['@a/odoo', '@a/unknown'], catalog as never), ['@a/odoo']);
   });
 });
+
+describe('#2423 — ADR-0366 in the reach', () => {
+  const grants: ReachGrants = {
+    plugins: [
+      { pluginId: '@acme/odoo', enabled: true },
+      { pluginId: 'kernel:sandbox', enabled: true },
+      { pluginId: 'kernel:calendar', enabled: false },
+      { pluginId: '@acme/gone', enabled: true },
+    ],
+    mcpToolGrants: [{ mcpServerId: 'srv-jira', toolName: 'search_issues' }],
+    pluginMcpGrants: [],
+  };
+
+  it('a named agent: granted kernel capabilities next to the systems, never a connected system', () => {
+    const reach = computeAgentReach(ENV, grants);
+    assert.equal(reach.instanceDefault, false);
+    assert.deepEqual(reach.kernelCapabilities.map((c) => c.id), ['kernel:sandbox']);
+    assert.deepEqual(reach.kernelCapabilities[0]?.tools, ['execute']);
+    assert.deepEqual(reach.systems.map((s) => s.key), ['plugin:@acme/odoo', 'mcp:srv-jira']);
+    assert.equal(reach.connectedSystems, 5);
+    assert.deepEqual(reach.inactiveGrants, []);
+    assert.ok(reach.baseModules.includes('memory'));
+    assert.ok(!reach.baseModules.includes('execute'));
+  });
+
+  it('the instance default: base modules only, the stored grants listed as inactive', () => {
+    const reach = computeAgentReach(ENV, grants, { instanceDefault: true });
+    assert.equal(reach.instanceDefault, true);
+    assert.deepEqual(reach.systems, []);
+    assert.deepEqual(reach.kernelCapabilities, []);
+    assert.equal(reach.broad, false);
+    assert.equal(reach.coversEverySystem, false);
+    assert.equal(reach.connectedSystems, 5);
+    assert.deepEqual(
+      reach.inactiveGrants.map((g) => [g.key, g.type, g.name]),
+      [
+        ['kernel:sandbox', 'kernel_capability', 'Code sandbox'],
+        ['mcp:srv-jira/search_issues', 'mcp_tool', 'jira'],
+        // An uninstalled plugin keeps its id as its name.
+        ['plugin:@acme/gone', 'plugin', '@acme/gone'],
+        ['plugin:@acme/odoo', 'plugin', 'Odoo'],
+      ],
+    );
+  });
+
+  it('the instance default with every system granted is not broad', () => {
+    const all: ReachGrants = {
+      plugins: ENV.plugins.map((p) => ({ pluginId: p.id, enabled: true })),
+      mcpToolGrants: [
+        { mcpServerId: 'srv-jira', toolName: 'search_issues' },
+        { mcpServerId: 'srv-empty', toolName: 'x' },
+      ],
+      pluginMcpGrants: [],
+    };
+    assert.equal(computeAgentReach(ENV, all).broad, true);
+    assert.equal(computeAgentReach(ENV, all, { instanceDefault: true }).broad, false);
+  });
+});

@@ -126,6 +126,7 @@ import {
 import type { ServiceRegistry } from './serviceRegistry.js';
 import {
   createServiceGrantGate,
+  isBundledOnlyServiceName,
   declaresServiceMajor,
   legacyServiceGrantsFor,
   isRawModelServiceName,
@@ -175,6 +176,11 @@ export {
   type UiRoutesAccessor,
 } from '@idaria/plugin-api';
 import { nativeToolResultText } from '@idaria/plugin-api';
+import {
+  ToolInvokePermissionError,
+  createToolInvokeGate,
+  type AgentGrantsRegistry,
+} from './toolInvokeGate.js';
 
 export interface CreatePluginContextOptions {
   agentId: string;
@@ -465,7 +471,15 @@ export function createPluginContext(
     // duplicate-provider when the name is already live, so the worst a plugin
     // can do is claim a name nobody holds — and claiming it is what
     // `provides:` is for.
+    //
+    // The exception is a name the kernel itself decides by (ADR-0393): only a
+    // bundled module publishes those, also while the name is still free.
     provide<T>(name: string, impl: T): () => void {
+      if (isBundledOnlyServiceName(name) && catalogEntry?.origin !== 'bundled') {
+        throw new Error(
+          `ctx.services.provide('${name}'): plugin '${agentId}' may not publish this service — the kernel decides by it, and only a bundled module provides it`,
+        );
+      }
       return serviceRegistry.provide(name, impl, agentId);
     },
     // #788 (follow-up) — `replace` IS gated, because it is the one verb that
@@ -695,6 +709,18 @@ export function createPluginContext(
       ? createNetAccessor({ agentId, allowed: tcpTargets })
       : undefined;
 
+  // ADR-0393 — what `tools.invoke` may run. The manifest facts are read once,
+  // from the catalogue entry of the INSTALLED plugin: a changed manifest
+  // reaches a plugin only through a new activation, and nothing the plugin
+  // says at run time changes its kind.
+  const toolInvokeGate = createToolInvokeGate({
+    pluginId: agentId,
+    installedKind: catalogEntry?.plugin.kind,
+    dependsOn: chain.filter((id) => id !== agentId),
+    agentRegistry: () => serviceRegistry.get<AgentGrantsRegistry>(ORCHESTRATOR_REGISTRY_SERVICE),
+    warn: (line) => console.warn(line),
+  });
+
   // Tools accessor: funnel plugin-contributed tool registrations into the
   // kernel's NativeToolRegistry. Plugin captures the returned dispose handle
   // and calls it from its AgentHandle.close() for symmetric hot-unregister.
@@ -778,7 +804,10 @@ export function createPluginContext(
           : {}),
       });
     },
-    async invoke(name, input) {
+    async invoke(name, input, options) {
+      // ADR-0393 — who may name an agent is decided before any tool is looked
+      // at, `memory` included.
+      toolInvokeGate.assertMayNameAgent(name, options?.agentId);
       // #909 — the registry's `memory` handler is the memory PROVIDER's,
       // bound to the undecorated root store. Dispatching to it here would let
       // any plugin read/write every Agent's tree, with or without
@@ -810,6 +839,9 @@ export function createPluginContext(
           `tools.invoke: plugin '${agentId}' may not invoke '${name}' — it runs only as the agent's own tool call`,
         );
       }
+      // ADR-0393 — a tool runs here only inside a grant: the grant of the
+      // agent the call runs for, or a dependency this plugin declares.
+      toolInvokeGate.assertCovered(name, entry, options?.agentId);
       // S3c — the caller gets the model-facing text of a structured result.
       return nativeToolResultText(await entry.handler(input));
     },
@@ -1096,7 +1128,8 @@ export function createPluginContext(
 
   // OB-29-2 — KnowledgeGraphAccessor: present iff the manifest declares
   // permissions.graph.entity_systems with at least one namespace that is not
-  // a kernel node namespace (ADR-0167) AND a 'knowledgeGraph' provider is registered.
+  // a kernel node namespace (ADR-0167). The 'knowledgeGraph' provider is
+  // resolved lazily and is not required for presence.
   const knowledgeGraph = createKnowledgeGraphAccessor({
     callerAgentId: agentId,
     entitySystems: extractEntitySystems(agentId, catalog),
@@ -1677,8 +1710,8 @@ function createKnowledgeGraphAccessor(
   if (entitySystems.length === 0) return undefined;
   // We don't pre-resolve the KG impl: doing it lazily lets the plugin
   // boot even when the kg-provider activates later (provider-ordering is
-  // not deterministic across restarts). The first ingest call resolves —
-  // throwing KgServiceUnavailableError if no provider is around.
+  // not deterministic across restarts). Each call that reaches the graph
+  // resolves it, throwing KgServiceUnavailableError if no provider is around.
   const guard = entityWriteGuard(callerAgentId, entitySystems);
   function resolveKg(): KnowledgeGraph {
     const kg = serviceRegistry.get<KnowledgeGraph>(
@@ -2065,18 +2098,8 @@ function isPathUnderPrefix(child: string, parent: string): boolean {
   return child.startsWith(withSlash);
 }
 
-/**
- * #909 — `ctx.tools.invoke` refused a call the plugin's manifest does not
- * cover (today: `memory` without `permissions.memory`). Kernel-local on
- * purpose: no plugin-api export, so the public surface is unchanged; callers
- * that need to tell it apart match on `name`.
- */
-class ToolInvokePermissionError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ToolInvokePermissionError';
-  }
-}
+/** The registry key of the `MultiOrchestratorRegistry` (published in `index.ts`). */
+const ORCHESTRATOR_REGISTRY_SERVICE = 'orchestratorRegistry';
 
 function memoryDeclared(agentId: string, catalog: PluginCatalog): boolean {
   const entry = catalog.get(agentId);

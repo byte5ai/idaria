@@ -1034,9 +1034,86 @@ registry handler (`src/platform/pluginContext.ts`):
   `PostgresMemoryStore` escapes `%`, `_` and `\` in its `LIKE` prefix scans.
   Plugin ids may contain `_`, and an unescaped `_` would let `@omadi_/x` match
   `@idaria/x`'s tree on a directory rename or delete.
-- Only `memory` is routed; every other tool name keeps the registry dispatch.
-  A new native tool bound to shared or unscoped state must be routed or denied
-  the same way before it is registered.
+- Only `memory` is routed. Every other tool name reaches its registry handler
+  only inside a grant (next section). A new native tool bound to shared or
+  unscoped state must be routed or denied the same way before it is registered.
+
+### `ctx.tools.invoke` runs a tool only inside a grant (#2417, ADR-0393)
+
+`ctx.tools.invoke` used to ask no grant question (ADR-0366 listed it as a
+follow-up). The accessor now decides per call (`decideToolInvoke` in
+`src/platform/toolInvokeGrant.ts`, asked by `toolInvokeGate.ts`):
+
+| The call | What covers it |
+|---|---|
+| the plugin's own tool | always |
+| a kernel tool bound to one agent's own instances (`ask_user_choice`, `suggest_follow_ups`, `get_chat_participants`, `find_free_slots`, `book_meeting`, `query_knowledge_graph`) | never: its registry handler serves the most recently built agent, not the agent the call runs for |
+| runs for an agent | that agent's `Orchestrator.isToolGranted`, the question the tool loop asks. The instance default stays base only, a facilitator keeps its stricter rule. The calling plugin's manifest widens nothing here |
+| runs in an agent's turn or fast lane, but the agent does not hold the calling plugin and the caller is no system module | as with no agent |
+| no agent, kernel tool | never, base modules included. The way to open a capability is an operator grant on a manifest declaration (ADR-0407, follows) |
+| no agent, another plugin's tool | only when the caller lists the owning plugin in `depends_on`. No plugin kind is exempt |
+| `memory`, `modelDispatchOnly` tools | as before: own scope only (#909), never (#2319). Checked first |
+
+A refusal is a `ToolInvokePermissionError` naming plugin, tool and rule; the
+handler is not called.
+
+**Which agent a call runs for**, the first that applies:
+
+1. *A system module names it:* `ctx.tools.invoke(name, input, { agentId })`
+   (plugin-api 1.118.0), the `agents.id` from `AgentEnvelope.agentId`. Served
+   only for an enabled agent of the registry; unknown or disabled is a refusal.
+2. *Kernel code states it:* the fast lane's wrapper
+   (`wrapChatAgentWithFastPath`) enters `actingAgent.run(grants, …)` for the
+   triage, which runs before the agent's turn exists. What it states is the
+   agent's grant check itself. `actingAgent` is not in `@idaria/plugin-api`.
+3. *The turn is the agent's:* the kernel opens the agent turn where a turn
+   starts (`Orchestrator.chat` / `chatStream`, the subscription-CLI backend;
+   `openAgentTurn`) and ends it when the turn returns. A helper runs in its
+   agent's turn; a consulted agent runs outside the asker's
+   (`outsideAgentTurn`) and opens its own.
+
+For 2 and 3 the agent lends its reach only to code of its envelope: a plugin
+it holds (`Orchestrator.holdsPlugin`) or a system module. Any other plugin
+with code in that stretch acts on its own account.
+
+**The facts are the kernel's.** Whose turn it is lives in a store private to
+`turnContext.ts`. The turn scope (`TurnContextValue`, the `turnContext`
+service) is shared with plugins and is no authority for it. After the turn
+returned, work it left running is nobody's. The fast lane's statement
+(`actingAgent`) is equally private and ends when the triage returns. The
+service names `nativeToolRegistry` (every handler, no question asked) and
+`orchestratorRegistry` (every agent and its grant check) are resolved,
+replaced and published by bundled modules only (`BUNDLED_ONLY_SERVICE_NAMES`
+in `pluginServiceGrants.ts`; `services.provide` refuses them for other plugins
+also while the name is free). "Bundled" is where the kernel found the package
+(the package store of its own image, set in the catalogue wiring of
+`src/index.ts`), never something a manifest says; a package that takes a
+bundled id reads as installed (#789, #794). The other published services are
+being reviewed against the same rule; that lands separately.
+
+**Who may name an agent.** Only a plugin whose installed manifest says
+`kind: system-module`. The kind is read from the catalogue entry when the
+plugin's context is built, never from the call, and a system module enters an
+instance only on the operator's explicit confirmation
+(`install.system_module_confirmation_required`, `becomes_system_module` on
+update). It is the predicate that publishes `agentEnvelope@1`: a module that
+may run turns in an agent's envelope gains nothing by running one tool the
+agent holds. Every other plugin that passes `agentId` is refused before any
+tool is looked at. Plugins granted to an agent may not name it: outside a turn
+that would let a plugin choose among the agents that hold it.
+
+**No exception by kind.** A system module that names no agent is refused like
+any plugin (owner decision 2026-12-07). The first such refusal after an
+activation is logged once (plugin and tool name, never the input), because a
+canvas helper built before plugin-api 1.118.0 otherwise only shows fast-path
+misses.
+
+**Residual risks (accepted, ADR-0393).** A system module chooses the agent it
+names; the reach is that agent's grants, and it is the trust `agentEnvelope@1`
+already places in system modules. `depends_on` is the plugin's own
+declaration, not an operator grant. The plugin boundary is the contract of
+`ctx` and the published services; no accessor binds more. A streamed turn its
+consumer neither finishes nor closes is not ended.
 
 ### The audience floor is on by default (#2048)
 
@@ -1858,7 +1935,8 @@ was offered, and ran, `odoo_version` of an Odoo integration assigned to no
 orchestrator. `Orchestrator.isToolGranted` now gates them in all three places:
 the tool list, the prompt docs, and dispatch (refused by name, without naming
 the plugin). The subscription-CLI dispatcher (`ToolDispatchService`, loopback
-MCP) asks the same question. Kernel-registered tools (no owning plugin) stay
+MCP) asks the same question, and since ADR-0393 so does a plugin's
+`ctx.tools.invoke`. Kernel-registered tools (no owning plugin) stay
 ungated, and so does `memory`: its provider only backs the store, while the
 kernel scopes what each orchestrator reads and writes. An orchestrator without
 a grant set (legacy single-Agent boot) stays ungated, as for domain tools.
@@ -7113,27 +7191,95 @@ client. An over-long password (more than 1024 characters) is refused as
 `invalid_credentials` before the users-table lookup: argon2's pre-hash is
 linear in the input, and the JSON body limit is 10 MB.
 
-**One password policy for sign-in and every setter.** The maximum lives in
-`auth/passwordPolicy.ts` together with the setters' minimum of 8, both counted
-in UTF-16 code units (`string.length`), the unit sign-in counts in. Every
-place that sets a password applies it: the first-run wizard (400
-`auth.setup_password_too_short` or `auth.setup_password_too_long`), the admin
-create and reset routes, a reset of your own row included (400
-`admin_users.password_too_short` or `admin_users.password_too_long`), and the
-`ADMIN_BOOTSTRAP_PASSWORD` env seed. Each checks before it hashes or writes,
-so a refused password changes neither the stored hash nor the session version.
-The env seed falls back to the wizard for a password under 8 characters as
-before, and stops the boot with an error for one over 1024, before any account
-is created; with users already present it does not run, so the value is not
-read. Passwords stored above 1024 characters before this rule existed are not
+**Password policy: one rule for every setter, two modes (ADR 0396).** The rule
+lives in `auth/passwordPolicy.ts`. Every place that sets a password applies
+it: the first-run wizard, the admin create and reset routes (a reset of your
+own row included) and the `ADMIN_BOOTSTRAP_PASSWORD` env seed. Each checks
+before it hashes or writes, so a refused password changes neither the stored
+hash nor the session version. Sign-in applies only the maximum.
+
+- `strict` is the default wherever `NODE_ENV` is not exactly `development`,
+  which includes the shipped image and the desktop app. At least 15
+  characters, because a local account has no second factor. The whole
+  password must not be on the bundled common-password list, and must not be
+  one shorter unit written repeatedly, alone or with up to two characters in
+  front or behind. The account's and the instance's own words add no length:
+  the e-mail address and its parts, the display name, `idaria` and the host
+  name of `PUBLIC_BASE_URL` (words of four characters and more) are removed,
+  and what remains must still have 15 characters. No composition rules, no
+  expiry.
+- `relaxed` is the default under `NODE_ENV=development` (the compose stacks):
+  at least 8 characters and nothing else.
+- `AUTH_PASSWORD_POLICY=strict|relaxed` overrides the default in either
+  direction. A router that was given no policy uses the strict one.
+
+The maximum is 1024 in both modes, counted in UTF-16 code units, the unit
+sign-in counts in, so no setter can store a password sign-in refuses. The
+minimum counts Unicode code points after NFC, or as typed where that is fewer.
+In both modes only the significant text is counted and compared: zero-width
+characters, variation selectors, ill-formed surrogates and padding white
+space add no length, and a run of white space counts as one space. The
+password is hashed as sent; normalisation is for counting and comparing only.
+Residual: a password set in decomposed form does not verify when another
+device sends it composed, as before.
+
+A refusal names one reason: `too_short`, `too_long`, `common` or
+`contains_identifier`, as `auth.setup_password_<reason>` on the wizard and
+`admin_users.password_<reason>` on the admin routes (400, with `min_length`
+and `max_length`). The env seed logs the reason, never the value, and falls
+back to the wizard; a value over 1024 stops the boot before any account is
+created, and with users already present the seed does not run, so the value
+is not read.
+
+*The common-password list*
+(`auth/password-lists/common-passwords.sha256-64.txt`, built
+by `scripts/build-common-passwords.mjs`) holds no password text: each entry
+of the source (the NCSC / Have I Been Pwned top 100,000, entries of 12
+characters and more) is the first 8 bytes of the SHA-256 of its folded form.
+The check is local; nothing is sent anywhere. A missing or malformed file
+stops the boot in strict mode, so a packaging mistake cannot remove the check
+unnoticed; a file without entries boots with a warning, and the authenticated
+policy endpoint reports the entry count. A unit test pins the shipped file's
+checksum. At 15 characters the list is thin (about 1,200 entries); the
+repetition and context rules carry more of the weight. A password such as a
+keyboard walk with a year passes all three.
+
+*Relaxed is never silent, and never public.* The kernel logs a warning on
+every boot, and `GET /api/v1/admin/auth/password-policy` (session required)
+reports mode, its source, the two lengths and the size of the list; the admin
+UI warns from there. The public `/health` says nothing about it, like the
+master-key posture (§8), and the public `GET /api/v1/auth/providers` carries
+the two lengths only while the setup wizard is open, never the mode. Residual:
+in that window the lengths give the mode away (8 is relaxed); the instance has
+no account yet. The warning is advice: an operator can run a deployment
+relaxed.
+
+*Accounts with an older password.* The server cannot judge a stored hash. At
+sign-in, after the password verified, `LocalPasswordProvider` runs the check
+a setter would. A password the active policy would refuse sets
+`users.password_below_policy_at` (auth migration `0004`) and writes one
+`auth.password_below_policy` audit row; the sign-in is not refused. Mark and
+audit row are one SQL statement, so neither exists without the other. The mark
+is cleared by any password change and by a sign-in the policy is content
+with, and it is bound to the hash that was verified. Column, audit row and
+log line carry no reason and no length, and the log line names the account by
+id only. Residual: every operator, and anyone
+who can read the `users` table, learns that the account's password is short,
+common or built from its own name; an account that has not signed in since
+the rule changed is not marked. There is no forced change, because there is
+no self-service password change to send the user to.
+
+Passwords stored above 1024 characters before the maximum existed are not
 migrated and keep being refused at sign-in. A password reset by another admin
 is the way back in. A sole admin in that state needs a fix in the database,
 because the `ADMIN_BOOTSTRAP_*` seed runs on an empty users table only. Tests:
-`middleware/test/auth/passwordPolicy.test.ts` (the shared bounds and the
-counting), and 1024 accepted, 1025 refused with hash and session version
-unchanged in `setupRoute.test.ts`, `adminUsersRoute.test.ts`,
-`bootstrap.test.ts` and `logoutRevokesSession.test.ts` (a reset of your own
-row through the real gate).
+`middleware/test/auth/passwordPolicy.test.ts` (modes, units, list, context
+words, boot), `passwordPolicySignIn.test.ts` (the mark and its audit row),
+`userStorePasswordBelowPolicy.pg.test.ts` (migration `0004`), and per reason
+in `setupRoute.test.ts`, `adminUsersRoute.test.ts` and `bootstrap.test.ts`;
+1024 accepted and 1025 refused with hash and session version unchanged also
+in `logoutRevokesSession.test.ts` (a reset of your own row through the real
+gate).
 
 **Configuration.** `AUTH_LOGIN_CLIENT_ADDRESS` (`socket` | `xff:1..8` |
 `header:<name>`; a bad value stops the boot with a config error),

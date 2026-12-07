@@ -150,7 +150,15 @@ export type BroadReachCheck = Omit<BroadReachRefusalBody, 'error' | 'changes' | 
 export interface TeamExposure {
   readonly member: string;
   readonly grants: readonly string[];
-  readonly systems: readonly { readonly key: string; readonly name: string }[];
+  /** #2459 — with what each system is reached for, like `reach.systems`. */
+  readonly systems: readonly ExposedSystem[];
+}
+
+export interface ExposedSystem {
+  readonly key: string;
+  readonly name: string;
+  readonly read: boolean;
+  readonly write: boolean;
 }
 
 export type BroadReachConfirmation =
@@ -167,9 +175,37 @@ export type BroadReachConfirmation =
       readonly body: BroadReachRefusalBody | DefaultAgentBaseOnlyBody;
     };
 
+/**
+ * What a change meets, before anything is answered: the checks the operator
+ * has to confirm, and the audit entry a confirmed change records. A caller
+ * that gathers the checks of several agents into ONE refusal (the plugin MCP
+ * grant) uses this and answers with {@link unconfirmedRefusal} itself, so
+ * the audit comes from the same pass as the checks (#2459 2h).
+ */
+export type BroadReachEvaluation =
+  | {
+      readonly ok: true;
+      readonly checks: readonly BroadReachCheck[];
+      /** To record after the write, once the checks are confirmed. */
+      readonly audit: AuditEntryInput | undefined;
+      readonly before: AgentReach;
+      readonly after: AgentReach;
+    }
+  | { readonly ok: false; readonly status: 409; readonly body: DefaultAgentBaseOnlyBody };
+
 export async function requireBroadReachConfirmation(
   input: BroadReachConfirmationInput,
 ): Promise<BroadReachConfirmation> {
+  const evaluation = await evaluateBroadReach(input);
+  if (!evaluation.ok) return evaluation;
+  const unconfirmed = unconfirmedRefusal(evaluation.checks, input.confirmed, input.confirmToken);
+  if (unconfirmed) return { ok: false, status: 409, body: unconfirmed };
+  return { ok: true, audit: evaluation.audit, before: evaluation.before, after: evaluation.after };
+}
+
+export async function evaluateBroadReach(
+  input: Omit<BroadReachConfirmationInput, 'confirmed' | 'confirmToken'>,
+): Promise<BroadReachEvaluation> {
   const env = await loadReachEnvironment(input.sources);
   const current = await loadReachGrants(input.sources, env, input.agent.id, input.currentPlugins);
   if (input.instanceDefault === true) {
@@ -218,8 +254,6 @@ export async function requireBroadReachConfirmation(
       exposed: [{ member: input.agent.slug, grants: added, systems: systemsOpenedBy(before, after) }],
     });
   }
-  const unconfirmed = unconfirmedRefusal(checks, input.confirmed, input.confirmToken);
-  if (unconfirmed) return { ok: false, status: 409, body: unconfirmed };
   const confirmedChanges = checks.map((check) => check.change);
   const throughLeads = leads.length > 0 ? { through_leads: leads, grants: added } : {};
   const audit: AuditEntryInput | undefined = needed
@@ -252,7 +286,7 @@ export async function requireBroadReachConfirmation(
           },
         }
       : undefined;
-  return { ok: true, audit, before, after };
+  return { ok: true, checks, audit, before, after };
 }
 
 /** The 409 body: the first check flat (what older clients read), all of them in `changes`, and their token. */
@@ -286,7 +320,7 @@ export function unconfirmedRefusal(
 
 /**
  * ADR-0388 — the digest of a set of checks: what would become reachable, for
- * whom, through whom. Canonical: the checks and every list in them are
+ * whom, through whom, read and/or write (`brc2`; `brc1` left read/write out). Canonical: the checks and every list in them are
  * sorted, so the order a route found them in does not matter. The prose
  * (`message`) and the display names are left out; they are not what is
  * confirmed. No secret: whoever can read the refusal can compute it.
@@ -301,18 +335,26 @@ export function confirmTokenOf(checks: readonly BroadReachCheck[]): string {
       leads: sorted(check.leads),
       members: sorted(check.members),
       broad: check.reach.broad,
-      systems: sorted(check.reach.systems.map((system) => system.key)),
+      // #2459 2e — what each system is reached for: a write tool added on a
+      // server already reached changes the token too.
+      systems: sorted(check.reach.systems.map((system) => accessKey(system))),
+      kernelCapabilities: sorted(check.reach.kernel_capabilities.map((capability) => capability.id)),
       exposed: [...(check.exposed ?? [])]
         .map((entry) => ({
           member: entry.member,
           grants: sorted(entry.grants),
-          systems: sorted(entry.systems.map((system) => system.key)),
+          systems: sorted(entry.systems.map((system) => accessKey(system))),
         }))
         .sort((a, b) => a.member.localeCompare(b.member)),
     }))
     .map((check) => JSON.stringify(check))
     .sort();
-  return `brc1:${createHash('sha256').update(canonical.join('\n')).digest('hex')}`;
+  return `brc2:${createHash('sha256').update(canonical.join('\n')).digest('hex')}`;
+}
+
+/** One system of a reach as the token binds it: key and the access shown for it. */
+function accessKey(system: { readonly key: string; readonly read: boolean; readonly write: boolean }): string {
+  return `${system.key}|${system.read ? 'r' : '-'}${system.write ? 'w' : '-'}`;
 }
 
 export interface TeamReachConfirmationInput {
@@ -353,7 +395,7 @@ export async function requireTeamReachConfirmation(input: TeamReachConfirmationI
     if (held.length === 0) continue;
     const reach = computeAgentReach(env, grants);
     firstReach ??= reach;
-    exposed.push({ member: member.slug, grants: held, systems: reach.systems.map((s) => ({ key: s.key, name: s.name })) });
+    exposed.push({ member: member.slug, grants: held, systems: reach.systems.map(exposedSystem) });
   }
   const first = exposed[0];
   if (!first || !firstReach) return { ok: true, audit: undefined };
@@ -407,9 +449,13 @@ function teamRelevantGrantsAddedBy(
 }
 
 /** The systems `after` reaches and `before` did not. */
-function systemsOpenedBy(before: AgentReach, after: AgentReach): { key: string; name: string }[] {
+function systemsOpenedBy(before: AgentReach, after: AgentReach): ExposedSystem[] {
   const had = new Set(before.systems.map((s) => s.key));
-  return after.systems.filter((s) => !had.has(s.key)).map((s) => ({ key: s.key, name: s.name }));
+  return after.systems.filter((s) => !had.has(s.key)).map(exposedSystem);
+}
+
+function exposedSystem(system: { key: string; name: string; read: boolean; write: boolean }): ExposedSystem {
+  return { key: system.key, name: system.name, read: system.read, write: system.write };
 }
 
 /** `current` with one row set (added or replaced), for a single toggle. */

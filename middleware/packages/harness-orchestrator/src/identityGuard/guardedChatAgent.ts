@@ -65,9 +65,16 @@ export function proseToCheck(answer: {
   return labels.length > 0 ? `${prose}\n${labels.join(' · ')}` : prose;
 }
 
-function isAgentProse(source: string | undefined): boolean {
+function isAgentProse(answer: {
+  readonly answerSource?: string;
+  readonly degraded?: true;
+}): boolean {
   // The verifier's notice is the harness's own text, not the agent's prose.
-  return source !== 'verifier-blocked';
+  if (answer.answerSource === 'verifier-blocked') return false;
+  // ADR-0404 — a degraded turn's notice is the harness's turn-incomplete
+  // text, not prose: rewriting or withholding it would drop the truth that a
+  // tool already ran. An answer Privacy Shield v4 rendered is still checked.
+  return !(answer.degraded === true && answer.answerSource !== 'privacy-render');
 }
 
 function guardNotice(result: Exclude<IdentityGuardResult, { outcome: 'pass' }>, speaker: AgentSpeaker, locale?: string): SystemNotice {
@@ -173,7 +180,7 @@ export function withIdentityGuard<A extends ChatAgent>(inner: A, emitter: AgentA
       return firstDraft;
     });
     const answer = await runWithAnswerRecordGate(recordGate, () => inner.chat(input));
-    if (answer.speaker?.kind === 'system' || !isAgentProse(answer.answerSource)) {
+    if (answer.speaker?.kind === 'system' || !isAgentProse(answer)) {
       void recordGate.resolve({ kept: true });
       return answer;
     }
@@ -302,7 +309,7 @@ export function withIdentityGuard<A extends ChatAgent>(inner: A, emitter: AgentA
         yield event;
         continue;
       }
-      if (event.speaker?.kind === 'system' || !isAgentProse(event.answerSource)) {
+      if (event.speaker?.kind === 'system' || !isAgentProse(event)) {
         // A draft the gate already stopped stays withheld from the record.
         void recordGate.resolve(
           failure

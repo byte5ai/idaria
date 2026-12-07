@@ -202,8 +202,16 @@ export interface WorkforceIdentityProposal {
    * `after`. Another value is another token.
    */
   readonly token: string;
-  /** The operator confirmed it; only then it is part of a step. */
+  /** The operator confirmed it; only then it is part of a step. Always `true` where `fills_empty` is. */
   readonly confirmed: boolean;
+  /**
+   * The field is empty today and the plan fills it: nothing is overwritten,
+   * so it needs no confirmation and is written with the step. Listed so the
+   * preview shows every change to an agent that exists (`before` is `null`).
+   * Never set for the instance default agent: everyone uses it, so filling
+   * one of its fields is confirmed like an overwrite.
+   */
+  readonly fills_empty?: true;
 }
 
 /** The token of a change to one identity field: the field and what would be written. */
@@ -217,12 +225,37 @@ const proposedFields = (planned: InventoryIdentity, stored: InventoryIdentity): 
   WORKFORCE_IDENTITY_FIELDS.filter((field) => !isDeepStrictEqual(planned[field], stored[field]));
 
 /**
- * The proposed fields that hold a value today. Filling an empty field
- * overwrites nothing and needs no confirmation: that is also how a run that
- * stopped after "create agent" continues.
+ * Whether the plan may write this field of an agent that exists without the
+ * operator's confirmation: only when it is empty today, so nothing is
+ * overwritten. That is also how a run that stopped after "create agent"
+ * continues. The instance default agent is the exception: everyone uses it,
+ * and no plan ever created it, so every change to it is confirmed.
  */
-const overwrittenFields = (planned: InventoryIdentity, stored: InventoryIdentity): WorkforceIdentityField[] =>
-  proposedFields(planned, stored).filter((field) => stored[field] !== null);
+function fillsWithoutConfirmation(
+  existing: InventoryAgent,
+  stored: InventoryIdentity,
+  planned: InventoryIdentity,
+  field: WorkforceIdentityField,
+): boolean {
+  if (existing.isInstanceDefault || stored[field] !== null) return false;
+  // A role shown from the registry description is replaced unless the plan
+  // writes the same text: that is what "create agent" wrote, so a run that
+  // stopped after it continues without a tick.
+  const shown = shownValue(existing, stored, field);
+  return shown === null || isDeepStrictEqual(shown, planned[field]);
+}
+
+/**
+ * What an agent shows today for a field. An identity without a role shows
+ * the agent's registry description in its place, so writing one replaces
+ * what people read: that is an overwrite, not a fill.
+ */
+function shownValue(existing: InventoryAgent, stored: InventoryIdentity, field: WorkforceIdentityField): unknown {
+  const value = stored[field];
+  if (value !== null || field !== 'short_description') return value;
+  const fallback = existing.description?.trim() ?? '';
+  return fallback === '' ? null : fallback;
+}
 
 /**
  * What a plan would overwrite on agents that exist, field by field. A field
@@ -235,16 +268,22 @@ export function identityProposals(plan: WorkforcePlan, inventory: WorkforceInven
     if (!existing) return [];
     const stored = existing.identity ?? EMPTY_IDENTITY;
     const planned = plannedIdentity(agent, stored);
-    const fields: WorkforceIdentityProposal[] = overwrittenFields(planned, stored).map((field) => ({
-      agent: agent.slug,
-      field,
-      // A persona shows what changes in it, not the sliders that stay.
-      ...(field === 'persona' ? personaChange(stored.persona, planned.persona) : { before: stored[field], after: planned[field] }),
-      // Bound to the whole value that would be written, also where the
-      // preview shows only what changes in it.
-      token: changeToken(field, planned[field]),
-      confirmed: isChangeConfirmed(agent, field, planned[field]),
-    }));
+    const fields: WorkforceIdentityProposal[] = proposedFields(planned, stored).map((field) => {
+      const fills = fillsWithoutConfirmation(existing, stored, planned, field);
+      return {
+        agent: agent.slug,
+        field,
+        // A persona shows what changes in it, not the sliders that stay.
+        ...(field === 'persona'
+          ? personaChange(stored.persona, planned.persona)
+          : { before: fills ? stored[field] : shownValue(existing, stored, field), after: planned[field] }),
+        // Bound to the whole value that would be written, also where the
+        // preview shows only what changes in it.
+        token: changeToken(field, planned[field]),
+        confirmed: fills || isChangeConfirmed(agent, field, planned[field]),
+        ...(fills ? { fills_empty: true as const } : {}),
+      };
+    });
     const notes = replacedNotes(agent, stored);
     return notes === null
       ? fields
@@ -277,7 +316,9 @@ function agentSteps(
   const replacement = existing ? replacedNotes(agent, stored) : null;
   const notes = replacement !== null && isChangeConfirmed(agent, 'persona_notes', replacement) ? replacement : null;
   const confirmed = existing
-    ? proposedFields(planned, stored).filter((field) => stored[field] === null || isChangeConfirmed(agent, field, planned[field]))
+    ? proposedFields(planned, stored).filter(
+        (field) => fillsWithoutConfirmation(existing, stored, planned, field) || isChangeConfirmed(agent, field, planned[field]),
+      )
     : (Object.keys(planned) as (keyof InventoryIdentity)[]).filter((field) => !isDeepStrictEqual(planned[field], stored[field]));
   const changes = notes !== null && !confirmed.includes('persona') ? [...confirmed, 'persona' as const] : confirmed;
   // The identity route replaces the whole document, so the step states it in

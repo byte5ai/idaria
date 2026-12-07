@@ -147,6 +147,8 @@ interface Harness {
   base: string;
   store: FakeStore;
   audits: AuditEntryInput[];
+  /** #2423 — the slug the registry reports as the instance default. */
+  setInstanceDefault(slug: string | undefined): void;
   close(): Promise<void>;
 }
 
@@ -181,11 +183,12 @@ async function harness(): Promise<Harness> {
       ),
     listPluginMcpGrantsForPlugins: () => Promise.resolve([]),
   };
+  let instanceDefault: string | undefined;
   const registry = {
     list: () => [],
     get: () => undefined,
     reload: () => Promise.resolve(),
-    instanceDefaultSlug: () => undefined,
+    instanceDefaultSlug: () => instanceDefault,
   };
   const app = express();
   app.use(express.json());
@@ -209,6 +212,9 @@ async function harness(): Promise<Harness> {
     base: `http://127.0.0.1:${String(port)}/api/v1/operator/agents`,
     store,
     audits,
+    setInstanceDefault: (slug) => {
+      instanceDefault = slug;
+    },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
@@ -255,6 +261,38 @@ describe('#2054 — reach, broad-reach confirmation and first-run flow', () => {
     const list = await call(h, 'GET', '/');
     const row = (list.json['agents'] as Array<Record<string, unknown>>).find((a) => a['slug'] === 'sales');
     const { slug: _slug, ...reach } = json;
+    assert.deepEqual(row?.['reach'], reach, 'the directory shows the same reach');
+  });
+
+  it('#2423 — kernel capabilities appear next to the systems; the instance default reaches the base modules only', async () => {
+    h = await harness();
+    const sales = await h.store.createAgent({ slug: 'sales', name: 'Sales' });
+    await h.store.upsertAgentPlugin(sales.id, { pluginId: ODOO });
+    await h.store.upsertAgentPlugin(sales.id, { pluginId: 'kernel:sandbox' });
+
+    const named = await call(h, 'GET', '/sales/reach');
+    assert.equal(named.json['instance_default'], false);
+    assert.deepEqual(
+      (named.json['kernel_capabilities'] as Array<Record<string, unknown>>).map((c) => c['id']),
+      ['kernel:sandbox'],
+    );
+    assert.deepEqual(named.json['inactive_grants'], []);
+    assert.ok((named.json['base_modules'] as string[]).includes('consult'));
+
+    h.setInstanceDefault('sales');
+    const fallback = await call(h, 'GET', '/sales/reach');
+    assert.equal(fallback.status, 200);
+    assert.equal(fallback.json['instance_default'], true);
+    assert.deepEqual(fallback.json['systems'], []);
+    assert.deepEqual(fallback.json['kernel_capabilities'], []);
+    assert.equal(fallback.json['broad'], false);
+    assert.deepEqual(
+      (fallback.json['inactive_grants'] as Array<Record<string, unknown>>).map((g) => g['key']).sort(),
+      ['kernel:sandbox', 'mcp:srv-jira/search', 'plugin:@acme/integration-odoo'],
+    );
+    const list = await call(h, 'GET', '/');
+    const row = (list.json['agents'] as Array<Record<string, unknown>>).find((a) => a['slug'] === 'sales');
+    const { slug: _slug, ...reach } = fallback.json;
     assert.deepEqual(row?.['reach'], reach, 'the directory shows the same reach');
   });
 

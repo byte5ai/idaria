@@ -88,6 +88,8 @@ import type { DelegatedTokenSet } from './platform/teamsDelegatedSignIn.js';
 import type { TeamsResetEventSink } from './services/teamsIdentityReset.js';
 import { TeamsDelegatedSignInService } from './services/teamsDelegatedSignInService.js';
 import { createOperatorTeamsSignInRouter } from './routes/operatorTeamsSignIn.js';
+import { createOperatorCapabilitiesRouter, operatorCapabilityProbes } from './routes/operatorCapabilities.js';
+import { registeredChannelTypes } from './routes/registeredChannelTypes.js';
 import { TeamsProvisioningJobRunner } from './services/teamsProvisioningJob.js';
 import {
   dropTeamsBotConfig,
@@ -452,6 +454,7 @@ import {
   resolveActiveProviderIds,
   shouldWarnEmptyAdminAllowlist,
 } from './auth/providerRegistry.js';
+import { createBootPasswordPolicy } from './auth/passwordPolicyBoot.js';
 import { LocalPasswordProvider } from './auth/providers/LocalPasswordProvider.js';
 import {
   ENTRA_PROVIDER_ID,
@@ -774,7 +777,7 @@ import { ConsultationStore } from './consultation/consultationStore.js';
 import { AgentTeamStore } from './agentTeams/agentTeamStore.js';
 import { CoupledRooms } from './agentTeams/coupledRooms.js';
 import { teamPairsOf } from './agentTeams/teamView.js';
-import { OperatorInstallIntents } from './agentTeams/operatorInstallIntents.js';
+import { OperatorInstallIntents, operatorOfKernelInstall } from './agentTeams/operatorInstallIntents.js';
 import { TeamCoInvite } from './agentTeams/teamCoInvite.js';
 import { RoomAccess } from './agentTeams/roomAccess.js';
 import { RoomAccessIndex } from './agentTeams/roomAccessIndex.js';
@@ -1953,17 +1956,21 @@ async function main(): Promise<void> {
     // The note counts only while the kernel's own install into that room is
     // running or recorded. An install that failed left neither, so a person
     // who adds the agent there afterwards is not taken for the operator.
-    operatorWhoInstalled: async (agentId, channelType, rooms) => {
-      const operator = operatorInstallIntents.take(agentId, channelType, rooms);
-      if (operator === undefined) return undefined;
-      const wanted = new Set(rooms.map((room) => room.toLowerCase()));
-      const running = serviceRegistry
-        .get<OperatorTeamsProvisioningRunner>('teamsProvisioningJobRunner')
-        ?.runningTeamId(agentId);
-      if (running && wanted.has(running.toLowerCase())) return operator;
-      const installs = await serviceRegistry.get<OperatorTeamsInstallStore>('agentTeamsInstallStore')?.listForAgent(agentId);
-      return installs?.some((entry) => wanted.has(entry.teamId.toLowerCase())) ? operator : undefined;
-    },
+    operatorWhoInstalled: (agentId, channelType, rooms) =>
+      operatorOfKernelInstall(
+        operatorInstallIntents,
+        {
+          runningRoom: (id) =>
+            serviceRegistry.get<OperatorTeamsProvisioningRunner>('teamsProvisioningJobRunner')?.runningTeamId(id),
+          recordedRooms: async (id) =>
+            (await serviceRegistry.get<OperatorTeamsInstallStore>('agentTeamsInstallStore')?.listForAgent(id))?.map(
+              (entry) => entry.teamId,
+            ),
+        },
+        agentId,
+        channelType,
+        rooms,
+      ),
     identityOwnerFor: (channelType, channelKey) =>
       serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.identityOwnerFor(channelType, channelKey),
     agentById: (agentId) => {
@@ -2060,6 +2067,9 @@ async function main(): Promise<void> {
   // its declaration), no plugin has claimed anything yet: the manifest-derived
   // type is the same answer it would give.
   const channelTypesOfPluginRef: { current?: (pluginId: string) => readonly string[] } = {};
+  // ADR-0398 — the auth provider registry exists only with Postgres and is
+  // built late in boot; the capability summary reads it through this ref.
+  const authProviderRegistryRef: { current?: ProviderRegistry } = {};
   const channelTypesFor = (pluginId: string): readonly string[] =>
     channelTypesOfPluginRef.current
       ? channelTypesOfPluginRef.current(pluginId)
@@ -5772,6 +5782,35 @@ async function main(): Promise<void> {
     '[middleware] tenant Teams sign-in ready at /api/v1/operator/teams/sign-in (auth-gated, device-code flow held server-side)',
   );
 
+  // ADR-0398 (#2464) — what this instance can do, for the operator UI: which
+  // Microsoft features (Teams channel, Teams identity, tenant sign-in,
+  // directory, Entra sign-in) it has. Each flag mirrors the check of the
+  // feature's own routes; the UI hides what is missing instead of rendering a
+  // refusal. Resolved per request: plugins come and go while the process runs.
+  app.use(
+    '/api/v1/operator/capabilities',
+    requireAuth,
+    createOperatorCapabilitiesRouter(
+      operatorCapabilityProbes({
+        channelTypes: () =>
+          registeredChannelTypes({
+            catalog: pluginCatalog,
+            installed: installedRegistry,
+            channelTypesOf: channelTypesOfPlugin,
+          }),
+        services: serviceRegistry,
+        teamsProvisioner: () => getTeamsProvisioner(serviceRegistry),
+        directory: directoryStore
+          ? {
+              registeredSourceCount: () => directoryService.registeredSources().length,
+              storedSyncStateCount: async () => (await directoryStore.listSyncStates()).length,
+            }
+          : undefined,
+        authProviders: () => authProviderRegistryRef.current,
+      }),
+    ),
+  );
+
   // Phase B+ — operator channels dashboard.
   // #2088 — the archetypes agents can be created of, for the agent directory.
   app.use(
@@ -7031,11 +7070,23 @@ async function main(): Promise<void> {
     // this users table; every user write reloads the snapshot.
     humanNameDirectory.attach(userStore);
 
+    // ADR 0396 — the one password policy of this process, resolved before
+    // anything can set a password. Strict loads the shipped common-password
+    // list and stops the boot when it is missing.
+    const passwordPolicy = createBootPasswordPolicy({
+      configured: config.AUTH_PASSWORD_POLICY,
+      nodeEnv: process.env['NODE_ENV'],
+      publicBaseUrl: config.PUBLIC_BASE_URL,
+      log: (m) => console.log(m),
+      warn: (m) => console.warn(m),
+    });
+
     const bootstrapResult = await runAuthBootstrap({
       userStore,
       bootstrapEmail: config.ADMIN_BOOTSTRAP_EMAIL,
       bootstrapPassword: config.ADMIN_BOOTSTRAP_PASSWORD,
       bootstrapDisplayName: config.ADMIN_BOOTSTRAP_DISPLAY_NAME,
+      passwordPolicy,
       log: (m) => console.log(m),
     });
     // Operator authorisation for the /setup wizard (auth/setupToken.ts):
@@ -7059,7 +7110,9 @@ async function main(): Promise<void> {
     const providerCatalog = new ProviderCatalog();
     for (const id of requestedProviders) {
       if (id === 'local') {
-        providerCatalog.add(new LocalPasswordProvider(userStore));
+        providerCatalog.add(
+          new LocalPasswordProvider(userStore, { policy: passwordPolicy }),
+        );
       } else if (id === 'entra') {
         if (!oauthClient) {
           console.log(
@@ -7090,6 +7143,7 @@ async function main(): Promise<void> {
     );
     const activeIds = resolveActiveProviderIds(providerCatalog, storedActive);
     const providerRegistry = new ProviderRegistry();
+    authProviderRegistryRef.current = providerRegistry;
     providerRegistry.replaceActive(
       activeIds
         .map((id) => providerCatalog.get(id))
@@ -7131,6 +7185,7 @@ async function main(): Promise<void> {
         sessions: sessionRevocation,
         ...(setupToken.token !== undefined ? { setupToken: setupToken.token } : {}),
         loginLimiter: loginGuard,
+        passwordPolicy,
         // #965 — explicit session renewal ("I'm still here"): re-checks the
         // principal, audits every renewal, bounded by an absolute cap from
         // the original sign-in.
@@ -7272,6 +7327,7 @@ async function main(): Promise<void> {
       createAdminUsersRouter({
         userStore,
         audit: adminAudit,
+        passwordPolicy,
         // #1765 — a deleted account takes its routines with it.
         // The account resolves to the person's routine owner ids (their
         // `idaria_user_id` cluster, when this is their only web login).
@@ -7326,6 +7382,7 @@ async function main(): Promise<void> {
         catalog: providerCatalog,
         settings: platformSettings,
         audit: adminAudit,
+        passwordPolicy,
       }),
     );
     console.log(

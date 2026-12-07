@@ -172,6 +172,7 @@ import {
   type AgentPersonaFamilySource,
 } from '../services/agentIdentityPrompt.js';
 import { personaBaseline } from '../plugins/personaDelta.js';
+import { withBroadReachLock } from '../agents/broadReachLock.js';
 
 /**
  * Phase B — minimal projection of a plugin's catalog entry surfaced to the
@@ -409,7 +410,7 @@ const AvailabilitySchema = z.object({
   principals: z
     .array(z.string().regex(/^(user|role):.+/, 'principals are user:<id> or role:<key>').max(320))
     .max(500),
-  /** #2054 / ADR-0384 — a lead with a broad-reach member becomes available to everyone. */
+  /** #2054 / ADR-0384 — confirms a lead becoming available to everyone while a member holds anything beyond the base modules. */
   confirmBroadReach: z.boolean().optional(),
   /** ADR-0388 — the `confirmToken` of the refusal that was shown. */
   confirmToken: z.string().max(200).optional(),
@@ -1361,6 +1362,11 @@ export function refuseConflictingTeamRetarget(
   return false;
 }
 
+/** #2459 N4 — the run ended with the app installed. */
+function runInstalled(result: unknown): boolean {
+  return typeof result === 'object' && result !== null && (result as { status?: unknown }).status === 'installed';
+}
+
 /** A `{ status: 'rejected' }` run result carries its reason in `detail`. The
  *  runner RESOLVES with it instead of rejecting, so a bare `.catch()` would
  *  drop it silently. */
@@ -1491,7 +1497,18 @@ function startProvisioningRun(
   deps: OperatorTeamsIdentityDeps,
   agent: { readonly id: string; readonly slug: string },
   teamId: string,
-  opts?: { readonly republish?: boolean; readonly targetKind?: TeamsTargetKind; readonly onNotStarted?: () => void },
+  opts?: {
+    readonly republish?: boolean;
+    readonly targetKind?: TeamsTargetKind;
+    /**
+     * The run was refused, failed, halted or stopped: whatever installs the
+     * app later is not this request's doing (#2459 N4). Not called for
+     * `installed`. A `halted` run that resumes after a sign-in and installs
+     * within the note's lifetime then has an unknown inviter: fails closed
+     * (only the team of a lead available to everyone comes along).
+     */
+    readonly onNoInstall?: () => void;
+  },
 ): void {
   void Promise.resolve(
     deps.runner.enqueue({
@@ -1506,8 +1523,11 @@ function startProvisioningRun(
   )
     .then((result: unknown) => {
       const refused = rejectedRunDetail(result);
-      if (refused === null) return;
-      opts?.onNotStarted?.();
+      if (refused === null) {
+        if (!runInstalled(result)) opts?.onNoInstall?.();
+        return;
+      }
+      opts?.onNoInstall?.();
       console.warn(
         `[operator-agents] teams provisioning for '${agent.slug}' was refused: ${refused}`,
       );
@@ -1516,7 +1536,7 @@ function startProvisioningRun(
         .catch((persistErr: unknown) => logEnqueueFailurePersistError(agent.slug, persistErr));
     })
     .catch((err: unknown) => {
-      opts?.onNotStarted?.();
+      opts?.onNoInstall?.();
       console.error(
         `[operator-agents] teams provisioning enqueue for '${agent.slug}' failed:`,
         err,
@@ -1868,8 +1888,8 @@ export interface OperatorAgentsRouterOptions {
    */
   onOperatorTeamsInstall?: ((agentId: string, targetId: string, operatorPrincipal: string) => void) | undefined;
   /**
-   * ADR-0386 — that install did not happen (refused or failed to start) or
-   * was undone: the note of who asked for it is void, so nobody who adds the
+   * ADR-0386 — that install did not happen (refused, failed to start, or the
+   * run ended without installing, #2459 N4) or was undone: the note of who asked for it is void, so nobody who adds the
    * agent there later is taken for that operator.
    */
   onOperatorTeamsInstallVoid?: ((agentId: string, targetId: string) => void) | undefined;
@@ -2510,8 +2530,8 @@ export function createOperatorAgentsRouter(
 
   /**
    * ADR-0384 — the direct members of a lead with their grants, for the
-   * broad-reach confirmation. A read that fails asks for the confirmation
-   * of nobody rather than blocking the availability edit on the team store.
+   * broad-reach confirmation. A read that fails fails the request (the
+   * route answers the error): the edit does not pass unchecked.
    */
   const teamMembersWithPlugins = async (
     store: ConfigStore,
@@ -2623,7 +2643,8 @@ export function createOperatorAgentsRouter(
    */
 
   const directoryReach = async (
-    agents: readonly { id: string; plugins: readonly { pluginId: string; enabled: boolean }[] }[],
+    agents: readonly { id: string; slug: string; plugins: readonly { pluginId: string; enabled: boolean }[] }[],
+    instanceDefaultSlug: string | undefined,
   ): Promise<Map<string, ReturnType<typeof reachDto> & { credential_hosts: Awaited<ReturnType<typeof credentialHosts>> }>> => {
     const out = new Map<string, ReturnType<typeof reachDto> & { credential_hosts: Awaited<ReturnType<typeof credentialHosts>> }>();
     try {
@@ -2631,7 +2652,10 @@ export function createOperatorAgentsRouter(
       const env = await loadReachEnvironment(sources);
       for (const a of agents) {
         out.set(a.id, {
-          ...reachDto(await loadAgentReach(sources, env, a.id, a.plugins)),
+          // ADR-0366 — the instance default holds the base modules only.
+          ...reachDto(
+            await loadAgentReach(sources, env, a.id, a.plugins, { instanceDefault: a.slug === instanceDefaultSlug }),
+          ),
           credential_hosts: await credentialHostsOrNone(a.id),
         });
       }
@@ -2684,7 +2708,7 @@ export function createOperatorAgentsRouter(
     }
   });
 
-  router.post('/onboarding/first-agent', async (req: Request, res: Response) => {
+  router.post('/onboarding/first-agent', withBroadReachLock(async (req: Request, res: Response) => {
     const live = svc();
     if (!live) return unavailable(res);
     try {
@@ -2750,12 +2774,14 @@ export function createOperatorAgentsRouter(
     } catch (err) {
       badRequest(res, err);
     }
-  });
+  }));
 
   // ── reach of one agent (#2054, spec 2042 §5.7) ──────────────────────
   // Every connected system the agent can read or write through its grants
-  // (plugin grants + MCP grants), read and write marked separately; derived
-  // deterministically by `computeAgentReach`.
+  // (plugin grants + MCP grants), read and write marked separately, and the
+  // kernel capabilities it is granted (ADR-0366); derived deterministically
+  // by `computeAgentReach`. The instance default reaches nothing beyond the
+  // base modules; its stored grant rows come back as `inactive_grants`.
   router.get('/:slug/reach', async (req: Request, res: Response) => {
     const live = svc();
     if (!live) return unavailable(res);
@@ -2772,7 +2798,12 @@ export function createOperatorAgentsRouter(
       const rows = await live.store.listAgentPlugins(existing.id);
       res.json({
         slug: existing.slug,
-        ...reachDto(await loadAgentReach(sources, env, existing.id, rows)),
+        // ADR-0366 — read live, like every grant check: the instance default holds the base modules only.
+        ...reachDto(
+          await loadAgentReach(sources, env, existing.id, rows, {
+            instanceDefault: live.registry.instanceDefaultSlug() === existing.slug,
+          }),
+        ),
         credential_hosts: await credentialHosts(existing.id),
       });
     } catch (err) {
@@ -2853,7 +2884,8 @@ export function createOperatorAgentsRouter(
       const identityByAgent = new Map(identities.map((i) => [i.agentId, i]));
       // #2054 — the directory shows every agent's reach (spec 2042 §5.7).
       const reachByAgent = await directoryReach(
-        agents.map((a) => ({ id: a.id, plugins: pluginsByAgent.get(a.id) ?? [] })),
+        agents.map((a) => ({ id: a.id, slug: a.slug, plugins: pluginsByAgent.get(a.id) ?? [] })),
+        live.registry.instanceDefaultSlug(),
       );
       res.json({
         agents: agents.map((a) => ({
@@ -4123,7 +4155,7 @@ export function createOperatorAgentsRouter(
   //   row exists          → upsert with the CURRENT config, new enabled flag
   //   missing + enabled   → assign (empty config, like a fresh multi-select add)
   //   missing + disabled  → 404 plugin_not_assigned (nothing to disable)
-  router.patch('/:slug/plugins', async (req: Request, res: Response) => {
+  router.patch('/:slug/plugins', withBroadReachLock(async (req: Request, res: Response) => {
     const live = svc();
     if (!live) return unavailable(res);
     try {
@@ -4184,7 +4216,7 @@ export function createOperatorAgentsRouter(
     } catch (err) {
       badRequest(res, err);
     }
-  });
+  }));
 
   // ── per-agent grant read model (W0c, #861) ──────────────────────────
   // One response for the agent detail page: the agent's `agent_tool_grants`
@@ -5075,7 +5107,7 @@ export function createOperatorAgentsRouter(
       if (operator) options.onOperatorTeamsInstall?.(agent.id, target.id, operator);
       startProvisioningRun(deps, agent, target.id, {
         targetKind: target.kind,
-        onNotStarted: () => options.onOperatorTeamsInstallVoid?.(agent.id, target.id),
+        onNoInstall: () => options.onOperatorTeamsInstallVoid?.(agent.id, target.id),
       });
       res.status(202).json({
         ok: true,
@@ -5336,7 +5368,7 @@ export function createOperatorAgentsRouter(
   });
 
   // ── replace plugins ─────────────────────────────────────────────────
-  router.put('/:slug/plugins', async (req: Request, res: Response) => {
+  router.put('/:slug/plugins', withBroadReachLock(async (req: Request, res: Response) => {
     const live = svc();
     if (!live) return unavailable(res);
     try {
@@ -5430,7 +5462,7 @@ export function createOperatorAgentsRouter(
     } catch (err) {
       badRequest(res, err);
     }
-  });
+  }));
 
   // ── replace bindings ────────────────────────────────────────────────
   router.put('/:slug/bindings', async (req: Request, res: Response) => {
@@ -5688,7 +5720,7 @@ export function createOperatorAgentsRouter(
   // Who may use the agent (everyone, or named people and groups) and in
   // which channels (all, or the listed channel types). A fresh agent is
   // available to nobody until this is set.
-  router.put('/:slug/availability', async (req: Request, res: Response) => {
+  router.put('/:slug/availability', withBroadReachLock(async (req: Request, res: Response) => {
     const live = svc();
     if (!live) return unavailable(res);
     try {
@@ -5745,7 +5777,7 @@ export function createOperatorAgentsRouter(
     } catch (err) {
       badRequest(res, err);
     }
-  });
+  }));
 
   return router;
 }

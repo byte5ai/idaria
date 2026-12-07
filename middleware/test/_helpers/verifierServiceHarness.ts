@@ -125,6 +125,12 @@ export function createVerifierHarness(opts: VerifierHarnessOptions): VerifierHar
         yield event;
       }
     },
+    // ADR-0404 — a recognisable stand-in for the localized notice.
+    expandDegradedResult(result: ChatTurnResult): ChatTurnResult {
+      return result.degraded === true
+        ? { ...result, answer: `expanded(${(result.committedTools ?? []).join(',')})` }
+        : result;
+    },
     runTurn(input: ChatTurnInput): Promise<ChatTurnResult> {
       const result = pick(results, runTurnInputs.length, 'runTurn result');
       runTurnInputs.push(input);

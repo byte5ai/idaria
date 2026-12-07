@@ -190,7 +190,8 @@ function setup(world: World) {
     endInRoom: async () => [],
     endOfAgent: async () => [],
     endOfPair: async () => [],
-    noteOnInvite: async () => undefined,
+    noteOnInvite: async () => false,
+    claimEndedForRemoval: async () => undefined,
     settledOfMember: async () => [],
     notePresence: async (p) => {
       presences.set(`${p.conversationId}>${p.agentId}`, { ...p, uncovered: [] });
