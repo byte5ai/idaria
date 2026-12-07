@@ -398,8 +398,17 @@ export function createOperatorAgentTeamsRouter(options: OperatorAgentTeamsRouter
         res.status(gate.status).json(gate.body);
         return;
       }
-      const revision = await store.claimConfigRevision(lead.id, 'team', expected);
-      const added = await options.teamStore.addMember(lead.id, member.id, actor.email ?? actor.id ?? 'operator');
+      // #2515 (ADR-0277) — the revision is claimed inside the store's
+      // transaction, after its own check: a concurrent writer that makes that
+      // check fail (or adds the edge first) leaves the revision where it was.
+      const added = await options.teamStore.addMember(lead.id, member.id, actor.email ?? actor.id ?? 'operator', {
+        claimTeamRevision: { expected },
+      });
+      // A store that inserted without claiming would move no revision for a change.
+      if (added.created && added.revision === undefined) {
+        throw new Error('agent team store: an inserted member must claim the team revision');
+      }
+      const revision = added.revision ?? (await store.configRevisions(lead.id)).team;
       if (added.created) {
         if (gate.audit) await recordAudit(gate.audit);
         await teamChanged();

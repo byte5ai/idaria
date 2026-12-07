@@ -133,6 +133,43 @@ describe('#2054 — a default agent with every connected system is confirmed and
     );
   });
 
+  it('#2513 — the refusal names the entry, and its token binds it (ADR-0410)', async () => {
+    h = await harness([ODOO, SEARCH]);
+    const teams = await put(h, CHANNEL);
+    assert.equal(teams.status, 409);
+    assert.deepEqual(teams.json['target'], { principal: null, channel_type: 'teams' });
+    const changes = teams.json['changes'] as Array<Record<string, unknown>>;
+    assert.deepEqual(changes[0]?.['target'], { principal: null, channel_type: 'teams' });
+    assert.match(String(teams.json['message']), /in channel "teams"/);
+    const token = String(teams.json['confirmToken']);
+    assert.match(token, /^brc3:[0-9a-f]{64}$/);
+
+    // The confirmation shown for the Teams entry, sent with another entry of the same agent.
+    const OTHER = { principal: 'user:anna@example.com', channel_type: 'teams', agent_slug: 'mira' };
+    const moved = await put(h, { ...OTHER, confirmBroadReach: true, confirmToken: token });
+    assert.equal(moved.status, 409, JSON.stringify(moved.json));
+    assert.equal(moved.json['staleConfirmation'], true);
+    assert.deepEqual(moved.json['target'], { principal: 'user:anna@example.com', channel_type: 'teams' });
+    assert.notEqual(moved.json['confirmToken'], token);
+    assert.deepEqual(h.upserts, [], 'nothing written');
+
+    const ok = await put(h, { ...CHANNEL, confirmBroadReach: true, confirmToken: token });
+    assert.equal(ok.status, 200, JSON.stringify(ok.json));
+    const audit = h.audits.find((a) => a.action === 'agent.broad_reach_default');
+    assert.deepEqual((audit?.after as Record<string, unknown> | undefined)?.['target'], {
+      principal: null,
+      channel_type: 'teams',
+    });
+  });
+
+  it('#2513 — a token of the previous format (`brc2:`) is answered with a fresh refusal', async () => {
+    h = await harness([ODOO, SEARCH]);
+    const stale = await put(h, { ...CHANNEL, confirmBroadReach: true, confirmToken: 'brc2:' + '0'.repeat(64) });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.json['staleConfirmation'], true);
+    assert.deepEqual(h.upserts, []);
+  });
+
   it('an agent short of everything, or `off`, is set without asking', async () => {
     h = await harness([ODOO]);
     assert.equal((await put(h, CHANNEL)).status, 200);

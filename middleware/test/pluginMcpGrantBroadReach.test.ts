@@ -128,7 +128,7 @@ describe('#2054 — a plugin MCP grant is checked for every agent holding the pl
     assert.deepEqual(h.writes, [], 'nothing written');
 
     // ADR-0388 — the token is over the checks of every holder; another one holds the grant again.
-    const stale = await put(h, { pluginId: ODOO, mcpServerId: JIRA, confirmBroadReach: true, confirmToken: 'brc2:other' });
+    const stale = await put(h, { pluginId: ODOO, mcpServerId: JIRA, confirmBroadReach: true, confirmToken: 'brc3:other' });
     assert.equal(stale.status, 409);
     assert.equal(stale.json['staleConfirmation'], true);
     assert.equal(stale.json['confirmToken'], refused.json['confirmToken']);

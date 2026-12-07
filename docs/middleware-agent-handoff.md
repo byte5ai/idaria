@@ -361,7 +361,11 @@ src/
   läuft oder erfasst ist, ist der Operator der Einladende, **auch wenn der Kanal eine Person
   nennt** (Teams nennt bei einer App-only-Installation über Graph womöglich eine fremde Person).
   Der Operator wird wie jede Person gegen die Erreichbarkeit der Leitung geprüft; Mit-Einladung
-  und Raum-Zugriff nutzen denselben Einladenden.
+  und Raum-Zugriff nutzen denselben Einladenden. Seit #2516 gehört die Notiz zu der Anfrage, die sie
+  angelegt hat (`note()` liefert eine Id): endet deren Lauf ohne Installation, verwirft er nur
+  diese Notiz, nicht die einer späteren Anfrage für denselben Raum. Ein Lauf, der `installed`
+  meldet, weil der Raum schon erfasst war (`alreadyInstalled: true` im Ergebnis des Runners),
+  installiert nichts und verwirft die Notiz sofort. Eine Deinstallation verwirft jede Notiz des Raums.
 - **Raum-Zugriff durch Einladung (ADR-0389, Migration 0135):** Fügt eine Person, die einen
   Agenten über dessen **eigene** Verfügbarkeit nutzen darf, den eigenen Bot des Agenten einem
   Raum hinzu (`bot_added`, nicht Direktchat, nicht `bot_present`, nicht ein vom Kernel
@@ -454,10 +458,15 @@ src/
   mit `confirmBroadReach: true` zurück und passt nicht mehr zum aktuellen Stand, hält der Kernel
   erneut an (`staleConfirmation: true`), ohne zu schreiben; ohne Token gilt das alte Verhalten
   (ADR-0388). Seit #2459 ist der Token `brc2:` und bindet je System Lesen/Schreiben (auch für
-  jedes Mitglied in `exposed`) und die gezeigten Kernel-Capabilities (ADR-0401). Jede Route mit
+  jedes Mitglied in `exposed`) und die gezeigten Kernel-Capabilities (ADR-0401). Seit #2513 ist
+  er `brc3:` und bindet beim `default_agent`-Check auch den Eintrag (`target: { principal,
+  channel_type }`, im 409 und im Audit `agent.broad_reach_default`); eine Bestätigung für einen
+  Eintrag gilt nicht für einen anderen desselben Agenten (ADR-0410). Jede Route mit
   Broad-Reach-Prüfung läuft unter einer Sperre im Prozess (`withBroadReachLock`,
   `agents/broadReachLock.ts`): Prüfung und Schreiben einer Anfrage enden, bevor die nächste prüft;
-  eine neue geprüfte Route nimmt dieselbe Sperre. Die Agent-Builder-Routen antworten auf ein
+  eine neue geprüfte Route nimmt dieselbe Sperre. Die Sperre gilt nur pro Kernel-Prozess; das ist
+  akzeptiert, solange eine Instanz einen Kernel hat, und die datenbankweite Lösung ist
+  Voraussetzung des ADR, das mehrere Kernel-Prozesse auf einer Datenbank erlaubt (ADR-0410, #2517). Die Agent-Builder-Routen antworten auf ein
   ungültiges `confirmToken` mit 400 `invalid_confirm_token`. Gespeicherte Grants des
   Instanz-Standards zählen in den Prüfungen mit (sie werden bei einem Wechsel des Standards
   wirksam). Co-Invitation (#2459): eine `failed`-Zeile, die innerhalb von zehn Minuten nach der
@@ -13075,7 +13084,9 @@ Entscheidung: [ADR 0244](adr/0244-routine-deliveries-are-context-of-their-chat.m
 - **Revisionen der Agent-Config-Writes (#2315, ADR-0277, Migration 0121):** `PUT /:slug/plugins`,
   `/bindings`, `/model-policy`, `/context-memory`, `/fast-lane`, `/agent-to-agent`,
   `/availability` nehmen optional `expected_revision`; ein Zähler pro Ressource in
-  `agents.config_revisions`, `ConfigStore.claimConfigRevision` vor dem ersten Write. Stale →
+  `agents.config_revisions`, `ConfigStore.claimConfigRevision` vor dem ersten Write (das
+  Hinzufügen eines Team-Mitglieds zieht die `team`-Revision seit #2515 in der Transaktion von
+  `AgentTeamStore.addMember`, nach dessen eigener Prüfung: `claimConfigRevisionWith`). Stale →
   `409 config_revision_conflict` (mit `resource`). GETs und Writes liefern `revision`;
   `GET /:slug/config-revisions` liefert alle Zähler. Web-UI
   sendet es aus den vier Detail-Panels.

@@ -21,12 +21,15 @@
 export const OPERATOR_INSTALL_INTENT_TTL_MS = 10 * 60_000;
 
 interface Intent {
+  /** #2516 — the install request the note belongs to (see {@link OperatorInstallIntents.note}). */
+  readonly id: string;
   readonly principal: string;
   readonly notedAt: number;
 }
 
 export class OperatorInstallIntents {
   private readonly intents = new Map<string, Intent>();
+  private issued = 0;
 
   constructor(
     private readonly now: () => number = Date.now,
@@ -37,10 +40,19 @@ export class OperatorInstallIntents {
     return `${channelType}\u0000${agentId}\u0000${room.toLowerCase()}`;
   }
 
-  /** The operator `principal` (`user:<e-mail>`) asked for `agentId` to be installed into `room`. */
-  note(agentId: string, channelType: string, room: string, principal: string): void {
+  /**
+   * The operator `principal` (`user:<e-mail>`) asked for `agentId` to be
+   * installed into `room`. Returns the id of this note: the provisioning run
+   * the request starts (or joins) voids the note by it when it ends without
+   * installing (#2516), so a run that ends does not void the note of a later
+   * request for the same room. A later note for the same room replaces this one.
+   */
+  note(agentId: string, channelType: string, room: string, principal: string): string {
     this.prune();
-    this.intents.set(this.key(agentId, channelType, room), { principal, notedAt: this.now() });
+    this.issued += 1;
+    const id = `install-intent-${String(this.issued)}`;
+    this.intents.set(this.key(agentId, channelType, room), { id, principal, notedAt: this.now() });
+    return id;
   }
 
   /**
@@ -59,9 +71,16 @@ export class OperatorInstallIntents {
     return undefined;
   }
 
-  /** The install was refused, failed or undone: nobody invited through it. */
-  forget(agentId: string, channelType: string, room: string): void {
-    this.intents.delete(this.key(agentId, channelType, room));
+  /**
+   * The install was refused, failed, installed nothing or was undone: nobody
+   * invited through it. With `noteId` (#2516) only that note is void; a newer
+   * note for the same room, from another request, stays. Without it (the app
+   * was taken out of the room) any note for the room is void.
+   */
+  forget(agentId: string, channelType: string, room: string, noteId?: string): void {
+    const key = this.key(agentId, channelType, room);
+    if (noteId !== undefined && this.intents.get(key)?.id !== noteId) return;
+    this.intents.delete(key);
   }
 
   private prune(): void {

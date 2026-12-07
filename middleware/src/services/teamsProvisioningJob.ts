@@ -913,7 +913,15 @@ export interface ProvisionTeamsIdentityRequest {
 }
 
 export type ProvisioningRunResult =
-  | { readonly status: 'installed'; readonly agentId: string }
+  | {
+      readonly status: 'installed';
+      readonly agentId: string;
+      /**
+       * #2516 — the room was already recorded as installed: the run had
+       * nothing to install, so no arrival event follows it.
+       */
+      readonly alreadyInstalled?: true;
+    }
   | {
       readonly status: 'halted';
       readonly agentId: string;
@@ -1948,7 +1956,7 @@ export class TeamsProvisioningJobRunner {
       const dead = await this.verifyBot(agentId, this.getProvisioner(), row);
       if (dead) return dead;
       await this.syncTeamsBotsConfig(row);
-      return { status: 'installed', agentId };
+      return { status: 'installed', agentId, alreadyInstalled: true };
     }
     // An `installed` identity with an UNRECORDED team is the additional-team
     // case (migration 0051): the Entra app, the bot and the catalog entry are

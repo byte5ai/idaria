@@ -19,6 +19,7 @@ import {
   TeamMembershipError,
   closesTeamCycle,
   leadsByMember,
+  type AddMemberOptions,
   type TeamEdge,
   type TeamInviteRecord,
 } from '../src/agentTeams/agentTeamStore.js';
@@ -43,6 +44,10 @@ function agent(slug: string, overrides: Partial<AgentRow> = {}): AgentRow {
 class FakeTeams {
   edges: TeamEdge[] = [];
   invites: TeamInviteRecord[] = [];
+  /** #2515 — the store claims the lead's `team` revision inside its add, after its own check. */
+  claim: (leadAgentId: string, expected: number | undefined) => number = () => 0;
+  /** A concurrent writer that makes the store's own check fail after the route's check passed. */
+  refuseInStore: TeamMembershipError | undefined;
 
   async membersOf(leadAgentId: string): Promise<readonly TeamEdge[]> {
     return this.edges.filter((e) => e.leadAgentId === leadAgentId);
@@ -50,13 +55,15 @@ class FakeTeams {
   async leadsOf(memberAgentId: string): Promise<readonly TeamEdge[]> {
     return this.edges.filter((e) => e.memberAgentId === memberAgentId);
   }
-  async addMember(leadAgentId: string, memberAgentId: string, createdBy: string) {
+  async addMember(leadAgentId: string, memberAgentId: string, createdBy: string, options: AddMemberOptions = {}) {
     const existing = this.edges.find((e) => e.leadAgentId === leadAgentId && e.memberAgentId === memberAgentId);
     if (existing) return { edge: existing, created: false };
+    if (this.refuseInStore) throw this.refuseInStore;
     if (closesTeamCycle(leadsByMember(this.edges), leadAgentId, memberAgentId)) throw new TeamMembershipError('team_cycle', 'cycle');
+    const revision = options.claimTeamRevision ? this.claim(leadAgentId, options.claimTeamRevision.expected) : undefined;
     const edge: TeamEdge = { leadAgentId, memberAgentId, createdBy, createdAt: new Date(this.edges.length) };
     this.edges.push(edge);
-    return { edge, created: true };
+    return { edge, created: true, ...(revision !== undefined ? { revision } : {}) };
   }
   async removeMember(leadAgentId: string, memberAgentId: string): Promise<TeamEdge | undefined> {
     const found = this.edges.find((e) => e.leadAgentId === leadAgentId && e.memberAgentId === memberAgentId);
@@ -112,7 +119,7 @@ describe('operator teams router (ADR-0384)', () => {
         listEdges: async () => teams.edges,
         membersOf: (id) => teams.membersOf(id),
         leadsOf: (id) => teams.leadsOf(id),
-        addMember: (lead, member, by) => teams.addMember(lead, member, by),
+        addMember: (lead, member, by, opts) => teams.addMember(lead, member, by, opts),
         removeMember: (lead, member) => teams.removeMember(lead, member),
         invitesOfLead: (id) => teams.invitesOfLead(id),
       },
@@ -166,6 +173,15 @@ describe('operator teams router (ADR-0384)', () => {
     ];
     teams = new FakeTeams();
     revisions = new Map();
+    teams.claim = (leadAgentId, expected) => {
+      const key = `${leadAgentId}:team`;
+      const current = revisions.get(key) ?? 0;
+      if (expected !== undefined && expected !== current) {
+        throw new AgentConfigRevisionConflictError('team', expected, current);
+      }
+      revisions.set(key, current + 1);
+      return current + 1;
+    };
     audits = [];
     left = [];
     grantsOf = new Map();
@@ -416,7 +432,7 @@ describe('operator teams router (ADR-0384)', () => {
     // Confirmed: written, and the confirmation is audited.
     audits = [];
     // ADR-0388 — a token for other checks than apply now holds the request again.
-    const wrong = await put('management', 'accounting', { confirmBroadReach: true, confirmToken: 'brc2:other' });
+    const wrong = await put('management', 'accounting', { confirmBroadReach: true, confirmToken: 'brc3:other' });
     assert.equal(wrong.status, 409);
     assert.equal((await json(wrong))['staleConfirmation'], true);
     assert.equal(teams.edges.length, 1, 'only hr was written');
@@ -458,6 +474,21 @@ describe('operator teams router (ADR-0384)', () => {
     assert.equal(cycle.status, 409);
     assert.equal((await json(cycle))['error'], 'team_cycle');
     assert.equal(revisions.get('id-clerk:team'), undefined, 'a refused add moves no revision');
+  });
+
+  it('#2515 — an add the store refuses after the route\'s check moves no revision', async () => {
+    // A concurrent writer (an agent deletion, a plan step) makes the store's
+    // own check fail after the route's check passed.
+    teams.refuseInStore = new TeamMembershipError('team_cycle', 'cycle');
+    const res = await put('management', 'accounting', { expected_revision: 0 });
+    assert.equal(res.status, 409);
+    assert.equal((await json(res))['error'], 'team_cycle');
+    assert.equal(revisions.get('id-management:team'), undefined, 'a refused add moves no revision');
+    assert.equal(teams.edges.length, 0);
+    teams.refuseInStore = undefined;
+    const ok = await put('management', 'accounting', { expected_revision: 0 });
+    assert.equal(ok.status, 200);
+    assert.equal((await json(ok))['revision'], 1);
   });
 
   it('refuses an agent as its own member', async () => {

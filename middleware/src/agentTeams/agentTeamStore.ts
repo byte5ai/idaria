@@ -12,7 +12,7 @@
 
 import type { Pool } from 'pg';
 
-import { liveAgentRow } from '@idaria/orchestrator';
+import { claimConfigRevisionWith, liveAgentRow } from '@idaria/orchestrator';
 
 import {
   ROOM_ACCESS_OUTCOMES,
@@ -28,6 +28,18 @@ export interface TeamEdge {
   readonly memberAgentId: string;
   readonly createdBy: string;
   readonly createdAt: Date;
+}
+
+export interface AddMemberOptions {
+  /** #2515 — claim the lead's `team` revision inside the add's transaction (`expected` as in ADR-0277). */
+  readonly claimTeamRevision?: { readonly expected?: number | undefined };
+}
+
+export interface AddMemberResult {
+  readonly edge: TeamEdge;
+  readonly created: boolean;
+  /** The claimed `team` revision; set when `claimTeamRevision` was asked and an edge was inserted. */
+  readonly revision?: number;
 }
 
 export const TEAM_INVITE_STATUSES = [
@@ -269,12 +281,19 @@ export class AgentTeamStore {
    * One transaction: edges left behind by a deleted agent are dropped first
    * (the delete route removes them; this heals a row written past it), then
    * the cycle is checked on the state the insert sees.
+   *
+   * #2515 (ADR-0277, ADR-0384 item 5) — with `claimTeamRevision` the lead's
+   * `team` revision is claimed in the same transaction, after the cycle check
+   * and only when an edge is inserted: a refused or no-op add moves no
+   * revision, and a revision conflict writes no edge. `revision` is then the
+   * claimed revision.
    */
   async addMember(
     leadAgentId: string,
     memberAgentId: string,
     createdBy: string,
-  ): Promise<{ readonly edge: TeamEdge; readonly created: boolean }> {
+    options: AddMemberOptions = {},
+  ): Promise<AddMemberResult> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -295,16 +314,19 @@ export class AgentTeamStore {
         await client.query('COMMIT');
         throw new TeamMembershipError('team_cycle', 'the agent is above this lead already; a team cannot contain its own lead');
       }
+      const revision = options.claimTeamRevision
+        ? await claimConfigRevisionWith(client, leadAgentId, 'team', options.claimTeamRevision.expected)
+        : undefined;
       const { rows } = await client.query<EdgeDbRow>(
         `INSERT INTO agent_team_members AS e (lead_agent_id, member_agent_id, created_by)
          VALUES ($1, $2, $3)
          RETURNING ${EDGE_COLUMNS}`,
         [leadAgentId, memberAgentId, createdBy],
       );
-      await client.query('COMMIT');
       const row = rows[0];
       if (!row) throw new Error('agent team store: insert returned no row');
-      return { edge: mapEdge(row), created: true };
+      await client.query('COMMIT');
+      return { edge: mapEdge(row), created: true, ...(revision !== undefined ? { revision } : {}) };
     } catch (err) {
       if (!(err instanceof TeamMembershipError)) await client.query('ROLLBACK').catch(() => undefined);
       throw err;

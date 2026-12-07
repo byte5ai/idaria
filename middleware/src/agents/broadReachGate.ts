@@ -103,6 +103,18 @@ export interface BroadReachConfirmationInput {
    * (409 `default_agent_base_only`), confirmed or not.
    */
   readonly instanceDefault?: boolean;
+  /**
+   * ADR-0410 — for `default_agent`: the entry the agent becomes the default
+   * of. Shown in the check and bound by its token, so a confirmation shown
+   * for one entry does not pass for another entry of the same agent.
+   */
+  readonly target?: DefaultEntryTarget;
+}
+
+/** ADR-0410 — a default-agent entry: whom and where it applies (`null` = everyone / every channel). */
+export interface DefaultEntryTarget {
+  readonly principal: string | null;
+  readonly channel_type: string | null;
 }
 
 export interface BroadReachRefusalBody {
@@ -117,6 +129,8 @@ export interface BroadReachRefusalBody {
   readonly members?: readonly string[];
   /** `member_grant`: the leads of `slug` that everyone may use. */
   readonly leads?: readonly string[];
+  /** ADR-0410 — `default_agent`: the entry the agent becomes the default of. */
+  readonly target?: DefaultEntryTarget;
   /**
    * What everyone would reach through the lead: per member the grants beyond
    * the base modules (`plugin:<id>`, `mcp:<server>/<tool>`; for
@@ -243,7 +257,7 @@ export async function evaluateBroadReach(
   // Both are worked out before anything is answered: the one flag confirms
   // every check, so the refusal has to show every check.
   const checks: BroadReachCheck[] = [];
-  if (needed) checks.push(broadReachCheck(input.agent.slug, after, input.change));
+  if (needed) checks.push(broadReachCheck(input.agent.slug, after, input.change, input.target));
   if (leads.length > 0) {
     checks.push({
       message: `agent "${input.agent.slug}" is in the team of ${leads.map((l) => `"${l}"`).join(', ')}, which everyone may use: everyone would get what this grant gives it (${added.join(', ')}); send { "confirmBroadReach": true, "confirmToken": "<confirmToken of this answer>" } back to confirm what is listed here`,
@@ -267,6 +281,7 @@ export async function evaluateBroadReach(
           slug: input.agent.slug,
           confirmed: true,
           changes: confirmedChanges,
+          ...(input.change === 'default_agent' && input.target ? { target: input.target } : {}),
           ...throughLeads,
         },
       }
@@ -320,7 +335,9 @@ export function unconfirmedRefusal(
 
 /**
  * ADR-0388 — the digest of a set of checks: what would become reachable, for
- * whom, through whom, read and/or write (`brc2`; `brc1` left read/write out). Canonical: the checks and every list in them are
+ * whom, through whom, read and/or write, and for a default agent the entry it
+ * becomes the default of (`brc3`, ADR-0410; `brc2` left the entry out, `brc1`
+ * also read/write). Canonical: the checks and every list in them are
  * sorted, so the order a route found them in does not matter. The prose
  * (`message`) and the display names are left out; they are not what is
  * confirmed. No secret: whoever can read the refusal can compute it.
@@ -334,6 +351,8 @@ export function confirmTokenOf(checks: readonly BroadReachCheck[]): string {
       lead: check.lead ?? null,
       leads: sorted(check.leads),
       members: sorted(check.members),
+      // ADR-0410 — the entry a default agent is set for.
+      target: check.target ? [check.target.principal, check.target.channel_type] : null,
       broad: check.reach.broad,
       // #2459 2e — what each system is reached for: a write tool added on a
       // server already reached changes the token too.
@@ -349,7 +368,7 @@ export function confirmTokenOf(checks: readonly BroadReachCheck[]): string {
     }))
     .map((check) => JSON.stringify(check))
     .sort();
-  return `brc2:${createHash('sha256').update(canonical.join('\n')).digest('hex')}`;
+  return `brc3:${createHash('sha256').update(canonical.join('\n')).digest('hex')}`;
 }
 
 /** One system of a reach as the token binds it: key and the access shown for it. */
@@ -476,17 +495,31 @@ function withAddedMcpGrants(grants: ReachGrants, proposed: ProposedGrants): Reac
   };
 }
 
-function broadReachCheck(slug: string, reach: AgentReach, change: 'grant' | 'default_agent'): BroadReachCheck {
+function broadReachCheck(
+  slug: string,
+  reach: AgentReach,
+  change: 'grant' | 'default_agent',
+  target: DefaultEntryTarget | undefined,
+): BroadReachCheck {
   const what =
     change === 'grant'
       ? `this grant gives agent "${slug}" access to every connected system`
-      : `agent "${slug}" has access to every connected system and would become a default agent`;
+      : `agent "${slug}" has access to every connected system and would become the default agent ${entryLabel(target)}`;
   return {
     message: `${what} (${String(reach.connectedSystems)}); send { "confirmBroadReach": true, "confirmToken": "<confirmToken of this answer>" } back to confirm what is listed here`,
     change,
     slug,
     reach: reachDto(reach),
+    ...(change === 'default_agent' && target ? { target } : {}),
   };
+}
+
+/** ADR-0410 — the entry in words, for the refusal's message. */
+function entryLabel(target: DefaultEntryTarget | undefined): string {
+  if (!target) return 'of an entry';
+  const who = target.principal ?? 'everyone';
+  const where = target.channel_type === null ? 'in every channel' : `in channel "${target.channel_type}"`;
+  return `for ${who} ${where}`;
 }
 
 function broadReachAuditState(reach: AgentReach): {

@@ -1978,9 +1978,8 @@ async function main(): Promise<void> {
   // ADR-0386 — an install the kernel does for an operator has that operator
   // as its inviter; Teams reports the installing app.
   const operatorInstallIntents = new OperatorInstallIntents();
-  const noteOperatorTeamsInstall = (agentId: string, targetId: string, operatorPrincipal: string): void => {
+  const noteOperatorTeamsInstall = (agentId: string, targetId: string, operatorPrincipal: string): string =>
     operatorInstallIntents.note(agentId, 'teams', targetId, operatorPrincipal);
-  };
   const teamCoInvite = new TeamCoInvite({
     store: agentTeamStore,
     // The note counts only while the kernel's own install into that room is
@@ -5491,7 +5490,8 @@ async function main(): Promise<void> {
       // ADR-0384 — the team per agent, and its end when an agent is deleted.
       agentTeams: agentTeamStore,
       onOperatorTeamsInstall: noteOperatorTeamsInstall,
-      onOperatorTeamsInstallVoid: (agentId, targetId) => operatorInstallIntents.forget(agentId, 'teams', targetId),
+      onOperatorTeamsInstallVoid: (agentId, targetId, noteId) =>
+        operatorInstallIntents.forget(agentId, 'teams', targetId, noteId),
       teamCoupling: teamCoInvite,
       // A deleted agent's team edges are gone: whom a lead may ask and who is
       // reached through it in a room follow at once, as after a team edit.
