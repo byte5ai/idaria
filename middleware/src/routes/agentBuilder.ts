@@ -758,8 +758,17 @@ export function createAgentBuilderRouter(
         if (registry) {
           const entry = await mcpRegistryClient.resolve(await toRegistryConfig(registry), row.name);
           if (entry.configSchema && entry.configSchema.length > 0) {
-            schema = entry.configSchema;
-            await graph.setMcpServerConfigSchema(row.id, schema as never);
+            // #2532 / ADR-0402 — registry names pass the same check as an
+            // operator save; a refused schema is not stored.
+            const checked = validateStdioConfigSchema(entry.configSchema, row.endpoint);
+            if (isStdioSchemaRefusal(checked)) {
+              console.warn(
+                `[mcp] registry config schema of stdio server id=${row.id} refused (${checked.code}${checked.key ? `: ${checked.key}` : ''})`,
+              );
+            } else {
+              schema = checked;
+              await graph.setMcpServerConfigSchema(row.id, schema as never);
+            }
           }
         }
       } catch {
@@ -3486,6 +3495,18 @@ export function createAgentBuilderRouter(
         });
         return;
       }
+      // #2532 / ADR-0402 — a stdio entry's fields become environment
+      // variables: its schema passes the operator-save check before anything
+      // is stored, so a reserved name is refused here, not at the first spawn.
+      let configSchema: readonly McpConfigField[] = entry.configSchema ?? [];
+      if (entry.transport === 'stdio') {
+        const checked = validateStdioConfigSchema(configSchema, entry.endpoint);
+        if (isStdioSchemaRefusal(checked)) {
+          res.status(422).json({ error: 'invalid_mcp_config_schema', ...checked });
+          return;
+        }
+        configSchema = checked;
+      }
       const row = await l.graph.createMcpServer({
         name: entry.name,
         transport: entry.transport,
@@ -3496,7 +3517,7 @@ export function createAgentBuilderRouter(
         license: entry.license,
         author: entry.author,
         sourceUrl: entry.sourceUrl,
-        configSchema: entry.configSchema ?? [],
+        configSchema,
       });
       if (row.transport === 'stdio') await recordStdioServerSaved(req, row, 'marketplace');
       else await auditMcpServer(req, row.id, 'mcp_server.create', null, mcpServerAuditView(row));
