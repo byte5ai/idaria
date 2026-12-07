@@ -398,6 +398,24 @@ the call ([ADR-0393](adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md)).
   `SELECT name, config_schema FROM mcp_servers WHERE transport = 'stdio'` lists the keys.
 - Removing a stdio field, or clearing its secret flag, now deletes its Vault secret.
 
+## Next release — stdio MCP command lines take config values per argument (#2529–#2532)
+
+- A `{placeholder}` in a stdio command line is now filled into its own argument after the line
+  is split. A value with spaces or quotes stays one argument. A value can no longer stand for
+  several arguments: a command `server {args}` with `args = "--a --b"` now passes one argument
+  `--a --b`. Write each flag into the command line with its own placeholder instead. An
+  argument that only an empty optional value made empty is left out, as before.
+- When the config environment of a stdio server cannot be read (for example the Vault is not
+  reachable), no new process is started: Discover answers `502` with
+  `code: "config_env_unavailable"`, a tool call fails. A process that is already running is
+  still used.
+- Importing a stdio server from a registry checks its environment variables like a manual save:
+  a reserved or malformed name is refused with **422 `invalid_mcp_config_schema`** (`code`,
+  `key`) and nothing is stored. Discover answers the same for an earlier import whose registry
+  entry declares such a name.
+- The MCP server list carries `refusedEnvKeys` for every stored stdio key the check refuses.
+- No migration, no new environment variable.
+
 ## Next release — plugin UIs: no inline styles, no own page title (ADR 0367)
 
 - The plugin UI bundle (`/p/<id>/ui/…`) is served with `style-src 'self'`; `'unsafe-inline'`
