@@ -768,6 +768,9 @@ export function buildOrchestratorForAgent(
           disclose: (answer, input) => orchestrator.discloseCliAnswer(answer, input),
           // #1876 — learned plans and the answer cache are this agent's.
           agentSlug: config.agentId,
+          // ADR-0393 — every tool the triage runs is checked against this
+          // agent's own grants.
+          grants: orchestrator,
           // #2085 — every plan, new or cached, passes this agent's boundaries.
           checkPlan: dataPlanGuard,
           // Criterion 33 — and every summary, new or cached, before release.
@@ -1210,6 +1213,9 @@ export function buildOrchestratorForAgent(
       bundle: {
         agent: finalize(new CliChatAgent({
           dispatch,
+          // ADR-0393 — a CLI turn is this agent's turn, like an
+          // in-process one.
+          agentGrants: orchestrator,
           // #1102 — surface the choice card / follow-up chips / slot picker a
           // kernel-native tool scheduled this turn on the `done` event, so the
           // subscription-CLI path renders them like the API-key path.

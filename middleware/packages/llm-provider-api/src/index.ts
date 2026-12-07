@@ -17,6 +17,7 @@ export type {
   EffortLevel,
   FinishReason,
   ImagePart,
+  LlmAbortSignal,
   LlmErrorClassification,
   LlmErrorKind,
   LlmProvider,
