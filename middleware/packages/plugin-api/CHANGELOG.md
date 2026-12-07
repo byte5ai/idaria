@@ -8,6 +8,33 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 1.118.0 — 2026-12-07
+
+Additive type; `ToolsAccessor.invoke` is narrowed at runtime (ADR-0393, #2417).
+
+- `ToolsAccessor.invoke(name, input, options?)` and `ToolInvokeOptions` (`{ agentId? }`): a
+  system module names the agent a call runs for, with the `agents.id` it holds from
+  `AgentEnvelope.agentId`. The kernel then runs the tool only when that agent itself may call
+  it. Any other plugin that names an agent is refused. A kernel older than 1.118.0 ignores the
+  option.
+- `ctx.tools.invoke` runs a tool only inside a grant. The plugin's own tools run as before.
+  Inside a turn of an agent that holds the plugin, and for a system module in any turn, the
+  kernel asks whether that agent may call the tool itself (plugin grants,
+  `kernel:<capability>` grants, base-only for the instance default). For any other plugin in
+  that turn, and with no agent, no
+  kernel tool runs, and another plugin's tool needs that plugin in `depends_on` (directly or
+  through the dependency chain). A refused call rejects with an error named
+  `ToolInvokePermissionError`, like the `memory` refusal (#909).
+- The kernel tools bound to one agent never run through `invoke`: `ask_user_choice`,
+  `suggest_follow_ups`, `get_chat_participants`, `find_free_slots`, `book_meeting`,
+  `query_knowledge_graph`.
+- A plugin that only invokes its own tools, or tools the turn's agent holds, needs no change.
+- **System modules:** one that runs another plugin's tool for an agent outside that agent's
+  turn (a fast lane, a canvas refresh) must name the agent. Without it the call is refused.
+- **Services:** `nativeToolRegistry` and `orchestratorRegistry` resolve for bundled modules
+  only; for every other plugin `ctx.services.get` throws `ServiceNotDeclaredError`, whatever
+  the manifest declares, and `ctx.services.provide` refuses the names.
+
 ## 1.117.0 — 2026-12-05
 
 Additive (ADR-0391).

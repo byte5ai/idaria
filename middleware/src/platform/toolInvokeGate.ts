@@ -1,0 +1,144 @@
+/**
+ * ADR-0393 — the gate one plugin's `ctx.tools.invoke` passes: it gathers the
+ * facts of a call (who calls, for which agent) and asks the rule in
+ * `toolInvokeGrant.ts`. Built once per plugin context.
+ */
+
+import { KERNEL_NATIVE_TOOL_NAMES, currentActingAgent, currentAgentTurn } from '@idaria/orchestrator';
+
+import { effectiveKind, type PluginKind } from '../api/admin-v1.js';
+import {
+  decideToolInvoke,
+  toolInvokeRefusalMessage,
+  type AgentToolGrants,
+  type ToolInvokeAgent,
+} from './toolInvokeGrant.js';
+
+/**
+ * `ctx.tools.invoke` refused a call no grant covers (#909, ADR-0393).
+ * Kernel-local on purpose: no plugin-api export, so the public surface is
+ * unchanged; callers that need to tell it apart match on `name`.
+ */
+export class ToolInvokePermissionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ToolInvokePermissionError';
+  }
+}
+
+/** The slice of the orchestrator registry the gate reads. */
+export interface AgentGrantsRegistry {
+  getById(agentId: string): ServedAgent | undefined;
+}
+
+export interface ServedAgent {
+  readonly agent: { readonly id: string; readonly status: string };
+  readonly built: { readonly orchestrator: AgentToolGrants };
+}
+
+export interface ToolInvokeGateDeps {
+  readonly pluginId: string;
+  /** The kind in the catalogue entry of the INSTALLED plugin; `undefined`
+   *  when the catalogue does not know the plugin. Never taken from a call. */
+  readonly installedKind: PluginKind | undefined;
+  /** The plugin's `depends_on` chain, without the plugin itself. */
+  readonly dependsOn: readonly string[];
+  /** The registry of built agents, for an agent a system module names by id.
+   *  Resolved per call: it is published after the first plugins activate. */
+  readonly agentRegistry: () => AgentGrantsRegistry | undefined;
+  readonly warn: (line: string) => void;
+}
+
+/** The registration facts of the tool a call names. */
+export interface InvokedTool {
+  readonly agentId?: string;
+  readonly orchestratorScope?: string;
+}
+
+export interface ToolInvokeGate {
+  /**
+   * Throws when the plugin names an agent it may not name. Asked before any
+   * tool is looked at, so the answer is the same for every tool name.
+   */
+  assertMayNameAgent(toolName: string, namedAgentId: unknown): void;
+  /** Throws unless a grant covers running `tool` (ADR-0393). */
+  assertCovered(toolName: string, tool: InvokedTool, namedAgentId: unknown): void;
+}
+
+/**
+ * Kernel tools whose registry handler is late-bound to the instances of the
+ * most recently built agent (`registerKernelNativeTools`). Run through the
+ * registry, they would act on that agent's state, not on the agent the call
+ * runs for, so `tools.invoke` never runs them. (`memory` is among them and is
+ * routed to the caller's own scope before the gate is asked.)
+ */
+const AGENT_BOUND_KERNEL_TOOLS: ReadonlySet<string> = new Set(KERNEL_NATIVE_TOOL_NAMES);
+
+export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
+  const { pluginId } = deps;
+  const callerIsSystemModule =
+    deps.installedKind !== undefined && effectiveKind(deps.installedKind) === 'system-module';
+  const callerDependsOn: ReadonlySet<string> = new Set(deps.dependsOn);
+
+  const agentOf = (namedAgentId: unknown): ToolInvokeAgent => {
+    if (namedAgentId !== undefined) {
+      // Same answer as `agentEnvelope@1`: an enabled agent the registry
+      // serves, by its `agents.id`. Anything else names nobody.
+      const active =
+        typeof namedAgentId === 'string' && namedAgentId.trim().length > 0
+          ? deps.agentRegistry()?.getById(namedAgentId)
+          : undefined;
+      const serves =
+        active !== undefined && active.agent.id === namedAgentId && active.agent.status === 'enabled';
+      return { kind: 'named', grants: serves ? active.built.orchestrator : undefined };
+    }
+    // Only what the kernel itself established counts: the agent kernel code
+    // acts for (its fast lane), else the agent whose turn the kernel opened.
+    // The turn scope is no authority for either.
+    const acting = currentActingAgent();
+    if (acting !== undefined) return { kind: 'acting', grants: acting };
+    const turn = currentAgentTurn();
+    return turn !== undefined ? { kind: 'turn', grants: turn.grants } : { kind: 'none' };
+  };
+
+  // A system module built before plugin-api 1.118.0 runs tools for an agent
+  // without naming it and is refused. Said once per activation, with
+  // what to do, so the cause is in the log and not only in the plugin's own
+  // handling of the rejection. Plugin and tool name only, never the input.
+  let warnedAgentNotNamed = false;
+  const warnAgentNotNamedOnce = (toolName: string): void => {
+    if (warnedAgentNotNamed) return;
+    warnedAgentNotNamed = true;
+    deps.warn(
+      `[plugins] system module '${pluginId}' ran '${toolName}' through ctx.tools.invoke without naming the agent it acts for; the call was refused (ADR-0393). Update the plugin to a version built for @idaria/plugin-api 1.118.0 or later. Further refusals of this plugin are not logged.`,
+    );
+  };
+
+  return {
+    assertMayNameAgent(toolName, namedAgentId) {
+      if (namedAgentId === undefined || callerIsSystemModule) return;
+      throw new ToolInvokePermissionError(
+        toolInvokeRefusalMessage(pluginId, toolName, 'naming_an_agent_not_allowed'),
+      );
+    },
+    assertCovered(toolName, tool, namedAgentId) {
+      const decision = decideToolInvoke({
+        callerPluginId: pluginId,
+        callerIsSystemModule,
+        callerDependsOn,
+        tool: {
+          name: toolName,
+          ownerPluginId: tool.agentId,
+          orchestratorScope: tool.orchestratorScope,
+          boundToAgentInstance: tool.agentId === undefined && AGENT_BOUND_KERNEL_TOOLS.has(toolName),
+        },
+        agent: agentOf(namedAgentId),
+      });
+      if (decision.allowed) return;
+      if (decision.reason === 'system_module_names_no_agent') warnAgentNotNamedOnce(toolName);
+      throw new ToolInvokePermissionError(
+        toolInvokeRefusalMessage(pluginId, toolName, decision.reason),
+      );
+    },
+  };
+}

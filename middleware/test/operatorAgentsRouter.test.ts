@@ -1792,7 +1792,7 @@ describe('createOperatorAgentsRouter', () => {
     assert.equal(askedBody['change'], 'member_grant');
     assert.deepEqual(askedBody['leads'], ['management']);
     assert.deepEqual(askedBody['exposed'], [
-      { member: 'hr', grants: [`plugin:${TWO_SYSTEMS[1]}`], systems: [{ key: `plugin:${TWO_SYSTEMS[1]}`, name: 'Web search' }] },
+      { member: 'hr', grants: [`plugin:${TWO_SYSTEMS[1]}`], systems: [{ key: `plugin:${TWO_SYSTEMS[1]}`, name: 'Web search', read: true, write: true }] },
     ]);
     assert.equal((await store.listAgentPlugins(late.id)).length, 0, 'nothing was written');
     assert.deepEqual((askedBody['changes'] as { change: string }[]).map((c) => c.change), ['member_grant']);
@@ -3562,6 +3562,26 @@ describe('createOperatorAgentsRouter', () => {
     assert.equal(res.status, 202);
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.deepEqual(couplingCalls, [`install void:${agent.id}:bbbbbbbb-0000-4000-8000-000000000002`]);
+  });
+
+  it('#2459 N4: POST /:slug/teams voids the note when the run ends without installing, keeps it when it installs', async () => {
+    const agent = await store.createAgent({ slug: 'sales', name: 'Sales' });
+    seedIdentity(agent.id, { state: 'catalog_uploaded', teamId: null });
+    teamsRunner.enqueueResult = { status: 'failed', agentId: agent.id, reason: 'error', detail: 'graph said no' };
+    const post = () =>
+      fetch(`${baseUrl}/sales/teams`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ team_id: 'bbbbbbbb-0000-4000-8000-000000000002' }),
+      });
+    assert.equal((await post()).status, 202);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(couplingCalls, [`install void:${agent.id}:bbbbbbbb-0000-4000-8000-000000000002`]);
+    couplingCalls.length = 0;
+    teamsRunner.enqueueResult = { status: 'installed', agentId: agent.id };
+    assert.equal((await post()).status, 202);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(couplingCalls, [], 'an install that happened keeps the note');
   });
 
   it('POST /:slug/teams is idempotent for the team the agent is already installed in', async () => {

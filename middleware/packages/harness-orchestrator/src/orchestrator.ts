@@ -440,6 +440,8 @@ function messagesCarryImages(messages: ReadonlyArray<{ content: unknown }>): boo
 import { steeringBus } from './steeringBus.js';
 import { MEMORY_TOOL_NAME } from './registry/subAgentMemoryTool.js';
 import {
+  openAgentTurn,
+  runGeneratorInAgentTurn,
   turnClock,
   turnContext,
   type TurnContextValue,
@@ -6139,7 +6141,7 @@ export class Orchestrator {
   private async bindTurnMemoryForTurn(input: ChatTurnInput): Promise<TurnMemoryBinding> {
     const binding = await this.resolveTurnMemory(input);
     // Publish the graph boundary for reads outside the kernel's own recall
-    // (the plugin `KnowledgeGraphAccessor`).
+    // (`TurnContextValue.graphReadScope` names the readers).
     const box = turnContext.current()?.graphReadScope;
     if (box) box.value = this.graphReadScopeFor(binding, input);
     return binding;
@@ -6433,7 +6435,9 @@ export class Orchestrator {
     // #2085 — the turn's side-channel data, put on the result below.
     const dataSideChannel = this.dataCollectorFor(boundLedger);
     const floorFields = this.audienceFloorFor(input, parent, runTraceUserId);
-    const core = await turnContext.run(
+    // ADR-0393 — this agent's turn, as the kernel knows it; ends with it.
+    const agentTurn = openAgentTurn(this);
+    const core = await agentTurn.run(async () => turnContext.run(
       {
         turnId,
         // #2376 — date and start instant frozen from one reading; #2379 /
@@ -6642,7 +6646,7 @@ export class Orchestrator {
         }
         return result;
       }),
-    );
+    )).finally(() => agentTurn.end());
     return withSideChannelData(core, dataSideChannel);
   }
 
@@ -8621,6 +8625,8 @@ export class Orchestrator {
       channelTurnMcpUserKey(input, turnOwner);
 
     const streamFloorFields = this.audienceFloorFor(input, parent, runTraceUserId);
+    // ADR-0393 — this agent's turn, as the kernel knows it; ends with it.
+    const agentTurn = openAgentTurn(this);
     const context: TurnContextValue = {
       turnId,
       // #2376 / #2379 (ADR-0350) — one reading, in the speaker's zone if known.
@@ -8676,21 +8682,26 @@ export class Orchestrator {
     // `input` is re-bound above (envelope normalisation); capture the final
     // value so the body cannot observe the pre-normalisation message.
     const turnInput = input;
-    yield* turnContext.runGenerator(context, () =>
-      this.chatStreamInContext({
-        input: turnInput,
-        turnId,
-        sessionId,
-        mcpInputReply,
-        callerInput,
-        holdPrivacyFinalize,
-        toolReplayLedger,
-        ...(bound ? { bound } : {}),
-        ...(privacyHandle ? { privacyHandle } : {}),
-        ...(observer ? { observer } : {}),
-        ...(screeningBlocked ? { screeningBlocked } : {}),
-      }),
-    );
+    try {
+      yield* runGeneratorInAgentTurn(agentTurn, context, () =>
+        this.chatStreamInContext({
+          input: turnInput,
+          turnId,
+          sessionId,
+          mcpInputReply,
+          callerInput,
+          holdPrivacyFinalize,
+          toolReplayLedger,
+          ...(bound ? { bound } : {}),
+          ...(privacyHandle ? { privacyHandle } : {}),
+          ...(observer ? { observer } : {}),
+          ...(screeningBlocked ? { screeningBlocked } : {}),
+        }),
+      );
+    } finally {
+      // ADR-0393 — what the turn left running is not the agent's any more.
+      agentTurn.end();
+    }
   }
 
   /**
@@ -11627,6 +11638,16 @@ export class Orchestrator {
         baseModulesOnly: this.isBaseModulesOnly(),
       });
     }
+    if (this.isBaseModulesOnly()) return false;
+    return this.isPluginGranted(pluginId);
+  }
+
+  /**
+   * ADR-0393 — does this agent hold the plugin, so that the plugin's code acts
+   * inside the agent's envelope in the agent's turn? Same answer as the grant
+   * check of one of the plugin's tools, without a tool name.
+   */
+  holdsPlugin(pluginId: string): boolean {
     if (this.isBaseModulesOnly()) return false;
     return this.isPluginGranted(pluginId);
   }

@@ -49,6 +49,7 @@ import {
   labelSummary,
   runAsConsultation,
   speakerFor,
+  outsideAgentTurn,
   turnContext,
   unionLabels,
   violationSummary,
@@ -400,8 +401,12 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
     };
     try {
       return await Promise.race([
-        turnContext.run(outer, () =>
-          runAsConsultation(scope, () => entry.built.bundle.agent.chat(turn)),
+        // ADR-0393 — the consulted agent's work is its own from the first
+        // step, never the asker's: its turn opens inside, as its own.
+        outsideAgentTurn(() =>
+          turnContext.run(outer, () =>
+            runAsConsultation(scope, () => entry.built.bundle.agent.chat(turn)),
+          ),
         ),
         deadline,
       ]);

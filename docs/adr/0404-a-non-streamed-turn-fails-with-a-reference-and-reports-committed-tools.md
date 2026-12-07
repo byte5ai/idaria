@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-07
 - **Deciders:** Marcel Wege (owner, chose "one core change with an ADR" on 2026-12-07);
