@@ -10813,8 +10813,10 @@ durch den Web-Sender unten.
   accountId }`; die Web-UI (`idaria-admin`, `chat-sessions.ts`) speichert Chats unter
   `idaria-chat-sessions:<instanceId>:<accountId>` und schickt bei jedem PUT
   `X-Idaria-Instance`. Ein PUT mit fremder Id → `409 instance_mismatch`, ohne Header
-  unverändert. Ein nur-lokaler Chat wird nur gepusht, wenn er nie bestätigt wurde
-  (`ackedBy` fehlt); ein bestätigter, den der Server nicht mehr hat, wird verworfen. Der
+  angenommen wie bisher; die Antwort nennt `instanceId` und `accountId`. Ohne Listenantwort
+  zeigt die UI keinen Cache. Ein nur-lokaler Chat wird nur gepusht, wenn er nie bestätigt
+  wurde (`ackedBy` fehlt); ein bestätigter, den der Server nicht mehr listet, wird nach einem
+  404 auf `GET …/:id` verworfen. Der
   alte Schlüssel `odoo-bot-chat-sessions` wird einmal übernommen (nur Ids, die der Server
   kennt) und dann gelöscht.
 - **Per-Session-Lock, modulweit, nur in-process.** Append, Merge-Save,

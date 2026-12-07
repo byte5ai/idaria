@@ -460,7 +460,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
         legacyOwner: await legacyOwner(),
       });
       const { ownerUserId: _owner, ...session } = stored;
-      res.json({ ok: true, session, ...(instanceId ? { instanceId } : {}) });
+      res.json({ ok: true, session, ...(instanceId ? { instanceId } : {}), accountId: viewer });
     } catch (err) {
       if (err instanceof InvalidSessionIdError) {
         res.status(400).json({ error: 'invalid_id' });

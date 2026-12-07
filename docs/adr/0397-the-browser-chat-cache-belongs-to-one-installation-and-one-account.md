@@ -52,22 +52,28 @@ Chosen option: **A+B**, with a kernel-side check of the installation on every ca
    (`accountId` is the caller's own `users.id`, as in `/auth/me`). `PUT /api/chat/sessions/:id`
    accepts the header `X-Idaria-Instance`; a value other than this installation's id answers
    `409 instance_mismatch` and stores nothing. A `PUT` without the header is unchanged (older
-   UI builds, API callers). A successful `PUT` answers with `instanceId`. A failed id read fails
-   closed (500 on list and on a `PUT` that names an installation).
+   UI builds, API callers). A successful `PUT` answers with `instanceId` and `accountId`; the
+   UI reloads when either differs from the identity its cache belongs to. A failed id read
+   fails closed (500 on the list and on every `PUT`).
 3. **Cache key.** The UI stores chats under `idaria-chat-sessions:<instanceId>:<accountId>` and
    the active tab under `idaria-chat-active-id:<instanceId>:<accountId>`. It reads the cache
-   only after the list named the installation and the account. When the list fails (server
-   unreachable), it shows the cache of the last confirmed key; every write from it still carries
-   the header, so a different installation behind the address refuses it.
+   only after the list named the installation and the account. Without that answer (server
+   unreachable or failing, or a kernel from before this change) it shows and writes no cache:
+   a remembered identity could be another installation's or another account's. Once an
+   installation is confirmed, the caches of other installations in this browser are removed.
 4. **Acknowledgement.** A cached chat records `ackedBy`, the installation that stored it (from
    the `PUT` answer, or because it was read from the server). On load, a chat only the browser
    has is pushed **only when it was never acknowledged** (its first `PUT` failed). A chat that
-   was acknowledged and is no longer on the server was deleted, purged or lost with a restore;
-   it is dropped from the cache, not pushed back. Chats both sides have keep the existing
+   was acknowledged and is no longer listed is read once more: a `404` means it was deleted,
+   purged or lost with a restore, and it is dropped from the cache, not pushed back; otherwise
+   (the list skipped an unreadable file, or the read failed) the local copy stays, unpushed.
+   The reconcile's `PUT`s start only after its result is committed, so their acknowledgement
+   is recorded. Chats both sides have keep the existing
    catch-up rules (#1071).
 5. **The existing unkeyed cache** (`odoo-bot-chat-sessions`): on the first load after the
    upgrade, chats whose id the server lists for this account are taken over as acknowledged;
-   the rest is dropped without a push, and the old keys are removed. The cost is a chat whose
+   the rest is dropped without a push, and the old keys (`odoo-bot-chat-sessions`,
+   `odoo-bot-chat-active-id`, `odoo-bot-scope`) are removed. The cost is a chat whose
    very first `PUT` had failed before the upgrade, once per browser.
 6. **No import.** Carrying chats to another installation is not offered. Chats that already
    crossed over are deleted in the UI by their owner; no operator tool.
@@ -75,14 +81,26 @@ Chosen option: **A+B**, with a kernel-side check of the installation on every ca
 ### Consequences
 
 - 🟢 **Good:** A browser never writes one installation's chats into another, also from a tab
-  that stays open across a reinstall (the kernel refuses the write, not only the UI).
+  with this UI that stays open across a reinstall (the kernel refuses the write, not only the UI).
 - 🟢 **Good:** Two accounts in one browser on one installation no longer see each other's
   cached chats (closes the residual named in ADR-0180's consequences).
 - 🟢 **Good:** A chat deleted on another device or by a memory purge (ADR-0120/0186) is no
   longer resurrected by a browser that still has it cached.
 - 🔴 **Bad:** Restoring an older backup drops, from each browser's cache, the chats created
   after that backup; they are not pushed back into the restored installation.
-- 🔴 **Bad:** One-time loss of never-acknowledged chats in the old unkeyed cache on upgrade.
+- 🔴 **Bad:** One-time loss of never-acknowledged chats in the old unkeyed cache on upgrade,
+  and of never-acknowledged chats cached for another installation when the browser switches.
+- 🔴 **Bad (residual):** A `PUT` without the header is still accepted, so a tab running a UI
+  build from before this change, left open across a reinstall, can still write its cached chat.
+  The window closes when that tab reloads. Refusing header-less creates is a later step once no
+  older UI is in use. The chat turn route (`POST /api/chat/stream`) carries no history and is
+  not checked.
+- 🔴 **Bad (residual):** Caches of other accounts of the same installation stay in the browser
+  until the error page's reset; signing out does not clear them (follow-up).
+- 🔴 **Bad:** Without a list answer the chat page shows no cached chats (before, it showed the
+  whole browser cache offline); a turn needs the server anyway.
+- ⚪ **Neutral:** The id is read once per process. Restoring another installation's dump into a
+  running kernel needs a restart, which a restore does anyway.
 - ⚪ **Neutral:** The desktop app (ADR-0154) does not share an origin with a Docker install:
   its UI runs in Electron's own storage partition at `127.0.0.1:<free port>` chosen per start.
   The keyed cache also makes a port reuse between starts harmless.

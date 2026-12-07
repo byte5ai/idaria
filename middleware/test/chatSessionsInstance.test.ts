@@ -90,8 +90,9 @@ describe('#2461 — chat routes and the installation id', () => {
   it('stores a write meant for this installation and acknowledges it with the id', async () => {
     const res = await put('tab-a', HERE);
     assert.equal(res.status, 200);
-    const body = (await res.json()) as { ok: boolean; instanceId?: string };
+    const body = (await res.json()) as { ok: boolean; instanceId?: string; accountId?: string };
     assert.equal(body.instanceId, HERE);
+    assert.equal(body.accountId, ANNA);
     assert.ok(await store.get('tab-a'));
   });
 
