@@ -172,7 +172,7 @@ import {
   type AgentPersonaFamilySource,
 } from '../services/agentIdentityPrompt.js';
 import { personaBaseline } from '../plugins/personaDelta.js';
-import { broadReachLock } from '../agents/broadReachLock.js';
+import { withBroadReachLock } from '../agents/broadReachLock.js';
 
 /**
  * Phase B — minimal projection of a plugin's catalog entry surfaced to the
@@ -2706,7 +2706,7 @@ export function createOperatorAgentsRouter(
     }
   });
 
-  router.post('/onboarding/first-agent', broadReachLock, async (req: Request, res: Response) => {
+  router.post('/onboarding/first-agent', withBroadReachLock(async (req: Request, res: Response) => {
     const live = svc();
     if (!live) return unavailable(res);
     try {
@@ -2772,7 +2772,7 @@ export function createOperatorAgentsRouter(
     } catch (err) {
       badRequest(res, err);
     }
-  });
+  }));
 
   // ── reach of one agent (#2054, spec 2042 §5.7) ──────────────────────
   // Every connected system the agent can read or write through its grants
@@ -4153,7 +4153,7 @@ export function createOperatorAgentsRouter(
   //   row exists          → upsert with the CURRENT config, new enabled flag
   //   missing + enabled   → assign (empty config, like a fresh multi-select add)
   //   missing + disabled  → 404 plugin_not_assigned (nothing to disable)
-  router.patch('/:slug/plugins', broadReachLock, async (req: Request, res: Response) => {
+  router.patch('/:slug/plugins', withBroadReachLock(async (req: Request, res: Response) => {
     const live = svc();
     if (!live) return unavailable(res);
     try {
@@ -4214,7 +4214,7 @@ export function createOperatorAgentsRouter(
     } catch (err) {
       badRequest(res, err);
     }
-  });
+  }));
 
   // ── per-agent grant read model (W0c, #861) ──────────────────────────
   // One response for the agent detail page: the agent's `agent_tool_grants`
@@ -5366,7 +5366,7 @@ export function createOperatorAgentsRouter(
   });
 
   // ── replace plugins ─────────────────────────────────────────────────
-  router.put('/:slug/plugins', broadReachLock, async (req: Request, res: Response) => {
+  router.put('/:slug/plugins', withBroadReachLock(async (req: Request, res: Response) => {
     const live = svc();
     if (!live) return unavailable(res);
     try {
@@ -5460,7 +5460,7 @@ export function createOperatorAgentsRouter(
     } catch (err) {
       badRequest(res, err);
     }
-  });
+  }));
 
   // ── replace bindings ────────────────────────────────────────────────
   router.put('/:slug/bindings', async (req: Request, res: Response) => {
@@ -5718,7 +5718,7 @@ export function createOperatorAgentsRouter(
   // Who may use the agent (everyone, or named people and groups) and in
   // which channels (all, or the listed channel types). A fresh agent is
   // available to nobody until this is set.
-  router.put('/:slug/availability', broadReachLock, async (req: Request, res: Response) => {
+  router.put('/:slug/availability', withBroadReachLock(async (req: Request, res: Response) => {
     const live = svc();
     if (!live) return unavailable(res);
     try {
@@ -5775,7 +5775,7 @@ export function createOperatorAgentsRouter(
     } catch (err) {
       badRequest(res, err);
     }
-  });
+  }));
 
   return router;
 }

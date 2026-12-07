@@ -10,7 +10,7 @@ import type { Server } from 'node:http';
 
 import express from 'express';
 
-import { acquireBroadReachLock, broadReachLock } from '../src/agents/broadReachLock.js';
+import { acquireBroadReachLock, withBroadReachLock } from '../src/agents/broadReachLock.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 
 describe('#2459 N6a — broad-reach lock', () => {
@@ -34,15 +34,21 @@ describe('#2459 N6a — broad-reach lock', () => {
     let grants = 0;
     const seen: number[] = [];
     const app = express();
-    app.post('/write', broadReachLock, async (_req, res) => {
-      seen.push(grants);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      grants += 1;
-      res.json({ ok: true });
-    });
-    app.post('/early', broadReachLock, (_req, res) => {
-      res.status(409).json({ refused: true });
-    });
+    app.post(
+      '/write',
+      withBroadReachLock(async (_req, res) => {
+        seen.push(grants);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        grants += 1;
+        res.json({ ok: true });
+      }),
+    );
+    app.post(
+      '/early',
+      withBroadReachLock(async (_req, res) => {
+        res.status(409).json({ refused: true });
+      }),
+    );
     const server: Server = await listenLoopback(app);
     const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
     try {
@@ -58,5 +64,52 @@ describe('#2459 N6a — broad-reach lock', () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+
+  it('a client that disconnects does not release the lock while its handler runs', async () => {
+    const order: string[] = [];
+    let finishFirst!: () => void;
+    const first = withBroadReachLock(async () => {
+      order.push('check A');
+      await new Promise<void>((resolve) => {
+        finishFirst = resolve;
+      });
+      order.push('write A');
+    });
+    const second = withBroadReachLock(async () => {
+      order.push('check B');
+    });
+    const fakeRes = {} as never;
+    const a = first({} as never, fakeRes);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const b = second({} as never, fakeRes);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    finishFirst();
+    await Promise.all([a, b]);
+    assert.deepEqual(order, ['check A', 'write A', 'check B']);
+  });
+
+  it('a handler that hangs releases the lock after the maximum hold time', async () => {
+    // The lock's own timer is unref'd; keep the loop alive for the test.
+    const keepAlive = setInterval(() => undefined, 5);
+    try {
+      const hung = await acquireBroadReachLock(20);
+      void hung;
+      const started = Date.now();
+      const next = await acquireBroadReachLock();
+      next();
+      assert.ok(Date.now() - started >= 15);
+    } finally {
+      clearInterval(keepAlive);
+    }
+  });
+
+  it('a handler that throws releases the lock', async () => {
+    const failing = withBroadReachLock(async () => {
+      throw new Error('boom');
+    });
+    await assert.rejects(failing({} as never, {} as never), /boom/);
+    const next = await acquireBroadReachLock();
+    next();
   });
 });

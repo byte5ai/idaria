@@ -46,7 +46,7 @@ function decodeSegment(segment: string): string {
   }
 }
 import { splitExpectedRevision } from './operatorAgents.js';
-import { broadReachLock } from '../agents/broadReachLock.js';
+import { withBroadReachLock } from '../agents/broadReachLock.js';
 
 export interface OperatorAgentTeamsRouterOptions {
   readonly getConfigStore: () =>
@@ -342,7 +342,7 @@ export function createOperatorAgentTeamsRouter(options: OperatorAgentTeamsRouter
     }
   });
 
-  router.put('/agents/:slug/team/members/:member', broadReachLock, async (req, res) => {
+  router.put('/agents/:slug/team/members/:member', withBroadReachLock(async (req, res) => {
     try {
       const { expected, rest } = splitExpectedRevision(req.body ?? {});
       const body = AddMemberBodySchema.parse(rest ?? {});
@@ -429,7 +429,7 @@ export function createOperatorAgentTeamsRouter(options: OperatorAgentTeamsRouter
     } catch (err) {
       fail(res, err);
     }
-  });
+  }));
 
   router.delete('/agents/:slug/team/members/:member', async (req, res) => {
     try {

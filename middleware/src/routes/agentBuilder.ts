@@ -152,7 +152,7 @@ import {
 import type { AgentTeamStore } from '../agentTeams/agentTeamStore.js';
 import { NO_TEAM, teamViewOf, type AgentTeamView } from '../agentTeams/teamView.js';
 import type { PublicMcpKeyBindingAdminStore } from '../mcp/publicMcpKeyBindingsAdmin.js';
-import { broadReachLock } from '../agents/broadReachLock.js';
+import { withBroadReachLock } from '../agents/broadReachLock.js';
 
 /** Fields a working-mode request could use to bring an identity along. */
 const WORKING_MODE_IDENTITY_FIELDS = [
@@ -999,7 +999,7 @@ export function createAgentBuilderRouter(
   });
 
   // ── edges ──────────────────────────────────────────────────────────────
-  router.post('/agents/:slug/graph/edges', broadReachLock, async (req: Request, res: Response) => {
+  router.post('/agents/:slug/graph/edges', withBroadReachLock(async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     try {
@@ -1025,7 +1025,7 @@ export function createAgentBuilderRouter(
     } catch (err) {
       fail(res, err);
     }
-  });
+  }));
 
   router.delete(
     '/agents/:slug/graph/edges/:id',
@@ -2448,7 +2448,7 @@ export function createAgentBuilderRouter(
   /** Server-level grant (issue #458): explicit and auditable, never ambient.
    *  Per-tool safety comes from the dispatch guard, which applies to plugin
    *  calls unchanged (unscanned or unacked-risk tools are denied). */
-  router.put('/plugin-mcp-grants', broadReachLock, async (req: Request, res: Response) => {
+  router.put('/plugin-mcp-grants', withBroadReachLock(async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     try {
@@ -2495,7 +2495,7 @@ export function createAgentBuilderRouter(
     } catch (err) {
       fail(res, err);
     }
-  });
+  }));
 
   router.delete('/plugin-mcp-grants', async (req: Request, res: Response) => {
     const l = live(res);
@@ -2955,7 +2955,7 @@ export function createAgentBuilderRouter(
    *  (`mcp_servers.delegation`, resolved at dispatch by `resolveMcpUserKey`) —
    *  a true per-assignment mode would need a schema migration, so the response
    *  reports the actual scope via `delegationScope: 'server'`. */
-  router.put('/mcp-grants', broadReachLock, async (req: Request, res: Response) => {
+  router.put('/mcp-grants', withBroadReachLock(async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     try {
@@ -3100,7 +3100,7 @@ export function createAgentBuilderRouter(
     } catch (err) {
       fail(res, err);
     }
-  });
+  }));
 
   router.delete('/mcp-grants/:grantId', async (req: Request, res: Response) => {
     const l = live(res);
