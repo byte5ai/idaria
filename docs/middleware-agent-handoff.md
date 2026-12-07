@@ -1234,6 +1234,36 @@ Setup-Feld-PATCH antwortete mit Key-Namen, die Store-Seite zeigte "✓ Saved".
   RequiresWizard nennt am Ende die Schritte, die installiert, aber nicht
   gestartet sind.
 
+### Kernel-Capabilities ohne Agent: Operator-Grant pro Plugin (ADR-0407, #2417)
+
+Ein Plugin, das ein Kernel-Tool über `ctx.tools.invoke` **ohne** Agent ausführen will (Job,
+Route), fragt danach in `permissions.kernel_capabilities` (Grant-Ids `kernel:<capability>`).
+Die Anfrage gewährt nichts; erst der Operator bestätigt pro Capability.
+
+- **Freigebbar** ist nur, was `AGENTLESS_GRANTABLE_KERNEL_CAPABILITIES`
+  (`platform/pluginKernelCapabilityGrants.ts`) nennt: heute nur `kernel:sandbox`. Alles andere
+  verwirft der Loader mit Warnung (`parseKernelCapabilitiesDeclaration`); Begründung je
+  Capability im ADR.
+- **Grant:** dritte Grant-Art der einen Consent-Oberfläche `GET|PUT
+  /api/v1/admin/runtime/installed/:id/grants`: `declared.kernel_capabilities`,
+  `granted.kernel_capabilities` (deklariert ∩ gewährt), `orphaned_kernel_capabilities`,
+  `kernel_capability_details` (Name + Tools), `missing[]` mit `kind: 'kernel_capability'`.
+  PUT `{ kernel_capabilities: [...] }` ist die vollständige Menge (fehlender Eintrag = Widerruf);
+  nicht deklariert → 400 `runtime.kernel_capability_not_declared`, ohne Datenbank → 503
+  `runtime.kernel_capabilities_unavailable`. Audit `plugin.grants_change` mit
+  `kernel_capabilities` in `before`/`after`. Ein fehlender Grant lässt die Aktivierung nicht
+  scheitern.
+- **Speicher:** Tabelle `plugin_kernel_capability_grants` (Migration 0137), Store
+  `platform/pluginKernelCapabilityGrantStore.ts` (lesend fail-closed, late-bound über
+  `graphPool`).
+- **Update:** fordert die neue Version eine Capability an, die die installierte nicht hatte,
+  verlangt der Ingest die Update-Bestätigung (`package.archetype_confirmation_required`, Grund
+  `adds_kernel_capabilities`, `details.kernel_capabilities`). Die Bestätigung gewährt nichts.
+  Grants, die die neue Version nicht mehr deklariert, löscht der Ingest vor dem Tausch (Schritt
+  `9a''`) und die Aktivierung beim Lesen (`readKernelCapabilityGrant`); eine spätere Version,
+  die wieder fragt, wird neu gefragt.
+- **Deinstallation** löscht alle Kernel-Capability-Grants des Plugins (`InstallService.purgeGrants`).
+
 ### Keyless-Provider werden wirklich geprüft (#1460)
 
 `requiresApiKey: false` (Ollama, vLLM) hieß bisher "verified" ohne Request —
@@ -4894,7 +4924,7 @@ Postgres `test/auth/loginAccountFold.pg.test.ts`; UI
   UI: `/admin/audit`.
 - **Neue Aktionen:** `auth.login_failed` (erster Fehlversuch je Konto + Client und
   Minute, `auth/loginFailureAudit.ts`, Systemakteur; Konto nur als aufgelöste
-  `users`-Zeile, nie der eingetippte Text), `plugin.grants_change` (jede Änderung an Public-Path- oder SQL-Consent,
+  `users`-Zeile, nie der eingetippte Text), `plugin.grants_change` (jede Änderung an Public-Path-, SQL- oder Kernel-Capability-Consent, ADR-0407,
   `before`/`after` = gewährte Menge, `routes/runtimeGrants.ts`), `plugin.install`
   (Install-Wizard endet in `active`/`errored`) und `plugin.uninstall` (mit den Grants,
   die mit dem Plugin gehen, `routes/install.ts`).

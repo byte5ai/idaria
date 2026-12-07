@@ -1343,6 +1343,25 @@ A typed reply is turned into a `card_answer` only for a question the receiving i
 
 Explicit addressing by agent id (`metadata.agentId`, canvas and UI pickers) goes through `ChannelResolver.resolveAgent`: the agent is checked like any routing target (status, tombstone, channel and sender availability). A refusal is answered by the management layer as a `system` notice naming the agent. It never becomes another agent, and a platform without `resolveAgent` refuses the turn. A provisioned bot identity on the channel key outranks the id, so a bot never answers for another agent (`test/channelResolverExplicitAgent.test.ts`, `test/dispatcherAgentAddressing.test.ts`).
 
+### Kernel capabilities a plugin runs without an agent: operator grant only (ADR-0407, #2417)
+
+`ctx.tools.invoke` runs no kernel tool for a call that runs for no agent (ADR-0393). The one
+exception is an operator grant: a plugin asks in `permissions.kernel_capabilities`, and the
+operator grants each capability for that plugin on its consent surface
+(`PUT …/runtime/installed/:id/grants`, `plugin.grants_change` audit row).
+
+- The declaration grants nothing. Only capabilities on the hand-kept list
+  `AGENTLESS_GRANTABLE_KERNEL_CAPABILITIES` can be declared (today `kernel:sandbox`); a
+  capability without a defined owner for a call without a turn is never grantable.
+- In effect is declared ∩ granted, read when the plugin's context is built. A grant whose
+  declaration is gone is deleted at the next update ingest or activation, so a confirmation
+  never carries over to a later version that asks again. An update that adds a capability
+  needs the update confirmation, which grants nothing; uninstall deletes every grant.
+- Inside an agent's call the agent's grants decide alone; the plugin's grant does not widen
+  them. Agent-bound kernel tools and `modelDispatchOnly` tools stay refused.
+- A granted sandbox call runs in a sandbox of the plugin's own (`plugin:<id>`), never in the
+  container shared by callers without a turn and never in an agent's.
+
 ## 4a. Third-party npm dependencies: audit gate, Dependabot scope, the desktop runtime
 
 Plugins are operator-curated (§4); the npm dependencies of the kernel, the
