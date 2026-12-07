@@ -5,6 +5,12 @@ import { after, before, describe, it } from 'node:test';
 import { providerApiKeyVaultKey } from '@idaria/llm-provider';
 import express from 'express';
 
+import { commonPasswordsOf } from '../../src/auth/commonPasswords.js';
+import {
+  createPasswordPolicy,
+  relaxedPasswordPolicy,
+  type PasswordPolicy,
+} from '../../src/auth/passwordPolicy.js';
 import { LocalPasswordProvider } from '../../src/auth/providers/LocalPasswordProvider.js';
 import { ProviderRegistry } from '../../src/auth/providerRegistry.js';
 import { createAuthRouter } from '../../src/routes/auth.js';
@@ -209,6 +215,8 @@ async function startHarness(opts: {
   setupToken?: string;
   /** Register the local password provider (default true). */
   withLocalProvider?: boolean;
+  /** The password policy; relaxed unless a test is about the strict one. */
+  passwordPolicy?: PasswordPolicy;
 }): Promise<Harness> {
   const store = new InMemoryUserStore();
   const vault = new InMemoryVault();
@@ -238,6 +246,7 @@ async function startHarness(opts: {
       defaultReturnPath: '/',
       setupAllowed: opts.setupAllowed ?? true,
       ...(opts.setupToken !== undefined ? { setupToken: opts.setupToken } : {}),
+      passwordPolicy: opts.passwordPolicy ?? relaxedPasswordPolicy(),
       vault,
       reactivate: async (agentId: string) => {
         reactivateCalls.push(agentId);
@@ -829,6 +838,90 @@ describe('POST /api/v1/auth/setup — the shared password policy', () => {
       assert.equal(res.setCookie, null);
       assert.equal(h.store.firstAdminCalls, 0, 'refused before the create');
       assert.equal(h.store.rows.length, 0);
+    } finally {
+      await stopHarness(h);
+    }
+  });
+});
+
+describe('POST /api/v1/auth/setup — the strict password policy (ADR 0396)', () => {
+  const strict = createPasswordPolicy({
+    mode: 'strict',
+    commonPasswords: commonPasswordsOf(['correcthorsebatterystaple']),
+  });
+  const ADA = { email: 'ada.lovelace@example.org', display_name: 'Ada Lovelace' };
+
+  async function setupBody(h: Harness, password: string): Promise<Record<string, unknown>> {
+    const res = await fetch(`${h.baseUrl}/api/v1/auth/setup`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...ADA, password }),
+    });
+    return { status: res.status, ...((await res.json()) as Record<string, unknown>) };
+  }
+
+  it('refuses each reason with its own code, the limits, and no admin', async () => {
+    const h = await startHarness({ passwordPolicy: strict });
+    try {
+      const cases: Array<[password: string, code: string]> = [
+        ['only-14-chars!', 'auth.setup_password_too_short'],
+        ['CorrectHorseBatteryStaple', 'auth.setup_password_common'],
+        ['abcabcabcabcabcabc', 'auth.setup_password_common'],
+        ['lovelace-idaria-2026', 'auth.setup_password_contains_identifier'],
+        ['p'.repeat(1025), 'auth.setup_password_too_long'],
+      ];
+      for (const [password, code] of cases) {
+        const body = await setupBody(h, password);
+        assert.equal(body['status'], 400, code);
+        assert.equal(body['code'], code);
+        assert.equal(body['min_length'], 15, code);
+        assert.equal(body['max_length'], 1024, code);
+        assert.equal(typeof body['message'], 'string', code);
+        assert.ok(!String(body['message']).includes(password), `${code}: no echo of the password`);
+      }
+      assert.equal(h.store.firstAdminCalls, 0, 'every refusal comes before the create');
+      assert.equal(h.store.rows.length, 0);
+    } finally {
+      await stopHarness(h);
+    }
+  });
+
+  it('accepts a password that meets it', async () => {
+    const h = await startHarness({ passwordPolicy: strict });
+    try {
+      const body = await setupBody(h, 'vexing-quartz-lumber');
+      assert.equal(body['status'], 200);
+      assert.equal(h.store.rows.length, 1);
+    } finally {
+      await stopHarness(h);
+    }
+  });
+
+  it('/providers names the two lengths while the wizard is open, and nothing after', async () => {
+    const h = await startHarness({ passwordPolicy: strict });
+    try {
+      const open = (await getProviders(h)) as Record<string, unknown>;
+      assert.equal(open['setup_required'], true);
+      // The lengths the form needs. Not the mode.
+      assert.deepEqual(open['password_policy'], { min_length: 15, max_length: 1024 });
+
+      await setupBody(h, 'vexing-quartz-lumber');
+      const claimed = (await getProviders(h)) as Record<string, unknown>;
+      assert.equal(claimed['setup_required'], false);
+      assert.equal('password_policy' in claimed, false, 'a claimed instance publishes no policy');
+    } finally {
+      await stopHarness(h);
+    }
+  });
+
+  it('a relaxed instance does not say so on the public route once it is claimed', async () => {
+    const h = await startHarness({});
+    try {
+      const open = (await getProviders(h)) as Record<string, unknown>;
+      assert.deepEqual(open['password_policy'], { min_length: 8, max_length: 1024 });
+      await postSetup(h, VALID_SETUP);
+      const claimed = (await getProviders(h)) as Record<string, unknown>;
+      assert.equal('password_policy' in claimed, false);
     } finally {
       await stopHarness(h);
     }

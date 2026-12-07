@@ -28,6 +28,9 @@ const ASSETS = [
   // directly, so these must be copied by the build itself. Keep in sync with the
   // matching COPY lines in the root Dockerfile.
   { from: 'src/auth/migrations', to: 'dist/auth/migrations' },
+  // Common-password list of the strict password policy (ADR 0396), read by
+  // auth/commonPasswords.ts next to its compiled module at boot.
+  { from: 'src/auth/data', to: 'dist/auth/data' },
   { from: 'src/plugins/routines/migrations', to: 'dist/plugins/routines/migrations' },
   { from: 'src/profileStorage/migrations', to: 'dist/profileStorage/migrations' },
   { from: 'src/profileSnapshots/migrations', to: 'dist/profileSnapshots/migrations' },

@@ -112,6 +112,12 @@ export type AuditAction =
   // `target` is the client key, `after` the account only as the users row it
   // resolves to, and the provider. Never the typed text or the password.
   | 'auth.login_failed'
+  // ADR 0396 — a sign-in whose password verified, and which the active
+  // password policy would refuse to set today. One row when the account's
+  // mark is set, not one per sign-in. Actor is the account itself, `target`
+  // `user:<id>`, `after` the policy mode and minimum. Never the reason, the
+  // length or the password.
+  | 'auth.password_below_policy'
   // A request on the machine-to-machine ADMIN_TOKEN surface (`/api/admin/*`,
   // `routes/adminTokenMount.ts`). Written BEFORE the request runs; a request
   // whose row cannot be written is refused. System actor `system:admin-token`;
