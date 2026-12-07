@@ -46,15 +46,35 @@ export interface WorkforcePlanModelDeps {
   readonly llmProviderCatalog?: LlmProviderCatalog;
 }
 
-async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`the workforce planner's model call exceeded ${String(ms)} ms`)), ms);
+/**
+ * The call, given up at the timeout or when `signal` aborts. Both also abort
+ * the provider request (`LlmRequest.signal`), so an abandoned plan stops
+ * costing tokens where the adapter can cancel; the race keeps the promise
+ * bounded where it cannot.
+ */
+export async function withAbort<T>(call: (signal: AbortSignal) => Promise<T>, ms: number, signal: AbortSignal | undefined): Promise<T> {
+  const timeout = AbortSignal.timeout(ms);
+  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () =>
+      reject(
+        new Error(
+          timeout.aborted
+            ? `the workforce planner's model call exceeded ${String(ms)} ms`
+            : 'the workforce planner\'s model call was aborted',
+        ),
+      );
+    if (combined.aborted) onAbort();
+    else combined.addEventListener('abort', onAbort, { once: true });
   });
+  // Handled by the race below; this keeps a synchronous throw of `call` from
+  // leaving the rejection unobserved.
+  aborted.catch(() => undefined);
   try {
-    return await Promise.race([promise, timeout]);
+    return await Promise.race([call(combined), aborted]);
   } finally {
-    if (timer) clearTimeout(timer);
+    if (onAbort) combined.removeEventListener('abort', onAbort);
   }
 }
 
@@ -76,10 +96,12 @@ export async function resolveWorkforcePlanModel(deps: WorkforcePlanModelDeps): P
   const provider = withProviderUsageTracking(resolvedProvider, { source: WORKFORCE_PLAN_USAGE_SOURCE });
   return {
     modelId: model,
-    async complete({ system, user }) {
-      const response = await withTimeout(
-        provider.complete({ model, system, messages: [textMessage('user', user)], maxTokens: PLAN_MAX_TOKENS }),
+    async complete({ system, user, signal }) {
+      const response = await withAbort(
+        (combined) =>
+          provider.complete({ model, system, messages: [textMessage('user', user)], maxTokens: PLAN_MAX_TOKENS, signal: combined }),
         PLAN_TIMEOUT_MS,
+        signal,
       );
       return collectText(response.content);
     },
