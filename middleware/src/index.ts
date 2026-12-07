@@ -431,7 +431,8 @@ import {
 } from './routes/conductorWebhooksInbound.js';
 import { WEBHOOK_POST_ACTION_ID, invokeWebhookPostAction } from './conductor/webhookPostAction.js';
 import { parseMcpActionId } from './conductor/mcpActionId.js';
-import { mcpRowToConfig, pluginMcpConfig } from './agents/subAgentToolHydration.js';
+import { mcpRowToConfig } from './agents/subAgentToolHydration.js';
+import { createPluginMcpHostService } from './services/pluginMcpHostService.js';
 import { createMcpInputReplayer } from './services/mcpInputReplayer.js';
 import { createMcpActionInvoker, listMcpActions } from './conductor/mcpActionInvoker.js';
 import { OAuthClient } from './auth/oauthClient.js';
@@ -4065,21 +4066,8 @@ async function main(): Promise<void> {
     // resolved lazily by createPluginContext, exactly like the 'llm'
     // provider. Grants are read live per call (deny-by-default).
     // #2531/#2543 — a plugin's call connects with the config the kernel builds
-    // from the stored row (`pluginMcpConfig`): placeholders filled, stdio argv
-    // per argument, no endpoint or header of the plugin's own.
-    const storedMcpConfig = async (cfg: McpServerConfig): Promise<McpServerConfig> => {
-      const stored = pluginMcpConfig(cfg.id, mcpAuditStore ? await mcpAuditStore.listMcpServers() : []);
-      if (!stored) throw new Error(`MCP server "${cfg.id}" is not available (missing or disabled)`);
-      return stored;
-    };
-    serviceRegistry.provide('mcp', {
-      listTools: async (cfg: McpServerConfig) => mcpManager.listTools(await storedMcpConfig(cfg)),
-      callTool: async (cfg: McpServerConfig, toolName: string, args: Record<string, unknown>) =>
-        mcpManager.callTool(await storedMcpConfig(cfg), toolName, args),
-      listServers: async () => (mcpAuditStore ? mcpAuditStore.listMcpServers() : []),
-      listGrantedServerIds: async (pluginId: string) =>
-        mcpAuditStore ? mcpAuditStore.listGrantedServerIdsForPlugin(pluginId) : [],
-    });
+    // from the stored row, never with the plugin's own (`pluginMcpHostService.ts`).
+    serviceRegistry.provide('mcp', createPluginMcpHostService(mcpManager, mcpAuditStore));
     // Scan-verdict grant policy (issue #454): load once before the initial
     // hydration below so blocked (server, tool) pairs never materialize.
     // The Builder routes refresh it after discover/ack and trigger reloads.

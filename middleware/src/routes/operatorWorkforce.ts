@@ -191,7 +191,8 @@ export function createOperatorWorkforceRouter(options: OperatorWorkforceRouterOp
       if (operator !== undefined) planning.add(operator);
       // The prompt itself stays out of the audit; its hash ties a run to it.
       // Every run that reached the model step is recorded, also one that was
-      // aborted or failed, because model calls may have been made (#2533).
+      // aborted or failed, because model calls may have been made (#2533);
+      // `attempts` says how many (0 when the inventory or draft was too large).
       const audit = (outcome: Record<string, unknown>): Promise<void> =>
         options
           .recordAudit?.({

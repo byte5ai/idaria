@@ -280,10 +280,12 @@ export function stdioArgvFromRow(
  * plugin's own config is used but the server id: a plugin cannot supply an
  * endpoint, headers or argv.
  *
- * A row's `privacyBypass` is not carried over. The flag is the operator's
- * decision for the tools of that server in a turn; a plugin's call is
- * governed by the plugin's own privacy mode (owner decides, ADR-0092), and a
- * server flag must not widen what a plugin passes on unmasked.
+ * A row's `privacyBypass` is left out. The config field is not what decides
+ * a bypass: the resolver reads the flagged server ids at dispatch time and
+ * applies them to that server's own tools in a turn (`mcpPrivacyBypass.ts`,
+ * `privacyBypassResolver.ts`). A plugin's `ctx.mcp` result belongs to the
+ * plugin's tool and follows the plugin's own privacy mode (owner decides,
+ * ADR-0092); the plugin's config simply does not carry the flag.
  *
  * `undefined`: no such server, or it is disabled; the caller refuses.
  */

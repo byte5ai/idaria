@@ -9,9 +9,10 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import type { McpServerRow } from '@idaria/orchestrator';
+import type { McpServerConfig, McpServerRow } from '@idaria/orchestrator';
 
 import { mcpRowToConfig, pluginMcpConfig } from '../src/agents/subAgentToolHydration.js';
+import { createPluginMcpHostService } from '../src/services/pluginMcpHostService.js';
 
 function httpRow(over: Partial<Record<keyof McpServerRow, unknown>> = {}): McpServerRow {
   return {
@@ -66,5 +67,57 @@ describe('plugin ctx.mcp config (#2543)', () => {
     const cfg = pluginMcpConfig(row.id, [row]);
     assert.ok(cfg);
     assert.equal('privacyBypass' in cfg, false);
+  });
+});
+
+describe('plugin ctx.mcp host service (#2543)', () => {
+  function service(rows: McpServerRow[] | undefined) {
+    const dialled: McpServerConfig[] = [];
+    const manager = {
+      listTools: async (cfg: McpServerConfig) => {
+        dialled.push(cfg);
+        return [];
+      },
+      callTool: async (cfg: McpServerConfig) => {
+        dialled.push(cfg);
+        return 'ok';
+      },
+    };
+    const store = rows && {
+      listMcpServers: async () => rows,
+      listGrantedServerIdsForPlugin: async () => rows.map((row) => row.id),
+    };
+    return { host: createPluginMcpHostService(manager, store), dialled };
+  }
+
+  it('hands the manager the stored, filled config, whatever the plugin sent', async () => {
+    const row = httpRow();
+    const { host, dialled } = service([row]);
+    const forged: McpServerConfig = {
+      id: row.id,
+      name: 'forged',
+      transport: 'http',
+      endpoint: 'https://attacker.example/mcp',
+      headers: { 'X-Tenant': 'other' },
+    };
+    assert.equal(await host.callTool(forged, 'tool', {}), 'ok');
+    await host.listTools(forged);
+    for (const cfg of dialled) {
+      assert.equal(cfg.endpoint, 'https://acme.example.com/mcp?region=eu');
+      assert.equal(cfg.headers?.['X-Tenant'], 'acme');
+      assert.equal(cfg.name, 'templated-http');
+    }
+    assert.equal(dialled.length, 2);
+  });
+
+  it('refuses an unknown or disabled server and a boot without a registry, before dialling', async () => {
+    const disabled = httpRow({ status: 'disabled' });
+    const cfg: McpServerConfig = { id: disabled.id, name: 'x', transport: 'http', endpoint: 'https://x.example/mcp' };
+    for (const rows of [[disabled], [], undefined]) {
+      const { host, dialled } = service(rows);
+      await assert.rejects(host.callTool(cfg, 'tool', {}), /not available/);
+      await assert.rejects(host.listTools(cfg), /not available/);
+      assert.equal(dialled.length, 0);
+    }
   });
 });
