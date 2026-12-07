@@ -431,7 +431,7 @@ import {
 } from './routes/conductorWebhooksInbound.js';
 import { WEBHOOK_POST_ACTION_ID, invokeWebhookPostAction } from './conductor/webhookPostAction.js';
 import { parseMcpActionId } from './conductor/mcpActionId.js';
-import { mcpRowToConfig, withStoredStdioArgv } from './agents/subAgentToolHydration.js';
+import { mcpRowToConfig, pluginMcpConfig } from './agents/subAgentToolHydration.js';
 import { createMcpInputReplayer } from './services/mcpInputReplayer.js';
 import { createMcpActionInvoker, listMcpActions } from './conductor/mcpActionInvoker.js';
 import { OAuthClient } from './auth/oauthClient.js';
@@ -4064,15 +4064,18 @@ async function main(): Promise<void> {
     // Host MCP service for plugin ctx.mcp (epic #459 W5, issue #458):
     // resolved lazily by createPluginContext, exactly like the 'llm'
     // provider. Grants are read live per call (deny-by-default).
-    // #2531 — a plugin's stdio config gets the stored row's per-argument argv.
-    const pluginMcpConfig = async (cfg: McpServerConfig): Promise<McpServerConfig> =>
-      cfg.transport === 'stdio' && mcpAuditStore
-        ? withStoredStdioArgv(cfg, (await mcpAuditStore.listMcpServers()).find((r) => r.id === cfg.id))
-        : cfg;
+    // #2531/#2543 — a plugin's call connects with the config the kernel builds
+    // from the stored row (`pluginMcpConfig`): placeholders filled, stdio argv
+    // per argument, no endpoint or header of the plugin's own.
+    const storedMcpConfig = async (cfg: McpServerConfig): Promise<McpServerConfig> => {
+      const stored = pluginMcpConfig(cfg.id, mcpAuditStore ? await mcpAuditStore.listMcpServers() : []);
+      if (!stored) throw new Error(`MCP server "${cfg.id}" is not available (missing or disabled)`);
+      return stored;
+    };
     serviceRegistry.provide('mcp', {
-      listTools: async (cfg: McpServerConfig) => mcpManager.listTools(await pluginMcpConfig(cfg)),
+      listTools: async (cfg: McpServerConfig) => mcpManager.listTools(await storedMcpConfig(cfg)),
       callTool: async (cfg: McpServerConfig, toolName: string, args: Record<string, unknown>) =>
-        mcpManager.callTool(await pluginMcpConfig(cfg), toolName, args),
+        mcpManager.callTool(await storedMcpConfig(cfg), toolName, args),
       listServers: async () => (mcpAuditStore ? mcpAuditStore.listMcpServers() : []),
       listGrantedServerIds: async (pluginId: string) =>
         mcpAuditStore ? mcpAuditStore.listGrantedServerIdsForPlugin(pluginId) : [],

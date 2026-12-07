@@ -272,17 +272,29 @@ export function stdioArgvFromRow(
 }
 
 /**
- * #2531 — a plugin's `ctx.mcp` builds its config from the raw row. A stdio
- * child is pooled per server id and shared with the runtime, so the kernel
- * gives a plugin's stdio config the same per-argument argv before it reaches
- * the manager. Everything else of the plugin's config is left as it is.
+ * #2543 — the config a plugin's `ctx.mcp` call connects with. The kernel
+ * builds it from the stored row with `mcpRowToConfig`, like every other call
+ * path, so a plugin call and a runtime call to the same server dial the same
+ * endpoint with the same headers and argv (#2531 for stdio), and the connect
+ * guard checks the URL that is dialled, not the template. Nothing of the
+ * plugin's own config is used but the server id: a plugin cannot supply an
+ * endpoint, headers or argv.
+ *
+ * A row's `privacyBypass` is not carried over. The flag is the operator's
+ * decision for the tools of that server in a turn; a plugin's call is
+ * governed by the plugin's own privacy mode (owner decides, ADR-0092), and a
+ * server flag must not widen what a plugin passes on unmasked.
+ *
+ * `undefined`: no such server, or it is disabled; the caller refuses.
  */
-export function withStoredStdioArgv(
-  cfg: McpServerConfig,
-  row: McpServerRow | undefined,
-): McpServerConfig {
-  if (cfg.transport !== 'stdio' || row?.transport !== 'stdio' || !row.endpoint) return cfg;
-  return { ...cfg, argv: stdioArgvFromRow(row.endpoint, row.config) };
+export function pluginMcpConfig(
+  serverId: string,
+  rows: readonly McpServerRow[],
+): McpServerConfig | undefined {
+  const row = rows.find((candidate) => candidate.id === serverId);
+  if (!row || row.status === 'disabled') return undefined;
+  const { privacyBypass: _operatorFlagForTurns, ...config } = mcpRowToConfig(row);
+  return config;
 }
 
 /** Coerce a `mcp_servers` row into the client config the manager consumes.

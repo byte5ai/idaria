@@ -20,3 +20,14 @@ pre-release `outlook-sdf.*` hosts stay out). `@idaria/plugin-ui-helpers` 0.2.1; 
 against the host's copy (ADR-0405), so the kernel release fixes installed plugins without a
 plugin update. The datasetCellCrypto tamper test flips bits in the decoded token instead of
 its base64 text, which was flaky (#2505).
+
+### Fixed — plugin `ctx.mcp` connects to http/sse servers like the runtime (#2543) (2026-12-07)
+
+A plugin's `ctx.mcp` call built its connect config from the raw `mcp_servers` row, so
+non-secret `{placeholder}` values were not filled into the endpoint and static headers of an
+http/sse server: the call went to the unfilled template, and the connect guard checked the
+template instead of the URL the runtime dials. The kernel's `mcp` host service now builds the
+config from the stored row by server id with `mcpRowToConfig` (`pluginMcpConfig`), for every
+transport (stdio argv as in #2531); the plugin supplies nothing but the id, and a missing or
+disabled server is refused. A row's `privacyBypass` is deliberately not carried into plugin
+calls: the plugin's own privacy mode decides what its tools return (ADR-0092, owner decides).

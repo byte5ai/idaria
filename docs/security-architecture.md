@@ -3567,6 +3567,11 @@ These tool results skip the digest:
   a sub-agent's toolkit tools follow the sub-agent's owning agent. Before
   this, a sub-agent owner set to `bypass` or naming such a tool in its
   `per_tool` list unmasked tools whose owner never opted out.
+  A plugin's own `ctx.mcp` call never carries a server's `privacyBypass`
+  (#2543): the kernel builds the plugin's connect config from the stored row
+  (`pluginMcpConfig`) and drops the flag, so what the plugin's tool returns
+  is decided by the plugin's own privacy mode, not by a server flag the
+  operator set for the server's tools in a turn.
   The store's privacy picker shows the clamp as "Locked by org policy" and
   edits the `per_tool` list; both read the authenticated
   `GET /api/v1/admin/runtime/privacy-posture` (#1508, #1510), which also

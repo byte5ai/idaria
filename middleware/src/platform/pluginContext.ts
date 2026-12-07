@@ -1549,6 +1549,12 @@ interface McpHostService {
   listGrantedServerIds(pluginId: string): Promise<readonly string[]>;
 }
 
+/**
+ * The config handed to the host service. The kernel connects with the config
+ * it builds from the stored row by `id` (`pluginMcpConfig`, #2543): filled
+ * placeholders, stdio argv, no privacy bypass. The rest of this shape is
+ * informational and never dialled.
+ */
 function mcpHostRowToConfig(row: McpHostServerRow): McpHostServiceConfig {
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(row.headers)) {
