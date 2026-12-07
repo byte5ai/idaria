@@ -15,6 +15,7 @@ import {
 
 import { recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import { LLM_SETUP_HINT } from '../llmSetupHint.js';
+import type { InstanceIdentity } from '../platform/instanceIdentity.js';
 import { chatViewer, type LegacyChatOwner } from './chatSessionAccess.js';
 import { openChatDeliveryStream, type ChatDeliveryStreamDeps } from './chatDeliveryEvents.js';
 
@@ -44,7 +45,16 @@ import { openChatDeliveryStream, type ChatDeliveryStreamDeps } from './chatDeliv
  * #1762 (ADR-0180): a chat belongs to the account that created it. Every
  * route lists or touches only the caller's own chats; another account's chat
  * answers 404 like a missing one. The owner is stamped by the server.
+ *
+ * #2461 (ADR-0397): the list names the installation (`instanceId`) and the
+ * caller (`accountId`), which key the browser's chat cache. A PUT that names
+ * another installation in {@link CHAT_INSTANCE_HEADER} is refused with 409
+ * `instance_mismatch`, so a cache written for another installation at the
+ * same address is never stored here. A PUT without the header is unchanged.
  */
+
+/** #2461 (ADR-0397) — the installation a chat write is meant for. */
+export const CHAT_INSTANCE_HEADER = 'x-idaria-instance';
 
 const IdParam = z.string().regex(/^[A-Za-z0-9_-]{1,80}$/);
 
@@ -274,6 +284,11 @@ interface ChatSessionDeps {
    * events route answers 404 and the web UI keeps its poll.
    */
   deliveries?: ChatDeliveryStreamDeps;
+  /**
+   * #2461 (ADR-0397) — the installation id. Absent = the list carries no
+   * `instanceId` and PUT ignores {@link CHAT_INSTANCE_HEADER}.
+   */
+  instance?: InstanceIdentity;
 }
 
 /** #1757 — what the chat routes need of the routines feature. */
@@ -345,8 +360,14 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
     const store = resolveStore(res);
     if (!store) return;
     try {
-      const sessions = await store.list({ viewer: chatViewer(req), legacyOwner: await legacyOwner() });
-      res.json({ sessions });
+      const viewer = chatViewer(req);
+      const sessions = await store.list({ viewer, legacyOwner: await legacyOwner() });
+      const instanceId = deps.instance ? await deps.instance.get() : undefined;
+      res.json({
+        sessions,
+        ...(instanceId ? { instanceId } : {}),
+        ...(viewer ? { accountId: viewer } : {}),
+      });
     } catch (err) {
       failure(res, err, '[chat-sessions] list');
     }
@@ -422,6 +443,15 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
       return;
     }
     try {
+      const instanceId = deps.instance ? await deps.instance.get() : undefined;
+      const meantFor = req.get(CHAT_INSTANCE_HEADER);
+      if (instanceId && meantFor !== undefined && meantFor !== instanceId) {
+        res.status(409).json({
+          error: 'instance_mismatch',
+          message: 'this chat was cached for another installation',
+        });
+        return;
+      }
       // #1071 — merge, not overwrite: the client PUTs the whole document from
       // a copy hydrated at page load, which would otherwise delete a routine
       // delivery the server appended since.
@@ -430,7 +460,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
         legacyOwner: await legacyOwner(),
       });
       const { ownerUserId: _owner, ...session } = stored;
-      res.json({ ok: true, session });
+      res.json({ ok: true, session, ...(instanceId ? { instanceId } : {}), accountId: viewer });
     } catch (err) {
       if (err instanceof InvalidSessionIdError) {
         res.status(400).json({ error: 'invalid_id' });
