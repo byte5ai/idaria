@@ -31,8 +31,8 @@ export function pluginToolOwner(tools: PluginToolLookup, toolId: string): string
 
 /**
  * The tool's result text (a structured result's `output` plus its limit
- * note), or `undefined` when no plugin registered a tool of that id. A throw from the handler propagates: the
- * Conductor fails the step.
+ * note), or `undefined` when no plugin registered a tool of that id. A throw
+ * from the handler propagates: the Conductor fails the step.
  */
 export async function invokePluginTool(
   tools: PluginToolLookup,

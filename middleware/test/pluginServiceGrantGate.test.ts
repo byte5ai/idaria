@@ -980,3 +980,21 @@ describe('ADR-0393: services the kernel decides by are a bundled module\'s only'
     assert.equal(bundled.ctx.services.get('orchestratorRegistry'), registry);
   });
 });
+
+describe('#2508: a retired kernel service stays unpublished', () => {
+  const NAME = 'agentToolInvoker';
+  const declaring = (id: string): Plugin => pluginOf(id, [`${NAME}@^1`], [`${NAME}@1`]);
+
+  it('no plugin publishes it, bundled or installed, also while the name is free', () => {
+    for (const origin of ['installed', 'bundled'] as const) {
+      const c = makeCtx('@test/claimant', catalogWithOrigin(origin, [declaring('@test/claimant')]));
+      assert.throws(() => c.ctx.services.provide(NAME, { invoke: async () => 'x' }), /retired kernel service/, origin);
+      assert.equal(c.registry.has(NAME), false, origin);
+    }
+  });
+
+  it('a plugin that still reads it gets undefined, not an error', () => {
+    const reader = makeCtx('@test/reader', catalogOf(pluginOf('@test/reader', [`${NAME}@1`])));
+    assert.equal(reader.ctx.services.get(NAME), undefined);
+  });
+});

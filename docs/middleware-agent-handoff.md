@@ -948,7 +948,8 @@ und die Domain-Tool-Gates fragen das Live-Prädikat `baseModulesOnly`. Die Regis
 Instanz-Standard, laufen nur Basis-Module und `consult`. Plugin-, MCP-, Helper- und
 Capability-Tools werden abgelehnt, egal welche Zeilen er hat. Ein Wechsel des Standards braucht
 keinen Rebuild. Das Legacy-Bundle (Boot ohne Registry) wird mit `baseModulesOnly: true` gebaut.
-(`agentToolInvoker@1`, der Tools gegen den Instanz-Standard prüfte, ist seit #2508 entfernt.)
+(`agentToolInvoker@1`, der Tools gegen den Instanz-Standard prüfte, ist seit #2508 entfernt;
+der Name ist reserviert, `RETIRED_KERNEL_SERVICE_NAMES` in `pluginServiceGrants.ts`.)
 
 **Schreibseite:** `requireBroadReachConfirmation({ instanceDefault })` antwortet `409
 default_agent_base_only`, wenn ein Grant (Plugin-Zeile, MCP-Tool-Grant) an den Instanz-Standard

@@ -2090,7 +2090,9 @@ turn on the grant-less legacy bundle any more:
 - Canvas deterministic actions (LLM-free tool runs) only run a native tool the
   canvas's orchestrator is offered, or the ui-orchestrator's own canvas tool,
   through `ctx.tools.invoke` for the agent of the turn (ADR-0393). The kernel's
-  `agentToolInvoker`, which named no agent, is retired (#2508).
+  `agentToolInvoker`, which named no agent, is retired (#2508); its name is
+  reserved (`RETIRED_KERNEL_SERVICE_NAMES`), so no plugin can publish a
+  service that older canvas helpers would still read.
 - `manage_routine create` is refused when a registry exists but the turn's
   orchestrator is unknown (e.g. a subscription-CLI turn), instead of quietly
   running the routine on another orchestrator. An operator Agent named

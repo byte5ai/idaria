@@ -136,6 +136,7 @@ import type { ServiceRegistry } from './serviceRegistry.js';
 import {
   createServiceGrantGate,
   isBundledOnlyServiceName,
+  isRetiredKernelServiceName,
   declaresServiceMajor,
   legacyServiceGrantsFor,
   isRawModelServiceName,
@@ -490,6 +491,12 @@ export function createPluginContext(
     // The exception is a name the kernel itself decides by (ADR-0393): only a
     // bundled module publishes those, also while the name is still free.
     provide<T>(name: string, impl: T): () => void {
+      // #2508 — a retired kernel service stays unpublished for good.
+      if (isRetiredKernelServiceName(name)) {
+        throw new Error(
+          `ctx.services.provide('${name}'): plugin '${agentId}' may not publish this service — it is a retired kernel service`,
+        );
+      }
       if (isBundledOnlyServiceName(name) && catalogEntry?.origin !== 'bundled') {
         throw new Error(
           `ctx.services.provide('${name}'): plugin '${agentId}' may not publish this service — the kernel decides by it, and only a bundled module provides it`,
