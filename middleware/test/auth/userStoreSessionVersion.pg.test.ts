@@ -90,6 +90,8 @@ describe('users.session_version (migration 0003) against real Postgres', { skip:
     const migration = await sql('0003_users_session_version.sql');
     await pool.query(migration);
     await pool.query(migration);
+    // A password change also clears `password_below_policy_at` (ADR 0396).
+    await pool.query(await sql('0004_users_password_below_policy.sql'));
     store = new UserStore(pool);
   });
 

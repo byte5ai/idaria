@@ -39,7 +39,17 @@ export interface UserRecord {
    * a mapping that forgot it would mint tokens nothing could revoke.
    */
   sessionVersion: number;
+  /**
+   * When a sign-in last found this account's password below the active
+   * policy (`users.password_below_policy_at`, ADR 0396); `null` when it is
+   * not known to be. Set and cleared by `recordPasswordPolicyVerdict`, and
+   * cleared by every password change.
+   */
+  passwordBelowPolicyAt?: Date | null;
 }
+
+/** What `recordPasswordPolicyVerdict` changed. */
+export type PasswordPolicyVerdictChange = 'marked' | 'cleared' | 'unchanged';
 
 export interface CreateUserInput {
   email: string;
@@ -150,6 +160,7 @@ interface UserRow {
   updated_at: Date;
   last_login_at: Date | null;
   session_version: number;
+  password_below_policy_at?: Date | null;
 }
 
 function rowToRecord(row: UserRow): UserRecord {
@@ -165,6 +176,7 @@ function rowToRecord(row: UserRow): UserRecord {
     updatedAt: row.updated_at,
     lastLoginAt: row.last_login_at,
     sessionVersion: row.session_version,
+    passwordBelowPolicyAt: row.password_below_policy_at ?? null,
   };
 }
 
@@ -466,6 +478,8 @@ export class UserStore {
     if (patch.passwordHash !== undefined) {
       sets.push(`password_hash = $${i++}`);
       values.push(patch.passwordHash);
+      // The mark describes the password that is being replaced (ADR 0396).
+      sets.push('password_below_policy_at = NULL');
     }
     if (patch.revokeSessions === true) {
       // Relative to the stored value, never a value the caller read earlier:
@@ -485,6 +499,48 @@ export class UserStore {
       this.notifyChange();
     }
     return row ? rowToRecord(row) : null;
+  }
+
+  /**
+   * Record what a sign-in learned about the password it just verified
+   * (ADR 0396): below the active policy, or not.
+   *
+   * Bound to the hash the password was verified against. A reset that landed
+   * between the verify and this call stored a different hash, and the verdict
+   * about the old password must not be written onto the new one.
+   *
+   * Setting the mark and writing its audit row (`audit`, required for a
+   * verdict below the policy) are ONE statement: the row is inserted from the
+   * UPDATE's own result. There is never a mark without its row or a row
+   * without its mark, and of concurrent sign-ins and replicas exactly one
+   * writes both and gets `marked`. One statement rather than a transaction,
+   * so nothing here depends on the connection (pooled-Postgres rule).
+   */
+  async recordPasswordPolicyVerdict(
+    input:
+      | { id: string; passwordHash: string; belowPolicy: false }
+      | { id: string; passwordHash: string; belowPolicy: true; audit: AuditEntryInput },
+  ): Promise<PasswordPolicyVerdictChange> {
+    if (!input.belowPolicy) {
+      const res = await this.pool.query(
+        `UPDATE users SET password_below_policy_at = NULL
+         WHERE id = $1 AND password_hash = $2 AND password_below_policy_at IS NOT NULL`,
+        [input.id, input.passwordHash],
+      );
+      return (res.rowCount ?? 0) === 0 ? 'unchanged' : 'cleared';
+    }
+    const audit = auditInsertStatement(input.audit);
+    const res = await this.pool.query(
+      `WITH marked AS (
+         UPDATE users SET password_below_policy_at = NOW()
+         WHERE id = $1 AND password_hash = $2 AND password_below_policy_at IS NULL
+         RETURNING id
+       )
+       INSERT INTO admin_audit (actor_id, actor_email, action, target, before, after)
+       SELECT $3::uuid, $4::text, $5::text, $6::text, $7::jsonb, $8::jsonb FROM marked`,
+      [input.id, input.passwordHash, ...audit.values],
+    );
+    return (res.rowCount ?? 0) === 0 ? 'unchanged' : 'marked';
   }
 
   async markLoginNow(id: string): Promise<void> {

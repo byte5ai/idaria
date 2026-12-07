@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — superseded in part by [ADR-0396](0396-local-password-policy-has-two-modes-strict-outside-development.md) (the password policy: two modes instead of the one 8..1024 rule)
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers (recorded retroactively from the code on main).

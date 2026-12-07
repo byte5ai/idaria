@@ -8,6 +8,7 @@ import express from 'express';
 
 import type { AdminAuditLog } from '../../src/auth/adminAuditLog.js';
 import { hashPassword } from '../../src/auth/passwordHasher.js';
+import { relaxedPasswordPolicy } from '../../src/auth/passwordPolicy.js';
 import type { OidcProvider } from '../../src/auth/providers/AuthProvider.js';
 import { LocalPasswordProvider } from '../../src/auth/providers/LocalPasswordProvider.js';
 import { ProviderRegistry } from '../../src/auth/providerRegistry.js';
@@ -238,6 +239,8 @@ async function start(): Promise<Harness> {
     createAdminUsersRouter({
       userStore,
       audit: { record: async () => undefined } as unknown as AdminAuditLog,
+      // This suite is about sessions; its fixtures use simple passwords.
+      passwordPolicy: relaxedPasswordPolicy(),
       sessions,
     }),
   );
