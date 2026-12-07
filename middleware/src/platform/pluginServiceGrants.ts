@@ -349,6 +349,31 @@ export const KERNEL_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * ADR-0393 — services the kernel decides by. Only a bundled module resolves,
+ * replaces or publishes them; for every other plugin they are kernel-only,
+ * whatever its manifest declares.
+ *
+ *  - `nativeToolRegistry`: every registered tool handler, the kernel's own
+ *    included. A plugin runs tools through `ctx.tools.invoke`, which asks
+ *    whose grant covers the call; the raw registry asks nothing.
+ *  - `orchestratorRegistry`: every built agent with its grant check. The
+ *    kernel reads it to answer for an agent a system module names; a plugin
+ *    that could publish or wrap it would answer in the kernel's place.
+ *
+ * Audit 2026-12-07: among the plugin repositories only the bundled
+ * `@idaria/orchestrator` consumes `nativeToolRegistry` and publishes
+ * `orchestratorRegistry`.
+ */
+export const BUNDLED_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
+  'nativeToolRegistry',
+  'orchestratorRegistry',
+]);
+
+export function isBundledOnlyServiceName(name: string): boolean {
+  return BUNDLED_ONLY_SERVICE_NAMES.has(name);
+}
+
+/**
  * ADR-0257 (#2231) — recall and curation services that read across users or
  * agents. Only the modules that implement the graph read boundary
  * (`GRAPH_BOUNDARY_IMPLEMENTERS`, bundled) resolve them; for every other
@@ -544,6 +569,7 @@ export function classifyServiceGrant(
   // Checked before any declaration: no manifest line grants these.
   if (KERNEL_ONLY_SERVICE_NAMES.has(name)) return 'kernel-only';
   if (BOUNDARY_ONLY_SERVICE_NAMES.has(name) && !holdsRawGraphServices(agentId, catalog)) return 'kernel-only';
+  if (BUNDLED_ONLY_SERVICE_NAMES.has(name) && catalog.get(agentId)?.origin !== 'bundled') return 'kernel-only';
   if (declared.has(name)) {
     const plugin = catalog.get(agentId)?.plugin;
     // A dependency declaration grants the name outright — it was paid for at
