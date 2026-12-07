@@ -13,7 +13,6 @@ import { strict as assert } from 'node:assert';
 import { beforeEach, describe, it } from 'node:test';
 
 import { InMemoryMemoryStore, MemoryToolHandler } from '@idaria/memory';
-import { turnContext } from '@idaria/orchestrator';
 
 import type { Plugin } from '../src/api/admin-v1.js';
 import type {
@@ -22,6 +21,7 @@ import type {
 } from '../src/plugins/manifestLoader.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { createPluginContext } from '../src/platform/pluginContext.js';
+import { inKernelAgentTurn } from './_helpers/kernelAgentTurn.js';
 
 type CtxOpts = Parameters<typeof createPluginContext>[0];
 
@@ -175,8 +175,10 @@ function invoke(h: Harness, name: string, input: unknown): Promise<string> {
   return fn(name, input);
 }
 
+// #2507 — an agent turn the kernel opened, as the orchestrator does: the
+// memory scope follows the agent turn, not the turn scope.
 function inTurn<T>(agentSlug: string, fn: () => Promise<T>): Promise<T> {
-  return turnContext.run(
+  return inKernelAgentTurn(
     { turnId: 't-909', turnDate: '2026-09-24', agentSlug },
     fn,
   );

@@ -942,7 +942,15 @@ export type {
 } from './chatSessionStore.js';
 
 // ADR-0393 — the agent a kernel wrapper acts for outside that agent's turn.
-export { actingAgent, currentActingAgent } from './actingAgent.js';
+export { actingAgent, currentActingAgent, currentActingIdentity } from './actingAgent.js';
+// #2507 / ADR-0409 — the identity the kernel established for the work in progress.
+export {
+  kernelTurnIdentity,
+  turnIdentityOf,
+  scopeWithIdentity,
+  scopeWithoutIdentity,
+  runWithKernelIdentity,
+} from './kernelTurnIdentity.js';
 // The fast lane's wrapper, the one place that states an acting agent.
 export { wrapChatAgentWithFastPath } from './fastPathAgent.js';
 export type { FastPathAgentDeps, FastPathTriagePort } from './fastPathAgent.js';
@@ -963,10 +971,15 @@ export {
   currentAgentTurn,
   currentAgentTurnKey,
   runGeneratorInAgentTurn,
+  // #2525 / ADR-0409 — kernel-only: run a plugin-stated turn outside the plugin's scope.
+  runInTurnScope,
+  runGeneratorInTurnScope,
+  TURN_IDENTITY_FIELDS,
 } from './turnContext.js';
 export type {
   AgentTurn,
   AgentTurnGrants,
+  AgentTurnIdentity,
   SubAgentMemoryHandler,
   TurnClock,
   TurnContextValue,

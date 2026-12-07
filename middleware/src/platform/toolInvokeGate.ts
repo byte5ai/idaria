@@ -4,7 +4,13 @@
  * `toolInvokeGrant.ts`. Built once per plugin context.
  */
 
-import { KERNEL_NATIVE_TOOL_NAMES, currentActingAgent, currentAgentTurn } from '@idaria/orchestrator';
+import {
+  KERNEL_NATIVE_TOOL_NAMES,
+  currentActingAgent,
+  currentAgentTurn,
+  kernelTurnIdentity,
+  type AgentTurnIdentity,
+} from '@idaria/orchestrator';
 
 import { effectiveKind, type PluginKind } from '../api/admin-v1.js';
 import {
@@ -35,7 +41,7 @@ export interface AgentGrantsRegistry {
 }
 
 export interface ServedAgent {
-  readonly agent: { readonly id: string; readonly status: string };
+  readonly agent: { readonly id: string; readonly status: string; readonly slug?: string };
   readonly built: { readonly orchestrator: AgentToolGrants };
 }
 
@@ -83,6 +89,13 @@ export interface ToolInvokeGate {
    * #2523) and names a kernel tool of a capability, instead of on every call.
    */
   operatorGrantCandidate(toolName: string, tool: InvokedTool, namedAgentId: unknown): string | undefined;
+  /**
+   * #2507 / ADR-0409 — the identity the handler of an allowed call runs with:
+   * the named agent's (its slug, no person), else what the kernel established
+   * for the work in progress (the acting agent, else the agent turn), else
+   * none. Never the calling plugin's turn scope.
+   */
+  identityFor(namedAgentId: unknown): AgentTurnIdentity | undefined;
 }
 
 /** What covered an allowed call. */
@@ -112,17 +125,21 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
     deps.installedKind !== undefined && effectiveKind(deps.installedKind) === 'system-module';
   const callerDependsOn: ReadonlySet<string> = new Set(deps.dependsOn);
 
+  // Same answer as `agentEnvelope@1`: an enabled agent the registry serves,
+  // by its `agents.id`. Anything else names nobody.
+  const servedAgent = (namedAgentId: unknown): ServedAgent | undefined => {
+    const active =
+      typeof namedAgentId === 'string' && namedAgentId.trim().length > 0
+        ? deps.agentRegistry()?.getById(namedAgentId)
+        : undefined;
+    return active !== undefined && active.agent.id === namedAgentId && active.agent.status === 'enabled'
+      ? active
+      : undefined;
+  };
+
   const agentOf = (namedAgentId: unknown): ToolInvokeAgent => {
     if (namedAgentId !== undefined) {
-      // Same answer as `agentEnvelope@1`: an enabled agent the registry
-      // serves, by its `agents.id`. Anything else names nobody.
-      const active =
-        typeof namedAgentId === 'string' && namedAgentId.trim().length > 0
-          ? deps.agentRegistry()?.getById(namedAgentId)
-          : undefined;
-      const serves =
-        active !== undefined && active.agent.id === namedAgentId && active.agent.status === 'enabled';
-      return { kind: 'named', grants: serves ? active.built.orchestrator : undefined };
+      return { kind: 'named', grants: servedAgent(namedAgentId)?.built.orchestrator };
     }
     // Only what the kernel itself established counts: the agent kernel code
     // acts for (its fast lane), else the agent whose turn the kernel opened.
@@ -152,6 +169,11 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
       throw new ToolInvokePermissionError(
         toolInvokeRefusalMessage(pluginId, toolName, 'naming_an_agent_not_allowed'),
       );
+    },
+    identityFor(namedAgentId) {
+      if (namedAgentId === undefined) return kernelTurnIdentity();
+      const slug = servedAgent(namedAgentId)?.agent.slug;
+      return typeof slug === 'string' && slug.length > 0 ? { agentSlug: slug } : undefined;
     },
     operatorGrantCandidate(toolName, tool, namedAgentId) {
       if (namedAgentId !== undefined) return undefined;

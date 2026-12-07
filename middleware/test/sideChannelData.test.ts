@@ -21,6 +21,7 @@ import type { TableData } from '@idaria/plugin-api';
 
 import { createDataActionRunner } from '../src/triggers/dataActions.js';
 import { createDeliverDataHandler } from '../src/triggers/deliverDataTool.js';
+import { inKernelAgentTurn } from './_helpers/kernelAgentTurn.js';
 
 const INVOICES = [
   { number: 'RE-2026-0412', customer: 'Müller GmbH', amount: 1234.5, due: '2026-10-31' },
@@ -33,8 +34,9 @@ const runner = createDataActionRunner((slug) =>
     : undefined,
 );
 
+// #2507 — deliver_data reads the agent of the kernel's agent turn
 function inTurn<T>(collector: TurnDataCollector | undefined, fn: () => Promise<T>): Promise<T> {
-  return turnContext.run(
+  return inKernelAgentTurn(
     { turnId: 't-1', turnDate: '2026-11-20', agentSlug: 'erika', ...(collector ? { dataSideChannel: collector } : {}) },
     fn,
   );

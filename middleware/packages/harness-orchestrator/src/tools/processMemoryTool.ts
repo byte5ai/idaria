@@ -15,6 +15,7 @@ import {
 
 import { currentTurnIsShielded, isCurrentTurnUnprotected } from '../turnProtection.js';
 import { turnContext } from '../turnContext.js';
+import { kernelTurnIdentity } from '../kernelTurnIdentity.js';
 
 /**
  * Palaia Phase 7 (OB-76) — vier native Orchestrator-Tools, die gegen die
@@ -292,7 +293,8 @@ function recordToBrief(record: ProcessRecord): {
 
 /** #1843 — the canonical idaria user id of the turn's caller, when known. */
 export function creatorOfCurrentTurn(): { createdByIdariaUserId?: string } {
-  const id = turnContext.current()?.resolvedIdariaUserId;
+  // #2507 / ADR-0409 — the person the kernel established for the turn.
+  const id = kernelTurnIdentity()?.resolvedIdariaUserId;
   return id ? { createdByIdariaUserId: id } : {};
 }
 

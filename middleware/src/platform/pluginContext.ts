@@ -69,7 +69,9 @@ import type { Pool } from 'pg';
 import type { DomainTool } from '@idaria/orchestrator';
 import {
   MEMORY_TOOL_NAME,
+  kernelTurnIdentity,
   runInPluginSandbox,
+  runWithKernelIdentity,
   today,
   turnContext,
 } from '@idaria/orchestrator';
@@ -551,7 +553,9 @@ export function createPluginContext(
       ? createMemoryAccessor({
           pluginId: agentId,
           store: memoryStoreService,
-          resolveAgentSlug: () => turnContext.currentAgentSlug(),
+          // #2507 / ADR-0409 — the agent the kernel established for the
+          // work in progress, never the (plugin-writable) turn scope's slug.
+          resolveAgentSlug: () => kernelTurnIdentity()?.agentSlug,
         })
       : undefined;
   // #909 — `ctx.tools.invoke('memory', …)` runs HERE, never through the
@@ -564,7 +568,7 @@ export function createPluginContext(
           createPluginMemoryToolStore({
             pluginId: agentId,
             store: memoryStoreService,
-            resolveAgentSlug: () => turnContext.currentAgentSlug(),
+            resolveAgentSlug: () => kernelTurnIdentity()?.agentSlug,
           }),
         )
       : undefined;
@@ -885,14 +889,24 @@ export function createPluginContext(
             })
           : undefined;
       const via = toolInvokeGate.assertCovered(name, entry, options?.agentId, operatorKernelCapabilities);
+      const handler = entry.handler;
       // S3c — the caller gets the model-facing text of a structured result.
       if (via === 'operator_grant') {
         // ADR-0407 — a call on the plugin's own account runs in its own
-        // sandbox, never in a turn's or a shared one.
-        const handler = entry.handler;
-        return nativeToolResultText(await runInPluginSandbox(agentId, () => Promise.resolve(handler(input))));
+        // sandbox, never in a turn's or a shared one. #2507 — and for no
+        // agent and no person, whatever the caller's turn scope says.
+        return nativeToolResultText(
+          await runWithKernelIdentity(undefined, () =>
+            runInPluginSandbox(agentId, () => Promise.resolve(handler(input))),
+          ),
+        );
       }
-      return nativeToolResultText(await entry.handler(input));
+      // #2507 / ADR-0409 — the handler reads agent and person from its turn
+      // scope; that scope carries what the kernel established for this call
+      // (the named agent, the acting agent, the agent turn), not the fields
+      // of the scope the calling plugin runs in.
+      const identity = toolInvokeGate.identityFor(options?.agentId);
+      return nativeToolResultText(await runWithKernelIdentity(identity, () => Promise.resolve(handler(input))));
     },
   };
 
@@ -1602,6 +1616,9 @@ export function createPluginMcpAccessor(
     ): Promise<string> {
       const cfg = await resolveGranted(serverId);
       const current = turnContext.current();
+      // #2507 / ADR-0409 — whose token and which agent: what the kernel
+      // established for the work in progress, never the plugin's scope.
+      const identity = kernelTurnIdentity();
       // Plugin attribution for the audit log (#462) + the dispatch guard;
       // inherits the active turn where one exists (tool-handler paths), and
       // degrades to a turn-less scope for activate-time/job calls.
@@ -1613,14 +1630,15 @@ export function createPluginMcpAccessor(
           turnDate: current?.turnDate ?? today(),
           ...(current?.turnStartedAt ? { turnStartedAt: current.turnStartedAt } : {}),
           ...(current?.turnTimeZone ? { turnTimeZone: current.turnTimeZone } : {}),
-          ...(current?.agentSlug ? { agentSlug: current.agentSlug } : {}),
+          ...(identity?.agentSlug ? { agentSlug: identity.agentSlug } : {}),
           ...(current?.privacyHandle ? { privacyHandle: current.privacyHandle } : {}),
           // W3-A — the turn's MCP OAuth identity. Dropping it here made every
           // plugin-attributed call resolve as an unknown caller: `unresolved` in
           // the audit trail, no token, and a `per_user` server failing closed.
-          ...(current?.mcpUserKey ? { mcpUserKey: current.mcpUserKey } : {}),
-          // ADR-0206 — an unattended run stays unattended in `ctx.mcp`.
-          ...(current?.mcpUnattended ? { mcpUnattended: true } : {}),
+          ...(identity?.mcpUserKey ? { mcpUserKey: identity.mcpUserKey } : {}),
+          // ADR-0206 — an unattended run stays unattended in `ctx.mcp`; the
+          // scope may only add the restriction, never lift it.
+          ...(current?.mcpUnattended || identity?.mcpUnattended ? { mcpUnattended: true } : {}),
           mcpCallerKind: 'plugin',
           mcpCallerId: pluginId,
         },
