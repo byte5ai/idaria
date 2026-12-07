@@ -30,7 +30,10 @@ import type { ChatStreamEvent, CoreApi, IncomingTurn } from '@idaria/channel-sdk
 import {
   AI_PROVENANCE_HEADER,
   AI_PROVENANCE_HEADER_VALUE,
+  CHAT_TURN_ERROR_STAGES,
+  ChatTurnError,
   ENVELOPE_PROVENANCE,
+  isChatTurnError,
   suppressNoReplyStream,
 } from '@idaria/channel-sdk';
 import type { ApiKeyStore, AuditLog, RateLimiter } from '@idaria/api-key-auth';
@@ -321,8 +324,24 @@ export function createApiChatRouter(deps: ApiChatRouterDeps): Router {
         }
         key.audit(sawInBandError ? 'error' : 'ok');
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        if (!clientGone) writeEvent(res, { type: 'error', message });
+        // ADR-0404 — the caller gets the fixed sentence and a reference, never
+        // the thrown text; the original goes to the server log under the same
+        // reference. A branded turn failure keeps its reference and stage; the
+        // sentence is rebuilt here, so a value that merely carries the brand
+        // never brings its own text.
+        const branded = isChatTurnError(err) ? err : undefined;
+        const stage =
+          branded !== undefined && CHAT_TURN_ERROR_STAGES.includes(branded.stage) ? branded.stage : 'internal';
+        const correlationId = branded?.correlationId ?? randomUUID();
+        console.error(`[channel-api] turn failed (correlationId=${correlationId}):`, err);
+        if (!clientGone) {
+          writeEvent(res, {
+            type: 'error',
+            message: new ChatTurnError({ correlationId, stage }).message,
+            stage,
+            correlationId,
+          });
+        }
         key.audit('error');
       } finally {
         res.end();
