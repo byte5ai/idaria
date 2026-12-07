@@ -144,6 +144,17 @@ such refusal, naming plugin and tool and what to do; it cannot tell at activatio
 plugin's code names its agent. A kernel older than 1.118.0 ignores the option, so the new
 plugin version runs on both and can be installed before the kernel is updated.
 
+### Paths this record does not bind
+
+- **`agentToolInvoker@1`** (the kernel half of the canvas' deterministic actions) asks the
+  instance default agent, not the agent the action runs for. Since ADR-0366 that agent holds
+  the base modules only, so the service runs no plugin tool; it is not a second way around
+  this rule. A system module runs such an action through `ctx.tools.invoke` with `agentId`.
+  Retiring the service is a follow-up.
+- **Conductor action steps** run a plugin tool that declares `deterministic_action` for a
+  workflow an operator built. They are the operator's, not an agent's or a plugin's, and stay
+  under the Conductor's own records.
+
 ### Consequences
 
 - 🟢 **Good:** The grant model of ADR-0016 and ADR-0366 now holds on the last dispatch path,
