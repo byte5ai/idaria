@@ -1,0 +1,22 @@
+-- Marks a local account whose password the active policy would refuse
+-- (ADR 0396).
+--
+-- The server stores an argon2 hash and cannot judge a password it does not
+-- see. It sees one at sign-in: after a password has verified, the sign-in
+-- compares it with the policy every setter applies. A password that a setter
+-- would refuse today (set before the policy was tightened, or under the
+-- relaxed mode) sets this timestamp and writes one `auth.password_below_policy`
+-- audit row. Sign-in itself is not refused.
+--
+-- NULL means "not known to be below the policy": either the last sign-in was
+-- with a password that meets it, or the account has not signed in since.
+-- Setting a new password clears the mark in the same UPDATE that stores the
+-- hash, and so does a sign-in whose password meets the policy.
+--
+-- The column holds a time and nothing about the password: not the reason,
+-- not the length.
+--
+-- Additive and idempotent. An older build rolled back onto a migrated
+-- database ignores the column.
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_below_policy_at TIMESTAMPTZ;

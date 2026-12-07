@@ -2,6 +2,11 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 
 import { auditActorFromRequest, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import {
+  defaultPasswordPolicy,
+  describePasswordPolicy,
+  type PasswordPolicy,
+} from '../auth/passwordPolicy.js';
 import type {
   ProviderCatalog,
   ProviderRegistry,
@@ -14,6 +19,8 @@ interface AdminAuthDeps {
   catalog: ProviderCatalog;
   settings: PlatformSettingsStore;
   audit: AdminAuditLog;
+  /** The active password policy (ADR 0396). Absent → the strict policy. */
+  passwordPolicy?: PasswordPolicy;
 }
 
 interface ProviderRow {
@@ -50,6 +57,17 @@ interface ProviderRow {
  */
 export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
   const router = Router();
+  const passwordPolicy = deps.passwordPolicy ?? defaultPasswordPolicy();
+
+  // ── GET /admin/auth/password-policy ───────────────────────────────────────
+  // ADR 0396 — the active local password policy: its mode, where the mode
+  // comes from and the two lengths. The user forms read their limits here
+  // and the UI warns while the mode is `relaxed`. Behind the session gate on
+  // purpose: the public /health and /auth/providers do not tell a stranger
+  // that an instance accepts weak passwords (ADR 0148, ADR 0112).
+  router.get('/password-policy', (_req: Request, res: Response) => {
+    res.json({ password_policy: describePasswordPolicy(passwordPolicy) });
+  });
 
   // ── GET /admin/auth/providers ─────────────────────────────────────────────
   router.get('/providers', async (_req: Request, res: Response) => {
