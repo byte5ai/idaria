@@ -13,6 +13,7 @@ import {
 } from '../plugins/grantGap.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
 import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
+import { MAX_REVISION_LENGTH, grantsRevision } from './runtimeGrantsRevision.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import { LedgerAlreadyOwnedError } from '../platform/pluginSqlGrantStore.js';
 import type { PublicPathGrantRegistry } from '../platform/publicPathGrants.js';
@@ -196,6 +197,10 @@ export interface GrantsView {
   readonly last_activation_error_at: string | null;
   /** #1456 — classified reason; `null` unless the plugin is `errored`. */
   readonly last_activation_error_code: ActivationErrorCode | null;
+  /** idaria-admin#51 — the revision of the consent on record; a `PUT` that
+   *  sends it back is refused with 409 once it is stale. `null` when the
+   *  consent could not be read. */
+  readonly revision: string | null;
 }
 
 /** `{ code, message }` — the shape every route in this tree answers errors with. */
@@ -214,6 +219,9 @@ export interface GrantRequest {
   readonly tlsTrust?: readonly TlsTrustRequestEntry[];
   /** ADR-0407 — the COMPLETE granted set, like `publicPaths`. */
   readonly kernelCapabilities?: readonly string[];
+  /** idaria-admin#51 — the `revision` of the view the change was made on.
+   *  Absent: applied whatever the consent on record is now. */
+  readonly revision?: string;
 }
 
 /** #825 — re-exported from `plugins/grantGap.ts`, which owns the manifest reads
@@ -285,7 +293,17 @@ export async function buildGrantsView(
     last_activation_error: entry?.last_activation_error ?? null,
     last_activation_error_at: entry?.last_activation_error_at ?? null,
     last_activation_error_code: activationResultOf(entry)?.error_code ?? null,
+    revision: await readGrantsRevision(deps, id),
   };
+}
+
+/** The revision of the consent on record, `null` when it cannot be read. */
+async function readGrantsRevision(deps: GrantRouteDeps, id: string): Promise<string | null> {
+  try {
+    return grantsRevision(await readGrantSnapshot(deps, id));
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -644,13 +662,31 @@ export function parseGrantBody(raw: unknown): GrantRequest | GrantError {
       message: 'body must be an object with `sql`, `public_paths`, `tls_trust` and/or `kernel_capabilities`',
     };
   }
-  const body = raw as { sql?: unknown; public_paths?: unknown; tls_trust?: unknown; kernel_capabilities?: unknown };
+  const body = raw as {
+    sql?: unknown;
+    public_paths?: unknown;
+    tls_trust?: unknown;
+    kernel_capabilities?: unknown;
+    revision?: unknown;
+  };
   const request: {
     sql?: boolean;
     publicPaths?: string[];
     tlsTrust?: TlsTrustRequestEntry[];
     kernelCapabilities?: string[];
+    revision?: string;
   } = {};
+
+  if (body.revision !== undefined) {
+    if (typeof body.revision !== 'string' || body.revision.length === 0 || body.revision.length > MAX_REVISION_LENGTH) {
+      return {
+        status: 400,
+        code: 'runtime.invalid_grants',
+        message: 'body.revision must be the revision string of the grants view',
+      };
+    }
+    request.revision = body.revision;
+  }
 
   if (body.sql !== undefined) {
     if (typeof body.sql !== 'boolean') {
@@ -797,6 +833,7 @@ async function commitGrantsExclusively(
       err instanceof Error ? err.message : err,
     );
   }
+  if (!assertRevisionCurrent(request, before, res)) return null;
 
   try {
     await applyGrants(deps, id, request, actorOf(req));
@@ -868,6 +905,34 @@ async function commitGrantsExclusively(
   }
 
   return buildGrantsView(deps, id);
+}
+
+/**
+ * idaria-admin#51 — a change made on a stale view is refused, so it cannot put
+ * back what was revoked since. Answers the response itself and returns false.
+ * A change that names no revision passes.
+ */
+function assertRevisionCurrent(
+  request: GrantRequest,
+  before: GrantSnapshot | undefined,
+  res: Response,
+): boolean {
+  if (request.revision === undefined) return true;
+  if (before === undefined) {
+    res.status(503).json({
+      code: 'runtime.grants_unreadable',
+      message: 'the current consent could not be read, so the change could not be checked against it — try again',
+    });
+    return false;
+  }
+  const current = grantsRevision(before);
+  if (current === request.revision) return true;
+  res.status(409).json({
+    code: 'runtime.grants_stale',
+    message: 'the grants changed since this view was loaded — reload them and make the change again',
+    revision: current,
+  });
+  return false;
 }
 
 const SANDBOX_GRANT_ID = kernelCapabilityGrantId('sandbox');

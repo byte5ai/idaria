@@ -1387,13 +1387,28 @@ Die Anfrage gewährt nichts; erst der Operator bestätigt pro Capability.
   das Schreiben (500 `runtime.update_failed`, wie bei `public_paths`). Audit `plugin.grants_change` mit
   `kernel_capabilities` in `before`/`after`. Ein fehlender Grant lässt die Aktivierung nicht
   scheitern.
+- **Revision (idaria-admin#51):** Die Sicht trägt `revision` (Digest des gespeicherten Stands:
+  Public Paths, SQL-Ledger, TLS-Trust, Kernel-Capabilities; `runtimeGrantsRevision.ts`). Ein
+  PUT mit `revision` wird bei veraltetem Stand mit 409 `runtime.grants_stale` (Body enthält die
+  aktuelle `revision`) abgelehnt, bei unlesbarem Stand mit 503 `runtime.grants_unreadable`; so
+  stellt ein veraltetes Panel keinen inzwischen widerrufenen Grant wieder her. Ohne `revision`
+  gilt das alte Verhalten.
 - **Speicher:** Tabelle `plugin_kernel_capability_grants` (Migration 0137), Store
   `platform/pluginKernelCapabilityGrantStore.ts` (lesend fail-closed, late-bound über
   `graphPool`).
 - **Wirkung:** Das Gate (ADR-0393) liest den Grant bei jedem Aufruf, den es darüber zulassen
   würde (`readKernelCapabilityGrant`, deklariert ∩ gewährt ∩ freigebbar, lesend fail-closed);
-  ein Widerruf zählt ab dem nächsten Aufruf. Ein so zugelassener `execute` läuft im
-  Sandbox-Scope `plugin:<id>`, den der Kernel selbst setzt.
+  ein Widerruf zählt ab dem nächsten Aufruf. Gelesen wird nur, wenn der Aufruf auf Rechnung des
+  Plugins läuft (kein Agent entscheidet ihn, #2523), und höchstens
+  `KERNEL_CAPABILITY_GRANT_READ_TIMEOUT_MS` (2 s) lang; Fehler oder Timeout = nichts in Kraft,
+  der Aufruf wird mit der üblichen Begründung abgelehnt. Ein so zugelassener `execute` läuft im
+  Sandbox-Scope `plugin:<id>`, den der Kernel selbst setzt. `onMigrate` läuft ohne Grant
+  (`createMigrationContext` baut den Kontext ohne Grant-Store, #2524).
+- **Scope ohne Turn (#2521):** `execute`, `publish` und `publish_rollback` lösen ihren Scope über
+  `resolveSandboxScopeKey` (`tools/sandboxScopeKey.ts`) auf. Ohne Turn und ohne vom Kernel
+  gesetzten Scope wird der Aufruf abgelehnt (früher teilten sich alle turnlosen Aufrufer den
+  Scope `unscoped:no-turn`). Die Publish-Tools prüfen die Eigentümerschaft immer; ohne
+  `GrantStore` darf nur der Eigentümer veröffentlichen und zurückrollen.
 - **Update:** fordert die neue Version eine Capability an, die die installierte nicht hatte,
   verlangt der Ingest die Update-Bestätigung (`package.archetype_confirmation_required`, Grund
   `adds_kernel_capabilities`, `details.kernel_capabilities`). Die Bestätigung gewährt nichts.
@@ -1404,7 +1419,10 @@ Die Anfrage gewährt nichts; erst der Operator bestätigt pro Capability.
   wiederholt die Bereinigung als Best Effort (`pruneUndeclaredKernelCapabilityGrants`, z. B.
   für gebündelte Module).
 - **Deinstallation** löscht alle Kernel-Capability-Grants des Plugins (`InstallService.purgeGrants`).
-  Der Sandbox-Container `plugin:<id>` bleibt bis zum Reaper stehen (Folgepunkt).
+  Deinstallation und ein Widerruf von `kernel:sandbox` auf der Consent-Oberfläche bauen den
+  Sandbox-Container `plugin:<id>` ab (`createPluginSandboxTeardown`, #2522; Best Effort,
+  geloggt). Scheitert `docker rm`, bleibt die Registry-Zeile, und `/admin/sandboxes` zeigt den
+  Container weiter an.
 
 ### Keyless-Provider werden wirklich geprüft (#1460)
 

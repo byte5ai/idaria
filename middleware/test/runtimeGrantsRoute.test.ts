@@ -1240,3 +1240,59 @@ void describe('ADR-0407 — kernel capabilities are a third grant of the consent
     }
   });
 });
+
+void describe('idaria-admin#51 — a save from a stale view is refused', () => {
+  async function revisionOf(h: Harness): Promise<string> {
+    const view = (await (await fetch(grantsUrl(h))).json()) as { revision: string | null };
+    assert.equal(typeof view.revision, 'string');
+    return view.revision as string;
+  }
+
+  void it('a path revoked elsewhere since the panel loaded is not granted again', async () => {
+    const h = await makeHarness({ declareSql: false, activationNeedsSql: false, grantedPaths: [P_ONE, P_TWO] });
+    try {
+      const loaded = await revisionOf(h);
+      // Another tab revokes P_TWO.
+      assert.equal((await putGrants(h, { public_paths: [P_ONE], revision: loaded })).status, 200);
+      // The stale panel saves its whole form, which still has P_TWO ticked.
+      const stale = await putGrants(h, { public_paths: [P_ONE, P_TWO], revision: loaded });
+      assert.equal(stale.status, 409);
+      const body = (await stale.json()) as { code: string; revision: string };
+      assert.equal(body.code, 'runtime.grants_stale');
+      assert.equal(body.revision, await revisionOf(h));
+      assert.equal(h.pathState.rows.has(pathKey(PLUGIN, P_TWO)), false, 'the revoked path stays revoked');
+      // After a reload the same change goes through.
+      assert.equal((await putGrants(h, { public_paths: [P_ONE, P_TWO], revision: body.revision })).status, 200);
+      assert.equal(h.pathState.rows.has(pathKey(PLUGIN, P_TWO)), true);
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('the revision covers every grant of the surface and moves with each change', async () => {
+    const h = await makeHarness({ declareCaps: [SANDBOX], activationNeedsSql: false });
+    try {
+      const r0 = await revisionOf(h);
+      assert.equal((await putGrants(h, { sql: true, revision: r0 })).status, 200);
+      const r1 = await revisionOf(h);
+      assert.notEqual(r1, r0);
+      assert.equal((await putGrants(h, { kernel_capabilities: [SANDBOX], revision: r1 })).status, 200);
+      const r2 = await revisionOf(h);
+      assert.notEqual(r2, r1);
+      assert.equal((await putGrants(h, { sql: false, revision: r1 })).status, 409);
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('a save without a revision is applied as before, and a malformed one is refused', async () => {
+    const h = await makeHarness({ declareSql: false, activationNeedsSql: false, grantedPaths: [P_ONE] });
+    try {
+      assert.equal((await putGrants(h, { public_paths: [] })).status, 200);
+      assert.equal((await putGrants(h, { public_paths: [], revision: 7 })).status, 400);
+      assert.equal((await putGrants(h, { public_paths: [], revision: '' })).status, 400);
+    } finally {
+      await h.close();
+    }
+  });
+});
