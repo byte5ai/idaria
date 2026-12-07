@@ -941,10 +941,58 @@ not read).
   still run, a stale extract) has no network at all. `$config.*` hosts of a
   draft manifest are not resolved in preview.
 
+- **TLS trust and request budget of `ctx.http`** (ADR-0395,
+  `src/platform/{tlsTrustDispatcher,pluginTlsTrust,httpRateLimit}.ts`).
+  `ctx.http` verifies TLS against Node's default trust store; no setting
+  switches verification off. For a host with a private CA or a self-signed
+  certificate the operator adds the certificate for **one installed plugin
+  and one exact host**: `PUT /api/v1/admin/runtime/installed/:id/grants` with
+  `tls_trust: [{ host, ca_pem }]` (the complete set; operator session; one
+  `plugin.grants_change` audit row with hosts and SHA-256 fingerprints; the
+  plugin is re-activated). A host is accepted and applied only when the
+  plugin names it (manifest hosts, `$config.*` hosts, the operator's
+  `host_list` hosts in `allowlist` mode; never "any public host", never a
+  wildcard), so an entry cannot widen where a plugin may go. The value is
+  reduced to its certificates; any other PEM block (a private key) refuses
+  it. The entries live on the plugin's installed-registry entry as
+  `http_tls_trust`, outside `config`, which `ctx.config` and setup fields
+  cannot reach, and leave with the plugin on uninstall. The dispatcher uses
+  the extra certificates only for connections to the named host (any port),
+  checks the certificate against that host's name and sets
+  `rejectUnauthorized` itself, so `NODE_TLS_REJECT_UNAUTHORIZED` does not
+  reach it; a redirect to another host is verified against the default
+  store. A plugin that cannot be restarted in place (#1860) keeps the trust
+  it was activated with until the next restart, and the grants view says
+  `restart_pending`. Allow-list, room host prohibition,
+  model endpoint block, budget and the `public-web` address check apply as
+  before. Each activation that applies or ignores an entry logs a
+  `[security-audit]` line. Accepted risk: whoever holds the key of an added
+  CA can impersonate that one host towards that one plugin. The request
+  budget is the manifest's `permissions.network.rate_limit_per_minute`,
+  capped at 600 per minute, 60 without a declaration, shown as
+  `permissions_summary.network_rate_limit_per_minute`.
+
+- **Redirects of `ctx.http`** (`src/platform/httpRedirect.ts`). The HTTP
+  client never follows a redirect by itself. `ctx.http` asks for
+  `redirect: 'manual'` and follows hop by hop; every hop passes the checks of
+  a first URL before a request is sent to it: scheme, room host prohibition,
+  model endpoint block, the allow-list (or, in `public-web` mode, the address
+  check, at connect time through the guarded dispatcher as well). A hop that
+  fails a check throws the same error a first URL would, and no request
+  reaches it. At most 10 hops per call; one call costs one unit of the
+  budget. Method and body follow the Fetch standard (303, and POST on
+  301/302, become GET without body; 307/308 repeat the request). A hop to
+  another origin leaves `authorization`, `cookie`, `proxy-authorization` and
+  an explicit `host` header behind; other custom headers travel on, so a
+  credential in a custom header still reaches every named host a redirect
+  leads to. A caller's own `redirect: 'manual'` or `'error'` stands. The
+  returned response reads `redirected: true` and the last hop's `url`.
+
 Residual risks of the sandbox (in-process, a policy, not a boundary against
 hostile code): a plugin that imports its own `undici` or opens sockets with
-`node:net`/`node:tls` directly is not seen (integration-odoo does so with
-`ODOO_INSECURE_TLS=true`: byte5ai/idaria-integration-odoo#10); the DNS-rebinding check runs
+`node:net`/`node:tls` directly is not seen (integration-odoo did so with
+`ODOO_INSECURE_TLS=true` until 0.7.0, byte5ai/idaria-integration-odoo#10; a
+host with a private CA now gets operator-set TLS trust, ADR-0395); the DNS-rebinding check runs
 only in `ctx.http`'s guarded dispatcher; bundled packages (system modules,
 built-in adapters) count as kernel code; a model server on a local or
 private host (a local Ollama) is not a model endpoint, because the host is

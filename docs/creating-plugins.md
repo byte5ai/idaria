@@ -191,6 +191,28 @@ und die Vorbelegung über `GET /api/v1/admin/agent-templates/prefill?plugin=…&
   Allow-List stehen. Der Kern verweigert eine solche Anfrage immer
   (`PluginEgressRefusedError`); `PLUGIN_EGRESS_MODE` gibt es nicht mehr. Was
   der Kern verweigert hat: `GET /api/v1/admin/model-gateway`.
+- **Redirects über `ctx.http`** (plugin-api 1.120.0). `ctx.http` folgt Redirects selbst und prüft
+  jede Station wie die erste URL. Ein Host, auf den ein Redirect führt, muss
+  also ebenfalls in `permissions.network.outbound` stehen (etwa die
+  `www.`-Form eines API-Hosts), sonst wirft der Aufruf `HttpForbiddenError`
+  (im `public-web`-Modus bei einer nicht öffentlichen Adresse
+  `HttpBlockedAddressError`). Höchstens 10 Stationen. Beim Wechsel der Origin
+  gehen `authorization`, `cookie`, `proxy-authorization` und `host` nicht mit;
+  eigene Header (z. B. `x-api-key`) schon. Wer Redirects selbst behandeln
+  will, übergibt `redirect: 'manual'`.
+- **Budget und TLS von `ctx.http`** (ADR-0395, plugin-api 1.119.0). Das Budget
+  pro Minute deklariert das Manifest:
+  `permissions.network.rate_limit_per_minute` (positive Ganzzahl, der Kern
+  deckelt bei 600, ohne Angabe 60). Darüber wirft `ctx.http`
+  `HttpRateLimitError`. TLS wird immer geprüft; ein Plugin kann das nicht
+  abschalten und kein eigenes Zertifikat mitgeben. Für einen Host mit privater
+  CA hinterlegt der Operator das CA-Zertifikat pro installiertem Plugin und
+  Host (Plugin → Freigaben, bzw.
+  `PUT /api/v1/admin/runtime/installed/:id/grants` mit
+  `tls_trust: [{ host, ca_pem }]`); es gilt nur für Hosts, die das Plugin
+  nennt. Anfragen an einen solchen Host laufen über `undici`s eigenes `fetch`:
+  die Antwort ist dessen `Response`-Klasse (kein `instanceof` gegen das
+  globale `Response`).
 
 ---
 
