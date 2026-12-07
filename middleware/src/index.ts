@@ -742,6 +742,7 @@ import { ExpressRouteRegistry } from './channels/routeRegistry.js';
 import { WebSocketRegistry } from './channels/webSocketRegistry.js';
 import { createCoreApi } from './channels/coreApi.js';
 import { createAttachmentByteReader, loopbackOriginFor } from './channels/attachmentByteReader.js';
+import { routinesIntegrationFor } from './plugins/routines/scopedRoutinesIntegration.js';
 import { createCoreRoutineTurnScope } from './plugins/routines/coreRoutineTurnScope.js';
 import { agentEndedText, resolveRoutineAgent } from './plugins/routines/routineAgentBinding.js';
 import { WEB_CHAT_DELETED_PAUSE } from './plugins/routines/webChatProactiveSender.js';
@@ -4410,7 +4411,29 @@ async function main(): Promise<void> {
           .catch(() => undefined);
       }
     }, graphTenantId);
-    serviceRegistry.provide(ROUTINES_INTEGRATION_SERVICE_NAME, routinesIntegration);
+    // #2552 / ADR-0409 — per calling plugin: only a channel plugin that holds
+    // the channel files routine turns, registers a sender, moves a delivery
+    // ref or presses a card button for it. The kernel keeps the service.
+    const kernelRoutines = routinesIntegration;
+    const routinesHandleForScope = routinesHandle;
+    serviceRegistry.provide(
+      ROUTINES_INTEGRATION_SERVICE_NAME,
+      perCallerService((caller) =>
+        routinesIntegrationFor(
+          kernelRoutines,
+          caller,
+          {
+            isChannelPlugin: (pluginId) => pluginCatalog.get(pluginId)?.plugin.kind === 'channel',
+            holdsChannelType: (pluginId, channelType) =>
+              (channelRegistryRef as DefaultChannelRegistry | undefined)?.claimChannelType?.(pluginId, channelType) ??
+              false,
+            routineChannelOf: async (routineId) => (await routinesHandleForScope.store.get(routineId))?.channel,
+          },
+          caller.pluginId === KERNEL_SERVICE_CALLER.pluginId,
+          (m) => console.warn(m),
+        ),
+      ),
+    );
     console.log(
       '[middleware] routines feature ready (manage_routine tool registered, routinesIntegration published, chat agent resolved live per run)',
     );

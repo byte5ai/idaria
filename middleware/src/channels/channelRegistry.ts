@@ -364,6 +364,15 @@ export class DefaultChannelRegistry implements ChannelRegistry {
     return this.channelTypeClaims.typesOf(channelId);
   }
 
+  /**
+   * #2552 — whether `channelId` holds `channelType`, claiming it when nobody
+   * does (ADR-0302: first claim wins). For a kernel service a channel plugin
+   * uses under a channel type, as registering a provider claims one.
+   */
+  claimChannelType(channelId: string, channelType: string): boolean {
+    return this.channelTypeClaims.claim(channelId, channelType);
+  }
+
   isActive(agentId: string): boolean {
     return this.handles.has(agentId);
   }
