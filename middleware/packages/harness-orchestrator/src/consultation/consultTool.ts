@@ -18,6 +18,7 @@ import type { Contribution } from '@idaria/plugin-api';
 import type { TurnOrigin } from '@idaria/channel-sdk';
 
 import { turnContext } from '../turnContext.js';
+import { neutraliseVariants, VARIANT_SEPARATOR } from '../foldForMatching.js';
 import type { DomainTool } from '../tools/domainQueryTool.js';
 import { currentAnswerRecordGate } from '../identityGuard/answerRecordGate.js';
 import { addTurnLabels, currentDiscretion, resolvedTurnLabels } from '../discretion/turnLabels.js';
@@ -273,13 +274,15 @@ export function contributionModelText(contribution: Contribution, view?: Contrib
  * be forgeable from inside it: the opening bracket of such a line is taken.
  */
 export function asContributionData(text: string): string {
-  // #2459 N7 — compatibility forms folded (a full-width bracket is a
-  // bracket), invisible format characters dropped, `-`/`_` read as spaces.
-  return text
-    .normalize('NFKC')
-    .replace(/\p{Cf}/gu, '')
-    .replace(/\[(?=\s*(?:(?:readable[\s_-]+)?contribution\b|check[\s_-]+by[\s_-]+the[\s_-]+system))/gi, '(');
+  // #2459 N7 — variants too (`foldForMatching`); the text stays as written
+  // unless one is found.
+  return neutraliseVariants(text, KERNEL_LINE_OPENING, () => '(');
 }
+
+const KERNEL_LINE_OPENING = new RegExp(
+  String.raw`\[(?=\s*(?:(?:readable${VARIANT_SEPARATOR})?contribution\b|check${VARIANT_SEPARATOR}by${VARIANT_SEPARATOR}the${VARIANT_SEPARATOR}system))`,
+  'gi',
+);
 
 /** Opens the header of a contribution A's model may read (kernel-written). */
 const READABLE_MARK = 'readable ';

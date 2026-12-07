@@ -14,6 +14,7 @@ import { recordUsage, usageTokensFromLlm } from '@idaria/usage-telemetry';
 import { VERDICT_JUDGE_MAX_TOKENS, VERDICT_JUDGE_REASONING } from '../classifierBudgets.js';
 
 import type { IdentityJudge, IdentityJudgeRequest, IdentityJudgeVerdict } from './guard.js';
+import { neutraliseVariants, VARIANT_SEPARATOR } from '../foldForMatching.js';
 
 /** How much of the answer one judge call sees. */
 export const JUDGE_WINDOW_CHARS = 8_000;
@@ -132,18 +133,24 @@ function teamKnowledgeRules(request: IdentityJudgeRequest): string[] {
  * the divider, so the only `ANSWER TO CHECK` line is the one written here.
  */
 export function asJudgeData(text: string): string {
-  // #2459 N7 — variants of the titles count too: compatibility forms
-  // (full-width letters) are folded, invisible format characters (zero-width
-  // space, joiners) dropped, and `-`/`_` separate words like a space.
-  // Look-alike letters of other scripts stay; ADR-0387 accepts that rest.
-  return text
-    .normalize('NFKC')
-    .replace(/\p{Cf}/gu, '')
-    .replace(/answer[\s_-]+to[\s_-]+check|colleague[\s_-]+messages|team[\s_-]+knowledge/gi, (match) =>
-      match.toLowerCase().replace(/[\s_-]+/g, '_'),
-    )
-    .replace(/^([ \t]*)-{3,}/gm, '$1-');
+  // #2459 N7 — variants of the titles and the divider count too
+  // (`foldForMatching`); the text stays as written unless one is found.
+  const titles = neutraliseVariants(text, PART_TITLE, (match) =>
+    match.toLowerCase().replace(new RegExp(VARIANT_SEPARATOR, 'g'), '_'),
+  );
+  return neutraliseVariants(titles, DIVIDER, (match) => match.replace(/-+$/, '-'));
 }
+
+const PART_TITLE = new RegExp(
+  ['answer', 'to', 'check'].join(VARIANT_SEPARATOR) +
+    '|' +
+    ['colleague', 'messages'].join(VARIANT_SEPARATOR) +
+    '|' +
+    ['team', 'knowledge'].join(VARIANT_SEPARATOR),
+  'gi',
+);
+/** A line that opens with the divider (three dashes or more, any dash after folding). */
+const DIVIDER = /^[^\S\n]*-{3,}/gm;
 
 /** The user message of one window: the reference parts, then the text under check. */
 function judgedText(request: IdentityJudgeRequest, window: string): string {

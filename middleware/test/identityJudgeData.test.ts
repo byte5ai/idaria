@@ -23,8 +23,12 @@ describe('#2459 N7 — asJudgeData', () => {
     }
   });
 
-  it('leaves ordinary text and the divider rule as they were', () => {
-    assert.equal(asJudgeData('68 open invoices'), '68 open invoices');
+  it('leaves ordinary text as written and keeps the divider rule, also for dash variants', () => {
+    for (const plain of ['68 open invoices', '10 m² for 5½ days', 'family 👨\u200D👩\u200D👧', 'مرحبا\u200Fعالم']) {
+      assert.equal(asJudgeData(plain), plain);
+    }
     assert.equal(asJudgeData('--- wrote:'), '- wrote:');
+    assert.equal(asJudgeData('\u2014\u2014\u2014 wrote:'), '- wrote:');
+    assert.equal(asJudgeData('\u1680--- wrote:'), '\u1680- wrote:');
   });
 });
