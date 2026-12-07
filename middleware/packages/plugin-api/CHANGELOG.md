@@ -10,6 +10,18 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 1.121.0 — 2026-12-07
+
+Additive (ADR 0405 decision 2): two symbols move here from `@idaria/diagrams`, a kernel
+package that is not on npm, so plugins that use them build against the SDK alone.
+
+- `TigrisStore`: the contract of the `tigrisStore` service (`exists`, `put`, `getStream`,
+  optional `delete`), unchanged.
+- `isNotFound(err)`: true for an S3 "object not here" error (HTTP 404, `NotFound`, `NoSuchKey`),
+  unchanged.
+- `@idaria/diagrams` re-exports both, so kernel callers and plugins that still import them from
+  there are unaffected. Nothing runs differently in the kernel.
+
 ## 1.120.0 — 2026-12-07
 
 No type changes; the documented behaviour of `HttpAccessor` (`ctx.http`) for redirects changes.

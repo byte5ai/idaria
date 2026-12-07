@@ -237,3 +237,7 @@ export * from './batchJobs.js';
 // #1822 — content terms + OR tsquery for full-text recall, shared by both
 // knowledge-graph backends so the lexical leg matches the same turns.
 export * from './recallQuery.js';
+
+// ADR 0405 decision 2 — the `tigrisStore` service contract and its not-found
+// check, moved from `@idaria/diagrams` so plugins compile against the SDK.
+export * from './objectStore.js';
