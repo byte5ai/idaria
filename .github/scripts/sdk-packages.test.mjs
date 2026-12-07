@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import {
   REPOSITORY_URL,
   SDK_PACKAGES,
+  bumpProblems,
   compareVersions,
   contentDifferences,
   distTagFor,
@@ -108,6 +109,13 @@ test('a changed, added or removed file is a difference', () => {
   assert.deepEqual(contentDifferences(base, added), ['only in the published version: dist/new.d.ts']);
 });
 
+test('README and CHANGELOG may change without a new version', () => {
+  const base = new Map([['package.json', pkgJson({})], ['README.md', Buffer.from('a')], ['CHANGELOG.md', Buffer.from('x')]]);
+  const docs = new Map(base).set('README.md', Buffer.from('b')).set('CHANGELOG.md', Buffer.from('y'));
+  assert.deepEqual(contentDifferences(docs, base), []);
+  assert.deepEqual(contentDifferences(new Map(base).set('LICENSE', Buffer.from('MIT')), base), ['only in the local build: LICENSE']);
+});
+
 test('package.json counts only where a consumer resolves through it', () => {
   const published = new Map([['package.json', pkgJson({ peerDependencies: { a: '^1.0.0' }, scripts: { build: 'tsc' } })]]);
   const cosmetic = new Map([['package.json', pkgJson({
@@ -120,6 +128,9 @@ test('package.json counts only where a consumer resolves through it', () => {
 
   const peer = new Map([['package.json', pkgJson({ peerDependencies: { a: '^2.0.0' }, scripts: { build: 'tsc' } })]]);
   assert.deepEqual(contentDifferences(peer, published), ['package.json differs in a field consumers resolve through']);
+
+  const imports = new Map([['package.json', pkgJson({ peerDependencies: { a: '^1.0.0' }, imports: { '#x': './dist/x.js' } })]]);
+  assert.deepEqual(contentDifferences(imports, published), ['package.json differs in a field consumers resolve through']);
 });
 
 test('npm view: found, not found and errors are told apart', () => {
@@ -142,4 +153,23 @@ test('an older version than latest does not take the latest dist-tag', () => {
   assert.equal(distTagFor('1.118.0', '1.117.0'), 'latest');
   assert.equal(distTagFor('1.117.0', '1.118.0'), 'previous');
   assert.equal(distTagFor('0.1.0', '0.0.0-placeholder'), 'latest');
+});
+
+test('a pull request that changes sources or consumer fields must raise the version', () => {
+  const dir = 'middleware/packages/example';
+  const basePkg = { name: '@idaria/example', version: '1.0.0', peerDependencies: { a: '^1.0.0' }, devDependencies: { t: '1' } };
+  const same = { ...basePkg };
+  const src = [`${dir}/src/index.ts`];
+
+  assert.match(bumpProblems({ dir, changed: src, basePkg, headPkg: same })[0], /sources but keeps version 1\.0\.0/);
+  assert.deepEqual(bumpProblems({ dir, changed: src, basePkg, headPkg: { ...same, version: '1.0.1' } }), []);
+
+  const peer = { ...same, peerDependencies: { a: '^2.0.0' } };
+  assert.match(bumpProblems({ dir, changed: [`${dir}/package.json`], basePkg, headPkg: peer })[0], /package\.json/);
+
+  // Tests, docs, scripts and devDependencies are no reason to bump.
+  const devOnly = { ...same, devDependencies: { t: '2' } };
+  assert.deepEqual(bumpProblems({ dir, changed: [`${dir}/package.json`, `${dir}/test/a.test.ts`, `${dir}/README.md`], basePkg, headPkg: devOnly }), []);
+  // A package that is new in the change has nothing to compare with.
+  assert.deepEqual(bumpProblems({ dir, changed: src, basePkg: null, headPkg: same }), []);
 });

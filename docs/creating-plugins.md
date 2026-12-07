@@ -72,7 +72,7 @@ keine Persona und keinen System-Prompt; Persona-Vorlagen liefert es als
   |---|---|
   | `devDependencies` | genutzte SDK-Pakete mit **exakter** Version (`"@idaria/plugin-api": "1.117.0"`) |
   | `peerDependencies` | wie bisher (der Host liefert sie zur Laufzeit) |
-  | `manifest.yaml` `compat.core` | Untergrenze = exakte plugin-api-Version aus `devDependencies` (`>=1.117.0 <2.0`); das Packskript prüft die Gleichheit |
+  | `manifest.yaml` `compat.core` | Untergrenze = exakte plugin-api-Version aus `devDependencies` (`>=1.117.0 <2.0`); das Packskript des Plugins prüft die Gleichheit, sobald das Repo umgestellt ist |
   | Bundler | `@idaria/*` bleibt `external`, ins ZIP kommt nie `node_modules` |
 
   Zur Laufzeit ändert sich nichts: das Plugin nutzt immer die Pakete des Hosts.

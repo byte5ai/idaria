@@ -225,6 +225,10 @@ jobs:
         working-directory: middleware
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The pull request's merge commit and its base (HEAD^1), for the SDK
+          # version rule below (ADR 0405).
+          fetch-depth: 2
 
       - uses: ./.github/actions/middleware-setup
 
@@ -299,8 +303,13 @@ jobs:
       # documents, the metadata is fit to publish, and a version that npm
       # already has keeps its content (a change needs a version bump). Needs
       # the registry; a registry error fails the step rather than passing it.
+      # Once publishing is on, a pull request that changes a package's sources
+      # or consumer fields must also raise its version, compared with the base
+      # (HEAD^1 of the merge commit): a released version may not be on npm yet.
       - name: SDK packages fit to publish; published versions unchanged
         working-directory: .
+        env:
+          SDK_VERSION_BASE: ${{ github.event_name == 'pull_request' && vars.NPM_PUBLISH_ENABLED == 'true' && 'HEAD^1' || '' }}
         run: |
           node --test .github/scripts/sdk-packages.test.mjs
           node .github/scripts/sdk-packages.mjs check

@@ -7,7 +7,8 @@
   "files": [
     "dist",
     "!dist/**/*.map",
-    "!dist/**/*.tsbuildinfo"
+    "!dist/**/*.tsbuildinfo",
+    "CHANGELOG.md"
   ],
   "exports": {
     ".": {

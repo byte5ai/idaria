@@ -8,6 +8,8 @@
 //       middleware/ first), checks its metadata and file list, and compares it
 //       with the version of the same number on npm: a version that is already
 //       published must not change its content, so a change needs a version bump.
+//       With SDK_VERSION_BASE=<git rev> it also fails a package whose sources or
+//       consumer fields changed against that revision while its version did not.
 //
 //   node .github/scripts/sdk-packages.mjs pack <outDir>
 //       Release, job without publish rights. Same checks as `check`, then writes
@@ -40,11 +42,17 @@ export const SDK_PACKAGES = Object.freeze([
   { name: '@idaria/channel-sdk', dir: 'middleware/packages/harness-channel-sdk' },
 ]);
 
-/** The package.json fields a consumer's install and import resolve through. */
-export const CONSUMER_FIELDS = Object.freeze([
-  'name', 'version', 'type', 'main', 'module', 'types', 'exports', 'bin',
-  'dependencies', 'peerDependencies', 'peerDependenciesMeta', 'optionalDependencies', 'engines',
+/**
+ * package.json fields no consumer resolves through. Every other field counts,
+ * so a new resolution field (`imports`, `typesVersions`, …) is covered.
+ */
+export const NON_CONSUMER_FIELDS = Object.freeze([
+  'private', 'description', 'keywords', 'scripts', 'devDependencies', 'publishConfig', 'files',
+  'repository', 'homepage', 'bugs', 'author', 'contributors', 'funding',
 ]);
+
+/** Root documents a published version may change without a new version. */
+const DOC_FILES = new Set(['README.md', 'CHANGELOG.md']);
 
 const ROOT_FILES = new Set(['package.json', 'README.md', 'LICENSE', 'CHANGELOG.md']);
 const DIST_FILE = /^dist\/[A-Za-z0-9_./-]+\.(js|d\.ts)$/;
@@ -91,10 +99,11 @@ export function fileListProblems(files) {
   return problems;
 }
 
-function pick(obj, keys) {
+/** package.json reduced to the fields a consumer resolves through, as stable JSON. */
+export function consumerView(pkg) {
   const out = {};
-  for (const key of keys) if (obj[key] !== undefined) out[key] = obj[key];
-  return out;
+  for (const key of Object.keys(pkg)) if (!NON_CONSUMER_FIELDS.includes(key)) out[key] = pkg[key];
+  return JSON.stringify(canonical(out));
 }
 
 function canonical(value) {
@@ -107,9 +116,9 @@ function canonical(value) {
 
 /**
  * Differences between two unpacked tarballs, each a Map of path -> Buffer.
- * package.json is compared on CONSUMER_FIELDS only, so a changed devDependency,
- * script or description does not demand a new version; every other file byte
- * for byte.
+ * package.json is compared without NON_CONSUMER_FIELDS, so a changed
+ * devDependency, script or description does not demand a new version; README
+ * and CHANGELOG are documentation; every other file counts byte for byte.
  */
 export function contentDifferences(local, published) {
   const diffs = [];
@@ -117,17 +126,37 @@ export function contentDifferences(local, published) {
   for (const file of paths) {
     const a = local.get(file);
     const b = published.get(file);
+    if (DOC_FILES.has(file)) continue;
     if (!a) { diffs.push(`only in the published version: ${file}`); continue; }
     if (!b) { diffs.push(`only in the local build: ${file}`); continue; }
     if (file === 'package.json') {
-      const left = JSON.stringify(canonical(pick(JSON.parse(a.toString('utf8')), CONSUMER_FIELDS)));
-      const right = JSON.stringify(canonical(pick(JSON.parse(b.toString('utf8')), CONSUMER_FIELDS)));
+      const left = consumerView(JSON.parse(a.toString('utf8')));
+      const right = consumerView(JSON.parse(b.toString('utf8')));
       if (left !== right) diffs.push('package.json differs in a field consumers resolve through');
       continue;
     }
     if (!a.equals(b)) diffs.push(`changed: ${file}`);
   }
   return diffs;
+}
+
+/**
+ * The registry-free half of the content rule. A released version may sit
+ * between "tagged" and "on npm" for many minutes, and two releases build in
+ * parallel (ADR 0370); comparing with npm alone would let a second change slip
+ * in under the same number. So a pull request that changes a package's
+ * sources or a consumer field of its package.json must also change its
+ * version. `changed` lists repository paths changed against the base.
+ */
+export function bumpProblems({ dir, changed, basePkg, headPkg }) {
+  if (!basePkg) return [];
+  const sourceChanged = changed.some((file) => file.startsWith(`${dir}/src/`));
+  const baseView = consumerView({ ...basePkg, version: undefined });
+  const headView = consumerView({ ...headPkg, version: undefined });
+  const fieldsChanged = baseView !== headView;
+  if ((!sourceChanged && !fieldsChanged) || basePkg.version !== headPkg.version) return [];
+  const what = sourceChanged ? 'its sources' : 'a field of package.json that consumers resolve through';
+  return [`changes ${what} but keeps version ${headPkg.version}; raise the version (ADR 0405)`];
 }
 
 /**
@@ -248,6 +277,27 @@ function failWith(problems) {
   process.exit(1);
 }
 
+function git(args) {
+  return execFileSync('git', args, { cwd: REPO_ROOT, encoding: 'utf8' });
+}
+
+/** Problems from bumpProblems for every SDK package against the git revision `base`. */
+function bumpProblemsAgainst(base) {
+  const problems = [];
+  for (const target of SDK_PACKAGES) {
+    const headPkg = JSON.parse(readFileSync(path.join(REPO_ROOT, target.dir, 'package.json'), 'utf8'));
+    let basePkg = null;
+    try {
+      basePkg = JSON.parse(git(['show', `${base}:${target.dir}/package.json`]));
+    } catch {
+      basePkg = null; // the package is new in this change
+    }
+    const changed = git(['diff', '--name-only', base, 'HEAD', '--', target.dir]).split('\n').filter(Boolean);
+    problems.push(...bumpProblems({ dir: target.dir, changed, basePkg, headPkg }).map((p) => `${target.name}: ${p}`));
+  }
+  return problems;
+}
+
 function main(argv) {
   const [command, outDir] = argv;
   if (command === 'check' || command === 'pack') {
@@ -255,6 +305,9 @@ function main(argv) {
     const work = mkdtempSync(path.join(tmpdir(), 'idaria-sdk-'));
     try {
       const { plan, problems } = inspectAll(work);
+      // CI sets SDK_VERSION_BASE (the pull request's base) once publishing is on.
+      const base = command === 'check' ? process.env.SDK_VERSION_BASE : '';
+      if (base) problems.push(...bumpProblemsAgainst(base));
       if (problems.length > 0) failWith(problems);
       if (command === 'pack') {
         const out = path.resolve(outDir);

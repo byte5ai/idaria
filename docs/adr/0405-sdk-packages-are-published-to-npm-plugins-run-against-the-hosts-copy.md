@@ -62,8 +62,8 @@ ranges and a lockfile instead of whatever happens to lie next to them.
    (the list lives in `.github/scripts/sdk-packages.mjs`). They drop `private: true`,
    declare `repository` (this repository and their directory), `publishConfig`
    (`access: public`, `provenance: true`) and `files`. A tarball holds the built
-   JavaScript and declarations under `dist/`, `package.json`, `README.md` and `LICENSE`,
-   nothing else: no sources, tests, source maps or build info. An SDK package has no
+   JavaScript and declarations under `dist/`, `package.json`, `README.md`, `LICENSE` and,
+   for `plugin-api`, `CHANGELOG.md`, nothing else: no sources, tests, source maps or build info. An SDK package has no
    `dependencies` and no lifecycle scripts, and every peer has a range (`channel-sdk`
    peers on `@idaria/plugin-api` `^1.0.0`, no longer `*`). No other package under
    `middleware/packages/` is published.
@@ -104,20 +104,25 @@ ranges and a lockfile instead of whatever happens to lie next to them.
    first release replaces it as `latest`.
 6. **A version is immutable in content.** CI (`middleware checks`) packs each of the four
    packages and fails when npm already has the same version with different content: files
-   byte for byte, `package.json` in the fields a consumer resolves through (`exports`,
-   `main`, `types`, dependencies, peers, engines, …). A change therefore needs a version
-   bump in the pull request that makes it. The release job applies the same check before
-   it publishes. `@idaria/plugin-api` keeps its declaration snapshot and its bump rule
-   from ADR-0049; the other three follow the same major/minor rule without a snapshot.
+   byte for byte except `README.md` and `CHANGELOG.md`, `package.json` in every field but
+   the ones no consumer resolves through (scripts, devDependencies, description, …). A
+   released version can sit unpublished for minutes and releases build in parallel, so
+   comparing with npm alone would let a second change slip in under the same number; once
+   publishing is on, CI therefore also fails a pull request that changes a package's
+   sources or consumer fields against its base without raising the version. A toolchain
+   update that changes the emitted files of a published version needs a raise as well.
+   The release job applies the npm comparison again before it publishes.
+   `@idaria/plugin-api` keeps its declaration snapshot and its bump rule from ADR-0049;
+   the other three follow the same major/minor rule without a snapshot.
 7. **How a plugin consumes them.** As `devDependencies` with an exact version, and as
    `peerDependencies` as before. Bundlers keep them `external`; the packaging script keeps
    `node_modules` and `devDependencies` out of the ZIP. tsconfig `paths`, `file:`
    dependencies and link scripts that point at a core checkout are removed as a
-   repository moves. The plugin starter ships no checked-in declaration copies any more;
-   it depends on the packages, and its weekly drift check is retired with the stubs.
+   repository moves. As it moves, the plugin starter drops its checked-in declaration
+   copies and its weekly drift check and depends on the packages.
 8. **Build version and `compat.core`.** The exact `devDependency` version of
-   `@idaria/plugin-api` equals the lower bound of the manifest's `compat.core`, and a
-   plugin's packaging script checks that. A plugin thus compiles against the oldest host
+   `@idaria/plugin-api` equals the lower bound of the manifest's `compat.core`; each
+   plugin's packaging script checks that once its repository has moved. A plugin thus compiles against the oldest host
    it claims to support and cannot name an export that host lacks.
 9. **What does not change.** The kernel never installs from npm: the image carries the
    workspace packages, `ensureHostNodeModulesLink` exposes them to uploaded packages, and

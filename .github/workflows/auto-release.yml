@@ -273,7 +273,10 @@ jobs:
   #
   # Recovery: a failed publish leaves the release as it is (images and notes
   # are already out). Re-run `sdk-pack` and `publish-sdk`; versions npm already
-  # has are skipped. A version published by mistake cannot be removed, only
+  # has are skipped. A skipped job cannot be re-run on its own: when a stuck
+  # draft was published by hand (see `publish-release`), this tag's SDK
+  # versions go out with the next release, which publishes every version npm
+  # does not have yet. A version published by mistake cannot be removed, only
   # deprecated (`npm deprecate`, by an owner of the organisation).
   sdk-pack:
     needs: [release, publish-release]

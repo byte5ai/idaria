@@ -12955,7 +12955,12 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
 - **CI:** `middleware checks` → Schritt „SDK packages fit to publish; published versions
   unchanged“. Rot, wenn eine Version, die npm schon hat, anderen Inhalt bekäme: dann im PR die
   Version des Pakets anheben (plugin-api zusätzlich Snapshot + CHANGELOG nach ADR 0049).
-  Braucht die npm-Registry; ein Registry-Fehler macht den Schritt rot, nicht grün.
+  Braucht die npm-Registry; ein Registry-Fehler macht den Schritt rot, nicht grün. README und
+  CHANGELOG zählen nicht. Ist `NPM_PUBLISH_ENABLED` an, muss ein PR, der `src/` oder ein
+  Verbraucherfeld der `package.json` eines der vier ändert, auch dessen Version anheben
+  (Vergleich mit `HEAD^1` des Merge-Commits, `SDK_VERSION_BASE`). Achtung: ein TypeScript-
+  oder Toolchain-Update, das die erzeugten Dateien ändert, braucht dann einen Bump der
+  betroffenen veröffentlichten Pakete.
 - **Release:** `auto-release.yml` → `sdk-pack` (nur lesen, `npm ci --ignore-scripts`, baut
   die vier, packt und prüft, Artefakt `sdk-tarballs`) → `publish-sdk` (Environment
   `npm-publish`, `id-token: write`, Actions per SHA gepinnt,
