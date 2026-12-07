@@ -56,7 +56,8 @@ keine Persona und keinen System-Prompt; Persona-Vorlagen liefert es als
 - Zugang zur Admin-UI (lokal `http://localhost:3333`, sonst der Host der eigenen
   idaria-Instanz) für den lokalen Upload.
 - Zum **Publishen** auf den Hub: das `HUB_PUBLISH_TOKEN` (Bearer-Token; liegt im
-  Vercel-Env des Hub-Projekts bzw. lokal in `hub/.env.local` — **write-only,
+  Vercel-Env des Hub-Projekts bzw. lokal in `.env.local` eines Klons des
+  Hub-Repos `byte5ai/idaria-hub` (nicht dieses Repo) — **write-only,
   nie im Chat/Log leaken**).
 - Wenn dein Plugin eine **Nicht-Host-Dependency** braucht (z.B. ein Channel,
   der `@whiskeysockets/baileys` nutzt): zusätzlich `esbuild` als devDependency
@@ -618,14 +619,16 @@ Detailseite → **Jetzt installieren** (Setup-Felder rendern automatisch aus
 
 Der Hub (Registry `registry.idaria.ai`, Katalog im Browser unter `hub.idaria.ai`) ist eine **dumme Registry**: ein Publish schreibt nur
 Artefakt + `index.json` um, **kein Redeploy**. Der nächste Index-Read enthält das
-Plugin. Versionen sind **immutable**. Contract: `hub/app/api/publish/route.ts`
-(Service-Seite) ↔ `middleware/src/plugins/registryClient.ts` (Core-Konsum).
+Plugin. Versionen sind **immutable**. Contract: `app/api/publish/route.ts` im
+Hub-Repo `byte5ai/idaria-hub` (Service-Seite, eigenes Repository, kein Verzeichnis
+hier) ↔ `middleware/src/plugins/registryClient.ts` (Core-Konsum).
 
 **Schritt für Schritt:**
 
 ```bash
-# 1. Token bereitstellen — NICHT echoen. Aus dem Hub-Env lesen:
-export HUB_PUBLISH_TOKEN="$(grep -E '^HUB_PUBLISH_TOKEN=' hub/.env.local | cut -d= -f2-)"
+# 1. Token bereitstellen — NICHT echoen. Aus dem Env eines idaria-hub-Klons lesen
+#    (HUB_REPO = Pfad dieses Klons):
+export HUB_PUBLISH_TOKEN="$(grep -E '^HUB_PUBLISH_TOKEN=' "$HUB_REPO/.env.local" | cut -d= -f2-)"
 export HUB=https://registry.idaria.ai
 export ZIP=out/idaria-channel-whatsapp-0.1.0.zip
 
@@ -654,9 +657,9 @@ curl -sS "$HUB/registry/index.json" | jq '.plugins[].id'
   **exakten** Upload-Bytes und legt/aktualisiert den Index-Eintrag.
 
 > **Prod-Token (CI/headless):** der echte `HUB_PUBLISH_TOKEN` liegt im
-> Vercel-Env des `idaria-hub`-Projekts (das `hub/.env.local` enthält nur den
-> **lokalen** Dev-Token für `localhost:3100`). Ziehen via
-> `cd hub && vercel env pull <tmp> --environment=production --yes`, Wert
+> Vercel-Env des `idaria-hub`-Projekts (das `.env.local` des Hub-Klons enthält nur den
+> **lokalen** Dev-Token für `localhost:3100`). Ziehen im Hub-Klon via
+> `vercel env pull <tmp> --environment=production --yes`, Wert
 > rausgreifen, danach Tmp-File löschen — nie echoen.
 
 Artefakt-URL (host-gepinnt, wird beim Read auf `HUB_PUBLIC_URL` umgeschrieben):
@@ -768,4 +771,4 @@ lokal und startet dann den normalen Install-Job.
 - Channel-Resolver (Export-Shapes): `middleware/src/channels/dynamicChannelResolver.ts`
 - Turn-Dispatcher (CoreApi → Orchestrator): `middleware/src/channels/coreApi.ts` + `middleware/src/index.ts`
 - Dep-Resolution / Symlink-Bridge: `middleware/src/plugins/{packageUploadService,uploadedPackageStore}.ts`
-- Hub-Publish-Route (Service): `hub/app/api/publish/route.ts`
+- Hub-Publish-Route (Service): `app/api/publish/route.ts` im Repo `byte5ai/idaria-hub`

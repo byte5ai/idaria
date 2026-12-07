@@ -31,3 +31,11 @@ config from the stored row by server id with `mcpRowToConfig` (`pluginMcpConfig`
 transport (stdio argv as in #2531); the plugin supplies nothing but the id, and a missing or
 disabled server is refused. A row's `privacyBypass` is deliberately not carried into plugin
 calls: the plugin's own privacy mode decides what its tools return (ADR-0092, owner decides).
+
+### Docs — Hub publish path and "signed ZIP" wording (#2544) (2026-12-07)
+
+`docs/creating-plugins.md` (§0, §8 and the reference list) pointed at `hub/app/api/publish/route.ts`
+and `hub/.env.local`, a directory this repository does not have; the Hub lives in its own
+repository `byte5ai/idaria-hub`, and the paths now say so. The ADR index row of ADR-0001 notes
+that "signed" there means SHA-256-pinned: no publisher signature exists (the record's own
+implementation note says the same; its body is unchanged).
