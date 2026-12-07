@@ -26,7 +26,8 @@ import {
   recordActivationSuccess,
   type InstalledRegistry,
 } from './installedRegistry.js';
-import { archetypeUpdateReasons } from './archetypeUpdateConfirmation.js';
+import { addedKernelCapabilities, updateConfirmationReasons } from './archetypeUpdateConfirmation.js';
+import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
 import type { PluginCatalog, PluginCatalogEntry } from './manifestLoader.js';
 import { loadManifestFromPath } from './manifestLoader.js';
 import { checkPluginBoundary } from './pluginBoundary.js';
@@ -179,6 +180,10 @@ export const INGEST_CONFLICT_CODES: ReadonlySet<string> = new Set([
 
 export interface PackageUploadServiceDeps {
   store: UploadedPackageStore;
+  /** ADR-0407 — kernel-capability grants a new version no longer declares are
+   *  removed when it replaces the installed one, so an old confirmation never
+   *  covers a later version that asks again. */
+  kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
   catalog: PluginCatalog;
   /** Absolute paths: root for uploads + staging-root + index-path (logging only). */
   packagesDir: string;
@@ -609,8 +614,11 @@ export class PackageUploadService {
       // Only for a plugin that is installed: `onPackageReady` swaps its
       // running instance further down, with no install job (where a fresh
       // install is confirmed) in between.
+      // ADR-0407 — also when the new version asks for a kernel capability
+      // without an agent the installed one did not: the update dialog names
+      // it (`kernel_capabilities`); confirming grants nothing.
       if (catalogEntry && this.deps.registry?.has(plugin.id) && input.confirmArchetype !== true) {
-        const reasons = archetypeUpdateReasons(catalogEntry.plugin, plugin);
+        const reasons = updateConfirmationReasons(catalogEntry.plugin, plugin);
         if (reasons.length > 0) {
           return fail(
             'package.archetype_confirmation_required',
@@ -618,10 +626,50 @@ export class PackageUploadService {
             {
               reasons,
               archetype: plugin.archetype ?? null,
+              ...(reasons.includes('adds_kernel_capabilities')
+                ? { kernel_capabilities: addedKernelCapabilities(catalogEntry.plugin, plugin) }
+                : {}),
               from_version: catalogEntry.plugin.version,
               to_version: plugin.version,
             },
             { pluginId: plugin.id, fromVersion: catalogEntry.plugin.version, toVersion: plugin.version },
+          );
+        }
+      }
+
+      // --- 9a''. Kernel-capability grants follow the declaration (ADR-0407) --
+      // A grant survives a version change only for a capability BOTH versions
+      // declare. Rows for capabilities the new version drops, and for ones it
+      // newly asks for (a leftover row from an earlier version must not answer
+      // a new request), are deleted before the swap; for a plugin that is not
+      // installed every row of its id goes. A failed delete fails the ingest:
+      // swapping in a version on top of a grant the operator never gave it is
+      // worse than asking the operator to retry.
+      if (this.deps.kernelCapabilityGrantStore) {
+        const installedNow = catalogEntry !== undefined && this.deps.registry?.has(plugin.id) === true;
+        const nextDeclared = plugin.permissions_summary.kernel_capabilities ?? [];
+        const keep = installedNow
+          ? (catalogEntry.plugin.permissions_summary?.kernel_capabilities ?? []).filter((capability) =>
+              nextDeclared.includes(capability),
+            )
+          : [];
+        try {
+          const removed = await this.deps.kernelCapabilityGrantStore.revokeAllExcept(plugin.id, keep);
+          if (removed.length > 0) {
+            console.log(
+              `[package-upload] ${plugin.id}: removed kernel-capability grant(s) ${removed.join(', ')} — version ${plugin.version} asks anew or no longer asks`,
+            );
+          }
+        } catch (err) {
+          console.error(
+            `[package-upload] ${plugin.id}: kernel-capability grant clean-up failed:`,
+            err instanceof Error ? err.message : String(err),
+          );
+          return fail(
+            'package.grant_cleanup_failed',
+            `The kernel-capability grants of ${plugin.id} could not be brought in line with version ${plugin.version}; nothing was changed. Try again.`,
+            undefined,
+            { pluginId: plugin.id, toVersion: plugin.version },
           );
         }
       }

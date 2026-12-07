@@ -5,9 +5,8 @@
 # container. Audit enforces a high-severity ceiling so a CVE-bumping
 # dep can't slip in unnoticed.
 #
-# Naming-independent — no secrets, no GHCR/npm push. Release-flow lives
-# in release.yml (currently placeholder; activates once OB-30 Block 2
-# locks the npm-scope + repo name).
+# No secrets, no GHCR/npm push. Edge images come from release.yml; releases,
+# versioned images and the SDK packages on npm from auto-release.yml.
 
 name: CI
 
@@ -226,6 +225,10 @@ jobs:
         working-directory: middleware
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The pull request's merge commit and its base (HEAD^1), for the SDK
+          # version rule below (ADR 0405).
+          fetch-depth: 2
 
       - uses: ./.github/actions/middleware-setup
 
@@ -293,6 +296,23 @@ jobs:
           npm run test -w @idaria/conductor-core
           npm run test -w @idaria/plugin-api
           npm run test -w @idaria/transcription-adapter-openai
+
+      # ADR 0405 — the four SDK packages plugin repositories build against go to
+      # npm from auto-release.yml. Checked here so a pull request learns it
+      # first: each tarball holds only built JS, declarations and the root
+      # documents, the metadata is fit to publish, and a version that npm
+      # already has keeps its content (a change needs a version bump). Needs
+      # the registry; a registry error fails the step rather than passing it.
+      # Once publishing is on, a pull request that changes a package's sources
+      # or consumer fields must also raise its version, compared with the base
+      # (HEAD^1 of the merge commit): a released version may not be on npm yet.
+      - name: SDK packages fit to publish; published versions unchanged
+        working-directory: .
+        env:
+          SDK_VERSION_BASE: ${{ github.event_name == 'pull_request' && vars.NPM_PUBLISH_ENABLED == 'true' && 'HEAD^1' || '' }}
+        run: |
+          node --test .github/scripts/sdk-packages.test.mjs
+          node .github/scripts/sdk-packages.mjs check
 
       # Updater sidecar (#432). It is a STANDALONE zero-dependency `.mjs`
       # service, so it is outside the `test/**/*.test.ts` glob above and would
@@ -691,7 +711,11 @@ jobs:
           # migration 0135; roomAccess.pg, 6 tests); measured on a fresh
           # database: tests 941 before the binding test, 942 after it.
           # 942 → 945: turnColleagueContributions.pg (ADR-0390, 3 tests).
-          PG_TEST_FLOOR: '945'
+          # 945 → 952: a grant bound to the asking agent (ADR-0394, migration
+          # 0136; postgresCredentialAskStore.pg +3, postgresCredentialStore.pg
+          # +2, credentialGrantAgentBindingMigration.pg 2); measured on a
+          # fresh database.
+          PG_TEST_FLOOR: '952'
         run: |
           set -euo pipefail
           shopt -s nullglob

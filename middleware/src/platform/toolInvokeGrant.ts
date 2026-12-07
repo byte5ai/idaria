@@ -18,11 +18,15 @@
  *    else, asked with the same `isToolGranted` the model's tool loop uses, so
  *    the instance default's base-only rule (ADR-0366) and a facilitator's
  *    stricter rule hold here too;
- *  - no agent: no kernel tool. Another plugin's tool runs only for a plugin
- *    it is a declared dependency of (`depends_on`). No plugin kind is exempt.
+ *  - no agent: no kernel tool, except one of a kernel capability the
+ *    operator granted this plugin (ADR-0407; the kernel then runs it in the
+ *    plugin's own sandbox). Another plugin's tool runs only for a plugin it
+ *    is a declared dependency of (`depends_on`). No plugin kind is exempt.
  *
  * Pure: every fact is passed in, so the rule is testable without a kernel.
  */
+
+import { kernelCapabilityOfTool } from '@idaria/orchestrator';
 
 /** The grant check of one agent, as its `Orchestrator` answers it. */
 export interface AgentToolGrants {
@@ -65,6 +69,10 @@ export interface ToolInvokeRequest {
   readonly callerDependsOn: ReadonlySet<string>;
   readonly tool: ToolInvokeTarget;
   readonly agent: ToolInvokeAgent;
+  /** ADR-0407 — kernel capability ids (`sandbox`) the operator granted THIS
+   *  plugin for calls that run for no agent: declared ∩ granted, read by the
+   *  kernel. Absent = none. Never widens a call that runs for an agent. */
+  readonly callerOperatorKernelCapabilities?: ReadonlySet<string>;
 }
 
 export type ToolInvokeRefusal =
@@ -77,7 +85,10 @@ export type ToolInvokeRefusal =
   | 'system_module_names_no_agent';
 
 export type ToolInvokeDecision =
-  | { readonly allowed: true; readonly via: 'own_tool' | 'agent_grant' | 'declared_dependency' }
+  | {
+      readonly allowed: true;
+      readonly via: 'own_tool' | 'agent_grant' | 'declared_dependency' | 'operator_grant';
+    }
   | { readonly allowed: false; readonly reason: ToolInvokeRefusal };
 
 function allow(via: Extract<ToolInvokeDecision, { allowed: true }>['via']): ToolInvokeDecision {
@@ -119,15 +130,29 @@ function decideOnOwnAccount(req: ToolInvokeRequest): ToolInvokeDecision {
   if (tool.ownerPluginId !== undefined && req.callerDependsOn.has(tool.ownerPluginId)) {
     return allow('declared_dependency');
   }
+  // ADR-0407 — the one exception to "no kernel tool without an agent": a
+  // kernel capability the operator granted this plugin. Only a kernel tool
+  // of that capability, never one scoped to an orchestrator; agent-bound
+  // tools were refused above.
+  if (isOperatorGrantedKernelTool(req)) return allow('operator_grant');
   // A system module is refused like every other plugin; its refusal says what
   // it has to do instead (name the agent).
   if (req.callerIsSystemModule) return refuse('system_module_names_no_agent');
-  // No kernel tool runs without an agent. This is the one place an operator
-  // grant for a kernel capability (`permissions.kernel_capabilities` confirmed
-  // by the operator, ADR-0393 "No kernel tool without an agent") would be
-  // asked; until that exists there is no exception.
+  // No kernel tool runs without an agent otherwise.
   if (tool.ownerPluginId === undefined) return refuse('kernel_tool_needs_an_agent');
   return refuse('plugin_not_a_dependency');
+}
+
+/** ADR-0407 — the capability of a kernel tool the operator granted the caller. */
+export function operatorGrantableCapabilityOf(tool: ToolInvokeTarget): string | undefined {
+  if (tool.ownerPluginId !== undefined || tool.orchestratorScope !== undefined) return undefined;
+  if (tool.boundToAgentInstance) return undefined;
+  return kernelCapabilityOfTool(tool.name);
+}
+
+function isOperatorGrantedKernelTool(req: ToolInvokeRequest): boolean {
+  const capability = operatorGrantableCapabilityOf(req.tool);
+  return capability !== undefined && req.callerOperatorKernelCapabilities?.has(capability) === true;
 }
 
 function decideForAgent(grants: AgentToolGrants, tool: ToolInvokeTarget): ToolInvokeDecision {

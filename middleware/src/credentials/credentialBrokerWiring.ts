@@ -94,6 +94,10 @@ export function brokerAuditEntry(event: BrokerAuditEvent, agentSlug: string | un
       method: event.method,
       path: event.path,
       ...(agentSlug ? { agent: agentSlug } : {}),
+      // ADR-0394: the agent id the grant's binding was compared with, and the
+      // grant itself, so a use can be tied to the approval behind it.
+      ...(event.agentId ? { agentId: event.agentId } : {}),
+      ...(event.grantId ? { grantId: event.grantId } : {}),
       ...(event.reason ? { reason: event.reason } : {}),
       ...(event.credentialFingerprint ? { fingerprint: event.credentialFingerprint } : {}),
       // Header names are chosen by the model: bounded, like everything else here.

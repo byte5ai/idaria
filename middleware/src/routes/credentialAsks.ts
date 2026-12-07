@@ -21,7 +21,13 @@
  *
  *  - **create** — requester = session. The owner is derived by the store
  *    from the credential's own `owner`; an optional `ownerUserId` is only a
- *    cross-check (mismatch → 400 `credential_ask.owner_mismatch`). Domain
+ *    cross-check (mismatch → 400 `credential_ask.owner_mismatch`).
+ *    `agentId` is required (#2383, ADR-0394): the grant an approval creates
+ *    is bound to that agent, and an ask without one could only yield a
+ *    grant nothing can use (400 `credential_ask.agent_required`; an id no
+ *    agent has → 400 `credential_ask.unknown_agent`; an agent the credential
+ *    is not attached to → 400 `credential_ask.agent_not_granted`). Every ask
+ *    body carries `agent_id` and `agent_name`. Domain
  *    rejections (unknown / not askable / revoked credential) → 400; any
  *    other failure → 500 with a generic message.
  *  - **approve / deny** — owner-only (maintainer decision D2: no operator
@@ -59,6 +65,15 @@ export interface CredentialAskRoutesDeps {
   /** #2319 — called once per approve/deny that resolved an ask (the agent
    *  tool's delivery back to the asking conversation). Fire-and-forget. */
   readonly onResolved?: (ask: CredentialAsk) => Promise<void> | void;
+  /** ADR-0394 — the agent with this id. When wired, create refuses an
+   *  unknown agent and every ask body names the agent (`agent_name`), so the
+   *  owner sees through which agent the permission would hold. Throws when
+   *  the agents cannot be read (create then answers 503). */
+  readonly agentById?: (agentId: string) => { readonly name: string } | undefined;
+  /** ADR-0394 — whether an operator attached the credential to the agent
+   *  (`agent_credential_grants`). When wired, create refuses an agent that
+   *  could not use the credential anyway, as the `credential_ask` tool does. */
+  readonly agentHoldsCredential?: (agentId: string, credentialId: string) => Promise<boolean>;
 }
 
 const DEFAULT_ASK_TTL_MS = 24 * 60 * 60 * 1000;
@@ -144,6 +159,19 @@ export function createCredentialAskRouter(deps: CredentialAskRoutesDeps): Router
   const now = deps.now ?? (() => new Date());
   const defaultTtl = deps.defaultAskTtlMs ?? DEFAULT_ASK_TTL_MS;
   const maxTtl = deps.maxAskTtlMs ?? DEFAULT_MAX_ASK_TTL_MS;
+  const toAskBody = (ask: CredentialAsk): Record<string, unknown> => ({
+    ...askBody(ask),
+    agent_name: agentName(ask.agentId),
+  });
+  /** The name for display; null when the agent is gone or cannot be read. */
+  function agentName(agentId: string | undefined): string | null {
+    if (!agentId || !deps.agentById) return null;
+    try {
+      return deps.agentById(agentId)?.name ?? null;
+    } catch {
+      return null;
+    }
+  }
 
   router.post('/', async (req: Request, res: Response): Promise<void> => {
     const caller = requireSessionCaller(req, res);
@@ -154,6 +182,7 @@ export function createCredentialAskRouter(deps: CredentialAskRoutesDeps): Router
     const credentialId = str(body.credentialId).trim();
     const purpose = str(body.purpose).trim();
     const mode = str(body.mode);
+    const agentId = str(body.agentId).trim();
     let owner: Principal | undefined;
     if (body.ownerUserId !== undefined) {
       owner = parseUserPrincipal(str(body.ownerUserId));
@@ -171,6 +200,28 @@ export function createCredentialAskRouter(deps: CredentialAskRoutesDeps): Router
         message: 'credentialId, purpose and mode ("once"|"standing") are required',
       });
       return;
+    }
+    if (!agentId) {
+      res.status(400).json({
+        code: 'credential_ask.agent_required',
+        message: 'agentId is required: a permission is given for one agent',
+      });
+      return;
+    }
+    if (deps.agentById) {
+      let known: boolean;
+      try {
+        known = deps.agentById(agentId) !== undefined;
+      } catch {
+        // The agents cannot be read right now (boot, reload): not the
+        // client's mistake, and not an answer about this id.
+        res.status(503).json({ code: 'credential_ask.agents_unavailable', message: 'the agents cannot be read right now' });
+        return;
+      }
+      if (!known) {
+        res.status(400).json({ code: 'credential_ask.unknown_agent', message: 'no agent with that id' });
+        return;
+      }
     }
     const requestedTtl = num(body.askTtlMs) ?? defaultTtl;
     const clampedTtl = Math.min(Math.max(requestedTtl, MIN_ASK_TTL_MS), maxTtl);
@@ -197,9 +248,17 @@ export function createCredentialAskRouter(deps: CredentialAskRoutesDeps): Router
     }
 
     try {
+      if (deps.agentHoldsCredential && !(await deps.agentHoldsCredential(agentId, credentialId))) {
+        res.status(400).json({
+          code: 'credential_ask.agent_not_granted',
+          message: 'the credential is not attached to that agent',
+        });
+        return;
+      }
       const ask = await deps.store.createAsk({
         credentialId,
         requester: caller.principal,
+        agentId,
         owner,
         purpose,
         mode,
@@ -306,11 +365,12 @@ export function createCredentialAskRouter(deps: CredentialAskRoutesDeps): Router
   return router;
 }
 
-function toAskBody(ask: CredentialAsk): Record<string, unknown> {
+function askBody(ask: CredentialAsk): Record<string, unknown> {
   return {
     id: ask.id,
     credential_id: ask.credentialId,
     requester: principalRef(ask.requester),
+    agent_id: ask.agentId ?? null,
     owner: principalRef(ask.owner),
     purpose: ask.purpose,
     mode: ask.mode,

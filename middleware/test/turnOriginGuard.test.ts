@@ -108,7 +108,7 @@ describe('ADR-0302 · channelResolver@1 answers', () => {
     const { agent, seen } = recordingAgent();
     const resolver = { resolve: () => ({ decision: 'bound', chatAgent: agent }) };
     const scoped = channelResolverFor(resolver, caller(OTHER), mayState, () => undefined);
-    const answer = scoped.resolve() as { chatAgent: ChatAgent };
+    const answer = scoped.resolve('teams', 'k') as { chatAgent: ChatAgent };
     await answer.chatAgent.chat(teamsInput);
     assert.equal(seen[0]?.origin, undefined);
   });

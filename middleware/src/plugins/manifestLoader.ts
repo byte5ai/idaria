@@ -34,6 +34,7 @@ import {
   resolveDeclaredHttpRateLimit,
 } from '../platform/httpRateLimit.js';
 import { isKernelReservedSystem } from '../platform/kernelNodeNamespaces.js';
+import { parseKernelCapabilitiesDeclaration } from '../platform/pluginKernelCapabilityGrants.js';
 import { isDeclarableMemoryTree } from '../platform/memoryTrees.js';
 import { parseSqlPermission } from '../platform/pluginSqlGrants.js';
 import { readArchetypeManifest, type ArchetypeManifestDescriptor } from './archetypeManifest.js';
@@ -1117,6 +1118,13 @@ export function extractPermissions(
     // dropping is the safe direction, because a dropped entry is one fewer
     // unauthenticated surface, never one more.
     public_paths: extractPublicPaths(permissions?.['public_paths'], pluginId),
+    // ADR-0407 — the kernel capabilities the plugin ASKS to run through
+    // `ctx.tools.invoke` when the call runs for no agent (a job, a route).
+    // A request only: operator consent is a separate, durable decision read
+    // from `plugin_kernel_capability_grants` on each call. An entry that is
+    // not a grantable capability is dropped with a warning — the safe
+    // direction, one capability fewer, never one more.
+    kernel_capabilities: parseKernelCapabilitiesDeclaration(permissions?.['kernel_capabilities'], pluginId),
   };
 }
 
@@ -1138,6 +1146,8 @@ const KNOWN_PERMISSION_KEYS: ReadonlySet<string> = new Set([
   'filesystem',
   'flows',
   'graph',
+  // ADR-0407 — operator-granted kernel capabilities without an agent.
+  'kernel_capabilities',
   'llm',
   'mcp',
   'memory',

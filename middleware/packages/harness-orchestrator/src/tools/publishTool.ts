@@ -13,6 +13,7 @@ import { publish, type PublishRuntime, type PublishStore } from '@idaria/publish
 
 import { recordCommandPolicyOutcome } from '../commandPolicyMetrics.js';
 import { turnContext } from '../turnContext.js';
+import { isReservedPluginSandboxScope } from './pluginSandboxScope.js';
 
 /**
  * Issue #581 P2 — the `publish` native tool: turns a directory in the
@@ -81,10 +82,15 @@ export interface CreatePublishHandlerOptions {
  *  imported: `executeTool.ts` does not export it, and the two tools must
  *  each be independently understandable without cross-file lookups for
  *  something this small. */
-function resolveScopeKey(): string {
+function resolveScopeKey(): string | undefined {
   const raw = turnContext.current()?.sessionScope;
   const scope = parseSessionScope(raw);
-  if (scope.kind !== 'unscoped') return formatSessionScope(scope);
+  if (scope.kind !== 'unscoped') {
+    const key = formatSessionScope(scope);
+    // ADR-0407 — the plugin-sandbox namespace is reserved; a turn scope that
+    // falls into it reaches no plugin's sandbox through publish either.
+    return isReservedPluginSandboxScope(key) ? undefined : key;
+  }
   const turnId = turnContext.current()?.turnId;
   return `unscoped:${turnId && turnId.length > 0 ? turnId : 'no-turn'}`;
 }
@@ -122,6 +128,9 @@ export function createPublishHandler(options: CreatePublishHandlerOptions): Nati
     recordCommandPolicyOutcome('allowed');
 
     const scopeKey = resolveScopeKey();
+    if (scopeKey === undefined) {
+      return 'Error: publish — this conversation has no sandbox of its own (its scope is reserved). It was NOT published.';
+    }
     try {
       const sandbox = await options.sandboxBackend.provision({ scopeKey, profile });
       const record = await publish({

@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Accepted — superseded in part by [ADR-0405](0405-sdk-packages-are-published-to-npm-plugins-run-against-the-hosts-copy.md)
+(npm publishing: the SDK packages are published from `auto-release.yml`)
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers (recorded retroactively from

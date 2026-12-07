@@ -1031,14 +1031,15 @@ einzige Ort, an dem `CredentialBroker` gebaut wird; bewusst **nicht** im Service
 sonst könnte ein Plugin ihn ohne Agent-Envelope rufen):
 
 - `credential_request` `{ credential, host, method, path, headers?, body? }` — ruft einen
-  deklarierten Dienst; der Kernel stempelt das Secret. Antwort ans Modell: `status`,
+  deklarierten Dienst; der Kernel stempelt das Secret. Seit #2383 (ADR-0394) auch mit einem
+  `personal`-Credential, siehe „Personal-Credentials“ unten. Antwort ans Modell: `status`,
   `headers` (nur `content-type`, `location`, `retry-after`), `body` (≤ 32 000 Zeichen),
   `truncated`. Gesendet ohne Antwort → `{ status: "outcome_unknown" }`, keine Ablehnung.
   Ablehnungen als `Error: (denied:<BrokerDenialReason>) …`.
 - `credential_ask` `{ credential, purpose, mode?: once|standing, valid_minutes? }` — legt ein
   Ask für ein `personal`-Credential an; Antwort `{ status: "pending", askId }`. Ein offenes Ask
-  pro Person und Credential (Wiederholung liefert dasselbe Ask, keine zweite Notice; im Prozess
-  serialisiert). `valid_minutes` zählt ab der Genehmigung (`requested_grant_valid_seconds`,
+  pro Person, Credential und Agent (Wiederholung liefert dasselbe Ask, keine zweite Notice; im
+  Prozess serialisiert). `valid_minutes` zählt ab der Genehmigung (`requested_grant_valid_seconds`,
   Migration 0125), Obergrenze bleibt `requested_grant_expires_at`; `standing` ohne
   `valid_minutes` gilt bis zum Widerruf.
 
@@ -1075,6 +1076,36 @@ Kein erreichbarer Kanal → Log, das Ask wartet in der Inbox. Approve/Deny über
 einmal gelesen und gelöscht → Entscheidung als `system` über den `ProactiveSender` des Kanals in
 die anfragende Konversation. Abgelaufene Asks melden nichts zurück; ihre Zustell-Zeilen räumt ein
 stündlicher Sweep weg.
+
+**Personal-Credentials (#2383, ADR-0394).** Der Broker bedient jedes Credential mit
+Egress-Deklaration; ohne Deklaration lehnt er mit `no-egress-declaration` ab (ersetzt
+`not-a-service-credential`). Für `personal` gelten zusätzlich drei Regeln, alle fail-closed
+(`credentials/brokerEligibility.ts`, `broker.ts`):
+
+| Regel | Geprüft an | Ablehnung |
+|---|---|---|
+| Die Deklaration stammt vom Besitzer | `credentials.created_by` = User-Id des Owners (Credentials werden nie geändert) | `declaration-not-by-owner` |
+| Der Grant ist an den aufrufenden Agenten gebunden | `credential_grants.agent_id` (Migration 0136) = Agent der Runde; `activeGrant(…, agentId)` gleicht exakt ab, der Broker vergleicht erneut | `no-active-grant` |
+| Der Grant stammt vom Besitzer | `credential_grants.granted_by` = User-Id des Owners | `grant-not-by-owner` |
+
+Ein Ask nennt seinen Agenten (`credential_asks.agent_id`): `credential_ask` nimmt den Agenten
+der Runde, `POST /api/v1/admin/credential-asks` verlangt `agentId` eines vorhandenen Agenten,
+dem das Credential zugeordnet ist (400 `credential_ask.agent_required` /
+`credential_ask.unknown_agent` / `credential_ask.agent_not_granted`, 503
+`credential_ask.agents_unavailable` solange die Agenten nicht lesbar sind). Die Genehmigung
+schreibt ihn auf den Grant und widerruft im selben Schritt einen früheren Grant für dieselbe
+Person, dasselbe Credential und denselben Agenten (ein Grant pro Paarung). Askable heißt nutzbar: ein Ask gegen ein Credential ohne
+Besitzer-Deklaration wird abgelehnt (`no_egress_declaration`, `declaration_not_by_owner`), der
+Owner wird nicht gefragt; die Genehmigung prüft dasselbe erneut und schließt ein Ask ohne Agent
+als `expired` (Route: 409, keine Rückmeldung in die anfragende Konversation). Antworten tragen
+`agent_id` (Ask-Body zusätzlich `agent_name`; Grant-DTO von
+`/api/v1/admin/credentials/:id/grants`). Das Audit `credential.broker_use` trägt `agentId` und
+`grantId`. `markGrantConsumed` lehnt einen inzwischen widerrufenen oder abgelaufenen Grant ab.
+Ein `agent`-Feld im Tool-Input wird wie ein Principal abgelehnt (`identity_from_turn`). Vor Migration 0136 genehmigte Grants haben keinen
+Agenten und bleiben für `personal` unbrauchbar; die Person fragt neu. `service`-Credentials
+sind unverändert (Grant ohne Agent). Es gibt weiter keine Anlage-Route (#778 S2): sie muss
+`created_by` als User-Id des Owners schreiben und darf niemandem erlauben, ein
+`personal`-Credential für jemand anderen anzulegen.
 
 ### Plugin-Tool-Readiness-Gate (#474)
 
@@ -1250,7 +1281,7 @@ Credential-Änderung automatisch mit.
   tragen pro Zuweisung `package_missing` (Option `hasPackage`, dieselbe Prüfung),
   „Zugewiesene Plugins“ zeigt dafür „Paket fehlt — läuft nicht“. Die Boot-Warnung
   nennt für die Canvas-IDs (`@idaria/ui-orchestrator`, `@idaria/ui-channel`,
-  `@idaria/canvas-core`, `RELOCATED_PACKAGES`) die Quelle
+  `RELOCATED_PACKAGES`; `@idaria/canvas-core` ist seit idaria-ui-support#2 nur noch Bibliothek und steht nicht darin) die Quelle
   `byte5ai/idaria-ui-support`.
 - **Eigener Readiness-State.** `computeReadiness` (`plugins/readiness.ts`)
   liest zusätzlich die gepushte Status-Lage und liefert
@@ -1336,6 +1367,44 @@ Setup-Feld-PATCH antwortete mit Key-Namen, die Store-Seite zeigte "✓ Saved".
   wird über abhängige Agenten genutzt; Extension/Channel: läuft). Der
   RequiresWizard nennt am Ende die Schritte, die installiert, aber nicht
   gestartet sind.
+
+### Kernel-Capabilities ohne Agent: Operator-Grant pro Plugin (ADR-0407, #2417)
+
+Ein Plugin, das ein Kernel-Tool über `ctx.tools.invoke` **ohne** Agent ausführen will (Job,
+Route), fragt danach in `permissions.kernel_capabilities` (Grant-Ids `kernel:<capability>`).
+Die Anfrage gewährt nichts; erst der Operator bestätigt pro Capability.
+
+- **Freigebbar** ist nur, was `AGENTLESS_GRANTABLE_KERNEL_CAPABILITIES`
+  (`platform/pluginKernelCapabilityGrants.ts`) nennt: heute nur `kernel:sandbox`. Alles andere
+  verwirft der Loader mit Warnung (`parseKernelCapabilitiesDeclaration`); Begründung je
+  Capability im ADR.
+- **Grant:** dritte Grant-Art der einen Consent-Oberfläche `GET|PUT
+  /api/v1/admin/runtime/installed/:id/grants`: `declared.kernel_capabilities`,
+  `granted.kernel_capabilities` (deklariert ∩ gewährt), `orphaned_kernel_capabilities`,
+  `kernel_capability_details` (Name + Tools), `missing[]` mit `kind: 'kernel_capability'`.
+  PUT `{ kernel_capabilities: [...] }` ist die vollständige Menge (fehlender Eintrag = Widerruf);
+  nicht deklariert → 400 `runtime.kernel_capability_not_declared`; ohne Datenbank scheitert
+  das Schreiben (500 `runtime.update_failed`, wie bei `public_paths`). Audit `plugin.grants_change` mit
+  `kernel_capabilities` in `before`/`after`. Ein fehlender Grant lässt die Aktivierung nicht
+  scheitern.
+- **Speicher:** Tabelle `plugin_kernel_capability_grants` (Migration 0137), Store
+  `platform/pluginKernelCapabilityGrantStore.ts` (lesend fail-closed, late-bound über
+  `graphPool`).
+- **Wirkung:** Das Gate (ADR-0393) liest den Grant bei jedem Aufruf, den es darüber zulassen
+  würde (`readKernelCapabilityGrant`, deklariert ∩ gewährt ∩ freigebbar, lesend fail-closed);
+  ein Widerruf zählt ab dem nächsten Aufruf. Ein so zugelassener `execute` läuft im
+  Sandbox-Scope `plugin:<id>`, den der Kernel selbst setzt.
+- **Update:** fordert die neue Version eine Capability an, die die installierte nicht hatte,
+  verlangt der Ingest die Update-Bestätigung (`package.archetype_confirmation_required`, Grund
+  `adds_kernel_capabilities`, `details.kernel_capabilities`). Die Bestätigung gewährt nichts.
+  Vor dem Tausch (Schritt `9a''`) löscht der Ingest alle Grants des Plugins außer denen für
+  Capabilities, die beide Versionen deklarieren; bei einem nicht installierten Plugin alle.
+  Scheitert das Löschen, scheitert der Ingest (409 `package.grant_cleanup_failed`). Eine
+  frische Installation löscht vor der Aktivierung alle Grants dieser Id (strikt). Die Aktivierung
+  wiederholt die Bereinigung als Best Effort (`pruneUndeclaredKernelCapabilityGrants`, z. B.
+  für gebündelte Module).
+- **Deinstallation** löscht alle Kernel-Capability-Grants des Plugins (`InstallService.purgeGrants`).
+  Der Sandbox-Container `plugin:<id>` bleibt bis zum Reaper stehen (Folgepunkt).
 
 ### Keyless-Provider werden wirklich geprüft (#1460)
 
@@ -1487,7 +1556,7 @@ Canvas-Orchestrator (PR-9, erster Consumer).
 ### idaria-ui-orchestrator (Tier-2, Skeleton, PR-9a)
 
 > **Stand 2026-11: nicht mehr im Core.** Das Package liegt mit
-> `@idaria/ui-channel` und `@idaria/canvas-core` im Repo
+> `@idaria/ui-channel` und der Bibliothek `@idaria/canvas-core` im Repo
 > `byte5ai/idaria-ui-support` (`packages/ui-orchestrator`, gleiche Plugin-ID
 > `@idaria/ui-orchestrator`, ab `0.2.0`) und wird wie jedes Standalone-Plugin
 > über den Hub oder ZIP-Upload installiert — es wird **nicht** mehr vom
@@ -1614,8 +1683,9 @@ gepinnte Patch-Grammatik, `null` bei unmappbar), Plugin-Ebene (Skeleton ist
 > **Stand 2026-11: nicht mehr im Core.** Das Package liegt in
 > `byte5ai/idaria-ui-support` (`packages/ui-channel`, gleiche Plugin-ID
 > `@idaria/ui-channel`, ab `0.2.0`), ebenso `@idaria/canvas-core`
-> (`packages/canvas-core`, ab `0.3.0`, weiter mit `canvasValidator@1`). Beide
-> werden über den Hub oder ZIP-Upload installiert. Der Kernel behält den
+> (`packages/canvas-core`). Letzteres ist seit idaria-ui-support#2 **kein Plugin
+> mehr**, sondern eine Bibliothek (`ui-orchestrator` 0.6.1 ersetzt es; kein
+> `canvasValidator@1` mehr). Der Channel wird über den Hub oder ZIP-Upload installiert. Der Kernel behält den
 > generischen Teil: `WebSocketRegistry` (Auth vor dem Handler) und die
 > Pairing-Discovery (`/.well-known/idaria-ui`, `CANVAS_WS_PATH`), die den
 > Canvas-Pfad auch ohne installierten Channel meldet — der Upgrade ist dann ein
@@ -4997,7 +5067,7 @@ Postgres `test/auth/loginAccountFold.pg.test.ts`; UI
   UI: `/admin/audit`.
 - **Neue Aktionen:** `auth.login_failed` (erster Fehlversuch je Konto + Client und
   Minute, `auth/loginFailureAudit.ts`, Systemakteur; Konto nur als aufgelöste
-  `users`-Zeile, nie der eingetippte Text), `plugin.grants_change` (jede Änderung an Public-Path- oder SQL-Consent,
+  `users`-Zeile, nie der eingetippte Text), `plugin.grants_change` (jede Änderung an Public-Path-, SQL- oder Kernel-Capability-Consent, ADR-0407,
   `before`/`after` = gewährte Menge, `routes/runtimeGrants.ts`), `plugin.install`
   (Install-Wizard endet in `active`/`errored`) und `plugin.uninstall` (mit den Grants,
   die mit dem Plugin gehen, `routes/install.ts`).
@@ -7742,6 +7812,11 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 
 ## 13. Offene Roadmap
 
+- **Delegierter Teams-Sign-out (ADR 0403) — Rest:** Die Operator-UI (`byte5ai/idaria-admin`,
+  `revokeTeamsSignIn`) liest aus `DELETE /api/v1/operator/teams/sign-in` nur `signIn`. Offen:
+  nach dem Abmelden zeigen, dass die Tenant-Freigabe bleibt (`tenantGrant: 'unchanged'`), mit
+  Link `adminConsentUrl`; Funktion umbenennen. Danach Pin-Bump hier.
+
 - **TLS-Vertrauen pro Plugin-Host (ADR-0395, #2381) — Reste:** (1) Operator-UI in
   `idaria-admin`: im Freigaben-Bereich eines Plugins die genannten Hosts mit CA-Zertifikat
   (Upload/Einfügen, Fingerprint, Ablaufdatum, „greift nicht“) pflegen und das Budget
@@ -9004,8 +9079,11 @@ mit `ask.owner` überein, und niemand kann das Ask beantworten
 (`role`-Owner lehnt `assertAskableCredential` deshalb schon als `not_askable`
 ab). Offen im Epic: das agent-aufrufbare Broker-/Ask-Tool, die Benachrichtigung
 des Owners (heute nur per `GET /pending` auffindbar) und die Admin-UIs (P4). Seit #2319: Tool und
-Owner-Benachrichtigung stehen; offen sind die Admin-UIs (#2320) und die Einlösung eines
-genehmigten `personal`-Grants (#2383, der Broker bedient nur `service`).
+Owner-Benachrichtigung stehen; offen sind die Admin-UIs (#2320). Seit #2383 (ADR-0394) löst der
+Broker einen genehmigten `personal`-Grant ein, gebunden an den anfragenden Agenten (§3
+„Personal-Credentials“). Offen: die Anlage-Route (S2; `created_by` = User-Id des Owners) und in
+`byte5ai/idaria-admin` die Anzeige von Agent und deklariertem Dienst in der Ask-Inbox sowie der
+Agent-Bindung in der Grant-Liste (`agent_id` liefern die Routen bereits).
 
 ### Admin-Oberflächen für Keychain, Skills, Sandboxes und Publish (#2320)
 
@@ -10566,6 +10644,23 @@ neben dem Satz eines älteren Builds wird ignoriert; Read-Validierung),
 `test/agentTeamsIdentityStore.pg.test.ts` (Siegel auf echtem Postgres, simulierter
 Alt-Build-Write),
 `test/teamsProvisioningLastError.test.ts` (Legacy-Round-Trip Producer ↔ Classifier).
+
+### Delegierter Teams-Sign-out (ADR 0403)
+
+`DELETE /api/v1/operator/teams/sign-in` löscht das gespeicherte Token-Set des Mandanten
+(`TeamsDelegatedSignInService.signOut`). Bei Microsoft wird nichts widerrufen: die
+Tenant-Freigabe für die Publisher-App bleibt, ein Refresh-Token bleibt dort bis zu seinem
+Ablauf gültig. Die Antwort sagt das: `{ ok, cleared: true, tenantGrant: 'unchanged',
+adminConsentUrl?, remote, signIn }`. `adminConsentUrl` erscheint nur als absolute
+`https:`-URL; `remote` ist die Anweisung des Connectors (`outcome`, `note`,
+`adminConsentUrl?`), aus den benannten Feldern neu gebaut, `null` ohne Connector-Antwort.
+Der Kernel ruft `forgetLocalDelegatedTokens` (Connector >= 0.15.0), sonst das veraltete
+`revokeDelegatedSignIn`, sonst nichts (`delegatedSignOutOf`); der Store wird in jedem Fall
+geleert. `supportsDelegatedCatalogUpload` prüft nur noch die fünf Arbeitsmethoden. Ob ein
+abgelaufenes Token still erneuert wird, entscheidet allein `recoverableByRefresh === true`
+(`isRecoverableByRefresh`); der Rückfall auf `reason` ist entfallen. Die Freigabe zu
+entziehen bleibt Handarbeit im Entra-Portal. Ein Device-Code-Flow überlebt keinen
+Neustart (bewusst, ADR 0403 Punkt 7, byte5ai/idaria-m365-connector#13 bleibt dafür offen).
 
 ## Abo-Parität: der Weg ohne API-Key (Runde 5, Wave 3)
 
@@ -13154,3 +13249,47 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
 - **Nur Darstellung:** Die Flags blenden in `idaria-admin` Nav-Einträge, Tabs und Abschnitte aus;
   jede Feature-Route behält ihre eigene Prüfung. Kann die UI die Zusammenfassung nicht laden
   (älterer Kernel), zeigt sie alles wie vorher.
+
+## SDK-Pakete auf npm (ADR 0405, #2493, 2026-12-07)
+
+- **Welche:** `@idaria/plugin-api`, `@idaria/channel-sdk`, `@idaria/plugin-ui-helpers`,
+  `@idaria/llm-provider-api`. Liste, Tarball-Regeln, Inhaltsprüfung und Publish stehen in
+  `.github/scripts/sdk-packages.mjs` (Tests `.github/scripts/sdk-packages.test.mjs`). Kein
+  anderes Workspace-Paket wird veröffentlicht.
+- **Tarball:** nur `dist/**/*.js`, `dist/**/*.d.ts`, `package.json`, `README.md`, `LICENSE`
+  (`files` mit `!dist/**/*.map`, `!dist/**/*.tsbuildinfo`). Keine `dependencies`, keine
+  Lifecycle-Skripte, Peers mit Bereich.
+- **CI:** `middleware checks` → Schritt „SDK packages fit to publish; published versions
+  unchanged“. Rot, wenn eine Version, die npm schon hat, anderen Inhalt bekäme: dann im PR die
+  Version des Pakets anheben (plugin-api zusätzlich Snapshot + CHANGELOG nach ADR 0049).
+  Braucht die npm-Registry; ein Registry-Fehler macht den Schritt rot, nicht grün. README und
+  CHANGELOG zählen nicht. Ist `NPM_PUBLISH_ENABLED` an, muss ein PR, der `src/` oder ein
+  Verbraucherfeld der `package.json` eines der vier ändert, auch dessen Version anheben
+  (Vergleich mit `HEAD^1` des Merge-Commits, `SDK_VERSION_BASE`). Achtung: ein TypeScript-
+  oder Toolchain-Update, das die erzeugten Dateien ändert, braucht dann einen Bump der
+  betroffenen veröffentlichten Pakete.
+- **Release:** `auto-release.yml` → `sdk-pack` (nur lesen, `npm ci --ignore-scripts`, baut
+  die vier, packt und prüft, Artefakt `sdk-tarballs`) → `publish-sdk` (Environment
+  `npm-publish`, `id-token: write`, Actions per SHA gepinnt,
+  npm 11.21.3, veröffentlicht nur Versionen, die npm noch nicht hat; ältere als `latest` unter
+  Dist-Tag `previous`). Beide laufen nur, wenn die Repo-Variable `NPM_PUBLISH_ENABLED` = `true`
+  ist und `publish-release` erfolgreich war.
+- **Einschalten (Owner):** npm-Organisation `idaria` mit 2FA anlegen; weil npm einen Trusted
+  Publisher nur für ein existierendes Paket annimmt, je Paket einmal von Hand einen Platzhalter
+  `0.0.0-placeholder` mit `--tag placeholder` veröffentlichen; je Paket als Trusted Publisher
+  `byte5ai`/`idaria`, Workflow `auto-release.yml`, **Environment `npm-publish`**, Aktion
+  „npm publish“ eintragen; in GitHub das Environment `npm-publish` anlegen und auf den Branch
+  `main` beschränken (npm prüft nur den Dateinamen, nicht den Branch); je Paket „disallow
+  tokens“; dann `NPM_PUBLISH_ENABLED=true` setzen. Kein `NPM_TOKEN`. Der Publish-Job setzt
+  den Platzhalter nicht voraus und ersetzt ihn als `latest`.
+- **Stand 2026-12-07:** Bootstrap erledigt. Org `idaria` mit 2FA, je Paket ein Platzhalter
+  (`latest` zeigt darauf), vier Trusted Publisher `byte5ai/idaria` / `auto-release.yml` /
+  Environment `npm-publish` (nur „npm publish“, Token-Publish gesperrt), GitHub-Environment
+  `npm-publish` nur für `main`. npm führt die Konfiguration als „pending validation“: der
+  erste echte Publish muss bis **2026-12-09 08:56 UTC** laufen, sonst die Trusted Publisher
+  neu anlegen. `NPM_PUBLISH_ENABLED` ist noch nicht gesetzt.
+- **Kernel unverändert:** Der Kernel installiert nie von npm; Plugins laufen weiter gegen die
+  Workspace-Pakete im Image (`ensureHostNodeModulesLink`, `checkCoreCompat`).
+- **Offen:** Umstellung der Plugin-Repos (Pilot, Wellen), `compat.core`-Prüfung in deren
+  Packskripten, Plugin-Starter ohne Stubs, Symbole aus `orchestrator`/`verifier`/`diagrams` ins
+  SDK heben; `scripts/plugin-sdk-setup.mjs` bleibt bis dahin.

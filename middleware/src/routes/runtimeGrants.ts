@@ -3,7 +3,15 @@ import type { Request, Response, Router } from 'express';
 import type { SqlPermission } from '@idaria/plugin-api';
 
 import type { ActivationErrorCode, MissingGrant } from '../api/admin-v1.js';
-import { declaredPublicPathsOf, declaredSqlOf, readGrantGap } from '../plugins/grantGap.js';
+import { kernelCapabilityEntries, type KernelCapabilityEntry } from '@idaria/orchestrator';
+
+import {
+  declaredKernelCapabilitiesOf,
+  declaredPublicPathsOf,
+  declaredSqlOf,
+  readGrantGap,
+} from '../plugins/grantGap.js';
+import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import { LedgerAlreadyOwnedError } from '../platform/pluginSqlGrantStore.js';
 import type { PublicPathGrantRegistry } from '../platform/publicPathGrants.js';
@@ -53,6 +61,10 @@ import {
  * is reviewed as a whole, which is the same reason C4's PUT takes the complete
  * path list rather than one path at a time.
  *
+ * ADR-0407 added a third grant for the same reasons: kernel capabilities a
+ * plugin runs without an agent (`kernel_capabilities`, the complete granted
+ * set like `public_paths`).
+ *
  * The old `/public-paths` route stays as a thin alias over the same core, so
  * the `curl` in every shipped operator guide keeps working.
  *
@@ -95,6 +107,8 @@ export interface GrantRouteDeps {
   publicPathGrantStore?: PublicPathGrantStore;
   publicPathGrants?: PublicPathGrantRegistry;
   sqlGrantStore?: PluginSqlGrantStore;
+  /** ADR-0407 — operator grants of kernel capabilities without an agent. */
+  kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
   /** Tear the running instance down and bring it back up so the grant takes
    *  effect with no restart. `InstallService.reactivate` records the truthful
    *  outcome in the registry (#799), which is where {@link buildGrantsView}
@@ -140,6 +154,9 @@ export interface GrantsView {
     /** ADR-0395 — the hosts this plugin's `ctx.http` names, resolved. Only
      *  these can carry TLS trust. */
     readonly network_hosts: readonly string[];
+    /** ADR-0407 — kernel capabilities (`kernel:<capability>`) the plugin asks
+     *  to run without an agent. */
+    readonly kernel_capabilities: readonly string[];
   };
   readonly granted: {
     /** EFFECTIVE consent: a row exists AND its ledger still matches the
@@ -152,6 +169,8 @@ export interface GrantsView {
     readonly public_paths: readonly string[];
     /** ADR-0395 — operator-set TLS trust of `ctx.http`, per host. */
     readonly tls_trust: readonly TlsTrustView[];
+    /** ADR-0407 — in effect: declared AND granted. */
+    readonly kernel_capabilities: readonly string[];
   };
   readonly state: InstalledAgent['status'];
   /** #1860 — the consent on record is not yet what the running plugin has:
@@ -163,6 +182,12 @@ export interface GrantsView {
   /** Consent whose declaration disappeared (plugin downgraded, manifest
    *  edited). It grants nothing today; an operator should still see it. */
   readonly orphaned_public_paths: readonly string[];
+  /** ADR-0407 — grants whose declaration is gone. Not in effect; the kernel
+   *  deletes them at the plugin's next activation. */
+  readonly orphaned_kernel_capabilities: readonly string[];
+  /** ADR-0407 — name and tools of every capability named above, so a panel
+   *  can say what the operator grants without a second request. */
+  readonly kernel_capability_details: readonly KernelCapabilityEntry[];
   readonly last_activation_error: string | null;
   readonly last_activation_error_at: string | null;
   /** #1456 — classified reason; `null` unless the plugin is `errored`. */
@@ -183,11 +208,13 @@ export interface GrantRequest {
   /** ADR-0395 — the complete TLS trust set, already checked by
    *  {@link parseGrantBody}: host normalised, `caPem` certificates only. */
   readonly tlsTrust?: readonly TlsTrustRequestEntry[];
+  /** ADR-0407 — the COMPLETE granted set, like `publicPaths`. */
+  readonly kernelCapabilities?: readonly string[];
 }
 
 /** #825 — re-exported from `plugins/grantGap.ts`, which owns the manifest reads
  *  so the install job and this panel cannot disagree about what was declared. */
-export { declaredPublicPathsOf, declaredSqlOf };
+export { declaredKernelCapabilitiesOf, declaredPublicPathsOf, declaredSqlOf };
 
 /**
  * Read everything the consent surface shows, from the manifest, the two grant
@@ -214,8 +241,14 @@ export async function buildGrantsView(
     grantedPaths,
     sqlLedger,
     sqlEffective,
+    declaredKernelCapabilities,
+    grantedKernelCapabilities,
     missing,
   } = await readGrantGap(deps, id);
+  const orphanedKernelCapabilities = [...grantedKernelCapabilities].filter(
+    (capability) => !declaredKernelCapabilities.includes(capability),
+  );
+  const named = new Set([...declaredKernelCapabilities, ...orphanedKernelCapabilities]);
 
   const networkHosts = namedHostsOf(deps, id);
 
@@ -226,12 +259,16 @@ export async function buildGrantsView(
       public_paths: [...declaredPaths],
       optional_requires: [...optionalRequires],
       network_hosts: networkHosts,
+      kernel_capabilities: [...declaredKernelCapabilities],
     },
     granted: {
       sql: sqlEffective,
       sql_ledger: sqlLedger,
       public_paths: declaredPaths.filter((path) => grantedPaths.has(path)),
       tls_trust: tlsTrustViewOf(deps, id, networkHosts),
+      kernel_capabilities: declaredKernelCapabilities.filter((capability) =>
+        grantedKernelCapabilities.has(capability),
+      ),
     },
     state: entry?.status ?? 'inactive',
     ...(deps.restartPending?.(id) === true ? { restart_pending: true } : {}),
@@ -239,6 +276,8 @@ export async function buildGrantsView(
     orphaned_public_paths: [...grantedPaths].filter(
       (path) => !declaredPaths.includes(path),
     ),
+    orphaned_kernel_capabilities: orphanedKernelCapabilities,
+    kernel_capability_details: kernelCapabilityEntries().filter((entry) => named.has(entry.id)),
     last_activation_error: entry?.last_activation_error ?? null,
     last_activation_error_at: entry?.last_activation_error_at ?? null,
     last_activation_error_code: activationResultOf(entry)?.error_code ?? null,
@@ -331,6 +370,30 @@ function checkGrantRequest(
     const refusal = checkTlsTrustRequest(deps, id, request.tlsTrust);
     if (refusal) return refusal;
   }
+  if (request.kernelCapabilities !== undefined) {
+    if (!deps.kernelCapabilityGrantStore) {
+      return {
+        status: 503,
+        code: 'runtime.kernel_capabilities_unavailable',
+        message: 'kernel-capability grants require a database — none is configured',
+      };
+    }
+    // CONSENT MAY NEVER EXCEED THE DECLARATION (ADR-0407). The declaration
+    // was validated by the loader, so a declared id is a grantable one.
+    const declared = declaredKernelCapabilitiesOf(deps, id);
+    const undeclared = request.kernelCapabilities.filter(
+      (capability) => !declared.includes(capability),
+    );
+    if (undeclared.length > 0) {
+      return {
+        status: 400,
+        code: 'runtime.kernel_capability_not_declared',
+        message:
+          `agent '${id}' does not declare ${undeclared.join(', ')} in ` +
+          'permissions.kernel_capabilities — consent cannot exceed the declaration',
+      };
+    }
+  }
 
   return null;
 }
@@ -385,6 +448,18 @@ export async function applyGrants(
   if (request.tlsTrust !== undefined) {
     await writeTlsTrust(deps, id, request.tlsTrust, actor);
   }
+  if (request.kernelCapabilities !== undefined && deps.kernelCapabilityGrantStore) {
+    // Revocations first, grants last: a half-applied change narrows. The
+    // revoke is one statement that throws on failure — a read that failed
+    // closed must never turn a revoke into a silent no-op. Only capabilities
+    // not on record are written, so a re-sent set keeps who granted them.
+    const store = deps.kernelCapabilityGrantStore;
+    await store.revokeAllExcept(id, request.kernelCapabilities);
+    const current = await store.listForPlugin(id);
+    for (const capability of request.kernelCapabilities) {
+      if (!current.has(capability)) await store.grant(id, capability, actor);
+    }
+  }
 
   if (request.sql === false) {
     await deps.sqlGrantStore?.revoke(id);
@@ -431,19 +506,25 @@ export interface GrantSnapshot {
    *  fingerprints of their certificates. Present only when there are any, so
    *  rows of plugins without TLS trust read as they always did. */
   readonly tls_trust?: readonly TlsTrustSnapshotEntry[];
+  /** ADR-0407 — kernel capabilities granted without an agent. Present only
+   *  when there are any, like `tls_trust`. */
+  readonly kernel_capabilities?: readonly string[];
 }
 
 export async function readGrantSnapshot(
   deps: Pick<GrantRouteDeps, 'publicPathGrantStore' | 'sqlGrantStore'> &
-    Partial<Pick<GrantRouteDeps, 'installedRegistry'>>,
+    Partial<Pick<GrantRouteDeps, 'installedRegistry' | 'kernelCapabilityGrantStore'>>,
   pluginId: string,
 ): Promise<GrantSnapshot> {
   const paths = (await deps.publicPathGrantStore?.listForPlugin(pluginId)) ?? new Set<string>();
   const sql = await deps.sqlGrantStore?.get(pluginId);
   const tlsTrust = tlsTrustSnapshotOf(deps.installedRegistry?.get(pluginId));
+  const capabilities =
+    (await deps.kernelCapabilityGrantStore?.listForPlugin(pluginId)) ?? new Set<string>();
   return {
     public_paths: [...paths].sort(),
     sql: sql ? { ledger: sql.ledger } : null,
+    ...(capabilities.size > 0 ? { kernel_capabilities: [...capabilities].sort() } : {}),
     ...(tlsTrust.length > 0 ? { tls_trust: tlsTrust } : {}),
   };
 }
@@ -472,11 +553,16 @@ async function auditGrantChange(
     );
     return;
   }
-  const prior = before ?? { public_paths: [], sql: null };
+  const prior: GrantSnapshot = before ?? { public_paths: [], sql: null };
   const opened = after.public_paths.filter((p) => !prior.public_paths.includes(p));
   const closed = prior.public_paths.filter((p) => !after.public_paths.includes(p));
   const sqlChanged = prior.sql?.ledger !== after.sql?.ledger;
   const { set: trustSet, removed: trustRemoved } = tlsTrustChanges(prior.tls_trust, after.tls_trust);
+  const capsBefore = prior.kernel_capabilities ?? [];
+  const capsAfter = after.kernel_capabilities ?? [];
+  const capsGranted = capsAfter.filter((c) => !capsBefore.includes(c));
+  const capsRevoked = capsBefore.filter((c) => !capsAfter.includes(c));
+  const capsChanged = capsGranted.length > 0 || capsRevoked.length > 0;
   // Unknown prior state: record every request, since "no change" cannot be shown.
   if (
     before !== undefined &&
@@ -484,7 +570,8 @@ async function auditGrantChange(
     closed.length === 0 &&
     !sqlChanged &&
     trustSet.length === 0 &&
-    trustRemoved.length === 0
+    trustRemoved.length === 0 &&
+    !capsChanged
   ) {
     return;
   }
@@ -502,6 +589,8 @@ async function auditGrantChange(
       : []),
     ...(trustSet.length > 0 ? [`set TLS trust for ${JSON.stringify(trustSet)}`] : []),
     ...(trustRemoved.length > 0 ? [`removed TLS trust for ${JSON.stringify(trustRemoved)}`] : []),
+    ...(capsGranted.length > 0 ? [`granted kernel capabilities ${JSON.stringify(capsGranted)}`] : []),
+    ...(capsRevoked.length > 0 ? [`revoked kernel capabilities ${JSON.stringify(capsRevoked)}`] : []),
   ];
   log(
     `[grants] ${actor.email ?? 'unknown actor'} changed consent for ${JSON.stringify(pluginId)}: ${changes.join('; ')}`,
@@ -548,11 +637,16 @@ export function parseGrantBody(raw: unknown): GrantRequest | GrantError {
     return {
       status: 400,
       code: 'runtime.invalid_grants',
-      message: 'body must be an object with `sql`, `public_paths` and/or `tls_trust`',
+      message: 'body must be an object with `sql`, `public_paths`, `tls_trust` and/or `kernel_capabilities`',
     };
   }
-  const body = raw as { sql?: unknown; public_paths?: unknown; tls_trust?: unknown };
-  const request: { sql?: boolean; publicPaths?: string[]; tlsTrust?: TlsTrustRequestEntry[] } = {};
+  const body = raw as { sql?: unknown; public_paths?: unknown; tls_trust?: unknown; kernel_capabilities?: unknown };
+  const request: {
+    sql?: boolean;
+    publicPaths?: string[];
+    tlsTrust?: TlsTrustRequestEntry[];
+    kernelCapabilities?: string[];
+  } = {};
 
   if (body.sql !== undefined) {
     if (typeof body.sql !== 'boolean') {
@@ -582,16 +676,30 @@ export function parseGrantBody(raw: unknown): GrantRequest | GrantError {
     if ('code' in parsed) return parsed;
     request.tlsTrust = parsed.entries;
   }
+  if (body.kernel_capabilities !== undefined) {
+    if (
+      !Array.isArray(body.kernel_capabilities) ||
+      body.kernel_capabilities.some((c) => typeof c !== 'string')
+    ) {
+      return {
+        status: 400,
+        code: 'runtime.invalid_grants',
+        message: 'body.kernel_capabilities must be an array of capability ids',
+      };
+    }
+    request.kernelCapabilities = [...new Set(body.kernel_capabilities as string[])];
+  }
   if (
     request.sql === undefined &&
     request.publicPaths === undefined &&
-    request.tlsTrust === undefined
+    request.tlsTrust === undefined &&
+    request.kernelCapabilities === undefined
   ) {
     return {
       status: 400,
       code: 'runtime.invalid_grants',
       message:
-        'body must set at least one of `sql`, `public_paths` or `tls_trust` — a request ' +
+        'body must set at least one of `sql`, `public_paths`, `tls_trust` or `kernel_capabilities` — a request ' +
         'that grants and revokes nothing is more likely a mistyped key than ' +
         'an intent',
     };

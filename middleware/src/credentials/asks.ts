@@ -46,6 +46,19 @@
  * rejections are {@link CredentialAskRejectedError}s with a typed
  * `reason`, so the route can tell a client mistake (400) from a store
  * failure (500) without matching message text.
+ *
+ * ## #2383 / ADR-0394 — an approval yields a grant that can be used
+ *
+ * An ask names the agent the credential will be used through, and the grant
+ * an approval creates is bound to that agent: the owner decides about one
+ * person using the credential through one agent. Askability includes what
+ * the broker needs to serve the credential (`brokerEligibility.ts`): an
+ * egress declaration that is the owner's. Both are checked at create and
+ * again at approve, so an approval never records a grant the broker would
+ * refuse. An ask from before ADR-0394 that names no agent closes as
+ * `expired` on approval. An approval replaces an earlier grant for the same
+ * person, credential and agent (the earlier one is revoked in the same step),
+ * so there is one grant per pairing to look at and to revoke.
  */
 
 import {
@@ -59,8 +72,18 @@ import {
   type Principal,
 } from '@idaria/channel-sdk';
 
+import { egressIneligibility, type EgressFacts } from './brokerEligibility.js';
+
 /** Why a store refused to create (or validate) an ask. */
-export type CredentialAskRejection = 'invalid_input' | 'unknown_credential' | 'not_askable' | 'revoked' | 'owner_mismatch';
+export type CredentialAskRejection =
+  | 'invalid_input'
+  | 'unknown_credential'
+  | 'not_askable'
+  | 'revoked'
+  | 'owner_mismatch'
+  // ADR-0394: a grant for this credential could not be used through the broker.
+  | 'no_egress_declaration'
+  | 'declaration_not_by_owner';
 
 /**
  * A domain rejection — the caller asked for something the ask rules do not
@@ -78,7 +101,7 @@ export class CredentialAskRejectedError extends Error {
 
 /** The credential facts the ask rules need — a full {@link Credential}
  *  satisfies it; the Postgres store selects just these columns. */
-export type AskableCredentialFacts = Pick<Credential, 'id' | 'kind' | 'owner' | 'revokedAt'>;
+export type AskableCredentialFacts = Pick<Credential, 'id' | 'kind' | 'owner' | 'revokedAt'> & EgressFacts;
 
 export type CredentialAskId = string;
 
@@ -97,6 +120,10 @@ export interface CredentialAsk {
   readonly credentialId: CredentialId;
   /** Who wants to use the credential. */
   readonly requester: Principal;
+  /** ADR-0394 — the agent the credential will be used through; the grant an
+   *  approval creates is bound to it. Absent only on asks from before
+   *  ADR-0394, which no longer yield a grant. */
+  readonly agentId?: string;
   /** Who must approve — the credential's own owner at the time the ask was
    *  created. Captured on the ask rather than re-read from the credential at
    *  approval time, so a credential whose ownership later changes does not
@@ -128,6 +155,9 @@ export interface CredentialAsk {
 export interface NewCredentialAskInput {
   readonly credentialId: CredentialId;
   readonly requester: Principal;
+  /** ADR-0394 — see {@link CredentialAsk.agentId}. Stated by kernel code (the
+   *  tool reads it from the turn; the route checks it against the agents). */
+  readonly agentId: string;
   /** Optional since #778 S1: the stored owner is always the credential's
    *  own owner. When given, it must name that same principal, otherwise the
    *  store rejects with `owner_mismatch`. */
@@ -150,6 +180,11 @@ export interface NewCredentialAskInput {
 export function validateNewAskInput(input: NewCredentialAskInput): void {
   if (input.purpose.trim().length === 0) {
     throw new CredentialAskRejectedError('invalid_input', 'credential ask purpose must not be empty');
+  }
+  // ADR-0394: without an agent the approval could only record a grant that
+  // nothing can use. Typed as required; checked for untyped callers.
+  if (typeof input.agentId !== 'string' || input.agentId.trim().length === 0) {
+    throw new CredentialAskRejectedError('invalid_input', 'a credential ask names the agent the credential is used through');
   }
   if (input.mode === 'once' && !input.requestedGrantExpiresAt) {
     throw new CredentialAskRejectedError('invalid_input', 'a "once" credential ask requires requestedGrantExpiresAt');
@@ -258,6 +293,7 @@ export class InMemoryCredentialAskStore implements CredentialAskStore {
       id,
       credentialId: input.credentialId,
       requester: input.requester,
+      agentId: input.agentId,
       owner,
       purpose: input.purpose,
       mode: input.mode,
@@ -295,10 +331,18 @@ export class InMemoryCredentialAskStore implements CredentialAskStore {
     this.asks.set(id, claimed);
 
     // #778 S1 — the credential may have been revoked since the ask was made.
+    // ADR-0394 — an ask that names no agent yields no grant either.
     const credential = await this.credentials.getCredential(ask.credentialId);
-    if (!isStillAskable(credential)) {
+    if (!ask.agentId || !isStillAskable(credential)) {
       this.asks.set(id, { ...claimed, status: 'expired' });
       return undefined;
+    }
+
+    // ADR-0394 — one grant per person, credential and agent: this approval
+    // replaces an earlier one, so revoking "the grant" leaves none behind.
+    for (const earlier of await this.credentials.listGrantsForCredential(ask.credentialId)) {
+      if (earlier.revokedAt || earlier.agentId !== ask.agentId || !principalsMatch(earlier.principal, ask.requester)) continue;
+      await this.credentials.revokeGrant(earlier.id, resolvedBy);
     }
 
     const grantInput: NewCredentialGrantInput = {
@@ -308,6 +352,7 @@ export class InMemoryCredentialAskStore implements CredentialAskStore {
       purpose: ask.purpose,
       grantedBy: resolvedBy,
       expiresAt: grantExpiryOnApproval(ask, now),
+      agentId: ask.agentId,
     };
     const grant = await this.credentials.createGrant(grantInput);
     const withGrant: CredentialAsk = { ...claimed, grantId: grant.id };
@@ -337,6 +382,10 @@ export class InMemoryCredentialAskStore implements CredentialAskStore {
  * (phase 2) under an administratively-issued grant. Shared by both store
  * implementations so the rule cannot drift between them.
  *
+ * #2383 / ADR-0394: the credential must also be one the broker can serve —
+ * an egress declaration that is its owner's — or the owner would be asked
+ * for a permission nobody can use.
+ *
  * #778 S1: the owner must be a `user` principal. Approval is bound to the
  * session principal, which is always a user — an ask addressed to a `role`
  * owner could never be answered by anyone.
@@ -356,6 +405,19 @@ export function assertAskableCredential(credential: AskableCredentialFacts): voi
   }
   if (credential.revokedAt) {
     throw new CredentialAskRejectedError('revoked', `credential ${credential.id} is revoked`);
+  }
+  const ineligible = egressIneligibility(credential);
+  if (ineligible === 'no-egress-declaration') {
+    throw new CredentialAskRejectedError(
+      'no_egress_declaration',
+      `credential ${credential.id} declares no service it may be sent to, so a permission for it could not be used`,
+    );
+  }
+  if (ineligible === 'declaration-not-by-owner') {
+    throw new CredentialAskRejectedError(
+      'declaration_not_by_owner',
+      `credential ${credential.id} was not set up by its owner, so a permission for it could not be used`,
+    );
   }
 }
 

@@ -10,7 +10,10 @@
  *     is refused (`identity_from_turn`), as the asks route does;
  *  3. the operator's grant of this credential to this agent, read live;
  *  4. for a request: the broker (ADR-0102) — the account's own credential
- *     grant, host, method, path, stamping, scrubbing.
+ *     grant, host, method, path, stamping, scrubbing. For a `personal`
+ *     credential the grant must be the one its owner approved for this
+ *     person through THIS agent (ADR-0394); the tool states the agent from
+ *     the turn, like the principal.
  *
  * What reaches the model is a status, the content type and a capped body —
  * no other upstream header (no `set-cookie`). The result then goes through
@@ -24,9 +27,16 @@ import { formatPrincipal, makePrincipal, type CredentialStore, type Principal } 
 import { currentDispatchCaller, turnContext } from '@idaria/orchestrator';
 import type { NativeToolSpec } from '@idaria/plugin-api';
 
-import { CredentialAskRejectedError, isAskActionable, type CredentialAsk, type CredentialAskStore } from './asks.js';
+import {
+  CredentialAskRejectedError,
+  isAskActionable,
+  type CredentialAsk,
+  type CredentialAskRejection,
+  type CredentialAskStore,
+} from './asks.js';
 import type { AgentCredentialGrantSnapshot, AgentCredentialGrantStore, CredentialAskDeliveryStore } from './agentCredentialGrants.js';
 import { BrokerDenialError, type BrokerResponse, type CredentialBroker } from './broker.js';
+import type { BrokerDenialReason } from './brokerMetrics.js';
 import type { CredentialAskNotices } from './credentialAskNotices.js';
 
 export const CREDENTIAL_BROKER_CAPABILITY = 'credentialBroker@1';
@@ -44,13 +54,25 @@ const MAX_PURPOSE_CHARS = 500;
 /** Upstream headers an agent may see. Everything else — cookies first — stays here. */
 const VISIBLE_RESPONSE_HEADERS: readonly string[] = ['content-type', 'location', 'retry-after'];
 
-/** Input fields that would let the model name who is calling. */
-const IDENTITY_FIELDS: readonly string[] = ['principal', 'user', 'userId', 'user_id', 'requester', 'owner', 'on_behalf_of'];
+/** Input fields that would let the model name who is calling, or through
+ *  which agent (ADR-0394: the grant of a personal credential is bound to one). */
+const IDENTITY_FIELDS: readonly string[] = [
+  'principal',
+  'user',
+  'userId',
+  'user_id',
+  'requester',
+  'owner',
+  'on_behalf_of',
+  'agent',
+  'agentId',
+  'agent_id',
+];
 
 export const credentialRequestToolSpec: NativeToolSpec = {
   name: CREDENTIAL_REQUEST_TOOL_NAME,
   description:
-    'Call an external service with a credential you were granted, without seeing the secret: the kernel adds the secret to the request and returns the response. Name the credential and the exact host, method and path; only what the credential declares is allowed, and the person you work for must hold a grant for it. If they lack one, use credential_ask. A result with status "outcome_unknown" means the request was sent but no answer came back: do not repeat a request that changes data without asking the user.',
+    'Call an external service with a credential you were granted, without seeing the secret: the kernel adds the secret to the request and returns the response. Name the credential and the exact host, method and path; only what the credential declares is allowed, and the person you work for must hold a grant for it. For a personal credential that is the permission its owner approved for you after a credential_ask; if it is missing, use credential_ask. A result with status "outcome_unknown" means the request was sent but no answer came back: do not repeat a request that changes data without asking the user.',
   input_schema: {
     type: 'object',
     properties: {
@@ -68,7 +90,7 @@ export const credentialRequestToolSpec: NativeToolSpec = {
 export const credentialAskToolSpec: NativeToolSpec = {
   name: CREDENTIAL_ASK_TOOL_NAME,
   description:
-    'Ask the owner of a personal credential you were granted for permission to use it for the person you work for. The owner gets a notice and decides; you get "pending" now, and the decision is posted to this conversation later. Do not ask again while an ask is pending. State the purpose plainly; the owner reads it. Note: an approved personal credential cannot be used through credential_request yet; tell the user that the permission is recorded.',
+    'Ask the owner of a personal credential you were granted for permission to use it for the person you work for. The owner gets a notice and decides; you get "pending" now, and the decision is posted to this conversation later. Do not ask again while an ask is pending. State the purpose plainly; the owner reads it. An approval holds for this person through you only, and only for the service the credential declares; once approved, use credential_request.',
   input_schema: {
     type: 'object',
     properties: {
@@ -142,7 +164,9 @@ function openCall(deps: CredentialBrokerToolDeps, rawInput: unknown): CallFrame 
   if (!agent) return refuse('no_turn', 'credentials can only be used by an agent inside a turn.');
   const input = isRecord(rawInput) ? rawInput : {};
   const named = IDENTITY_FIELDS.find((field) => input[field] !== undefined);
-  if (named) return refuse('identity_from_turn', `\`${named}\` is not accepted: who is calling comes from the conversation, never from the input.`);
+  if (named) {
+    return refuse('identity_from_turn', `\`${named}\` is not accepted: who is calling, and through which agent, comes from the conversation, never from the input.`);
+  }
   const accountUserId = turnContext.current()?.accountUserId;
   const principal = accountUserId ? makePrincipal('user', accountUserId) : undefined;
   if (!principal) {
@@ -197,12 +221,15 @@ export function formatBrokerResponse(response: BrokerResponse): string {
   });
 }
 
-const DENIAL_HINTS: Partial<Record<string, string>> = {
-  'no-active-grant': 'the person you work for holds no active grant for this credential. For a personal credential use credential_ask; otherwise an operator must grant it.',
+const DENIAL_HINTS: Partial<Record<BrokerDenialReason, string>> = {
+  'no-active-grant':
+    'the person you work for holds no active grant for this credential through you. For a personal credential use credential_ask (an approval given through another agent does not count); otherwise an operator must grant it.',
   'host-not-allowed': 'this credential may not be sent to that host.',
   'method-not-allowed': 'this credential does not allow that method.',
   'path-not-allowed': 'this credential does not allow that path.',
-  'not-a-service-credential': 'this credential cannot be used through a request (it is a personal credential or has no declared service).',
+  'no-egress-declaration': 'this credential declares no service it may be sent to, so it cannot be used through a request.',
+  'declaration-not-by-owner': 'this personal credential was not set up by its owner, so it cannot be used. Its owner must store it themselves.',
+  'grant-not-by-owner': 'the grant for this personal credential was not given by its owner. Use credential_ask.',
   'credential-revoked': 'this credential was revoked.',
   'secret-too-short': 'this credential cannot be used safely; an operator must replace it.',
   'store-unavailable': 'the credential store is unavailable right now. Try again later.',
@@ -243,13 +270,19 @@ export function createCredentialRequestHandler(deps: CredentialBrokerToolDeps): 
     if (!host || !method || !path) return refuse('invalid', '`host`, `method` and `path` are required.');
 
     try {
-      const response = await deps.broker.request(credential.id, frame.principal, {
-        host,
-        method,
-        path,
-        ...(headers ? { headers: headers as Record<string, string> } : {}),
-        ...(body !== undefined ? { body } : {}),
-      });
+      const response = await deps.broker.request(
+        credential.id,
+        frame.principal,
+        {
+          host,
+          method,
+          path,
+          ...(headers ? { headers: headers as Record<string, string> } : {}),
+          ...(body !== undefined ? { body } : {}),
+        },
+        // ADR-0394: the agent of the turn, never an input field.
+        { agentId: frame.agent.id },
+      );
       return formatBrokerResponse(response);
     } catch (err) {
       if (err instanceof BrokerDenialError) return denialText(err);
@@ -282,7 +315,7 @@ function askTerms(input: Record<string, unknown>): AskTerms | string {
   return { purpose, mode: rawMode, ...(validMinutes !== undefined ? { validMinutes } : {}) };
 }
 
-/** One ask at a time per person and credential, so parallel tool calls in one
+/** One ask at a time per person, credential and agent, so parallel tool calls in one
  *  model message cannot each pass the "already pending?" check. In-process:
  *  a second machine could still race, and then the owner gets two notices. */
 const askLocks = new Map<string, Promise<unknown>>();
@@ -303,7 +336,7 @@ function alreadyPendingText(ask: CredentialAsk): string {
   return JSON.stringify({
     status: 'pending',
     askId: ask.id,
-    note: 'An ask for this credential is already pending for this person; no new ask was sent. Tell the user it is still pending.',
+    note: 'An ask for this credential is already pending for this person through you; no new ask was sent. Tell the user it is still pending.',
   });
 }
 
@@ -316,10 +349,19 @@ function pendingText(ask: CredentialAsk, ownerNotified: boolean, deliversHere: b
       deliversHere
         ? 'Their decision will be posted to this conversation.'
         : 'Their decision cannot be posted here; the user should ask again later.',
-      'Tell the user it is pending; do not use the credential before then.',
+      'Tell the user it is pending; do not use the credential before then. Once approved, use credential_request.',
     ].join(' '),
   });
 }
+
+/** What the agent tells the user when the owner is not even asked. */
+const ASK_REJECTION_HINTS: Partial<Record<CredentialAskRejection, string>> = {
+  no_egress_declaration:
+    'this credential declares no service it may be sent to, so a permission for it could not be used. The owner was not asked; tell the user its owner must store it with the service it is for.',
+  declaration_not_by_owner:
+    'this personal credential was not set up by its owner, so a permission for it could not be used. The owner was not asked; tell the user its owner must store it themselves.',
+  revoked: 'this credential was revoked. The owner was not asked.',
+};
 
 export function createCredentialAskHandler(deps: CredentialBrokerToolDeps): Handler {
   return async (rawInput) => {
@@ -339,13 +381,14 @@ export function createCredentialAskHandler(deps: CredentialBrokerToolDeps): Hand
     }
 
     const now = (deps.now ?? (() => new Date()))();
-    const lockKey = `${formatPrincipal(frame.principal)}\u0000${credential.id}`;
+    const lockKey = `${formatPrincipal(frame.principal)}\u0000${credential.id}\u0000${frame.agent.id}`;
     try {
       return await withAskLock(lockKey, async () => {
-        // One open ask per person and credential: a looping agent must not
-        // flood the owner with notices.
+        // One open ask per person, credential and agent: a looping agent
+        // must not flood the owner with notices. An ask through another
+        // agent is a different question to the owner (ADR-0394).
         const open = (await deps.asks.listForRequester(frame.principal)).find(
-          (a) => a.credentialId === credential.id && isAskActionable(a, now),
+          (a) => a.credentialId === credential.id && a.agentId === frame.agent.id && isAskActionable(a, now),
         );
         if (open) return alreadyPendingText(open);
 
@@ -353,6 +396,7 @@ export function createCredentialAskHandler(deps: CredentialBrokerToolDeps): Hand
         const ask = await deps.asks.createAsk({
           credentialId: credential.id,
           requester: frame.principal,
+          agentId: frame.agent.id,
           purpose: terms.purpose,
           mode: terms.mode,
           askExpiresAt,
@@ -373,7 +417,9 @@ export function createCredentialAskHandler(deps: CredentialBrokerToolDeps): Hand
         return pendingText(ask, notified, conversation !== undefined);
       });
     } catch (err) {
-      if (err instanceof CredentialAskRejectedError) return refuse(`ask_rejected:${err.reason}`, 'the ask was not accepted.');
+      if (err instanceof CredentialAskRejectedError) {
+        return refuse(`ask_rejected:${err.reason}`, ASK_REJECTION_HINTS[err.reason] ?? 'the ask was not accepted.');
+      }
       deps.log?.(`[credential-broker] ask failed — ${err instanceof Error ? err.message : String(err)}`);
       return refuse('failed', 'the ask could not be created right now.');
     }

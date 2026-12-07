@@ -108,10 +108,10 @@
      Overridden by [data-palette="petrol"|"atelier"|"lagoon"] below.
      Seven sub-tokens per spec §2.5; light/dark via light-dark().
      ============================================================ */
-  --accent:            light-dark(#1F8FA3, #6FC8D6);
-  --accent-hover:      light-dark(#197D90, #88D2DE);
-  --accent-active:     light-dark(#146B7C, #A1DCE6);
-  --accent-subtle:     light-dark(rgba(31, 143, 163, 0.12), rgba(111, 200, 214, 0.20));
+  --accent:            light-dark(#1B8092, #6FC8D6);
+  --accent-hover:      light-dark(#006F81, #88D2DE);
+  --accent-active:     light-dark(#005E6E, #A1DCE6);
+  --accent-subtle:     light-dark(rgba(27, 128, 146, 0.12), rgba(111, 200, 214, 0.20));
   --accent-glow:       light-dark(rgba(60, 175, 195, 0.32), rgba(111, 200, 214, 0.32));
   --accent-glow-strong:light-dark(rgba(60, 175, 195, 0.48), rgba(111, 200, 214, 0.48));
   --accent-glow-core:  light-dark(rgba(180, 238, 248, 0.60), rgba(210, 245, 250, 0.50));
@@ -307,10 +307,10 @@
    ThemeControls for ~250ms around a palette change) so that the
    light/dark THEME switch stays motion.instant per §2.11.
    ============================================================ */
-@property --accent            { syntax: '<color>'; inherits: true; initial-value: #1F8FA3; }
-@property --accent-hover      { syntax: '<color>'; inherits: true; initial-value: #197D90; }
-@property --accent-active     { syntax: '<color>'; inherits: true; initial-value: #146B7C; }
-@property --accent-subtle     { syntax: '<color>'; inherits: true; initial-value: rgba(31, 143, 163, 0.12); }
+@property --accent            { syntax: '<color>'; inherits: true; initial-value: #1B8092; }
+@property --accent-hover      { syntax: '<color>'; inherits: true; initial-value: #006F81; }
+@property --accent-active     { syntax: '<color>'; inherits: true; initial-value: #005E6E; }
+@property --accent-subtle     { syntax: '<color>'; inherits: true; initial-value: rgba(27, 128, 146, 0.12); }
 @property --accent-glow       { syntax: '<color>'; inherits: true; initial-value: rgba(60, 175, 195, 0.32); }
 @property --accent-glow-strong{ syntax: '<color>'; inherits: true; initial-value: rgba(60, 175, 195, 0.48); }
 @property --accent-glow-core  { syntax: '<color>'; inherits: true; initial-value: rgba(180, 238, 248, 0.60); }
@@ -327,10 +327,10 @@ html.lume-xfade {
 }
 
 :root[data-palette='lagoon'] {
-  --accent:            light-dark(#1F8FA3, #6FC8D6);
-  --accent-hover:      light-dark(#197D90, #88D2DE);
-  --accent-active:     light-dark(#146B7C, #A1DCE6);
-  --accent-subtle:     light-dark(rgba(31, 143, 163, 0.12), rgba(111, 200, 214, 0.20));
+  --accent:            light-dark(#1B8092, #6FC8D6);
+  --accent-hover:      light-dark(#006F81, #88D2DE);
+  --accent-active:     light-dark(#005E6E, #A1DCE6);
+  --accent-subtle:     light-dark(rgba(27, 128, 146, 0.12), rgba(111, 200, 214, 0.20));
   --accent-glow:       light-dark(rgba(60, 175, 195, 0.32), rgba(111, 200, 214, 0.32));
   --accent-glow-strong:light-dark(rgba(60, 175, 195, 0.48), rgba(111, 200, 214, 0.48));
   --accent-glow-core:  light-dark(rgba(180, 238, 248, 0.60), rgba(210, 245, 250, 0.50));
@@ -347,11 +347,11 @@ html.lume-xfade {
 }
 
 :root[data-palette='atelier'] {
-  --accent:            light-dark(#B36B2E, #E0A26B);
-  --accent-hover:      light-dark(#9F5C26, #E5B080);
-  --accent-active:     light-dark(#8A4E1F, #EBBE93);
-  --accent-subtle:     light-dark(rgba(179, 107, 46, 0.10), rgba(224, 162, 107, 0.18));
-  --accent-glow:       light-dark(rgba(179, 107, 46, 0.24), rgba(224, 162, 107, 0.30));
-  --accent-glow-strong:light-dark(rgba(179, 107, 46, 0.38), rgba(224, 162, 107, 0.46));
+  --accent:            light-dark(#AB6325, #E0A26B);
+  --accent-hover:      light-dark(#97541C, #E5B080);
+  --accent-active:     light-dark(#824717, #EBBE93);
+  --accent-subtle:     light-dark(rgba(171, 99, 37, 0.10), rgba(224, 162, 107, 0.18));
+  --accent-glow:       light-dark(rgba(171, 99, 37, 0.24), rgba(224, 162, 107, 0.30));
+  --accent-glow-strong:light-dark(rgba(171, 99, 37, 0.38), rgba(224, 162, 107, 0.46));
   --accent-glow-core:  light-dark(rgba(245, 215, 175, 0.55), rgba(250, 228, 200, 0.45));
 }

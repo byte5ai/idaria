@@ -27,6 +27,7 @@ import { createSqlGate } from '../src/platform/pluginSqlGrants.js';
 import type { PluginSqlGrantRow, PluginSqlGrantStore } from '../src/platform/pluginSqlGrantStore.js';
 import { LedgerAlreadyOwnedError } from '../src/platform/pluginSqlGrantStore.js';
 import type { PublicPathGrantRow, PublicPathGrantStore } from '../src/platform/publicPathGrantStore.js';
+import type { PluginKernelCapabilityGrantStore } from '../src/platform/pluginKernelCapabilityGrantStore.js';
 import type { SecretVault } from '../src/secrets/vault.js';
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 
@@ -96,6 +97,38 @@ function pathKey(pluginId: string, prefix: string): string {
   return `${pluginId}::${prefix}`;
 }
 
+interface CapStoreState {
+  /** `${pluginId}::${capability}` → granted_by */
+  rows: Map<string, string>;
+  failRevoke?: Error;
+}
+
+function makeCapStore(state: CapStoreState): PluginKernelCapabilityGrantStore {
+  const ofPlugin = (pluginId: string): string[] =>
+    [...state.rows.keys()]
+      .filter((key) => key.startsWith(`${pluginId}::`))
+      .map((key) => key.slice(pluginId.length + 2));
+  return {
+    listForPlugin: (pluginId) => Promise.resolve(new Set(ofPlugin(pluginId))),
+    grant: (pluginId, capability, grantedBy) => {
+      state.rows.set(`${pluginId}::${capability}`, grantedBy);
+      return Promise.resolve();
+    },
+    revoke: (pluginId, capability) => Promise.resolve(state.rows.delete(`${pluginId}::${capability}`)),
+    revokeAllForPlugin: (pluginId) => {
+      const mine = ofPlugin(pluginId);
+      for (const capability of mine) state.rows.delete(`${pluginId}::${capability}`);
+      return Promise.resolve(mine.length);
+    },
+    revokeAllExcept: (pluginId, keep) => {
+      if (state.failRevoke) return Promise.reject(state.failRevoke);
+      const removed = ofPlugin(pluginId).filter((c) => !keep.includes(c));
+      for (const capability of removed) state.rows.delete(`${pluginId}::${capability}`);
+      return Promise.resolve(removed.sort());
+    },
+  };
+}
+
 function makePathStore(state: PathStoreState): PublicPathGrantStore {
   return {
     listForPlugin: (pluginId) =>
@@ -138,6 +171,7 @@ interface Harness {
   installService: InstallService;
   sqlState: SqlStoreState;
   pathState: PathStoreState;
+  capState: CapStoreState;
   /** How many times the activation hook ran — proves the route re-activated
    *  rather than merely writing a row and hoping. */
   activations: number;
@@ -147,6 +181,7 @@ interface Harness {
 function makeCatalog(opts: {
   declareSql: boolean;
   declarePaths: readonly string[];
+  declareCaps?: readonly string[];
 }): PluginCatalog {
   const entry = {
     plugin: {
@@ -157,6 +192,7 @@ function makeCatalog(opts: {
       permissions_summary: {
         ...(opts.declareSql ? { sql: { ledger: LEDGER } } : {}),
         public_paths: [...opts.declarePaths],
+        kernel_capabilities: [...(opts.declareCaps ?? [])],
       },
     },
     manifest: {},
@@ -184,6 +220,11 @@ async function makeHarness(
      *  unrelated reason. */
     activationNeedsSql?: boolean;
     sqlStore?: PluginSqlGrantStore | null;
+    /** ADR-0407 — declared and already granted kernel capabilities; `null`
+     *  wires no capability store (no database). */
+    declareCaps?: readonly string[];
+    grantedCaps?: readonly string[];
+    capStore?: null;
     /** #1347 — collects `plugin.grants_change` rows when given. */
     auditRows?: AuditEntryInput[];
     logLines?: string[];
@@ -223,10 +264,15 @@ async function makeHarness(
     });
   }
 
+  const capState: CapStoreState = { rows: new Map() };
+  for (const capability of opts.grantedCaps ?? []) {
+    capState.rows.set(`${PLUGIN}::${capability}`, 'someone-earlier@example.com');
+  }
+  const kernelCapabilityGrantStore = opts.capStore === null ? undefined : makeCapStore(capState);
   const sqlStore =
     opts.sqlStore === null ? undefined : (opts.sqlStore ?? makeSqlStore(sqlState));
   const publicPathGrantStore = makePathStore(pathState);
-  const catalog = makeCatalog({ declareSql, declarePaths });
+  const catalog = makeCatalog({ declareSql, declarePaths, declareCaps: opts.declareCaps ?? [] });
 
   const harness: Partial<Harness> = { activations: 0 };
 
@@ -242,6 +288,7 @@ async function makeHarness(
     vault,
     publicPathGrantStore,
     ...(sqlStore ? { sqlGrantStore: sqlStore } : {}),
+    ...(kernelCapabilityGrantStore ? { kernelCapabilityGrantStore } : {}),
     onUninstall: () => Promise.resolve(),
     // THE PLUGIN ITSELF. It reaches for the database at activate exactly as a
     // real `permissions.sql` consumer does, and throws the real error type when
@@ -283,6 +330,7 @@ async function makeHarness(
       catalog,
       publicPathGrantStore,
       ...(sqlStore ? { sqlGrantStore: sqlStore } : {}),
+      ...(kernelCapabilityGrantStore ? { kernelCapabilityGrantStore } : {}),
       reactivate: async (agentId) => {
         await installService.reactivate(agentId);
       },
@@ -313,6 +361,7 @@ async function makeHarness(
     installService,
     sqlState,
     pathState,
+    capState,
     close: () =>
       new Promise<void>((resolve) => server.close(() => resolve())),
   });
@@ -991,6 +1040,151 @@ void describe('#1347 — grant changes are audited with before/after', () => {
       assert.equal((await putGrants(h, { sql: true })).status, 200);
       assert.equal(auditRows.length, 1, 'an unchanged grant is not a change');
       assert.deepEqual(auditRows[0]?.after, { public_paths: [], sql: { ledger: LEDGER } });
+    } finally {
+      await h.close();
+    }
+  });
+});
+
+// ── ADR-0407 — kernel capabilities without an agent ────────────────────────
+
+const SANDBOX = 'kernel:sandbox';
+
+interface CapView {
+  declared: { kernel_capabilities: string[] };
+  granted: { kernel_capabilities: string[] };
+  missing: { kind: string; capability?: string }[];
+  orphaned_kernel_capabilities: string[];
+  kernel_capability_details: { id: string; name: string; tools: string[] }[];
+}
+
+void describe('ADR-0407 — kernel capabilities are a third grant of the consent surface', () => {
+  const base = { declareSql: false, activationNeedsSql: false, declarePaths: [] as string[] };
+
+  void it('a declared capability is missing until the operator grants it, with name and tools', async () => {
+    const h = await makeHarness({ ...base, declareCaps: [SANDBOX] });
+    try {
+      const view = (await (await fetch(grantsUrl(h))).json()) as CapView;
+      assert.deepEqual(view.declared.kernel_capabilities, [SANDBOX]);
+      assert.deepEqual(view.granted.kernel_capabilities, []);
+      assert.deepEqual(view.missing, [{ kind: 'kernel_capability', capability: SANDBOX }]);
+      assert.deepEqual(
+        view.kernel_capability_details.map((d) => [d.id, d.tools]),
+        [[SANDBOX, ['execute']]],
+      );
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('PUT grants it with the session identity, re-activates, and audits before/after', async () => {
+    const auditRows: AuditEntryInput[] = [];
+    const logLines: string[] = [];
+    const h = await makeHarness({ ...base, declareCaps: [SANDBOX], auditRows, logLines });
+    try {
+      const before = h.activations;
+      const res = await putGrants(h, { kernel_capabilities: [SANDBOX] });
+      assert.equal(res.status, 200);
+      const view = (await res.json()) as CapView;
+      assert.deepEqual(view.granted.kernel_capabilities, [SANDBOX]);
+      assert.deepEqual(view.missing, []);
+      assert.equal(h.capState.rows.get(`${PLUGIN}::${SANDBOX}`), OPERATOR);
+      assert.ok(h.activations > before, 'the grant takes effect through a re-activation');
+      assert.deepEqual(auditRows.map((r) => [r.action, r.before, r.after]), [
+        [
+          'plugin.grants_change',
+          { public_paths: [], sql: null },
+          { public_paths: [], sql: null, kernel_capabilities: [SANDBOX] },
+        ],
+      ]);
+      assert.match(logLines[0]!, /granted kernel capabilities \["kernel:sandbox"\]/);
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('an empty list revokes, and the revoke is audited', async () => {
+    const auditRows: AuditEntryInput[] = [];
+    const h = await makeHarness({ ...base, declareCaps: [SANDBOX], grantedCaps: [SANDBOX], auditRows, logLines: [] });
+    try {
+      assert.equal((await putGrants(h, { kernel_capabilities: [] })).status, 200);
+      assert.equal(h.capState.rows.size, 0);
+      assert.deepEqual(auditRows[0]?.after, { public_paths: [], sql: null });
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('a revoke that cannot be written fails loudly and leaves the grant on record', async () => {
+    const h = await makeHarness({ ...base, declareCaps: [SANDBOX], grantedCaps: [SANDBOX] });
+    try {
+      h.capState.failRevoke = new Error('database down');
+      const res = await putGrants(h, { kernel_capabilities: [] });
+      assert.equal(res.status, 500);
+      assert.equal(h.capState.rows.size, 1);
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('re-sending a granted set keeps who granted it', async () => {
+    const h = await makeHarness({ ...base, declareCaps: [SANDBOX], grantedCaps: [SANDBOX] });
+    try {
+      assert.equal((await putGrants(h, { kernel_capabilities: [SANDBOX] })).status, 200);
+      assert.equal(h.capState.rows.get(`${PLUGIN}::${SANDBOX}`), 'someone-earlier@example.com');
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('consent cannot exceed the declaration', async () => {
+    const h = await makeHarness({ ...base, declareCaps: [] });
+    try {
+      const res = await putGrants(h, { kernel_capabilities: [SANDBOX] });
+      assert.equal(res.status, 400);
+      assert.equal(((await res.json()) as { code: string }).code, 'runtime.kernel_capability_not_declared');
+      assert.equal(h.capState.rows.size, 0);
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('refuses a malformed list and a request without a database', async () => {
+    const h = await makeHarness({ ...base, declareCaps: [SANDBOX] });
+    try {
+      const bad = await putGrants(h, { kernel_capabilities: 'kernel:sandbox' });
+      assert.equal(bad.status, 400);
+      assert.equal(((await bad.json()) as { code: string }).code, 'runtime.invalid_grants');
+    } finally {
+      await h.close();
+    }
+    const noDb = await makeHarness({ ...base, declareCaps: [SANDBOX], capStore: null });
+    try {
+      const res = await putGrants(noDb, { kernel_capabilities: [SANDBOX] });
+      assert.equal(res.status, 503);
+      assert.equal(((await res.json()) as { code: string }).code, 'runtime.kernel_capabilities_unavailable');
+    } finally {
+      await noDb.close();
+    }
+  });
+
+  void it('a grant whose declaration is gone is shown as orphaned and is not in effect', async () => {
+    const h = await makeHarness({ ...base, declareCaps: [], grantedCaps: [SANDBOX] });
+    try {
+      const view = (await (await fetch(grantsUrl(h))).json()) as CapView;
+      assert.deepEqual(view.granted.kernel_capabilities, []);
+      assert.deepEqual(view.orphaned_kernel_capabilities, [SANDBOX]);
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('uninstall removes the plugin\'s kernel-capability grants', async () => {
+    const h = await makeHarness({ ...base, declareCaps: [SANDBOX], grantedCaps: [SANDBOX] });
+    try {
+      h.capState.rows.set(`@other/plugin::${SANDBOX}`, OPERATOR);
+      await h.installService.uninstall(PLUGIN);
+      assert.deepEqual([...h.capState.rows.keys()], [`@other/plugin::${SANDBOX}`]);
     } finally {
       await h.close();
     }
