@@ -616,7 +616,9 @@ src/
   - Eine DomainTool-Instanz pro Sub-Agent (`query_odoo_accounting`,
     `query_odoo_hr`, `query_confluence_playbook`)
 - **Methoden:** `chat()` blockierend, `chatStream()` als Async-Generator
-  mit `ChatStreamEvent`-Events. Beide scopen ihren Turn via
+  mit `ChatStreamEvent`-Events. Beide enden auf dieselben drei Arten (Antwort,
+  degradiert, `ChatTurnError` bzw. `error`; ADR 0404, Abschnitt „Nicht-Stream-
+  Pfad `chat()`“ weiter unten). Beide scopen ihren Turn via
   `turnContext.run` bzw. `turnContext.enter` für EntityRef-Korrelation.
 - **System-Prompt:** Spricht Deutsch, liest zu Turn-Start `/memories/_rules`,
   nutzt Session-Transkripte nur auf Rückbezug, persistiert Learnings
@@ -1279,7 +1281,7 @@ Credential-Änderung automatisch mit.
   tragen pro Zuweisung `package_missing` (Option `hasPackage`, dieselbe Prüfung),
   „Zugewiesene Plugins“ zeigt dafür „Paket fehlt — läuft nicht“. Die Boot-Warnung
   nennt für die Canvas-IDs (`@idaria/ui-orchestrator`, `@idaria/ui-channel`,
-  `@idaria/canvas-core`, `RELOCATED_PACKAGES`) die Quelle
+  `RELOCATED_PACKAGES`; `@idaria/canvas-core` ist seit idaria-ui-support#2 nur noch Bibliothek und steht nicht darin) die Quelle
   `byte5ai/idaria-ui-support`.
 - **Eigener Readiness-State.** `computeReadiness` (`plugins/readiness.ts`)
   liest zusätzlich die gepushte Status-Lage und liefert
@@ -1310,9 +1312,10 @@ Credential-Änderung automatisch mit.
 wieder durchgeht und der Fehler vom Plugin selbst stammte) — PRs in
 `byte5ai/idaria-integration-odoo` (0.3.0) und
 `byte5ai/idaria-integration-confluence` (0.4.0). Beide ohne Status-Text (kein
-Locale im Plugin) und ohne Wechsel auf `ctx.http`: der Allow-List-Abgleich
-von `$config.*`-URLs gegen Hostnamen und das 60/min-Limit blockieren das noch
-(Kern-Follow-up).
+Locale im Plugin) und damals ohne Wechsel auf `ctx.http`: der Allow-List-Abgleich
+von `$config.*`-URLs gegen Hostnamen und das 60/min-Limit blockierten das.
+Erledigt: `$config.*`-URLs lösen auf ihren Host auf, integration-odoo nutzt
+seit 0.7.0 `ctx.http`, und das Budget deklariert das Manifest (ADR-0395, #2381).
 
 ### Aktivierungs-Ergebnis + Fehlercodes (#1456, #1497, #1496, #1492)
 
@@ -1364,6 +1367,44 @@ Setup-Feld-PATCH antwortete mit Key-Namen, die Store-Seite zeigte "✓ Saved".
   wird über abhängige Agenten genutzt; Extension/Channel: läuft). Der
   RequiresWizard nennt am Ende die Schritte, die installiert, aber nicht
   gestartet sind.
+
+### Kernel-Capabilities ohne Agent: Operator-Grant pro Plugin (ADR-0407, #2417)
+
+Ein Plugin, das ein Kernel-Tool über `ctx.tools.invoke` **ohne** Agent ausführen will (Job,
+Route), fragt danach in `permissions.kernel_capabilities` (Grant-Ids `kernel:<capability>`).
+Die Anfrage gewährt nichts; erst der Operator bestätigt pro Capability.
+
+- **Freigebbar** ist nur, was `AGENTLESS_GRANTABLE_KERNEL_CAPABILITIES`
+  (`platform/pluginKernelCapabilityGrants.ts`) nennt: heute nur `kernel:sandbox`. Alles andere
+  verwirft der Loader mit Warnung (`parseKernelCapabilitiesDeclaration`); Begründung je
+  Capability im ADR.
+- **Grant:** dritte Grant-Art der einen Consent-Oberfläche `GET|PUT
+  /api/v1/admin/runtime/installed/:id/grants`: `declared.kernel_capabilities`,
+  `granted.kernel_capabilities` (deklariert ∩ gewährt), `orphaned_kernel_capabilities`,
+  `kernel_capability_details` (Name + Tools), `missing[]` mit `kind: 'kernel_capability'`.
+  PUT `{ kernel_capabilities: [...] }` ist die vollständige Menge (fehlender Eintrag = Widerruf);
+  nicht deklariert → 400 `runtime.kernel_capability_not_declared`; ohne Datenbank scheitert
+  das Schreiben (500 `runtime.update_failed`, wie bei `public_paths`). Audit `plugin.grants_change` mit
+  `kernel_capabilities` in `before`/`after`. Ein fehlender Grant lässt die Aktivierung nicht
+  scheitern.
+- **Speicher:** Tabelle `plugin_kernel_capability_grants` (Migration 0137), Store
+  `platform/pluginKernelCapabilityGrantStore.ts` (lesend fail-closed, late-bound über
+  `graphPool`).
+- **Wirkung:** Das Gate (ADR-0393) liest den Grant bei jedem Aufruf, den es darüber zulassen
+  würde (`readKernelCapabilityGrant`, deklariert ∩ gewährt ∩ freigebbar, lesend fail-closed);
+  ein Widerruf zählt ab dem nächsten Aufruf. Ein so zugelassener `execute` läuft im
+  Sandbox-Scope `plugin:<id>`, den der Kernel selbst setzt.
+- **Update:** fordert die neue Version eine Capability an, die die installierte nicht hatte,
+  verlangt der Ingest die Update-Bestätigung (`package.archetype_confirmation_required`, Grund
+  `adds_kernel_capabilities`, `details.kernel_capabilities`). Die Bestätigung gewährt nichts.
+  Vor dem Tausch (Schritt `9a''`) löscht der Ingest alle Grants des Plugins außer denen für
+  Capabilities, die beide Versionen deklarieren; bei einem nicht installierten Plugin alle.
+  Scheitert das Löschen, scheitert der Ingest (409 `package.grant_cleanup_failed`). Eine
+  frische Installation löscht vor der Aktivierung alle Grants dieser Id (strikt). Die Aktivierung
+  wiederholt die Bereinigung als Best Effort (`pruneUndeclaredKernelCapabilityGrants`, z. B.
+  für gebündelte Module).
+- **Deinstallation** löscht alle Kernel-Capability-Grants des Plugins (`InstallService.purgeGrants`).
+  Der Sandbox-Container `plugin:<id>` bleibt bis zum Reaper stehen (Folgepunkt).
 
 ### Keyless-Provider werden wirklich geprüft (#1460)
 
@@ -1515,7 +1556,7 @@ Canvas-Orchestrator (PR-9, erster Consumer).
 ### idaria-ui-orchestrator (Tier-2, Skeleton, PR-9a)
 
 > **Stand 2026-11: nicht mehr im Core.** Das Package liegt mit
-> `@idaria/ui-channel` und `@idaria/canvas-core` im Repo
+> `@idaria/ui-channel` und der Bibliothek `@idaria/canvas-core` im Repo
 > `byte5ai/idaria-ui-support` (`packages/ui-orchestrator`, gleiche Plugin-ID
 > `@idaria/ui-orchestrator`, ab `0.2.0`) und wird wie jedes Standalone-Plugin
 > über den Hub oder ZIP-Upload installiert — es wird **nicht** mehr vom
@@ -1642,8 +1683,9 @@ gepinnte Patch-Grammatik, `null` bei unmappbar), Plugin-Ebene (Skeleton ist
 > **Stand 2026-11: nicht mehr im Core.** Das Package liegt in
 > `byte5ai/idaria-ui-support` (`packages/ui-channel`, gleiche Plugin-ID
 > `@idaria/ui-channel`, ab `0.2.0`), ebenso `@idaria/canvas-core`
-> (`packages/canvas-core`, ab `0.3.0`, weiter mit `canvasValidator@1`). Beide
-> werden über den Hub oder ZIP-Upload installiert. Der Kernel behält den
+> (`packages/canvas-core`). Letzteres ist seit idaria-ui-support#2 **kein Plugin
+> mehr**, sondern eine Bibliothek (`ui-orchestrator` 0.6.1 ersetzt es; kein
+> `canvasValidator@1` mehr). Der Channel wird über den Hub oder ZIP-Upload installiert. Der Kernel behält den
 > generischen Teil: `WebSocketRegistry` (Auth vor dem Handler) und die
 > Pairing-Discovery (`/.well-known/idaria-ui`, `CANVAS_WS_PATH`), die den
 > Canvas-Pfad auch ohne installierten Channel meldet — der Upgrade ist dann ein
@@ -5025,7 +5067,7 @@ Postgres `test/auth/loginAccountFold.pg.test.ts`; UI
   UI: `/admin/audit`.
 - **Neue Aktionen:** `auth.login_failed` (erster Fehlversuch je Konto + Client und
   Minute, `auth/loginFailureAudit.ts`, Systemakteur; Konto nur als aufgelöste
-  `users`-Zeile, nie der eingetippte Text), `plugin.grants_change` (jede Änderung an Public-Path- oder SQL-Consent,
+  `users`-Zeile, nie der eingetippte Text), `plugin.grants_change` (jede Änderung an Public-Path-, SQL- oder Kernel-Capability-Consent, ADR-0407,
   `before`/`after` = gewährte Menge, `routes/runtimeGrants.ts`), `plugin.install`
   (Install-Wizard endet in `active`/`errored`) und `plugin.uninstall` (mit den Grants,
   die mit dem Plugin gehen, `routes/install.ts`).
@@ -6642,7 +6684,7 @@ RECEIPT_RETENTION_DAYS=90           # bounded retention for turn_receipts
 # Odoo
 ODOO_URL, ODOO_DB, ODOO_LOGIN, ODOO_API_KEY
 ODOO_PROXY_MAX_BYTES=500000
-ODOO_INSECURE_TLS=false             # true nur lokal bei Private-CA
+# ODOO_INSECURE_TLS gibt es nicht mehr (seit integration-odoo 0.7.0 ohne Wirkung, 2026-12-07 aus dem Schema entfernt); Private-CA: TLS-Vertrauen pro Plugin-Host (ADR-0395)
 # Confluence
 CONFLUENCE_EMAIL, CONFLUENCE_API_TOKEN, CONFLUENCE_BASE_URL
 CONFLUENCE_SPACE_KEY=HOME
@@ -6786,10 +6828,12 @@ fetch-model` benutzt dieselbe Auflösung, statt sie nachzubauen.
 3. **`req.on('close')` feuert zu früh** in Express 5 (nach Body-Read,
    nicht nach Socket-Close). Auf `res.on('close')` mit
    `writableEnded`-Check wechseln. Siehe `routes/chat.ts`.
-4. **`ODOO_INSECURE_TLS` ist scoped**: nur der `OdooClient` nutzt einen
-   undici-Agent mit `rejectUnauthorized: false`. Global
-   `NODE_TLS_REJECT_UNAUTHORIZED=0` **nicht** setzen — kompromittiert
-   auch Anthropic-Verbindung.
+4. **`ODOO_INSECURE_TLS` gibt es nicht mehr** (ohne Wirkung seit integration-odoo 0.7.0,
+   am 2026-12-07 aus dem Kernel-Schema entfernt; eine gesetzte Variable wird ignoriert): alle
+   Odoo-Requests laufen über `ctx.http` mit TLS-Prüfung. Ein Odoo mit
+   privater CA bekommt das CA-Zertifikat als TLS-Vertrauen pro Plugin-Host
+   (ADR-0395, Grants-Route). Global `NODE_TLS_REJECT_UNAUTHORIZED=0`
+   **nicht** setzen — kompromittiert auch die Anthropic-Verbindung.
 
 ### Prompt-PII-Masking (#361): C1-Transformer-Detector (GLiNER-Sidecar)
 
@@ -7234,9 +7278,60 @@ degradiert markiert und darf von keinem Consumer als Antwort gerendert werden:
 - Ein degradierter Turn zählt **nicht** als „letzter Turn ok" im Operator-Health
   (`routes/chat.ts`), **nicht** als `ok` im Public-API-Key-Audit
   (`chatRouter.ts`), und der Verifier überspringt ihn im Stream ganz (kein
-  `verifier`-Event, `VerifierService.chatStream`). Der nicht-streamende Pfad
-  (`VerifierService.chat` → `runTurn`) sieht nie einen degradierten Turn: dort
-  wirft der Turn weiter, bevor der Verifier läuft.
+  `verifier`-Event, `VerifierService.chatStream`). Seit ADR 0404 gilt das auch
+  für `VerifierService.chat`: ein degradierter erster Durchlauf wird ohne Urteil
+  und ohne Retry ausgeliefert (`isUnverifiedDegraded`). Eine Verifier-Re-Entry
+  (`toolReplayLedger.mode === 'replay'`) wirft dagegen weiter, damit der
+  Verifier auf die erste Antwort zurückfällt.
+
+**Nicht-Stream-Pfad `chat()` (ADR 0404, `@idaria/channel-sdk` 0.3.27).** `chat()`
+endet auf dieselben drei Arten wie der Stream:
+
+| Ausgang | `chatStream()` | `chat()` / `runTurn()` |
+|---|---|---|
+| Antwort | `done` | `SemanticAnswer` |
+| Tool committet, später Throw | `done` mit `degraded`, `committedTools`, `correlationId` | `SemanticAnswer` mit denselben Feldern; `text` = lokalisierte Notiz (`expandDegradedResult`), persistiert der Marker |
+| Fehlgeschlagen, nichts committet | `error` mit `correlationId` und neu `stage` | wirft `ChatTurnError` (`code: 'idaria.chat_turn_error'`, `correlationId`, `stage`) |
+
+- **Ein Builder für beide Pfade:** `Orchestrator.degradedTurnResult` (Marker,
+  Session-Log-Zeile `emergency done`, `runTrace.status: 'error'`). Der
+  Nicht-Stream-Loop sammelt `committedToolNames` wie der Stream.
+- **`ChatTurnError`** entsteht genau einmal, in `runTurnCore` um den ganzen
+  Turn (auch Screening, Privacy-Handle, Trace-Owner vor dem Turn-Scope) und
+  in `chat()` um die Auslieferung (`failedTurnError`): Logzeile `[orchestrator] turn failed (correlationId=…)` mit
+  dem Original, `message` ist ein fester Satz mit Stufe und Referenz, das
+  Original liegt nur in `cause`. Nicht gewrappt: `ToolReplayAbortError`,
+  `PromptMaskBlockedError`, `PrimaryModelUnavailableError` und ein schon
+  gebrandeter Fehler (verschachtelter Turn).
+- **`stage`** kommt aus Ort und Klasse, nie aus Text (`turnFailure.ts`): `model`
+  = Throw des eigenen Modellaufrufs (`completeWithFallback`/`streamMessageEvents`
+  markieren per WeakMap), `limit` = `TurnLimitError` (Iterationsgrenze, jetzt auf
+  beiden Pfaden derselbe Catch, also bei committetem Tool ebenfalls degradiert)
+  oder Abbruch durch den Aufrufer (`throwIfTurnAborted`), sonst `internal`.
+- **Operator-Aufzeichnungen** lesen das Original über `turnFailureDetail(err)`
+  (`@idaria/orchestrator`) plus Referenz: Workflow-Schritt (`runErrorFromThrow`,
+  `detail.correlationId`/`turnStage`), Trigger-Firing, Routinen-Lauf, Status-
+  Karte (`classifyTurnError`). Nutzer und Modell sehen es nie.
+- **Aufrufer und `degraded`:** Workflow-Schritt → `AgentStepIncompleteError`
+  (Schritt scheitert, kein Retry); Conductor-Builder → Fehler, kein
+  Korrekturversuch; Konsultation → Beitrag `failed` (`incomplete`) mit eigenem
+  Text „hat bereits ausgeführt: …, nicht erneut anfragen“, kein zweiter
+  Versuch; Trigger → Notiz zustellen, Firing als Fehler vermerken; Routine →
+  Notiz statt Template zustellen, Lauf `error`; Facilitator-Turn
+  (`agentTurn@2`) → `failed` mit Tool-Ids und Referenz, die Historie bekommt den
+  Marker (der nächste Turn weiß, was lief); der Facilitator-Wrapper leert eine
+  degradierte Notiz nie;
+  `POST /api/chat` → 200 mit `degraded`, `committedTools`, `correlationId`
+  (Fehler: 500 mit `correlationId` und `stage`). Identitätsprüfung und
+  Answer-Details lassen die Notiz unverändert bzw. vergessen den Scope. Der
+  Discretion-Egress-Guard (`guardAnswerEgress`/`guardStreamedDone`) behält bei
+  einer zurückgehaltenen Antwort Notiz und Felder (nur Tool-Ids und Referenz).
+  Trigger- und Routinen-Records laufen durch `redactRunErrorMessage`.
+- **Dekoration `turn_error_details`** (Registry, Kanäle `['teams']`): Stufe,
+  Referenz, Zeit, bei degradiert die Tool-Ids — nie Meldung, Stack oder `cause`.
+- **Nicht umgestellt:** `CliChatAgent` (Subscription-CLI) wirft weiter ungebrandet;
+  Adapter nutzen dort ihren Fallback-Text. `error.message` des Streams trägt
+  weiter den Originaltext (eigene Änderung).
 
 **Contract-Erweiterung — AI-Act-Kennzeichnung (Epic #642).** Der Ausgangs-Contract
 trägt die KI-Kennzeichnung zusätzlich zum Antworttext:
@@ -7684,6 +7779,15 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 ---
 
 ## 13. Offene Roadmap
+
+- **TLS-Vertrauen pro Plugin-Host (ADR-0395, #2381) — Reste:** (1) Operator-UI in
+  `idaria-admin`: im Freigaben-Bereich eines Plugins die genannten Hosts mit CA-Zertifikat
+  (Upload/Einfügen, Fingerprint, Ablaufdatum, „greift nicht“) pflegen und das Budget
+  `network_rate_limit_per_minute` in der Rechte-Übersicht zeigen; bis dahin per
+  `PUT …/installed/:id/grants`. (2) integration-odoo: `rate_limit_per_minute` im Manifest
+  deklarieren, Hilfetext von `odoo_insecure_tls` auf das TLS-Vertrauen umstellen,
+  `compat.core` >= 1.119.0. (3) `ctx.net` (rohes TCP mit `tls: true`) kennt das
+  TLS-Vertrauen nicht.
 
 - **Chat-Installationen delegiert (ADR-0392) — Reste:** Der Kernel hängt das delegierte Token
   des Mandanten-Sign-ins an jede Chat-Installation und -Entfernung
@@ -12394,6 +12498,44 @@ geändert hat, steht unten in „S3b: Contract-Schritt“.
   den Aufrufstapel; installiert vor jeder Plugin-Aktivierung in `src/index.ts`.
 - Im Expand-Schritt Schalter `PLUGIN_EGRESS_MODE` (§10), seit S3b immer
   `enforce`. Restrisiken: security-architecture §4.
+- **TLS-Vertrauen und Budget von `ctx.http` (ADR-0395, #2381).** `ctx.http`
+  prüft TLS immer gegen Nodes Standard-Vertrauensspeicher; einen Schalter zum
+  Abschalten gibt es nicht. Für einen Host mit privater CA hinterlegt der
+  Operator das Zertifikat pro installiertem Plugin und exaktem Host über die
+  Grants-Route: `PUT /api/v1/admin/runtime/installed/:id/grants` mit
+  `tls_trust: [{ host, ca_pem }]` (vollständige Menge; fehlender Schlüssel
+  lässt sie unberührt). `GET` derselben Route liefert
+  `declared.network_hosts` (die Hosts, die das Plugin nennt) und
+  `granted.tls_trust` (Host, Zertifikate mit Fingerprint und Gültigkeit, wer,
+  wann, `applies`). Angenommen und angewendet wird nur ein Host, den das
+  Plugin nennt (Manifest, `$config.*`, `host_list` im `allowlist`-Modus);
+  Fehlercodes `runtime.invalid_tls_trust` und
+  `runtime.tls_trust_host_not_allowed`. Gespeichert am Eintrag der
+  Installed-Registry als `http_tls_trust`, außerhalb von `config`
+  (`ctx.config` erreicht es nicht). Der Dispatcher
+  (`src/platform/tlsTrustDispatcher.ts`) nutzt das Zertifikat nur für
+  Verbindungen zu diesem Host (jeder Port) und setzt `rejectUnauthorized`
+  selbst, `NODE_TLS_REJECT_UNAUTHORIZED` greift dort nicht; ein Redirect auf
+  einen anderen Host wird gegen den Standardspeicher geprüft. Kann ein Plugin
+  nicht im laufenden Betrieb neu gestartet werden (#1860), meldet die
+  Grants-Antwort `restart_pending`: die laufende Instanz behält bis zum
+  Neustart das Vertrauen, mit dem sie aktiviert wurde. Audit `plugin.grants_change` mit Hosts und
+  Fingerprints, Logzeile `[security-audit]` bei jeder Aktivierung. Das
+  Budget pro Minute deklariert das Manifest
+  (`permissions.network.rate_limit_per_minute`, Deckel 600, Standard 60,
+  sichtbar als `permissions_summary.network_rate_limit_per_minute`);
+  `src/platform/httpRateLimit.ts`.
+- **Redirects von `ctx.http`** (`src/platform/httpRedirect.ts`). Der HTTP-Client
+  folgt keinem Redirect selbst. `ctx.http` fragt mit `redirect: 'manual'` und
+  geht Station für Station; jede Station durchläuft vor dem Request dieselben
+  Prüfungen wie die erste URL (Schema, Raum-Verbot, Modell-Sperre, Allow-List
+  bzw. Adressprüfung in `public-web`). Höchstens 10 Stationen
+  (`MAX_REDIRECT_HOPS`), ein Aufruf kostet eine Einheit des Budgets. Methode
+  und Body nach Fetch-Standard; beim Wechsel der Origin bleiben
+  `authorization`, `cookie`, `proxy-authorization` und `host` zurück.
+  `redirect: 'manual'` und `'error'` des Aufrufers gelten unverändert;
+  `res.redirected` und `res.url` stimmen weiter. Tests:
+  `test/httpAccessorRedirect.test.ts`.
 
 ### `claude-cli` (`run_loop`)
 
@@ -12773,9 +12915,10 @@ Spec 2042 §5.10, ADR-0014/0017. Folgt auf S3b (#2152).
   `agent.plugin_grant_revoked`); ein neuer solcher Grant wird weiter abgelehnt.
   Der Boot-Abgleich schreibt nur ein Warn-Log (das Admin-Audit existiert dann
   noch nicht).
-- **integration-odoo:** eigenes `undici` mit `ODOO_INSECURE_TLS=true` umgeht
-  die Egress-Prüfung, als Residualrisiko dokumentiert,
-  byte5ai/idaria-integration-odoo#10.
+- **integration-odoo:** eigenes `undici` mit `ODOO_INSECURE_TLS=true` umging
+  die Egress-Prüfung (byte5ai/idaria-integration-odoo#10). Erledigt: seit
+  0.7.0 läuft alles über `ctx.http`, und ein Host mit privater CA bekommt
+  TLS-Vertrauen pro Plugin-Host (ADR-0395, #2381).
 
 ## Routinen, Welle 5: Ausführung (W22) (2026-11-26)
 

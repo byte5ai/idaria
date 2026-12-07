@@ -27,6 +27,7 @@ import {
   toSemanticAnswer,
   applyAiDisclosure,
   composeTurnIncompleteText,
+  isChatTurnError,
   resolveAiDisclosure,
   DEFAULT_AI_DISCLOSURE_POLICY,
   InMemoryDisclosureSeenStore,
@@ -228,6 +229,14 @@ import {
   type NudgeTurnCounter,
 } from './nudgePipeline.js';
 import { trackLiveTurnTool } from './liveTurns.js';
+import {
+  TurnLimitError,
+  markModelCallFailure,
+  markTurnLimitFailure,
+  markingModelFailures,
+  toChatTurnError,
+  turnErrorStage,
+} from './turnFailure.js';
 import { LoopGuard } from './loopGuard.js';
 import { fastLaneToolResultNote } from './fastLaneHandoff.js';
 import {
@@ -1633,7 +1642,22 @@ export const PSEUDONYM_UNRESOLVED_NOTICE = `${PSEUDONYM_UNRESOLVED_NOTICE_DE} / 
  * Tool names are emitted verbatim minus anything that could break the
  * attribute quoting — defensive only: native tool names are `[a-z_]`.
  */
-function turnIncompleteMarker(
+/** ADR-0404 — the degraded fields of a result or `done`, or `{}`: tool ids
+ *  and the reference only, so they survive a withheld answer. */
+function degradedFieldsOf(turn: {
+  readonly degraded?: true;
+  readonly committedTools?: readonly string[];
+  readonly correlationId?: string;
+}): { degraded?: true; committedTools?: string[]; correlationId?: string } {
+  if (turn.degraded !== true) return {};
+  return {
+    degraded: true,
+    committedTools: [...(turn.committedTools ?? [])],
+    ...(turn.correlationId ? { correlationId: turn.correlationId } : {}),
+  };
+}
+
+export function turnIncompleteMarker(
   committedTools: readonly string[],
   correlationId: string | undefined,
 ): string {
@@ -3270,7 +3294,10 @@ function throwIfTurnAborted(): void {
   const signal = turnContext.current()?.abortSignal;
   if (signal?.aborted !== true) return;
   const reason: unknown = signal.reason;
-  throw reason instanceof Error ? reason : new Error('turn aborted by its caller');
+  const err = reason instanceof Error ? reason : new Error('turn aborted by its caller');
+  // ADR-0404 — the caller's deadline or cancellation is a bound of the turn.
+  markTurnLimitFailure(err);
+  throw err;
 }
 
 /**
@@ -5352,15 +5379,28 @@ export class Orchestrator {
    */
   async chat(input: ChatTurnInput): Promise<SemanticAnswer> {
     const turn = await this.runTurn(input);
+    // ADR-0404 — a throw while the answer is prepared for delivery reaches the
+    // channel branded as well; the turn itself already ended.
+    try {
+      return this.deliverChatAnswer(turn, input);
+    } catch (err) {
+      throw this.failedTurnError(err, turn.correlationId);
+    }
+  }
+
+  private deliverChatAnswer(turn: ChatTurnResult, input: ChatTurnInput): SemanticAnswer {
     // #1877 — the turn did not run; the notice is the whole answer.
     if (turn.systemNotice) return toSemanticAnswer(turn);
     // Phase 3 — the level this answer was generated under, on EVERY answer
     // this path returns (choice cards and gate returns included),
     // so a channel can always offer the neighbouring steps. Resolved here,
     // once, at the boundary; the inner success path sets the same value.
-    const verbosityResolved: ChatTurnResult = turn.answerVerbosity
-      ? turn
-      : { ...turn, answerVerbosity: this.resolveAnswerVerbosity(input) };
+    // ADR-0404 2A — a degraded turn's marker becomes the localized notice
+    // here, at the delivery boundary, exactly as on the stream.
+    const expanded = this.expandDegradedResult(turn, input);
+    const verbosityResolved: ChatTurnResult = expanded.answerVerbosity
+      ? expanded
+      : { ...expanded, answerVerbosity: this.resolveAnswerVerbosity(input) };
     const result: ChatTurnResult = {
       ...verbosityResolved,
       answer: localizeRefusalNotice(verbosityResolved.answer, this.turnLocale(input)),
@@ -5666,19 +5706,36 @@ export class Orchestrator {
     done: Extract<ChatStreamEvent, { type: 'done' }>,
     input: ChatTurnInput,
   ): Extract<ChatStreamEvent, { type: 'done' }> {
-    if (done.degraded !== true || done.answerSource === 'privacy-render') return done;
+    return this.expandDegraded(done, input);
+  }
+
+  /** ADR-0404 — {@link expandDegradedDoneEvent} for a `runTurn()` result
+   *  that is delivered as an answer (`chat()`, the verifier's `chat()`). */
+  expandDegradedResult(turn: ChatTurnResult, input: ChatTurnInput): ChatTurnResult {
+    return this.expandDegraded(turn, input);
+  }
+
+  /** The one rule both paths share: a degraded answer that is still the
+   *  marker becomes the notice in the turn's language; everything else,
+   *  including an answer Privacy Shield v4 already rendered, is untouched. */
+  private expandDegraded<
+    T extends {
+      readonly answer: string;
+      readonly degraded?: true;
+      readonly committedTools?: readonly string[];
+      readonly correlationId?: string;
+      readonly answerSource?: string;
+    },
+  >(turn: T, input: ChatTurnInput): T {
+    if (turn.degraded !== true || turn.answerSource === 'privacy-render') return turn;
     // The resolved carrier is absent when an operator set the disclosure to
     // `'off'`; the notice is not a disclosure and must still be localized, so
     // it falls back to the operator's configured locale and then to the
     // composer's own `'de'` default.
     const locale = this.turnLocale(input);
     return {
-      ...done,
-      answer: composeTurnIncompleteText(
-        locale,
-        done.committedTools ?? [],
-        done.correlationId,
-      ),
+      ...turn,
+      answer: composeTurnIncompleteText(locale, turn.committedTools ?? [], turn.correlationId),
     };
   }
 
@@ -6220,7 +6277,21 @@ export class Orchestrator {
     }
   }
 
+  /**
+   * ADR-0404 1A — the one wrap of a failed turn covers the WHOLE turn: the
+   * inbound screening, the privacy handle and the run-trace owner run before
+   * the turn scope opens and fail the same way (`failedTurnError`).
+   */
   private async runTurnCore(input: ChatTurnInput): Promise<ChatTurnResult> {
+    const turnId = randomUUID();
+    try {
+      return await this.runTurnBody(input, turnId);
+    } catch (err) {
+      throw this.failedTurnError(err, turnId);
+    }
+  }
+
+  private async runTurnBody(input: ChatTurnInput, turnId: string): Promise<ChatTurnResult> {
     // Read on the caller's object, before `input` is re-bound below: a lookup
     // after the re-binding would silently lose the ledger, and every re-entry
     // would run its tools again. Without a bound ledger the turn gets one of
@@ -6230,7 +6301,6 @@ export class Orchestrator {
     const toolReplayLedger = boundLedger ?? new ToolReplayLedger({ retainResults: false });
     // Which pass of the request this is, for its receipt (`BoundPass`).
     const bound = boundPassOf(boundLedger);
-    const turnId = randomUUID();
     // Verifier hand-over, read on the CALLER's object before `input` is
     // re-bound below (MCP envelope, screening gate). One-shot.
     const callerInput = input;
@@ -6578,6 +6648,32 @@ export class Orchestrator {
       }),
     )).finally(() => agentTurn.end());
     return withSideChannelData(core, dataSideChannel);
+  }
+
+  /**
+   * ADR-0404 1A — what `runTurn()` (and so `chat()`) rejects with when a turn
+   * failed and no tool call had committed (a committed one made the turn
+   * degraded instead, `degradedTurnResult`). The original is logged once,
+   * with the reference, and rides `cause`; the error's message is a fixed
+   * sentence. Errors the kernel catches by class to steer a request pass
+   * through unwrapped: the verifier's re-entry abort, a blocked prompt mask,
+   * an unavailable primary model, and an already branded failure (a nested
+   * turn keeps its own reference).
+   */
+  private failedTurnError(err: unknown, turnId: string | undefined): unknown {
+    if (
+      err instanceof ToolReplayAbortError ||
+      err instanceof PromptMaskBlockedError ||
+      err instanceof PrimaryModelUnavailableError ||
+      isChatTurnError(err)
+    ) {
+      return err;
+    }
+    console.error(
+      `[orchestrator] turn failed (correlationId=${turnId ?? 'unknown'}):`,
+      err instanceof Error ? (err.stack ?? err.message) : err,
+    );
+    return toChatTurnError(err, turnId);
   }
 
   /** Run a turn body; a throw that escapes it never reached the finalize
@@ -7384,6 +7480,76 @@ export class Orchestrator {
     };
   }
 
+  /**
+   * ADR-0404 2A / #506 / #1094 — the result of a turn that threw AFTER a tool
+   * call committed, for both paths (the stream yields it as a degraded
+   * `done`). The answer is the language-free turn-incomplete marker, which
+   * is what the session log stores; `chat()` and `discloseDoneEvent` expand
+   * it to the localized notice at delivery. The run trace records the failure
+   * (`status: 'error'` with the detail) because it is the operator record that
+   * outlives the turn; the person never sees that detail.
+   */
+  private async degradedTurnResult(args: {
+    readonly err: unknown;
+    readonly input: ChatTurnInput;
+    readonly committedToolNames: readonly string[];
+    readonly iterations: number;
+    readonly toolCalls: number;
+    readonly privacyForPrompt: PrivacyTurnHandle | undefined;
+    readonly wireUserMessage: string;
+    readonly turnMemory: TurnMemoryBinding | undefined;
+    readonly traceCollector: RunTraceCollector | undefined;
+    readonly entityCollection: ReturnType<typeof shareEntityRefs>;
+  }): Promise<ChatTurnResult> {
+    const { err, input, iterations, toolCalls, privacyForPrompt } = args;
+    const correlationId = turnContext.currentTurnId() ?? undefined;
+    console.error(
+      `[orchestrator] turn failed after committed tools (correlationId=${correlationId ?? 'unknown'}):`,
+      err instanceof Error ? (err.stack ?? err.message) : err,
+    );
+    const answer = turnIncompleteMarker(args.committedToolNames, correlationId);
+    // Issue #506 (review follow-up) — persisted like every other answer: the
+    // next turn's model must know the tool ran, or it calls it again.
+    const restoredAnswer = await restoreTurnAnswer(privacyForPrompt, answer);
+    // `RunStatus` stays binary; the degraded nuance lives on the result.
+    const runTrace = args.traceCollector?.finish({
+      iterations,
+      status: 'error',
+      error: err instanceof Error ? err.message : String(err),
+    });
+    let persistedTurnId: string | undefined;
+    if (this.sessionLogger && input.sessionScope) {
+      persistedTurnId = await this.turnRecords.recordRow(
+        {
+          entry: {
+            scope: input.sessionScope,
+            userMessage: input.userMessage,
+            assistantAnswer: restoredAnswer,
+            toolCalls,
+            iterations,
+            ...(input.userId ? { userId: input.userId } : {}),
+            ...turnOwnersField(args.turnMemory),
+            ...(runTrace ? { runTrace } : {}),
+            ...maskedRowView(privacyForPrompt, args.wireUserMessage, answer),
+          },
+          entityRefs: args.entityCollection?.drain() ?? [],
+        },
+        'emergency done',
+      );
+    }
+    return {
+      answer: restoredAnswer,
+      toolCalls,
+      iterations,
+      degraded: true,
+      // Copied so a consumer cannot mutate the orchestrator's own list.
+      committedTools: [...args.committedToolNames],
+      ...(correlationId ? { correlationId } : {}),
+      ...(persistedTurnId ? { turnId: persistedTurnId } : {}),
+      ...(runTrace ? { runTrace } : {}),
+    };
+  }
+
   private async chatInContextInner(
     input: ChatTurnInput,
     turnId: string,
@@ -7527,6 +7693,12 @@ export class Orchestrator {
     const entityCollection = shareEntityRefs(this.entityRefBus?.beginCollection(turnId));
 
     let toolCalls = 0;
+    // ADR-0404 — the non-streamed twin of the stream's #506 bookkeeping: tool
+    // names whose call returned without an error, distinct, in first-commit
+    // order. Read by the catch at the end of the loop (see the tradeoff note
+    // on the stream's `committedToolNames`).
+    const committedToolNames: string[] = [];
+    let lastIterationIndex = 0;
     // Claude may emit natural-language text alongside tool_use in the same assistant
     // turn. The accumulator joins answer text across iterations and drops the
     // preamble written before any data arrived (#1500).
@@ -7602,6 +7774,7 @@ export class Orchestrator {
 
     try {
       for (let iteration = 0; iteration < this.maxIterations; iteration++) {
+        lastIterationIndex = iteration;
         throwIfTurnAborted();
         // Final pass: the loop guard stopped, the wall-clock budget is spent,
         // or this is the last allowed iteration. Suppress tool use (#1211, see
@@ -7671,6 +7844,7 @@ export class Orchestrator {
             ? turnExec.fallback
             : undefined;
 
+        // ADR-0404 — a throw here is the turn's own model call failing.
         const completed = await completeWithFallback({
           provider: turnExec.provider,
           request: toLlmRequest(
@@ -7698,6 +7872,9 @@ export class Orchestrator {
               }
             : {}),
           streamLabel: 'orchestrator',
+        }).catch((err: unknown) => {
+          markModelCallFailure(err);
+          throw err;
         });
         if (completed.fallbackUsed) {
           turnExec = Orchestrator.afterFallback(turnExec);
@@ -8016,6 +8193,11 @@ export class Orchestrator {
             output = thrownToolErrorForModel(String(use.name), r.reason, ref);
             isError = true;
           }
+          // ADR-0404 — record the committed call, as the stream does (#506).
+          if (!isError) {
+            const name = String(use.name);
+            if (!committedToolNames.includes(name)) committedToolNames.push(name);
+          }
           const durationMs = Date.now() - startedTimes[i]!;
           const inv = invocations[i];
           const replayed = metas[i]?.replayed === true ? { replayed: true } : {};
@@ -8248,9 +8430,34 @@ export class Orchestrator {
         }
       }
 
-      throw new Error(
+      // ADR-0404 — a bound of the turn (stage `limit`); the catch below
+      // decides between a degraded result and a failure.
+      throw new TurnLimitError(
         `The agent exceeded maxToolIterations (${this.maxIterations}) without reaching a final answer.`,
       );
+    } catch (err) {
+      // ADR-0404 2A — the non-streamed twin of the stream's #506 branch. A
+      // verifier re-entry keeps throwing: its tools were replayed from the
+      // first run, nothing committed anew, and the verifier falls back to the
+      // first answer on a throw (`reentryFailureLine`).
+      if (
+        committedToolNames.length === 0 ||
+        turnContext.current()?.toolReplayLedger?.mode === 'replay'
+      ) {
+        throw err;
+      }
+      return await this.degradedTurnResult({
+        err,
+        input,
+        committedToolNames,
+        iterations: lastIterationIndex + 1,
+        toolCalls,
+        privacyForPrompt,
+        wireUserMessage,
+        turnMemory,
+        traceCollector,
+        entityCollection,
+      });
     } finally {
       // Guard against listener leaks on any non-happy exit (throw, iteration
       // overrun). On the success path this is a no-op because `drain()` is
@@ -9226,7 +9433,8 @@ export class Orchestrator {
             : undefined;
         // #1500 — preview characters this iteration streamed, for `text_retract`.
         let streamedChars = 0;
-        for await (const ev of streamMessageEvents({
+        // ADR-0404 — what the stream throws is the turn's own model call failing.
+        for await (const ev of markingModelFailures(streamMessageEvents({
           provider: turnExec.provider,
           params: { ...streamParams, ...toolParamsForProvider(turnExec.provider) },
           ...(fb
@@ -9248,7 +9456,7 @@ export class Orchestrator {
           iteration,
           streamLabel: 'orchestrator',
           betas: [MEMORY_BETA_HEADER],
-        })) {
+        }))) {
           if (ev.type === 'text_delta') {
             streamedChars += ev.text.length;
             previewChars += ev.text.length;
@@ -9880,32 +10088,20 @@ export class Orchestrator {
         }
       }
 
-      yield {
-        type: 'error',
-        // #641 — see the `correlationId` doc on `ChatStreamEvent`. Read from the
-        // turn context rather than threaded as a parameter, for the same reason
-        // `privacyHandle` is: every call site here already runs inside the
-        // turn's `runGenerator` scope, and the value is the id the session
-        // logger and MCP audit already key on.
-        ...(turnContext.currentTurnId()
-          ? { correlationId: turnContext.currentTurnId() as string }
-          : {}),
-        message: `The agent exceeded maxToolIterations (${String(this.maxIterations)}) without reaching a final answer.`,
-      };
+      // ADR-0404 — the iteration cap is a bound of the turn (stage `limit`);
+      // the catch below reports it, degraded when a tool already committed —
+      // the same rule as the buffered path.
+      throw new TurnLimitError(
+        `The agent exceeded maxToolIterations (${String(this.maxIterations)}) without reaching a final answer.`,
+      );
     } catch (err) {
-      // This catch did not log before — a turn failing on a transient
-      // provider error (e.g. Anthropic `overloaded_error` / HTTP 529) was
-      // invisible in the server logs. Log the technical detail here. The
-      // user-facing error-message wording is handled separately (Privacy
-      // Shield v4).
+      // Both branches below log the technical detail (a transient provider
+      // error, e.g. Anthropic `overloaded_error` / HTTP 529, was once
+      // invisible in the server logs).
       // #641 — the correlation id goes in the LOG LINE, not just on the event.
       // The whole point of handing the user a token is that someone can then
       // find this entry by it; a token that appears only in the user's message
       // is a token that joins nothing.
-      console.error(
-        `[orchestrator] turn failed (correlationId=${turnContext.currentTurnId() ?? 'unknown'}):`,
-        err instanceof Error ? (err.stack ?? err.message) : err,
-      );
       // Issue #506 — a tool call earlier in this turn may have already
       // committed a real side effect (e.g. created a record) even though a
       // LATER step of the SAME turn (a subsequent model call, the nudge
@@ -9929,77 +10125,36 @@ export class Orchestrator {
       // false-negative-on-success bug unfixed for every side-effecting
       // tool, not just routine creation.
       if (committedToolNames.length > 0) {
-        // #1094 — the turn is reported as DEGRADED, not as a plain success.
-        // `answer` is the neutral marker (see `turnIncompleteMarker`), and the
-        // machine-readable truth rides the event: `degraded`, the committed
-        // tool names, and the same correlation token the `error` branch below
-        // carries (#641) and the `console.error` above logged.
-        const correlationId = turnContext.currentTurnId() ?? undefined;
-        const answer = turnIncompleteMarker(committedToolNames, correlationId);
-        const iterations = lastIterationIndex + 1;
-        // Issue #506 (review follow-up) — every OTHER `done`-emission site
-        // in this function persists the exchange via `sessionLogger.log()`
-        // BEFORE yielding (see the success path above and the choice-card
-        // path). This emergency path is specifically for
-        // the case where a tool already committed a real side effect, so
-        // skipping the log here would be the one `done` path that leaves
-        // that commitment unrecorded — the next turn's model would have no
-        // memory of it and could re-invoke the same tool, reintroducing the
-        // duplicate-side-effect bug issue #506 exists to prevent. Same
-        // call shape as the other sites; best-effort like all of them.
-        const restoredAnswer = await restoreTurnAnswer(
+        // #1094 / ADR-0404 — DEGRADED, not a plain success and not a failure:
+        // one builder for both paths (`degradedTurnResult`).
+        const degraded = await this.degradedTurnResult({
+          err,
+          input,
+          committedToolNames,
+          iterations: lastIterationIndex + 1,
+          toolCalls,
           privacyForPrompt,
-          answer,
-        );
-        // #1094 — the trace is the one record that outlives the turn (it is
-        // persisted on the KG Run node), so it must not claim `'success'` for
-        // a turn that threw. `RunStatus` is deliberately left binary
-        // (`'success' | 'error'`, declared in both @idaria/channel-sdk and
-        // @idaria/plugin-api and written to the graph); the degraded nuance
-        // lives on the event, not in a third status value.
-        const runTrace = traceCollector?.finish({
-          iterations,
-          status: 'error',
-          // The detail belongs ON the record, not only in the log line: the
-          // trace is what a reader finds later on the KG Run node, and a bare
-          // `'error'` there is an unexplained failure.
-          error: err instanceof Error ? err.message : String(err),
+          wireUserMessage,
+          turnMemory,
+          traceCollector,
+          entityCollection,
         });
-        let persistedTurnId: string | undefined;
-        if (this.sessionLogger && input.sessionScope) {
-          persistedTurnId = await this.turnRecords.recordRow(
-            {
-              entry: {
-                scope: input.sessionScope,
-                userMessage: input.userMessage,
-                assistantAnswer: restoredAnswer,
-                toolCalls,
-                iterations,
-                ...(input.userId ? { userId: input.userId } : {}),
-                ...turnOwnersField(turnMemory),
-                ...(runTrace ? { runTrace } : {}),
-                ...maskedRowView(privacyForPrompt, wireUserMessage, answer),
-              },
-              entityRefs: entityCollection?.drain() ?? [],
-            },
-            'emergency done',
-          );
-        }
         yield {
           type: 'done',
-          answer: restoredAnswer,
-          toolCalls,
-          iterations,
+          answer: degraded.answer,
+          toolCalls: degraded.toolCalls,
+          iterations: degraded.iterations,
           degraded: true,
-          // Distinct names in first-commit order — the dedup at the collection
-          // site is deliberate, so this is not a call count. Copied so a
-          // consumer cannot mutate the orchestrator's own list.
-          committedTools: [...committedToolNames],
-          ...(correlationId ? { correlationId } : {}),
-          ...(persistedTurnId ? { turnId: persistedTurnId } : {}),
-          ...(runTrace ? { runTrace } : {}),
+          committedTools: degraded.committedTools ?? [],
+          ...(degraded.correlationId ? { correlationId: degraded.correlationId } : {}),
+          ...(degraded.turnId ? { turnId: degraded.turnId } : {}),
+          ...(degraded.runTrace ? { runTrace: degraded.runTrace } : {}),
         };
       } else {
+        console.error(
+          `[orchestrator] turn failed (correlationId=${turnContext.currentTurnId() ?? 'unknown'}):`,
+          err instanceof Error ? (err.stack ?? err.message) : err,
+        );
         yield {
           type: 'error',
           // #641 — the token that makes this failure diagnosable. Same value as
@@ -10007,6 +10162,10 @@ export class Orchestrator {
           ...(turnContext.currentTurnId()
             ? { correlationId: turnContext.currentTurnId() as string }
             : {}),
+          // ADR-0404 — where the turn stopped, from place and class.
+          stage: turnErrorStage(err),
+          // Unchanged on purpose (ADR-0404, Neutral): the stream's message is
+          // a separate change.
           message: err instanceof Error ? err.message : String(err),
         };
       }
@@ -12298,10 +12457,14 @@ export class Orchestrator {
     // Refused as a whole: the result is rebuilt from bookkeeping fields only,
     // so no attachment, file, card, surface, recall or contribution goes out
     // with it; only that a colleague could not answer stays (no content).
+    // ADR-0404 — a degraded turn keeps its notice (tool ids and the
+    // reference, no content): withholding it would report the committed
+    // call as nothing and invite a repeat (#506).
     return {
-      answer: answerWithheldText(locale, withheldCauseOf(decision)),
+      answer: result.degraded === true ? result.answer : answerWithheldText(locale, withheldCauseOf(decision)),
       toolCalls: result.toolCalls,
       iterations: result.iterations,
+      ...degradedFieldsOf(result),
       ...(result.turnId !== undefined ? { turnId: result.turnId } : {}),
       ...(result.privacyReceipt !== undefined ? { privacyReceipt: result.privacyReceipt } : {}),
       ...(result.answerSource !== undefined ? { answerSource: result.answerSource } : {}),
@@ -12348,9 +12511,11 @@ export class Orchestrator {
     console.warn(`[discretion] streamed answer of ${this.agentId} withheld: ${violationSummary(decision).join(', ')}`);
     const refused: Extract<ChatStreamEvent, { type: 'done' }> = {
       type: 'done',
-      answer: answerWithheldText(locale, withheldCauseOf(decision)),
+      // ADR-0404 — as on the buffered path (`guardAnswerEgress`).
+      answer: done.degraded === true ? done.answer : answerWithheldText(locale, withheldCauseOf(decision)),
       toolCalls: done.toolCalls,
       iterations: done.iterations,
+      ...degradedFieldsOf(done),
       ...(done.turnId !== undefined ? { turnId: done.turnId } : {}),
       ...(done.privacyReceipt !== undefined ? { privacyReceipt: done.privacyReceipt } : {}),
       ...(done.receiptId !== undefined ? { receiptId: done.receiptId } : {}),

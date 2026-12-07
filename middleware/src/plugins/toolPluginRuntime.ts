@@ -23,6 +23,8 @@ import {
   type ArchetypeDatabase,
   type ArchetypeDatabaseHandle,
 } from '../platform/archetypeDatabase.js';
+import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import { pruneUndeclaredKernelCapabilityGrants } from '../platform/pluginKernelCapabilityGrants.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import type { SecretVault } from '../secrets/vault.js';
 import type { OAuthReadinessTracker } from './oauth/oauthReadinessTracker.js';
@@ -148,6 +150,10 @@ export interface ToolPluginRuntimeDeps {
    *  once per activate. Optional so narrow test contexts can omit it; absent
    *  means ungranted, so a context built without it gets no database access. */
   sqlGrantStore?: PluginSqlGrantStore;
+  /** ADR-0407 — operator grants of kernel capabilities without an agent:
+   *  handed to the plugin's context (read per call) and cleaned up at
+   *  activation for capabilities the installed manifest no longer declares. */
+  kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
   /** #2088 — sets up the schema and the two database roles of an archetype
    *  plugin that owns its database, before its context is built. Absent (no
    *  database, narrow test contexts): such a plugin gets no `ctx.sql`. */
@@ -446,6 +452,15 @@ export class ToolPluginRuntime {
       log,
       tag: 'tool-runtime',
     });
+    // ADR-0407 — best-effort clean-up; what is in effect is filtered by the
+    // declaration on every call anyway.
+    await pruneUndeclaredKernelCapabilityGrants({
+      pluginId: agentId,
+      declared: catalogEntry.plugin.permissions_summary.kernel_capabilities ?? [],
+      store: this.deps.kernelCapabilityGrantStore,
+      log,
+      tag: 'tool-runtime',
+    });
 
     // #2088 — an archetype plugin that does not require `graphPool` has its
     // database in its own schema under its own roles. Set up here, before the
@@ -469,6 +484,9 @@ export class ToolPluginRuntime {
 
     const ctx = createPluginContext({
       agentId,
+      ...(this.deps.kernelCapabilityGrantStore
+        ? { kernelCapabilityGrantStore: this.deps.kernelCapabilityGrantStore }
+        : {}),
       vault: this.deps.vault,
       registry: this.deps.registry,
       catalog: this.deps.catalog,

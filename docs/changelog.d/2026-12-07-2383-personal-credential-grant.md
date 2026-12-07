@@ -28,7 +28,7 @@ attached the credential to, nor another person talking to the same agent.
 - **Responses and audit.** The ask body carries `agent_id` and `agent_name`, the grant DTO
   `agent_id`. `credential.broker_use` rows carry `agentId` and `grantId`. The decision notice no
   longer says the permission is only recorded.
-- **`@idaria/channel-sdk` 0.3.27:** `CredentialGrant.agentId`, `NewCredentialGrantInput.agentId`,
+- **`@idaria/channel-sdk` 0.3.28:** `CredentialGrant.agentId`, `NewCredentialGrantInput.agentId`,
   an optional fourth argument of `CredentialStore.activeGrant` that matches the binding exactly,
   and `markGrantConsumed` refusing a revoked or expired grant.
 

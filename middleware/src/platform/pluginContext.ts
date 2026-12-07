@@ -69,6 +69,7 @@ import type { Pool } from 'pg';
 import type { DomainTool } from '@idaria/orchestrator';
 import {
   MEMORY_TOOL_NAME,
+  runInPluginSandbox,
   today,
   turnContext,
 } from '@idaria/orchestrator';
@@ -106,7 +107,14 @@ import type { NativeToolRegistry } from '@idaria/orchestrator';
 import type { PluginRouteRegistry } from './pluginRouteRegistry.js';
 import type { NotificationRouter } from './notificationRouter.js';
 import type { UiRouteCatalog } from './uiRouteCatalog.js';
-import { createHttpAccessor, isAuditMode, type AuditMode } from './httpAccessor.js';
+import {
+  createHttpAccessor,
+  isAuditMode,
+  isNamedHttpHost,
+  namedHttpHosts,
+  type AuditMode,
+} from './httpAccessor.js';
+import { readStoredTlsTrust } from './pluginTlsTrust.js';
 import { audienceDeniesHost } from './audienceHostPolicy.js';
 import { createNetAccessor, type NetTarget } from './netAccessor.js';
 import { signFlowState, verifyFlowState } from './flowState.js';
@@ -181,6 +189,8 @@ import {
   createToolInvokeGate,
   type AgentGrantsRegistry,
 } from './toolInvokeGate.js';
+import type { PluginKernelCapabilityGrantStore } from './pluginKernelCapabilityGrantStore.js';
+import { readKernelCapabilityGrant } from './pluginKernelCapabilityGrants.js';
 
 export interface CreatePluginContextOptions {
   agentId: string;
@@ -198,6 +208,10 @@ export interface CreatePluginContextOptions {
    *  dispose that the plugin's AgentHandle.close() must invoke to symmetric-
    *  ally hot-unregister on deactivate. */
   nativeToolRegistry: NativeToolRegistry;
+  /** ADR-0407 — operator grants of kernel capabilities this plugin may run
+   *  without an agent. Read per call, only for a call that could need one;
+   *  absent = nothing is granted. */
+  kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
   /** Kernel-wide plugin-route registry. `ctx.routes.register(prefix, router)`
    *  appends to this; the kernel mounts the queue onto the main app after all
    *  activates have completed. */
@@ -675,6 +689,22 @@ export function createPluginContext(
     catalog.get(agentId)?.plugin.permissions_summary.network_web_scanner ===
     true;
   const auditConfig = extractAuditConfig(agentId, catalog, registry);
+  // ADR-0395 — the declared, kernel-capped budget, and the operator's TLS
+  // trust for the hosts this plugin names. Both are read here, at activation;
+  // a change re-activates the plugin (grants route).
+  const httpRateLimit =
+    catalog.get(agentId)?.plugin.permissions_summary.network_rate_limit_per_minute;
+  const tlsTrust = appliedTlsTrust(
+    agentId,
+    registry,
+    {
+      outbound: outboundHosts,
+      webScanner,
+      extraHosts: auditConfig.extraHosts,
+      ...(auditConfig.auditMode ? { auditMode: auditConfig.auditMode } : {}),
+    },
+    log,
+  );
   const http: HttpAccessor | undefined =
     outboundHosts.length > 0 || webScanner
       ? createHttpAccessor({
@@ -685,6 +715,8 @@ export function createPluginContext(
           ...(auditConfig.auditMode
             ? { auditMode: auditConfig.auditMode }
             : {}),
+          ...(httpRateLimit !== undefined ? { rateLimitPerMinute: httpRateLimit } : {}),
+          tlsTrust,
           // #575 — the room's host prohibitions, asked per request rather than
           // captured here: the accessor is built once at activation and the
           // audience changes within a turn, so a value bound now would be a
@@ -841,8 +873,25 @@ export function createPluginContext(
       }
       // ADR-0393 — a tool runs here only inside a grant: the grant of the
       // agent the call runs for, or a dependency this plugin declares.
-      toolInvokeGate.assertCovered(name, entry, options?.agentId);
+      // ADR-0407 — the operator's grant is read only for a call that runs for
+      // no agent and names a kernel tool of a capability, and per call, so a
+      // revoke counts at once.
+      const operatorKernelCapabilities =
+        toolInvokeGate.operatorGrantCandidate(name, entry, options?.agentId) !== undefined
+          ? await readKernelCapabilityGrant({
+              pluginId: agentId,
+              declared: catalog.get(agentId)?.plugin.permissions_summary.kernel_capabilities ?? [],
+              store: opts.kernelCapabilityGrantStore,
+            })
+          : undefined;
+      const via = toolInvokeGate.assertCovered(name, entry, options?.agentId, operatorKernelCapabilities);
       // S3c — the caller gets the model-facing text of a structured result.
+      if (via === 'operator_grant') {
+        // ADR-0407 — a call on the plugin's own account runs in its own
+        // sandbox, never in a turn's or a shared one.
+        const handler = entry.handler;
+        return nativeToolResultText(await runInPluginSandbox(agentId, () => Promise.resolve(handler(input))));
+      }
       return nativeToolResultText(await entry.handler(input));
     },
   };
@@ -2265,6 +2314,68 @@ export function extractAuditConfig(
     ...(auditMode ? { auditMode } : {}),
     extraHosts,
   };
+}
+
+/**
+ * ADR-0395 — the hosts `ctx.http` names for an installed plugin, resolved the
+ * way its context resolves them: manifest hosts, `$config.*` hosts through
+ * the plugin's resolution chain, and the operator's `host_list` hosts in
+ * `allowlist` mode. The TLS trust consent offers and accepts only these.
+ */
+export function namedHttpHostsOf(
+  agentId: string,
+  catalog: PluginCatalog,
+  registry: InstalledRegistry,
+): string[] {
+  const chain = buildResolutionChain(agentId, catalog);
+  const configGet = (key: string): unknown => {
+    for (const id of chain) {
+      const value = registry.get(id)?.config[key];
+      if (value !== undefined && value !== null) return value;
+    }
+    return undefined;
+  };
+  const audit = extractAuditConfig(agentId, catalog, registry);
+  return namedHttpHosts({
+    outbound: extractOutboundAllowlist(agentId, catalog, configGet),
+    webScanner: catalog.get(agentId)?.plugin.permissions_summary.network_web_scanner === true,
+    extraHosts: audit.extraHosts,
+    ...(audit.auditMode ? { auditMode: audit.auditMode } : {}),
+  }).hosts;
+}
+
+/**
+ * ADR-0395 — the stored TLS trust that applies to this activation: entries
+ * whose host the plugin names. An entry for any other host (the manifest or
+ * the configured host changed since the operator set it) stays stored, shows
+ * as not applied in the grants view, and is said here once per activation.
+ */
+function appliedTlsTrust(
+  agentId: string,
+  registry: InstalledRegistry,
+  hostsOf: Parameters<typeof namedHttpHosts>[0],
+  log: (...args: unknown[]) => void,
+): Array<{ host: string; caPem: string }> {
+  const stored = readStoredTlsTrust(registry.get(agentId), (index) => {
+    log(
+      `[security-audit] ctx.http of ${agentId}: stored TLS trust entry ${String(index)} is not a well-formed entry and is ignored`,
+    );
+  });
+  if (stored.length === 0) return [];
+  const named = namedHttpHosts(hostsOf).hosts;
+  const applied = stored.filter((entry) => isNamedHttpHost(named, entry.host));
+  const ignored = stored.filter((entry) => !applied.includes(entry));
+  if (applied.length > 0) {
+    log(
+      `[security-audit] ctx.http of ${agentId} trusts an operator-set certificate for: ${applied.map((e) => e.host).join(', ')}`,
+    );
+  }
+  if (ignored.length > 0) {
+    log(
+      `[security-audit] ctx.http of ${agentId}: stored TLS trust is not applied for ${ignored.map((e) => e.host).join(', ')} — the plugin does not name that host`,
+    );
+  }
+  return applied.map((entry) => ({ host: entry.host, caPem: entry.ca_pem }));
 }
 
 /**
