@@ -71,7 +71,13 @@ export function parseCommonPasswords(text: string): CommonPasswords {
     if (line.length === 0) continue;
     if (line.startsWith('#')) {
       const match = /^#\s*([a-z0-9-]+):\s*(.+)$/.exec(line);
-      if (match?.[1] !== undefined && match[2] !== undefined) header.set(match[1], match[2]);
+      if (match?.[1] !== undefined && match[2] !== undefined) {
+        // A key given twice would let the later line overrule the first.
+        if (header.has(match[1])) {
+          throw new Error(`common-password list: the header names "${match[1]}" twice`);
+        }
+        header.set(match[1], match[2]);
+      }
       continue;
     }
     if (!DIGEST_HEX.test(line)) {

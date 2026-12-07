@@ -52,9 +52,22 @@ const SOURCE_URL = `https://raw.githubusercontent.com/danielmiessler/SecLists/${
 const here = dirname(fileURLToPath(import.meta.url));
 const OUTPUT = resolve(here, '..', 'src', 'auth', 'password-lists', 'common-passwords.sha256-64.txt');
 
-/** Must stay identical to `foldPassword` in src/auth/passwordPolicy.ts. */
+/** Must stay identical to `significantText` in src/auth/passwordPolicy.ts. */
+function significantText(value) {
+  return value
+    .replace(/[\uD800-\uDFFF]/gu, '')
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+    .replace(/\s+/gu, ' ')
+    .trim();
+}
+
+/**
+ * Must stay identical to `foldPassword` in src/auth/passwordPolicy.ts; a
+ * test compares known entries through the runtime fold
+ * (test/auth/passwordPolicy.test.ts).
+ */
 function foldPassword(value) {
-  return value.normalize('NFC').toLowerCase().normalize('NFC');
+  return significantText(value).normalize('NFC').toUpperCase().toLowerCase().normalize('NFC');
 }
 
 function digestOf(folded) {

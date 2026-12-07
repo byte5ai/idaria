@@ -76,16 +76,21 @@ authenticated surface and not on `/health`; the list shipped as digests.
 - `strict`: at least 15 characters, at most 1024, and
   1. not a commonly used password: the whole password, folded, is compared with the bundled
      list. A password that is one shorter unit written two or more times (`aaaaaaaaaaaaaaa`,
-     `passwordpassword`) counts as common too, because it only pads a short secret to the
+     `passwordpassword`), alone or with up to two characters in front or behind
+     (`passwordpassword1`), counts as common too, because it only pads a short secret to the
      minimum;
   2. long enough without its context words. The e-mail address, its local part and the
      parts of it, the mail domain's labels, the words of the display name, the product name
      `idaria` and the instance's host name (`PUBLIC_BASE_URL`) are removed from the folded
-     password; what remains must still have 15 characters. Words shorter than three
+     password; what remains must still have 15 characters. Words shorter than four
      characters and the top-level domain are ignored. The rule is "these words add no
      length", not "these words are forbidden": a long passphrase may contain the product
      name.
 - Neither mode has composition rules (digits, symbols, mixed case) or an expiry.
+- In both modes only the password's significant text is counted and compared: characters
+  that cannot be seen (zero-width characters, variation selectors), ill-formed surrogates
+  and padding white space add no length. A run of white space counts as one space, so a
+  passphrase keeps its spaces and `password` followed by seven spaces is eight characters.
 
 **The mode.** `AUTH_PASSWORD_POLICY=strict|relaxed` decides. Unset, the mode is `relaxed`
 only when `NODE_ENV` is exactly `development`, and `strict` otherwise: an unset or
@@ -101,7 +106,10 @@ is public, and [ADR-0148](0148-build-stamp-is-the-version-of-record-and-health-r
 and [ADR-0112](0112-secret-vault-and-credential-keychain-two-master-keys.md) rule that it
 does not tell a stranger about a weak posture; pointed to them, the owner chose the
 authenticated endpoint. For the same reason the public `GET /api/v1/auth/providers` carries
-the two lengths only while the setup wizard is open, and never the mode.
+the two lengths only while the setup wizard is open, and never the mode. The lengths give
+the mode away to anyone who reads them in that window (8 is relaxed); the instance has no
+account then, and the field is gone once the first admin exists. The authenticated endpoint
+also reports how many entries the common-password list holds.
 
 **Units.** The minimum counts Unicode code points after NFC, or as typed where that is
 fewer (a few characters are split by NFC; normalising never makes a password count as
@@ -109,7 +117,7 @@ longer). The maximum counts UTF-16 code
 units of the password as sent, the unit sign-in has always used: it bounds the cost of one
 argon2 run, and it keeps the invariant that whatever a setter stores, sign-in accepts. A
 password within the maximum in UTF-16 units is within it in code points. Comparison with
-the list and with context words uses the same NFC form, lower-cased. The password is hashed
+the list and with context words uses the same NFC form, case-folded. The password is hashed
 as sent; normalisation is for counting and comparing only, so existing hashes keep
 verifying.
 
@@ -136,17 +144,22 @@ written by `middleware/scripts/build-common-passwords.mjs`:
   repository and the image hold no password text and none of the personal names the long
   entries contain. A password that is not on the list matches by accident with a
   probability of about 1,197 / 2^64 (7 in 10^17).
-- The file is replaceable as a whole. A file with no entries switches the list off; a
-  missing or malformed file stops the boot in strict mode.
+- The file is replaceable as a whole. A file with no entries switches the list off, with a
+  boot warning and a count of 0 on the authenticated endpoint; a missing or malformed file
+  stops the boot in strict mode. A unit test pins the shipped file's checksum, because a
+  change to the digests cannot be read in a review.
 
 **Existing accounts.** The server stores a hash and cannot judge a password it does not
 see. It sees one at sign-in. After a password has verified, `LocalPasswordProvider` runs
 the same check a setter would. A password the active policy would refuse sets
 `users.password_below_policy_at` (auth migration `0004`) and writes one
-`auth.password_below_policy` audit row; the sign-in succeeds. The mark is cleared by any
+`auth.password_below_policy` audit row; the sign-in succeeds. Mark and audit row are one SQL
+statement: there is never one without the other, and concurrent sign-ins write one row
+between them. The mark is cleared by any
 password change, in the statement that stores the new hash, and by a sign-in the policy is
 content with. It is bound to the hash that was verified, so a verdict about an old password
-cannot land on a new one. Column, audit row and log line carry no reason and no length. The
+cannot land on a new one. Column, audit row and log line carry no reason and no length, and
+the log line names the account by id only. The
 user list shows the mark (`password_below_policy_since`). An account that has not signed in
 since the rule changed is not marked: unmarked means "not known to be below", not "checked".
 
@@ -171,7 +184,13 @@ since the rule changed is not marked: unmarked means "not known to be below", no
   which is the precondition for forcing one (option J); a lower minimum for accounts with a
   second factor once local MFA exists (NIST allows 8 there; the list must then be rebuilt
   with a lower floor); an opt-in online breach check (option G), which is an outbound call
-  under [ADR-0108](0108-outbound-url-rules-follow-the-trust-class-of-the-source.md).
+  under [ADR-0108](0108-outbound-url-rules-follow-the-trust-class-of-the-source.md);
+  normalising the password before hashing (today a password set in decomposed form does not
+  verify when another device sends it composed), which needs a fallback verify for existing
+  hashes.
+- ⚪ **Neutral:** An `ADMIN_BOOTSTRAP_PASSWORD` the policy refuses leaves the instance
+  unclaimed behind the setup token, as a too-short one always did. Under strict that now
+  includes values of 8 to 14 characters; the log names the reason.
 - ⚪ **Neutral:** Desktop installs are strict. The app is single-user and bound to
   loopback, and it holds real data.
 
@@ -242,7 +261,7 @@ since the rule changed is not marked: unmarked means "not known to be below", no
   `auth/migrations/0004_users_password_below_policy.sql`,
   `routes/{authSetup,auth,adminUsers,adminAuth}.ts`,
   `middleware/scripts/build-common-passwords.mjs`.
-- Tests: `middleware/test/auth/{passwordPolicy,passwordPolicySignIn,bootstrap,setupRoute,adminUsersRoute,adminAuthProvidersRoute}.test.ts`,
+- Tests: `middleware/test/auth/{passwordPolicy,passwordPolicySignIn,passwordPolicyWiring,bootstrap,setupRoute,adminUsersRoute,adminAuthProvidersRoute}.test.ts`,
   `test/auth/userStorePasswordBelowPolicy.pg.test.ts`.
 - Docs: `docs/security-architecture.md` §10m ("Password policy"), `middleware/.env.example`,
   `docs/middleware-agent-handoff.md` §10.

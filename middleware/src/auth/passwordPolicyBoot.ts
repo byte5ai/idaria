@@ -56,5 +56,12 @@ export function createBootPasswordPolicy(input: {
   input.log(
     `[auth] password policy: strict (${why}): at least ${String(policy.minLength)} characters, ${String(commonPasswords.size)} common passwords refused`,
   );
+  if (commonPasswords.size === 0) {
+    // A header-only file is a valid way to switch the list off, and must not
+    // pass for the shipped one.
+    input.warn(
+      '[auth] WARNING: the common-password list is empty: the strict password policy checks length, repetition and context words only. Restore src/auth/password-lists/common-passwords.sha256-64.txt (scripts/build-common-passwords.mjs).',
+    );
+  }
   return policy;
 }

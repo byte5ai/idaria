@@ -151,6 +151,7 @@ describe('/api/v1/admin/auth/providers router', () => {
         mode_source: 'node_env',
         min_length: 15,
         max_length: 1024,
+        common_passwords: 1197,
       },
     });
   });
@@ -172,7 +173,13 @@ describe('/api/v1/admin/auth/providers router', () => {
       const port = (relaxed.address() as AddressInfo).port;
       const res = await fetch(`http://127.0.0.1:${String(port)}/api/v1/admin/auth/password-policy`);
       assert.deepEqual(await res.json(), {
-        password_policy: { mode: 'relaxed', mode_source: 'setting', min_length: 8, max_length: 1024 },
+        password_policy: {
+          mode: 'relaxed',
+          mode_source: 'setting',
+          min_length: 8,
+          max_length: 1024,
+          common_passwords: 0,
+        },
       });
     } finally {
       await new Promise<void>((resolve) => relaxed.close(() => resolve()));

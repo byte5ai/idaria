@@ -7116,10 +7116,12 @@ hash nor the session version. Sign-in applies only the maximum.
   which includes the shipped image and the desktop app. At least 15
   characters, because a local account has no second factor. The whole
   password must not be on the bundled common-password list, and must not be
-  one shorter unit written repeatedly. The account's and the instance's own
-  words add no length: the e-mail address and its parts, the display name,
-  `idaria` and the host name of `PUBLIC_BASE_URL` are removed, and what
-  remains must still have 15 characters. No composition rules, no expiry.
+  one shorter unit written repeatedly, alone or with up to two characters in
+  front or behind. The account's and the instance's own words add no length:
+  the e-mail address and its parts, the display name, `idaria` and the host
+  name of `PUBLIC_BASE_URL` (words of four characters and more) are removed,
+  and what remains must still have 15 characters. No composition rules, no
+  expiry.
 - `relaxed` is the default under `NODE_ENV=development` (the compose stacks):
   at least 8 characters and nothing else.
 - `AUTH_PASSWORD_POLICY=strict|relaxed` overrides the default in either
@@ -7128,8 +7130,12 @@ hash nor the session version. Sign-in applies only the maximum.
 The maximum is 1024 in both modes, counted in UTF-16 code units, the unit
 sign-in counts in, so no setter can store a password sign-in refuses. The
 minimum counts Unicode code points after NFC, or as typed where that is fewer.
-The password is hashed as sent;
-normalisation is for counting and comparing only.
+In both modes only the significant text is counted and compared: zero-width
+characters, variation selectors, ill-formed surrogates and padding white
+space add no length, and a run of white space counts as one space. The
+password is hashed as sent; normalisation is for counting and comparing only.
+Residual: a password set in decomposed form does not verify when another
+device sends it composed, as before.
 
 A refusal names one reason: `too_short`, `too_long`, `common` or
 `contains_identifier`, as `auth.setup_password_<reason>` on the wizard and
@@ -7146,26 +7152,32 @@ of the source (the NCSC / Have I Been Pwned top 100,000, entries of 12
 characters and more) is the first 8 bytes of the SHA-256 of its folded form.
 The check is local; nothing is sent anywhere. A missing or malformed file
 stops the boot in strict mode, so a packaging mistake cannot remove the check
-unnoticed. At 15 characters the list is thin (about 1,200 entries); the
+unnoticed; a file without entries boots with a warning, and the authenticated
+policy endpoint reports the entry count. A unit test pins the shipped file's
+checksum. At 15 characters the list is thin (about 1,200 entries); the
 repetition and context rules carry more of the weight. A password such as a
 keyboard walk with a year passes all three.
 
 *Relaxed is never silent, and never public.* The kernel logs a warning on
 every boot, and `GET /api/v1/admin/auth/password-policy` (session required)
-reports mode, its source and the two lengths; the admin UI warns from there.
-The public `/health` says nothing about it, like the master-key posture (§8),
-and the public `GET /api/v1/auth/providers` carries the two lengths only
-while the setup wizard is open, never the mode. The warning is advice: an
-operator can run a deployment relaxed.
+reports mode, its source, the two lengths and the size of the list; the admin
+UI warns from there. The public `/health` says nothing about it, like the
+master-key posture (§8), and the public `GET /api/v1/auth/providers` carries
+the two lengths only while the setup wizard is open, never the mode. Residual:
+in that window the lengths give the mode away (8 is relaxed); the instance has
+no account yet. The warning is advice: an operator can run a deployment
+relaxed.
 
 *Accounts with an older password.* The server cannot judge a stored hash. At
 sign-in, after the password verified, `LocalPasswordProvider` runs the check
 a setter would. A password the active policy would refuse sets
 `users.password_below_policy_at` (auth migration `0004`) and writes one
-`auth.password_below_policy` audit row; the sign-in is not refused. The mark
+`auth.password_below_policy` audit row; the sign-in is not refused. Mark and
+audit row are one SQL statement, so neither exists without the other. The mark
 is cleared by any password change and by a sign-in the policy is content
 with, and it is bound to the hash that was verified. Column, audit row and
-log line carry no reason and no length. Residual: every operator, and anyone
+log line carry no reason and no length, and the log line names the account by
+id only. Residual: every operator, and anyone
 who can read the `users` table, learns that the account's password is short,
 common or built from its own name; an account that has not signed in since
 the rule changed is not marked. There is no forced change, because there is

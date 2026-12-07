@@ -1,6 +1,5 @@
 import { isSameLoginAccount } from '../loginAccount.js';
 import { credentialEpoch } from '../loginDevices.js';
-import type { AdminAuditLog } from '../adminAuditLog.js';
 import type { UserRecord, UserStore } from '../userStore.js';
 import { verifyPassword } from '../passwordHasher.js';
 import { MAX_PASSWORD_LENGTH, type PasswordPolicy } from '../passwordPolicy.js';
@@ -46,11 +45,12 @@ export const MAX_LOGIN_PASSWORD_LENGTH = MAX_PASSWORD_LENGTH;
 
 /**
  * What sign-in needs to notice a password below the active policy
- * (ADR 0396). Without it the provider verifies and marks nothing.
+ * (ADR 0396). Without it the provider verifies and marks nothing; a test in
+ * `passwordPolicyWiring.test.ts` pins that production passes it. The audit
+ * row is written by the user store, in the statement that sets the mark.
  */
 export interface PasswordPolicyWatch {
   policy: PasswordPolicy;
-  audit?: Pick<AdminAuditLog, 'record'>;
   log?: (msg: string) => void;
 }
 
@@ -107,17 +107,21 @@ export class LocalPasswordProvider implements PasswordProvider {
         email: user.email,
         displayName: user.displayName,
       });
+      const belowPolicy = violation !== null;
+      // The row just read already says whether the account is marked. In the
+      // steady state it agrees with the verdict and there is nothing to write.
+      if (belowPolicy === (user.passwordBelowPolicyAt != null)) return;
+      const key = { id: user.id, passwordHash: user.passwordHash };
+      if (!belowPolicy) {
+        await this.userStore.recordPasswordPolicyVerdict({ ...key, belowPolicy: false });
+        return;
+      }
+      // Mark and audit row are one statement in the store: never one without
+      // the other, and one row however many sign-ins arrive at once.
       const change = await this.userStore.recordPasswordPolicyVerdict({
-        id: user.id,
-        passwordHash: user.passwordHash,
-        belowPolicy: violation !== null,
-      });
-      if (change !== 'marked') return;
-      (watch.log ?? ((m: string) => console.warn(m)))(
-        `[auth] sign-in: the password of local user ${user.email} (id=${user.id}) is below the active password policy (${watch.policy.mode}); the account is marked, an admin reset clears it`,
-      );
-      try {
-        await watch.audit?.record({
+        ...key,
+        belowPolicy: true,
+        audit: {
           actor: { id: user.id, email: user.email },
           action: 'auth.password_below_policy',
           target: `user:${user.id}`,
@@ -126,17 +130,14 @@ export class LocalPasswordProvider implements PasswordProvider {
             policy_mode: watch.policy.mode,
             min_length: watch.policy.minLength,
           },
-        });
-      } catch (err) {
-        // The mark is what keeps later sign-ins from writing the row again.
-        // Without the row it has to go, so the next sign-in tries both anew.
-        await this.userStore.recordPasswordPolicyVerdict({
-          id: user.id,
-          passwordHash: user.passwordHash,
-          belowPolicy: false,
-        });
-        throw err;
-      }
+        },
+      });
+      if (change !== 'marked') return;
+      // The id, not the address: a log reader should not get a list of
+      // accounts worth guessing. The audit trail names the account.
+      (watch.log ?? ((m: string) => console.warn(m)))(
+        `[auth] sign-in: the password of local user id=${user.id} is below the active password policy (${watch.policy.mode}); the account is marked, an admin reset clears it`,
+      );
     } catch (err) {
       console.error(
         '[auth] sign-in: could not record the password policy verdict:',

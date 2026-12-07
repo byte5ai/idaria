@@ -1,7 +1,10 @@
 import { strict as assert } from 'node:assert';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import {
+  COMMON_PASSWORDS_FILE,
   commonPasswordsOf,
   loadCommonPasswords,
   NO_COMMON_PASSWORDS,
@@ -14,12 +17,14 @@ import {
   foldPassword,
   instanceHostOf,
   isRepeatedUnit,
+  isRepetitive,
   MAX_PASSWORD_LENGTH,
   passwordLength,
   passwordLengthLimits,
   RELAXED_MIN_PASSWORD_LENGTH,
   relaxedPasswordPolicy,
   resolvePasswordPolicyMode,
+  significantText,
   STRICT_MIN_PASSWORD_LENGTH,
 } from '../../src/auth/passwordPolicy.js';
 import { createBootPasswordPolicy } from '../../src/auth/passwordPolicyBoot.js';
@@ -177,11 +182,54 @@ describe('passwordPolicy: common passwords', () => {
     assert.equal(policy.check('abcabcabcabcabc'), 'common');
     assert.equal(policy.check('Tr0ub4dorTr0ub4dor'), 'common');
     assert.equal(policy.check('Tr0ub4dortr0ub4dor'), 'common');
-    // Not a whole number of units.
-    assert.equal(policy.check('abcabcabcabcabcd'), null);
     assert.equal(isRepeatedUnit('abab'), true);
     assert.equal(isRepeatedUnit('abca'), false);
     assert.equal(isRepeatedUnit('a'), false);
+  });
+
+  it('one or two characters before or after a repetition do not rescue it', () => {
+    const policy = strict();
+    assert.equal(policy.check('aaaaaaaaaaaaaab'), 'common');
+    assert.equal(policy.check('passwordpassword1'), 'common');
+    assert.equal(policy.check('passwordpassword1!'), 'common');
+    assert.equal(policy.check('1passwordpassword'), 'common');
+    assert.equal(policy.check('!1passwordpassword'), 'common');
+    assert.equal(isRepetitive('abcabcabcabcabcd'), true);
+    // Three characters are a part of the password, not an affix.
+    assert.equal(policy.check('abcabcabcabcabcxyz'), null);
+    assert.equal(isRepetitive(GOOD), false);
+  });
+
+  it('padding nobody has to guess adds no length', () => {
+    const policy = strict();
+    // White space at the ends and in runs.
+    assert.equal(policy.check('password       '), 'too_short');
+    assert.equal(policy.check('       password'), 'too_short');
+    assert.equal(policy.check(`${' '.repeat(14)}a`), 'too_short');
+    assert.equal(policy.check('pass          word'), 'too_short');
+    // Zero-width characters and variation selectors.
+    assert.equal(policy.check(`pass${'​'.repeat(11)}`), 'too_short');
+    assert.equal(policy.check(`pw${'️'.repeat(13)}`), 'too_short');
+    // Lone surrogates: the hash cannot tell one from another.
+    assert.equal(policy.check('\ud800'.repeat(15)), 'too_short');
+    assert.equal(passwordLength('𐀀'), 1, 'a proper pair is one character');
+    assert.equal(significantText('  a ​  b\ud800  '), 'a b');
+    // The relaxed mode counts the same way.
+    assert.equal(relaxedPasswordPolicy().check('pw      '), 'too_short');
+  });
+
+  it('a passphrase keeps its spaces, and padding does not hide a listed password', () => {
+    const policy = strict(['correct horse battery']);
+    assert.equal(passwordLength('vexing quartz lumber'), 20);
+    assert.equal(policy.check('vexing quartz lumber'), null);
+    assert.equal(policy.check('  correct  horse   battery '), 'common');
+    assert.equal(policy.check('correct​ horse battery'), 'common');
+  });
+
+  it('case folding lets ß and SS meet', () => {
+    const policy = strict(['straßenbahnhaltestelle']);
+    assert.equal(policy.check('STRASSENBAHNHALTESTELLE'), 'common');
+    assert.equal(foldPassword('Straße'), foldPassword('STRASSE'));
   });
 
   it('has no composition rules', () => {
@@ -233,7 +281,19 @@ describe('passwordPolicy: the shipped list', () => {
     assert.throws(() => parseCommonPasswords(`${head}# entries: 1\nhunter2hunter2\n`), /hex digest/);
     assert.throws(() => parseCommonPasswords('# floor: 12\n# entries: 0\n'), /format/);
     assert.throws(() => parseCommonPasswords('# format: sha256-64\n# entries: 0\n'), /floor/);
+    // A second "entries" line must not overrule the first.
+    assert.throws(() => parseCommonPasswords(`${head}# entries: 5\n# entries: 0\n`), /twice/);
     assert.throws(() => loadCommonPasswords('/nonexistent/common-passwords.txt'), /not readable/);
+  });
+
+  it('is the file the build script wrote', () => {
+    // The digests cannot be read in a review. A change to the file changes
+    // this checksum, and whoever changes it says so here:
+    // `node scripts/build-common-passwords.mjs`, then `shasum -a 256` the file.
+    const sha256 = createHash('sha256').update(readFileSync(COMMON_PASSWORDS_FILE)).digest('hex');
+    assert.equal(sha256, 'e6ecb0539d5f3a124ac3650ffbf0736203f3750c3353c86cd9f56dc6c936cf47');
+    assert.equal(list.size, 1197);
+    assert.equal(list.floor, 12);
   });
 });
 
@@ -247,7 +307,7 @@ describe('passwordPolicy: context words', () => {
     assert.equal(policy.check('ada.lovelace@example.org', subject), 'contains_identifier');
     assert.equal(policy.check('ada.lovelace@example.org1', subject), 'contains_identifier');
     // Parts of the local part, the display name and the mail domain.
-    assert.equal(policy.check('lovelace-lovelace-9', subject), 'contains_identifier');
+    assert.equal(policy.check('lovelace-is-lovelace', subject), 'contains_identifier');
     assert.equal(policy.check('LOVELACE+example+77', subject), 'contains_identifier');
   });
 
@@ -270,10 +330,34 @@ describe('passwordPolicy: context words', () => {
     assert.equal(instanceHostOf(undefined), undefined);
   });
 
-  it('ignores words shorter than three characters', () => {
+  it('ignores words shorter than four characters', () => {
     const policy = strict();
     // A two-letter local part would match half the dictionary.
     assert.equal(policy.check('alphabetical-al', { email: 'al@example.org' }), null);
+    // "lee" is in "leeway"; a three-letter name part must not take it out.
+    assert.equal(
+      policy.check('planning leeway 99', { email: 'ann@example.org', displayName: 'Ann Lee' }),
+      null,
+    );
+  });
+
+  it('knows a name however it was typed', () => {
+    const policy = strict();
+    // Decomposed in the account, composed in the password.
+    assert.equal(
+      policy.check('joséfa-joséfa-123', { displayName: 'Joséfa' }),
+      'contains_identifier',
+    );
+    // A script that writes vowels as marks: the name is one word.
+    assert.equal(
+      policy.check('सुनीता-सुनीता-123', { displayName: 'सुनीता' }),
+      'contains_identifier',
+    );
+    // ß in the account, SS in the password.
+    assert.equal(
+      policy.check('STRASSER-und-STRASSER', { displayName: 'Straßer' }),
+      'contains_identifier',
+    );
   });
 
   it('removing one word must not reveal another', () => {
@@ -299,8 +383,11 @@ describe('passwordPolicy: what is published', () => {
       mode_source: 'node_env',
       min_length: 8,
       max_length: 1024,
+      common_passwords: 0,
     });
     assert.deepEqual(passwordLengthLimits(policy), { min_length: 8, max_length: 1024 });
+    // Strict says how long its list is: "strict" over an empty list is less.
+    assert.equal(describePasswordPolicy(strict(['correcthorsebatterystaple'])).common_passwords, 1);
   });
 });
 
@@ -340,6 +427,20 @@ describe('passwordPolicy: boot', () => {
     assert.equal(policy.mode, 'relaxed');
     assert.equal(policy.modeSource, 'setting');
     assert.equal(warnings.length, 1);
+  });
+
+  it('strict over an empty list boots, and says what is missing', () => {
+    const warnings: string[] = [];
+    const policy = createBootPasswordPolicy({
+      nodeEnv: 'production',
+      log: () => undefined,
+      warn: (m) => warnings.push(m),
+      loadList: () => parseCommonPasswords('# format: sha256-64\n# floor: 12\n# entries: 0\n'),
+    });
+    assert.equal(policy.mode, 'strict');
+    assert.equal(policy.commonPasswordCount, 0);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0] ?? '', /common-password list is empty/);
   });
 
   it('strict stops the boot when the list cannot be loaded', () => {

@@ -509,24 +509,38 @@ export class UserStore {
    * between the verify and this call stored a different hash, and the verdict
    * about the old password must not be written onto the new one.
    *
-   * `marked` is returned only by the call that set the mark, so concurrent
-   * sign-ins and replicas write one audit row between them.
+   * Setting the mark and writing its audit row (`audit`, required for a
+   * verdict below the policy) are ONE statement: the row is inserted from the
+   * UPDATE's own result. There is never a mark without its row or a row
+   * without its mark, and of concurrent sign-ins and replicas exactly one
+   * writes both and gets `marked`. One statement rather than a transaction,
+   * so nothing here depends on the connection (pooled-Postgres rule).
    */
-  async recordPasswordPolicyVerdict(input: {
-    id: string;
-    passwordHash: string;
-    belowPolicy: boolean;
-  }): Promise<PasswordPolicyVerdictChange> {
+  async recordPasswordPolicyVerdict(
+    input:
+      | { id: string; passwordHash: string; belowPolicy: false }
+      | { id: string; passwordHash: string; belowPolicy: true; audit: AuditEntryInput },
+  ): Promise<PasswordPolicyVerdictChange> {
+    if (!input.belowPolicy) {
+      const res = await this.pool.query(
+        `UPDATE users SET password_below_policy_at = NULL
+         WHERE id = $1 AND password_hash = $2 AND password_below_policy_at IS NOT NULL`,
+        [input.id, input.passwordHash],
+      );
+      return (res.rowCount ?? 0) === 0 ? 'unchanged' : 'cleared';
+    }
+    const audit = auditInsertStatement(input.audit);
     const res = await this.pool.query(
-      input.belowPolicy
-        ? `UPDATE users SET password_below_policy_at = NOW()
-           WHERE id = $1 AND password_hash = $2 AND password_below_policy_at IS NULL`
-        : `UPDATE users SET password_below_policy_at = NULL
-           WHERE id = $1 AND password_hash = $2 AND password_below_policy_at IS NOT NULL`,
-      [input.id, input.passwordHash],
+      `WITH marked AS (
+         UPDATE users SET password_below_policy_at = NOW()
+         WHERE id = $1 AND password_hash = $2 AND password_below_policy_at IS NULL
+         RETURNING id
+       )
+       INSERT INTO admin_audit (actor_id, actor_email, action, target, before, after)
+       SELECT $3::uuid, $4::text, $5::text, $6::text, $7::jsonb, $8::jsonb FROM marked`,
+      [input.id, input.passwordHash, ...audit.values],
     );
-    if ((res.rowCount ?? 0) === 0) return 'unchanged';
-    return input.belowPolicy ? 'marked' : 'cleared';
+    return (res.rowCount ?? 0) === 0 ? 'unchanged' : 'marked';
   }
 
   async markLoginNow(id: string): Promise<void> {

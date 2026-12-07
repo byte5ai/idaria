@@ -20,6 +20,10 @@ import { loadCommonPasswords, type CommonPasswords } from './commonPasswords.js'
  *
  * No composition rules and no expiry in either mode.
  *
+ * What is counted and compared is the password's significant text
+ * (`significantText`): invisible characters and padding white space add no
+ * length in either mode.
+ *
  * Units. The MINIMUM counts Unicode code points after NFC, so a letter typed
  * as base plus combining mark counts once (and never more than the code
  * points typed, see `passwordLength`). The MAXIMUM counts UTF-16 code
@@ -51,8 +55,11 @@ export const STRICT_MIN_PASSWORD_LENGTH = 15;
  */
 export const MAX_PASSWORD_LENGTH = 1024;
 
-/** A context word shorter than this is ignored: it would match by accident. */
-export const MIN_CONTEXT_WORD_LENGTH = 3;
+/**
+ * A context word shorter than this is ignored: it would match by accident
+ * (a display name `Ann Lee` must not take `lee` out of `leeway`).
+ */
+export const MIN_CONTEXT_WORD_LENGTH = 4;
 
 /**
  * Bounds on what one check reads from the account: the display name is free
@@ -88,6 +95,8 @@ export interface PasswordPolicy {
   readonly minLength: number;
   /** UTF-16 code units. */
   readonly maxLength: number;
+  /** Entries of the common-password list this policy compares with; 0 in relaxed mode. */
+  readonly commonPasswordCount: number;
   /** Why `password` is refused for `subject`, or `null` when a setter may store it. */
   check(password: string, subject?: PasswordSubject): PasswordPolicyViolation | null;
 }
@@ -106,25 +115,47 @@ export function resolvePasswordPolicyMode(input: {
 }
 
 /**
- * The form passwords and words are compared in: NFC, lower case, NFC again
- * (lower-casing can leave a decomposed character). The same NFC the length
- * is counted in. `scripts/build-common-passwords.mjs` folds the list the
- * same way.
+ * The part of a password that counts. Padding nobody has to guess adds no
+ * strength, so it is taken out before anything is counted or compared:
+ *
+ *   - lone surrogates: ill-formed text, and the hash sees every one of them
+ *     as the same replacement character;
+ *   - default-ignorable code points: zero-width characters, variation
+ *     selectors and the like, which cannot be seen;
+ *   - white space: a run counts as one space, and none at either end.
+ *
+ * A passphrase keeps its single spaces. The password itself is stored and
+ * verified exactly as sent; this form exists for the checks only.
  */
-export function foldPassword(value: string): string {
-  return value.normalize('NFC').toLowerCase().normalize('NFC');
+export function significantText(password: string): string {
+  return password
+    .replace(/[\uD800-\uDFFF]/gu, '')
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+    .replace(/\s+/gu, ' ')
+    .trim();
 }
 
 /**
- * The length the minimum is compared with: Unicode code points after NFC, or
- * as typed when that is fewer. NFC usually shortens (base plus combining mark
- * becomes one character), but a few characters are excluded from composition
- * and NFC splits them in two (U+0958 and its neighbours, some Hebrew
- * presentation forms). Normalising must never make a password count as
- * longer than what was typed.
+ * The form passwords and words are compared in: the significant text, in
+ * NFC, case-folded (upper then lower case, so `ß` and `SS` meet), NFC again.
+ * The same NFC the length is counted in.
+ * `scripts/build-common-passwords.mjs` folds the list the same way.
+ */
+export function foldPassword(value: string): string {
+  return significantText(value).normalize('NFC').toUpperCase().toLowerCase().normalize('NFC');
+}
+
+/**
+ * The length the minimum is compared with: the Unicode code points of the
+ * significant text after NFC, or before NFC when that is fewer. NFC usually
+ * shortens (base plus combining mark becomes one character), but a few
+ * characters are excluded from composition and NFC splits them in two
+ * (U+0958 and its neighbours, some Hebrew presentation forms). Normalising
+ * must never make a password count as longer than what was typed.
  */
 export function passwordLength(password: string): number {
-  return Math.min(codePoints(password), codePoints(password.normalize('NFC')));
+  const text = significantText(password);
+  return Math.min(codePoints(text), codePoints(text.normalize('NFC')));
 }
 
 function codePoints(value: string): number {
@@ -137,6 +168,23 @@ function codePoints(value: string): number {
 export function isRepeatedUnit(value: string): boolean {
   if (value.length < 2) return false;
   return (value + value).indexOf(value, 1) < value.length;
+}
+
+/** How many characters before or after a repetition still leave it one. */
+const MAX_REPETITION_AFFIX = 2;
+
+/**
+ * True when `folded` is a repeated unit, alone or with up to two characters
+ * in front or behind: `aaaaaaaaaaaaaab` and `passwordpassword1` pad a short
+ * secret to the minimum just as `passwordpassword` does.
+ */
+export function isRepetitive(folded: string): boolean {
+  const chars = [...folded];
+  for (let affix = 0; affix <= MAX_REPETITION_AFFIX; affix += 1) {
+    if (isRepeatedUnit(chars.slice(0, chars.length - affix).join(''))) return true;
+    if (affix > 0 && isRepeatedUnit(chars.slice(affix).join(''))) return true;
+  }
+  return false;
 }
 
 /** Words of a host name: the name itself and its labels, without the last one. */
@@ -180,11 +228,16 @@ function usableWords(words: readonly string[]): string[] {
 }
 
 function subjectWords(subject: PasswordSubject | undefined): string[] {
-  const email = subject?.email?.slice(0, MAX_SUBJECT_TEXT_LENGTH) ?? '';
-  const displayName = subject?.displayName?.slice(0, MAX_SUBJECT_TEXT_LENGTH) ?? '';
+  // NFC before splitting, and marks stay inside words: a name typed with
+  // combining accents, or in a script that writes vowels as marks, is one
+  // word and not a row of fragments.
+  const email = (subject?.email?.slice(0, MAX_SUBJECT_TEXT_LENGTH) ?? '').normalize('NFC');
+  const displayName = (subject?.displayName?.slice(0, MAX_SUBJECT_TEXT_LENGTH) ?? '').normalize(
+    'NFC',
+  );
   return [
     ...(email.length > 0 ? emailWords(email) : []),
-    ...(displayName.length > 0 ? displayName.split(/[^\p{L}\p{N}]+/u) : []),
+    ...(displayName.length > 0 ? displayName.split(/[^\p{L}\p{M}\p{N}]+/u) : []),
   ];
 }
 
@@ -217,6 +270,7 @@ export function createPasswordPolicy(options: PasswordPolicyOptions): PasswordPo
       modeSource,
       minLength: RELAXED_MIN_PASSWORD_LENGTH,
       maxLength: MAX_PASSWORD_LENGTH,
+      commonPasswordCount: 0,
       check: (password) => lengthViolation(password, RELAXED_MIN_PASSWORD_LENGTH),
     };
   }
@@ -239,11 +293,12 @@ export function createPasswordPolicy(options: PasswordPolicyOptions): PasswordPo
     modeSource,
     minLength,
     maxLength: MAX_PASSWORD_LENGTH,
+    commonPasswordCount: common.size,
     check(password, subject) {
       const length = lengthViolation(password, minLength);
       if (length !== null) return length;
       const folded = foldPassword(password);
-      if (common.has(folded) || isRepeatedUnit(folded)) return 'common';
+      if (common.has(folded) || isRepetitive(folded)) return 'common';
       const words = usableWords([...instanceWords, ...subjectWords(subject)]);
       // Words anyone can guess from the account or the instance add no
       // strength: what is left without them has to carry the minimum.
@@ -290,6 +345,12 @@ export interface PasswordPolicyDescription {
   mode_source: PasswordPolicyModeSource;
   min_length: number;
   max_length: number;
+  /**
+   * Entries of the common-password list in use. 0 in relaxed mode, and 0 in
+   * strict mode means the list was shipped empty: "strict" then promises
+   * less than it reads.
+   */
+  common_passwords: number;
 }
 
 export function describePasswordPolicy(policy: PasswordPolicy): PasswordPolicyDescription {
@@ -298,6 +359,7 @@ export function describePasswordPolicy(policy: PasswordPolicy): PasswordPolicyDe
     mode_source: policy.modeSource,
     min_length: policy.minLength,
     max_length: policy.maxLength,
+    common_passwords: policy.commonPasswordCount,
   };
 }
 

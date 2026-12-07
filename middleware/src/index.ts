@@ -7073,11 +7073,7 @@ async function main(): Promise<void> {
     for (const id of requestedProviders) {
       if (id === 'local') {
         providerCatalog.add(
-          new LocalPasswordProvider(userStore, {
-            policy: passwordPolicy,
-            // The audit log is created just below; sign-ins come later.
-            audit: { record: async (entry) => adminAudit?.record(entry) },
-          }),
+          new LocalPasswordProvider(userStore, { policy: passwordPolicy }),
         );
       } else if (id === 'entra') {
         if (!oauthClient) {

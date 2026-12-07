@@ -4847,7 +4847,7 @@ UTF-16-Codeeinheiten wie die Anmeldung. Ablehnungen nennen einen Grund
 SHA-256-Werte in `src/auth/password-lists/` (Skript `scripts/build-common-passwords.mjs`); fehlt sie,
 startet der Kernel im Modus `strict` nicht. Die Anmeldung lehnt ein Bestandspasswort nie ab:
 Erfüllt es die aktive Policy nicht, setzt `LocalPasswordProvider` nach erfolgreicher Prüfung
-`users.password_below_policy_at` (Auth-Migration `0004`) und schreibt einmal die Audit-Zeile
+`users.password_below_policy_at` (Auth-Migration `0004`) und schreibt in derselben SQL-Anweisung einmal die Audit-Zeile
 `auth.password_below_policy`; ein Reset löscht die Markierung. Die aktive Policy liefert
 `GET /api/v1/admin/auth/password-policy` (Session nötig); das öffentliche
 `GET /api/v1/auth/providers` nennt nur Mindest- und Höchstlänge und nur, solange der
