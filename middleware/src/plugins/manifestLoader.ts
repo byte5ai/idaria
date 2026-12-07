@@ -29,6 +29,10 @@ import type {
   ToolSideEffect,
 } from '../api/admin-v1.js';
 import { PLUGIN_KINDS, TOOL_SIDE_EFFECTS } from '../api/admin-v1.js';
+import {
+  DEFAULT_HTTP_RATE_LIMIT_PER_MINUTE,
+  resolveDeclaredHttpRateLimit,
+} from '../platform/httpRateLimit.js';
 import { isKernelReservedSystem } from '../platform/kernelNodeNamespaces.js';
 import { parseKernelCapabilitiesDeclaration } from '../platform/pluginKernelCapabilityGrants.js';
 import { isDeclarableMemoryTree } from '../platform/memoryTrees.js';
@@ -982,6 +986,17 @@ function extractChannelBlock(
   };
 }
 
+/** `extractPermissions` also runs for every Hub version on a store listing;
+ *  an unusable budget is said once per plugin and value, not once per read. */
+const warnedHttpRateLimits = new Set<string>();
+function firstHttpRateLimitWarning(pluginId: string, raw: unknown): boolean {
+  const key = `${pluginId}\u0000${JSON.stringify(raw)}`;
+  if (warnedHttpRateLimits.has(key)) return false;
+  if (warnedHttpRateLimits.size >= 500) warnedHttpRateLimits.clear();
+  warnedHttpRateLimits.add(key);
+  return true;
+}
+
 /** Exported for the store's hub-only entries (#1457): the registry index ships
  *  each version's raw `permissions:` block, and it goes through the same parser
  *  a local manifest does. */
@@ -993,6 +1008,22 @@ export function extractPermissions(
   const graph = asRecord(permissions?.['graph']);
   const network = asRecord(permissions?.['network']);
   const rawAuditMode = network?.['audit_mode'];
+  // ADR-0395 — the `ctx.http` budget a plugin declares. Capped by the kernel;
+  // an unusable value (not a positive integer) leaves the default in place.
+  const rawHttpRateLimit = network?.['rate_limit_per_minute'];
+  const httpRateLimit = resolveDeclaredHttpRateLimit(rawHttpRateLimit);
+  if (
+    rawHttpRateLimit !== undefined &&
+    httpRateLimit !== rawHttpRateLimit &&
+    firstHttpRateLimitWarning(pluginId, rawHttpRateLimit)
+  ) {
+    console.warn(
+      `[manifest:${pluginId}] permissions.network.rate_limit_per_minute ${JSON.stringify(rawHttpRateLimit)} ` +
+        (httpRateLimit === undefined
+          ? `is not a positive integer — the default of ${String(DEFAULT_HTTP_RATE_LIMIT_PER_MINUTE)} applies`
+          : `is above the kernel cap — ${String(httpRateLimit)} applies`),
+    );
+  }
   const subAgents = asRecord(permissions?.['subAgents']);
   // OB-29-1: per-tool-handler invocation budget. Default 5 when missing,
   // negative or non-integer values are clamped to 0 (effectively no calls).
@@ -1054,6 +1085,7 @@ export function extractPermissions(
       rawAuditMode === 'public-web'
         ? rawAuditMode
         : undefined,
+    ...(httpRateLimit !== undefined ? { network_rate_limit_per_minute: httpRateLimit } : {}),
     sub_agents_calls: extractStringArray(subAgents?.['calls']),
     sub_agents_calls_per_invocation: parsedBudget,
     graph_entity_systems: entitySystems,

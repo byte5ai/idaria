@@ -271,6 +271,11 @@ export interface PluginPermissionsSummary {
    *  extra operator step. Ignored for non-web_scanner plugins (forced
    *  `single-host`). Optional; the loader leaves it undefined when absent. */
   network_default_audit_mode?: 'single-host' | 'allowlist' | 'public-web';
+  /** ADR-0395: the per-minute request budget of `ctx.http` this plugin gets,
+   *  from `permissions.network.rate_limit_per_minute`, already capped by the
+   *  kernel (600). Absent when the manifest declares none or an unusable
+   *  value; the budget is then the default of 60. */
+  network_rate_limit_per_minute?: number;
   /** OB-29-1: agentId whitelist this plugin may call via `ctx.subAgent.ask`.
    *  Wildcards allowed (`'de.byte5.agent.*'`). Optional to keep legacy
    *  fixtures buildable; the loader always populates with `[]` when the

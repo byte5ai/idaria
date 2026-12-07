@@ -1013,15 +1013,15 @@ void describe('#1347 — grant changes are audited with before/after', () => {
           actor: { id: OPERATOR_UID, email: OPERATOR },
           action: 'plugin.grants_change',
           target: `plugin:${PLUGIN}`,
-          before: { public_paths: [], sql: null, kernel_capabilities: [] },
-          after: { public_paths: [P_ONE], sql: null, kernel_capabilities: [] },
+          before: { public_paths: [], sql: null },
+          after: { public_paths: [P_ONE], sql: null },
         },
         {
           actor: { id: OPERATOR_UID, email: OPERATOR },
           action: 'plugin.grants_change',
           target: `plugin:${PLUGIN}`,
-          before: { public_paths: [P_ONE], sql: null, kernel_capabilities: [] },
-          after: { public_paths: [], sql: null, kernel_capabilities: [] },
+          before: { public_paths: [P_ONE], sql: null },
+          after: { public_paths: [], sql: null },
         },
       ]);
       assert.equal(logLines.length, 2);
@@ -1039,7 +1039,7 @@ void describe('#1347 — grant changes are audited with before/after', () => {
       assert.equal((await putGrants(h, { sql: true })).status, 200);
       assert.equal((await putGrants(h, { sql: true })).status, 200);
       assert.equal(auditRows.length, 1, 'an unchanged grant is not a change');
-      assert.deepEqual(auditRows[0]?.after, { public_paths: [], sql: { ledger: LEDGER }, kernel_capabilities: [] });
+      assert.deepEqual(auditRows[0]?.after, { public_paths: [], sql: { ledger: LEDGER } });
     } finally {
       await h.close();
     }
@@ -1093,7 +1093,7 @@ void describe('ADR-0407 — kernel capabilities are a third grant of the consent
       assert.deepEqual(auditRows.map((r) => [r.action, r.before, r.after]), [
         [
           'plugin.grants_change',
-          { public_paths: [], sql: null, kernel_capabilities: [] },
+          { public_paths: [], sql: null },
           { public_paths: [], sql: null, kernel_capabilities: [SANDBOX] },
         ],
       ]);
@@ -1109,7 +1109,7 @@ void describe('ADR-0407 — kernel capabilities are a third grant of the consent
     try {
       assert.equal((await putGrants(h, { kernel_capabilities: [] })).status, 200);
       assert.equal(h.capState.rows.size, 0);
-      assert.deepEqual(auditRows[0]?.after, { public_paths: [], sql: null, kernel_capabilities: [] });
+      assert.deepEqual(auditRows[0]?.after, { public_paths: [], sql: null });
     } finally {
       await h.close();
     }
