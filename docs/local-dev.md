@@ -206,6 +206,28 @@ auf `scripts/dev-env/tunnel-gate.mjs` (Port 8181). Das lässt nur `/api/teams/*`
 `/api/messages`, `/p/channel-teams/*` und `/health` durch; Operator-API und Login des lokalen
 Kernels bleiben privat, auch bei Pfad-Tricks wie `%2e%2e`.
 
+### Tunnel am Leben halten (macOS, optional)
+
+Nach Netzabbruch oder Ruhezustand bleibt `idaria-dev tunnel` mitunter tot („No route to host“) und
+Teams erreicht den Kernel nicht mehr. Ein LaunchAgent des Nutzers (kein Root) prüft jede Minute
+und startet nur dann neu:
+
+~~~bash
+idaria-dev watchdog install      # aus dem Haupt-Checkout, nicht aus einem Worktree
+idaria-dev watchdog status       # Job, eigener Tunnel, Probe, letzte Logzeilen
+idaria-dev watchdog uninstall    # Job entfernen; ein vom Watchdog gestarteter Tunnel läuft weiter
+~~~
+
+| Punkt | Verhalten |
+|---|---|
+| Probe | `GET <IDARIA_DEV_PUBLIC_URL>/health` über das öffentliche Netz. 2xx = gesund. `502 kernel unreachable` (der Filter antwortet, der Kernel nicht) gilt auch als gesund: ein Neustart des Tunnels würde nichts ändern. |
+| Neustart | erst nach 2 fehlgeschlagenen Proben in Folge (~2 min), dann `idaria-dev tunnel` in eigener Prozessgruppe. Ein vom Watchdog gestarteter, hängender Tunnel wird zuerst beendet (nur dessen gemerkte PID bzw. Gruppe in `~/.idaria-dev/tunnel.pid`). |
+| Fremde Tunnel | Belegt ein anderer Prozess den Filter-Port (`IDARIA_DEV_GATE_PORT`, 8181) oder läuft schon ein `devtunnel host` für die Tunnel-ID (z. B. von Hand gestartet), startet und beendet der Watchdog nichts und schreibt nur eine Logzeile. |
+| Parallelität | Sperre `~/.idaria-dev/watchdog.lock` (mkdir mit PID, veraltete Sperren werden erkannt). |
+| Dateien | `watchdog.log` (Zeitstempel, rotiert bei 1 MB), `tunnel.log` (Ausgabe des Tunnels), `tunnel.pid`, `watchdog.launchd.log`; Plist `~/Library/LaunchAgents/net.byte5.idaria-dev-tunnel-watchdog.plist`. Weder Plist noch Log enthalten Secrets; `devtunnel` meldet sich beim Start wie sonst über `dev.env` an. |
+| Grenzen | Nur macOS (auf anderen Systemen bricht jeder Unterbefehl mit Fehler ab). Der Job zeigt auf den Pfad des Skripts; wird der Checkout verschoben oder gelöscht, `install` erneut ausführen. Ein Neustart kann nach einem Ruhezustand 1–2 Minuten dauern. Eine ungültige Anmeldung (abgelaufenes Bot-Secret) macht jeden Start wirkungslos: dann sieht man es in `tunnel.log`, der Watchdog versucht es weiter alle ~2 min. |
+| Test ohne Wirkung | `scripts/dev-env/watchdog.test.sh` (Fake-curl, Fake-Tunnel, Temp-Verzeichnis, kein `launchctl`). |
+
 Alternative ngrok (`IDARIA_DEV_TUNNEL=ngrok`) nur mit einer **festen** ngrok-Domain in
 `IDARIA_DEV_PUBLIC_URL`; ohne reservierte Domain vergibt ngrok bei jedem Start eine neue URL.
 
