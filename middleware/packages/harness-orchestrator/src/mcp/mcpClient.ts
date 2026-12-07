@@ -710,17 +710,17 @@ export const MCP_CONFIG_ENV_UNAVAILABLE = 'config_env_unavailable';
 
 /**
  * #2530 — the environment of a stdio server's config (values + Vault secrets)
- * could not be resolved, so the process is not started: without those
- * variables it would start and then fail later with an unrelated error. The
- * message names the server and the code only; the cause (a Vault error, say)
- * is logged, not handed to the caller. Callers match on `code` and `name`,
+ * could not be resolved, so no process is started: without those variables
+ * it would start and then fail later with an unrelated error. The message
+ * carries the code only (callers prefix the server name); the cause (a Vault
+ * error, say) is logged, not handed to the caller. Callers match on `code` and `name`,
  * not `instanceof`, so the check survives the package boundary.
  */
 export class McpConfigEnvUnavailableError extends Error {
   readonly code = MCP_CONFIG_ENV_UNAVAILABLE;
-  constructor(serverName: string) {
+  constructor() {
     super(
-      `the configuration of stdio MCP server "${serverName}" could not be read, so it was not started (${MCP_CONFIG_ENV_UNAVAILABLE})`,
+      `the stdio config environment could not be read, so no process was started (${MCP_CONFIG_ENV_UNAVAILABLE})`,
     );
     this.name = 'McpConfigEnvUnavailableError';
   }
@@ -1226,6 +1226,9 @@ export class McpManager {
   /** Errors raised by `options.connectGuard`, so `callTool` can tell a refused
    *  connect from a failed one by identity rather than by message text. */
   private readonly guardRefusals = new WeakSet<object>();
+  /** #2530 — configs whose stdio env could not be resolved: a running child
+   *  of the server is still used, but `connect` refuses to spawn one. */
+  private readonly envUnresolved = new WeakSet<McpServerConfig>();
 
   /** Optional audit observer + dispatch guard (issues #462/#454). Existing
    *  `new McpManager()` call sites keep working unchanged. */
@@ -1648,15 +1651,7 @@ export class McpManager {
     }
     // Merge Vault-resolved secret config headers (epic #459) into the cfg used
     // for the connection. Per-server, so pooling by id stays valid.
-    try {
-      cfg = await this.withResolvedConfig(cfg);
-    } catch (err) {
-      if (!isMcpConfigEnvUnavailable(err)) throw err;
-      // #2530 — nothing was started or sent; a retry would fail the same way.
-      const refusal = `Error: could not connect to MCP server "${cfg.name}": ${err.message}`;
-      this.emitCall(cfg, toolName, 'fail', refusal, startedAt, actingIdentity);
-      return { text: refusal, status: 'failed' };
-    }
+    cfg = await this.withResolvedConfig(cfg);
     // ── Re-sending (ADR-0205, amends ADR-0008) ──────────────────────────────
     // A request that reached the server and got no answer (timeout, dropped
     // connection, socket reset) has an UNKNOWN outcome: the server may have run
@@ -2172,6 +2167,15 @@ export class McpManager {
         throw err;
       }
     }
+    // #2530 — no spawn without the config env. After the guard, so a stdio
+    // switch that is off is reported as such. Filed as a guard refusal:
+    // nothing was started, a retry would fail the same way, and the auth
+    // fallback has nothing to offer.
+    if (this.envUnresolved.has(cfg)) {
+      const refusal = new McpConfigEnvUnavailableError();
+      this.guardRefusals.add(refusal);
+      throw refusal;
+    }
     // #562 phase 2 — `http` is the only transport that moved to the v2 family.
     // The branch is here rather than inside `makeTransport` because the two
     // families' `Transport` interfaces are NOT interchangeable: a v2 transport
@@ -2226,9 +2230,13 @@ export class McpManager {
         env = await auth.getConfigEnv.call(auth, cfg);
       } catch (err) {
         // #2530 — fail closed: a child started without its config variables
-        // fails later with an unrelated error. The cause stays in the log.
+        // fails later with an unrelated error, so `connect` refuses to spawn
+        // for this config. A child already running (the stdio pool key is the
+        // server id) has its env and is still used. The cause stays in the log.
         console.warn(`[mcp] config env of stdio server id=${cfg.id} could not be resolved: ${msg(err)}`);
-        throw new McpConfigEnvUnavailableError(cfg.name);
+        const unresolved: McpServerConfig = { ...cfg };
+        this.envUnresolved.add(unresolved);
+        return unresolved;
       }
       if (!env || Object.keys(env).length === 0) return cfg;
       return { ...cfg, env: { ...(cfg.env ?? {}), ...env } };

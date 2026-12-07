@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -73,7 +73,7 @@ describe('stdio MCP config env fails closed (#2530)', () => {
         await assert.rejects(manager.listTools(stdioServer(marker), { fresh: true }), (err: unknown) => {
           assert.ok(isMcpConfigEnvUnavailable(err));
           assert.equal(err.code, MCP_CONFIG_ENV_UNAVAILABLE);
-          assert.match(err.message, /env-fixture/);
+          assert.match(err.message, /config_env_unavailable/);
           assert.doesNotMatch(err.message, /internal-detail-4711/, 'the cause stays in the log');
           return true;
         });
@@ -101,6 +101,56 @@ describe('stdio MCP config env fails closed (#2530)', () => {
         assert.doesNotMatch(outcome.text, /internal-detail-4711/);
         await settle();
         assert.equal(existsSync(marker), false, 'no child process may be spawned');
+      } finally {
+        console.warn = warn;
+        await manager.closeAll();
+      }
+    });
+  });
+
+  it('keeps using a running child when the env cannot be resolved, but spawns no new one', async () => {
+    await withDir(async (marker) => {
+      let failing = false;
+      const manager = new McpManager({
+        auth: {
+          ...failingEnvAuth(),
+          getConfigEnv: () =>
+            failing ? Promise.reject(new Error(CAUSE)) : Promise.resolve({ API_KEY: 'k' }),
+        },
+      });
+      const warn = console.warn;
+      console.warn = () => undefined;
+      const starts = async (): Promise<number> =>
+        (await readFile(marker, 'utf8')).split('\n').filter((l) => l.startsWith('start ')).length;
+      try {
+        assert.equal(await manager.callTool(stdioServer(marker), 'ping', {}), 'pong');
+        failing = true;
+        // A short Vault/DB hiccup must not take down a healthy child.
+        assert.equal(await manager.callTool(stdioServer(marker), 'ping', {}), 'pong');
+        assert.equal(await starts(), 1);
+        await manager.closeAll();
+        const outcome = await manager.callToolResult(stdioServer(marker), 'ping', {});
+        assert.equal(outcome.status, 'failed');
+        assert.match(outcome.text, /config_env_unavailable/);
+        await settle();
+        assert.equal(await starts(), 1, 'no second child may be spawned');
+      } finally {
+        console.warn = warn;
+        await manager.closeAll();
+      }
+    });
+  });
+
+  it('reports a refusing connect guard (stdio switch) before the env failure', async () => {
+    await withDir(async (marker) => {
+      const manager = new McpManager({
+        auth: failingEnvAuth(),
+        connectGuard: () => Promise.reject(new Error('stdio is switched off')),
+      });
+      const warn = console.warn;
+      console.warn = () => undefined;
+      try {
+        await assert.rejects(manager.listTools(stdioServer(marker), { fresh: true }), /stdio is switched off/);
       } finally {
         console.warn = warn;
         await manager.closeAll();
