@@ -11,5 +11,5 @@ a hop to another origin leaves `authorization`, `cookie`, `proxy-authorization` 
 before, and the returned response still reads `redirected` and `url` of the last hop.
 
 For plugin authors: a host a redirect leads to has to be one the plugin names
-(`permissions.network.outbound`), for example the `www.` form of an API host. No type change in
-`@idaria/plugin-api`.
+(`permissions.network.outbound`), for example the `www.` form of an API host. plugin-api 1.120.0
+(documentation of `HttpAccessor` only, no type change).

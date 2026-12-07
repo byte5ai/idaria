@@ -1702,9 +1702,8 @@ export interface ScratchDirAccessor {
 }
 
 /**
- * HTTP accessor — a thin wrapper around global `fetch` that enforces the
- * outbound allow-list declared in the plugin's manifest and applies a
- * per-plugin rate limit.
+ * HTTP accessor — `fetch` with the outbound allow-list declared in the
+ * plugin's manifest and a per-plugin rate limit.
  *
  * Allow-list matching (v1):
  *   - Exact hostname: `api.example.com` matches only `api.example.com`
@@ -1726,6 +1725,16 @@ export interface ScratchDirAccessor {
  * it applies only to hosts this allow-list names. Requests to such a host are
  * sent with `undici`'s own `fetch`: the returned `Response` is undici's class,
  * so do not test it with `instanceof Response`.
+ *
+ * Redirects: the kernel follows a redirect itself, hop by hop, and every hop
+ * passes the same checks as the URL that was asked. A host a redirect leads
+ * to therefore has to be on this allow-list too, or the call throws
+ * `HttpForbiddenError`. At most 10 hops; one call costs one unit of the
+ * budget. Method and body follow the Fetch standard. A hop to another origin
+ * leaves `authorization`, `cookie`, `proxy-authorization` and `host` behind;
+ * other headers travel on. `redirect: 'manual'` and `redirect: 'error'` in
+ * `init` behave as with `fetch`; `response.redirected` and `response.url`
+ * read as after a followed redirect.
  *
  * Errors: unknown-host requests throw `HttpForbiddenError`. Network /
  * transport failures surface as whatever fetch itself throws.

@@ -191,7 +191,7 @@ und die Vorbelegung über `GET /api/v1/admin/agent-templates/prefill?plugin=…&
   Allow-List stehen. Der Kern verweigert eine solche Anfrage immer
   (`PluginEgressRefusedError`); `PLUGIN_EGRESS_MODE` gibt es nicht mehr. Was
   der Kern verweigert hat: `GET /api/v1/admin/model-gateway`.
-- **Redirects über `ctx.http`.** `ctx.http` folgt Redirects selbst und prüft
+- **Redirects über `ctx.http`** (plugin-api 1.120.0). `ctx.http` folgt Redirects selbst und prüft
   jede Station wie die erste URL. Ein Host, auf den ein Redirect führt, muss
   also ebenfalls in `permissions.network.outbound` stehen (etwa die
   `www.`-Form eines API-Hosts), sonst wirft der Aufruf `HttpForbiddenError`

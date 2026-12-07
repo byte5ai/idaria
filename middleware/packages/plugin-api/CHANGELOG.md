@@ -8,6 +8,17 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 1.120.0 — 2026-12-07
+
+No type changes; the documented behaviour of `HttpAccessor` (`ctx.http`) for redirects changes.
+
+- **Redirects are checked hop by hop.** `ctx.http` follows a redirect itself and applies the checks
+  of a first URL to every hop. A host a redirect leads to has to be one the plugin names
+  (`permissions.network.outbound`), or the call throws `HttpForbiddenError`. At most 10 hops per
+  call. A hop to another origin leaves `authorization`, `cookie`, `proxy-authorization` and `host`
+  behind. `redirect: 'manual'` and `redirect: 'error'` behave as before; `response.redirected` and
+  `response.url` read as after a followed redirect.
+
 ## 1.119.0 — 2026-12-07
 
 No type changes; the contract of `HttpAccessor` (`ctx.http`) changes (ADR-0395).
