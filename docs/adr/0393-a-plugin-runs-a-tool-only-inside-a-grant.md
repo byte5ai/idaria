@@ -50,7 +50,7 @@ The rule itself:
 - **C — Refuse every call that is not the plugin's own tool**
 - **D — Leave the kernel out;** the calling plugin checks `ChatAgent.offeredToolNames()`
 
-Kernel capabilities with no agent (`execute`, `book_meeting`, … from a job or a route):
+Kernel capabilities with no agent (`execute`, `manage_routine`, … from a job or a route):
 
 - **K1 — Allowed when the manifest lists the capability** (the direction issue #2417 gave)
 - **K2 — Refused, with no way to open it**
@@ -100,13 +100,17 @@ and **N1**.
      runs before the agent's turn exists. What it states is the agent's grant check itself,
      and the statement ends when the triage returns. An agent turn that starts inside it is
      that turn's agent's.
-   - **The call runs in a turn of the agent, and the calling plugin is part of that agent's
-     envelope:** the agent holds the plugin (`Orchestrator.holdsPlugin`), or the caller is a
-     system module. A plugin that merely has code in the turn (a turn hook of a plugin the
-     agent was not granted) acts on its own account (points 4 and 5). The kernel opens the
-     agent turn where a turn starts, `Orchestrator.chat` / `chatStream` and the
-     subscription-CLI backend (`openAgentTurn`), and ends it with the turn. A turn that
-     starts inside another agent's turn (a consultation) is its own agent's.
+   - **The call runs in a turn of the agent.** The kernel opens the agent turn where a turn
+     starts, `Orchestrator.chat` / `chatStream` and the subscription-CLI backend
+     (`openAgentTurn`), and ends it when the turn returns. A helper the agent asks runs in
+     the agent's turn. A consulted agent does not run in the asker's: the kernel steps
+     outside the asker's turn before it asks (`outsideAgentTurn`), and the consulted agent's
+     own turn opens inside.
+
+   For the last two, the agent lends its reach only to code that is part of its envelope:
+   a plugin the agent holds (`Orchestrator.holdsPlugin`), or a system module. A plugin that
+   merely has code in that stretch (a turn hook of a plugin the agent was not granted, a
+   service the fast lane asks) acts on its own account (points 4 and 5).
 4. **No agent, kernel tool:** refused, base modules included. The way to open it for a
    plugin is an operator grant (see "No kernel tool without an agent").
 5. **No agent, another plugin's tool:** runs only when the caller lists the owning plugin in
@@ -122,11 +126,9 @@ rule. It never reaches the handler.
 A rule is only as good as its inputs, so the kernel keeps them where a plugin cannot write:
 
 - **Whose turn it is.** The kernel records the agent turn in a store of its own
-  (`openAgentTurn` / `currentAgentTurn` in `turnContext.ts`), not in the turn scope. That
-  scope (`TurnContextValue`, the `turnContext` service) is handed to plugins: a plugin can
-  open one with any `agentSlug` in it and write onto a live one. Neither changes whose turn
-  the kernel says it is, and the `agentSlug` field is not read for this decision. The agent
-  turn ends with the turn; work a turn left running is nobody's afterwards.
+  (`openAgentTurn` / `currentAgentTurn` in `turnContext.ts`). The turn scope
+  (`TurnContextValue`, the `turnContext` service) is shared with plugins and is no authority
+  for whose turn it is. Once the turn has returned, work it left running is nobody's.
 - **Which agents exist and what they hold.** `orchestratorRegistry` answers for a named agent.
   Only a bundled module may resolve, replace or publish that service name
   (`BUNDLED_ONLY_SERVICE_NAMES`, `pluginServiceGrants.ts`), also while the name is still free.
@@ -207,10 +209,9 @@ updated.
 - **Conductor action steps** run a plugin tool that declares `deterministic_action` for a
   workflow an operator built. They are the operator's, not an agent's or a plugin's, and stay
   under the Conductor's own records.
-- **Code that goes around the plugin API.** Plugins run in the kernel's process. A plugin that
-  imports kernel packages by path or reaches into process globals is outside what any
-  accessor can enforce; the plugin boundary is the contract of `ctx` and the published
-  services, and this record binds that contract.
+- **Code that goes around the plugin API.** Plugins run in the kernel's process. The plugin
+  boundary is the contract of `ctx` and the published services; this record binds that
+  contract, and no accessor can bind more.
 
 ### Consequences
 
@@ -239,14 +240,12 @@ updated.
   which rule refused, which also tells it that a tool exists and whether the agent holds it;
   a plugin in an agent's turn learns the same from the agent's offered tools.
 - ⚪ **Neutral:** Two kernel-private scopes exist next to the turn scope: the agent turn and
-  `actingAgent`. Each is entered in the kernel only and ends explicitly. A consumer that
-  abandons a streamed turn without closing it leaves that turn open until it is collected.
-- ⚪ **Neutral:** This record changes what `ctx.tools.invoke` reads. Other readers of the turn
-  scope keep reading `agentSlug`; moving them onto the agent turn is a follow-up.
+  `actingAgent`. Both are entered by kernel code only and ended when the work they cover
+  returns. A streamed turn its consumer neither finishes nor closes is not ended.
 - ⚪ **Neutral:** Follow-ups: the operator grant for kernel capabilities (ADR-0407); the
   `ui-orchestrator` release that names its agent (`idaria-ui-support`); the review of the
-  other published services; retiring `agentToolInvoker@1`; the remaining readers of
-  `agentSlug`.
+  other published services; retiring `agentToolInvoker@1`; moving further kernel code that
+  asks "which agent" onto the agent turn.
 
 ## Pros and Cons of the Options
 

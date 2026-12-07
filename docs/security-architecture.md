@@ -1049,7 +1049,7 @@ follow-up). The accessor now decides per call (`decideToolInvoke` in
 | the plugin's own tool | always |
 | a kernel tool bound to one agent's own instances (`ask_user_choice`, `suggest_follow_ups`, `get_chat_participants`, `find_free_slots`, `book_meeting`, `query_knowledge_graph`) | never: its registry handler serves the most recently built agent, not the agent the call runs for |
 | runs for an agent | that agent's `Orchestrator.isToolGranted`, the question the tool loop asks. The instance default stays base only, a facilitator keeps its stricter rule. The calling plugin's manifest widens nothing here |
-| runs in an agent's turn, but the agent does not hold the calling plugin (a turn hook) and the caller is no system module | as with no agent |
+| runs in an agent's turn or fast lane, but the agent does not hold the calling plugin and the caller is no system module | as with no agent |
 | no agent, kernel tool | never, base modules included. The way to open a capability is an operator grant on a manifest declaration (ADR-0407, follows) |
 | no agent, another plugin's tool | only when the caller lists the owning plugin in `depends_on`. No plugin kind is exempt |
 | `memory`, `modelDispatchOnly` tools | as before: own scope only (#909), never (#2319). Checked first |
@@ -1068,19 +1068,20 @@ handler is not called.
    agent's grant check itself. `actingAgent` is not in `@idaria/plugin-api`.
 3. *The turn is the agent's:* the kernel opens the agent turn where a turn
    starts (`Orchestrator.chat` / `chatStream`, the subscription-CLI backend;
-   `openAgentTurn`) and ends it with the turn. A turn that starts inside
-   another agent's turn is its own agent's. The turn lends the agent's reach
-   to a plugin the agent holds (`Orchestrator.holdsPlugin`) and to system
-   modules; any other plugin with code in the turn acts on its own account.
+   `openAgentTurn`) and ends it when the turn returns. A helper runs in its
+   agent's turn; a consulted agent runs outside the asker's
+   (`outsideAgentTurn`) and opens its own.
+
+For 2 and 3 the agent lends its reach only to code of its envelope: a plugin
+it holds (`Orchestrator.holdsPlugin`) or a system module. Any other plugin
+with code in that stretch acts on its own account.
 
 **The facts are the kernel's.** Whose turn it is lives in a store private to
-`turnContext.ts`, not in the turn scope: `TurnContextValue` and the
-`turnContext` service are handed to plugins, which can open a scope with any
-`agentSlug` and write onto a live one. Neither changes the kernel's answer,
-and `agentSlug` is not read for this decision. After the turn ended, work it
-left running is nobody's. The fast lane's statement (`actingAgent`) is equally
-private and ends when the triage returns. The service names
-`nativeToolRegistry` (every handler, no question asked) and
+`turnContext.ts`. The turn scope (`TurnContextValue`, the `turnContext`
+service) is shared with plugins and is no authority for it. After the turn
+returned, work it left running is nobody's. The fast lane's statement
+(`actingAgent`) is equally private and ends when the triage returns. The
+service names `nativeToolRegistry` (every handler, no question asked) and
 `orchestratorRegistry` (every agent and its grant check) are resolved,
 replaced and published by bundled modules only (`BUNDLED_ONLY_SERVICE_NAMES`
 in `pluginServiceGrants.ts`; `services.provide` refuses them for other plugins
@@ -1110,12 +1111,9 @@ misses.
 **Residual risks (accepted, ADR-0393).** A system module chooses the agent it
 names; the reach is that agent's grants, and it is the trust `agentEnvelope@1`
 already places in system modules. `depends_on` is the plugin's own
-declaration, not an operator grant. Code that goes around `ctx` (imports of
-kernel packages by path, process globals) is outside what an accessor can
-enforce. This section covers `ctx.tools.invoke`; other readers of the turn
-scope keep reading `agentSlug` (follow-up). A consumer that abandons a
-streamed turn without closing it leaves that agent turn open until it is
-collected.
+declaration, not an operator grant. The plugin boundary is the contract of
+`ctx` and the published services; no accessor binds more. A streamed turn its
+consumer neither finishes nor closes is not ended.
 
 ### The audience floor is on by default (#2048)
 

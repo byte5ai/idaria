@@ -536,12 +536,11 @@ export interface AgentTurnGrants {
 /**
  * ADR-0393 — whose turn the current call runs in, as the KERNEL established
  * it. Kept in a store of its own, private to this module, and deliberately
- * not in {@link TurnContextValue}: that object is handed to plugins (the
- * `turnContext` service, `current()` by reference), so anything in it can be
- * read, copied and written by plugin code. Nothing in here can.
+ * not in {@link TurnContextValue}: that object is shared with plugins (the
+ * `turnContext` service) and is no authority for whose turn it is.
  *
- * `null` marks a turn that is nobody's: it hides a surrounding agent turn
- * (a backend that was given no grant check inside another agent's turn).
+ * `null` marks a stretch that is outside every agent turn although one is on
+ * the stack: one agent's turn asking another agent ({@link outsideAgentTurn}).
  */
 interface AgentTurnState {
   readonly grants: AgentTurnGrants;
@@ -561,17 +560,25 @@ export interface AgentTurn {
 
 /**
  * Opens a turn of the agent whose grant check is `grants`. Kernel code only:
- * this is not a method of the published `turnContext` service. Without
- * `grants` the turn is nobody's, and hides any agent turn around it.
+ * this is not a method of the published `turnContext` service.
  */
-export function openAgentTurn(grants: AgentTurnGrants | undefined): AgentTurn {
-  const state: AgentTurnState | null = grants !== undefined ? { grants, active: true } : null;
+export function openAgentTurn(grants: AgentTurnGrants): AgentTurn {
+  const state: AgentTurnState = { grants, active: true };
   return {
     run: (fn) => agentTurnStorage.run(state, fn),
     end: () => {
-      if (state !== null) state.active = false;
+      state.active = false;
     },
   };
+}
+
+/**
+ * Runs `fn` outside every agent turn. For the kernel code that lets one
+ * agent's turn ask another agent: what the asked agent does before and after
+ * its own turn opens is not the asker's.
+ */
+export function outsideAgentTurn<T>(fn: () => T): T {
+  return agentTurnStorage.run(null, fn);
 }
 
 /** The grant check of the agent whose running turn the current call is in. */
@@ -582,10 +589,11 @@ export function currentAgentTurn(): { readonly grants: AgentTurnGrants } | undef
 
 /**
  * Which agent turn the current call was started in, ended or not: an opaque
- * identity to compare with, `undefined` outside every agent turn.
+ * identity to compare with `===`. `undefined` where no agent turn is on the
+ * stack, `null` inside {@link outsideAgentTurn}.
  */
-export function currentAgentTurnKey(): object | undefined {
-  return agentTurnStorage.getStore() ?? undefined;
+export function currentAgentTurnKey(): object | null | undefined {
+  return agentTurnStorage.getStore();
 }
 
 /**

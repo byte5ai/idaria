@@ -374,7 +374,7 @@ the call ([ADR-0393](adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md)).
   `system module '…' ran '…' through ctx.tools.invoke without naming the agent it acts for`.
 - **Plugin authors.** Invoking the plugin's own tools needs no change. Inside an agent's turn
   the call runs only for tools that agent itself may call, and only for a plugin that agent
-  holds. Outside a turn no kernel tool runs, and another plugin's tool needs that plugin under
+  holds (or a system module). Outside a turn no kernel tool runs, and another plugin's tool needs that plugin under
   `depends_on` (directly or through the dependency chain). A system module that runs a tool for an agent names it:
   `ctx.tools.invoke(name, input, { agentId })` with the id from `AgentEnvelope.agentId`. The
   kernel's question cards, calendar, roster and graph tools never run through
@@ -383,6 +383,7 @@ the call ([ADR-0393](adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md)).
   plugin that is not bundled, whatever its manifest declares
   (`ServiceNotDeclaredError`). Register tools with `ctx.tools.register`.
 - No migration, no new environment variable.
+
 ## Next release — stdio MCP config keys are checked (ADR 0402)
 
 - The config fields of a stdio MCP server are environment variables of its process. Saving

@@ -840,7 +840,7 @@ export function createPluginContext(
         );
       }
       // ADR-0393 — a tool runs here only inside a grant: the grant of the
-      // agent the call runs for, or what this plugin's manifest declares.
+      // agent the call runs for, or a dependency this plugin declares.
       toolInvokeGate.assertCovered(name, entry, options?.agentId);
       // S3c — the caller gets the model-facing text of a structured result.
       return nativeToolResultText(await entry.handler(input));

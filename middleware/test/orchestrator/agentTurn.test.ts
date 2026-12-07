@@ -15,6 +15,9 @@ import {
   NativeToolRegistry,
   Orchestrator,
   currentAgentTurn,
+  currentAgentTurnKey,
+  openAgentTurn,
+  outsideAgentTurn,
   turnContext,
   type TurnContextValue,
 } from '@idaria/orchestrator';
@@ -132,7 +135,7 @@ function orchestratorWithTool(toolName: string, onTool: () => Promise<void>): Or
   });
 }
 
-function assertSealedForTheTurnOnly(orchestrator: Orchestrator, probe: Probe): void {
+function assertAgentTurnForTheTurnOnly(orchestrator: Orchestrator, probe: Probe): void {
   assert.equal(probe.grants, orchestrator, "the handler's turn is this orchestrator's");
   const kept = probe.scope;
   assert.ok(kept, 'the handler ran in a turn scope');
@@ -158,7 +161,7 @@ describe('an orchestrator opens the agent turn for the turns it runs', () => {
   it('chat()', async () => {
     const { orchestrator, probe } = setup();
     await orchestrator.chat({ userMessage: 'go' });
-    assertSealedForTheTurnOnly(orchestrator, probe);
+    assertAgentTurnForTheTurnOnly(orchestrator, probe);
   });
 
   it('chatStream()', async () => {
@@ -166,7 +169,7 @@ describe('an orchestrator opens the agent turn for the turns it runs', () => {
     const events: ChatStreamEvent[] = [];
     for await (const event of orchestrator.chatStream({ userMessage: 'go' })) events.push(event);
     assert.ok(events.some((e) => e.type === 'done'));
-    assertSealedForTheTurnOnly(orchestrator, probe);
+    assertAgentTurnForTheTurnOnly(orchestrator, probe);
   });
 
   it("a turn that runs inside another agent's turn is its own agent's (a consultation)", async () => {
@@ -183,6 +186,35 @@ describe('an orchestrator opens the agent turn for the turns it runs', () => {
     assert.equal(seen.outerBefore, asker);
     assert.equal(seen.inner, colleague, "the colleague's tool calls are judged by the colleague's grants");
     assert.equal(seen.outerAfter, asker, "the colleague's turn ending does not end the asker's");
+  });
+
+  it('chatStream() that its consumer leaves early', async () => {
+    const { orchestrator, probe } = setup();
+    for await (const event of orchestrator.chatStream({ userMessage: 'go' })) {
+      // Leave as soon as the tool ran: the consumer's `break` closes the stream.
+      if (event.type === 'tool_result') break;
+    }
+    assert.equal(probe.grants, orchestrator);
+    assert.equal(probe.fromTheHandler?.(), undefined, 'closing the stream ended the agent turn');
+  });
+
+  it('a build without a grant set holds every plugin, as it grants every tool', () => {
+    const { orchestrator } = setup();
+    assert.equal(orchestrator.holdsPlugin('@acme/anything'), true);
+  });
+
+  it('kernel code can step outside the agent turn it runs in', () => {
+    const { orchestrator } = setup();
+    const agentTurn = openAgentTurn(orchestrator);
+    const seen = agentTurn.run(() => ({
+      inside: currentAgentTurn()?.grants,
+      outside: outsideAgentTurn(() => currentAgentTurn()),
+      sameKeyOutside: outsideAgentTurn(() => currentAgentTurnKey()) === currentAgentTurnKey(),
+    }));
+    agentTurn.end();
+    assert.equal(seen.inside, orchestrator);
+    assert.equal(seen.outside, undefined);
+    assert.equal(seen.sameKeyOutside, false);
   });
 
   it('a scope that only names an agent is no agent turn', () => {

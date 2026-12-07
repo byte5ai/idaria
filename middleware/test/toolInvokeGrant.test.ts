@@ -113,11 +113,30 @@ describe("a turn lends its agent's reach only to code of that agent's envelope",
 });
 
 describe('a call kernel code states the agent for (the fast lane)', () => {
-  it("is decided by that agent's grant, without asking whether it holds the caller", () => {
+  it("is decided by that agent's grant for code of the agent's envelope", () => {
     const acting = (answer: boolean) =>
-      decideToolInvoke(request({ agent: { kind: 'acting', grants: grants(answer, [], false) } }));
+      decideToolInvoke(request({ agent: { kind: 'acting', grants: grants(answer) } }));
     assert.deepEqual(acting(true), { allowed: true, via: 'agent_grant' });
     assert.deepEqual(acting(false), { allowed: false, reason: 'agent_not_granted' });
+    assert.deepEqual(
+      decideToolInvoke(
+        request({ callerIsSystemModule: true, agent: { kind: 'acting', grants: grants(true, [], false) } }),
+      ),
+      { allowed: true, via: 'agent_grant' },
+      'a system module (the fast-path module) is part of every agent it acts for',
+    );
+  });
+
+  it('lends nothing to a plugin the agent does not hold, as in a turn', () => {
+    const notHeld = { kind: 'acting', grants: grants(true, [], false) } as const;
+    assert.deepEqual(decideToolInvoke(request({ agent: notHeld })), {
+      allowed: false,
+      reason: 'plugin_not_a_dependency',
+    });
+    assert.deepEqual(decideToolInvoke(request({ tool: EXECUTE, agent: notHeld })), {
+      allowed: false,
+      reason: 'kernel_tool_needs_an_agent',
+    });
   });
 });
 

@@ -934,6 +934,7 @@ export {
   onTurnTeardownError,
   // ADR-0393 — kernel-only: which agent's turn a call runs inside.
   openAgentTurn,
+  outsideAgentTurn,
   currentAgentTurn,
   currentAgentTurnKey,
   runGeneratorInAgentTurn,

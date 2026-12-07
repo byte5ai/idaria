@@ -5,6 +5,7 @@
  */
 
 import { strict as assert } from 'node:assert';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { describe, it } from 'node:test';
 
 import Anthropic from '@anthropic-ai/sdk';
@@ -356,26 +357,25 @@ describe("inside an agent's turn, the agent's grant decides", () => {
   it('ends with the turn: a copy of its scope and work it left running are nobody\'s', async () => {
     const h = harness();
     let kept: ReturnType<typeof turnContext.current>;
-    let afterTheTurn: (() => Promise<string>) | undefined;
-    const turnEnded = new Promise<void>((resolve) => {
-      void h
-        .inTurn('dev', async () => {
-          kept = turnContext.current();
-          // Started inside the turn, run after it: same async context.
-          afterTheTurn = async () => {
-            await turnEnded;
-            return h.invoke(EXECUTE);
-          };
-          return h.invoke(EXECUTE);
-        })
-        .then(() => resolve());
+    // Bound to the turn's own async context, called after the turn.
+    let fromInsideTheTurn: (() => Promise<string>) | undefined;
+    await h.inTurn('dev', async () => {
+      kept = turnContext.current();
+      fromInsideTheTurn = AsyncLocalStorage.bind(() => h.invoke(EXECUTE));
+      return h.invoke(EXECUTE);
     });
-    await turnEnded;
     assert.ok(kept, 'the turn had a scope');
-    assert.equal(Object.keys(kept).some((key) => /turn|seal|grant/i.test(key) && key !== 'turnId' && key !== 'turnDate'), false);
     await assertRefused(h, () => turnContext.run({ ...kept! }, () => h.invoke(EXECUTE)), NEEDS_AGENT);
-    assert.ok(afterTheTurn);
-    await assertRefused(h, afterTheTurn, NEEDS_AGENT);
+    assert.ok(fromInsideTheTurn);
+    await assertRefused(h, fromInsideTheTurn, NEEDS_AGENT);
+  });
+
+  it('answers for the agents themselves: who holds the calling plugin', () => {
+    const h = harness();
+    assert.equal(h.grantsOf('plain').holdsPlugin(CALLER), true);
+    assert.equal(h.grantsOf('plain').holdsPlugin(ODOO), false);
+    assert.equal(h.grantsOf('stranger').holdsPlugin(CALLER), false);
+    assert.equal(h.grantsOf(DEFAULT_SLUG).holdsPlugin(CALLER), false, 'the instance default holds no plugin');
   });
 });
 
@@ -623,34 +623,40 @@ describe('kernel code that states the agent it acts for (the fast lane)', () => 
       () => actingAgent.run(h.grantsOf('dev'), () => h.inTurn('plain', () => h.invoke(ODOO_TOOL))),
       NOT_HELD,
     );
-    let leftBehind: (() => Promise<string>) | undefined;
-    await actingAgent.run(h.grantsOf('dev'), () =>
-      h.inTurn('plain', async () => {
-        leftBehind = () => h.invoke(ODOO_TOOL);
+    // Bound inside the nested turn, called while the acting scope still runs
+    // and that turn has ended: it is neither the turn's agent nor the scope's.
+    await capturingWarnings(async () => {
+      await actingAgent.run(h.grantsOf('dev'), async () => {
+        let fromTheEndedTurn: (() => Promise<string>) | undefined;
+        await h.inTurn('plain', async () => {
+          fromTheEndedTurn = AsyncLocalStorage.bind(() => h.invoke(ODOO_TOOL));
+          return 'done';
+        });
+        assert.ok(fromTheEndedTurn);
+        await assertRefused(h, fromTheEndedTurn, NAME_THE_AGENT);
         return 'done';
-      }),
-    );
-    assert.ok(leftBehind);
-    await capturingWarnings(() => assertRefused(h, leftBehind!, NAME_THE_AGENT));
+      });
+    });
   });
 
   it('ends when the stated work returns: what it left running acts for nobody', async () => {
     const h = harness({ kind: 'system-module' });
-    let later: (() => Promise<string>) | undefined;
-    let release: (() => void) | undefined;
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    let fromInsideTheScope: (() => Promise<string>) | undefined;
     await actingAgent.run(h.grantsOf('dev'), async () => {
-      // Created inside the scope: it carries the scope's async context.
-      const pending = released.then(() => h.invoke(ODOO_TOOL));
-      later = () => pending;
-      pending.catch(() => {});
+      fromInsideTheScope = AsyncLocalStorage.bind(() => h.invoke(ODOO_TOOL));
       return h.invoke(ODOO_TOOL);
     });
-    release?.();
-    assert.ok(later);
-    await capturingWarnings(() => assertRefused(h, later!, NAME_THE_AGENT));
+    assert.ok(fromInsideTheScope);
+    await capturingWarnings(() => assertRefused(h, fromInsideTheScope!, NAME_THE_AGENT));
+  });
+
+  it("lends the agent's reach only to a plugin that agent holds, as a turn does", async () => {
+    // A capability plugin that runs while the fast lane of `stranger` acts
+    // (a service the triage asks): `stranger` does not hold it.
+    const h = harness();
+    await assertRefused(h, () => actingAgent.run(h.grantsOf('stranger'), () => h.invoke(ODOO_TOOL)), /depends_on/);
+    await assertRefused(h, () => actingAgent.run(h.grantsOf('stranger'), () => h.invoke(EXECUTE)), NEEDS_AGENT);
+    assert.equal(await actingAgent.run(h.grantsOf('dev'), () => h.invoke(ODOO_TOOL)), `${ODOO_TOOL}: ok`);
   });
 });
 

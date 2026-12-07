@@ -12,15 +12,16 @@ agent (question cards, calendar, roster, graph) never run through this accessor.
 call rejects with `ToolInvokePermissionError` and never reaches the handler. No plugin kind is
 exempt (owner decision 2026-12-07).
 
-A call runs for an agent when it runs in a turn of an agent that holds the calling plugin,
-when kernel code states the agent (the fast lane's wrapper, through `actingAgent` in
-`@idaria/orchestrator`), or when a system module names it:
+A call runs for an agent when it runs in a turn or the fast lane of an agent that holds the
+calling plugin (a system module counts for every agent), or when a system module names the
+agent:
 `ctx.tools.invoke(name, input, { agentId })`, new in `@idaria/plugin-api` 1.118.0. Only a
 plugin whose installed manifest says `kind: system-module` may name an agent.
 
-The kernel decides on its own facts. It records whose turn a call runs in outside the turn
-scope plugins can read and write (`openAgentTurn`, for in-process and subscription-CLI turns);
-the `agentSlug` field of a turn scope is not read for this decision. The service names
+The kernel decides on its own facts. It records whose turn a call runs in itself
+(`openAgentTurn`, for in-process and subscription-CLI turns; the fast lane's wrapper states
+its agent through `actingAgent`); the turn scope shared with plugins is no authority for it.
+The service names
 `nativeToolRegistry` and `orchestratorRegistry` are resolved, replaced and published by
 bundled modules only.
 

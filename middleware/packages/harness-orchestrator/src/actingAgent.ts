@@ -17,8 +17,8 @@ import { currentAgentTurnKey, type AgentTurnGrants } from './turnContext.js';
  */
 interface ActingScope {
   readonly grants: AgentTurnGrants;
-  /** The agent turn the scope was entered in, if any. */
-  readonly enteredIn: object | undefined;
+  /** The agent turn the scope was entered in ({@link currentAgentTurnKey}). */
+  readonly enteredIn: object | null | undefined;
   /** False once the stated work returned: a timer it left behind acts for nobody. */
   active: boolean;
 }

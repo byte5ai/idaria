@@ -6,6 +6,7 @@
  */
 
 import assert from 'node:assert/strict';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { describe, it } from 'node:test';
 import { PassThrough } from 'node:stream';
 
@@ -98,6 +99,39 @@ async function insideTurnOf<T>(grants: AgentTurnGrants, fn: () => Promise<T>): P
   }
 }
 
+describe('a subscription-CLI turn that never runs still ends its agent turn', () => {
+  it('when the turn is refused for want of a privacy handle', async () => {
+    const grants = grantsNamed('mira');
+    // Reads the agent turn from the context the privacy builder ran in.
+    const captured: Array<() => AgentTurnGrants | undefined> = [];
+    const agent = new CliChatAgent({
+      dispatch: { listDispatchableToolSpecs: () => [], agentSlug: 'mira' } as unknown as CliChatAgentDeps['dispatch'],
+      resolveCliVersion: async () => '2.1.187',
+      logger: { info: () => undefined, warn: () => undefined },
+      agentGrants: grants,
+      // A guard is installed and builds no handle: the turn is refused.
+      privacyGuarded: () => true,
+      turnPrivacy: () => {
+        captured.push(AsyncLocalStorage.bind(() => currentAgentTurn()?.grants));
+        throw new Error('no handle');
+      },
+      spawnFn: (() => assert.fail('a refused turn spawns nothing')) as unknown as CliChatAgentDeps['spawnFn'],
+    });
+
+    await agent.chat(INPUT);
+    for await (const _event of agent.chatStream(INPUT)) {
+      // drain the refusal
+    }
+
+    assert.equal(captured.length, 2, 'the privacy builder ran inside both captures');
+    assert.deepEqual(
+      captured.map((read) => read()),
+      [undefined, undefined],
+      'chat() and chatStream() ended the agent turn on the refused path',
+    );
+  });
+});
+
 for (const discretion of [true, false]) {
   const wiring = discretion ? 'with a scope of its own' : 'without a scope of its own';
 
@@ -119,10 +153,14 @@ for (const discretion of [true, false]) {
       assert.equal(probe.during, grants, "never the asker's");
     });
 
-    it("is nobody's without a grant check of its own, also inside another agent's turn", async () => {
+    it('without a grant check of its own (a helper) stays in the turn it was called in', async () => {
+      const parent = grantsNamed('parent');
       const probe: Probe = { during: 'not-read', run: undefined };
-      await insideTurnOf(grantsNamed('asker'), () => runTurn(cliAgent(probe, { discretion })));
-      assert.equal(probe.during, undefined, "the asker's turn is hidden, not inherited");
+      await insideTurnOf(parent, () => runTurn(cliAgent(probe, { discretion })));
+      assert.equal(probe.during, parent, 'like an in-process helper');
+      const alone: Probe = { during: 'not-read', run: undefined };
+      await runTurn(cliAgent(alone, { discretion }));
+      assert.equal(alone.during, undefined, 'and is nobody\'s outside any turn');
     });
   });
 }

@@ -12,9 +12,9 @@
  *  - a kernel tool whose registry handler serves one agent's own instances
  *    (question cards, calendar, graph, roster): never. It belongs to that
  *    agent's tool loop, and the handler here is not the acting agent's;
- *  - the call runs for an agent (named by a system module, stated by kernel
- *    code, or the agent whose turn it is, when that agent holds the calling
- *    plugin or the caller is a system module): that agent's grant and nothing
+ *  - the call runs for an agent (named by a system module; or stated by
+ *    kernel code or the agent whose turn it is, when that agent holds the
+ *    calling plugin or the caller is a system module): that agent's grant and nothing
  *    else, asked with the same `isToolGranted` the model's tool loop uses, so
  *    the instance default's base-only rule (ADR-0366) and a facilitator's
  *    stricter rule hold here too;
@@ -100,11 +100,14 @@ export function decideToolInvoke(req: ToolInvokeRequest): ToolInvokeDecision {
   if (agent.kind === 'named') {
     return agent.grants !== undefined ? decideForAgent(agent.grants, tool) : refuse('named_agent_unavailable');
   }
-  if (agent.kind === 'acting') return decideForAgent(agent.grants, tool);
-  // A turn lends its agent's reach only to code that is part of that agent's
-  // envelope: a plugin the agent holds, or a system module. Any other plugin
-  // with code in the turn (a turn hook) acts on its own account.
-  if (agent.kind === 'turn' && (req.callerIsSystemModule || agent.grants.holdsPlugin(req.callerPluginId))) {
+  // An agent the kernel knows (its turn, or its fast lane) lends its reach
+  // only to code that is part of that agent's envelope: a plugin the agent
+  // holds, or a system module. Any other plugin with code in that stretch (a
+  // turn hook, a service the fast lane asks) acts on its own account.
+  if (
+    agent.kind !== 'none' &&
+    (req.callerIsSystemModule || agent.grants.holdsPlugin(req.callerPluginId))
+  ) {
     return decideForAgent(agent.grants, tool);
   }
   return decideOnOwnAccount(req);

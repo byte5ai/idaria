@@ -94,8 +94,7 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
     }
     // Only what the kernel itself established counts: the agent kernel code
     // acts for (its fast lane), else the agent whose turn the kernel opened.
-    // Neither lives in the turn scope plugins can read and write, and its
-    // `agentSlug` field is not read here.
+    // The turn scope is no authority for either.
     const acting = currentActingAgent();
     if (acting !== undefined) return { kind: 'acting', grants: acting };
     const turn = currentAgentTurn();
