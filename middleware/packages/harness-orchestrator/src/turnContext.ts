@@ -48,7 +48,7 @@ import type { ConsultationTurnState } from './consultation/consultTool.js';
  *   (unit tests, ad-hoc invocations) so callers never need a guard.
  */
 /**
- * The graph boundary of a turn whose agent restricts it (see
+ * The graph read boundary of a turn (see
  * `TurnContextValue.graphReadScope`):
  *  - `conversation` (`enforce-strict`): turns of this graph scope only;
  *    `scope: null` = none.
@@ -391,13 +391,15 @@ export interface TurnContextValue {
    */
   memoryFileRead?: { value: boolean };
   /**
-   * Which turns of the knowledge graph this turn may read, set once the
-   * kernel has bound the turn's context memory (`enforce-strict`, `members`).
-   * Read by every graph read that is not the kernel's own recall — today the
-   * plugin `KnowledgeGraphAccessor` — so a domain tool cannot search past the
-   * boundary the recall legs keep. Empty box = unrestricted (every other
-   * mode). Mutable holder for the same shallow-copy reason as
-   * {@link memoryFileRead}.
+   * Which turns of the knowledge graph this turn may read ({@link
+   * GraphReadScope}), set in every context-memory mode once the kernel has
+   * bound the turn's memory. Read by graph and process reads outside the
+   * kernel's own recall (the plugin `KnowledgeGraphAccessor`, the bounded
+   * plugin services, the process tools), so a domain tool cannot search past
+   * the boundary the recall legs keep. An empty box is not a grant: plugin
+   * turn reads throw `GraphServiceRefusedError` (`no-boundary`, ADR-0044) and
+   * the process tools see none. Mutable holder for the same shallow-copy
+   * reason as {@link memoryFileRead}.
    */
   graphReadScope?: { value?: GraphReadScope };
   /**

@@ -6084,7 +6084,7 @@ export class Orchestrator {
   private async bindTurnMemoryForTurn(input: ChatTurnInput): Promise<TurnMemoryBinding> {
     const binding = await this.resolveTurnMemory(input);
     // Publish the graph boundary for reads outside the kernel's own recall
-    // (the plugin `KnowledgeGraphAccessor`).
+    // (`TurnContextValue.graphReadScope` names the readers).
     const box = turnContext.current()?.graphReadScope;
     if (box) box.value = this.graphReadScopeFor(binding, input);
     return binding;

@@ -160,12 +160,15 @@ export interface PluginContext {
 
   /** OB-29-2 — namespaced knowledge-graph accessor. Present iff the
    *  manifest declares `permissions.graph.entity_systems` with at least
-   *  one namespace string AND a `knowledgeGraph` provider is registered.
-   *  Wraps the underlying `KnowledgeGraph` service with namespace-
-   *  validation: ingestEntities/ingestFacts calls whose `system` string
-   *  isn't in the manifest declaration throw `KgEntityNamespaceError`.
-   *  Read methods (searchTurns, findEntityCapturedTurns, getNeighbors)
-   *  pass through unchanged. */
+   *  one namespace that is not a kernel node namespace (ADR-0167). A
+   *  `knowledgeGraph` provider is not required for presence: it is resolved
+   *  when a call reaches the graph, which throws `KgServiceUnavailableError`
+   *  if none is registered. Entity and fact writes outside the declared
+   *  systems, and facts without a `fact:` id, throw
+   *  `KgEntityNamespaceError`. searchTurns,
+   *  findEntityCapturedTurns and getNeighbors are held to the turn's graph
+   *  read boundary and throw `GraphServiceRefusedError` (`no-boundary`) where
+   *  none is set (ADR-0040, ADR-0044). */
   readonly knowledgeGraph?: KnowledgeGraphAccessor;
 
   /** OB-29-3 — host-LLM accessor. Present iff the manifest declares
@@ -2058,11 +2061,11 @@ export class SubAgentBudgetExceededError extends Error {
 
 /**
  * Plugin-facing knowledge-graph accessor. Wraps the host's `knowledgeGraph`
- * service with namespace-validation on writes, and exposes a curated subset
- * of read methods. Plugins MUST declare their custom system namespaces in
- * `manifest.permissions.graph.entity_systems` to enable writes. `'odoo'` and
- * `'confluence'` are declared like any other system by the plugin that
- * writes them; the kernel's node namespaces (`'turn'`, `'session'`, …) are
+ * service with namespace-validation on writes, and exposes a curated,
+ * turn-bounded subset of read methods. Plugins MUST declare their custom
+ * system namespaces in `manifest.permissions.graph.entity_systems` to enable
+ * writes. `'odoo'` and `'confluence'` are declared like any other system by
+ * the plugin that writes them; the kernel's node namespaces (`'turn'`, `'session'`, …) are
  * never an entity system (ADR-0167).
  *
  * Why a wrapper?
@@ -2074,9 +2077,14 @@ export class SubAgentBudgetExceededError extends Error {
  *   3. Symmetric: parallels `SubAgentAccessor` (whitelist + permission
  *      errors) and `MemoryAccessor` (scope-isolation).
  *
- * Read methods (searchTurns, findEntityCapturedTurns, getNeighbors, stats)
- * pass through unchanged — read access is governed by `permissions.graph.reads`
- * which lives separately and is not yet enforced at the kernel boundary.
+ * Reads (ADR-0040, ADR-0044): searchTurns, findEntityCapturedTurns and
+ * getNeighbors answer only within the current turn's graph read boundary.
+ * Where no boundary is set (activation, jobs, routes, webhooks, a turn before
+ * the kernel bound it) they throw `GraphServiceRefusedError` (`no-boundary`);
+ * a boundary that admits nothing gives an empty result. Under a Privacy
+ * Shield, content of turns stored `unprotected` is left out. getNeighbors
+ * returns Turn nodes without colleague contributions (ADR-0390). `stats` is
+ * not bounded. `permissions.graph.reads` does not gate this accessor.
  */
 export interface KnowledgeGraphAccessor {
   /**
@@ -2096,15 +2104,18 @@ export interface KnowledgeGraphAccessor {
    */
   ingestFacts(facts: FactIngest[]): Promise<FactIngestResult>;
 
-  /** Full-text search over Turn nodes. Read-only, no namespace check. */
+  /** Full-text search over the Turn nodes the turn may see. Read-only, no
+   *  namespace check. */
   searchTurns(opts: SearchTurnsOptions): Promise<TurnSearchHit[]>;
 
-  /** Entity-anchored Turn lookup. Read-only, no namespace check. */
+  /** Entity-anchored Turn lookup, over the turns the turn may see. Read-only,
+   *  no namespace check. */
   findEntityCapturedTurns(
     opts: EntityCapturedTurnsOptions,
   ): Promise<EntityCapturedTurnsHit[]>;
 
-  /** Direct neighbours of a node. Read-only, no namespace check. */
+  /** The direct neighbours of a node that the turn may see. Read-only, no
+   *  namespace check. */
   getNeighbors(nodeId: string): Promise<GraphNode[]>;
 
   /** Coarse counts for the UI / sanity checks. */
@@ -2384,24 +2395,33 @@ export class RawModelServiceRefusedError extends Error {
 }
 
 /**
- * ADR-0044 — why the bounded form of a graph service refused a call:
+ * ADR-0044 — why a bounded graph service or accessor refused a call:
  *  - `kernel-only`: the method reads or changes data across users and agents
  *    (memorable knowledge, ACL audit, purges, topics, review queues,
- *    datasets, run traces). Only the kernel's own modules call it.
+ *    datasets, run traces, `entityRefBus.beginCollection`), or a plugin
+ *    without the raw service tried to `ctx.services.replace` a bounded one.
  *  - `no-boundary`: the method reads turns, sessions, neighbours, plans or
- *    processes, and no turn boundary is set (activation, jobs, routes, a
- *    webhook). Plugins read these only inside a turn.
- *  - `out-of-scope`: a plan read or write outside the turn's own
- *    conversation, or a process written into another agent's scope.
+ *    processes, or writes plans or processes, and no turn boundary is set
+ *    (activation, jobs, routes, a webhook). Plugins do this only inside a
+ *    turn.
+ *  - `out-of-scope`: a plan write outside the turn's own conversation (a plan
+ *    read there answers as missing), a plan call in a turn without a
+ *    conversation scope, a plan write on a plan that reads as missing where
+ *    the method has to read it first (under a Privacy Shield, or `deletePlan`
+ *    of an unknown plan), or a process write the turn may not make (another
+ *    agent's scope, or a context-bound turn).
  */
 export type GraphServiceRefusal = 'kernel-only' | 'no-boundary' | 'out-of-scope';
 
 /**
- * ADR-0044 — thrown by the bounded `knowledgeGraph@1` / `processMemory@1` /
- * `memoryStore@1` service a plugin resolves through `ctx.services.get`, and by
- * `topicClustering@1`, which is kernel-only for plugins. Inside a turn its
- * reads are held to the turn's graph read boundary (ADR-0040); this error is
- * for the calls the boundary cannot answer.
+ * ADR-0044 — thrown by the bounded `knowledgeGraph@1` / `processMemory@1`
+ * service a plugin resolves through `ctx.services.get`, by the
+ * `ctx.knowledgeGraph` reads, by `topicClustering@1` (kernel-only for
+ * plugins), by `entityRefBus@1.beginCollection` (ADR-0257), and by
+ * `ctx.services.replace` of a bounded service, `memoryStore` included. Inside
+ * a turn, reads are held to the turn's graph read boundary (ADR-0040); this
+ * error is for the calls the boundary cannot answer. A path refused by the
+ * bounded `memoryStore@1` is not this error: it throws `MemoryPathError`.
  */
 export class GraphServiceRefusedError extends Error {
   public readonly pluginId: string;
