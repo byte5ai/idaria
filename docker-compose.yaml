@@ -103,7 +103,12 @@ services:
       # same dev fallback (/data/.dev-credential-keychain.key), but a
       # separate trust domain — never reuse the VAULT_KEY value.
       CREDENTIAL_KEYCHAIN_KEY: ${CREDENTIAL_KEYCHAIN_KEY:-}
+      # `development` also relaxes the password policy for local accounts to
+      # 8 characters (ADR 0396); the middleware warns about that on every
+      # boot and in the admin UI. A deployment drops this override, or sets
+      # AUTH_PASSWORD_POLICY=strict in `.env`.
       NODE_ENV: ${NODE_ENV:-development}
+      AUTH_PASSWORD_POLICY: ${AUTH_PASSWORD_POLICY:-}
       # NB: `DEV_ENDPOINTS_ENABLED` (the session-gated /api/dev/graph +
       # /api/dev/memory dev mounts) is intentionally NOT hard-coded here. The
       # admin UI's Graph viewer depends on it. The routes need an operator

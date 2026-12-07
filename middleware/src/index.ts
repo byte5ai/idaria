@@ -452,6 +452,7 @@ import {
   resolveActiveProviderIds,
   shouldWarnEmptyAdminAllowlist,
 } from './auth/providerRegistry.js';
+import { createBootPasswordPolicy } from './auth/passwordPolicyBoot.js';
 import { LocalPasswordProvider } from './auth/providers/LocalPasswordProvider.js';
 import {
   ENTRA_PROVIDER_ID,
@@ -7031,11 +7032,23 @@ async function main(): Promise<void> {
     // this users table; every user write reloads the snapshot.
     humanNameDirectory.attach(userStore);
 
+    // ADR 0396 — the one password policy of this process, resolved before
+    // anything can set a password. Strict loads the shipped common-password
+    // list and stops the boot when it is missing.
+    const passwordPolicy = createBootPasswordPolicy({
+      configured: config.AUTH_PASSWORD_POLICY,
+      nodeEnv: process.env['NODE_ENV'],
+      publicBaseUrl: config.PUBLIC_BASE_URL,
+      log: (m) => console.log(m),
+      warn: (m) => console.warn(m),
+    });
+
     const bootstrapResult = await runAuthBootstrap({
       userStore,
       bootstrapEmail: config.ADMIN_BOOTSTRAP_EMAIL,
       bootstrapPassword: config.ADMIN_BOOTSTRAP_PASSWORD,
       bootstrapDisplayName: config.ADMIN_BOOTSTRAP_DISPLAY_NAME,
+      passwordPolicy,
       log: (m) => console.log(m),
     });
     // Operator authorisation for the /setup wizard (auth/setupToken.ts):
@@ -7059,7 +7072,9 @@ async function main(): Promise<void> {
     const providerCatalog = new ProviderCatalog();
     for (const id of requestedProviders) {
       if (id === 'local') {
-        providerCatalog.add(new LocalPasswordProvider(userStore));
+        providerCatalog.add(
+          new LocalPasswordProvider(userStore, { policy: passwordPolicy }),
+        );
       } else if (id === 'entra') {
         if (!oauthClient) {
           console.log(
@@ -7131,6 +7146,7 @@ async function main(): Promise<void> {
         sessions: sessionRevocation,
         ...(setupToken.token !== undefined ? { setupToken: setupToken.token } : {}),
         loginLimiter: loginGuard,
+        passwordPolicy,
         // #965 — explicit session renewal ("I'm still here"): re-checks the
         // principal, audits every renewal, bounded by an absolute cap from
         // the original sign-in.
@@ -7272,6 +7288,7 @@ async function main(): Promise<void> {
       createAdminUsersRouter({
         userStore,
         audit: adminAudit,
+        passwordPolicy,
         // #1765 — a deleted account takes its routines with it.
         // The account resolves to the person's routine owner ids (their
         // `idaria_user_id` cluster, when this is their only web login).
@@ -7326,6 +7343,7 @@ async function main(): Promise<void> {
         catalog: providerCatalog,
         settings: platformSettings,
         audit: adminAudit,
+        passwordPolicy,
       }),
     );
     console.log(
