@@ -1349,8 +1349,8 @@ Die Anfrage gewährt nichts; erst der Operator bestätigt pro Capability.
   `granted.kernel_capabilities` (deklariert ∩ gewährt), `orphaned_kernel_capabilities`,
   `kernel_capability_details` (Name + Tools), `missing[]` mit `kind: 'kernel_capability'`.
   PUT `{ kernel_capabilities: [...] }` ist die vollständige Menge (fehlender Eintrag = Widerruf);
-  nicht deklariert → 400 `runtime.kernel_capability_not_declared`, ohne Datenbank → 503
-  `runtime.kernel_capabilities_unavailable`. Audit `plugin.grants_change` mit
+  nicht deklariert → 400 `runtime.kernel_capability_not_declared`; ohne Datenbank scheitert
+  das Schreiben (500 `runtime.update_failed`, wie bei `public_paths`). Audit `plugin.grants_change` mit
   `kernel_capabilities` in `before`/`after`. Ein fehlender Grant lässt die Aktivierung nicht
   scheitern.
 - **Speicher:** Tabelle `plugin_kernel_capability_grants` (Migration 0137), Store
@@ -1365,10 +1365,12 @@ Die Anfrage gewährt nichts; erst der Operator bestätigt pro Capability.
   `adds_kernel_capabilities`, `details.kernel_capabilities`). Die Bestätigung gewährt nichts.
   Vor dem Tausch (Schritt `9a''`) löscht der Ingest alle Grants des Plugins außer denen für
   Capabilities, die beide Versionen deklarieren; bei einem nicht installierten Plugin alle.
-  Scheitert das Löschen, scheitert der Ingest (`package.grant_cleanup_failed`). Die Aktivierung
+  Scheitert das Löschen, scheitert der Ingest (409 `package.grant_cleanup_failed`). Eine
+  frische Installation löscht vor der Aktivierung alle Grants dieser Id (strikt). Die Aktivierung
   wiederholt die Bereinigung als Best Effort (`pruneUndeclaredKernelCapabilityGrants`, z. B.
   für gebündelte Module).
 - **Deinstallation** löscht alle Kernel-Capability-Grants des Plugins (`InstallService.purgeGrants`).
+  Der Sandbox-Container `plugin:<id>` bleibt bis zum Reaper stehen (Folgepunkt).
 
 ### Keyless-Provider werden wirklich geprüft (#1460)
 

@@ -547,6 +547,10 @@ export class InstallService {
     let hookError: ActivationFailure | undefined;
 
     try {
+      // ADR-0407 — a fresh install starts with no kernel-capability grant,
+      // whatever an earlier install under this id left behind (a purge at
+      // uninstall is best effort). Strict: a failure fails the install.
+      await this.deps.kernelCapabilityGrantStore?.revokeAllExcept(job.plugin_id, []);
       if (Object.keys(secrets).length > 0) {
         await this.deps.vault.setMany(job.plugin_id, secrets);
       }

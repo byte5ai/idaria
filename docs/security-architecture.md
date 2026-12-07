@@ -1439,8 +1439,11 @@ operator grants each capability for that plugin on its consent surface
 - What `kernel:sandbox` grants is code execution with the sandbox profile's network reach,
   wider than the plugin's own network permissions. The install step and the grants panel say
   so; the audit row records who granted it.
-- Inside an agent's call the agent's grants decide alone; the plugin's grant does not widen
-  them. Agent-bound kernel tools and `modelDispatchOnly` tools stay refused.
+- A call that runs for an agent whose envelope holds the plugin (or that a system module
+  names) is decided by that agent's grants alone; the plugin's grant does not widen them.
+  Code of a plugin inside the turn of an agent that does not hold it acts on its own account,
+  so its grant applies there, in its own sandbox. Agent-bound kernel tools and
+  `modelDispatchOnly` tools stay refused.
 - A granted sandbox call runs in a sandbox of the plugin's own: the kernel states the scope
   `plugin:<id>` itself, whatever turn the call runs in, and the prefix is reserved.
 

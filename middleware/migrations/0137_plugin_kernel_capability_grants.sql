@@ -12,8 +12,9 @@
 -- capability finds no row for it and stays ungranted until confirmed.
 --
 -- A row only counts while the installed manifest still declares its
--- capability; the kernel deletes rows that lost their declaration when it
--- reads them at activation, and every row of a plugin on uninstall.
+-- capability (the gate reads it per call). A version change keeps rows only
+-- for capabilities both versions declare (ingest), activation repeats that
+-- clean-up as a best effort, and uninstall and a fresh install drop them all.
 --
 -- Idempotent: the schema CI gate applies every file twice.
 

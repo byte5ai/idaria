@@ -1045,7 +1045,7 @@ async function main(): Promise<void> {
     serviceRegistry.get<Pool>('graphPool'),
   );
   // ADR-0407 — operator grants of kernel capabilities a plugin runs without an
-  // agent. One store for the runtimes (read at activation), the consent route
+  // agent. One store for the runtimes (read per call by the invoke gate), the consent route
   // (write), the install service (purge on uninstall) and the ingest (prune
   // on update). Late-bound like the two above.
   const kernelCapabilityGrantStore = createLazyKernelCapabilityGrantStore(() =>

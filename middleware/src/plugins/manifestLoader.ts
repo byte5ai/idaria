@@ -1089,7 +1089,7 @@ export function extractPermissions(
     // ADR-0407 — the kernel capabilities the plugin ASKS to run through
     // `ctx.tools.invoke` when the call runs for no agent (a job, a route).
     // A request only: operator consent is a separate, durable decision read
-    // from `plugin_kernel_capability_grants` at activation. An entry that is
+    // from `plugin_kernel_capability_grants` on each call. An entry that is
     // not a grantable capability is dropped with a warning — the safe
     // direction, one capability fewer, never one more.
     kernel_capabilities: parseKernelCapabilitiesDeclaration(permissions?.['kernel_capabilities'], pluginId),

@@ -166,6 +166,8 @@ function makeHarness(
     activationThrows?: string;
     /** ADR-0407 — declared kernel capabilities (never granted here). */
     declareCaps?: readonly string[];
+    /** ADR-0407 — kernel-capability grant rows on record before the install. */
+    capRows?: Set<string>;
     withHook?: boolean;
     afterActivate?: (agentId: string, harness: Harness) => Promise<void>;
   } = {},
@@ -218,6 +220,21 @@ function makeHarness(
     vault,
     sqlGrantStore: sqlStore,
     publicPathGrantStore: pathStore,
+    ...(opts.capRows
+      ? {
+          kernelCapabilityGrantStore: {
+            listForPlugin: () => Promise.resolve(new Set(opts.capRows)),
+            grant: () => Promise.resolve(),
+            revoke: () => Promise.resolve(false),
+            revokeAllForPlugin: () => Promise.resolve(0),
+            revokeAllExcept: (_id: string, keep: readonly string[]) => {
+              const removed = [...(opts.capRows ?? [])].filter((c) => !keep.includes(c));
+              for (const c of removed) opts.capRows?.delete(c);
+              return Promise.resolve(removed);
+            },
+          },
+        }
+      : {}),
     onUninstall: () => Promise.resolve(),
     ...(opts.withHook === false
       ? {}
@@ -550,6 +567,15 @@ void describe('#825 — errored and failed stay different answers', () => {
     const h = makeHarness({ grantSql: true, grantPath: true, declareCaps: ['kernel:sandbox'] });
     const job = await install(h);
     assert.equal(job.state, 'active');
+    assert.deepEqual(job.activation_state?.missing, [{ kind: 'kernel_capability', capability: 'kernel:sandbox' }]);
+  });
+
+  void it('ADR-0407: a fresh install starts with no kernel-capability grant an earlier install left', async () => {
+    const capRows = new Set(['kernel:sandbox']);
+    const h = makeHarness({ grantSql: true, grantPath: true, declareCaps: ['kernel:sandbox'], capRows });
+    const job = await install(h);
+    assert.equal(job.state, 'active');
+    assert.equal(capRows.size, 0);
     assert.deepEqual(job.activation_state?.missing, [{ kind: 'kernel_capability', capability: 'kernel:sandbox' }]);
   });
 

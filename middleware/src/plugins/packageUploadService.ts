@@ -661,10 +661,14 @@ export class PackageUploadService {
             );
           }
         } catch (err) {
+          console.error(
+            `[package-upload] ${plugin.id}: kernel-capability grant clean-up failed:`,
+            err instanceof Error ? err.message : String(err),
+          );
           return fail(
             'package.grant_cleanup_failed',
             `The kernel-capability grants of ${plugin.id} could not be brought in line with version ${plugin.version}; nothing was changed. Try again.`,
-            { cause: err instanceof Error ? err.message : String(err) },
+            undefined,
             { pluginId: plugin.id, toVersion: plugin.version },
           );
         }

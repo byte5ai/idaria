@@ -138,7 +138,8 @@ A grant survives a version change only for a capability both versions declare. W
 of a plugin is ingested, the kernel deletes, before it swaps the version in, every grant row
 of that plugin except those (`PackageUploadService.ingest`, step `9a''`); for a plugin that is
 not installed it deletes them all. A delete that fails fails the ingest
-(`package.grant_cleanup_failed`). So a version that drops a capability ends its grant, and a
+(409 `package.grant_cleanup_failed`; the installed version keeps running, with at most fewer
+grants). So a version that drops a capability ends its grant, and a
 row left over from an earlier version never answers a later request. Activation repeats the
 clean-up as a best effort (`pruneUndeclaredKernelCapabilityGrants`), which covers bundled
 modules whose version comes with the image.
@@ -177,7 +178,8 @@ widen any other case:
   runs through the same ingest and the same reading of the grant, so it can never grant a
   capability; at most it is refused or leaves the capability ungranted.
 - **Uninstall:** all of the plugin's kernel-capability grants are deleted with its other
-  grants and listed in the uninstall audit row. A reinstall asks again.
+  grants and listed in the uninstall audit row. A fresh install deletes every grant of its id
+  before it activates and fails if it cannot, so a reinstall asks again.
 - **Revoke:** the operator unticks the capability in the grants panel; the next call is
   refused.
 
