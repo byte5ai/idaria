@@ -777,7 +777,7 @@ import { ConsultationStore } from './consultation/consultationStore.js';
 import { AgentTeamStore } from './agentTeams/agentTeamStore.js';
 import { CoupledRooms } from './agentTeams/coupledRooms.js';
 import { teamPairsOf } from './agentTeams/teamView.js';
-import { OperatorInstallIntents } from './agentTeams/operatorInstallIntents.js';
+import { OperatorInstallIntents, operatorOfKernelInstall } from './agentTeams/operatorInstallIntents.js';
 import { TeamCoInvite } from './agentTeams/teamCoInvite.js';
 import { RoomAccess } from './agentTeams/roomAccess.js';
 import { RoomAccessIndex } from './agentTeams/roomAccessIndex.js';
@@ -1956,17 +1956,21 @@ async function main(): Promise<void> {
     // The note counts only while the kernel's own install into that room is
     // running or recorded. An install that failed left neither, so a person
     // who adds the agent there afterwards is not taken for the operator.
-    operatorWhoInstalled: async (agentId, channelType, rooms) => {
-      const operator = operatorInstallIntents.take(agentId, channelType, rooms);
-      if (operator === undefined) return undefined;
-      const wanted = new Set(rooms.map((room) => room.toLowerCase()));
-      const running = serviceRegistry
-        .get<OperatorTeamsProvisioningRunner>('teamsProvisioningJobRunner')
-        ?.runningTeamId(agentId);
-      if (running && wanted.has(running.toLowerCase())) return operator;
-      const installs = await serviceRegistry.get<OperatorTeamsInstallStore>('agentTeamsInstallStore')?.listForAgent(agentId);
-      return installs?.some((entry) => wanted.has(entry.teamId.toLowerCase())) ? operator : undefined;
-    },
+    operatorWhoInstalled: (agentId, channelType, rooms) =>
+      operatorOfKernelInstall(
+        operatorInstallIntents,
+        {
+          runningRoom: (id) =>
+            serviceRegistry.get<OperatorTeamsProvisioningRunner>('teamsProvisioningJobRunner')?.runningTeamId(id),
+          recordedRooms: async (id) =>
+            (await serviceRegistry.get<OperatorTeamsInstallStore>('agentTeamsInstallStore')?.listForAgent(id))?.map(
+              (entry) => entry.teamId,
+            ),
+        },
+        agentId,
+        channelType,
+        rooms,
+      ),
     identityOwnerFor: (channelType, channelKey) =>
       serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.identityOwnerFor(channelType, channelKey),
     agentById: (agentId) => {

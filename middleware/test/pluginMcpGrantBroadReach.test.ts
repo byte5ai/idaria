@@ -30,17 +30,19 @@ interface Harness {
   close(): Promise<void>;
 }
 
-async function harness(holders: string[]): Promise<Harness> {
+async function harness(holders: string[], instanceDefault?: string, leadForEveryone = false): Promise<Harness> {
   const audits: AuditEntryInput[] = [];
   const writes: string[] = [];
   const agents = [
     { id: 'a-sales', slug: 'sales', name: 'Sales', status: 'enabled' },
     { id: 'a-hr', slug: 'hr', name: 'HR', status: 'enabled' },
+    { id: 'a-lead', slug: 'management', name: 'Management', status: 'enabled', availableToEveryone: leadForEveryone },
   ];
   const rows = holders.map((agentId) => ({ agentId, pluginId: ODOO, config: {}, enabled: true }));
   const config = {
     listAgents: () => Promise.resolve(agents),
     listAllAgentPlugins: () => Promise.resolve(rows),
+    getAgentById: (id: string) => Promise.resolve(agents.find((a) => a.id === id)),
   } as unknown as ConfigStore;
   const graph = {
     listMcpServers: () => Promise.resolve([{ id: JIRA, name: 'jira', status: 'enabled', discoveredTools: [] }]),
@@ -71,9 +73,16 @@ async function harness(holders: string[]): Promise<Harness> {
     createAgentBuilderRouter({
       getConfigStore: () => config,
       getGraphStore: () => graph,
-      getRegistry: () => ({ reload: () => Promise.resolve() }) as unknown as OrchestratorRegistry,
+      getRegistry: () =>
+        ({ reload: () => Promise.resolve(), instanceDefaultSlug: () => instanceDefault }) as unknown as OrchestratorRegistry,
       listMcpPluginCandidates: () => [{ id: ODOO, name: 'Odoo', mcp: true, serversHint: [] }],
       getReachPluginSources: () => ({ catalog, installed }),
+      // ADR-0384 — sales is a member of management.
+      agentTeams: {
+        membersOf: () => Promise.resolve([]),
+        leadsOf: (agentId: string) =>
+          Promise.resolve(agentId === 'a-sales' ? [{ leadAgentId: 'a-lead', memberAgentId: 'a-sales' }] : []),
+      } as never,
       recordAudit: (entry) => {
         audits.push(entry);
         return Promise.resolve();
@@ -119,7 +128,7 @@ describe('#2054 — a plugin MCP grant is checked for every agent holding the pl
     assert.deepEqual(h.writes, [], 'nothing written');
 
     // ADR-0388 — the token is over the checks of every holder; another one holds the grant again.
-    const stale = await put(h, { pluginId: ODOO, mcpServerId: JIRA, confirmBroadReach: true, confirmToken: 'brc1:other' });
+    const stale = await put(h, { pluginId: ODOO, mcpServerId: JIRA, confirmBroadReach: true, confirmToken: 'brc2:other' });
     assert.equal(stale.status, 409);
     assert.equal(stale.json['staleConfirmation'], true);
     assert.equal(stale.json['confirmToken'], refused.json['confirmToken']);
@@ -145,5 +154,46 @@ describe('#2054 — a plugin MCP grant is checked for every agent holding the pl
     const ok = await put(h, { pluginId: ODOO, mcpServerId: JIRA });
     assert.equal(ok.status, 200);
     assert.deepEqual(h.audits.map((row) => row.action), ['mcp_server.plugin_grant_change']);
+  });
+
+  it('#2459 2h / ADR-0401 — the instance default holding the plugin is asked about like any holder', async () => {
+    h = await harness(['a-sales'], 'sales');
+    const refused = await put(h, { pluginId: ODOO, mcpServerId: JIRA });
+    assert.equal(refused.status, 409);
+    assert.deepEqual(refused.json['slugs'], ['sales']);
+    assert.equal(refused.json['error'], 'broad_reach_confirmation_required', 'a confirmation, not a base-only refusal');
+  });
+
+  it('#2459 2g — a confirmToken that is no string or too long answers 400, nothing written', async () => {
+    h = await harness(['a-sales']);
+    for (const confirmToken of [42, 'x'.repeat(201)]) {
+      const bad = await put(h, { pluginId: ODOO, mcpServerId: JIRA, confirmBroadReach: true, confirmToken });
+      assert.equal(bad.status, 400);
+      assert.equal(bad.json['error'], 'invalid_confirm_token');
+    }
+    assert.deepEqual(h.writes, []);
+  });
+
+  it('#2459 N6b — a member of a lead everyone may use: member_grant through the agent builder route', async () => {
+    h = await harness(['a-sales'], undefined, true);
+    const refused = await put(h, { pluginId: ODOO, mcpServerId: JIRA });
+    assert.equal(refused.status, 409);
+    const changes = refused.json['changes'] as { change: string; slug: string; leads?: string[]; exposed?: { grants: string[] }[] }[];
+    const memberGrant = changes.find((c) => c.change === 'member_grant');
+    assert.ok(memberGrant, 'the team check is named next to the broad one');
+    assert.equal(memberGrant.slug, 'sales');
+    assert.deepEqual(memberGrant.leads, ['management']);
+    assert.deepEqual(memberGrant.exposed?.[0]?.grants, [`plugin-mcp:${ODOO}/${JIRA}`]);
+    assert.deepEqual(h.writes, []);
+    const ok = await put(h, { pluginId: ODOO, mcpServerId: JIRA, confirmBroadReach: true, confirmToken: refused.json['confirmToken'] });
+    assert.equal(ok.status, 200);
+    assert.deepEqual(h.writes, [`${ODOO}->${JIRA}`]);
+    assert.ok(h.audits.some((a) => a.action === 'agent.broad_reach_grant'));
+  });
+
+  it('#2459 N6b — the lead not available to everyone: no team check', async () => {
+    h = await harness(['a-sales'], undefined, false);
+    const refused = await put(h, { pluginId: ODOO, mcpServerId: JIRA });
+    assert.deepEqual((refused.json['changes'] as { change: string }[]).map((c) => c.change), ['grant']);
   });
 });
