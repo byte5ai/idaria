@@ -1013,7 +1013,8 @@ export interface ToolRegistrationOptions {
    * not personal: status and refusal codes, operation names, technical host
    * or model names (`status`, `code`, `next_step`). Each entry names one
    * column of the result rows as the Privacy Shield sees them (`status`,
-   * `manager.name`); `[`, `,`, `;`, `:` and `/` are not allowed, entries
+   * `manager.name`); `[`, `]`, `,`, `;`, `:`, `/` and control or format
+   * characters are not allowed, entries
    * longer than 200 characters and more than 200 entries are dropped.
    *
    * A **proposal only**: on its own it changes nothing, the column stays

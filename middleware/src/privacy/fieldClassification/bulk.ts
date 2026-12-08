@@ -181,7 +181,7 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-function sendFailure(res: Response, err: unknown, label: string, code: string): void {
+export function sendFailure(res: Response, err: unknown, label: string, code: string): void {
   if (err instanceof ConfigEditConflict) {
     res.status(409).json(err.body);
     return;
@@ -400,7 +400,8 @@ export interface BatchResult {
 /**
  * Write `items` as ONE bulk batch: one config write under the plugin lock, a
  * batch row (the latest batch can be undone, `POST /bulk/:batchId/undo`),
- * decision `confirm` with the batch id — and `basis` (ADR 0430) — per field,
+ * decision `confirm` with the batch id — and the `basis` of `origin`
+ * (ADR 0430; the audit row also names the declaring plugin) — per field,
  * compare-and-set over the decision read, and one audit row per field. A
  * field covered meanwhile is skipped (`already_covered`), one decided anew
  * meanwhile (`stale`) loses its entry again. Shared by the bulk accept and
@@ -410,8 +411,9 @@ export async function applyConfirmBatch(
   ctx: BulkRouteContext,
   req: Request,
   items: readonly BatchItem[],
-  basis?: DecisionBasis,
+  origin: { readonly basis: DecisionBasis; readonly declaredBy?: string } | undefined = undefined,
 ): Promise<BatchResult> {
+  const basis = origin?.basis;
   const skipped: { id: string; reason: BulkSkipReason }[] = [];
   const added: BatchItem[] = [];
   const change = await ctx.editor.edit((before) => {
@@ -489,6 +491,7 @@ export async function applyConfirmBatch(
         entry: e.entry,
         plugin: change.guardId,
         ...(basis !== undefined ? { basis } : {}),
+        ...(origin?.declaredBy !== undefined ? { declaredBy: origin.declaredBy } : {}),
       },
     });
   }

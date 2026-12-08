@@ -36,8 +36,9 @@ export const MAX_DECLARED_FIELDS = 200;
 /** Longest declared column name that counts. */
 export const MAX_DECLARED_FIELD_LENGTH = 200;
 /** Characters a declared column must not hold: they belong to the setting's
- *  grammar (separators, `:` and `/` of a scoped entry) or to a nested path. */
-const FORBIDDEN_IN_COLUMN = /[[\],;:/\p{Cc}]/u;
+ *  grammar (separators, `:` and `/` of a scoped entry) or to a nested path,
+ *  or are control / format characters (bidi overrides, zero-width). */
+const FORBIDDEN_IN_COLUMN = /[[\],;:/\p{Cc}\p{Cf}]/u;
 const TRAILING_INDEX = /\[\d+\]$/u;
 
 /** One registered tool's declaration. */
@@ -107,11 +108,18 @@ export function declaredColumns(
   return out;
 }
 
+/**
+ * The declaration of a registered plugin tool — empty when it declares
+ * nothing (or nothing that counts), so a version that drops every column
+ * still flags what was taken over. A kernel tool (no agent id) and a tool
+ * that is not registered have none.
+ */
 function declarationOf(entry: DeclaringToolEntry | undefined): ToolDeclaration | undefined {
-  // Only a plugin's tool declares; a kernel tool has no agent id.
-  if (entry?.agentId === undefined || entry.nonPersonalFields === undefined) return undefined;
-  const fields = declaredColumns(entry.nonPersonalFields, entry.piiFields);
-  return fields.size > 0 ? { pluginId: entry.agentId, fields } : undefined;
+  if (entry?.agentId === undefined) return undefined;
+  return {
+    pluginId: entry.agentId,
+    fields: declaredColumns(entry.nonPersonalFields, entry.piiFields),
+  };
 }
 
 /** A lookup over the kernel's tool registry, read live on every call. */
@@ -119,14 +127,15 @@ export function declarationLookupFrom(source: DeclaringToolSource): DeclarationL
   return (toolName) => declarationOf(source.get(toolName));
 }
 
-/** Every plugin with at least one declaring tool: its tools and columns. */
+/** Every plugin with at least one tool that declares a column: its
+ *  declaring tools and their columns. */
 export function declaringPlugins(
   source: DeclaringToolSource,
 ): Map<string, { tools: Map<string, ReadonlySet<string>> }> {
   const out = new Map<string, { tools: Map<string, ReadonlySet<string>> }>();
   for (const entry of source.listEntries()) {
     const declaration = declarationOf(entry);
-    if (declaration === undefined) continue;
+    if (declaration === undefined || declaration.fields.size === 0) continue;
     const plugin = out.get(declaration.pluginId) ?? {
       tools: new Map<string, ReadonlySet<string>>(),
     };

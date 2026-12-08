@@ -53,21 +53,26 @@ decision while removing the hand work.
 - **Contract.** `ToolRegistrationOptions.nonPersonalFields?: readonly string[]` (plugin-api
   1.126.0), on `ctx.tools.register` and `registerHandler`, stored on the native tool registration.
   Each entry names one column of the result rows (`status`, `manager.name`). Entries holding `[`,
-  `]`, `,`, `;`, `:`, `/` or a control character, longer than 200 characters, beyond the first 200,
-  or listed in the same tool's `piiFields` do not count. Only a plugin's tool declares (a
-  registration with an agent id); a kernel tool has no declaration.
+  `]`, `,`, `;`, `:`, `/`, a control or a format character, longer than 200 characters, beyond the
+  first 200, or listed in the same tool's `piiFields` do not count. The kernel copies and freezes
+  the list at registration, so a plugin cannot change it after the operator has seen it. Only a
+  plugin's tool declares (a registration with an agent id); a kernel tool has no declaration.
 - **A proposal, never an effect.** The Privacy Shield never reads the declaration. A declared
   column stays masked until the operator acts. The page shows the declaration on the field
   (`declaredBy`, reason `plugin_declared`); the field's status stays the classifier's.
-- **Take-over per plugin.** `POST /admin/privacy/field-classification/declared/:pluginId/accept`
-  writes the scoped entry (`<tool>:<scope>/<column>`) for every declared field of the plugin's
-  registered tools whose live status is `suggested` or `needs_clarification` — including scope `-`,
-  whose `no_scope` cap the declaration answers. It is one bulk batch (ADR-0091: one config write
-  under the plugin lock, compare-and-set decisions, one audit row per field, undoable while it is
-  the latest batch); each decision records basis `plugin_declared`. Skipped, with a reason: fields
-  rated `personal`, fields the setting already covers, an admin's reject or keep-masked, a revoked
-  auto-approval. `GET …/declared` lists each declaring plugin with what a take-over would apply,
-  which fields need an override, and how many declared columns were never seen.
+- **Take-over per plugin.** `GET /admin/privacy/field-classification/declared` lists each
+  declaring plugin with the fields a take-over would apply (`openFields`), the fields that need an
+  override, the declared fields to review one by one, and how many declared columns were never
+  seen. `POST …/declared/:pluginId/accept {ids}` takes over exactly the fields the admin saw: the
+  scoped entry (`<tool>:<scope>/<column>`) for each listed field the plugin still declares and
+  whose live status is still `suggested` or `needs_clarification` — including scope `-`, whose
+  `no_scope` cap the declaration answers. It is one bulk batch (ADR-0091: one config write under
+  the plugin lock, compare-and-set decisions, one audit row per field naming the declaring plugin,
+  undoable while it is the latest batch); each decision records basis `plugin_declared`. Skipped,
+  with a reason: fields rated `personal`, fields whose sampled values were a name near-miss
+  (`detector_hit`: the admin confirms them one by one), fields the setting already covers, any
+  field an admin decided on before (reject, keep masked, revert, or a decision the field drifted
+  from), a revoked auto-approval, a field the plugin no longer declares.
 - **Override of a personal rating.** `POST …/:id/decision` with `action: confirm` and
   `override: true` releases a field whose status is `personal` (or a revoked auto-approval of a
   field that is personal now). Without the flag the confirm stays 409 `action_not_allowed`, now with
@@ -79,8 +84,10 @@ decision while removing the hand work.
 - **A plugin update changes the proposal, not the approval.** A newly declared column appears as a
   new proposal. A column a later version no longer declares keeps its entry, but a field taken over
   from the declaration shows `confirmed_conflict` with `declaration_withdrawn` until the operator
-  acknowledges (`confirm`, the approval becomes the operator's own) or reverts. Only while the
-  tool is registered: an inactive plugin says nothing about its columns. The decision basis lives
+  acknowledges (`confirm`, the approval becomes the operator's own) or reverts — also when the
+  new version declares nothing at all. Only while the tool is registered: an inactive plugin says
+  nothing about its columns. The flag is a live overlay: the list, `GET …/declared` and a
+  decision see it; the stored status, the nav badge and "new since your last visit" do not. The decision basis lives
   in `privacy_field_candidates.decision_basis` (migration 0146).
 - **Auto-approval is unchanged.** A declaration neither makes a field eligible for, nor excludes it
   from, the recompute's auto-approval (ADR-0091).
@@ -101,8 +108,11 @@ decision while removing the hand work.
 - 🔴 **Bad (accepted residual):** the override lets an operator clear a field the classifier rates
   personal, also a person-model field. The operator could already do this by typing an entry; the
   override makes it explicit and audited rather than new.
-- ⚪ **Neutral:** "N new since your last visit" counts a withdrawn declaration only once the
-  recompute next changes the field's stored status; the list itself shows it at once.
+- ⚪ **Neutral:** a withdrawn declaration shows on the page and in `GET …/declared`, not in the nav
+  badge or "N new since your last visit" (the recompute stores the status without the overlay).
+- 🔴 **Bad (accepted residual):** a take-over also applies declared fields the name detector could
+  not vet (`name_detector_unavailable`); without C1 nothing tells a structural column from one that
+  holds names, and the declaration is the operator's evidence.
 
 ## Pros and Cons of the Options
 

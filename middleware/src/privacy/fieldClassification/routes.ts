@@ -185,6 +185,14 @@ const ALLOWED_ACTIONS: Readonly<Record<FieldStatus, readonly AdminDecisionAction
   auto_revoked: ['confirm', 'reject', 'keep_masked'],
 };
 
+/** Reason codes the declaration overlay adds (ADR 0430): not why a field
+ *  is rated personal, so never listed as overridden. */
+const OVERLAY_REASON_CODES: ReadonlySet<FieldReason['code']> = new Set([
+  'plugin_declared',
+  'declaration_withdrawn',
+  'operator_override',
+]);
+
 /** Statuses whose field the setting already covers. */
 const COVERED_STATUSES: ReadonlySet<FieldStatus> = new Set([
   'confirmed',
@@ -727,7 +735,9 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
         before: {
           status: shownBefore.status,
           // The override names what it overrode: reason codes only.
-          ...(override ? { reasons: shownBefore.reasons.map((r) => r.code) } : {}),
+          ...(override
+            ? { reasons: shownBefore.reasons.map((r) => r.code).filter((code) => !OVERLAY_REASON_CODES.has(code)) }
+            : {}),
           ...(configChange !== undefined ? { [NON_PERSONAL_FIELDS_KEY]: configChange.before } : {}),
         },
         after: {

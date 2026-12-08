@@ -16,7 +16,7 @@ Additive (ADR 0430, #2588): `ToolRegistrationOptions.nonPersonalFields?: readonl
 result columns a tool declares not personal (status and refusal codes, operation names). A
 proposal only: the Privacy Shield never reads it, the column stays masked until an operator takes
 the plugin's declaration over on the field-classification page. A column also listed in
-`piiFields` is never proposed. Entries with `[ ] , ; : /`, longer than 200 characters or beyond the
+`piiFields` is never proposed. Entries with `[ ] , ; : /` or a control or format character, longer than 200 characters or beyond the
 first 200 do not count.
 
 ## 1.125.0 — 2026-12-08

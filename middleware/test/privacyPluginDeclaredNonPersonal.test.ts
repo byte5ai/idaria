@@ -202,6 +202,28 @@ async function items(): Promise<Map<string, ListItem>> {
 const npf = (): string => String(h?.registry.get(GUARD_ID)?.config['non_personal_fields'] ?? '');
 const acceptPath = (pluginId: string): string => `/declared/${encodeURIComponent(pluginId)}/accept`;
 
+interface PluginSummary {
+  pluginId: string;
+  open: number;
+  openFields: Array<{ id: string; fieldPath: string }>;
+  needsOverride: Array<{ id: string; status: string }>;
+  needsReview: Array<{ id: string }>;
+  covered: number;
+  withdrawn: number;
+  notSeenYet: number;
+}
+
+async function summaries(): Promise<PluginSummary[]> {
+  assert.ok(h);
+  return (await json<{ plugins: PluginSummary[] }>(await fetch(`${h.base}/declared`))).plugins;
+}
+
+/** What the page does: read the plugin's open fields, take exactly those over. */
+async function acceptOpen(pluginId = PLUGIN_ID): Promise<Response> {
+  const plugin = (await summaries()).find((p) => p.pluginId === pluginId);
+  return post(acceptPath(pluginId), { ids: (plugin?.openFields ?? []).map((f) => f.id) });
+}
+
 /** What the Privacy Shield does with a CRM write result under `config`. */
 function shieldSees(config: string): { code: string; status: string; digest: string } {
   const rule = nonPersonalFieldRule(parseNonPersonalFields(config).entries);
@@ -243,12 +265,12 @@ describe('ADR 0430 — declared columns are a proposal', () => {
     assert.ok(list.items.every((i) => i.declaredBy === null));
     const declared = await json<{ plugins: unknown[] }>(await fetch(`${h.base}/declared`));
     assert.deepEqual(declared.plugins, []);
-    assert.equal((await post(acceptPath(PLUGIN_ID))).status, 404);
+    assert.equal((await post(acceptPath(PLUGIN_ID), { ids: [USER_ID] })).status, 404);
   });
 
   it('reads only plain column names, at most the limit, and never a column the tool lists as PII', () => {
     const columns = declaredColumns(
-      ['status', ' code ', 'a:b', 'x/y', '[].z', 'p,q', '', 7, 'name', 'x'.repeat(201), 'ok\nno'],
+      ['status', ' code ', 'a:b', 'x/y', '[].z', 'p,q', '', 7, 'name', 'x'.repeat(201), 'ok\nno', 'bi\u202Edi', 'zw\u200Bsp'],
       [{ path: '[].name', idPath: '[].id' }],
     );
     assert.deepEqual([...columns].sort(), ['code', 'status']);
@@ -268,15 +290,16 @@ describe('ADR 0430 — taking a declaration over', () => {
     await sourceVerdict('personal', 'crm_lookup');
     const personal = await seed('status', 'crm_lookup');
 
-    const summary = await json<{ plugins: Array<Record<string, unknown>> }>(await fetch(`${h.base}/declared`));
-    assert.equal(summary.plugins.length, 1);
-    const plugin = summary.plugins[0]!;
-    assert.equal(plugin['pluginId'], PLUGIN_ID);
-    assert.equal(plugin['open'], 2);
-    assert.equal((plugin['needsOverride'] as unknown[]).length, 1);
-    assert.equal(plugin['notSeenYet'], 1, '`status` of crm_write was never seen');
+    const plugins = await summaries();
+    assert.equal(plugins.length, 1);
+    const plugin = plugins[0]!;
+    assert.equal(plugin.pluginId, PLUGIN_ID);
+    assert.equal(plugin.open, 2);
+    assert.deepEqual(plugin.openFields.map((f) => f.fieldPath).sort(), ['code', 'next_step']);
+    assert.deepEqual(plugin.needsOverride.map((f) => f.id), [personal.id]);
+    assert.equal(plugin.notSeenYet, 1, '`status` of crm_write was never seen');
 
-    const res = await post(acceptPath(PLUGIN_ID));
+    const res = await post(acceptPath(PLUGIN_ID), { ids: [...plugin.openFields.map((f) => f.id), personal.id] });
     assert.equal(res.status, 200);
     const body = await json<{
       batchId: string;
@@ -293,6 +316,7 @@ describe('ADR 0430 — taking a declaration over', () => {
     assert.equal(stored?.decision?.batchId, body.batchId);
     const audit = h.audits.find((a) => a['target'] === 'privacy-field:crm_write:-/code')!;
     assert.equal((audit['after'] as Record<string, unknown>)['basis'], 'plugin_declared');
+    assert.equal((audit['after'] as Record<string, unknown>)['declaredBy'], PLUGIN_ID);
     assert.equal((audit['before'] as Record<string, unknown>)['status'], 'needs_clarification');
 
     const seen = shieldSees(npf());
@@ -315,12 +339,68 @@ describe('ADR 0430 — taking a declaration over', () => {
     await seed('code', 'other_write');
     const reject = await post(`/${code.id}/decision`, { action: 'reject', fingerprint: code.fingerprint });
     assert.equal(reject.status, 200);
-    const body = await json<{ applied: unknown[]; skipped: Array<{ reason: string }> }>(
-      await post(acceptPath(PLUGIN_ID)),
+    assert.equal((await summaries()).find((p) => p.pluginId === PLUGIN_ID)?.open, 0);
+    const other = (await summaries()).find((p) => p.pluginId === OTHER_PLUGIN)!;
+    const body = await json<{ applied: unknown[]; skipped: Array<{ id: string; reason: string }> }>(
+      await post(acceptPath(PLUGIN_ID), { ids: [code.id, other.openFields[0]!.id] }),
     );
     assert.deepEqual(body.applied, []);
-    assert.deepEqual(body.skipped.map((s) => s.reason), ['admin_decided']);
+    assert.deepEqual(body.skipped, [
+      { id: code.id, reason: 'admin_decided' },
+      { id: other.openFields[0]!.id, reason: 'not_declared' },
+    ]);
     assert.equal(npf(), '');
+  });
+
+  it('applies only the fields the admin saw, and nothing the plugin declares after', async () => {
+    h = await makeHarness();
+    const code = await seed('code');
+    const step = await seed('next_step');
+    const res = await post(acceptPath(PLUGIN_ID), { ids: [code.id] });
+    assert.deepEqual(
+      (await json<{ applied: Array<{ id: string }> }>(res)).applied.map((a) => a.id),
+      [code.id],
+    );
+    assert.equal(npf(), 'crm_write:-/code');
+    assert.equal((await h.store.get(step.id))?.decision, null);
+    // Withdrawn between the dialog and the click: not taken over.
+    declare(h.tools, TOOL, PLUGIN_ID, ['code']);
+    const late = await json<{ applied: unknown[]; skipped: Array<{ reason: string }> }>(
+      await post(acceptPath(PLUGIN_ID), { ids: [step.id] }),
+    );
+    assert.deepEqual(late.applied, []);
+    assert.deepEqual(late.skipped.map((s) => s.reason), ['not_declared']);
+    assert.equal((await post(acceptPath(PLUGIN_ID), {})).status, 400, 'ids are required');
+    assert.equal((await post(acceptPath(PLUGIN_ID), { ids: ['nope'] })).status, 400);
+  });
+
+  it('skips a name near-miss and a field an admin reverted; the page lists the near-miss for review', async () => {
+    h = await makeHarness();
+    const near = await seed('next_step');
+    await h.store.saveClassification(near.id, {
+      relationModels: [],
+      relationInfoKnown: true,
+      status: 'needs_clarification',
+      reasons: [],
+      fingerprint: near.fingerprint,
+      sampleVerdict: { ...CLEAN, c1: 'near-miss' } as never,
+      computedAt: '2026-12-08T09:00:00.000Z',
+    });
+    const code = await seed('code');
+    await post(`/${code.id}/decision`, { action: 'confirm', fingerprint: code.fingerprint });
+    await post(`/${code.id}/decision`, { action: 'revert', fingerprint: code.fingerprint });
+    const plugin = (await summaries())[0]!;
+    assert.deepEqual(plugin.needsReview.map((f) => f.id), [near.id]);
+    assert.equal(plugin.open, 0);
+    const body = await json<{ applied: unknown[]; skipped: Array<{ id: string; reason: string }> }>(
+      await post(acceptPath(PLUGIN_ID), { ids: [near.id, code.id] }),
+    );
+    assert.deepEqual(body.applied, []);
+    assert.deepEqual(
+      body.skipped.map((s) => s.reason).sort(),
+      ['admin_decided', 'detector_hit'],
+    );
+    assert.equal(npf().trim(), '');
   });
 
   it('refuses a malformed plugin id', async () => {
@@ -357,7 +437,7 @@ describe('ADR 0430 — override of a personal rating', () => {
     const audit = h.audits.at(-1)!;
     assert.equal(audit['action'], 'privacy.field_override');
     assert.equal(audit['target'], 'privacy-field:crm_write:-/status');
-    assert.deepEqual((audit['before'] as Record<string, unknown>)['reasons'], ['haiku_personal', 'plugin_declared']);
+    assert.deepEqual((audit['before'] as Record<string, unknown>)['reasons'], ['haiku_personal'], 'overlay codes are not overridden reasons');
     assert.equal((audit['after'] as Record<string, unknown>)['basis'], 'operator_override');
     assert.equal((await h.store.get(status.id))?.decision?.basis, 'operator_override');
     assert.ok(!JSON.stringify(h.audits).includes('refused'), 'no value in the audit');
@@ -366,6 +446,27 @@ describe('ADR 0430 — override of a personal rating', () => {
     const revert = await post(`/${status.id}/decision`, { action: 'revert', fingerprint: status.fingerprint });
     assert.equal(revert.status, 200);
     assert.equal(npf().trim(), '');
+  });
+
+  it('a revoked auto-approval that is personal now takes the override too, and is listed for it', async () => {
+    h = await makeHarness();
+    await sourceVerdict('personal');
+    const code = await seed('code');
+    await h.store.saveDecision(
+      code.id,
+      { action: 'auto_revoke', fingerprint: code.fingerprint, byId: null, byEmail: null, at: '2026-12-08T09:00:00.000Z' },
+      'auto_revoked',
+    );
+    const plugin = (await summaries())[0]!;
+    assert.deepEqual(plugin.needsOverride, [
+      { id: code.id, toolName: TOOL, scope: '-', fieldPath: 'code', status: 'auto_revoked' },
+    ]);
+    const plain = await post(`/${code.id}/decision`, { action: 'confirm', fingerprint: code.fingerprint });
+    assert.equal(plain.status, 409);
+    const res = await post(`/${code.id}/decision`, { action: 'confirm', fingerprint: code.fingerprint, override: true });
+    assert.equal(res.status, 200);
+    assert.equal(npf(), 'crm_write:-/code');
+    assert.equal(h.audits.at(-1)?.['action'], 'privacy.field_override');
   });
 
   it('refuses override on a field that is not rated personal, and with another action', async () => {
@@ -386,7 +487,7 @@ describe('ADR 0430 — a plugin update withdraws a declared column', () => {
   it('flags the approval for review instead of keeping or dropping it silently', async () => {
     h = await makeHarness();
     const code = await seed('code');
-    await post(acceptPath(PLUGIN_ID));
+    assert.equal((await acceptOpen()).status, 200);
     assert.equal((await items()).get('code')?.status, 'confirmed');
 
     // The next plugin version declares `status` only.
@@ -396,8 +497,7 @@ describe('ADR 0430 — a plugin update withdraws a declared column', () => {
     assert.deepEqual(flagged.reasons[0], { code: 'declaration_withdrawn', pluginId: PLUGIN_ID });
     assert.equal(flagged.declaredBy, null);
     assert.equal(npf(), 'crm_write:-/code', 'the entry is not dropped silently');
-    const summary = await json<{ plugins: Array<Record<string, unknown>> }>(await fetch(`${h.base}/declared`));
-    assert.equal(summary.plugins[0]?.['withdrawn'], 1);
+    assert.equal((await summaries())[0]?.withdrawn, 1);
 
     // Deactivated plugin: it says nothing about its columns, no flag.
     const saved = h.tools.get(TOOL)!;
@@ -411,6 +511,17 @@ describe('ADR 0430 — a plugin update withdraws a declared column', () => {
     assert.equal((await json<{ item: ListItem }>(ack)).item.status, 'confirmed');
     assert.equal((await h.store.get(code.id))?.decision?.basis ?? null, null);
     assert.equal(npf(), 'crm_write:-/code');
+  });
+
+  it('flags it also when the new version declares nothing at all', async () => {
+    h = await makeHarness();
+    await seed('code');
+    await acceptOpen();
+    declare(h.tools, TOOL, PLUGIN_ID, undefined);
+    assert.equal((await items()).get('code')?.status, 'confirmed_conflict');
+    const plugin = (await summaries()).find((p) => p.pluginId === PLUGIN_ID);
+    assert.equal(plugin?.withdrawn, 1, 'the plugin stays listed while it has withdrawn fields');
+    assert.equal((await post(acceptPath(PLUGIN_ID), { ids: [USER_ID] })).status, 404);
   });
 
   it('a newly declared column shows up as a new proposal', async () => {
@@ -456,5 +567,11 @@ describe('ADR 0430 — the declaration rides the tool registration', () => {
     assert.equal(lookup(TOOL)?.pluginId, PLUGIN_ID);
     assert.deepEqual([...(lookup(TOOL)?.fields ?? [])].sort(), ['code', 'status'], 'a PII column is never proposed');
     assert.deepEqual([...(lookup('crm_memo')?.fields ?? [])], ['operation']);
+    // Frozen copy: the plugin cannot change what the operator reviews.
+    const own = ['status'];
+    ctx.tools.register({ ...spec, name: 'crm_other' } as never, async () => '{}', { nonPersonalFields: own });
+    own.push('contact');
+    assert.deepEqual(registry.get('crm_other')?.nonPersonalFields, ['status']);
+    assert.ok(Object.isFrozen(registry.get('crm_other')?.nonPersonalFields));
   });
 });

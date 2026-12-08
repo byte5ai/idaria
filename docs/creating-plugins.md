@@ -180,7 +180,7 @@ Feld-Klassifizierung die Erklärung des Plugins übernimmt (ein Klick je
 Plugin). Felder, die der Klassifizierer als personenbezogen einstuft, übernimmt
 die Sammel-Freigabe nicht. Eine Spalte, die auch in `piiFields` steht, wird nie
 vorgeschlagen. Einträge sind reine Spaltennamen der Ergebniszeilen (`status`,
-`manager.name`), ohne `[ ] , ; : /`. Streicht eine spätere Version eine
+`manager.name`), ohne `[ ] , ; : /` und ohne Steuer- oder Formatzeichen. Streicht eine spätere Version eine
 Spalte, bleibt die Freigabe bestehen und wird dem Operator zur Prüfung
 markiert. Nie Spalten mit Freitext oder Namen vorschlagen.
 
