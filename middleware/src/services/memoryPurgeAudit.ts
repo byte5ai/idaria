@@ -55,6 +55,29 @@ export interface MemoryPurgeCounts {
   workflowMessages?: number;
   /** ADR 0417 — result rows that changed under every purge pass and were not written. */
   workflowRowsSkipped?: number;
+  /** ADR 0426 — the plugin layer of a user purge. Planned: matching rows;
+   *  deleted: rows deleted plus rows anonymised. No value and no pseudonym is
+   *  ever part of these counts. */
+  pluginRows?: number;
+  pluginRowsAnonymized?: number;
+  /** Per plugin and table: the action and the rows (planned or done). */
+  pluginTables?: ReadonlyArray<{
+    readonly pluginId: string;
+    readonly table: string;
+    readonly action: 'delete' | 'anonymize';
+    readonly rows: number | null;
+    readonly withdrawn?: boolean;
+  }>;
+  /** Declared tables the purge skipped (contested, a column missing, …). */
+  pluginUnreachable?: ReadonlyArray<{ readonly pluginId: string; readonly table: string; readonly reason: string }>;
+  /** Plugins whose tables nobody declared (`plugin_data_undeclared`). */
+  pluginUndeclared?: ReadonlyArray<{ readonly pluginId: string; readonly tables: number }>;
+  /** Object-store files behind the rows (`teams_attachments`), and the keys
+   *  that stayed (outside the prefix, still referenced, delete failed). */
+  pluginFiles?: number;
+  pluginFilesLeft?: readonly string[];
+  /** Declared per-person memory paths of plugins (part of `scratch`). */
+  pluginMemoryPaths?: number;
 }
 
 export interface MemoryPurgeAuditStart {

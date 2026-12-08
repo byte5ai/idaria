@@ -1,0 +1,391 @@
+import { strict as assert } from 'node:assert';
+import { readFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { Pool } from 'pg';
+import type { SqlTableDeclaration } from '@idaria/plugin-api';
+
+import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator/src/registry/migrator.js';
+import {
+  createPersonDataDeclarationStore,
+  type PersonDataDeclarationStore,
+} from '../src/platform/personDataDeclarationStore.js';
+import { buildPersonValueSets } from '../src/services/personIdentityValues.js';
+import {
+  PluginDataPurgeError,
+  createPluginPersonDataLayer,
+  type PluginDataPlan,
+} from '../src/services/pluginPersonDataPurge.js';
+import { probePgTest } from './_helpers/pgTestDb.js';
+
+/**
+ * ADR 0426 on real Postgres: migration 0149, the declaration store and its
+ * version rule, and the plugin layer of a user purge — delete, anonymise
+ * with one pseudonym per run, jsonb paths, contested and unreachable tables,
+ * undeclared plugin tables, the kernel's own declarations for teams_* and
+ * dev_* with the attachment files, and the rollback of the whole layer when a
+ * statement fails. Runs in a schema of its own; needs a Postgres in
+ * `GRAPH_PG_TEST_URL` or `MEMORY_PG_TEST_URL` and skips without one.
+ */
+
+const { url: PG_URL, reachable: pgUp } = await probePgTest({
+  label: 'pluginPersonDataPurge',
+  vars: ['GRAPH_PG_TEST_URL', 'MEMORY_PG_TEST_URL'],
+});
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const MIGRATIONS_DIR = resolve(HERE, '..', 'migrations');
+const GRAPH_MIGRATIONS = resolve(HERE, '..', 'packages', 'harness-knowledge-graph-neon', 'src', 'migrations');
+const SCHEMA = `n0426_${String(process.pid)}`;
+
+// The person: fictional, with every form the fixtures store.
+const IDARIA_USER = '4c1d7e20-0000-4000-8000-00000000c0de';
+const AAD = 'aad1aad1-0000-4000-8000-0000000000a1';
+const EMAIL = 'lena.hartwig@example.test';
+const OTHER_AAD = 'aad2aad2-0000-4000-8000-0000000000a2';
+const PRINCIPAL = `user:${AAD}`;
+
+const sets = buildPersonValueSets({
+  idariaUserId: IDARIA_USER,
+  accountIds: [],
+  identities: [{ channelKind: 'teams', channelUserId: AAD }],
+  emails: [EMAIL],
+});
+
+const VOTES = '@fixture/votes';
+const OTHER = '@fixture/other';
+const VOTES_LEDGER = 'plg_fixture_votes_migrations';
+
+const votesTables: SqlTableDeclaration[] = [
+  {
+    name: 'plg_fixture_votes_ballots',
+    person: { keys: [{ column: 'voter', form: 'principal' }], action: 'delete' },
+  },
+  {
+    name: 'plg_fixture_votes_members',
+    person: {
+      keys: [
+        { column: 'principal_id', form: 'principal' },
+        { column: 'email', form: 'email' },
+      ],
+      action: 'anonymize',
+      set: { principal_id: 'pseudonym', display_name: { value: 'removed' }, email: null },
+      free_text: ['note'],
+    },
+  },
+  {
+    name: 'plg_fixture_votes_meetings',
+    person: {
+      keys: [
+        { column: 'state', json_path: ['organizer', 'aadObjectId'], form: 'aad_object_id' },
+        { column: 'state', json_path: ['attendees', '*', 'id'], form: 'idaria_user_id' },
+      ],
+      action: 'delete',
+    },
+  },
+  {
+    name: 'plg_fixture_votes_badcol',
+    person: { keys: [{ column: 'missing', form: 'email' }], action: 'delete' },
+  },
+  { name: 'fixture_shared_notes', person: { keys: [{ column: 'author', form: 'email' }], action: 'delete' } },
+  { name: 'plg_fixture_votes_runtime', person: 'none' },
+];
+
+class RecordingObjects {
+  deleted: string[] = [];
+  delete(key: string): Promise<void> {
+    this.deleted.push(key);
+    return Promise.resolve();
+  }
+}
+
+async function count(pool: Pool, sql: string, values: unknown[] = []): Promise<number> {
+  const res = await pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${sql}`, values);
+  return res.rows[0]?.n ?? 0;
+}
+
+describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () => {
+  let pool: Pool;
+  let store: PersonDataDeclarationStore;
+
+  before(async () => {
+    const bootstrap = new Pool({ connectionString: PG_URL, max: 1 });
+    await bootstrap.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
+    await bootstrap.query(`CREATE SCHEMA ${SCHEMA}`);
+    await bootstrap.query('CREATE EXTENSION IF NOT EXISTS pgcrypto');
+    await bootstrap.end();
+    pool = new Pool({ connectionString: PG_URL, max: 4, options: `-c search_path=${SCHEMA},public` });
+    await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
+    // CI applies every core migration twice: 0149 must be idempotent.
+    await pool.query(await readFile(resolve(MIGRATIONS_DIR, '0149_plugin_person_data_declarations.sql'), 'utf8'));
+    for (const file of ['0013_teams_attachments.sql', '0031_teams_conversation_refs.sql']) {
+      await pool.query(await readFile(resolve(GRAPH_MIGRATIONS, file), 'utf8'));
+    }
+    store = createPersonDataDeclarationStore(pool);
+  });
+
+  after(async () => {
+    await pool?.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`).catch(() => undefined);
+    await pool?.end();
+  });
+
+  it('PG: the version activated last wins; what it drops stays, withdrawn', async () => {
+    const base = { pluginId: '@fixture/versions', schemaName: null, ledger: null, personPaths: [] };
+    const a: SqlTableDeclaration = { name: 'plg_fixture_versions_a', person: 'none' };
+    const b: SqlTableDeclaration = { name: 'plg_fixture_versions_b', person: 'none' };
+    await store.record({ ...base, pluginVersion: '1.0.0', tables: [a, b], personPaths: ['fixture/{email}'] });
+    const second = await store.record({ ...base, pluginVersion: '2.0.0', tables: [a] });
+    assert.equal(second.withdrawn, 2);
+    let rows = (await store.list()).tables.filter((t) => t.pluginId === '@fixture/versions');
+    assert.deepEqual(
+      rows.map((t) => [t.table, t.pluginVersion, t.withdrawn]),
+      [
+        ['plg_fixture_versions_a', '2.0.0', false],
+        ['plg_fixture_versions_b', '1.0.0', true],
+      ],
+    );
+    assert.equal((await store.list()).paths.find((p) => p.template === 'fixture/{email}')?.withdrawn, true);
+    // A downgrade is an activation like any other.
+    await store.record({ ...base, pluginVersion: '1.0.0', tables: [a, b] });
+    rows = (await store.list()).tables.filter((t) => t.pluginId === '@fixture/versions');
+    assert.ok(rows.every((t) => !t.withdrawn && t.pluginVersion === '1.0.0'));
+    assert.equal(await store.withdrawAll('@fixture/versions'), 2);
+  });
+
+  describe('the purge layer', () => {
+    let plan: PluginDataPlan;
+    const objects = new RecordingObjects();
+    const layer = () =>
+      createPluginPersonDataLayer({
+        pool,
+        declarations: store,
+        knownPlugins: () => [{ id: VOTES, ledger: VOTES_LEDGER }],
+        objectStore: () => objects,
+        objectKeyPrefix: 'teams-attachments',
+        sharedSchema: SCHEMA,
+        log: () => undefined,
+      });
+
+    before(async () => {
+      await pool.query(`
+        CREATE TABLE plg_fixture_votes_migrations (filename text PRIMARY KEY, checksum text);
+        CREATE TABLE plg_fixture_votes_ballots (id serial PRIMARY KEY, voter text, meeting text);
+        CREATE TABLE plg_fixture_votes_members (id serial PRIMARY KEY, principal_id text NOT NULL,
+          email text, display_name text, note text);
+        CREATE TABLE plg_fixture_votes_meetings (id serial PRIMARY KEY, state jsonb);
+        CREATE TABLE plg_fixture_votes_badcol (id serial PRIMARY KEY, author text);
+        CREATE TABLE plg_fixture_votes_old (id serial PRIMARY KEY, voter text);
+        CREATE TABLE plg_fixture_votes_extra (id serial PRIMARY KEY, anything text);
+        CREATE TABLE fixture_shared_notes (id serial PRIMARY KEY, author text);
+      `);
+      await pool.query(
+        `INSERT INTO plg_fixture_votes_ballots (voter, meeting) VALUES ($1, 'm1'), ($1, 'm2'), ('user:someone-else', 'm1'), (upper($1), 'm3')`,
+        [PRINCIPAL],
+      );
+      await pool.query(
+        `INSERT INTO plg_fixture_votes_members (principal_id, email, display_name, note) VALUES
+           ($1, $2, 'Lena Hartwig', 'prefers mornings'), ('user:jonas', 'jonas.weber@example.test', 'Jonas Weber', 'n'),
+           ('user:legacy-row', upper($2), 'Lena H.', '')`,
+        [PRINCIPAL, EMAIL],
+      );
+      await pool.query(
+        `INSERT INTO plg_fixture_votes_meetings (state) VALUES
+           (jsonb_build_object('organizer', jsonb_build_object('aadObjectId', $1::text))),
+           (jsonb_build_object('attendees', jsonb_build_array(jsonb_build_object('id', 'x'), jsonb_build_object('id', $2::text)))),
+           (jsonb_build_object('attendees', 'not-an-array')),
+           (jsonb_build_object('organizer', jsonb_build_object('aadObjectId', $3::text)))`,
+        [AAD, IDARIA_USER, OTHER_AAD],
+      );
+      await pool.query(`INSERT INTO plg_fixture_votes_old (voter) VALUES ($1), ('user:jonas')`, [PRINCIPAL]);
+      await pool.query(`INSERT INTO fixture_shared_notes (author) VALUES ($1)`, [EMAIL]);
+      // Kernel tables of the two Hub plugins.
+      await pool.query(
+        `INSERT INTO teams_attachments (tenant, conversation_id, user_id, storage_key, file_name, content_type, size_bytes, sha256, source)
+         VALUES ('t', 'c1', $1, 'teams-attachments/t/c1/a.png', 'a.png', 'image/png', 1, 'h1', 'teams.file'),
+                ('t', 'c1', $1, 'teams-attachments/t/c1/kept.png', 'kept.png', 'image/png', 1, 'h2', 'teams.file'),
+                ('t', 'c1', upper($1), 'elsewhere/a.png', 'x.png', 'image/png', 1, 'h3', 'teams.file'),
+                ('t', 'c1', $2, 'teams-attachments/t/c1/other.png', 'o.png', 'image/png', 1, 'h4', 'teams.file')`,
+        [AAD, OTHER_AAD],
+      );
+      await pool.query(
+        `INSERT INTO generated_objects (storage_key, producer) VALUES ('teams-attachments/t/c1/kept.png', 'fixture')`,
+      );
+      await pool.query(
+        `INSERT INTO teams_conversation_refs (conversation_id, ref) VALUES
+           ('c-dm', jsonb_build_object('user', jsonb_build_object('aadObjectId', $1::text, 'name', 'Lena Hartwig'))),
+           ('c-other', jsonb_build_object('user', jsonb_build_object('aadObjectId', $2::text)))`,
+        [AAD, OTHER_AAD],
+      );
+      const repo = await pool.query<{ id: string }>(
+        `INSERT INTO dev_repos (owner, name, clone_url, credential_kind, credential_ref, created_by)
+         VALUES ('acme', 'site', 'https://example.test/acme/site.git', 'pat', 'repo/x', $1) RETURNING id`,
+        [EMAIL],
+      );
+      const job = await pool.query<{ id: string }>(
+        `INSERT INTO dev_jobs (repo_id, kind, brief, source, backend, created_by)
+         VALUES ($1, 'analyze', 'look at the login page', 'chat', 'local', $2) RETURNING id`,
+        [repo.rows[0]!.id, AAD],
+      );
+      await pool.query(
+        `INSERT INTO dev_job_gates (job_id, principal_kind, principal_ref, resolved_by)
+         VALUES ($1, 'user', $2, $3)`,
+        [job.rows[0]!.id, IDARIA_USER, AAD],
+      );
+      await pool.query(`INSERT INTO plugin_sql_grants (plugin_id, ledger, granted_by) VALUES ($1, $2, 'fixture')`, [
+        VOTES,
+        VOTES_LEDGER,
+      ]);
+      // v1 declared `plg_fixture_votes_old`; v2 (the current one) does not.
+      await store.record({
+        pluginId: VOTES,
+        pluginVersion: '1.0.0',
+        schemaName: null,
+        ledger: VOTES_LEDGER,
+        tables: [{ name: 'plg_fixture_votes_old', person: { keys: [{ column: 'voter', form: 'principal' }], action: 'delete' } }],
+        personPaths: [],
+      });
+      await store.record({ pluginId: VOTES, pluginVersion: '2.0.0', schemaName: null, ledger: VOTES_LEDGER, tables: votesTables, personPaths: [] });
+      await store.record({
+        pluginId: OTHER,
+        pluginVersion: '1.0.0',
+        schemaName: null,
+        ledger: null,
+        tables: [{ name: 'fixture_shared_notes', person: 'none' }],
+        personPaths: [],
+      });
+    });
+
+    it('PG: plans counts per table, what it cannot reach and what nobody declared', async () => {
+      plan = await layer().plan(sets);
+      const byTable = Object.fromEntries(plan.counts.map((c) => [c.table, c.rows]));
+      assert.equal(byTable['plg_fixture_votes_ballots'], 3, 'principal compared without case');
+      assert.equal(byTable['plg_fixture_votes_members'], 2, 'principal or e-mail');
+      assert.equal(byTable['plg_fixture_votes_meetings'], 2, 'organizer and array element');
+      assert.equal(byTable['plg_fixture_votes_old'], 1, 'a withdrawn declaration is still used');
+      assert.equal(byTable['teams_attachments'], 3);
+      assert.equal(byTable['teams_conversation_refs'], 1);
+      assert.equal(byTable['dev_jobs'], 1);
+      assert.equal(byTable['dev_job_gates'], 1);
+      assert.equal(byTable['dev_repos'], 1);
+      assert.deepEqual(
+        plan.unreachable.filter((u) => u.pluginId.startsWith('@fixture/')).map((u) => `${u.pluginId}/${u.table}:${u.reason}`).sort(),
+        // `@fixture/other` claims the table with `person: none`: it has
+        // nothing to skip, but its claim makes the table contested.
+        ['@fixture/votes/fixture_shared_notes:contested', '@fixture/votes/plg_fixture_votes_badcol:column_missing'],
+      );
+      assert.deepEqual(plan.undeclared.filter((u) => u.pluginId === VOTES), [{ pluginId: VOTES, tables: 1 }]);
+      assert.deepEqual(plan.freeText.find((f) => f.pluginId === VOTES), {
+        pluginId: VOTES,
+        table: 'plg_fixture_votes_members',
+        columns: ['note'],
+      });
+    });
+
+    it('PG: executes in one transaction, with one pseudonym, and deletes the files after the commit', async () => {
+      plan = await layer().plan(sets);
+      const outcome = await layer().execute(plan, sets);
+      assert.ok(outcome.rowsDeleted >= 3 + 2 + 1 + 3 + 1);
+      assert.equal(await count(pool, 'plg_fixture_votes_ballots'), 1);
+      assert.equal(await count(pool, 'plg_fixture_votes_meetings'), 2);
+      assert.equal(await count(pool, 'plg_fixture_votes_old'), 1);
+      // Contested: nobody touches it.
+      assert.equal(await count(pool, 'fixture_shared_notes'), 1);
+      // Group data keeps the row and loses the person.
+      const members = await pool.query<{ principal_id: string; email: string | null; display_name: string; note: string }>(
+        `SELECT principal_id, email, display_name, note FROM plg_fixture_votes_members ORDER BY id`,
+      );
+      assert.equal(members.rows[1]?.principal_id, 'user:jonas');
+      const pseudonym = members.rows[0]!.principal_id;
+      assert.match(pseudonym, /^purged:[A-Za-z0-9_-]{16,}$/);
+      assert.equal(members.rows[0]?.email, null);
+      assert.equal(members.rows[0]?.display_name, 'removed');
+      assert.equal(members.rows[2]?.principal_id, pseudonym, 'one pseudonym per run');
+      // dev_* is anonymised with the same pseudonym.
+      const job = await pool.query<{ created_by: string; brief: string }>('SELECT created_by, brief FROM dev_jobs');
+      assert.equal(job.rows[0]?.created_by, pseudonym);
+      const gate = await pool.query<{ principal_ref: string; resolved_by: string }>('SELECT principal_ref, resolved_by FROM dev_job_gates');
+      assert.deepEqual([gate.rows[0]?.principal_ref, gate.rows[0]?.resolved_by], [pseudonym, pseudonym]);
+      assert.equal((await pool.query<{ created_by: string }>('SELECT created_by FROM dev_repos')).rows[0]?.created_by, pseudonym);
+      // The pseudonym is written nowhere else.
+      assert.ok(!JSON.stringify(outcome).includes(pseudonym));
+      // Teams: rows gone, files deleted after the commit by the attachment
+      // rules — a key a kernel row still references and a key outside the
+      // prefix stay.
+      assert.equal(await count(pool, 'teams_attachments'), 1);
+      assert.equal(await count(pool, 'teams_conversation_refs'), 1);
+      assert.deepEqual(objects.deleted, ['teams-attachments/t/c1/a.png']);
+      assert.deepEqual([...outcome.filesLeft].sort(), ['elsewhere/a.png', 'teams-attachments/t/c1/kept.png']);
+      assert.equal(outcome.filesDeleted, 1);
+    });
+
+    it('PG: a failing statement rolls the whole layer back', async () => {
+      await pool.query(`
+        CREATE TABLE plg_fixture_fk_parents (id serial PRIMARY KEY, owner text);
+        CREATE TABLE plg_fixture_fk_children (id serial PRIMARY KEY,
+          parent int NOT NULL REFERENCES plg_fixture_fk_parents(id) ON DELETE RESTRICT);
+      `);
+      const parent = await pool.query<{ id: number }>(`INSERT INTO plg_fixture_fk_parents (owner) VALUES ($1) RETURNING id`, [EMAIL]);
+      await pool.query(`INSERT INTO plg_fixture_fk_children (parent) VALUES ($1)`, [parent.rows[0]!.id]);
+      await pool.query(`INSERT INTO plg_fixture_votes_ballots (voter, meeting) VALUES ($1, 'm9')`, [PRINCIPAL]);
+      // The failing plugin sorts after @fixture/votes; its author listed the parent first.
+      const scoped: PersonDataDeclarationStore = {
+        ...store,
+        list: async () => {
+          const all = await store.list();
+          return { tables: all.tables.filter((t) => t.pluginId === VOTES), paths: [] };
+        },
+      };
+      await store.record({
+        pluginId: '@fixture/zz-fk',
+        pluginVersion: '1.0.0',
+        schemaName: null,
+        ledger: null,
+        tables: [{ name: 'plg_fixture_fk_parents', person: { keys: [{ column: 'owner', form: 'email' }], action: 'delete' } }],
+        personPaths: [],
+      });
+      const both: PersonDataDeclarationStore = {
+        ...store,
+        list: async () => {
+          const all = await store.list();
+          return {
+            tables: all.tables.filter((t) => t.pluginId === VOTES || t.pluginId === '@fixture/zz-fk'),
+            paths: [],
+          };
+        },
+      };
+      const failing = createPluginPersonDataLayer({
+        pool,
+        declarations: both,
+        kernelDeclarations: {},
+        objectKeyPrefix: 'teams-attachments',
+        sharedSchema: SCHEMA,
+        log: () => undefined,
+      });
+      const failingPlan = await failing.plan(sets);
+      await assert.rejects(failing.execute(failingPlan, sets), (err: unknown) => {
+        assert.ok(err instanceof PluginDataPurgeError);
+        assert.equal(err.code, 'plugin_data_purge_failed');
+        assert.equal(err.table, 'plg_fixture_fk_parents');
+        assert.equal(err.sqlState, '23503');
+        assert.ok(!err.message.includes(EMAIL));
+        return true;
+      });
+      // @fixture/votes ran first and deleted its ballot; the rollback undid it.
+      assert.equal(await count(pool, 'plg_fixture_fk_parents'), 1);
+      assert.equal(await count(pool, `plg_fixture_votes_ballots WHERE voter = $1`, [PRINCIPAL]), 1);
+      // Without the failing plugin the same layer runs.
+      const ok = createPluginPersonDataLayer({
+        pool,
+        declarations: scoped,
+        kernelDeclarations: {},
+        objectKeyPrefix: 'teams-attachments',
+        sharedSchema: SCHEMA,
+      });
+      const outcome = await ok.execute(await ok.plan(sets), sets);
+      assert.ok(outcome.rowsDeleted >= 1);
+      assert.equal(await count(pool, `plg_fixture_votes_ballots WHERE voter = $1`, [PRINCIPAL]), 0);
+    });
+  });
+});

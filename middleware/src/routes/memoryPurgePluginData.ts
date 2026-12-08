@@ -1,0 +1,183 @@
+/**
+ * ADR 0426 — the plugin layer in the memory purge router: from the person the
+ * plan resolved to the value sets per identity form, the plugin tables and
+ * memory paths they reach, the counts the preview and the audit row carry,
+ * and the warnings for what the purge cannot reach.
+ *
+ * Kept out of `memoryPurge.ts` so the router reads as the order of layers.
+ */
+
+import type { MemoryStore } from '@idaria/plugin-api';
+
+import type { MemoryPurgeCounts } from '../services/memoryPurgeAudit.js';
+import {
+  buildPersonValueSets,
+  hasPersonValues,
+  selectorIdentity,
+  type PersonChannelIdentity,
+  type PersonValueSets,
+} from '../services/personIdentityValues.js';
+import type { PluginDataOutcome, PluginDataPlan, PluginPersonDataLayer } from '../services/pluginPersonDataPurge.js';
+import { resolvePersonPathTargets, type PersonPathDeclaration } from '../services/pluginPersonPaths.js';
+
+export interface PluginDataRouterDeps {
+  /** ADR 0426 — the plugin tables of a user purge. Absent without Postgres. */
+  pluginPersonData?: PluginPersonDataLayer;
+  /** ADR 0426 — declared per-person memory paths of plugins (stored, or read
+   *  from the installed manifests without Postgres). */
+  pluginPersonPaths?: () => Promise<readonly PersonPathDeclaration[]>;
+  /** The Entra object ids (sign-in `sub`) of these accounts, for the
+   *  `aad_object_id` form. */
+  accountAadObjectIds?: (accountIds: readonly string[]) => Promise<string[]>;
+}
+
+export interface PluginLayerPlan {
+  readonly values: PersonValueSets;
+  readonly data: PluginDataPlan | null;
+  readonly memoryTargets: readonly string[];
+  readonly memoryPerPlugin: Readonly<Record<string, number>>;
+}
+
+export interface PluginLayerInput {
+  readonly selector: string;
+  readonly idariaUserId?: string;
+  readonly identities: readonly PersonChannelIdentity[];
+  readonly accountIds: readonly string[];
+  readonly emails: readonly string[];
+}
+
+/** The plugin part of a `user`-axis plan; `null` when nothing names a person. */
+export async function planPluginLayer(
+  deps: PluginDataRouterDeps,
+  store: MemoryStore,
+  input: PluginLayerInput,
+): Promise<PluginLayerPlan | null> {
+  if (!deps.pluginPersonData && !deps.pluginPersonPaths) return null;
+  const fromSelector = selectorIdentity(input.selector);
+  const identities = [...input.identities, ...fromSelector];
+  const values = buildPersonValueSets({
+    ...(input.idariaUserId ? { idariaUserId: input.idariaUserId } : {}),
+    accountIds: input.accountIds,
+    identities,
+    emails: [...input.emails, ...fromSelector.map((i) => i.channelUserId).filter((id) => id.includes('@'))],
+    accountAadObjectIds:
+      input.accountIds.length > 0 && deps.accountAadObjectIds ? await deps.accountAadObjectIds(input.accountIds) : [],
+  });
+  if (!hasPersonValues(values)) return null;
+  const data = deps.pluginPersonData ? await deps.pluginPersonData.plan(values) : null;
+  const paths = deps.pluginPersonPaths ? await deps.pluginPersonPaths() : [];
+  const memory = await resolvePersonPathTargets(store, paths, values);
+  return { values, data, memoryTargets: memory.targets, memoryPerPlugin: memory.perPlugin };
+}
+
+/** The planned counts of the plugin layer, for the preview and the audit row. */
+export function plannedPluginCounts(plan: PluginLayerPlan | null): Partial<MemoryPurgeCounts> {
+  if (!plan) return {};
+  const data = plan.data;
+  const memoryPaths = plan.memoryTargets.length;
+  if (!data) return memoryPaths > 0 ? { pluginMemoryPaths: memoryPaths } : {};
+  return {
+    pluginRows: data.counts.reduce((sum, c) => sum + (c.rows ?? 0), 0),
+    pluginTables: [...data.counts],
+    pluginUnreachable: [...data.unreachable],
+    pluginUndeclared: [...data.undeclared],
+    pluginFiles: data.counts
+      .filter((c) => data.targets.some((t) => t.objectKeyColumn && t.table === c.table && t.pluginId === c.pluginId))
+      .reduce((sum, c) => sum + (c.rows ?? 0), 0),
+    pluginMemoryPaths: memoryPaths,
+  };
+}
+
+/** What the executed plugin layer did, for the result and the audit row. */
+export function executedPluginCounts(
+  plan: PluginLayerPlan,
+  outcome: PluginDataOutcome | null,
+): Partial<MemoryPurgeCounts> {
+  const memory = { pluginMemoryPaths: plan.memoryTargets.length };
+  if (!outcome || !plan.data) return memory;
+  return {
+    ...memory,
+    pluginRows: outcome.rowsDeleted + outcome.rowsAnonymized,
+    pluginRowsAnonymized: outcome.rowsAnonymized,
+    pluginTables: [...outcome.tables],
+    pluginUnreachable: [...plan.data.unreachable],
+    pluginUndeclared: [...plan.data.undeclared],
+    pluginFiles: outcome.filesDeleted,
+    ...(outcome.filesLeft.length > 0 ? { pluginFilesLeft: [...outcome.filesLeft] } : {}),
+  };
+}
+
+export interface PluginWarning {
+  code: 'plugin_data_undeclared' | 'plugin_data_unreachable' | 'plugin_free_text_not_searched' | 'plugin_files_left';
+  params: Record<string, string>;
+}
+
+/** What the purge cannot reach, said out loud (ADR 0426 D3, D4, D6). */
+export function pluginWarnings(counts: MemoryPurgeCounts, plan: PluginLayerPlan | null): PluginWarning[] {
+  const warnings: PluginWarning[] = [];
+  const undeclared = counts.pluginUndeclared ?? [];
+  if (undeclared.length > 0) {
+    warnings.push({
+      code: 'plugin_data_undeclared',
+      params: {
+        count: String(undeclared.length),
+        plugins: undeclared.map((p) => `${p.pluginId} (${String(p.tables)})`).join(', '),
+      },
+    });
+  }
+  const unreachable = counts.pluginUnreachable ?? [];
+  if (unreachable.length > 0) {
+    warnings.push({
+      code: 'plugin_data_unreachable',
+      params: {
+        count: String(unreachable.length),
+        tables: unreachable.map((u) => `${u.pluginId}/${u.table} (${u.reason})`).join(', '),
+      },
+    });
+  }
+  const freeText = plan?.data?.freeText ?? [];
+  if (freeText.length > 0) {
+    warnings.push({
+      code: 'plugin_free_text_not_searched',
+      params: { tables: freeText.map((f) => `${f.pluginId}/${f.table}: ${f.columns.join(', ')}`).join('; ') },
+    });
+  }
+  if ((counts.pluginFilesLeft?.length ?? 0) > 0) {
+    warnings.push({ code: 'plugin_files_left', params: { count: String(counts.pluginFilesLeft?.length ?? 0) } });
+  }
+  return warnings;
+}
+
+/** The `pluginData` block of the preview response. */
+export function pluginPreviewBody(counts: MemoryPurgeCounts, plan: PluginLayerPlan | null): Record<string, unknown> {
+  if (!plan) return {};
+  return {
+    pluginData: {
+      rowCount: counts.pluginRows ?? 0,
+      tables: counts.pluginTables ?? [],
+      unreachable: counts.pluginUnreachable ?? [],
+      undeclared: counts.pluginUndeclared ?? [],
+      freeText: plan.data?.freeText ?? [],
+      fileCount: counts.pluginFiles ?? 0,
+      memoryPathCount: plan.memoryTargets.length,
+      memoryPaths: plan.memoryPerPlugin,
+    },
+  };
+}
+
+/** The `pluginData` block of the delete response. */
+export function pluginDeleteBody(deleted: MemoryPurgeCounts, plan: PluginLayerPlan | null): Record<string, unknown> {
+  if (!plan) return {};
+  return {
+    pluginData: {
+      rowsDeleted: (deleted.pluginRows ?? 0) - (deleted.pluginRowsAnonymized ?? 0),
+      rowsAnonymized: deleted.pluginRowsAnonymized ?? 0,
+      tables: deleted.pluginTables ?? [],
+      unreachable: deleted.pluginUnreachable ?? [],
+      undeclared: deleted.pluginUndeclared ?? [],
+      filesDeleted: deleted.pluginFiles ?? 0,
+      filesLeft: deleted.pluginFilesLeft?.length ?? 0,
+      memoryPathsDeleted: deleted.pluginMemoryPaths ?? 0,
+    },
+  };
+}
