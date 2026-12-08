@@ -515,6 +515,9 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         history,
         viewer: req.session?.sub ?? 'operator',
         ...(locale ? { locale } : {}),
+        // The builder's directory searches count against the same per-operator
+        // budget as GET /people.
+        allowPeopleSearch: () => peopleRateAllow(req.session?.sub ?? req.ip ?? 'anonymous'),
       });
       res.json(result);
     } catch (err) {

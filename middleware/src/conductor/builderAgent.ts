@@ -44,15 +44,22 @@ import {
   collectTemplatePersonSuggestions,
   isUnresolvedUserRef,
   personQuestions,
-  personQuestionText,
+  turnPeopleSearch,
   type ConductorPeopleSearch,
+  type PersonQuestion,
   type PersonSuggestion,
   type TemplatePersonSuggestion,
 } from './builderPeople.js';
 import { actionCatalogId, type ActionCatalogEntry } from './mcpActionInvoker.js';
 
 export type { MissingCapability } from './builderCapabilities.js';
-export type { ConductorPeopleSearch, PersonCandidate, PersonSuggestion, TemplatePersonSuggestion } from './builderPeople.js';
+export type {
+  ConductorPeopleSearch,
+  PersonCandidate,
+  PersonQuestion,
+  PersonSuggestion,
+  TemplatePersonSuggestion,
+} from './builderPeople.js';
 
 // Bound the builder's LLM turn so a hung orchestrator can't hang the HTTP request (the retry would
 // otherwise be two un-timed sequential calls). Mirrors realStepEffects' withTimeout — a 6th copy;
@@ -87,9 +94,12 @@ export interface ConductorBuilderTurnInput {
   /** viewer identity for the template-catalog digest (#478 B4) — same source as
    *  every other viewer-scoped template read (`req.session?.sub ?? 'operator'`). */
   viewer?: string;
-  /** the operator's UI language (`de`, `en`, …) for the kernel's own sentences
-   *  in the reply; absent, the language of `message` is guessed. */
+  /** the operator's UI language (`de`, `en`, …) for `personQuestions[].text`;
+   *  absent, the language of `message` is guessed. */
   locale?: string;
+  /** asked before each directory search of the turn (the operator's `/people`
+   *  rate limit); `false` = that search is skipped like an unanswered one. */
+  allowPeopleSearch?: () => boolean;
 }
 
 /** A template the builder agent suggests for the current conversation (#478 B4).
@@ -133,6 +143,11 @@ export interface ConductorBuilderTurnResult {
   /** directory candidates for the `personNames` of the template proposals;
    *  `similar` candidates are a question, never a mapping. ADDITIVE: absent when none. */
   templatePersonSuggestions?: TemplatePersonSuggestion[];
+  /** names the directory knows only as something close, or not at all — a
+   *  question for the operator UI ("Meinst du …?"). Kept OUT of `reply`: the
+   *  reply returns to the model with the chat history, and directory names
+   *  must not reach it. ADDITIVE: absent when none. */
+  personQuestions?: PersonQuestion[];
 }
 
 /** Thrown when no Agent (orchestrator) is available to drive the builder — surfaced as 503. */
@@ -235,6 +250,12 @@ export class ConductorBuilderAgent {
     }
     const digest = templateDigest(catalog);
 
+    // One directory search per distinct query for the whole turn (both attempts
+    // share it), each counted against the operator's `/people` rate limit.
+    const peopleSearch = this.deps.searchPeople
+      ? turnPeopleSearch(this.deps.searchPeople, input.allowPeopleSearch)
+      : undefined;
+
     // Capability awareness — best-effort reads. A failing action/agent list degrades to
     // "no capability check this turn" (never a failed turn, never everything-is-missing).
     const known = await this.readKnownIds();
@@ -287,26 +308,24 @@ export class ConductorBuilderAgent {
       // prefill vetted against declared slots + live KnownRefs, ≤3 survive.
       const proposals = filterTemplateProposals(parsed.templateProposals, catalog, templateRefs);
       const missing = collectMissingCapabilities(applyRes.graph, known);
-      const people = await this.suggestPeople(applyRes.graph);
-      const templatePeople = await this.suggestTemplatePeople(proposals);
-      // The model never sees directory data, so a name the directory knows only
-      // as something close ("Quasst" → "Quast") is asked about by the kernel.
-      const questions = personQuestions([...people, ...templatePeople]);
-      const baseReply = parsed.reply || text.trim();
-      const reply = questions.length > 0
-        ? `${baseReply}${baseReply ? '\n\n' : ''}${personQuestionText(questions, replyLanguage(input.locale, input.message))}`
-        : baseReply;
+      const people = await this.suggestPeople(applyRes.graph, peopleSearch);
+      const templatePeople = await this.suggestTemplatePeople(proposals, peopleSearch);
+      // Directory data never reaches the model: a name the directory knows only
+      // as something close ("Quasst" → "Quast") becomes a question for the UI,
+      // not a sentence in the reply (which returns with the chat history).
+      const questions = personQuestions([...people, ...templatePeople], replyLanguage(input.locale, input.message));
 
       const result: ConductorBuilderTurnResult = {
         graph: applyRes.graph,
         patches: parsed.patches,
-        reply,
+        reply: parsed.reply || text.trim(),
         validation,
         applyErrors: applyRes.errors,
         ...(proposals.length > 0 ? { templateProposals: proposals } : {}),
         ...(missing.length > 0 ? { missingCapabilities: missing } : {}),
         ...(people.length > 0 ? { personSuggestions: people } : {}),
         ...(templatePeople.length > 0 ? { templatePersonSuggestions: templatePeople } : {}),
+        ...(questions.length > 0 ? { personQuestions: questions } : {}),
       };
       const score = (parsed.ok ? 4 : 0) + (validation.ok ? 2 : 0) + (applyRes.errors.length === 0 ? 1 : 0);
       if (!best || score > best.score) best = { result, score };
@@ -343,10 +362,13 @@ export class ConductorBuilderAgent {
   }
 
   /** Directory candidates for names in template proposals; a failing directory yields none. */
-  private async suggestTemplatePeople(proposals: readonly TemplateProposal[]): Promise<TemplatePersonSuggestion[]> {
-    if (!this.deps.searchPeople || !proposals.some((p) => p.personNames)) return [];
+  private async suggestTemplatePeople(
+    proposals: readonly TemplateProposal[],
+    search: ConductorPeopleSearch | undefined,
+  ): Promise<TemplatePersonSuggestion[]> {
+    if (!search || !proposals.some((p) => p.personNames)) return [];
     try {
-      return await collectTemplatePersonSuggestions(proposals, this.deps.searchPeople);
+      return await collectTemplatePersonSuggestions(proposals, search);
     } catch (err) {
       this.deps.log?.(`[conductor] builder: people directory unavailable — no template person suggestions this turn (${err instanceof Error ? err.message : String(err)})`);
       return [];
@@ -354,10 +376,10 @@ export class ConductorBuilderAgent {
   }
 
   /** Person suggestions for unresolved `user` principals; a failing directory yields none. */
-  private async suggestPeople(graph: WorkflowGraph): Promise<PersonSuggestion[]> {
-    if (!this.deps.searchPeople) return [];
+  private async suggestPeople(graph: WorkflowGraph, search: ConductorPeopleSearch | undefined): Promise<PersonSuggestion[]> {
+    if (!search) return [];
     try {
-      return await collectPersonSuggestions(graph, this.deps.searchPeople);
+      return await collectPersonSuggestions(graph, search);
     } catch (err) {
       this.deps.log?.(`[conductor] builder: people directory unavailable — no person suggestions this turn (${err instanceof Error ? err.message : String(err)})`);
       return [];
@@ -510,11 +532,12 @@ function filterPersonNames(raw: unknown, manifest: TemplateManifest): Record<str
   return Object.keys(kept).length > 0 ? kept : undefined;
 }
 
-/** The language of the kernel's own sentences in a reply: the UI locale, else a
- *  guess from the operator's message (German markers), else English. */
+/** The language of the kernel's own sentences (`personQuestions[].text`): the UI
+ *  locale, else a guess from the operator's message, else English. The German
+ *  markers avoid words English shares ("an", "die"). */
 export function replyLanguage(locale: string | undefined, message: string): 'de' | 'en' {
   if (locale) return locale.toLowerCase().startsWith('de') ? 'de' : 'en';
-  return /[äöüß]|\b(und|der|die|das|nicht|nach|bitte|eine?|mit|für|an)\b/i.test(message) ? 'de' : 'en';
+  return /[äöüß]|\b(und|der|das|nicht|nach|bitte|eine?|mit|für|wenn|oder|ist)\b/i.test(message) ? 'de' : 'en';
 }
 
 /** Keep only prefill guesses that would survive the instantiate form: declared slot
@@ -612,7 +635,7 @@ function buildPrompt(
           'If one or more catalog templates clearly fit the request, ALSO include a "templateProposals" array (max 3) in your JSON object:',
           '  "templateProposals": [ { "templateId": "<id from the catalog above>", "version": <its catalog version>, "reason": "<one short user-facing sentence>", "prefill": { "<kind>": { "<slot key>": "<value>" }, "text": { "<text key>": "<string>" } }, "people": { "<people slot key>": "<person name>" } } ]',
           "  prefill kinds are 'agents'|'actions'|'roles'|'events'|'channels'|'text'; values are best-effort guesses from the conversation — partial or an empty {} is fine.",
-          "  Never put a person into prefill. If the user named a person for a people slot, put the NAME exactly as the user wrote it into \"people\" (e.g. \"people\": { \"escalation\": \"Henrike Quast\" }); the system looks it up in the company directory and the operator picks. Never invent an address and never claim the person was found.",
+          "  Never put a person into prefill. If the user named a person for a people slot, put the NAME exactly as the user wrote it into \"people\" (e.g. \"people\": { \"escalation\": \"Jana Beispiel\" }); the system looks it up in the company directory and the operator picks. Never invent an address and never claim the person was found.",
           '  Never propose ids that are not in the catalog above, and do not rebuild a proposed template step-by-step with patches.',
           '',
         ]
@@ -652,7 +675,7 @@ function buildPrompt(
     renderKnownIdsBlock('KNOWN AGENT SLUGS (for agent steps)', known.agentIds),
     'If unsure which Agent should run a step, pick the closest one from KNOWN AGENT SLUGS and say in your reply which one you chose.',
     'If the user needs a capability that is NOT in KNOWN ACTION IDS (e.g. a system like Pleo, Jira, Odoo), STILL add the action step with a short descriptive actionId of the form <system>.<verb> (e.g. pleo.list_missing_receipts) and say in your reply that this connector is not connected yet — the operator can connect it inline. Never ask the user for connector details.',
-    "For a human step with principal kind 'user' whose address you do not know, put the person's NAME exactly as the user wrote it into ref (e.g. 'Henrike Quast'); the system resolves names against the company directory. Never ask the user for a Teams or email address.",
+    "For a human step with principal kind 'user' whose address you do not know, put the person's NAME exactly as the user wrote it into ref (e.g. 'Jana Beispiel'); the system resolves names against the company directory. Never ask the user for a Teams or email address.",
     '#1698 — EVERY transition out of a human step needs a guard, and the rejection needs a path of its own: guard the approval path with {"op":"eq","path":"stepResult.approved","value":true} and add a second transition guarded on value:false that leads somewhere sensible (a notifying agent step, or a terminal step). A transition with no guard is never taken on a rejection, so an approval step with only an unguarded transition leaves a refused run stuck. Use {"op":"always"} only when BOTH outcomes deliberately go to the same step.',
     '',
     ...templateBlock,
