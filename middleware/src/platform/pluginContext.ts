@@ -105,6 +105,7 @@ import { pluginLlmUsageSource, recordPluginLlmUsage } from './pluginLlmUsage.js'
 import { shieldPluginLlmCall } from './pluginLlmPrivacy.js';
 import { builtinClassDefault } from './builtinLlmProviders.js';
 import type { NativeToolRegistry } from '@idaria/orchestrator';
+import { refuseUnenforcedAccessScope } from './accessScopeRegistration.js';
 import type { PluginRouteRegistry } from './pluginRouteRegistry.js';
 import type { NotificationRouter } from './notificationRouter.js';
 import type { UiRouteCatalog } from './uiRouteCatalog.js';
@@ -318,6 +319,15 @@ export function buildResolutionChain(
 
   visit(agentId);
   return chain;
+}
+
+/**
+ * ADR 0430 — a copy of a tool's `nonPersonalFields`, frozen at
+ * registration: the plugin cannot change what the operator reviews after
+ * the tool is registered. Anything that is not an array declares nothing.
+ */
+function frozenDeclaration(fields: unknown): readonly string[] {
+  return Object.freeze(Array.isArray(fields) ? fields.filter((f): f is string => typeof f === 'string') : []);
 }
 
 export function createPluginContext(
@@ -769,6 +779,8 @@ export function createPluginContext(
   const tools: ToolsAccessor = {
     register(spec, handler, options) {
       assertMayRegisterToolName(agentId, spec.name, bundled, 'register');
+      // ADR 0424 — never run a tool unchecked that asked for a scope.
+      refuseUnenforcedAccessScope(agentId, 'tool', spec.name, options?.accessScope);
       // OB-77 — domain priority: spec-level override (rare, plugins
       // contributing tools across domains) > manifest-level (`ctx.domain`).
       // Always defined here because `domain` is non-optional on PluginContext.
@@ -801,6 +813,11 @@ export function createPluginContext(
         // Spec 2042 §5.10 — the tool's declared PII fields, handed to the
         // Privacy Shield with every interned result of this tool.
         ...(options?.piiFields !== undefined ? { piiFields: options.piiFields } : {}),
+        // ADR 0430 — columns the plugin declares not personal: shown on the
+        // field-classification page as a proposal, never applied by itself.
+        ...(options?.nonPersonalFields !== undefined
+          ? { nonPersonalFields: frozenDeclaration(options.nonPersonalFields) }
+          : {}),
         // #2338 / ADR-0299 — the effect decided at activation, for the
         // discretion integration egress (`Orchestrator.toolSystemOf`).
         ...(options?.sideEffects !== undefined ? { sideEffects: options.sideEffects } : {}),
@@ -825,6 +842,8 @@ export function createPluginContext(
       // call `nativeToolRegistry.registerHandler()` directly without an
       // agentId), so this only ever attaches a real plugin's own id.
       assertMayRegisterToolName(agentId, name, bundled, 'registerHandler');
+      // ADR 0424 — same refusal as `register()` above.
+      refuseUnenforcedAccessScope(agentId, 'tool', name, options?.accessScope);
       return opts.nativeToolRegistry.registerHandler(name, {
         handler,
         agentId,
@@ -842,6 +861,11 @@ export function createPluginContext(
         // Spec 2042 §5.10 — the tool's declared PII fields, handed to the
         // Privacy Shield with every interned result of this tool.
         ...(options?.piiFields !== undefined ? { piiFields: options.piiFields } : {}),
+        // ADR 0430 — columns the plugin declares not personal: shown on the
+        // field-classification page as a proposal, never applied by itself.
+        ...(options?.nonPersonalFields !== undefined
+          ? { nonPersonalFields: frozenDeclaration(options.nonPersonalFields) }
+          : {}),
         // #2338 / ADR-0299 — the effect decided at activation, for the
         // discretion integration egress (`Orchestrator.toolSystemOf`).
         ...(options?.sideEffects !== undefined ? { sideEffects: options.sideEffects } : {}),
@@ -948,6 +972,8 @@ export function createPluginContext(
   // session; undeclared is not registerable at all.
   const routes: RoutesAccessor = {
     register(prefix, router, options) {
+      // ADR 0424 — never serve a route unchecked that asked for a scope.
+      refuseUnenforcedAccessScope(agentId, 'route', prefix, options?.scope);
       const auth = options?.auth ?? 'session';
       const body = options?.body ?? 'json';
       if (auth !== 'session' || body === 'raw') {

@@ -10,6 +10,49 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 1.127.0 — 2026-12-08
+
+Additive (ADR 0430, #2588): `ToolRegistrationOptions.nonPersonalFields?: readonly string[]` —
+result columns a tool declares not personal (status and refusal codes, operation names). A
+proposal only: the Privacy Shield never reads it, the column stays masked until an operator takes
+the plugin's declaration over on the field-classification page. A column also listed in
+`piiFields` is never proposed. Entries with `[ ] , ; : /` or a control or format character, longer than 200 characters or beyond the
+first 200 do not count.
+## 1.126.0 — 2026-12-08
+
+Additive: the contract of access scopes (ADR 0424), ahead of the kernel's enforcement. A plugin
+declares what needs protecting, the operator binds it to people and groups, the kernel checks
+it at routes and tool calls. This kernel does not enforce scopes yet: it refuses a registration
+that names one and publishes no `ctx.accessScopes`, so nothing a plugin marks as restricted is
+served unchecked.
+
+- `permissions.access_scopes` in the manifest: `AccessScopeDeclaration` (`id`, `label`,
+  `reason`) and the one reader `parseAccessScopesDeclaration` with
+  its limits (`ACCESS_SCOPE_ID_PATTERN`, `ACCESS_SCOPES_MAX_DECLARED`, …). An invalid entry is
+  left out and reported (`AccessScopeDeclarationProblem`), never repaired.
+- `accessScopeCapability` / `parseAccessScopeCapability`: the capability token of a scope,
+  `scope:<plugin id>:<scope id>`.
+- `RouteRegisterOptions.scope`: the scope a caller of a `session` or `teams-sso` route must
+  hold. The stack becomes deactivation guard → auth → scope → body parser → router; a caller
+  without the scope gets `403 access.scope_required` (`ACCESS_SCOPE_REQUIRED_CODE`).
+- `ToolRegistrationOptions.accessScope`: the scope everyone a turn's answer reaches must hold
+  before the kernel calls the handler, whichever way the tool was reached. In an unattended run
+  (a routine, a trigger firing by time, a workflow run no message started, an API key call) the
+  originator of the run must hold it, and the kernel records the run first
+  (`access_scope.unattended_use`). What the tool returned keeps the scope as a discretion label.
+- `RouteCaller` (`kind`, `principal`, `administrator`, `scopes` with `via: 'binding' |
+  'administrator'`): the caller the kernel states as `req.idariaCaller` on `session` and
+  `teams-sso` routes. `readRouteCaller`, `requireRouteScope` and the middleware
+  `routeScopeGuard` read it and refuse when the host stated none (`AccessScopeRequiredError`,
+  whose `scopeId` and `refusal` are not enumerable).
+- `PluginContext.accessScopes?` (`AccessScopesAccessor`: `routeCallerHolds`,
+  `turnAudienceHolds`, with `RouteScopeCheck`, `TurnScopeCheck`, `AccessScopeRefusalReason`): a
+  facade in the sense of ADR 0408. Its presence is the one feature test for scoped
+  registrations: a kernel publishes it only once it enforces scopes at routes and at tools.
+  `turnAudienceHolds` answers `held` with `by: 'readers'`, `held` with `by: 'originator'` and
+  the `UnattendedRunKind` for an unattended run, or `refused` with a reason (`unattributed`,
+  `no_originator`, `not_held`, `unavailable`, …).
+
 ## 1.125.1 — 2026-12-08
 
 Documentation only. ADR 0418: `McpAccessor` states the grant with a tool list (only listed

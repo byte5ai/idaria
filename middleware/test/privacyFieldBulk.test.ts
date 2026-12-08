@@ -479,7 +479,7 @@ describe('admin actions on auto-approved and auto-revoked fields', () => {
     }
     const refused = await post(`/${partner.id}/decision`, { action: 'confirm', fingerprint: partner.fingerprint });
     assert.equal(refused.status, 409);
-    assert.deepEqual(await refused.json(), { error: 'action_not_allowed', status: 'auto_revoked' });
+    assert.deepEqual(await refused.json(), { error: 'action_not_allowed', status: 'auto_revoked', overridable: true });
     assert.equal(
       (await post(`/${partner.id}/decision`, { action: 'keep_masked', fingerprint: partner.fingerprint })).status,
       200,

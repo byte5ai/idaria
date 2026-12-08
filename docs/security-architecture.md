@@ -2171,6 +2171,61 @@ Not part of this change: channel-teams still uses its own copy of the verifier
 "Expose an API" setup (`access_as_user` scope, Teams client pre-authorization)
 on the bot's app registration.
 
+## 5b-1a. Access scopes for plugin routes and tools (ADR-0424; contract only)
+
+Decided, with the types in `@idaria/plugin-api` 1.126.0; the kernel's checks follow in their
+own change.
+
+- **Model.** A plugin declares scopes in `permissions.access_scopes`; the operator binds each
+  to people (`user:<e-mail>`, as for availability) and groups (Conductor roles) on the plugin's
+  consent surface; the kernel checks a scope at a route registered with `{ scope }`
+  (`'session'`, `'teams-sso'`; after authentication, before the body parser) and at a tool
+  registered with `{ accessScope }`, per call, for everyone the turn's answer reaches.
+- **Administrators hold every scope.** Outside a browser session a caller counts as one only
+  when the Entra object id the kernel verified (Teams tab token) or the Teams channel attested
+  (a participant) is the `provider_user_id` of an active Entra account that passes the standing
+  check of a session, in the sign-in tenant. An e-mail or sign-in name match never makes an
+  administrator, and neither does an operator link of a channel account (§5b-2). A
+  local-password account is an administrator in the browser only.
+- **What it narrows today.** Teams tab routes, tool calls in channel conversations, and runs
+  started by people who are not administrators. A
+  `'session'` route with a scope stays open to every account, because every account is an
+  administrator (ADR-0113).
+- **Closed directions.** An unbound scope admits administrators only; a partial group lookup
+  confers no membership; a caller without a principal holds no binding (on a `'teams-sso'`
+  route the principal comes from the directory by `oid`, never from the sign-in name in the
+  token); readers the kernel cannot establish do not run a scoped tool, also when the operator
+  switched the audience floor off; `requireRouteScope` refuses when the host stated no caller;
+  and until the checks exist the kernel refuses a registration that names a scope
+  (`platform/accessScopeRegistration.ts`).
+- **One call site for a scoped tool.** The kernel calls the handler from one function at the
+  tool registry, which checks first, so the model's tool loop, `ctx.tools.invoke`, the tool
+  servers, workflow steps and helpers cannot differ. A call with nobody on record (a plugin
+  job, a plugin route) is refused.
+- **Unattended runs.** Work no person's message started (a routine, a trigger firing by time,
+  a workflow run, an API key call) runs a scoped tool only when its originator holds the scope
+  now: the creator of the routine or trigger, the account that saved the workflow, the owner
+  of the key. No originator on record: refused. Each run is written to the audit trail first
+  (`access_scope.unattended_use`), and refused when the row cannot be written. The originator
+  answers only for the destination they fixed when creating the routine, trigger or workflow;
+  a recipient chosen while the run is under way, a message a tool sends and a write to another
+  system are checked like any later egress. A run a person's channel message set off is not
+  unattended; the readers of that conversation count, enumerated again at every call.
+- **Results keep their scope.** What a scoped tool returned carries the scope as a discretion
+  label (ADR-0019) into every store derived from it (memory, history, summaries, process
+  memory, knowledge-graph capture, workflow run state, canvas sources, routine delivery
+  context, turn records), and every later egress is checked: recipients hold the scope;
+  recipients that cannot be enumerated are a refusal; a tool call that leaves the kernel in a
+  turn or run holding the label, reads included, passes only into a tool the declaring plugin
+  registered with that same scope (its own backend) or into a system whose declared readership
+  holds the scope. Every plugin and MCP tool counts as leaving the kernel. Delivery to people
+  goes through the kernel's send services. The write-back case rests on the plugin trust of
+  ADR-0411 and is to be decided again when that trust ends. A label whose scope is no longer declared is kept and admits administrators
+  only. Outside the kernel's reach: the
+  channel's own message history, and administrators, who hold every scope.
+- **Not a boundary against plugin code.** A plugin runs in the kernel process (ADR-0411) and
+  can ignore its own declaration.
+
 ## 5b-2. Channel accounts linked to idaria accounts (#1995, ADR-0225, ADR-0280)
 
 A linked channel account (Telegram today) runs its turns as the idaria account: the account's
@@ -3543,6 +3598,26 @@ or an operator's non-personal entry says. A declaration only adds masking; it
 never clears a field. Only paths that name one column of the result rows apply
 (`field`, `[].field`, `<items>[].field`; a trailing `[N]` masks the whole
 column); a deeper path names no column and is ignored.
+
+**Plugin-declared non-personal columns and the override (ADR 0430, #2588).** A tool may
+declare result columns it vouches for as structural, not personal
+(`ToolRegistrationOptions.nonPersonalFields`, plugin-api 1.127.0). The Privacy Shield never
+reads that declaration: a declared column stays masked until an admin acts. The
+field-classification page shows it ("declared by the plugin") and the admin can take one
+plugin's declaration over in one step (`POST …/declared/:pluginId/accept` with the ids the admin
+saw): a bulk batch that writes the scoped entries of those declared fields whose live status is
+still `suggested` or `needs_clarification`, decision basis `plugin_declared`, one audit row per
+field naming the plugin, undoable. The kernel freezes a copy of the declaration at registration.
+Name near-misses and fields an admin decided on before are skipped. A field rated `personal` is
+never taken over in bulk; an admin releases it one by one with an
+explicit override (`POST …/:id/decision`, `action: confirm`, `override: true`; audit
+`privacy.field_override` with the overridden reason codes, never a value). Neither path clears a
+column the C0 identity booster flags or the tool lists in `piiFields`. A later plugin version
+that drops a declared column does not remove the entry: the field shows `confirmed_conflict`
+(`declaration_withdrawn`, also when it declares nothing any more) until the admin acknowledges
+or reverts it; the flag shows on the page, not in the nav badge. Accepted residual: a take-over
+trusts the plugin's column names, so a column that holds names in some rows (or that C1 could not
+vet) reaches the model once taken over.
 
 **Suggestions for the `non_personal_fields` list (#1556 follow-up, contract v2).** idaria proposes
 entries; it writes one itself only through the auto-approval below. The privacy guard records masked fields of every

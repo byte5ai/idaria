@@ -3673,6 +3673,30 @@ Odoo-Plugin-Repo soll Relationen vorab liefern (`odoo_describe` mit
 `relation` oder `odoo.schema@1`), damit Vorschläge vor dem ersten Chat
 entstehen.
 
+**Vom Plugin erklärte Spalten + Übersteuerung (ADR 0430, #2588, plugin-api 1.127.0,
+Migration `0146_privacy_field_decision_basis`).** `ToolRegistrationOptions.nonPersonalFields`
+(Spaltennamen der Ergebniszeilen) landet über `ctx.tools.register`/`registerHandler` auf der
+`NativeToolRegistration`; der Privacy Guard liest es nie. `declared.ts` (Lookup über die
+Registry, nur Plugin-Tools mit `agentId`, ohne `piiFields`-Spalten, max. 200 Einträge à 200
+Zeichen, keine `[ ] , ; : /`, keine Steuer-/Formatzeichen; beim Registrieren kopiert und
+eingefroren) legt die Erklärung über den Live-Status: Grund `plugin_declared`,
+Feld `declaredBy` am Item. `declaredRoutes.ts`: `GET /declared` (je Plugin `openFields` /
+`needsOverride` / `needsReview` / abgedeckt / zurückgezogen / ungesehen),
+`POST /declared/:pluginId/accept {ids}` (nur die gezeigten IDs; Sammelübernahme als Bulk-Batch
+über `applyConfirmBatch` aus `bulk.ts`, nur Live-Status `suggested`/`needs_clarification`,
+Entscheidung `confirm` mit `decision_basis = 'plugin_declared'`, Audit mit `declaredBy`;
+übersprungen mit Grund: `personal`, `detector_hit` (Near-Miss), abgedeckt, `admin_decided`
+(reject/keep/revert/Drift), `auto_revoked`, `not_declared`; Undo wie jeder Batch). Jedes Listen-Item trägt `overridable` (Feld personenbezogen eingestuft, `isRatedPersonal` in
+`live.ts`), damit die UI die Regel nicht nachbaut. `POST /:id/decision` nimmt `override: true` (nur mit
+`confirm`, nur bei `personal` bzw. `auto_revoked` + personal): schreibt den Eintrag, Basis
+`operator_override`, Audit `privacy.field_override` (`before.reasons` = Grund-Codes); ohne Flag
+409 `action_not_allowed` mit `overridable: true`, Flag an anderem Feld 409
+`override_not_applicable`. Fällt eine Spalte aus der Erklärung (Plugin-Update) und wurde sie
+per Übernahme freigegeben → `confirmed_conflict` + `declaration_withdrawn` (auch wenn die neue
+Version gar nichts mehr erklärt), Eintrag bleibt, bis der Admin bestätigt (Basis danach null)
+oder zurücknimmt; nur solange das Tool registriert ist. Live-Overlay: Liste und `/declared`
+zeigen es, Nav-Badge und „neu seit letztem Besuch“ nicht. UI: idaria-admin `src/features/privacy/fields/`.
+
 **Auto-Freigabe + Sammelübernahme (2026-10-31, Privacy Guard 0.16.0,
 Migration `0066_privacy_field_auto_approve`).** Settings am Privacy Guard
 (liest der KERNEL, nicht das Plugin): `auto_approve_non_personal` (boolean,
@@ -8140,6 +8164,25 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 
 ## 13. Offene Roadmap
 
+- **Zugriffsbereiche für Plugin-Routen und Tools (ADR 0424) — Vertrag steht, Umsetzung offen:**
+  `@idaria/plugin-api` 1.126.0 enthält `permissions.access_scopes`, `RouteRegisterOptions.scope`,
+  `ToolRegistrationOptions.accessScope`, `RouteCaller`/`requireRouteScope` und
+  `ctx.accessScopes`. Der Kernel lehnt eine Registrierung mit Scope bis zur Umsetzung ab
+  (`platform/accessScopeRegistration.ts`) und veröffentlicht kein `ctx.accessScopes`. Offen:
+  (1) Kernel: Scope-Katalog aus dem Manifest (`parseAccessScopesDeclaration` im Loader),
+  Bindungen an Personen und Gruppen auf der Consent-Fläche, `req.idariaCaller` für `session`
+  und `teams-sso`, Prüfung im Routen-Stack (`403 access.scope_required`), Tool-Prüfung je Aufruf
+  an **einer** Aufrufstelle der Tool-Registry (deckt Tool-Schleife, `ctx.tools.invoke`,
+  Tool-Server, Workflow-Schritte, Helfer): Leser der Unterhaltung bzw. beim unbeaufsichtigten
+  Lauf der Urheber (Ersteller von Routine/Trigger, Konto hinter Workflow-Version oder API-Key),
+  Audit-Zeile vorab; Leser oder Urheber nicht feststellbar: Ablehnung. Ergebnis eines
+  Scope-Tools trägt den Scope als Diskretions-Label (ADR 0019) und wird bei späterer Ausgabe
+  erneut geprüft. Administrator-Regel über die
+  Entra-Objekt-ID, eine Mitgliedschaftsquelle (Conductor-Rollen) für Verfügbarkeit, Floor und
+  Scopes, Audit `access_scope.grant` / `.revoke` / `.admin_use` / `.unattended_use`. (2) `idaria-admin`: Gruppen
+  und Scope-Zuweisung auf der Plugin-Seite, Navigation gefiltert. (3) Plugins mit
+  eingeschränkten Daten, Starter-Doku und Builder-Codegen. Eigene ADRs später: Entra-Gruppen
+  als Inhaber-Quelle, Konten ohne Administratorrechte, Leser für geplante Läufe.
 - **Conductor-Störungen (ADR 0419) — Reste:** (1) User-Purge (ADR 0186) für
   `conductor_runs.error_message`, `conductor_run_steps.error_message` und
   `conductor_workflow_incidents.error_message` und `acknowledged_by` (`users.id`): braucht eine KG-Methode „Name, E-Mail,
