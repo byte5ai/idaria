@@ -367,8 +367,12 @@ export async function resolvePluginDataReach(client: PoolClient, input: ReachInp
   ];
   // Stable: kernel declarations before the plugin's own, manifest order within.
   entries.sort((a, b) => a.pluginId.localeCompare(b.pluginId));
+  // Only a declaration the purge acts on claims a table: `person: none`
+  // says there is nothing to erase, so it never makes another plugin's keyed
+  // declaration `contested` (it would block that plugin's purge for nothing).
   const claims = new Map<string, Set<string>>();
   for (const e of entries) {
+    if (e.person === 'none') continue;
     const key = relKey(e.schema, e.table);
     claims.set(key, (claims.get(key) ?? new Set()).add(e.pluginId));
   }
