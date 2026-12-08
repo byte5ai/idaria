@@ -24,6 +24,7 @@ import {
   type VerbResult,
 } from '../types.js';
 import { NO_SCOPE, type FieldSource } from '../../nonPersonalFields.js';
+import { withDeclaredPii } from '../declaredPii.js';
 import { VerbError, evaluatePredicate, isLinkKeyField, labelOf, validatePredicate } from './predicate.js';
 
 export { VerbError } from './predicate.js';
@@ -222,10 +223,17 @@ export function createVerbEngine(deps: VerbEngineDeps): VerbEngine {
     /** Further inputs whose rows the result mixes in (join, union). */
     others: readonly Dataset[] = [],
     /** Paths whose values were renamed into place (union `renameRight`). */
-    renamedTargets: ReadonlySet<string> = new Set(),
+    renameOthers: Readonly<Record<string, string>> = {},
   ): VerbResult {
     const inputs = [source, ...others];
     const sources = sourcesOf(inputs);
+    const renamedTargets = new Set(Object.values(renameOthers));
+    // Spec 2042 §5.10 — a declared column stays declared in what is derived
+    // from it, under its new name too. One-way: nothing here clears a field.
+    const declared = new Set<string>(source.declaredPii ?? []);
+    for (const other of others) {
+      for (const path of other.declaredPii ?? []) declared.add(renameOthers[path] ?? path);
+    }
     // #1556 — a derived field may stay a label only where every input that
     // has the path had it as a label, and no rename put values there.
     const labelPaths = new Set(
@@ -247,7 +255,8 @@ export function createVerbEngine(deps: VerbEngineDeps): VerbEngine {
     return deps.store.put({
       datasetId: `ds_${randomUUID()}`,
       rows,
-      schema: deps.classify(rows, 'rows', { sources, labelPaths }),
+      schema: withDeclaredPii(deps.classify(rows, 'rows', { sources, labelPaths }), declared),
+      ...(declared.size > 0 ? { declaredPii: [...declared] } : {}),
       provenance: {
         toolName: verb,
         sources,
@@ -428,7 +437,7 @@ export function createVerbEngine(deps: VerbEngineDeps): VerbEngine {
         rows,
         { multiSource: true },
         [rightDs],
-        new Set(Object.values(rename)),
+        rename,
       );
     },
 
