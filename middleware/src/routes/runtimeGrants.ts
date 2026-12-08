@@ -25,6 +25,19 @@ import type { InstalledAgent, InstalledRegistry } from '../plugins/installedRegi
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import { activationResultOf } from '../plugins/activationFailure.js';
 import {
+  checkDirectMessagesPeople,
+  checkDirectMessagesRequest,
+  directMessagesChanges,
+  directMessagesSnapshotOf,
+  directMessagesViewOf,
+  parseDirectMessagesBody,
+  writeDirectMessages,
+  type DirectMessageGrantDeps,
+  type DirectMessagesGrantView,
+  type DirectMessagesRequest,
+} from './runtimeGrantsDirectMessages.js';
+import type { DirectMessagePolicyView } from '../channels/operatorDirectSend/policy.js';
+import {
   checkTlsTrustRequest,
   namedHostsOf,
   parseTlsTrustBody,
@@ -99,11 +112,18 @@ import {
  * `allowlist` mode). Trust for a host the plugin cannot reach would be a
  * setting with no effect today and an unreviewed one the day it can.
  * The entries live on the installed-registry entry, outside `config`.
+ *
+ * DIRECT MESSAGES ARE THE FIFTH KEY (ADR-0420)
+ * --------------------------------------------
+ * `direct_messages: null | { channel_types, agents, recipients, … }` is the
+ * operator's answer to `permissions.direct_messages`: a complete policy that
+ * replaces the one on record, or `null` to revoke. Bounded by the declaration
+ * like every other grant (`runtimeGrantsDirectMessages.ts`).
  */
 
 /** The subset of `RuntimeDeps` this surface needs. Declared here rather than
  *  imported so the module has no cycle back into `runtime.ts`. */
-export interface GrantRouteDeps {
+export interface GrantRouteDeps extends DirectMessageGrantDeps {
   installedRegistry: InstalledRegistry;
   catalog?: PluginCatalog;
   publicPathGrantStore?: PublicPathGrantStore;
@@ -193,6 +213,8 @@ export interface GrantsView {
   /** ADR-0407 — name and tools of every capability named above, so a panel
    *  can say what the operator grants without a second request. */
   readonly kernel_capability_details: readonly KernelCapabilityEntry[];
+  /** ADR-0420 — the direct-message request and the policy on record. */
+  readonly direct_messages: DirectMessagesGrantView;
   readonly last_activation_error: string | null;
   readonly last_activation_error_at: string | null;
   /** #1456 — classified reason; `null` unless the plugin is `errored`. */
@@ -219,6 +241,8 @@ export interface GrantRequest {
   readonly tlsTrust?: readonly TlsTrustRequestEntry[];
   /** ADR-0407 — the COMPLETE granted set, like `publicPaths`. */
   readonly kernelCapabilities?: readonly string[];
+  /** ADR-0420 — the complete policy, or `null` to revoke. */
+  readonly directMessages?: DirectMessagesRequest;
   /** idaria-admin#51 — the `revision` of the view the change was made on
    *  (`expected_revision`, as in ADR-0216/0277). Absent: applied unchecked. */
   readonly expectedRevision?: string;
@@ -294,6 +318,7 @@ export async function buildGrantsView(
     ),
     orphaned_kernel_capabilities: orphanedKernelCapabilities,
     kernel_capability_details: kernelCapabilityEntries().filter((entry) => named.has(entry.id)),
+    direct_messages: await directMessagesViewOf(deps, id),
     last_activation_error: entry?.last_activation_error ?? null,
     last_activation_error_at: entry?.last_activation_error_at ?? null,
     last_activation_error_code: activationResultOf(entry)?.error_code ?? null,
@@ -420,6 +445,10 @@ function checkGrantRequest(
       };
     }
   }
+  if (request.directMessages !== undefined) {
+    const refusal = checkDirectMessagesRequest(deps, id, request.directMessages);
+    if (refusal) return refusal;
+  }
 
   return null;
 }
@@ -487,6 +516,10 @@ export async function applyGrants(
     }
   }
 
+  if (request.directMessages !== undefined) {
+    await writeDirectMessages(deps, id, request.directMessages, actor);
+  }
+
   if (request.sql === false) {
     await deps.sqlGrantStore?.revoke(id);
   } else if (request.sql === true) {
@@ -535,11 +568,14 @@ export interface GrantSnapshot {
   /** ADR-0407 — kernel capabilities granted without an agent. Present only
    *  when there are any, like `tls_trust`. */
   readonly kernel_capabilities?: readonly string[];
+  /** ADR-0420 — the direct-message policy on record. Present only when there
+   *  is one, like `tls_trust`. */
+  readonly direct_messages?: DirectMessagePolicyView | 'unreadable';
 }
 
 export async function readGrantSnapshot(
   deps: Pick<GrantRouteDeps, 'publicPathGrantStore' | 'sqlGrantStore'> &
-    Partial<Pick<GrantRouteDeps, 'installedRegistry' | 'kernelCapabilityGrantStore'>>,
+    Partial<Pick<GrantRouteDeps, 'installedRegistry' | 'kernelCapabilityGrantStore' | 'directMessageGrantStore'>>,
   pluginId: string,
 ): Promise<GrantSnapshot> {
   const paths = (await deps.publicPathGrantStore?.listForPlugin(pluginId)) ?? new Set<string>();
@@ -547,11 +583,13 @@ export async function readGrantSnapshot(
   const tlsTrust = tlsTrustSnapshotOf(deps.installedRegistry?.get(pluginId));
   const capabilities =
     (await deps.kernelCapabilityGrantStore?.listForPlugin(pluginId)) ?? new Set<string>();
+  const directMessages = await directMessagesSnapshotOf(deps, pluginId);
   return {
     public_paths: [...paths].sort(),
     sql: sql ? { ledger: sql.ledger } : null,
     ...(capabilities.size > 0 ? { kernel_capabilities: [...capabilities].sort() } : {}),
     ...(tlsTrust.length > 0 ? { tls_trust: tlsTrust } : {}),
+    ...(directMessages !== undefined ? { direct_messages: directMessages } : {}),
   };
 }
 
@@ -589,6 +627,7 @@ async function auditGrantChange(
   const capsGranted = capsAfter.filter((c) => !capsBefore.includes(c));
   const capsRevoked = capsBefore.filter((c) => !capsAfter.includes(c));
   const capsChanged = capsGranted.length > 0 || capsRevoked.length > 0;
+  const directMessageChanges = directMessagesChanges(prior.direct_messages, after.direct_messages);
   // Unknown prior state: record every request, since "no change" cannot be shown.
   if (
     before !== undefined &&
@@ -597,7 +636,8 @@ async function auditGrantChange(
     !sqlChanged &&
     trustSet.length === 0 &&
     trustRemoved.length === 0 &&
-    !capsChanged
+    !capsChanged &&
+    directMessageChanges.length === 0
   ) {
     return;
   }
@@ -617,6 +657,7 @@ async function auditGrantChange(
     ...(trustRemoved.length > 0 ? [`removed TLS trust for ${JSON.stringify(trustRemoved)}`] : []),
     ...(capsGranted.length > 0 ? [`granted kernel capabilities ${JSON.stringify(capsGranted)}`] : []),
     ...(capsRevoked.length > 0 ? [`revoked kernel capabilities ${JSON.stringify(capsRevoked)}`] : []),
+    ...directMessageChanges,
   ];
   log(
     `[grants] ${actor.email ?? 'unknown actor'} changed consent for ${JSON.stringify(pluginId)}: ${changes.join('; ')}`,
@@ -663,7 +704,8 @@ export function parseGrantBody(raw: unknown): GrantRequest | GrantError {
     return {
       status: 400,
       code: 'runtime.invalid_grants',
-      message: 'body must be an object with `sql`, `public_paths`, `tls_trust` and/or `kernel_capabilities`',
+      message:
+        'body must be an object with `sql`, `public_paths`, `tls_trust`, `kernel_capabilities` and/or `direct_messages`',
     };
   }
   const body = raw as {
@@ -671,6 +713,7 @@ export function parseGrantBody(raw: unknown): GrantRequest | GrantError {
     public_paths?: unknown;
     tls_trust?: unknown;
     kernel_capabilities?: unknown;
+    direct_messages?: unknown;
     expected_revision?: unknown;
   };
   const request: {
@@ -678,6 +721,7 @@ export function parseGrantBody(raw: unknown): GrantRequest | GrantError {
     publicPaths?: string[];
     tlsTrust?: TlsTrustRequestEntry[];
     kernelCapabilities?: string[];
+    directMessages?: DirectMessagesRequest;
     expectedRevision?: string;
   } = {};
 
@@ -734,17 +778,24 @@ export function parseGrantBody(raw: unknown): GrantRequest | GrantError {
     }
     request.kernelCapabilities = [...new Set(body.kernel_capabilities as string[])];
   }
+  if (body.direct_messages !== undefined) {
+    const parsed = parseDirectMessagesBody(body.direct_messages);
+    if ('code' in parsed) return parsed;
+    request.directMessages = parsed.value;
+  }
   if (
     request.sql === undefined &&
     request.publicPaths === undefined &&
     request.tlsTrust === undefined &&
-    request.kernelCapabilities === undefined
+    request.kernelCapabilities === undefined &&
+    request.directMessages === undefined
   ) {
     return {
       status: 400,
       code: 'runtime.invalid_grants',
       message:
-        'body must set at least one of `sql`, `public_paths`, `tls_trust` or `kernel_capabilities` — a request ' +
+        'body must set at least one of `sql`, `public_paths`, `tls_trust`, `kernel_capabilities` or ' +
+        '`direct_messages` — a request ' +
         'that grants and revokes nothing is more likely a mistyped key than ' +
         'an intent',
     };
@@ -817,7 +868,9 @@ async function commitGrantsExclusively(
   req: Request,
   res: Response,
 ): Promise<GrantsView | null> {
-  const refusal = checkGrantRequest(deps, id, request);
+  const refusal =
+    checkGrantRequest(deps, id, request) ??
+    (request.directMessages !== undefined ? await checkDirectMessagesPeople(deps, request.directMessages) : null);
   if (refusal) {
     res.status(refusal.status).json({
       code: refusal.code,

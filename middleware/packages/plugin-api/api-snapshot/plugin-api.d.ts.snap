@@ -404,6 +404,20 @@ export type UnretireOutcome = 'unretired' | 'not_found' | 'no_person_owner';
 export declare const BULK_PROMOTION_SERVICE_NAME = "bulkPromotion";
 export declare const BULK_PROMOTION_CAPABILITY = "bulkPromotion@1";
 
+// ===== conductorActionError.d.ts =====
+export type ConductorActionErrorCode =
+'auth_required'
+| 'unreachable'
+| 'refused'
+| 'tool_error';
+export declare const CONDUCTOR_ACTION_ERROR_CODES: readonly ConductorActionErrorCode[];
+export declare const CONDUCTOR_ACTION_ERROR_NAME = "ConductorActionError";
+export declare class ConductorActionError extends Error {
+readonly code: ConductorActionErrorCode;
+constructor(code: ConductorActionErrorCode, message: string);
+}
+export declare function conductorActionErrorCode(err: unknown): ConductorActionErrorCode | undefined;
+
 // ===== conductorApproval.d.ts =====
 export interface ApprovalReminder {
 awaitId: string;
@@ -1379,9 +1393,11 @@ export * from './agentDirectory.js';
 export * from './batchJobs.js';
 export * from './recallQuery.js';
 export * from './objectStore.js';
+export * from './conductorActionError.js';
 export * from './operatorDirectSend.js';
 export * from './turnUploads.js';
 export * from './directoryPeople.js';
+export * from './workflowActionResult.js';
 
 // ===== knowledgeGraph.d.ts =====
 import type { EntityRef } from './entityRef.js';
@@ -4485,6 +4501,65 @@ export interface TurnUploadsService {
 list(): Promise<readonly TurnUpload[]>;
 read(uploadId: string): Promise<TurnUploadReadResult>;
 release(uploadId: string, reason: TurnUploadReleaseReason): Promise<TurnUploadReleaseResult>;
+}
+
+// ===== workflowActionResult.d.ts =====
+export declare const WORKFLOW_ACTION_RESULT_KIND = "workflowActionResult@1";
+export declare const WORKFLOW_ITEM_STATUSES: readonly ["open", "reminded", "second_reminder", "escalated", "resolved", "unreachable", "no_receipt"];
+export type WorkflowItemStatus = (typeof WORKFLOW_ITEM_STATUSES)[number];
+export declare const WORKFLOW_MESSAGE_OUTCOMES: readonly ["delivered", "would_deliver", "deferred", "refused", "unreachable"];
+export type WorkflowMessageOutcome = (typeof WORKFLOW_MESSAGE_OUTCOMES)[number];
+export interface WorkflowResultSummaryEntry {
+readonly key: string;
+readonly label: string;
+readonly value: number;
+readonly tone?: 'success' | 'warning' | 'danger' | 'neutral';
+}
+export interface WorkflowResultItemField {
+readonly key: string;
+readonly label: string;
+readonly value: string;
+readonly kind?: 'date' | 'money' | 'text';
+}
+export interface WorkflowResultHistoryEntry {
+readonly at: string;
+readonly status?: WorkflowItemStatus;
+readonly text?: string;
+}
+export interface WorkflowResultItem {
+readonly id: string;
+readonly subject: string;
+readonly status: WorkflowItemStatus;
+readonly statusAt?: string;
+readonly reason?: string;
+readonly person?: {
+readonly name?: string;
+readonly email?: string;
+};
+readonly fields?: readonly WorkflowResultItemField[];
+readonly history?: readonly WorkflowResultHistoryEntry[];
+readonly link?: {
+readonly label: string;
+readonly url: string;
+};
+}
+export interface WorkflowResultMessage {
+readonly id?: string;
+readonly to: string;
+readonly channel: string;
+readonly agent?: string;
+readonly at: string;
+readonly outcome: WorkflowMessageOutcome;
+readonly code?: string;
+readonly notBefore?: string;
+readonly text?: string;
+readonly itemIds?: readonly string[];
+}
+export interface WorkflowActionResult {
+readonly mode?: 'report' | 'live';
+readonly summary: readonly WorkflowResultSummaryEntry[];
+readonly items: readonly WorkflowResultItem[];
+readonly messages?: readonly WorkflowResultMessage[];
 }
 
 // ===== writeCapabilities.d.ts =====

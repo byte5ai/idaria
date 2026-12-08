@@ -5,7 +5,10 @@ import { promises as fs } from 'node:fs';
 import { createPluginContext } from '../platform/pluginContext.js';
 import { MIGRATION_TIMEOUT_MS, readSqlGrant, runDeclaredSqlBoot, withTimeout } from './pluginSqlBoot.js';
 import { canvasOutputToolIds } from '../platform/canvasOutputRegistry.js';
-import { deterministicActionToolIds } from '../platform/deterministicActionRegistry.js';
+import {
+  deterministicActionOutputSchemas,
+  deterministicActionToolIds,
+} from '../platform/deterministicActionRegistry.js';
 import { eventEmitIds } from '../platform/eventCatalogRegistry.js';
 import type { PluginRouteRegistry } from '../platform/pluginRouteRegistry.js';
 import { claimDeclaredPublicPaths } from '../platform/publicPathClaim.js';
@@ -24,6 +27,7 @@ import {
   type ArchetypeDatabaseHandle,
 } from '../platform/archetypeDatabase.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import { pruneUndeclaredDirectMessageGrant, type DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
 import { pruneUndeclaredKernelCapabilityGrants } from '../platform/pluginKernelCapabilityGrants.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import type { SecretVault } from '../secrets/vault.js';
@@ -154,6 +158,8 @@ export interface ToolPluginRuntimeDeps {
    *  handed to the plugin's context (read per call) and cleaned up at
    *  activation for capabilities the installed manifest no longer declares. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** ADR-0420 — narrowed to the declaration at activation. */
+  directMessageGrantStore?: DirectMessageGrantStore;
   /** #2088 — sets up the schema and the two database roles of an archetype
    *  plugin that owns its database, before its context is built. Absent (no
    *  database, narrow test contexts): such a plugin gets no `ctx.sql`. */
@@ -171,7 +177,7 @@ export interface ToolPluginRuntimeDeps {
    *  (de)activation so the ui-orchestrator can dispatch them without a model
    *  turn (`agentToolInvoker@1`). Optional — absent in narrow test contexts. */
   deterministicActionRegistry?: {
-    register(pluginId: string, toolIds: readonly string[]): void;
+    register(pluginId: string, toolIds: readonly string[], outputSchemas?: Readonly<Record<string, string>>): void;
     unregister(pluginId: string): void;
   };
   /** Event-catalog autodiscovery (US4 Conductor Surface): capability entries declaring
@@ -461,6 +467,14 @@ export class ToolPluginRuntime {
       log,
       tag: 'tool-runtime',
     });
+    // ADR-0420 — likewise for the direct-message grant.
+    await pruneUndeclaredDirectMessageGrant({
+      pluginId: agentId,
+      declaredChannels: catalogEntry.plugin.permissions_summary.direct_messages?.channels,
+      store: this.deps.directMessageGrantStore,
+      log,
+      tag: '[tool-runtime]',
+    });
 
     // #2088 — an archetype plugin that does not require `graphPool` has its
     // database in its own schema under its own roles. Set up here, before the
@@ -664,7 +678,11 @@ export class ToolPluginRuntime {
     }
     const deterministicActionIds = deterministicActionToolIds(catalogEntry.manifest);
     if (deterministicActionIds.length > 0) {
-      this.deps.deterministicActionRegistry?.register(agentId, deterministicActionIds);
+      this.deps.deterministicActionRegistry?.register(
+        agentId,
+        deterministicActionIds,
+        deterministicActionOutputSchemas(catalogEntry.manifest),
+      );
       log(
         `[tool-runtime] deterministic-action capabilities registered for ${agentId}: ${deterministicActionIds.join(', ')}`,
       );

@@ -242,6 +242,8 @@ export * from './recallQuery.js';
 // check, moved from `@idaria/diagrams` so plugins compile against the SDK.
 export * from './objectStore.js';
 
+// ADR 0419 — a plugin's Conductor action names the cause of its failure.
+export * from './conductorActionError.js';
 // ADR 0420 — an operator process lets an agent write a first private message
 // to a directory person (`operatorDirectSend@1`), inside an operator grant.
 export * from './operatorDirectSend.js';
@@ -253,3 +255,6 @@ export * from './turnUploads.js';
 // ADR 0416 — mail addresses to people of the kernel's directory
 // (`directoryPeople@1`), a facade in the sense of ADR 0408.
 export * from './directoryPeople.js';
+
+// ADR 0417 — typed result of a workflow action (`workflowActionResult@1`).
+export * from './workflowActionResult.js';
