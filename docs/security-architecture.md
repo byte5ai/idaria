@@ -1598,6 +1598,85 @@ operator grants each capability for that plugin on its consent surface
 - A granted sandbox call runs in a sandbox of the plugin's own: the kernel states the scope
   `plugin:<id>` itself, whatever turn the call runs in, and the prefix is reserved.
 
+### Directory people for plugins: confirm, never browse (ADR-0416)
+
+`directoryPeople@1` lets a plugin turn mail addresses it already holds into directory people
+(`personId`, `tenantId`, `objectId` — no name, mail or UPN) and learn which person the current
+turn answers. It is an oracle by nature: whoever may ask can
+test guessed addresses (`first.last@`) for an active colleague, and `inactive` tells who has
+left. The bounds:
+
+- Declared, not granted: `permissions.directory: { resolve: [email] }` plus
+  `optional_requires: [directoryPeople@^1]`; the install step and the update confirmation
+  (`adds_directory`) show it. Without the declaration the facade answers `not_declared`. This holds
+  while plugins run in the kernel process (ADR-0411); a Hub open to third parties needs an
+  operator grant here.
+- At most 200 addresses per call and the instance setting `directory_resolve_daily_limit`
+  (`platform_settings`, default 2000) **distinct** addresses per plugin and UTC day, counted in
+  Postgres (`directory_resolve_quota`, migration 0142) under a per-plugin transaction advisory
+  lock, so neither a restart nor concurrent calls lift it. Rows hold SHA-256 over plugin, day and
+  address, never the address, and a plugin's earlier days are deleted on its next call. A call
+  that would pass the bound is refused whole (`quota_exceeded`) and reads nothing.
+- The sender of a turn comes from the kernel's record of the turn (`directoryPersonKey`, ADR-0409),
+  which is not a turn-scope field: a plugin running code under a scope of its own making cannot
+  name another person as the sender.
+- No search, no listing, no mail or UPN in the answer; the store only, never Graph.
+- One log line per call with counts per outcome and the day's distinct count, never an address; a
+  read error logs its class and code only (a database message may quote values).
+- Only the kernel provides the name (`decorateOnProvide` with no plugin providers): a plugin
+  cannot provide or wrap it, which would let it read every other plugin's addresses.
+
+### Operator direct sends: an agent writes to directory people only on an operator policy (ADR-0420)
+
+`operatorDirectSend@1` (`src/channels/operatorDirectSend/`) lets a plugin's deterministic code
+have an agent write a private message to a person of the directory. It is a separate ground
+from `targetedSend` with `asAgentSlug` (facilitators writing to people of a conversation they
+moderate); those rules are unchanged.
+
+- **The policy is the boundary.** The plugin declares `permissions.direct_messages` (channel
+  types); that grants nothing. The operator grants a policy on the consent surface
+  (`plugin_direct_message_grants`, admin audit row per change): agents, recipients (`list` of
+  person ids or the whole `directory`), per-recipient daily limit (1, at most 5), total per day
+  (required for `directory`), rate per minute (30, at most 120), delivery window. Nothing in a
+  request widens it. A stored policy the kernel cannot parse grants nothing (`unavailable`).
+- **Kernel-held name.** `operatorDirectSend@1` (like `directoryPeople@1`) is reserved where the
+  service registry is built, before any plugin is activated (`decorateOnProvide` with no
+  providers): no plugin can provide, wrap or replace it, and a plugin that asks at boot is
+  refused instead of making the kernel's own `provide` fail on a duplicate.
+- **Fail closed, list first.** No grant, an agent not named, an agent without its own channel
+  identity, a person not on the list (checked before the directory is asked, so an unknown
+  person on a list grant gets the same answer as a known one), outside the window, over a
+  limit: nothing is sent. The plugin id is the kernel's caller id, never a request field. A
+  grant whose stored policy cannot be read answers `unavailable`. The consent surface treats
+  every agent as unknown when it cannot check agents, and a deleted agent leaves every grant
+  first (a grant left with no agent is deleted); when that fails, nothing is deleted (503,
+  audit row). The rate per minute counts every send the channel
+  answered (also `blocked`, `app_not_installed`, `channel_error`); the daily limits count only
+  sends that may have arrived.
+- **Not from a model turn — a brake, not the boundary.** A call inside an agent turn or a turn
+  scope is refused (`in_model_turn`). Code that runs later is outside a turn, so the boilerplate
+  rule stands: recipient and text never come from a model's or an agent step's output.
+- **At most one send per key.** The row is reserved (`sending`, `key_held`) before the channel is
+  called, counted under a transaction-level advisory lock per plugin (pooler-safe). A partial
+  unique index on (plugin, key hash) over key-holding rows forbids a second send, also under
+  races. A `sending` row older than 10 minutes becomes `outcome_unknown` and is never resent:
+  a lost result is reported, not repeated. A key reused for another request is
+  `idempotency_conflict`, compared by SHA-256, never by stored text.
+- **What goes out.** Plain text only: control characters and invisible or reordering
+  characters (bidi marks and isolates, zero-width characters, soft hyphen, line/paragraph
+  separators, tag characters) are stripped; `&`, `<`, `>` go out as HTML entities and every
+  Markdown character is escaped (no masked link, emphasis, tag or `<at>` mention, whether
+  Teams reads HTML or Markdown first); a bare web address stays as typed so it remains a link.
+  No cards or attachments; as the agent's own identity, with the AI disclosure. A send opens no
+  subscription, scope or membership; a later message is again a `send` under the policy.
+- **What is kept.** The send log holds ids, outcome, code and hashes, never the message text;
+  `runId`/`stepId` are taken from the Conductor action the call runs in. Replays, `in_flight`
+  and `idempotency_conflict` get rows of their own. Rows go after 90 days and with the person in
+  the user purge, whose preview and report count them (`directSends`); a backend that cannot
+  list a person's channel identities names the layer `direct_sends` as unsupported. Update rule U1: a version that newly declares
+  `direct_messages` or a channel needs the update confirmation; the grant narrows to what the
+  installed version declares and is deleted on uninstall.
+
 ## 4a. Third-party npm dependencies: audit gate, Dependabot scope, the desktop runtime
 
 Plugins are operator-curated (§4); the npm dependencies of the kernel, the
@@ -8005,6 +8084,25 @@ knowledge promoted from the conversation stays.
   selected) and their `User` / `ChannelIdentity` nodes (name, e-mail) — last,
   so the earlier layers still resolve them. Preview and audit row carry the
   extra counts (`deleted_detail`).
+- **Typed workflow results (ADR-0417).** Positions and messages of a typed workflow action
+  result (`conductor_run_steps.result`, Conductor migration 0018) carry person data: name,
+  e-mail, merchant, amount, message text. They never enter the run context (only counts and
+  the mode do), are readable only through the admin-gated run routes, and lose every person
+  field after the workflow's retention (`graph.retention.personalDataDays`, 1–365, default
+  90; sweep every 6 hours and at boot, `typedResultRetention.ts`); the counts and statuses
+  stay. With the user axis the purge strips them at once: positions whose `person.email` is
+  one of the person's addresses, and messages whose `to` is one of them or that cover such a
+  position (preview and audit count `workflowPositions` and `workflowMessages`). The write
+  back is conditional on the row being unchanged and not yet swept, so a purge can never
+  restore data the sweep removed; rows that keep changing over three passes are reported
+  (`workflow_results_skipped`). Addresses: the e-mails of the person's accounts, every linked
+  channel identity whose id is an address, and the directory mail and UPN behind each of the
+  person's Teams identities (`directory_people` by AAD object id, also when deprovisioned).
+  Both sides are compared trimmed and lower-cased. The run trace and the positions are read
+  only under the run's own workflow. Residual risks: a position without an e-mail, or under an
+  address the instance does not know for the person, or free text in other positions that
+  names the person, stays until the period ends; a plugin can break the rule that its `output`
+  (which does go into the run context) carries no person data, and the kernel cannot check it.
 - **Generated files (ADR-0187, #1986).** Office exports and diagrams are recorded with the
   producing turn's person and chat (`generated_objects`, migration 0119). Chat deletion, the user
   axis and axis "All" release the matching records; a file no record keeps is deleted from the

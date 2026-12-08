@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — superseded in part by [ADR-0415](0415-a-plugin-tool-reads-the-bound-uploads-of-its-turn-through-a-kernel-service.md) (a file a person hands over for exactly one record of their own needs no separate confirm step)
 
 - **Date:** 2026-06-03
 - **Deciders:** Core maintainers

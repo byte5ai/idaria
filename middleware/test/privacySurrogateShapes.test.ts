@@ -193,14 +193,14 @@ describe('#1545 person surrogate parts', () => {
     // Field report 2026-11-18: the answer listed two people by full name and
     // went on with their first names; those reached the chat as placeholders.
     const two = mapOf([
-      ['Teresita Biel', 'Laura Schmitt'],
+      ['Henrike Quast', 'Laura Schmitt'],
       ['Christian Wendler', 'Lukas Becker'],
     ]);
     const answer =
       'Fehlen noch: Laura Schmitt, Lukas Becker. Entschieden ist noch nichts: Laura und Lukas können zusammen bis zu 6 Punkte vergeben.';
     assert.equal(
       resolvePromptPseudonyms(answer, two),
-      'Fehlen noch: Teresita Biel, Christian Wendler. Entschieden ist noch nichts: Teresita und Christian können zusammen bis zu 6 Punkte vergeben.',
+      'Fehlen noch: Henrike Quast, Christian Wendler. Entschieden ist noch nichts: Henrike und Christian können zusammen bis zu 6 Punkte vergeben.',
     );
     assert.equal(countUnresolvedForms(answer, two), 0);
     // A last name alone, after a noun (German capitalises it) — still that person.
@@ -212,7 +212,7 @@ describe('#1545 person surrogate parts', () => {
 
   it('without the full surrogate, or next to another name word, the part still stays', () => {
     const two = mapOf([
-      ['Teresita Biel', 'Laura Schmitt'],
+      ['Henrike Quast', 'Laura Schmitt'],
       ['Christian Wendler', 'Lukas Becker'],
     ]);
     // No anchor: the #1545 rule is unchanged.
@@ -223,13 +223,13 @@ describe('#1545 person surrogate parts', () => {
     const other = 'Laura Schmitt fehlt. Laut Odoo ist Laura Meier zuständig, ebenso Anna Becker.';
     assert.equal(
       resolvePromptPseudonyms(other, two),
-      'Teresita Biel fehlt. Laut Odoo ist Laura Meier zuständig, ebenso Anna Becker.',
+      'Henrike Quast fehlt. Laut Odoo ist Laura Meier zuständig, ebenso Anna Becker.',
     );
     assert.equal(countUnresolvedForms(other, two), 2);
     // Only the anchored person is restored, never the other one.
     assert.equal(
       resolvePromptPseudonyms('Laura Schmitt fehlt. Laura und Lukas stimmen noch ab.', two),
-      'Teresita Biel fehlt. Teresita und Lukas stimmen noch ab.',
+      'Henrike Quast fehlt. Henrike und Lukas stimmen noch ab.',
     );
   });
 

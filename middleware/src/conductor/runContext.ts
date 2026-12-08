@@ -10,6 +10,8 @@
 //                    negative counter stretches a guarded cycle (`lt
 //                    ctx.stepAttempts.a 3` ran eight times on -5, issue #1702),
 //                    a seeded high one skips the loop altogether.
+//   stepFailures   — ADR 0419: how often an action step threw in this run. A
+//                    seeded zero would reopen the fallback loop the budget ends.
 //   transcript /
 //   transcriptText — the agent dialogue bus; a seeded one fabricates a
 //                    conversation the next speaker then answers as if real.
@@ -33,6 +35,7 @@ import type { JsonObject } from '@idaria/conductor-core';
 export const RESERVED_CONTEXT_KEYS: ReadonlySet<string> = new Set([
   'steps',
   'stepAttempts',
+  'stepFailures',
   'transcript',
   'transcriptText',
 ]);

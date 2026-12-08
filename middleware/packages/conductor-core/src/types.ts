@@ -205,6 +205,28 @@ export interface Step {
    *  guard matches. Required for a deadline-bearing human step (validated). */
   fallbackTransitionId?: string;
   position?: CanvasPosition;
+  /** ADR 0417 — display only: the node's title ("Offene Belege lesen"). The engine and
+   *  the executor never read it; absent, a UI falls back to the step id. */
+  label?: LocalizedText;
+  /** ADR 0417 — display only: one sentence on what the step does. */
+  description?: LocalizedText;
+  /** ADR 0417 — display only: id of an entry in `WorkflowGraph.phases`. */
+  phase?: string;
+}
+
+/** ADR 0417 — a display band on the canvas. Order in `WorkflowGraph.phases` is
+ *  display order; the engine never reads phases. */
+export interface WorkflowPhase {
+  id: string;
+  label: LocalizedText;
+  description?: LocalizedText;
+}
+
+/** ADR 0417 — how long a run keeps the person fields of typed action results. */
+export interface WorkflowRetention {
+  /** Days after a step ends until its result's person fields are removed. Integer
+   *  1–365; absent = 90 (`DEFAULT_PERSONAL_DATA_RETENTION_DAYS`, display.ts). */
+  personalDataDays?: number;
 }
 
 export interface Transition {
@@ -213,6 +235,9 @@ export interface Transition {
   target: string;
   /** guard evaluated against the source step's result/context; absent ≡ always true. */
   guard?: Predicate;
+  /** ADR 0417 — display only: what the edge means ("montags"), shown instead of the
+   *  guard expression. The engine never reads it. */
+  label?: LocalizedText;
 }
 
 export type TriggerKind =
@@ -233,6 +258,9 @@ export interface Trigger {
   filter?: Predicate;
   /** for kind='cron': a cron expression. */
   cron?: string;
+  /** for kind='cron': the IANA zone the expression is read in (ADR 0250). Absent keeps
+   *  the zone stored with the same expression; a new expression starts in UTC. */
+  timezone?: string;
 }
 
 export interface WorkflowGraph {
@@ -240,6 +268,10 @@ export interface WorkflowGraph {
   steps: Step[];
   transitions: Transition[];
   triggers?: Trigger[];
+  /** ADR 0417 — display bands, in display order. */
+  phases?: WorkflowPhase[];
+  /** ADR 0417 — retention of person fields in this workflow's run results. */
+  retention?: WorkflowRetention;
 }
 
 // ---------------------------------------------------------------------------
@@ -272,6 +304,12 @@ export type ValidationCode =
   | 'invalid_user_ref'
   | 'invalid_action_input'
   | 'unknown_event_ref'
+  | 'invalid_cron_timezone'
+  | 'conflicting_cron_timezone'
+  // ADR 0417 — display metadata integrity.
+  | 'duplicate_phase_id'
+  | 'unknown_phase_ref'
+  | 'invalid_display_text'
   // Template-manifest integrity codes (checkTemplateManifest in template.ts).
   | 'template_missing_metadata'
   | 'template_invalid_localized_text'

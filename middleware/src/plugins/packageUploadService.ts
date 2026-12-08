@@ -26,7 +26,12 @@ import {
   recordActivationSuccess,
   type InstalledRegistry,
 } from './installedRegistry.js';
-import { addedKernelCapabilities, updateConfirmationReasons } from './archetypeUpdateConfirmation.js';
+import {
+  addedDirectMessageChannels,
+  addedKernelCapabilities,
+  updateConfirmationReasons,
+} from './archetypeUpdateConfirmation.js';
+import type { DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
 import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
 import { kernelCapabilityGrantId } from '@idaria/orchestrator';
@@ -186,6 +191,8 @@ export interface PackageUploadServiceDeps {
    *  removed when it replaces the installed one, so an old confirmation never
    *  covers a later version that asks again. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** ADR-0420 — the operator's direct-message grants; narrowed at ingest. */
+  directMessageGrantStore?: DirectMessageGrantStore;
   /** #2522 — removes the plugin's own sandbox when a version change ends its
    *  `kernel:sandbox` grant. Best effort; never throws. */
   tearDownPluginSandbox?: PluginSandboxTeardown;
@@ -622,6 +629,8 @@ export class PackageUploadService {
       // ADR-0407 — also when the new version asks for a kernel capability
       // without an agent the installed one did not: the update dialog names
       // it (`kernel_capabilities`); confirming grants nothing.
+      // ADR-0416 — also when it newly declares `permissions.directory`
+      // (`adds_directory`, details `directory_resolve`).
       if (catalogEntry && this.deps.registry?.has(plugin.id) && input.confirmArchetype !== true) {
         const reasons = updateConfirmationReasons(catalogEntry.plugin, plugin);
         if (reasons.length > 0) {
@@ -633,6 +642,13 @@ export class PackageUploadService {
               archetype: plugin.archetype ?? null,
               ...(reasons.includes('adds_kernel_capabilities')
                 ? { kernel_capabilities: addedKernelCapabilities(catalogEntry.plugin, plugin) }
+                : {}),
+              // ADR-0416 — what the new version declares for `directoryPeople@1`.
+              ...(reasons.includes('adds_directory')
+                ? { directory_resolve: [...(plugin.permissions_summary.directory_resolve ?? [])] }
+                : {}),
+              ...(reasons.includes('adds_direct_messages')
+                ? { direct_message_channels: addedDirectMessageChannels(catalogEntry.plugin, plugin) }
                 : {}),
               from_version: catalogEntry.plugin.version,
               to_version: plugin.version,
@@ -676,6 +692,48 @@ export class PackageUploadService {
           return fail(
             'package.grant_cleanup_failed',
             `The kernel-capability grants of ${plugin.id} could not be brought in line with version ${plugin.version}; nothing was changed. Try again.`,
+            undefined,
+            { pluginId: plugin.id, toVersion: plugin.version },
+          );
+        }
+      }
+
+      // --- 9a'''. The direct-message grant follows the declaration (ADR-0420)
+      // Like 9a'': the grant survives a version change only for channel types
+      // BOTH versions declare; a version that drops the declaration ends it, a
+      // plugin that is not installed keeps none. A failed write fails the
+      // ingest for the same reason.
+      if (this.deps.directMessageGrantStore) {
+        const installedNow = catalogEntry !== undefined && this.deps.registry?.has(plugin.id) === true;
+        const nextChannels = plugin.permissions_summary.direct_messages?.channels ?? [];
+        const keep = installedNow
+          ? (catalogEntry.plugin.permissions_summary?.direct_messages?.channels ?? []).filter((channel) =>
+              nextChannels.includes(channel),
+            )
+          : [];
+        try {
+          if (keep.length === 0) {
+            if (await this.deps.directMessageGrantStore.revoke(plugin.id)) {
+              console.log(
+                `[package-upload] ${plugin.id}: removed the direct-message grant — version ${plugin.version} asks anew or no longer asks`,
+              );
+            }
+          } else {
+            const removed = await this.deps.directMessageGrantStore.narrowChannels(plugin.id, keep);
+            if (removed.length > 0) {
+              console.log(
+                `[package-upload] ${plugin.id}: direct-message grant no longer covers ${removed.join(', ')} — version ${plugin.version} drops them`,
+              );
+            }
+          }
+        } catch (err) {
+          console.error(
+            `[package-upload] ${plugin.id}: direct-message grant clean-up failed:`,
+            err instanceof Error ? err.message : String(err),
+          );
+          return fail(
+            'package.grant_cleanup_failed',
+            `The direct-message grant of ${plugin.id} could not be brought in line with version ${plugin.version}; nothing was changed. Try again.`,
             undefined,
             { pluginId: plugin.id, toVersion: plugin.version },
           );

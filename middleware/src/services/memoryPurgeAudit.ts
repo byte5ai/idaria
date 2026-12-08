@@ -39,6 +39,8 @@ export interface MemoryPurgeCounts {
   datasets?: number;
   processes?: number;
   identity?: number;
+  /** ADR-0420 — rows of the operator direct-send log. */
+  directSends?: number;
   /** #1986 — generated Office/Diagram files deleted from their bucket, and
    *  the ones that should go but could not (producer inactive, delete failed). */
   generatedFiles?: number;
@@ -46,6 +48,13 @@ export interface MemoryPurgeCounts {
   /** #2292 — accounts (`users.id`) of the person whose open web sessions the
    *  purge ends; planned = accounts found, deleted = sessions versions bumped. */
   sessionsRevoked?: number;
+  /** ADR 0417 — positions of typed workflow results that named the person by
+   *  e-mail and lost their person fields, and the messages to them or about
+   *  those positions (counted by `to` in a preview). */
+  workflowPositions?: number;
+  workflowMessages?: number;
+  /** ADR 0417 — result rows that changed under every purge pass and were not written. */
+  workflowRowsSkipped?: number;
 }
 
 export interface MemoryPurgeAuditStart {

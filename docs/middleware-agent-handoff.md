@@ -1630,6 +1630,18 @@ Canvas-Orchestrator (PR-9, erster Consumer).
 > `uiOrchestrator*.test.ts` und die Canvas-Hälften der Fast-Path-/Privacy-Tests)
 > liegen dort unter `packages/ui-orchestrator/test/`.
 
+> **Stand 2026-12-08 (ADR 0413, idaria#2510): Canvas-Publish ist ein Grant.** Ein
+> System-Modul bringt keine modellseitigen Tools, weil nur Capability-Plugins gegrantet
+> werden können. `canvas_publish_rows`/`_choice`/`_lumen` (Namen unverändert) registriert ab
+> `ui-orchestrator` 0.7.0 das Capability-Plugin `@idaria/canvas-publish` (kind `tool`, gleiches
+> Repo); es leitet an den Service `canvasPublish@1` des Helpers weiter, der Handler, Privacy-
+> Auflösung und Provenance hält. Der Agent eines Canvas braucht den Grant; bietet
+> `offeredToolNames()` des Envelope-Agenten kein Canvas-Output-Tool an (nicht gegrantet oder
+> nicht aktiv), beantwortet der Helper eine neue Ansicht als Chat mit Hinweis statt leerem
+> Canvas; deterministische Aktionen anderer Plugins und Refresh laufen weiter. `ctx.tools.register` eines
+> System-Moduls bleibt registriert und wird einmal pro Plugin und Tool geloggt
+> (`src/platform/systemModuleTools.ts`).
+
 Neues Plugin-Package `packages/idaria-ui-orchestrator/` (`@idaria/ui-orchestrator`,
 `kind: extension`) — wird vom `builtInPackageStore` automatisch entdeckt (jeder
 `packages/*`-Ordner mit gültiger `manifest.yaml`), **kein Boot-Edit nötig**. Es
@@ -2058,7 +2070,14 @@ emittiert** — der Transport ist vollständig.
 
 - **Zeitpläne:** `GET /:slug` liefert die gespeicherten Zonen als `schedules`.
   Derselbe Cron-Ausdruck behält seine Zeile und Zone, neue Ausdrücke starten in UTC
-  (ADR-0250). Der Poller protokolliert verpasste oder deaktivierte Slots und startet
+  (ADR-0250). Ein Cron-Trigger kann die Zone im Graphen nennen
+  (`triggers[].timezone`, IANA, z. B. `Europe/Berlin`): sie wird beim Veröffentlichen
+  gespeichert; ohne das Feld bleibt die gespeicherte Zone. Zurück auf UTC nur mit
+  `"UTC"`. Fehlercodes: `invalid_cron_timezone`, `conflicting_cron_timezone`
+  (derselbe Ausdruck mit zwei Zonen). Angenommen werden nur IANA-Namen (`Area/City`,
+  `Etc/*`, `UTC`), keine Offsets oder Kürzel; gespeichert wird die kanonische Form.
+  `timezone` an einem Nicht-Cron-Trigger wird abgelehnt. In Zonen mit Sommerzeit
+  02:00–02:59 meiden (die Stunde fällt einmal im Jahr aus und läuft einmal doppelt). Der Poller protokolliert verpasste oder deaktivierte Slots und startet
   nur im aktuellen Zeitfenster. `POST /emit` liefert deaktivierte Event-Abonnenten
   unter `suppressed` (ADR-0251).
 
@@ -2283,6 +2302,29 @@ erreicht die Erinnerung niemanden. Route: `GET /api/v1/operator/conductors/peopl
 `people: []` wenn kein Provider registriert ist; `channelUserId` bleibt
 serverseitig). Provider: `idaria-channel-teams` (Graph `/users?$search`, braucht
 `User.Read.All`), `idaria-channel-slack` (`users.list`, braucht `users:read`).
+
+**Personenvorschläge des Builders (`builderPeople.ts`, 2026-12-08).** Ein Name, den der
+Operator nennt, wird gesucht, wenn er in einem `human`-Schritt (`principal.kind: user`)
+steht **oder** wenn das Modell ihn in einem Vorlagenvorschlag unter `people` nennt
+(Modellausgabe `templateProposals[].people`: Slot-Schlüssel → Name wie geschrieben; der
+Kernel prüft ihn und gibt ihn als `templateProposals[].personNames` zurück;
+`prefill.people` bleibt leer, ADR 0252). Namen über 120 Zeichen werden nicht gesucht. Findet
+der ganze Name niemanden, sucht der Kernel je Namensteil (höchstens 3 Teile, je bis zu 20
+Treffer; ein einwortiger Name mit seinen ersten 3 Buchstaben) und behält nur Treffer, die
+dem ganzen Namen nahe sind: Ähnlichkeit je Wort, unabhängig von der Reihenfolge, ohne
+Klammerzusätze und Kommas, ≥ 0,7, höchstens 3, nächster zuerst, markiert mit
+`similar: true` („Henrike Quasst“ → „Henrike Quast“). Eine Turn-Suche
+(`turnPeopleSearch`) fragt jede Anfrage einmal pro Turn, auch über den zweiten Versuch, und
+zählt jede echte Anfrage gegen das `/people`-Ratenlimit des Operators; eine abgelehnte
+Anfrage gilt als unbeantwortet. Antwortfelder: `personSuggestions` (je Schritt),
+`templatePersonSuggestions` (`templateId`, `slotKey`, `query`, `candidates`, `partial`) und
+`personQuestions` (`query`, `similar`, `text`) für Namen mit nur ähnlichen oder (bei
+vollständig antwortendem Verzeichnis) keinen Treffern; `text` ist der Satz „Meinst du
+„…“?“ bzw. „… finde ich nicht im Verzeichnis“ in der Sprache aus `body.locale` der
+Turn-Route oder geraten aus der Nachricht. Die Frage steht **nicht** in `reply`: `reply`
+geht mit der Chat-History zurück ans Modell, und Verzeichnisdaten erreichen das Modell nie
+(ADR 0056). Übernommen wird nie automatisch, auch kein ähnlicher Treffer: Die Auswahl ist
+der Klick des Operators. Tests: `test/conductorBuilderPeopleSimilar.test.ts`.
 
 **MCP-Tools als Conductor-Actions.** Action-IDs `mcp:<serverId>:<toolName>`
 (`src/conductor/mcpActionId.ts`) stehen im Action-Katalog (`listActions`, jetzt
@@ -3676,6 +3718,38 @@ Respond-Route 500 statt 409 — Ergebnis korrekt (Run cancelled), Oberfläche
 hässlich. Die Cancel-Flag-Spalten werden absichtlich NIE gelöscht — sie sind
 der tragende Backstop aller Cancel-Races.
 
+### Conductor-Störungen: typisierte Aktionsfehler, Ersatzpfad, Workflow-Incidents (ADR 0419)
+
+Ein werfender **Aktionsschritt** endet nicht mehr pauschal mit `effect_threw`:
+`McpActionError` (`mcpActionInvoker.ts`) trägt den MCP-Status (ADR 0206,
+lokale Ablehnungen als `refused`), `ActionUnavailableError`
+(`realStepEffects.ts`) markiert eine Aktion, die der Host nicht ausführen kann,
+und `actionRunError()` (`runError.ts`) leitet daraus `action_auth_required`,
+`action_unreachable`, `action_refused`, `action_tool_error` oder
+`action_plugin_error` ab (Plugin-Aktionen: `ConductorActionError` aus plugin-api,
+strukturell über `name`/`code` gelesen); `runErrorCategory()` die grobe Klasse für die UI.
+Hat der Schritt einen `fallbackTransitionId`, nimmt der Lauf ihn (Ergebnis
+`{ ok:false, error:{ code, category, message } }` mit dem festen Kernel-Satz
+`runErrorSentence(code)`, nie Fremdtext; die geschwärzte Ursache bleibt am
+Schritt, jede Aktionsmeldung nach ADR 0406 begrenzt); sonst `failed`. Der dritte
+Wurf eines Schritts beendet den Lauf auch mit Ersatzpfad (`ctx.stepFailures`,
+`MAX_ACTION_FAILURES_PER_STEP`). Agent-Schritte unverändert.
+`ConductorIncidentRecorder` (`incidentRecorder.ts`, im `notifyRunEnded`-Hook und
+als `onStartFailed` des Schedule-Workers) öffnet/aktualisiert pro
+Bibliotheks-Workflow eine Zeile in `conductor_workflow_incidents`
+(Conductor-Migration `0017`, `incidentStore.ts`) für nicht-manuelle Läufe, die
+scheitern oder nur über den Ersatzpfad einer gescheiterten Aktion fertig werden,
+und für gescheiterte Zeitplan-Starts (`start_failed`); der nächste saubere Lauf,
+der nach dem Fehler startete, schließt sie. Jede Störung nennt Schritt und Aktion
+(`stepId`, `actionId`, `mcpServerId`); verspätete Doppelmeldungen eines Laufs
+ändern nichts (Upsert prüft Lauf-ID und Zeit). Erledigte Störungen löscht
+`startIncidentRetention` nach 90 Tagen; der User-Purge (ADR 0186) für
+Fehlertexte ist Folgearbeit (§13). Routen: `GET /conductors` liefert
+`incident` je Workflow, **`GET /api/v1/operator/conductors/incidents`**,
+**`POST /api/v1/operator/conductors/:slug/incident/acknowledge`** (Audit
+`conductor.incident_acknowledged`); Slug `incidents` reserviert. Tests:
+`test/conductorActionFailure.test.ts`, `test/conductorIncidentStore.pg.test.ts`.
+
 ### Conductor-Workflow-Delete (PR #836)
 
 Neu: **`DELETE /api/v1/operator/conductors/:slug`** — löscht einen manuellen
@@ -3724,6 +3798,68 @@ Tests: `test/conductorDisabledWorkflowEscape.test.ts` pinnt den Refusal-CODE
 kompletten Ausweg 409 → Status-Route 204 → 202;
 `WorkflowStatusToggle.test.tsx` und `conductorRunStartError.test.ts` im
 Web-UI.
+
+### Conductor — Schritt-Darstellung und typisierte Aktionsergebnisse (ADR 0417, 2026-12-08)
+
+**Darstellungsfelder (U2a).** `@idaria/conductor-core` kennt am Schritt `label`,
+`description` (je `LocalizedText`, Label ≤ 120, Beschreibung ≤ 500 Zeichen je Sprache)
+und `phase` (ID ≤ 64), am Übergang `label` (≤ 120, Bedeutung der Kante statt des
+Guards), am Graphen `phases` (≤ 20, Reihenfolge = Anzeige) und
+`retention.personalDataDays` (1–365, Standard 90, `personalDataRetentionDays()` in
+`src/display.ts`). Engine und Executor lesen die Darstellungsfelder nie (ADR 0131).
+`validate()` meldet `duplicate_phase_id`, `unknown_phase_ref` und
+`invalid_display_text`; zu lange Texte sind `shape`-Fehler, gekürzt wird nie. Der
+Builder bekommt die Patches `set_phases` und `update_transition` (`graphPatch.ts`) und die Anweisung, jedem
+Schritt einen Titel in der Sprache des Operators zu geben. Alle Routen, die einen
+Graphen liefern, geben die Felder unverändert zurück.
+
+**Typisierte Ergebnisse (U2b).** Eine Capability mit `deterministic_action: true` und
+`output_schema: "workflowActionResult@1"` (Manifest; `deterministicActionOutputSchemas`,
+`DeterministicActionRegistry.outputSchema`) liefert `structured: { kind, data }` nach
+`@idaria/plugin-api` `WorkflowActionResult` (`summary`, `items`, `messages`, `mode`).
+`invokePluginToolResult` (`platform/pluginToolInvoker.ts`) reicht `structured` an
+`RealStepEffects.runActionStep` durch; `typedActionResult.ts` prüft es (geschlossene
+Statuslisten, Längen- und Anzahlgrenzen, nur http(s)-Links, ≤ 256 KiB) und baut ein
+neues Objekt nur aus den benannten Feldern. Ein fehlendes oder ungültiges Ergebnis
+wirft `ActionResultInvalidError` → Schrittfehler `action_result_invalid` (Kategorie
+`plugin`, `actionRunError`); mit Ersatzpfad nimmt der Lauf ihn (ADR 0419), sonst endet er
+`failed`. In `ctx.steps.<id>` landen nur `text`,
+`data`, `mode` und `counts` (`summary` als Map, für Guards); Positionen und
+Nachrichten stehen in `conductor_run_steps.result` (Conductor-Migration
+`0018_run_step_typed_result.sql`, dazu `personal_data_until`,
+`personal_data_removed_at`). `GET /:slug/runs/:runId` zeigt je Schritt nur die
+Übersicht (`result`: `kind`, `mode`, `summary`, `itemCount`, `messageCount`, Fristen);
+`GET /:slug/runs/:runId/items?stepId&status&limit&cursor` liefert die Positionen
+(Standard 200, höchstens 500, `nextCursor`, Reihenfolge `seq` → Positionen →
+Nachrichten; `status` nimmt mehrere Werte kommagetrennt und wirkt nur auf Positionen, und
+zwar auf den Eintrag eines Schritts mit dem Status in diesem Schritt, nicht auf den letzten
+Status einer Position über den Lauf (das gruppiert die UI selbst); ein
+Cursor gilt nur für dieselben Filter und hat begrenzte Positionswerte; `typedResultPage.ts`),
+400 für einen unbekannten Status oder Cursor, 404 für einen Lauf eines anderen Workflows.
+Auch `GET /:slug/runs/:runId` liefert einen Lauf nur unter dem Slug seines Workflows.
+`GET /conductors/actions` meldet `outputSchemas`.
+
+**Frist und Purge.** `typedResultRetention.ts` läuft alle 6 h (plus beim Start) und
+entfernt nach `personal_data_until` die Personenfelder (`removePersonalData`: Zahlen
+und Status bleiben, `items[].id` wird zur laufenden Nummer). Der User-Purge (ADR 0186,
+`routes/memoryPurge.ts`) entfernt sofort die Positionen einer Person, deren
+`person.email` einer ihrer Adressen entspricht (Konto-Mails, Kanal-Identitäten mit
+Adress-ID; ohne Groß-/Kleinschreibung), samt der Nachrichten an sie (`to`) bzw. zu ihren
+Positionen (`typedResultPurge.ts`); Zähler `workflowPositions` und `workflowMessages` in
+Vorschau und Audit (Vorschau und Purge zählen nach derselben Regel). Adressen der Person:
+Konto-Mails, Kanal-Identitäten mit Adress-ID und Verzeichnis-Mail/UPN hinter ihren
+Teams-Identitäten (`DirectoryStore.addressesByObjectIds`, auch deprovisioniert); Adressen
+werden beim Prüfen eines Ergebnisses getrimmt und klein geschrieben. Zeilen, die sich in drei
+Durchgängen immer wieder ändern, meldet die Warnung `workflow_results_skipped`. Das Zurückschreiben gilt nur für eine unveränderte, noch nicht
+bereinigte Zeile, damit ein Purge nie überschreibt, was die Frist schon entfernt hat. Der
+Lauf-Trace liest die Übersicht nur in `GET /:slug/runs/:runId`
+(`stepsForRun(runId, { withResult: true })`), nicht bei den internen Zählungen des
+Executors.
+Eine Verzeichnis-Mail, die keine Identität trägt, kennt der Purge noch nicht (folgt mit
+der Verzeichnis-Fassade, ADR 0416).
+
+Tests: `test/conductorTypedActionResult.test.ts`, `test/conductorTypedResultStore.pg.test.ts`,
+`packages/conductor-core/test/display.test.ts`.
 
 ### Turn-Receipts (#757) — persistierte Per-Turn-Privacy-Receipts
 
@@ -5990,6 +6126,76 @@ Tests: `test/builder/draftTurnLock.test.ts`, `test/builder/builderAgentStop.test
   tragen `sessionScope` in den Loopback-Scope und binden ebenso. Migration `0114` löscht
   Bindungen für Office-/Diagram-Keys. Teams setzt das Feld ab dem Release nach 0.45.1.
 
+### Verzeichnis-Fassade für Plugins: `directoryPeople@1` (ADR-0416, 2026-12-08)
+
+Ein Plugin bestätigt Mail-Adressen, die es aus einem angebundenen System schon hat (Pleo-
+Mitarbeitende), gegen das synchronisierte Entra-Verzeichnis (`directory_people`, ADR-0300).
+Kein Auflisten, keine Namenssuche, kein Graph-Aufruf.
+
+- **Code:** `middleware/src/directory/directoryPeopleService.ts` (Fassade, Abgleich
+  `resolveAddresses`), `directoryResolveQuota.ts` (Tagesgrenze, `PgDirectoryResolveQuota`,
+  Migration 0142 `directory_resolve_quota`), `DirectoryStore.findByAddresses`
+  (`LOWER(mail)`/`LOWER(upn)` = ANY, nur Mandanten registrierter Quellen). Verdrahtung in
+  `src/index.ts` direkt nach dem `DirectoryService`: `decorateOnProvide(…, { providers: [] })`
+  + `perCallerService` — kein Plugin darf den Namen bereitstellen oder ersetzen (ein Wrapper sähe
+  die Adressen aller anderen Plugins).
+- **Vertrag:** `@idaria/plugin-api` `directoryPeople.ts` (1.122.0). Je Aufrufer ein frisches,
+  eingefrorenes Objekt mit genau `resolveByEmail` und `currentTurnPerson` (ADR-0408). Eine Person
+  heißt immer nur `{ personId, tenantId, objectId }`: kein Name, keine Mail, kein UPN.
+- **Erklärung:** `optional_requires: [directoryPeople@^1]` (Service-Gate) **und**
+  `permissions.directory: { resolve: [email] }` (→ `permissions_summary.directory_resolve`). Ohne
+  die zweite antwortet die Fassade `unavailable: not_declared`; die Erklärung wird bei jedem Aufruf
+  aus dem Katalog gelesen. Ein Update, das sie neu erklärt, braucht die Bestätigung
+  (`package.archetype_confirmation_required`, Grund `adds_directory`).
+- **Abgleich:** getrimmt, ohne Groß/Klein, zuerst `mail`; `upn` nur für eine Adresse, die niemand
+  als Mail hat (`matchedOn`). Genau eine aktive Person (`status = active` **und**
+  `account_enabled`) → `resolved` mit `personId`, `tenantId`, `objectId`; sonst
+  `not_found`, `ambiguous`, `inactive`, `invalid_email`. Eine Antwort je genannter Adresse, in
+  Reihenfolge.
+- **Nicht verfügbar:** `not_declared`, `invalid_request` (kein Array, > 200, Nicht-String),
+  `no_directory` (keine DB oder keine registrierte Quelle), `never_synced` (eine registrierte
+  Quelle ohne abgeschlossenen Lauf, z. B. Graph 403; der Fehlertext geht nicht ans Plugin),
+  `failed` (Lesefehler; ins Server-Log nur Fehlerklasse und -code, nie die Meldung),
+  `quota_exceeded` (siehe unten). `syncedAt` = ältester abgeschlossener Lauf der registrierten
+  Quellen. Ist nach dem letzten abgeschlossenen Lauf einer gescheitert (`last_error` gesetzt, z. B.
+  Graph-Zustimmung entzogen), antwortet die Fassade weiter und schreibt eine Warnung ins Log;
+  Plugins prüfen `syncedAt`.
+- **Tagesgrenze (Security-Review #2567, Befund 9):** höchstens so viele verschiedene Adressen je
+  Plugin und UTC-Tag, wie die Instanz-Einstellung `directory_resolve_daily_limit` in
+  `platform_settings` sagt (Standard 2000; ungültiger Wert → Standard + Warnung). Gezählt in
+  Postgres (`directory_resolve_quota`, Migration 0142: Plugin, Tag, SHA-256 über Plugin, Tag und
+  Adresse), in einer Transaktion unter `pg_advisory_xact_lock` je Plugin; übersteht Neustarts.
+  Ältere Tage eines Plugins löscht dessen nächster Aufruf. Schon gefragte Adressen zählen nicht
+  neu; ein Aufruf, dessen neue Adressen die Grenze überschreiten, wird ganz abgelehnt
+  (`quota_exceeded`) und liest nichts; ein gescheiterter Lesezugriff gibt seine Adressen zurück.
+  Ändern heute nur per SQL (`INSERT INTO platform_settings (key, value) VALUES
+  ('directory_resolve_daily_limit', '500') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`).
+- **Log:** eine Zeile je Aufruf: Plugin, Anzahl, Zähler je Ergebnis, Tagesstand. Keine Adressen.
+- **Absender des Turns:** `currentTurnPerson()` liest den Personenschlüssel aus dem Kernel-Record
+  des Turns (`AgentTurnIdentity.directoryPersonKey`, gesetzt aus `resolveTurnOwnerIdentity` in
+  beiden `openAgentTurn`-Pfaden des Orchestrators; ADR-0409) — nie aus dem Turn-Scope und nie aus
+  `callerUserRef`. Das Feld steht bewusst nicht in `TURN_IDENTITY_FIELDS`: `scopeWithIdentity`
+  kopiert nur diese Felder, ein Plugin-Scope kann den Schlüssel weder setzen noch lesen.
+  `undefined` außerhalb eines Turns, nach dessen Ende, ohne Erklärung, für eine nicht aktive
+  Person oder eine Person eines nicht registrierten Mandanten. Fast Lane und Abo-CLI tragen den
+  Schlüssel (noch) nicht → `undefined`.
+- **Offen:** Anzeige im Operator-UI (Store-Block `permissions.directory`, Text zum Update-Grund
+  `adds_directory`) — `idaria-admin`; Wert-Slots der Vorlagen (zweiter Teil von ADR-0416) folgen
+  getrennt.
+
+- **Operator-Direktversand (`operatorDirectSend@1`, ADR-0420).** Kernel-Dienst in
+  `src/channels/operatorDirectSend/` (`service.ts` Entscheidung, `policy.ts` Policy-Parser,
+  `deliveryWindow.ts` Zeitfenster mit Sommerzeit, `grantStore.ts`/`sendLog.ts` Postgres-Stores,
+  `wiring.ts` Veröffentlichung pro Aufrufer, `in_model_turn`-Erkennung, 90-Tage-Retention).
+  Freigabe auf der Consent-Fläche: `GET/PUT /api/v1/admin/runtime/installed/:id/grants`, Schlüssel
+  `direct_messages` (`routes/runtimeGrantsDirectMessages.ts`), Sendeprotokoll
+  `GET /api/v1/admin/runtime/installed/:id/direct-sends` (`routes/runtimeDirectSends.ts`, ohne
+  Text, paginiert). Manifest: `permissions.direct_messages` (Kanaltypen); Update-Grund
+  `adds_direct_messages`. Run/Step liest der Dienst aus `conductor/actionScope.ts`, das
+  `realStepEffects.ts` um jede Plugin-Aktion legt. Zustellung über `TargetedSendRegistry` als
+  eigene Identität des Agenten, v1 nur Teams. Migration `0140` (`plugin_direct_message_grants`,
+  `operator_direct_sends`, partieller Unique-Index über `key_held`). Keine neue ENV-Variable.
+
 ## 4. Migration Managed Agents → Lokal
 
 ### Warum migriert
@@ -6732,6 +6938,8 @@ SUB_AGENT_MODEL=claude-opus-4-7     # kann auf haiku/sonnet runter
 SUB_AGENT_MAX_TOKENS=16000
 SUB_AGENT_MAX_ITERATIONS=16
 SKILLS_DIR=../skills                # relativ zum middleware root
+# Verzeichnis-Fassade (ADR-0416): keine Env-Variable. Die Tagesgrenze ist die Instanz-Einstellung
+# platform_settings.directory_resolve_daily_limit (Standard 2000), heute nur per SQL änderbar.
 # Memory
 MEMORY_DIR=./.memory
 MEMORY_SEED_DIR=./seed/memory
@@ -7890,6 +8098,49 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 ---
 
 ## 13. Offene Roadmap
+
+- **Conductor-Störungen (ADR 0419) — Reste:** (1) User-Purge (ADR 0186) für
+  `conductor_runs.error_message`, `conductor_run_steps.error_message` und
+  `conductor_workflow_incidents.error_message` und `acknowledged_by` (`users.id`): braucht eine KG-Methode „Name, E-Mail,
+  Kanal-IDs einer Person“, ersetzt Treffer durch `runErrorSentence(code)` und zählt sie in der
+  Purge-Vorschau (auch idaria-admin). (2) Operator-UI (U2 in `idaria-admin`): Badge, Zähler,
+  Quittieren, Link zur MCP-Verbindung bei `auth`. (3) Keine Push-Meldung an einen Menschen;
+  eine Benachrichtigung ist eine spätere Entscheidung.
+- **Builder-Personenvorschläge in der UI (2026-12-08, #2591):** `templatePersonSuggestions` in
+  der Vorlagenkarte des Builder-Chats als Auswahl je Personen-Slot zeigen (ähnliche Treffer als
+  „ähnlich“ markiert, nie vorausgewählt), `personQuestions[].text` als Rückfrage unter der
+  Antwort, und `locale` im `POST /builder/turn` mitschicken (idaria-admin).
+
+- **Betreiberprozesse schreiben Kollegen an (ADR 0415, 0416, 0420) — Verträge stehen, Umsetzung
+  teilweise:** Offen: (1) `operatorDirectSend@1` (ADR 0420): Kernel-Dienst, Freigabe und
+  Sendeprotokoll stehen (Migration 0140, §3 „Operator-Direktversand“); offen sind Policy-Editor,
+  Update-Grund `adds_direct_messages` und Sendeliste in `idaria-admin`. (2)
+  `directoryPeople@1` (ADR 0416): Fassade gebaut (§3 „Verzeichnis-Fassade für Plugins“). Rest:
+  Anzeige im Operator-UI (`idaria-admin`: `permissions.directory` im Store-Block, Text zum
+  Update-Grund `adds_directory`) — bis dahin stimmt „der Install-Schritt zeigt es“ aus ADR 0416
+  nicht, also vor dem ersten Plugin, das die Erklärung trägt; Route/UI für die Instanz-Einstellung
+  `directory_resolve_daily_limit` (heute nur per SQL); eine Grenze für veraltete
+  Verzeichnisdaten (heute nur Log-Warnung); `directoryPersonKey` auch in Fast
+  Lane und Abo-CLI (`turnIdentityOf`), bis dahin antwortet `currentTurnPerson()` dort
+  `undefined`; Indizes auf `LOWER(mail)`/`LOWER(upn)`, sobald ein Verzeichnis groß wird.
+  (3) `turnUploads@1` (ADR 0415): Absender, tragende Nachricht und Freigabe an
+  `attachment_bindings`, Sweep, `NativeToolCallContext.replyToMessageId` füllen, Erklärung
+  `permissions.turn_uploads`, Hinweis „liest Dateien, die Personen diesem Agenten schicken“ im
+  Zuweisungsdialog; dazu ein eigenes ADR für den Schalter „Uploads nicht ans Modell“ pro Agent.
+  (4) Wert-Slots für Vorlagen (ADR 0416, `conductor-core/src/templateValueSlots.ts`): `values`
+  in `TemplateSlots`/`TemplateSlotMapping`, Substitution, `checkTemplateManifest`, Formular; bis
+  dahin erklärt kein Manifest Wert-Slots. (5) Boilerplate-Checkliste
+  (`middleware/assets/boilerplate/{integration,tool}/CLAUDE.md`): Empfänger und Text eines
+  Direktversands nie aus Modell- oder Agent-Schritt-Ausgaben; Upload-Bytes nie in Tool-Ergebnis,
+  Log, Laufkontext oder Memory.
+- **Canvas-Publish als Grant (ADR 0413) — Reste:** (1) Plugin-Seite in `byte5ai/idaria-ui-support`:
+  `@idaria/canvas-publish` 0.1.0 und `@idaria/ui-orchestrator` 0.7.0 (eigener PR; Merge dort
+  publiziert auf den Hub). (2) Mit dem nächsten plugin-api-Major `ctx.tools.register` eines
+  System-Moduls ablehnen statt nur protokollieren (`platform/systemModuleTools.ts`).
+  (3) Operator-UI: im Install-Flow von `@idaria/canvas-publish` die Agenten anbieten, an die ein
+  Canvas gebunden ist. (4) Die Namen `canvas_publish_*` sind nur per Name vertraut (Privacy-Guard-
+  Producer-Liste, Canvas-Output-Allow-Set des Helpers); für `@idaria/canvas-publish` reservieren
+  oder den Besitzer prüfen.
 
 - **Delegierter Teams-Sign-out (ADR 0403) — Rest:** Die Operator-UI (`byte5ai/idaria-admin`,
   `revokeTeamsSignIn`) liest aus `DELETE /api/v1/operator/teams/sign-in` nur `signIn`. Offen:
@@ -13281,6 +13532,8 @@ keine Konten (jedes Konto ist Admin, ADR-0113).
   Flow-Spalten `completion`/`authorize_url` (Migration 0124); Callback-Übergabeseite
   `mcpOAuthTeamsHandBackPage`; `SemanticAnswer.mcpConnectRequired` (channel-sdk 0.3.23).
   Teams-Plugin: Connect-Aktion + Dialogseite, `teamsDirectorySource.ts`.
+- **Für Plugins (ADR-0416):** `directoryPeople@1` bestätigt Mail-Adressen (Mail, sonst UPN) gegen
+  den Store — Details in §3 „Verzeichnis-Fassade für Plugins“.
 
 ## Operator-UI aus eigenem Repo (ADR 0364, 2026-11-30)
 
