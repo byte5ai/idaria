@@ -18,7 +18,8 @@ import { KERNEL_SERVICE_CALLER, ServiceRegistry } from '../src/platform/serviceR
 import { agentEnvelopeService } from '../src/platform/agentEnvelopeService.js';
 import { guardChatAgent, type PluginTurnRules } from '../src/channels/turnOriginGuard.js';
 import { turnContext, type TurnContextValue } from '@idaria/orchestrator';
-import { AGENT_ENVELOPE_SERVICE_NAME, type AgentEnvelopeResolver } from '@idaria/plugin-api';
+import { AGENT_ENVELOPE_SERVICE_NAME, DIRECTORY_PEOPLE_SERVICE_NAME, type AgentEnvelopeResolver } from '@idaria/plugin-api';
+import { directoryPeopleService } from '../src/directory/directoryPeopleService.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SECRET = Symbol('kernel-secret');
@@ -478,5 +479,44 @@ describe('#2550 · agentEnvelope@1 hands out a facade (ADR-0408, ADR-0409 rules 
       agentEnvelopeService<ChatAgent>(() => 'tool' as never, () => undefined, (a) => a),
     );
     assert.throws(() => registry.get(AGENT_ENVELOPE_SERVICE_NAME, caller), /system modules/);
+  });
+});
+
+describe('ADR-0416 · directoryPeople@1 hands out a facade (ADR-0408)', () => {
+  it('a frozen object per caller with exactly resolveByEmail and currentTurnPerson; the store is unreachable', async () => {
+    const store = {
+      [SECRET]: 'kernel-store',
+      pool: { query: () => 'raw' },
+      findByAddresses: async () => [],
+      getSyncState: async () => ({ lastCompletedAt: new Date('2026-12-08T00:00:00Z') }),
+      findActiveByObjectId: async () => null,
+    };
+    const registry = new ServiceRegistry();
+    registry.decorateOnProvide(DIRECTORY_PEOPLE_SERVICE_NAME, (impl) => impl, { providers: [] });
+    registry.provide(
+      DIRECTORY_PEOPLE_SERVICE_NAME,
+      directoryPeopleService({
+        store: () => store as never,
+        sources: () => [{ source: 'entra', tenantId: '11111111-2222-4333-8444-555555555555' }],
+        declaresResolve: () => true,
+        turnPersonKey: () => undefined,
+        log: () => {},
+      }),
+    );
+    const a = registry.get<Record<string, unknown>>(DIRECTORY_PEOPLE_SERVICE_NAME, caller);
+    const b = registry.get<Record<string, unknown>>(DIRECTORY_PEOPLE_SERVICE_NAME, {
+      agentId: '@acme/other',
+      pluginId: '@acme/other',
+    });
+    assert.ok(a && b);
+    assert.notEqual(a, b, 'each plugin its own facade');
+    assert.deepEqual(Reflect.ownKeys(a), ['resolveByEmail', 'currentTurnPerson']);
+    assert.ok(Object.isFrozen(a));
+    const seen = reachable(a);
+    assert.equal(seen.has(store), false);
+    assert.equal(seen.has(store.pool), false);
+    const answer = await (a as unknown as { resolveByEmail(e: string[]): Promise<unknown> }).resolveByEmail(['x@contoso.com']);
+    assert.equal(reachable(answer).has(store), false);
+    assert.throws(() => registry.replace(DIRECTORY_PEOPLE_SERVICE_NAME, {}, '@acme/plugin'), /cannot replace/);
   });
 });

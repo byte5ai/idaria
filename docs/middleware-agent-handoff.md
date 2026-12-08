@@ -3695,6 +3695,38 @@ Respond-Route 500 statt 409 — Ergebnis korrekt (Run cancelled), Oberfläche
 hässlich. Die Cancel-Flag-Spalten werden absichtlich NIE gelöscht — sie sind
 der tragende Backstop aller Cancel-Races.
 
+### Conductor-Störungen: typisierte Aktionsfehler, Ersatzpfad, Workflow-Incidents (ADR 0419)
+
+Ein werfender **Aktionsschritt** endet nicht mehr pauschal mit `effect_threw`:
+`McpActionError` (`mcpActionInvoker.ts`) trägt den MCP-Status (ADR 0206,
+lokale Ablehnungen als `refused`), `ActionUnavailableError`
+(`realStepEffects.ts`) markiert eine Aktion, die der Host nicht ausführen kann,
+und `actionRunError()` (`runError.ts`) leitet daraus `action_auth_required`,
+`action_unreachable`, `action_refused`, `action_tool_error` oder
+`action_plugin_error` ab (Plugin-Aktionen: `ConductorActionError` aus plugin-api,
+strukturell über `name`/`code` gelesen); `runErrorCategory()` die grobe Klasse für die UI.
+Hat der Schritt einen `fallbackTransitionId`, nimmt der Lauf ihn (Ergebnis
+`{ ok:false, error:{ code, category, message } }` mit dem festen Kernel-Satz
+`runErrorSentence(code)`, nie Fremdtext; die geschwärzte Ursache bleibt am
+Schritt, jede Aktionsmeldung nach ADR 0406 begrenzt); sonst `failed`. Der dritte
+Wurf eines Schritts beendet den Lauf auch mit Ersatzpfad (`ctx.stepFailures`,
+`MAX_ACTION_FAILURES_PER_STEP`). Agent-Schritte unverändert.
+`ConductorIncidentRecorder` (`incidentRecorder.ts`, im `notifyRunEnded`-Hook und
+als `onStartFailed` des Schedule-Workers) öffnet/aktualisiert pro
+Bibliotheks-Workflow eine Zeile in `conductor_workflow_incidents`
+(Conductor-Migration `0017`, `incidentStore.ts`) für nicht-manuelle Läufe, die
+scheitern oder nur über den Ersatzpfad einer gescheiterten Aktion fertig werden,
+und für gescheiterte Zeitplan-Starts (`start_failed`); der nächste saubere Lauf,
+der nach dem Fehler startete, schließt sie. Jede Störung nennt Schritt und Aktion
+(`stepId`, `actionId`, `mcpServerId`); verspätete Doppelmeldungen eines Laufs
+ändern nichts (Upsert prüft Lauf-ID und Zeit). Erledigte Störungen löscht
+`startIncidentRetention` nach 90 Tagen; der User-Purge (ADR 0186) für
+Fehlertexte ist Folgearbeit (§13). Routen: `GET /conductors` liefert
+`incident` je Workflow, **`GET /api/v1/operator/conductors/incidents`**,
+**`POST /api/v1/operator/conductors/:slug/incident/acknowledge`** (Audit
+`conductor.incident_acknowledged`); Slug `incidents` reserviert. Tests:
+`test/conductorActionFailure.test.ts`, `test/conductorIncidentStore.pg.test.ts`.
+
 ### Conductor-Workflow-Delete (PR #836)
 
 Neu: **`DELETE /api/v1/operator/conductors/:slug`** — löscht einen manuellen
@@ -6009,6 +6041,63 @@ Tests: `test/builder/draftTurnLock.test.ts`, `test/builder/builderAgentStop.test
   tragen `sessionScope` in den Loopback-Scope und binden ebenso. Migration `0114` löscht
   Bindungen für Office-/Diagram-Keys. Teams setzt das Feld ab dem Release nach 0.45.1.
 
+### Verzeichnis-Fassade für Plugins: `directoryPeople@1` (ADR-0416, 2026-12-08)
+
+Ein Plugin bestätigt Mail-Adressen, die es aus einem angebundenen System schon hat (Pleo-
+Mitarbeitende), gegen das synchronisierte Entra-Verzeichnis (`directory_people`, ADR-0300).
+Kein Auflisten, keine Namenssuche, kein Graph-Aufruf.
+
+- **Code:** `middleware/src/directory/directoryPeopleService.ts` (Fassade, Abgleich
+  `resolveAddresses`), `directoryResolveQuota.ts` (Tagesgrenze, `PgDirectoryResolveQuota`,
+  Migration 0142 `directory_resolve_quota`), `DirectoryStore.findByAddresses`
+  (`LOWER(mail)`/`LOWER(upn)` = ANY, nur Mandanten registrierter Quellen). Verdrahtung in
+  `src/index.ts` direkt nach dem `DirectoryService`: `decorateOnProvide(…, { providers: [] })`
+  + `perCallerService` — kein Plugin darf den Namen bereitstellen oder ersetzen (ein Wrapper sähe
+  die Adressen aller anderen Plugins).
+- **Vertrag:** `@idaria/plugin-api` `directoryPeople.ts` (1.122.0). Je Aufrufer ein frisches,
+  eingefrorenes Objekt mit genau `resolveByEmail` und `currentTurnPerson` (ADR-0408). Eine Person
+  heißt immer nur `{ personId, tenantId, objectId }`: kein Name, keine Mail, kein UPN.
+- **Erklärung:** `optional_requires: [directoryPeople@^1]` (Service-Gate) **und**
+  `permissions.directory: { resolve: [email] }` (→ `permissions_summary.directory_resolve`). Ohne
+  die zweite antwortet die Fassade `unavailable: not_declared`; die Erklärung wird bei jedem Aufruf
+  aus dem Katalog gelesen. Ein Update, das sie neu erklärt, braucht die Bestätigung
+  (`package.archetype_confirmation_required`, Grund `adds_directory`).
+- **Abgleich:** getrimmt, ohne Groß/Klein, zuerst `mail`; `upn` nur für eine Adresse, die niemand
+  als Mail hat (`matchedOn`). Genau eine aktive Person (`status = active` **und**
+  `account_enabled`) → `resolved` mit `personId`, `tenantId`, `objectId`; sonst
+  `not_found`, `ambiguous`, `inactive`, `invalid_email`. Eine Antwort je genannter Adresse, in
+  Reihenfolge.
+- **Nicht verfügbar:** `not_declared`, `invalid_request` (kein Array, > 200, Nicht-String),
+  `no_directory` (keine DB oder keine registrierte Quelle), `never_synced` (eine registrierte
+  Quelle ohne abgeschlossenen Lauf, z. B. Graph 403; der Fehlertext geht nicht ans Plugin),
+  `failed` (Lesefehler; ins Server-Log nur Fehlerklasse und -code, nie die Meldung),
+  `quota_exceeded` (siehe unten). `syncedAt` = ältester abgeschlossener Lauf der registrierten
+  Quellen. Ist nach dem letzten abgeschlossenen Lauf einer gescheitert (`last_error` gesetzt, z. B.
+  Graph-Zustimmung entzogen), antwortet die Fassade weiter und schreibt eine Warnung ins Log;
+  Plugins prüfen `syncedAt`.
+- **Tagesgrenze (Security-Review #2567, Befund 9):** höchstens so viele verschiedene Adressen je
+  Plugin und UTC-Tag, wie die Instanz-Einstellung `directory_resolve_daily_limit` in
+  `platform_settings` sagt (Standard 2000; ungültiger Wert → Standard + Warnung). Gezählt in
+  Postgres (`directory_resolve_quota`, Migration 0142: Plugin, Tag, SHA-256 über Plugin, Tag und
+  Adresse), in einer Transaktion unter `pg_advisory_xact_lock` je Plugin; übersteht Neustarts.
+  Ältere Tage eines Plugins löscht dessen nächster Aufruf. Schon gefragte Adressen zählen nicht
+  neu; ein Aufruf, dessen neue Adressen die Grenze überschreiten, wird ganz abgelehnt
+  (`quota_exceeded`) und liest nichts; ein gescheiterter Lesezugriff gibt seine Adressen zurück.
+  Ändern heute nur per SQL (`INSERT INTO platform_settings (key, value) VALUES
+  ('directory_resolve_daily_limit', '500') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`).
+- **Log:** eine Zeile je Aufruf: Plugin, Anzahl, Zähler je Ergebnis, Tagesstand. Keine Adressen.
+- **Absender des Turns:** `currentTurnPerson()` liest den Personenschlüssel aus dem Kernel-Record
+  des Turns (`AgentTurnIdentity.directoryPersonKey`, gesetzt aus `resolveTurnOwnerIdentity` in
+  beiden `openAgentTurn`-Pfaden des Orchestrators; ADR-0409) — nie aus dem Turn-Scope und nie aus
+  `callerUserRef`. Das Feld steht bewusst nicht in `TURN_IDENTITY_FIELDS`: `scopeWithIdentity`
+  kopiert nur diese Felder, ein Plugin-Scope kann den Schlüssel weder setzen noch lesen.
+  `undefined` außerhalb eines Turns, nach dessen Ende, ohne Erklärung, für eine nicht aktive
+  Person oder eine Person eines nicht registrierten Mandanten. Fast Lane und Abo-CLI tragen den
+  Schlüssel (noch) nicht → `undefined`.
+- **Offen:** Anzeige im Operator-UI (Store-Block `permissions.directory`, Text zum Update-Grund
+  `adds_directory`) — `idaria-admin`; Wert-Slots der Vorlagen (zweiter Teil von ADR-0416) folgen
+  getrennt.
+
 ## 4. Migration Managed Agents → Lokal
 
 ### Warum migriert
@@ -6751,6 +6840,8 @@ SUB_AGENT_MODEL=claude-opus-4-7     # kann auf haiku/sonnet runter
 SUB_AGENT_MAX_TOKENS=16000
 SUB_AGENT_MAX_ITERATIONS=16
 SKILLS_DIR=../skills                # relativ zum middleware root
+# Verzeichnis-Fassade (ADR-0416): keine Env-Variable. Die Tagesgrenze ist die Instanz-Einstellung
+# platform_settings.directory_resolve_daily_limit (Standard 2000), heute nur per SQL änderbar.
 # Memory
 MEMORY_DIR=./.memory
 MEMORY_SEED_DIR=./seed/memory
@@ -7910,13 +8001,27 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 
 ## 13. Offene Roadmap
 
+- **Conductor-Störungen (ADR 0419) — Reste:** (1) User-Purge (ADR 0186) für
+  `conductor_runs.error_message`, `conductor_run_steps.error_message` und
+  `conductor_workflow_incidents.error_message` und `acknowledged_by` (`users.id`): braucht eine KG-Methode „Name, E-Mail,
+  Kanal-IDs einer Person“, ersetzt Treffer durch `runErrorSentence(code)` und zählt sie in der
+  Purge-Vorschau (auch idaria-admin). (2) Operator-UI (U2 in `idaria-admin`): Badge, Zähler,
+  Quittieren, Link zur MCP-Verbindung bei `auth`. (3) Keine Push-Meldung an einen Menschen;
+  eine Benachrichtigung ist eine spätere Entscheidung.
+
 - **Betreiberprozesse schreiben Kollegen an (ADR 0415, 0416, 0420) — Verträge stehen, Umsetzung
   offen:** `@idaria/plugin-api` 1.122.0 enthält nur die Typen; kein Kernel veröffentlicht die
   Dienste. Offen: (1) `operatorDirectSend@1` (ADR 0420): Dienst mit Reservierung vor dem Senden,
   Freigabe `permissions.direct_messages` mit Policy auf der Consent-Fläche, Tabelle
   `operator_direct_sends`, Policy-Editor und Sendeliste in `idaria-admin`. (2)
-  `directoryPeople@1` (ADR 0416): Fassade über `directory_people` nach ADR 0408 (`resolveByEmail`
-  mit UPN-Ersatz und Tageskontingent, `currentTurnPerson`), Erklärung `permissions.directory`.
+  `directoryPeople@1` (ADR 0416): Fassade gebaut (§3 „Verzeichnis-Fassade für Plugins“). Rest:
+  Anzeige im Operator-UI (`idaria-admin`: `permissions.directory` im Store-Block, Text zum
+  Update-Grund `adds_directory`) — bis dahin stimmt „der Install-Schritt zeigt es“ aus ADR 0416
+  nicht, also vor dem ersten Plugin, das die Erklärung trägt; Route/UI für die Instanz-Einstellung
+  `directory_resolve_daily_limit` (heute nur per SQL); eine Grenze für veraltete
+  Verzeichnisdaten (heute nur Log-Warnung); `directoryPersonKey` auch in Fast
+  Lane und Abo-CLI (`turnIdentityOf`), bis dahin antwortet `currentTurnPerson()` dort
+  `undefined`; Indizes auf `LOWER(mail)`/`LOWER(upn)`, sobald ein Verzeichnis groß wird.
   (3) `turnUploads@1` (ADR 0415): Absender, tragende Nachricht und Freigabe an
   `attachment_bindings`, Sweep, `NativeToolCallContext.replyToMessageId` füllen, Erklärung
   `permissions.turn_uploads`, Hinweis „liest Dateien, die Personen diesem Agenten schicken“ im
@@ -13343,6 +13448,8 @@ keine Konten (jedes Konto ist Admin, ADR-0113).
   Flow-Spalten `completion`/`authorize_url` (Migration 0124); Callback-Übergabeseite
   `mcpOAuthTeamsHandBackPage`; `SemanticAnswer.mcpConnectRequired` (channel-sdk 0.3.23).
   Teams-Plugin: Connect-Aktion + Dialogseite, `teamsDirectorySource.ts`.
+- **Für Plugins (ADR-0416):** `directoryPeople@1` bestätigt Mail-Adressen (Mail, sonst UPN) gegen
+  den Store — Details in §3 „Verzeichnis-Fassade für Plugins“.
 
 ## Operator-UI aus eigenem Repo (ADR 0364, 2026-11-30)
 

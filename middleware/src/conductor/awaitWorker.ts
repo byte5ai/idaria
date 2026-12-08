@@ -25,8 +25,9 @@ export interface ProactiveSenderLike {
 
 /**
  * Polls `conductor_awaits` on a minute tick and expires any waiting await whose deadline has
- * passed — firing the human step's in-graph fallback transition (FR-017). Reminders (which need
- * proactive channel notification) are a later addition; this worker handles the deadline path.
+ * passed — firing the human step's in-graph fallback transition (FR-017) — and, when the reminder
+ * deps are wired, nudges the holders of awaits whose reminder interval elapsed (US5). It sends
+ * nothing when an await opens: the first channel message is the first reminder (#2563, #2569).
  * graphPool-gated by the caller (only started when Postgres is available).
  */
 export class ConductorAwaitWorker {

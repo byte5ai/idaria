@@ -37,10 +37,10 @@ function fieldOf(digest: Digest, path: string): FieldDigest {
 
 const HR_LEAVE = [
   { employee: 'Marvin Vomberg', employee_id: '4471', days: 24 },
-  { employee: 'Anna Rüsche', employee_id: '5582', days: 30 },
+  { employee: 'Matthias Bärwald', employee_id: '5582', days: 30 },
   { employee: 'Thomas Görres', employee_id: '6693', days: 18 },
 ];
-const REAL_NAMES = ['Vomberg', 'Rüsche', 'Görres', 'Marvin', 'Anna', 'Thomas'];
+const REAL_NAMES = ['Vomberg', 'Bärwald', 'Görres', 'Marvin', 'Matthias', 'Thomas'];
 
 describe('Digest builder — identity-free invariant (I1)', () => {
   it('masked fields carry a placeholder + count, never a value', () => {
@@ -157,7 +157,7 @@ describe('Digest — public API audience (#1561)', () => {
   it('names no tool the caller lacks, drops the datasetId, keeps every value masked', () => {
     const { digest } = newStore().internToolResult('query_odoo_hr', HR_LEAVE);
     const text = digestToToolResultText(digest, { audience: 'public-api' });
-    for (const banned of ['v4_', 'verb tools', 'datasetId', digest.datasetId, 'Vomberg', 'Rüsche']) {
+    for (const banned of ['v4_', 'verb tools', 'datasetId', digest.datasetId, 'Vomberg', 'Bärwald']) {
       assert.ok(!text.includes(banned), `public text carries "${banned}"`);
     }
     assert.ok(text.includes('Returned: 3 rows'), text);

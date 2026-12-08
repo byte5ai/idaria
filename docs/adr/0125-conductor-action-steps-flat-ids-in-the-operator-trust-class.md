@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — superseded in part by [ADR-0419](0419-action-errors-are-typed-take-the-steps-fallback-and-open-a-workflow-incident.md) (a throwing action step takes its fallback instead of ending the run)
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers; spec 005 (#388), `webhook.post` from #437 (#534), its
