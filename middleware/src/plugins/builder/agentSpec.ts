@@ -1,6 +1,14 @@
 import { z } from 'zod';
 
-import { PLUGIN_DOMAIN_REGEX } from '@idaria/plugin-api';
+import {
+  ACCESS_SCOPE_ID_MAX_LENGTH,
+  ACCESS_SCOPE_ID_PATTERN,
+  ACCESS_SCOPE_LABEL_MAX_LENGTH,
+  ACCESS_SCOPE_REASON_MAX_LENGTH,
+  ACCESS_SCOPES_MAX_DECLARED,
+  PLUGIN_DOMAIN_REGEX,
+  parseAccessScopesDeclaration,
+} from '@idaria/plugin-api';
 
 import {
   MAX_DECLARED_PUBLIC_PATHS,
@@ -84,8 +92,19 @@ const InputJsonSchemaShape: z.ZodType<JsonSchema> = z
   .object({})
   .passthrough() as unknown as z.ZodType<JsonSchema>;
 
+/** ADR 0424 — the local id of an access scope this plugin declares
+ *  (`hr.absences`): lower-case dotted segments, the kernel's grammar. */
+export const AccessScopeIdSchema = z
+  .string()
+  .max(ACCESS_SCOPE_ID_MAX_LENGTH)
+  .regex(ACCESS_SCOPE_ID_PATTERN, 'access scope id: lower-case dotted segments, e.g. "hr.absences"');
+
 export const ToolSpecSchema = z.object({
   id: ToolIdSchema,
+  /** ADR 0424 — the access scope the tool's data needs. Declared in
+   *  `permissions.access_scopes`; codegen registers the tool with it, and
+   *  only on a host that enforces scopes (`ctx.accessScopes`). */
+  access_scope: AccessScopeIdSchema.optional(),
   description: z.string().min(1),
   // Default to an empty schema so pure-LLM agents — which don't take
   // structured tool args — don't fail validation when the Builder LLM
@@ -283,6 +302,28 @@ const McpPermissionSchema = z
   })
   .strict();
 
+/** Operator-facing text: a bare string (read as English) or a locale map. */
+function accessScopeText(max: number) {
+  return z.union([
+    z.string().trim().min(1).max(max),
+    z
+      .record(z.string().regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/), z.string().trim().min(1).max(max))
+      .refine((m) => Object.keys(m).length > 0, 'at least one locale'),
+  ]);
+}
+
+/** ADR 0424 — one entry of `permissions.access_scopes`: what needs protecting.
+ *  The operator binds it to people and groups; the plugin never names people. */
+export const AccessScopeDeclarationSchema = z
+  .object({
+    id: AccessScopeIdSchema,
+    /** What the operator binds, in a few words: `{ en, de }` or a string. */
+    label: accessScopeText(ACCESS_SCOPE_LABEL_MAX_LENGTH),
+    /** What a holder gets to see or do; the operator decides on it. */
+    reason: accessScopeText(ACCESS_SCOPE_REASON_MAX_LENGTH),
+  })
+  .strict();
+
 export const PermissionsSchema = z
   .object({
     graph: GraphPermissionSchema.optional(),
@@ -307,6 +348,11 @@ export const PermissionsSchema = z
       )
       .max(MAX_DECLARED_PUBLIC_PATHS)
       .optional(),
+    /** ADR 0424 — access scopes. Tools (`tools[].access_scope`) and pages
+     *  (`ui_routes[].access_scope`) name them; codegen writes them to
+     *  `manifest.permissions.access_scopes` and raises `compat.core` to the
+     *  first host that enforces them. */
+    access_scopes: z.array(AccessScopeDeclarationSchema).max(ACCESS_SCOPES_MAX_DECLARED).optional(),
   })
   .strict();
 
@@ -336,6 +382,9 @@ export const ExternalReadSchema = z
     args: z.array(z.unknown()).default([]),
     kwargs: z.record(z.string(), z.unknown()).default({}),
     result_mapping: z.record(z.string(), z.string()).optional(),
+    /** ADR 0424 — as `tools[].access_scope`: the read's data needs this
+     *  scope; codegen registers the read's tool with it. */
+    access_scope: AccessScopeIdSchema.optional(),
   })
   .strict();
 
@@ -960,7 +1009,11 @@ export type SpecValidationIssue = {
     | 'ui_route_react_ssr_missing_component_slot'
     | 'ui_route_free_form_missing_render_slot'
     | 'ui_route_interactive_not_supported'
-    | 'ui_route_public_paths_full';
+    | 'ui_route_public_paths_full'
+    | 'access_scope_duplicate'
+    | 'access_scope_invalid'
+    | 'access_scope_undeclared'
+    | 'ui_route_access_scope_mismatch';
   toolId?: string;
   /** Route id when the issue refers to a ui_routes entry. */
   routeId?: string;
@@ -1070,6 +1123,65 @@ export function validateSpecForCodegen(
     if (typeof v === 'string' && v.length > 0) mergedSlots[k] = v;
   }
   const slotKeys = new Set(Object.keys(mergedSlots));
+
+  // ADR 0424 — access scopes: declared once, every reference declared, and
+  // a page that shows a scoped tool's data carries that tool's scope.
+  const declaredScopes = new Set<string>();
+  for (const scope of spec.permissions?.access_scopes ?? []) {
+    if (declaredScopes.has(scope.id)) {
+      issues.push({
+        code: 'access_scope_duplicate',
+        reason: `permissions.access_scopes declares '${scope.id}' more than once.`,
+      });
+    }
+    declaredScopes.add(scope.id);
+  }
+  // The kernel's own reader of the declaration: what it would leave out
+  // (locale keys, lengths, empty texts) is refused here already.
+  for (const rejected of parseAccessScopesDeclaration(spec.permissions?.access_scopes).rejected) {
+    issues.push({
+      code: 'access_scope_invalid',
+      reason:
+        `permissions.access_scopes[${String(rejected.index)}]${rejected.id ? ` ('${rejected.id}')` : ''}: ` +
+        `${rejected.problem} — the kernel would not read this entry.`,
+    });
+  }
+  const scopeOfTool = new Map<string, string>();
+  for (const tool of [...spec.tools, ...spec.external_reads]) {
+    if (tool.access_scope === undefined) continue;
+    scopeOfTool.set(tool.id, tool.access_scope);
+    if (!declaredScopes.has(tool.access_scope)) {
+      issues.push({
+        code: 'access_scope_undeclared',
+        toolId: tool.id,
+        reason:
+          `tools['${tool.id}'].access_scope '${tool.access_scope}' is not declared in ` +
+          'permissions.access_scopes. Declare it (id, label, reason) or remove the reference.',
+      });
+    }
+  }
+  for (const route of spec.ui_routes) {
+    if (route.access_scope !== undefined && !declaredScopes.has(route.access_scope)) {
+      issues.push({
+        code: 'access_scope_undeclared',
+        routeId: route.id,
+        reason:
+          `ui_routes['${route.id}'].access_scope '${route.access_scope}' is not declared in ` +
+          'permissions.access_scopes. Declare it (id, label, reason) or remove the reference.',
+      });
+    }
+    const toolScope = route.data_binding ? scopeOfTool.get(route.data_binding.tool_id) : undefined;
+    if (toolScope !== undefined && route.access_scope !== toolScope) {
+      issues.push({
+        code: 'ui_route_access_scope_mismatch',
+        routeId: route.id,
+        reason:
+          `ui_routes['${route.id}'] shows data of tool '${route.data_binding?.tool_id}', which needs ` +
+          `access scope '${toolScope}'. Set ui_routes['${route.id}'].access_scope to '${toolScope}', ` +
+          'or the page would show the data to people without the scope.',
+      });
+    }
+  }
 
   for (const route of spec.ui_routes) {
     // 1. data_binding references a known tool
