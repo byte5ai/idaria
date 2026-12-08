@@ -16,6 +16,7 @@ import {
   buildUiRouteArtifacts,
   TEAMS_SSO_MIN_CORE,
   teamsTabPublicPath,
+  ACCESS_SCOPES_MIN_CORE,
 } from './codegenUiRoute.js';
 import {
   findReservedBraces,
@@ -514,6 +515,22 @@ function reproduceManifestCapabilities(
     }
   }
 
+  // ADR 0424 — access scopes. The declaration goes to the manifest as the
+  // spec states it; the floor moves to the first host that enforces scopes at
+  // routes AND tools (an older one would ignore `scope` / `accessScope`).
+  // After the Teams-SSO floor above, so the higher one wins.
+  const accessScopes = spec.permissions?.access_scopes ?? [];
+  if (accessScopes.length > 0) {
+    const permsNode = doc.get('permissions', true);
+    if (yaml.isMap(permsNode)) {
+      permsNode.set('access_scopes', doc.createNode(accessScopes));
+    }
+    const compatNode = doc.get('compat', true);
+    if (yaml.isMap(compatNode)) {
+      compatNode.set('core', ACCESS_SCOPES_MIN_CORE);
+    }
+  }
+
   // network.outbound overwrite — write spec.network.outbound into
   // permissions.network.outbound at the AST level (mirroring the depends_on
   // overwrite above), instead of the boilerplate carrying a mandatory
@@ -727,6 +744,31 @@ function synthesizeCapabilityEntry(
 }
 
 const RESIDUE_RE = /\{\{[A-Z][A-Z0-9_]*\}\}/g;
+
+/** ADR 0424 — the boilerplate file that maps tool ids to access scopes. */
+const TOOL_ACCESS_SCOPES_FILE = 'accessScopes.ts';
+const TOOL_ACCESS_SCOPES_EMPTY = 'export const TOOL_ACCESS_SCOPES: Readonly<Record<string, string>> = {};';
+
+/**
+ * ADR 0424 — writes `tools[].access_scope` into the boilerplate's
+ * `TOOL_ACCESS_SCOPES` map. The scope comes from the spec alone, never from
+ * slot code, so a tool cannot lose its scope by how the model wrote it.
+ */
+function renderToolAccessScopes(text: string, spec: AgentSpec): string {
+  if (!text.includes(TOOL_ACCESS_SCOPES_EMPTY)) {
+    throw new CodegenError([
+      { code: 'spec_validation', detail: `${TOOL_ACCESS_SCOPES_FILE}: the boilerplate map line is missing` },
+    ]);
+  }
+  const entries = spec.tools
+    .filter((tool) => tool.access_scope !== undefined)
+    .map((tool) => `  ${JSON.stringify(tool.id)}: ${JSON.stringify(tool.access_scope)},`);
+  if (entries.length === 0) return text;
+  return text.replace(
+    TOOL_ACCESS_SCOPES_EMPTY,
+    ['export const TOOL_ACCESS_SCOPES: Readonly<Record<string, string>> = {', ...entries, '};'].join('\n'),
+  );
+}
 
 function collectResidue(text: string): string[] {
   const matches = text.match(RESIDUE_RE);
@@ -1144,6 +1186,11 @@ export async function generate(
     // 5a. manifest.yaml — capability reproduction before string mangling
     if (origPath === 'manifest.yaml') {
       text = reproduceManifestCapabilities(text, spec, serviceRequires.requires);
+    }
+
+    // 5a.1. ADR 0424 — the tool → access scope map, from the spec only.
+    if (origPath === TOOL_ACCESS_SCOPES_FILE) {
+      text = renderToolAccessScopes(text, spec);
     }
 
     // 5a.2. package.json — peerDependencies merge for Theme A + B.12.
