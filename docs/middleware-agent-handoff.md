@@ -283,7 +283,15 @@ src/
   abgelehnt: Das Mitglied bekommt statt der Formulierung der Leitung die **eigene Nachricht der
   Person** aus diesem Turn (`ConsultRequest.personMessage`, `framePersonMessage`) und startet nur
   mit den Labels des Gesprächs; das Zurückgehaltene steht im `discretion_flow_audit`. Wissen aus
-  einem anderen Gespräch und klassifizierte Felder lehnen weiter ab. Für jede Rückfrage gilt:
+  einem anderen Gespräch und klassifizierte Felder lehnen weiter ab. **Schreibendes Mitglied
+  (ADR-0431):** Hält das Mitglied ein Plugin, dessen Manifest ein Tool mit `side_effects: write`
+  erklärt (`DiscretionStore.pluginMayWrite`, Basis-Module zählen nicht), startet es in der
+  Team-Rückfrage mit der Formulierung der Leitung, aber ohne die Kontext-Labels anderer
+  Gespräche, die die Leitung erinnert hat (`currentConversationOnly`); Quellen- und
+  Klassifizierungs-Labels bleiben, die Eingangsprüfung liest vorher den vollen Satz. Was es
+  speichert, behält die weggelassenen Labels (`keptLabels`, `labelsToKeep`). Audit-Zeile mit
+  `write_member_current_conversation`. So geht „Person fragt die Leitung, das CRM-Mitglied
+  schreibt nach Bestätigung“ (ADR-0421 Regel 4). Für jede Rückfrage gilt:
   Die Plugins hinter den Basis-Modulen (`memory` …) zählen als von beiden Agenten gehalten
   (`baseModuleSystems`), sonst sperrt ein `memory`-Aufruf der Leitung jede spätere Rückfrage.
   Alles andere (Tiefe 1, Budgets, Ledger, Audience Floor, Diskretion,
