@@ -452,6 +452,7 @@ function messagesCarryImages(messages: ReadonlyArray<{ content: unknown }>): boo
 }
 import { steeringBus } from './steeringBus.js';
 import { kernelGraphReadView } from './kernelTurnIdentity.js';
+import { uploadTurnFieldOf } from './uploadTurnFacts.js';
 import { MEMORY_TOOL_NAME } from './registry/subAgentMemoryTool.js';
 import {
   openAgentTurn,
@@ -2949,7 +2950,7 @@ Regeln:
     - **Graphviz**: \`node [image="brand://logo", label=""]\`
     - **PlantUML**: \`<img src="brand://logo" width="120">\` in Note/Header
     - **Mermaid**: eingeschränkt, im Zweifel ohne Logo rendern.
-    Tool-Call-Shape: \`render_diagram({kind: "vegalite", source: "<spec mit brand://logo>", brand_logo_storage_key: "<aus memory>"})\`. Ohne den Parameter bleibt \`brand://logo\` ungeändert — Kroki rendert das Bild-Feld dann leer.
+    Tool-Call-Shape: \`render_diagram({kind: "vegalite", source: "<spec mit brand://logo>", brand_logo_storage_key: "<aus memory>"})\`. Ohne den Parameter bleibt \`brand://logo\` ungeändert — Kroki rendert das Bild-Feld dann leer. Das Logo lässt sich nur in dem Chat einsetzen, in dem es hochgeladen wurde; meldet das Tool, dass es hier nicht verfügbar ist, bitte den User, das Logo in diesem Chat zu schicken.
 
 **Konvergenz — keine Tool-Schleifen:** Rufe denselben Tool **nicht** wiederholt mit identischen Argumenten auf, wenn das Ergebnis sich nicht ändert. Bringt ein Tool-Aufruf keinen neuen Erkenntnisgewinn, wechsle die Strategie (andere Argumente, anderer Tool) oder gib mit den vorhandenen Informationen die bestmögliche Endantwort. Du hast pro Turn ein begrenztes Tool-Budget — arbeite zielgerichtet darauf hin, die Frage zu beantworten, statt im Kreis zu laufen.${fileGenerationBlock}`;
 }
@@ -6579,6 +6580,8 @@ export class Orchestrator {
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
       // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
+      // ADR-0415 — conversation, sender and message of a turn that answers a person.
+      ...uploadTurnFieldOf(input, parent?.mcpUnattended === true),
     }, { turnId, toolCall }, callAudience);
     const core = await agentTurn.run(async () => turnContext.run(
       {
@@ -8793,6 +8796,8 @@ export class Orchestrator {
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
       // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
+      // ADR-0415 — conversation, sender and message of a turn that answers a person.
+      ...uploadTurnFieldOf(input, parent?.mcpUnattended === true),
     }, { turnId, toolCall }, callAudience);
     const context: TurnContextValue = {
       turnId,
@@ -12080,7 +12085,11 @@ export class Orchestrator {
       const stated = input.storedAttachments ?? [];
       for (const info of stated) {
         try {
-          await this.attachmentReader.bindToCurrentConversation?.(info.storageKey);
+          await this.attachmentReader.bindToCurrentConversation?.(info.storageKey, {
+            fileName: info.fileName,
+            contentType: info.contentType,
+            ...(info.sizeBytes !== undefined ? { sizeBytes: info.sizeBytes } : {}),
+          });
         } catch (err) {
           // One unbindable key must not drop the turn's other attachments;
           // it stays unbound and therefore unreadable (fail closed).

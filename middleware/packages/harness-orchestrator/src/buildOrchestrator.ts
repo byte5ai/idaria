@@ -135,6 +135,7 @@ import { assembleAgentIdentity, identityPreamble } from './agentIdentityLayers.j
 import { asRemembered, autoMemoryGate, type AutoMemoryReader } from './autoMemoryGate.js';
 import { AgentAnswerEmitter } from './management/answerEmitter.js';
 import { withSpeaker } from './management/speakingChatAgent.js';
+import type { StatedUpload } from './attachmentBinding.js';
 
 /** A guard check slower than this is logged even when it passes (trace). */
 const IDENTITY_GUARD_SLOW_MS = 1_500;
@@ -1267,8 +1268,8 @@ export function buildOrchestratorForAgent(
           discretionTurnFields: (input) => orchestrator.cliDiscretionTurnFields(input),
           ...(deps.attachmentReader?.bindToCurrentConversation
             ? {
-                bindStatedUpload: (key: string) =>
-                  deps.attachmentReader!.bindToCurrentConversation!(key),
+                bindStatedUpload: (key: string, stated?: StatedUpload) =>
+                  deps.attachmentReader!.bindToCurrentConversation!(key, stated),
               }
             : {}),
           guardAnswer: (answer, input) => orchestrator.guardCliAnswer(answer, input),

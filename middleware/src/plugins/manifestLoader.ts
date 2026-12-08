@@ -39,6 +39,7 @@ import { isKernelReservedSystem } from '../platform/kernelNodeNamespaces.js';
 import { parseKernelCapabilitiesDeclaration } from '../platform/pluginKernelCapabilityGrants.js';
 import { readAccessScopesDeclaration } from '../accessScopes/declaration.js';
 import { parseDirectMessagesDeclaration } from '../channels/operatorDirectSend/policy.js';
+import { parseTurnUploadsDeclaration } from '../turnUploads/declaration.js';
 import { isDeclarableMemoryTree } from '../platform/memoryTrees.js';
 import { parseSqlPermission } from '../platform/pluginSqlGrants.js';
 import { readArchetypeManifest, type ArchetypeManifestDescriptor } from './archetypeManifest.js';
@@ -1199,6 +1200,10 @@ export function extractPermissions(
     // A request only: the operator answers with a policy on the consent
     // surface. Malformed = dropped with a warning (the safe direction).
     direct_messages: parseDirectMessagesDeclaration(permissions?.['direct_messages'], pluginId),
+    // ADR-0415 — the plugin reads files people hand its agents through
+    // `turnUploads@1`. A declaration: assigning the plugin to an agent is the
+    // consent. Malformed = dropped with a warning (the plugin reads nothing).
+    turn_uploads: parseTurnUploadsDeclaration(permissions?.['turn_uploads'], pluginId),
   };
 }
 
@@ -1261,6 +1266,8 @@ const KNOWN_PERMISSION_KEYS: ReadonlySet<string> = new Set([
   'sql',
   'subAgents',
   'templates',
+  // ADR-0415 — `turnUploads@1` (files people hand an agent of the plugin).
+  'turn_uploads',
 ]);
 
 /**

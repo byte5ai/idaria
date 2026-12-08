@@ -9,7 +9,12 @@ import type {
   TurnOrigin,
 } from '@idaria/channel-sdk';
 import type { ChannelKind } from '@idaria/plugin-api';
-import { runGeneratorAsRoutedSender, type RoutedSender } from '@idaria/orchestrator';
+import {
+  attestationOf,
+  runGeneratorAsRoutedSender,
+  runGeneratorWithChannelAttestation,
+  type RoutedSender,
+} from '@idaria/orchestrator';
 import { runGeneratorInExecutionContext, type ModelExecutionContext } from '@idaria/usage-telemetry';
 
 /**
@@ -471,16 +476,23 @@ export function createOrchestratorDispatcher(
       // plugin in its path that passes it on through `chatAgent@1` without
       // holding the channel (the canvas helper).
       const handed = handedTurnOf(turnInput);
+      // ADR-0415 — the dispatcher minted the channel identity: it attests the
+      // room and the channel user of this turn (`attestedChannelTurn.ts`).
+      const attestation = attestationOf(turnInput);
       if (handedTurn && handedSender) {
         const turn = handedTurn;
         yield* runGeneratorAsHandedTurn(handed, () =>
-          runGeneratorAsRoutedSender(handedSender, () =>
-            runGeneratorInExecutionContext(turn, () => chosen.chatStream(turnInput)),
+          runGeneratorWithChannelAttestation(attestation, () =>
+            runGeneratorAsRoutedSender(handedSender, () =>
+              runGeneratorInExecutionContext(turn, () => chosen.chatStream(turnInput)),
+            ),
           ),
         );
         return;
       }
-      yield* runGeneratorAsHandedTurn(handed, () => chosen.chatStream(turnInput));
+      yield* runGeneratorAsHandedTurn(handed, () =>
+        runGeneratorWithChannelAttestation(attestation, () => chosen.chatStream(turnInput)),
+      );
     },
   };
 }
