@@ -131,6 +131,8 @@ export interface FakeTool {
    * still catch via the operator's `write_tools` list.
    */
   readonly writeCapabilities?: readonly WriteCapability[];
+  /** The plugin the native registration belongs to (`agentId`); omitted ⇒ none. */
+  readonly provider?: string;
 }
 
 /** A minimal `update` capability, enough for `isWriteCapableTool` to fire. */
@@ -234,6 +236,7 @@ export function realDispatcher(
         input_schema: { type: 'object' as const, properties: {} },
       },
       ...(tool.writeCapabilities ? { writeCapabilities: tool.writeCapabilities } : {}),
+      ...(tool.provider !== undefined ? { agentId: tool.provider } : {}),
     });
   }
 

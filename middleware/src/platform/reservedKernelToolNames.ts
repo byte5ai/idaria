@@ -1,0 +1,73 @@
+/**
+ * #2511 (ADR-0393) — tool names the kernel registers itself and that a plugin
+ * may not take through `ctx.tools.register` / `ctx.tools.registerHandler`.
+ *
+ * The kernel registers its own tools when the first agent is built and skips a
+ * name that is already taken. A plugin that activates earlier could otherwise
+ * register one of these names first, and the tool would then count as that
+ * plugin's: `ctx.tools.invoke` refuses the agent-bound kernel tools by name and
+ * the grant check classifies them by name, both assuming the kernel owns them.
+ *
+ * Only the bundled module that provides such a tool by design registers its
+ * name ({@link BUNDLED_KERNEL_TOOL_PROVIDERS}). "Bundled" is the catalogue
+ * origin, as for the services the kernel decides by (`isBundledOnlyServiceName`).
+ */
+
+import {
+  KERNEL_NATIVE_TOOL_NAMES,
+  PLUGIN_PROVIDED_EXEMPT_TOOLS,
+  classifiedKernelToolNames,
+} from '@idaria/orchestrator';
+
+/**
+ * Every reserved tool name: the natives of the agent build, every classified
+ * kernel tool, and the tools of bundled plugins the Privacy Shield exempts
+ * (`PLUGIN_PROVIDED_EXEMPT_TOOLS`), which it trusts by name and provider.
+ */
+export const RESERVED_KERNEL_TOOL_NAMES: ReadonlySet<string> = new Set([
+  ...KERNEL_NATIVE_TOOL_NAMES,
+  ...classifiedKernelToolNames(),
+  ...PLUGIN_PROVIDED_EXEMPT_TOOLS.keys(),
+]);
+
+/**
+ * Reserved tool name → the bundled modules that provide it by design: the
+ * memory providers register the `memory` handler, and each Privacy-Shield
+ * exempt plugin tool its provider.
+ */
+export const BUNDLED_KERNEL_TOOL_PROVIDERS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['memory', new Set(['@idaria/memory', '@idaria/memory-postgres'])],
+  ...[...PLUGIN_PROVIDED_EXEMPT_TOOLS].map(([name, provider]): [string, ReadonlySet<string>] => [name, new Set([provider])]),
+]);
+
+export function isReservedKernelToolName(name: string): boolean {
+  return RESERVED_KERNEL_TOOL_NAMES.has(name);
+}
+
+export type ToolRegistrationMethod = 'register' | 'registerHandler';
+
+/** Thrown when a plugin registers a kernel tool name; fails its activation like a duplicate name. */
+export class ReservedKernelToolNameError extends Error {
+  constructor(pluginId: string, toolName: string, method: ToolRegistrationMethod) {
+    super(
+      `ctx.tools.${method}('${toolName}'): plugin '${pluginId}' may not register this tool name — the name is reserved, and only the bundled module that provides it may register it`,
+    );
+    this.name = 'ReservedKernelToolNameError';
+  }
+}
+
+/**
+ * Refuse a kernel tool name unless the plugin is a bundled module that
+ * provides that tool by design. `bundled` comes from the catalogue entry's
+ * origin, never from the plugin.
+ */
+export function assertMayRegisterToolName(
+  pluginId: string,
+  toolName: string,
+  bundled: boolean,
+  method: ToolRegistrationMethod,
+): void {
+  if (!isReservedKernelToolName(toolName)) return;
+  if (bundled && BUNDLED_KERNEL_TOOL_PROVIDERS.get(toolName)?.has(pluginId) === true) return;
+  throw new ReservedKernelToolNameError(pluginId, toolName, method);
+}

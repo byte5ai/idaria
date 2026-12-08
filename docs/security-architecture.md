@@ -1206,6 +1206,23 @@ also while the name is free). "Bundled" is where the kernel found the package
 bundled id reads as installed (#789, #794). The other published services are
 being reviewed against the same rule; that lands separately.
 
+**Kernel tool names are the kernel's (#2511).** The rules above recognise a
+kernel tool by its name (`KERNEL_NATIVE_TOOL_NAMES` are never run here, the
+grant check classifies kernel tools by name), and the kernel registers its own
+tools only at the first agent build, skipping a taken name. So
+`ctx.tools.register` / `registerHandler` refuse every kernel tool name
+(`src/platform/reservedKernelToolNames.ts`), also while it is free, and the
+plugin's activation fails. Only the bundled module that provides the tool by
+design registers it (`BUNDLED_KERNEL_TOOL_PROVIDERS`: `memory` from the two
+memory providers); "bundled" is the catalogue origin as above. The Builder
+refuses the same names in a spec. The same holds for the bundled plugin tools
+the Privacy Shield exempts from interning (`render_diagram`, `create_xlsx`,
+`create_docx`, `PLUGIN_PROVIDED_EXEMPT_TOOLS` in `privacyInternPolicy.ts`):
+their names are reserved for their provider, and every dispatch seam
+(orchestrator, `ToolDispatchService`, helpers via `helperToolProvider`) passes
+the plugin whose registration served the call, so the exemption holds only for
+that provider's own tool.
+
 **Who may name an agent.** Only a plugin whose installed manifest says
 `kind: system-module`. The kind is read from the catalogue entry when the
 plugin's context is built, never from the call, and a system module enters an

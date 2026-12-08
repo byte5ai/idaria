@@ -125,6 +125,7 @@ import {
   createPluginMemoryToolStore,
 } from './memoryAccessor.js';
 import { SCRATCH_DIR } from './paths.js';
+import { assertMayRegisterToolName } from './reservedKernelToolNames.js';
 import {
   BOUNDED_GRAPH_SERVICE_NAMES,
   boundGraphService,
@@ -756,11 +757,17 @@ export function createPluginContext(
     warn: (line) => console.warn(line),
   });
 
+  // #2511 (ADR-0393) — a kernel tool name is the kernel's, also while it is
+  // still free (the kernel registers its own tools only when the first agent
+  // is built). Only a bundled module registers one, by design (`memory`).
+  const bundled = catalogEntry?.origin === 'bundled';
+
   // Tools accessor: funnel plugin-contributed tool registrations into the
   // kernel's NativeToolRegistry. Plugin captures the returned dispose handle
   // and calls it from its AgentHandle.close() for symmetric hot-unregister.
   const tools: ToolsAccessor = {
     register(spec, handler, options) {
+      assertMayRegisterToolName(agentId, spec.name, bundled, 'register');
       // OB-77 — domain priority: spec-level override (rare, plugins
       // contributing tools across domains) > manifest-level (`ctx.domain`).
       // Always defined here because `domain` is non-optional on PluginContext.
@@ -812,6 +819,7 @@ export function createPluginContext(
       // -available. Kernel-internal callers never reach this shim (they
       // call `nativeToolRegistry.registerHandler()` directly without an
       // agentId), so this only ever attaches a real plugin's own id.
+      assertMayRegisterToolName(agentId, name, bundled, 'registerHandler');
       return opts.nativeToolRegistry.registerHandler(name, {
         handler,
         agentId,
