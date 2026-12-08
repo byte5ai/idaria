@@ -15,6 +15,10 @@
  *    `@acme/tool` when `@acme/tool-x` is known) is that plugin's. A plugin
  *    that owns its database (ADR 0166) names tables of its own schema, where
  *    none of these rules applies;
+ *  - only a plugin that declares database access (`permissions.sql`, ADR 0050)
+ *    or owns its database (ADR 0166) declares tables (`sql_not_declared`): the
+ *    kernel runs the statements under its own role, so the declaration must
+ *    not reach further than the plugin's own database access;
  *  - the ledger holds no person keys;
  *  - a memory path starts with one of the plugin's own trees (ADR 0256).
  *
@@ -54,7 +58,12 @@ export type PersonDataKernelProblem =
   /** The plugin's migration ledger is declared with person keys. */
   | 'ledger_with_keys'
   /** The memory path does not start with one of the plugin's own trees. */
-  | 'foreign_tree';
+  | 'foreign_tree'
+  /** Tables are declared, but the plugin declares no database access
+   *  (`permissions.sql`, ADR 0050) and does not own its database (ADR 0166).
+   *  The kernel would otherwise write, under its own role, to tables the
+   *  plugin was never given. */
+  | 'sql_not_declared';
 
 export interface PersonDataIssue {
   readonly at: string;
@@ -135,8 +144,9 @@ function underLongerPrefix(name: string, pluginId: string, otherPluginIds: reado
 
 function tableIssues(pluginId: string, plugin: DeclaringPlugin, otherPluginIds: readonly string[]): PersonDataIssue[] {
   const data = plugin.permissions_summary.person_data;
-  if (!data) return [];
+  if (!data || data.tables.length === 0) return [];
   const ownSchema = ownsItsDatabase(plugin);
+  if (!ownSchema && !plugin.permissions_summary.sql) return [{ at: 'sql.tables', problem: 'sql_not_declared' }];
   const ownPrefix = tablePrefixOf(pluginId);
   const ledger = plugin.permissions_summary.sql?.ledger;
   const issues: PersonDataIssue[] = [];

@@ -157,6 +157,18 @@ describe('person-data declaration in the manifest (ADR 0426 K1)', () => {
     for (const id of ['@acme/a', '@acme/b', '@acme/c', '@idaria/channel-teams', '@idaria/dev-platform']) assert.ok(ids.includes(id), id);
   });
 
+  it('refuses tables from a plugin that declares no database access (sql_not_declared)', () => {
+    // `permissions.sql` without a ledger is dropped by the loader: no database access.
+    const plugin = pluginWith({ sql: { tables: validTables }, memory: { trees: ['acme'], person_paths: ['acme/p/{email}'] } });
+    assert.equal(plugin.permissions_summary.sql, undefined);
+    assert.equal(plugin.permissions_summary.person_data?.tables.length, 2);
+    assert.deepEqual(personDataIssues(PLUGIN, plugin), [{ at: 'sql.tables', problem: 'sql_not_declared' }]);
+    // Memory paths alone need no database access.
+    assert.deepEqual(personDataIssues(PLUGIN, pluginWith({ memory: { trees: ['acme'], person_paths: ['acme/p/{email}'] } })), []);
+    // A plugin that owns its database (ADR 0166) has its own access.
+    assert.deepEqual(personDataIssues(PLUGIN, pluginWith({ sql: { tables: validTables } }, { kind: 'archetype', requires: [] })), []);
+  });
+
   it('a plugin that owns its database names tables of its own schema', () => {
     const plugin = pluginWith(
       { sql: { ledger: LEDGER, tables: [{ name: 'users', person: 'none' }] } },
@@ -188,6 +200,19 @@ describe('activation step (ADR 0426 owner decision 5)', () => {
         knownPluginIds: () => Promise.resolve(['@acme/tool-x']),
       }),
       /sql\.tables\[0\]\.name: foreign_prefix/,
+    );
+    assert.equal(store.recorded.length, 0);
+  });
+
+  it('fails the activation of a plugin that declares tables without database access', async () => {
+    const store = new FakeStore();
+    const plugin = pluginWith({ sql: { tables: [{ name: 'acme_notes', person: { keys: [{ column: 'author', form: 'email' }], action: 'delete' } }] } });
+    await assert.rejects(
+      recordPersonDataDeclarations({ agentId: PLUGIN, plugin, store, log, tag: 't' }),
+      (err: unknown) =>
+        err instanceof PluginPersonDataError &&
+        classifyActivationError(err) === PERSON_DATA_INVALID_CODE &&
+        /sql\.tables: sql_not_declared/.test(err.message),
     );
     assert.equal(store.recorded.length, 0);
   });

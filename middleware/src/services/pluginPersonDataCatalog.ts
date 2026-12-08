@@ -40,7 +40,10 @@ export type UnreachableReason =
   /** The stored declaration no longer passes the shape reader. */
   | 'invalid_declaration'
   /** A stored plugin declaration names a kernel table. */
-  | 'kernel_relation';
+  | 'kernel_relation'
+  /** The declaring version had no database access (`permissions.sql`) and
+   *  no database of its own: the kernel does not act on its tables. */
+  | 'sql_not_declared';
 
 /** One table the plugin layer executes. */
 export interface PluginTableTarget {
@@ -157,14 +160,19 @@ function storedRowProblem(
   if (row.schemaName !== null) {
     return row.schemaName === archetypeDatabaseNames(row.pluginId).schema ? undefined : 'invalid_declaration';
   }
+  // On the shared schema the ledger is stored only for a version that
+  // declared `permissions.sql` (it is required there); without it the plugin
+  // never had database access, and its declaration must not lend it any.
+  if (row.ledger === null) return 'sql_not_declared';
   if (KERNEL_SQL_RELATIONS.has(row.table)) return 'kernel_relation';
   const owner = prefixOwner(row.table, knownIds);
   return owner !== undefined && owner !== row.pluginId ? 'contested' : undefined;
 }
 
 /** Stored plugin rows, re-read through the shape reader (the row is data,
- *  not code). A row that fails it, names a kernel table, or sits under
- *  another plugin's prefix is unreachable. */
+ *  not code). A row that fails it, comes from a version without database
+ *  access, names a kernel table, or sits under another plugin's prefix is
+ *  unreachable. */
 function pluginEntries(
   stored: StoredDeclarations,
   shared: string,
