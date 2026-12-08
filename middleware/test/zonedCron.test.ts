@@ -71,3 +71,25 @@ describe('zonedCron (#1743 / #1714, ADR 0240)', () => {
     if (!r.ok) assert.equal(r.code, 'invalid_timezone');
   });
 });
+
+describe('cronMatchesInZone across Europe/Berlin DST changes (ADR 0250)', () => {
+  /** Absolute minutes of a UTC day span on which `30 2 * * *` matches in Berlin. */
+  const matches = (fromIso: string, toIso: string): string[] => {
+    const found: string[] = [];
+    for (let at = Date.parse(fromIso); at < Date.parse(toIso); at += 60_000) {
+      if (cronMatchesInZone('30 2 * * *', new Date(at), 'Europe/Berlin')) found.push(new Date(at).toISOString());
+    }
+    return found;
+  };
+
+  it('never fires 02:30 on the day the clock skips it', () => {
+    assert.deepEqual(matches('2026-03-28T23:00:00Z', '2026-03-29T22:00:00Z'), []);
+  });
+
+  it('fires both absolute minutes of the repeated hour', () => {
+    assert.deepEqual(matches('2026-10-24T22:00:00Z', '2026-10-25T23:00:00Z'), [
+      '2026-10-25T00:30:00.000Z',
+      '2026-10-25T01:30:00.000Z',
+    ]);
+  });
+});

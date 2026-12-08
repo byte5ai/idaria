@@ -102,6 +102,7 @@ export const conductorGraphSchema = {
         eventId: { type: 'string' },
         filter: { $ref: '#/$defs/predicate' },
         cron: { type: 'string' },
+        timezone: { type: 'string' },
       },
     },
     predicate: {
