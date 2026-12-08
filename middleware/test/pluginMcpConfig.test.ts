@@ -86,6 +86,7 @@ describe('plugin ctx.mcp host service (#2543)', () => {
     const store = rows && {
       listMcpServers: async () => rows,
       listGrantedServerIdsForPlugin: async () => rows.map((row) => row.id),
+      getPluginMcpGrant: async () => null,
     };
     return { host: createPluginMcpHostService(manager, store), dialled };
   }
