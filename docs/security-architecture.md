@@ -2256,12 +2256,39 @@ Not part of this change: channel-teams still uses its own copy of the verifier
 "Expose an API" setup (`access_as_user` scope, Teams client pre-authorization)
 on the bot's app registration.
 
-## 5b-1a. Access scopes for plugin routes and tools (ADR-0424; routes enforced, tools follow)
+## 5b-1a. Access scopes for plugin routes and tools (ADR-0424; enforced)
 
-Decided, with the types in `@idaria/plugin-api` 1.126.0. The kernel enforces route scopes
-(declaration, bindings, the caller on the request, the check in the route stack); tool scopes
-and `ctx.accessScopes` follow in a second kernel change, and until then a tool registration
-that names a scope is refused.
+Decided, with the types in `@idaria/plugin-api` 1.126.0. The kernel enforces route scopes and
+tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin-api
+1.135.0.
+
+- **Tools, one call site.** The tool registry stores only a checking wrapper for a tool
+  registered with a scope (`harness-orchestrator/src/toolAccessScope.ts`); every path that
+  takes a handler from the registry runs the check. Whom a call is for comes from the kernel's
+  agent-turn record or from a run a kernel entry point stated (routine, trigger, workflow,
+  channel-triggered run, API key), never from the plugin. An unattended run needs an originator
+  who holds the scope now, recorded at creation (`routines.originator`,
+  `agent_triggers.originator`, `conductor_workflow_versions.published_by`, the key's account
+  id), and writes `access_scope.unattended_use` before the handler; a trigger fired by an
+  event carries no originator. A Teams participant is an administrator only with the tenant
+  the Teams channel verified for the activity (`TurnOrigin.entraTenantId`).
+- **Results keep the scope.** The wrapper adds an `access_scope` discretion label to the turn.
+  People and other agents get it only when every recipient holds the scope; at the destination
+  an unattended run's originator fixed, the readers are not asked but the originator is, per
+  label, now; every plugin and MCP tool call with such a label in the turn is an egress and
+  passes only into a tool of the declaring plugin registered with the same scope; an orphaned
+  label reaches administrators only; a scoped turn is stored in the knowledge graph as
+  session continuity only; a routine delivery with scoped data is never reused as
+  conversation context. `ctx.accessScopes.turnAudienceHolds` answering `held` labels the turn
+  as a scoped tool does.
+- **Closed on purpose (not labelled yet).** A system's declared readership is never taken to
+  hold a scope (its readers are knowledge-graph ids no binding names), so a scope label never
+  leaves into an integration by readership; workflow runs refuse scoped tools until their
+  state carries labels; a trigger fired by an event has no originator and runs no scoped tool;
+  a trigger's data action runs without a turn label set, so its result reaches only the
+  destination its originator fixed. The canvas channel keeps its stored tree in its own
+  plugin storage: a refresh re-runs tools through the check and the answer passes the people
+  check, the stored tree carries no label (the plugin-storage limit of ADR 0424 §10).
 
 - **Where it is enforced today.** `accessScopes/routeAccess.ts` states the caller and checks a
   route's scope after authentication and before the route's body parser and handler (the
@@ -2297,35 +2324,49 @@ that names a scope is refused.
   token, and without a directory source for the tenant there is none); readers the kernel cannot
   establish do not run a scoped tool, also when the operator switched the audience floor off;
   `requireRouteScope` refuses when the host stated no caller; a scope the installed manifest
-  does not declare fails the registration; and until tool checks exist the kernel refuses a
-  tool registration that names a scope (`platform/accessScopeRegistration.ts`).
-- **Known gap (fail closed).** The tenant of the Teams activity is not yet part of a turn's
-  input, so a Teams participant is never an administrator in a turn check until it is.
-- **One call site for a scoped tool.** The kernel calls the handler from one function at the
-  tool registry, which checks first, so the model's tool loop, `ctx.tools.invoke`, the tool
-  servers, workflow steps and helpers cannot differ. A call with nobody on record (a plugin
-  job, a plugin route) is refused.
+  does not declare fails the registration (`platform/accessScopeRegistration.ts`).
+- **Known gap (fail closed).** Until the Teams channel states `TurnOrigin.entraTenantId`, a
+  Teams participant is never an administrator in a turn check.
 - **Unattended runs.** Work no person's message started (a routine, a trigger firing by time,
   a workflow run, an API key call) runs a scoped tool only when its originator holds the scope
   now: the creator of the routine or trigger, the account that saved the workflow, the owner
-  of the key. No originator on record: refused. Each run is written to the audit trail first
+  of the key (a revoked or expired key originates nothing). Every creator of a trigger states
+  its originator; kernel jobs state none. No originator on record: refused. Each run is written to the audit trail first
   (`access_scope.unattended_use`), and refused when the row cannot be written. The originator
   answers only for the destination they fixed when creating the routine, trigger or workflow;
   a recipient chosen while the run is under way, a message a tool sends and a write to another
   system are checked like any later egress. A run a person's channel message set off is not
   unattended; the readers of that conversation count, enumerated again at every call.
-- **Results keep their scope.** What a scoped tool returned carries the scope as a discretion
-  label (ADR-0019) into every store derived from it (memory, history, summaries, process
-  memory, knowledge-graph capture, workflow run state, canvas sources, routine delivery
-  context, turn records), and every later egress is checked: recipients hold the scope;
-  recipients that cannot be enumerated are a refusal; a tool call that leaves the kernel in a
-  turn or run holding the label, reads included, passes only into a tool the declaring plugin
-  registered with that same scope (its own backend) or into a system whose declared readership
-  holds the scope. Every plugin and MCP tool counts as leaving the kernel. Delivery to people
-  goes through the kernel's send services. The write-back case rests on the plugin trust of
-  ADR-0411 and is to be decided again when that trust ends. A label whose scope is no longer declared is kept and admits administrators
-  only. Outside the kernel's reach: the
-  channel's own message history, and administrators, who hold every scope.
+- **Outside the kernel's reach.** The channel's own message history, and administrators, who
+  hold every scope. Delivery to people goes through the kernel's send services; the
+  write-back case (a scope label passing into the declaring plugin's tool with the same scope)
+  rests on the plugin trust of ADR-0411 and is to be decided again when that trust ends.
+- **Whom a call is for stays the kernel's record (a control, not a boundary).** The audience
+  of a turn or run and the check that decides it live in kernel modules, not under a global
+  key, and nothing a plugin is handed through `PluginContext` sets them. An installed plugin
+  that is not a bundled module and whose manifest does not say `kind: channel` gets the
+  `turnContext` service read-only: the `turnContext@1` facade (ADR-0427) and the bridge's
+  reading members, no way to run work in a turn scope, and its copy of the turn carries no label
+  state. A channel plugin sets its conversation's roster, as it delivers the
+  conversation anyway. The kind is the manifest's own statement. These are controls against
+  honest over-reach: plugin code runs in the kernel process (ADR-0411) and can reach the
+  orchestrator module by other means, so none of this holds against a plugin that sets out to
+  get around it.
+- **Unattended runs stay unattended.** A workflow run is driven outside the agent turn it was
+  started or resumed from, so its steps are judged by the run, never by that turn's readers.
+- **An originator who no longer stands carries nothing.** An originator's account (or a key
+  owner's) must still be active and pass the standing check a session of it passes; a Teams
+  originator must still be an active directory person, asked in the tenant the channel
+  verified or else in the instance's Entra sign-in tenant, wherever that tenant has a directory
+  source; a lookup that fails names no originator. Known gaps: without a directory source, and
+  for an originator named only by a routing principal (other channels), the kernel cannot ask
+  again, and the bindings decide. An Entra **account** (as originator or as administrator) is
+  judged by the account's status and the allow-list, as the session gate judges it; a person
+  deprovisioned in the directory keeps an active account until it is disabled.
+- **Residual limit (ADR-0411).** The turn's label set lives in the turn scope, not in the
+  kernel's record of the agent turn. Through the published service, kernel code, bundled
+  modules and channel plugins open a turn scope; other installed plugins do not. Moving the
+  label set into the kernel's record is on the roadmap.
 - **Not a boundary against plugin code.** A plugin runs in the kernel process (ADR-0411) and
   can ignore its own declaration.
 

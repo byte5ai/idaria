@@ -50,6 +50,9 @@ export interface AccessScopeConsentView {
   /** The bindings could not be read. `granted` and `orphaned` are then empty
    *  and say nothing. */
   readonly unreadable: boolean;
+  /** No bindings can be kept here (no store, no database): nothing is bound,
+   *  and a PUT answers 503 `runtime.access_scopes_unavailable`. */
+  readonly unavailable: boolean;
 }
 
 /** Complete requested bindings: scope id → principals. */
@@ -86,6 +89,15 @@ export async function readAccessScopeConsent(
   pluginId: string,
 ): Promise<AccessScopeConsentView> {
   const declared = declaredAccessScopesOf(deps.catalog, pluginId);
+  if (accessScopeBindingsUnavailable(deps)) {
+    return {
+      declared: [...declared],
+      granted: declared.map((scope) => ({ scope: scope.id, principals: [] })),
+      orphaned: [],
+      unreadable: false,
+      unavailable: true,
+    };
+  }
   let bindings: readonly AccessScopeBinding[];
   try {
     bindings = (await deps.accessScopeGrantStore?.listForPlugin(pluginId)) ?? [];
@@ -94,7 +106,7 @@ export async function readAccessScopeConsent(
       `[access-scopes] bindings of ${JSON.stringify(pluginId)} could not be read for the consent view:`,
       err instanceof Error ? err.message : String(err),
     );
-    return { declared: [...declared], granted: [], orphaned: [], unreadable: true };
+    return { declared: [...declared], granted: [], orphaned: [], unreadable: true, unavailable: false };
   }
   const byScope = new Map(Object.entries(bindingsByScope(bindings)));
   const declaredIds = new Set(declared.map((scope) => scope.id));
@@ -106,7 +118,14 @@ export async function readAccessScopeConsent(
       .sort()
       .map((scope) => ({ scope, principals: byScope.get(scope) ?? [] })),
     unreadable: false,
+    unavailable: false,
   };
+}
+
+/** Bindings cannot be kept: no store, or a store without a database. The
+ *  view says so, and a PUT is refused with 503 — one rule for both. */
+function accessScopeBindingsUnavailable(deps: AccessScopeConsentDeps): boolean {
+  return !deps.accessScopeGrantStore || deps.accessScopeGrantStore.hasDatabase?.() === false;
 }
 
 /**
@@ -167,7 +186,7 @@ export function checkAccessScopeRequest(
   pluginId: string,
   request: AccessScopeBindingRequest,
 ): ConsentError | null {
-  if (!deps.accessScopeGrantStore || deps.accessScopeGrantStore.hasDatabase?.() === false) {
+  if (accessScopeBindingsUnavailable(deps)) {
     return {
       status: 503,
       code: 'runtime.access_scopes_unavailable',

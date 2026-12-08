@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { checkHumanResponse, nextStep, parseIsoDurationMs, personalDataRetentionDays } from '@idaria/conductor-core';
 import type { JsonObject, JsonValue, Step, WorkflowGraph } from '@idaria/conductor-core';
+import { outsideAgentTurn } from '@idaria/orchestrator';
 
 import type { ConductorWorkflowStore } from './workflowStore.js';
 import type { ConductorRun, ConductorRunStore, TriggerKind } from './runStore.js';
@@ -240,7 +241,12 @@ export class ConductorRunExecutor {
    */
   private async triggerMetaFor(
     runId: string,
-  ): Promise<{ triggerKind?: TriggerKind; triggerEventId?: string; workflowId?: string | null }> {
+  ): Promise<{
+    triggerKind?: TriggerKind;
+    triggerEventId?: string;
+    workflowId?: string | null;
+    publishedBy?: string | null;
+  }> {
     const run = await this.runStore.get(runId);
     if (!run) return {};
     const source = run.triggerSource;
@@ -253,16 +259,17 @@ export class ConductorRunExecutor {
     // and the say service then finds no matching attachment and stays silent
     // rather than posting on an unproven authority. (A preview never reaches
     // here: it stores no run and runs agent steps as tool-less turns, ADR 0043.)
-    const workflowId = await this.workflowStore
-      .getVersion(run.workflowVersionId)
-      .then((v) => v?.workflowId ?? null)
-      .catch(() => null);
+    // ADR 0424 §9 — the version also names who published it.
+    const version = await this.workflowStore.getVersion(run.workflowVersionId).catch(() => null);
+    const workflowId = version?.workflowId ?? null;
     return {
       ...(run.triggerKind ? { triggerKind: run.triggerKind } : {}),
       ...(typeof eventId === 'string' && eventId !== ''
         ? { triggerEventId: eventId }
         : {}),
       workflowId,
+      // ADR 0424 §9 — who answers for the run's scoped tools.
+      ...(version?.publishedBy ? { publishedBy: version.publishedBy } : {}),
     };
   }
 
@@ -271,8 +278,22 @@ export class ConductorRunExecutor {
    * write is fenced on `lease` (the driver's claimed_by token): if a resume worker has taken the
    * run over (because this drive stalled past staleMs), the next write throws RunLeaseLostError and
    * this superseded driver stops — the new owner is now driving, so the run is never double-driven.
+   *
+   * ADR 0424 §8 — a run is no part of the agent turn it may have been started or resumed from
+   * (a tool, an answer to an await): it is driven outside every agent turn, so whom its steps
+   * are for is what its effects state for the run, never the readers of that turn.
    */
-  private async driveFrom(
+  private driveFrom(
+    runId: string,
+    graph: WorkflowGraph,
+    startStepId: string,
+    startContext: JsonObject,
+    lease: string,
+  ): Promise<ConductorRun> {
+    return outsideAgentTurn(() => this.driveRun(runId, graph, startStepId, startContext, lease));
+  }
+
+  private async driveRun(
     runId: string,
     graph: WorkflowGraph,
     startStepId: string,

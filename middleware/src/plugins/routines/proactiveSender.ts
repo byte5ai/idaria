@@ -77,6 +77,8 @@ export interface ProactiveSender {
      * defines, so a future renderer change doesn't break consumers.
      */
     cardBody?: readonly unknown[];
+    /** ADR 0424 §10 — the run's output carries data of an access scope. */
+    accessScoped?: boolean;
     /**
      * Conductor human-await approval payload (WHAT is being approved +
      * the workflow's current step/progress). Set when this proactive

@@ -12,6 +12,7 @@
  *   - Budgets: per firing and per trigger, never above the instance maximum.
  */
 
+import type { RunOriginator } from '@idaria/orchestrator';
 import { isValidCron } from '../scheduler/cron.js';
 import { EVENT_FIELDS } from './triggerChain.js';
 import { createCron } from '../scheduler/cronerCompat.js';
@@ -94,6 +95,11 @@ export interface TriggerEnvelope {
   readonly deliveryRef: unknown;
   readonly discretion: TriggerDiscretion | null;
   readonly createdBy: string;
+  /** ADR 0424 §9 — who answers for the trigger's runs, stated by every
+   *  creator: the agent's trigger tools take the creating turn's person from
+   *  the kernel's record, a routine its own originator, kernel jobs nobody
+   *  (`null`: the trigger holds no scope). Never guessed from an open turn. */
+  readonly originator: RunOriginator | null;
   /**
    * #2339 — the zone the trigger renders `{{now}}`/`{{until}}` and runs a
    * cron in when the request names none: the creating person's zone, else
@@ -466,6 +472,8 @@ export function validateTriggerRequest(
       budgetTotalUsd: total,
       modelCallsPerFiring: calls,
       createdBy: env.createdBy,
+      // ADR 0424 §9 — as the creator stated it.
+      originator: env.originator,
     },
   };
 }

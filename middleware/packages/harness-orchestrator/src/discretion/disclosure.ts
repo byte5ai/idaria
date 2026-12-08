@@ -65,6 +65,8 @@ function lookupKeys(label: DiscretionLabel): string[] {
       return [`source:${label.system}`, 'source'];
     case 'classification':
       return [`classification:${label.class}`, 'classification'];
+    case 'access_scope':
+      return [`access_scope:${label.plugin}:${label.scope}`, 'access_scope'];
   }
 }
 

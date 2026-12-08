@@ -288,8 +288,12 @@ describe('#795 services gate — optional_requires is a declaration', () => {
     const impl = { currentTurnId: (): string => 'turn-1' };
     registry.provide('turnContext', impl);
 
-    assert.equal(ctx.services.getOptional('turnContext'), impl);
-    assert.equal(ctx.services.get('turnContext'), impl);
+    // ADR 0424 — a plugin that is no channel gets `turnContext` in its
+    // read-only form (`readOnlyTurnContext.ts`): it reads through to the
+    // provider, through both accessors alike.
+    type TurnIdReader = { currentTurnId(): string | undefined };
+    assert.equal(ctx.services.getOptional<TurnIdReader>('turnContext')?.currentTurnId(), 'turn-1');
+    assert.equal(ctx.services.get<TurnIdReader>('turnContext')?.currentTurnId(), 'turn-1');
     assert.equal(ctx.services.has('turnContext'), true);
   });
 
