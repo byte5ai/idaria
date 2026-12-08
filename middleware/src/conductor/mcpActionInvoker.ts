@@ -20,6 +20,8 @@ import { mcpActionId, parseMcpActionId } from './mcpActionId.js';
 interface ActionMetadata {
   id: string;
   requiredInputs?: readonly string[];
+  /** ADR 0417 — the result schema the action's capability declares (`workflowActionResult@1`). */
+  outputSchema?: string;
 }
 
 export interface McpActionEntry extends ActionMetadata {

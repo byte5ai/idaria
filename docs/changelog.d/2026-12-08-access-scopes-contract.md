@@ -37,7 +37,7 @@ own pull request.
   scope (`platform/accessScopeRegistration.ts`) and publishes no `ctx.accessScopes`, so a
   plugin written against the new types is never served unchecked.
 
-`@idaria/plugin-api` goes to 1.124.0 (additive): `accessScopes.ts` (declaration reader,
+`@idaria/plugin-api` goes to 1.126.0 (additive): `accessScopes.ts` (declaration reader,
 `RouteCaller`, `requireRouteScope`, `routeScopeGuard`, `AccessScopesAccessor`),
 `RouteRegisterOptions.scope`, `ToolRegistrationOptions.accessScope`,
 `PluginContext.accessScopes`. No migration, no new environment variable.

@@ -1513,6 +1513,7 @@ export * from './conductorActionError.js';
 export * from './operatorDirectSend.js';
 export * from './turnUploads.js';
 export * from './directoryPeople.js';
+export * from './workflowActionResult.js';
 export * from './accessScopes.js';
 
 // ===== knowledgeGraph.d.ts =====
@@ -4621,6 +4622,65 @@ export interface TurnUploadsService {
 list(): Promise<readonly TurnUpload[]>;
 read(uploadId: string): Promise<TurnUploadReadResult>;
 release(uploadId: string, reason: TurnUploadReleaseReason): Promise<TurnUploadReleaseResult>;
+}
+
+// ===== workflowActionResult.d.ts =====
+export declare const WORKFLOW_ACTION_RESULT_KIND = "workflowActionResult@1";
+export declare const WORKFLOW_ITEM_STATUSES: readonly ["open", "reminded", "second_reminder", "escalated", "resolved", "unreachable", "no_receipt"];
+export type WorkflowItemStatus = (typeof WORKFLOW_ITEM_STATUSES)[number];
+export declare const WORKFLOW_MESSAGE_OUTCOMES: readonly ["delivered", "would_deliver", "deferred", "refused", "unreachable"];
+export type WorkflowMessageOutcome = (typeof WORKFLOW_MESSAGE_OUTCOMES)[number];
+export interface WorkflowResultSummaryEntry {
+readonly key: string;
+readonly label: string;
+readonly value: number;
+readonly tone?: 'success' | 'warning' | 'danger' | 'neutral';
+}
+export interface WorkflowResultItemField {
+readonly key: string;
+readonly label: string;
+readonly value: string;
+readonly kind?: 'date' | 'money' | 'text';
+}
+export interface WorkflowResultHistoryEntry {
+readonly at: string;
+readonly status?: WorkflowItemStatus;
+readonly text?: string;
+}
+export interface WorkflowResultItem {
+readonly id: string;
+readonly subject: string;
+readonly status: WorkflowItemStatus;
+readonly statusAt?: string;
+readonly reason?: string;
+readonly person?: {
+readonly name?: string;
+readonly email?: string;
+};
+readonly fields?: readonly WorkflowResultItemField[];
+readonly history?: readonly WorkflowResultHistoryEntry[];
+readonly link?: {
+readonly label: string;
+readonly url: string;
+};
+}
+export interface WorkflowResultMessage {
+readonly id?: string;
+readonly to: string;
+readonly channel: string;
+readonly agent?: string;
+readonly at: string;
+readonly outcome: WorkflowMessageOutcome;
+readonly code?: string;
+readonly notBefore?: string;
+readonly text?: string;
+readonly itemIds?: readonly string[];
+}
+export interface WorkflowActionResult {
+readonly mode?: 'report' | 'live';
+readonly summary: readonly WorkflowResultSummaryEntry[];
+readonly items: readonly WorkflowResultItem[];
+readonly messages?: readonly WorkflowResultMessage[];
 }
 
 // ===== writeCapabilities.d.ts =====

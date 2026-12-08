@@ -2042,7 +2042,7 @@ on the bot's app registration.
 
 ## 5b-1a. Access scopes for plugin routes and tools (ADR-0424; contract only)
 
-Decided, with the types in `@idaria/plugin-api` 1.124.0; the kernel's checks follow in their
+Decided, with the types in `@idaria/plugin-api` 1.126.0; the kernel's checks follow in their
 own change.
 
 - **Model.** A plugin declares scopes in `permissions.access_scopes`; the operator binds each
@@ -8088,6 +8088,25 @@ knowledge promoted from the conversation stays.
   selected) and their `User` / `ChannelIdentity` nodes (name, e-mail) — last,
   so the earlier layers still resolve them. Preview and audit row carry the
   extra counts (`deleted_detail`).
+- **Typed workflow results (ADR-0417).** Positions and messages of a typed workflow action
+  result (`conductor_run_steps.result`, Conductor migration 0018) carry person data: name,
+  e-mail, merchant, amount, message text. They never enter the run context (only counts and
+  the mode do), are readable only through the admin-gated run routes, and lose every person
+  field after the workflow's retention (`graph.retention.personalDataDays`, 1–365, default
+  90; sweep every 6 hours and at boot, `typedResultRetention.ts`); the counts and statuses
+  stay. With the user axis the purge strips them at once: positions whose `person.email` is
+  one of the person's addresses, and messages whose `to` is one of them or that cover such a
+  position (preview and audit count `workflowPositions` and `workflowMessages`). The write
+  back is conditional on the row being unchanged and not yet swept, so a purge can never
+  restore data the sweep removed; rows that keep changing over three passes are reported
+  (`workflow_results_skipped`). Addresses: the e-mails of the person's accounts, every linked
+  channel identity whose id is an address, and the directory mail and UPN behind each of the
+  person's Teams identities (`directory_people` by AAD object id, also when deprovisioned).
+  Both sides are compared trimmed and lower-cased. The run trace and the positions are read
+  only under the run's own workflow. Residual risks: a position without an e-mail, or under an
+  address the instance does not know for the person, or free text in other positions that
+  names the person, stays until the period ends; a plugin can break the rule that its `output`
+  (which does go into the run context) carries no person data, and the kernel cannot check it.
 - **Generated files (ADR-0187, #1986).** Office exports and diagrams are recorded with the
   producing turn's person and chat (`generated_objects`, migration 0119). Chat deletion, the user
   axis and axis "All" release the matching records; a file no record keeps is deleted from the

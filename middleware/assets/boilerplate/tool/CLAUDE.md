@@ -90,7 +90,7 @@ Grenzen wie für `integration` (dort ausführlicher):
   der Operator die neue Version bestätigt hat, und ein Kernel-Tool wird dort
   abgelehnt.
 - **Zugriffsbereiche (ADR-0424), noch nicht verwenden:** der Vertrag steht in
-  `@idaria/plugin-api` 1.124.0, der Kernel prüft Scopes aber noch nicht und
+  `@idaria/plugin-api` 1.126.0, der Kernel prüft Scopes aber noch nicht und
   lehnt eine Registrierung mit `scope` bzw. `accessScope` ab (die Aktivierung
   scheitert). Sobald der Kernel sie prüft: Daten nur für einen Teil der
   Organisation bekommen einen Scope in `permissions.access_scopes` (`id`,

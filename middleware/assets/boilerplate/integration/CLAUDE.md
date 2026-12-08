@@ -423,7 +423,7 @@ jedes Mitglied des Tenants durch, `'session'` jedes Konto. Eine Route nur für
 einen Teil der Organisation bekommt künftig einen Scope: deklariert in
 `permissions.access_scopes` (`id`, `label`, `reason`), registriert mit
 `{ auth, scope }`, gebunden an Personen und Gruppen durch den Betreiber. Der
-Vertrag steht in `@idaria/plugin-api` 1.124.0 (`RouteCaller`,
+Vertrag steht in `@idaria/plugin-api` 1.126.0 (`RouteCaller`,
 `requireRouteScope`, `routeScopeGuard`, `ctx.accessScopes`); der Kernel prüft
 Scopes aber noch nicht und **lehnt eine Registrierung mit `scope` ab** (die
 Aktivierung scheitert). Bis dahin: keinen `scope` setzen, und eine Seite mit

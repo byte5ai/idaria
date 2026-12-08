@@ -16,7 +16,7 @@ lead's team, ADR-0386). Until now both ran on the connector's application identi
 (`TeamsAppInstallation.ReadWriteForChat.All`). Teams writes a system line for every install
 and removal and names an actor. With an app-only token there is no user, and Teams named a
 chat member who had done nothing: on idaria.byte5.net on 2026-12-05 the chat read
-"Teresita … removed CEO from the chat" for a removal the operator `mwege` had triggered. The
+"Henrike … removed CEO from the chat" for a removal the operator `mwege` had triggered. The
 kernel records the operator; the chat shows somebody else. Which identity should a chat
 install run on, so that the line names the person responsible?
 

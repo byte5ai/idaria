@@ -345,15 +345,15 @@ restricted. Three things prevent that:
   ([ADR-0049](0049-plugin-api-semver-snapshot-and-compat-core.md),
   [ADR-0405](0405-sdk-packages-are-published-to-npm-plugins-run-against-the-hosts-copy.md)). A
   plugin that uses scopes raises its floor to the plugin-api version of the first kernel that
-  publishes `ctx.accessScopes`, a later minor than 1.124.0.
+  publishes `ctx.accessScopes`, a later minor than 1.126.0.
 
-The contract (plugin-api 1.124.0) lands before the enforcement, and the enforcement lands in
+The contract (plugin-api 1.126.0) lands before the enforcement, and the enforcement lands in
 parts: routes first, tools after. A kernel refuses the registration whose check it does not
 have yet, so the activation fails where an operator sees it
 (`platform/accessScopeRegistration.ts`). A kernel with the route check and without the tool
 check therefore enforces a scoped route, still refuses a scoped tool, and publishes no
 `ctx.accessScopes`: a plugin that follows the feature test registers neither there. A floor of
-`>=1.124.0` is safe as well: a plugin does not activate where its scoped route or tool would
+`>=1.126.0` is safe as well: a plugin does not activate where its scoped route or tool would
 go unchecked.
 
 ### 12. Audit and logs
@@ -582,7 +582,7 @@ boundary.
   grants consume them.
 - Contract: `middleware/packages/plugin-api/src/accessScopes.ts`,
   `RouteRegisterOptions.scope`, `ToolRegistrationOptions.accessScope`,
-  `PluginContext.accessScopes` (plugin-api 1.124.0). Tests:
+  `PluginContext.accessScopes` (plugin-api 1.126.0). Tests:
   `middleware/packages/plugin-api/test/accessScopes.test.ts`,
   `middleware/test/pluginContextAccessScopeRegistration.test.ts`.
 - This change lands the record and the contract. The kernel follows in two changes: first the

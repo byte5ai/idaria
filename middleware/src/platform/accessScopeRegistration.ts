@@ -1,7 +1,7 @@
 /**
  * ADR 0424 — access scopes at registration, before the kernel enforces them.
  *
- * plugin-api 1.124.0 lets a plugin register a route with `scope` and a tool
+ * plugin-api 1.126.0 lets a plugin register a route with `scope` and a tool
  * with `accessScope`. This kernel has the types and not yet the check: no
  * scope catalogue, no bindings, no caller on the request. An option the
  * kernel ignored would leave that route or tool reachable by everyone the
