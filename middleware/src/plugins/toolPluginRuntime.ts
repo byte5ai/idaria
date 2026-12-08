@@ -24,6 +24,7 @@ import {
   type ArchetypeDatabaseHandle,
 } from '../platform/archetypeDatabase.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import { pruneUndeclaredDirectMessageGrant, type DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
 import { pruneUndeclaredKernelCapabilityGrants } from '../platform/pluginKernelCapabilityGrants.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import type { SecretVault } from '../secrets/vault.js';
@@ -154,6 +155,8 @@ export interface ToolPluginRuntimeDeps {
    *  handed to the plugin's context (read per call) and cleaned up at
    *  activation for capabilities the installed manifest no longer declares. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** ADR-0420 — narrowed to the declaration at activation. */
+  directMessageGrantStore?: DirectMessageGrantStore;
   /** #2088 — sets up the schema and the two database roles of an archetype
    *  plugin that owns its database, before its context is built. Absent (no
    *  database, narrow test contexts): such a plugin gets no `ctx.sql`. */
@@ -460,6 +463,14 @@ export class ToolPluginRuntime {
       store: this.deps.kernelCapabilityGrantStore,
       log,
       tag: 'tool-runtime',
+    });
+    // ADR-0420 — likewise for the direct-message grant.
+    await pruneUndeclaredDirectMessageGrant({
+      pluginId: agentId,
+      declaredChannels: catalogEntry.plugin.permissions_summary.direct_messages?.channels,
+      store: this.deps.directMessageGrantStore,
+      log,
+      tag: '[tool-runtime]',
     });
 
     // #2088 — an archetype plugin that does not require `graphPool` has its

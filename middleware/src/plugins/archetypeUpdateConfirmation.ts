@@ -33,6 +33,11 @@
 //                        version did not. There is no separate grant; the
 //                        confirmation is where the operator sees it.
 //
+//   adds_direct_messages  (ADR-0420) the new version newly declares
+//                        `direct_messages`, or a channel type for it the
+//                        installed version did not. Confirming grants
+//                        nothing; what is new starts ungranted.
+//
 // A plain version bump of an archetype plugin needs no confirmation.
 
 import { effectiveKind, type Plugin, type PluginArchetype } from '../api/admin-v1.js';
@@ -44,10 +49,14 @@ export type ArchetypeUpdateReason =
   | 'moves_database'
   | 'becomes_system_module'
   | 'adds_kernel_capabilities'
-  | 'adds_directory';
+  | 'adds_directory'
+  | 'adds_direct_messages';
 
 type Described = Pick<Plugin, 'kind' | 'archetype'> & {
-  readonly permissions_summary?: Pick<Plugin['permissions_summary'], 'kernel_capabilities' | 'directory_resolve'>;
+  readonly permissions_summary?: Pick<
+    Plugin['permissions_summary'],
+    'kernel_capabilities' | 'directory_resolve' | 'direct_messages'
+  >;
   readonly requires?: readonly string[];
   readonly optional_requires?: readonly string[];
 };
@@ -91,12 +100,21 @@ export function addsDirectory(installed: Described, next: Described): boolean {
   return (next.permissions_summary?.directory_resolve ?? []).some((key) => !before.has(key));
 }
 
+/** ADR-0420 — channel types for `direct_messages` the new version declares
+ *  and the installed one did not (all of them for a first declaration). */
+export function addedDirectMessageChannels(installed: Described, next: Described): string[] {
+  const before = new Set(installed.permissions_summary?.direct_messages?.channels ?? []);
+  return (next.permissions_summary?.direct_messages?.channels ?? []).filter((channel) => !before.has(channel));
+}
+
 /** Every reason an update of an installed plugin needs the operator's
- *  explicit confirmation: the archetype/kind reasons, ADR-0407's and ADR-0416's. */
+ *  explicit confirmation: the archetype/kind reasons, ADR-0407's, ADR-0416's
+ *  and ADR-0420's. */
 export function updateConfirmationReasons(installed: Described, next: Described): ArchetypeUpdateReason[] {
   return [
     ...archetypeUpdateReasons(installed, next),
     ...(addedKernelCapabilities(installed, next).length > 0 ? (['adds_kernel_capabilities'] as const) : []),
     ...(addsDirectory(installed, next) ? (['adds_directory'] as const) : []),
+    ...(addedDirectMessageChannels(installed, next).length > 0 ? (['adds_direct_messages'] as const) : []),
   ];
 }

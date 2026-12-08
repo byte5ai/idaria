@@ -75,6 +75,10 @@ export interface UserDataCounts {
 export interface UserDataDeps {
   kg?: KnowledgeGraph;
   processMemory?: ProcessMemoryService;
+  /** ADR-0420 — removes the operator direct-send log rows of the person's
+   *  directory identities. Runs before the identity nodes go (it resolves
+   *  the person through them). Returns how many rows went. */
+  purgeDirectSends?: (idariaUserId: string) => Promise<number>;
 }
 
 /** Page size for walking a person's datasets. */
@@ -122,6 +126,7 @@ export async function purgeUserData(
   if (processMemory?.purgeByCreator) {
     deleted.processes = (await processMemory.purgeByCreator(idariaUserId)).deleted;
   }
+  if (deps.purgeDirectSends) await deps.purgeDirectSends(idariaUserId);
   if (kg?.purgeUserIdentity) {
     deleted.identity = (await kg.purgeUserIdentity(idariaUserId)).deletedNodes;
   }
