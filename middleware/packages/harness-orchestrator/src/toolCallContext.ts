@@ -81,6 +81,10 @@ export function buildToolCallContext(agentSlug: string, input: ChatTurnInput): N
       : input.channelIdentity
         ? { kind: input.channelIdentity.channelKind, id: input.channelIdentity.channelUserId }
         : undefined);
+  // ADR-0415 — the platform id the turn's message replied to, as the channel
+  // stated it (`TurnOrigin.replyToMessageId`); an engine turn answers no reply.
+  const replyTo = currentEngineTurn() === undefined ? input.origin?.replyToMessageId : undefined;
+  const replyToMessageId = typeof replyTo === 'string' && replyTo !== '' ? replyTo : undefined;
   return {
     agentSlug,
     ...(channelType !== undefined ? { channelType } : {}),
@@ -88,6 +92,7 @@ export function buildToolCallContext(agentSlug: string, input: ChatTurnInput): N
     ...(engine.inboundEventId !== undefined ? { inboundEventId: engine.inboundEventId } : {}),
     ...(callerPrincipalId !== undefined ? { callerPrincipalId } : {}),
     ...(callerUserRef !== undefined ? { callerUserRef } : {}),
+    ...(replyToMessageId !== undefined ? { replyToMessageId } : {}),
   };
 }
 

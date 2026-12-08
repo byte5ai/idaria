@@ -38,6 +38,12 @@
 //                        installed version did not. Confirming grants
 //                        nothing; what is new starts ungranted.
 //
+//   adds_turn_uploads    (ADR-0415) the new version newly declares
+//                        `permissions.turn_uploads`, or widens its media
+//                        types or its size. There is no separate grant
+//                        (assigning the plugin to an agent is the consent);
+//                        the confirmation is where the operator sees it.
+//
 //   removes_conductor_only  (ADR-0423) a capability the installed version
 //                        declared `conductor_only` is no longer one in the new
 //                        version: its tool can reach agents that hold the
@@ -47,6 +53,7 @@
 
 import { effectiveKind, type Plugin, type PluginArchetype } from '../api/admin-v1.js';
 import { ownsItsDatabase } from '../platform/archetypeDatabase.js';
+import { addsTurnUploads } from '../turnUploads/declaration.js';
 
 export type ArchetypeUpdateReason =
   | 'becomes_archetype'
@@ -56,12 +63,13 @@ export type ArchetypeUpdateReason =
   | 'adds_kernel_capabilities'
   | 'adds_directory'
   | 'adds_direct_messages'
+  | 'adds_turn_uploads'
   | 'removes_conductor_only';
 
 type Described = Pick<Plugin, 'kind' | 'archetype'> & {
   readonly permissions_summary?: Pick<
     Plugin['permissions_summary'],
-    'kernel_capabilities' | 'directory_resolve' | 'direct_messages'
+    'kernel_capabilities' | 'directory_resolve' | 'direct_messages' | 'turn_uploads'
   >;
   readonly requires?: readonly string[];
   readonly optional_requires?: readonly string[];
@@ -123,14 +131,17 @@ export function removedConductorOnlyTools(installed: Described, next: Described)
 }
 
 /** Every reason an update of an installed plugin needs the operator's
- *  explicit confirmation: the archetype/kind reasons, ADR-0407's, ADR-0416's
- *  and ADR-0420's. */
+ *  explicit confirmation: the archetype/kind reasons, ADR-0407's, ADR-0416's,
+ *  ADR-0420's and ADR-0415's. */
 export function updateConfirmationReasons(installed: Described, next: Described): ArchetypeUpdateReason[] {
   return [
     ...archetypeUpdateReasons(installed, next),
     ...(addedKernelCapabilities(installed, next).length > 0 ? (['adds_kernel_capabilities'] as const) : []),
     ...(addsDirectory(installed, next) ? (['adds_directory'] as const) : []),
     ...(addedDirectMessageChannels(installed, next).length > 0 ? (['adds_direct_messages'] as const) : []),
+    ...(addsTurnUploads(installed.permissions_summary?.turn_uploads, next.permissions_summary?.turn_uploads)
+      ? (['adds_turn_uploads'] as const)
+      : []),
     ...(removedConductorOnlyTools(installed, next).length > 0 ? (['removes_conductor_only'] as const) : []),
   ];
 }

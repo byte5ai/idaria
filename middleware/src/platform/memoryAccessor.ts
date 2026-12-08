@@ -121,7 +121,9 @@ function createScopedMemoryAccessor(
       try {
         return await store.readFile(resolveAt(prefix, relPath));
       } catch (err) {
-        if (legacyPrefix !== undefined) {
+        // A refusal (path rule, a labelled file outside a turn, #2637) is not
+        // a missing file: it never falls back to the legacy tree.
+        if (legacyPrefix !== undefined && !(err instanceof MemoryPathError)) {
           const legacyAbs = resolveAt(legacyPrefix, relPath);
           if (await store.fileExists(legacyAbs)) {
             return store.readFile(legacyAbs);

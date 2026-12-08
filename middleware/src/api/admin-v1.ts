@@ -386,6 +386,13 @@ export interface PluginPermissionsSummary {
    * absent) = the plugin does not ask.
    */
   direct_messages?: { readonly channels: readonly string[]; readonly reason: string } | null;
+  /**
+   * ADR-0415 (`permissions.turn_uploads`): the media types and the largest
+   * size the plugin reads from files people hand an agent that holds it
+   * (`turnUploads@1`). A declaration, not a grant: assigning the plugin to an
+   * agent is the consent. `null` (or absent) = the plugin reads none.
+   */
+  turn_uploads?: { readonly media_types: readonly string[]; readonly max_bytes: number } | null;
 }
 
 /** ADR-0416 — what `permissions.directory.resolve` may name. */

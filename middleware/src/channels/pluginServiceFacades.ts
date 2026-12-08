@@ -24,8 +24,9 @@ type TurnInputGuard = (input: ChatTurnInput) => ChatTurnInput;
  * own async context.
  */
 export interface TurnCallScope {
-  call<T>(fn: () => T): T;
-  callStream<T>(make: () => AsyncGenerator<T>): AsyncGenerator<T>;
+  /** `input` is the checked turn the call runs (ADR-0415 attests from it). */
+  call<T>(fn: () => T, input: ChatTurnInput): T;
+  callStream<T>(make: () => AsyncGenerator<T>, input: ChatTurnInput): AsyncGenerator<T>;
 }
 
 /** A JSON-shaped value, copied so the receiver shares nothing with the kernel. */
@@ -76,7 +77,7 @@ export function chatAgentFacade(agent: ChatAgent, guard: TurnInputGuard, scope?:
   const facade: ChatAgent = {
     chat: (input) => {
       const checked = guard(snapshotTurnInput(input));
-      return scope ? scope.call(() => agent.chat(checked)) : agent.chat(checked);
+      return scope ? scope.call(() => agent.chat(checked), checked) : agent.chat(checked);
     },
     chatStream: (input, observer) => {
       // checked here, like the kernel call it stands for; the plugin iterates
@@ -88,7 +89,7 @@ export function chatAgentFacade(agent: ChatAgent, guard: TurnInputGuard, scope?:
       // `canvasSentinelSink` once `chatStream` returned) reaches the turn.
       return (async function* () {
         const inner = scope
-          ? scope.callStream(() => agent.chatStream(checked, observer))
+          ? scope.callStream(() => agent.chatStream(checked, observer), checked)
           : agent.chatStream(checked, observer);
         return yield* inner;
       })();
