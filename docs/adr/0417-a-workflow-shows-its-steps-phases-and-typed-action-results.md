@@ -7,11 +7,12 @@ Proposed
 - **Date:** 2026-12-08
 - **Deciders:** Marcel Wege (owner decisions of 2026-12-08 on the UX concept for the first
   production workflow, "request missing Pleo receipts": options O1, native register, 90 days)
+- **Supersedes:** none
 - **Extends:** [ADR-0125](0125-conductor-action-steps-flat-ids-in-the-operator-trust-class.md),
-  [ADR-0131](0131-conductor-pure-engine-decides-the-kernel-performs.md),
   [ADR-0132](0132-conductor-workflow-templates-are-slot-parameterized-data.md) with
   [ADR-0252](0252-conductor-templates-map-people.md),
-  [ADR-0238](0238-agent-canvas-writes-configuration-explicitly.md)
+  [ADR-0238](0238-agent-canvas-writes-configuration-explicitly.md),
+  [ADR-0186](0186-user-purge-erases-one-person.md) (one more layer of the user purge)
 
 ## Context and Problem Statement
 
@@ -22,9 +23,10 @@ have neither a title nor a grouping. A run is a table above the canvas, and what
 returned exists only as raw JSON in `run.context`. A plugin handler's `structured` result is
 dropped on the way to the step (`invokePluginTool` returns the text only), so the kernel
 cannot tell a count from a sentence, and whatever the action returns goes into the run
-context that later prompts are built from. An operator who asks "which expense was reminded, who
-got a message, what is still open" has to read JSON or trust the plugin. Step results that
-name people are kept for as long as the run row exists; no rule removes them.
+context that later prompts are built from. An operator who asks "which expense was reminded,
+who got a message, what is still open" has to read JSON or trust the plugin. Step results
+that name people are kept for as long as the run row exists; no rule removes them, and the
+user purge of ADR-0186 does not reach them.
 
 How does a workflow show what it does and what a run did, per position, without the engine
 learning about any business case, and how long may a run keep the people it names?
@@ -67,9 +69,11 @@ canvas and the run view render both natively.
   read these fields. No run token, guard path or slot grammar reaches them, and they are not
   interpolated. Removing all of them changes no run.
 - **Checked for shape and references.** The JSON schema and `validate()` check types and
-  bounds. Two phases with one id (`duplicate_phase_id`) and a `step.phase` that names no
-  phase (`unknown_phase_ref`) are validation errors, so a published graph never has a step
-  outside its bands by accident.
+  bounds: at most 20 phases, a phase id of at most 64 characters, a label of at most 120 and
+  a description of at most 500 characters per language, none of them empty
+  (`invalid_display_text`). Two phases with one id (`duplicate_phase_id`) and a `step.phase`
+  that names no phase (`unknown_phase_ref`) are validation errors, so a published graph never
+  has a step outside its bands by accident.
 - **Written like every other field.** The designer, the chat builder and a template write
   them into the graph, and they are versioned with it. The builder sets `label`,
   `description` and `phase` through `add_step` / `update_step` and the phase list through the
@@ -95,9 +99,16 @@ A plugin capability with `deterministic_action: true` opts in by declaring
   `{{steps.read.data.batchId}}`). It must carry no personal data: the run context reaches
   later prompts and has no retention period.
 - **`structured` is kept only for a declared action.** Without the declaration a
-  `structured` value is ignored, as today. With the declaration, a missing or invalid one
-  fails the step; how that failure is typed and reaches the fallback path is ADR-0419's
-  subject. `webhook.post` and `mcp:<serverId>:<toolName>` actions are unchanged.
+  `structured` value is ignored, as today. `webhook.post` and `mcp:<serverId>:<toolName>`
+  actions are unchanged.
+- **A declared action with a missing or invalid result fails its step.** Until ADR-0419 is in
+  effect this is a throw in the sense of ADR-0125: the run ends `failed`, no fallback
+  transition fires, and the recorded cause carries the provisional code
+  `action_result_invalid`. With ADR-0419 the same failure becomes a typed action failure
+  that can take the step's fallback path and raise a workflow incident; that record names
+  the final code. Nothing of an invalid result is stored.
+- **Unknown keys are dropped,** at every level of the result, before it is stored. A key the
+  kernel does not know could carry a name past the removal below.
 - **The types are the kernel's** (`@idaria/plugin-api`: `WorkflowActionResult`,
   `WorkflowResultItem`, `WorkflowResultMessage`, `WORKFLOW_ITEM_STATUSES`,
   `WORKFLOW_ACTION_RESULT_KIND`).
@@ -108,6 +119,13 @@ A plugin capability with `deterministic_action: true` opts in by declaring
 | `summary` | `{ key, label, value: number, tone? }[]` | at most 20; `key` in lower snake case; `tone` one of `success`, `warning`, `danger`, `neutral` |
 | `items` | positions, below | at most 2000 |
 | `messages` | what was sent or would be sent, below | optional, at most 2000 |
+| the whole result | serialized as JSON | at most 256 KiB |
+
+String bounds: `id` 200, `subject` 300, every `label` 120, `fields[].value` 500,
+`history[].text` 1000, `messages[].text` 8000, `person.name` and `person.email` 320,
+`link.url` 2000 and `http(s)` only, keys, `reason` and `code` 64. `summary` keys are unique
+and values are not negative. A result over any bound is invalid; the kernel never truncates
+one.
 
 One position (`WorkflowResultItem`); **P** marks a person field:
 
@@ -136,10 +154,11 @@ their wording in every language, following the precedent of
 unknown `status` or `outcome` makes the result invalid, and a further value needs a record
 that amends this one. `code` is checked for its form only.
 
-`structured` is never sent to a model (plugin-api, §5.10). A report mode is the plugin's: an
-action takes `mode` as ordinary input (a template supplies it through a choice value slot,
-ADR-0416). Such a run is a real run that reads and does not send, not a preview in the sense
-of [ADR-0043](0043-draft-previews-run-agent-steps-as-tool-less-turns.md).
+`structured` is never sent to a model (spec 2042 §5.10, `nativeToolResult.ts`). A report
+mode is the plugin's: an action takes `mode` as ordinary input (a template supplies it
+through a choice value slot, ADR-0416). Such a run is a real run that reads and does not
+send, not a preview in the sense of
+[ADR-0043](0043-draft-previews-run-agent-steps-as-tool-less-turns.md).
 
 ### Positions live in the step log, not in the run context
 
@@ -148,7 +167,12 @@ of [ADR-0043](0043-draft-previews-run-agent-steps-as-tool-less-turns.md).
 | `run.context.steps.<id>` | `{ text, data }` as today, plus `mode` and `counts: { <summary.key>: value }`. Guards and tokens read the numbers there (`ctx.steps.read.counts.open`). Never `items` or `messages` |
 | `conductor_run_steps.result` (Conductor migration 0018) | the whole `WorkflowActionResult` of each execution of the step (per `seq` in a loop), with `personal_data_until` and `personal_data_removed_at` |
 | `GET /api/v1/conductors/:slug/runs/:runId` | per step an optional `result` with `kind`, `mode`, `summary`, `itemCount`, `messageCount`, `personalDataUntil`, `personalDataRemovedAt`; no positions |
-| `GET /api/v1/conductors/:slug/runs/:runId/items` | per step and `seq` the summary, positions and messages; filters `stepId` and `status`; 404 for an unknown run or a run of another workflow |
+| `GET /api/v1/conductors/:slug/runs/:runId/items` | per step and `seq` the summary with positions and messages, paged; filters `stepId` and `status`; 404 for an unknown run or a run of another workflow |
+
+The items route is paged: `limit` (default 200, at most 500) and an opaque `cursor`; the
+answer carries `nextCursor`, or `null` at the end. The order is stable (step, `seq`, then the
+order the action returned), positions before messages within a step. A run with several
+thousand positions is never returned in one answer.
 
 The run context feeds later steps' prompts and guards. Keeping names, merchants and message
 texts out of it means they reach a model only where a plugin puts them into `output`, which
@@ -185,16 +209,24 @@ were computed from.
 
 Until then the positions are readable only through the operator routes behind the admin gate.
 
-### A trigger may name its entry step
+### The user purge reaches the step log
 
-`trigger.entryStepId` is optional. A run started by that trigger begins at the named step;
-without it at `graph.entryStepId`, as today. `validate()` requires the named step to exist
-and computes reachability from the graph's entry and every trigger's entry together.
-`ConductorRunExecutor.startRun` stays the one entry point. This is the only change that
-touches how a run proceeds, and `nextStep()` is not part of it. The rule of
-[ADR-0028](0028-channel-triggered-workflows-start-only-for-the-addressed-agent.md) is
-unchanged: a channel trigger is checked against all agent steps of the workflow, whichever
-step it enters at.
+ADR-0186 erases one resolved person from memory, datasets, processes, turns and identity
+nodes. This record adds one layer to that purge and changes nothing else of it:
+`conductor_run_steps.result`.
+
+- **Match.** A position belongs to the person when its `person.email` is one of the
+  addresses of the resolved person (account e-mail, directory mail and UPN), compared
+  without case. A message belongs to the person when its `to` is such an address or it
+  bundles a matched position (`itemIds`). A plugin therefore states `person.email` wherever
+  it knows it.
+- **Removal.** The matched positions and messages lose their **P** fields by the same
+  routine as at the end of the period, at once and whatever `personal_data_until` says. The
+  other positions of the step are untouched, and the numbers stay.
+- **Preview and audit.** The purge preview counts the positions and messages it would
+  reduce, and the purge's audit row stores the count, like every other layer of ADR-0186.
+- **Only for a resolved person,** like the other layers beyond memory. A selector that stays
+  a context key reaches no step log.
 
 ### Consequences
 
@@ -202,8 +234,9 @@ step it enters at.
   view, with no page of the plugin and no register in the kernel.
 - 🟢 **Good:** Each phase is a recorded step, so a restart repeats at most one phase
   (ADR-0128), and the plugin's register makes that repetition harmless.
-- 🟢 **Good:** The engine is unchanged apart from the per-trigger entry; a graph without the
-  new fields runs and renders as before.
+- 🟢 **Good:** The engine is unchanged; a graph without the new fields runs and renders as
+  before.
+- 🟢 **Good:** A purge of a person also clears what the step log says about them.
 - 🟢 **Good:** Names never enter the run context through a typed result, and a run stops
   naming people after the period while it still shows what happened and how often.
 - 🔴 **Bad:** The cut into phases is the plugin author's work, and the hand-over between
@@ -215,6 +248,12 @@ step it enters at.
 - 🔴 **Bad:** "No personal data in `output`" is a rule for the plugin the kernel cannot
   check. Results of agent steps, human steps, MCP actions and `webhook.post` in the run
   context are not reduced at all.
+- 🔴 **Bad:** The purge finds a person by e-mail address only. A position that names someone
+  without an address, or under an address the instance does not know for them, stays until
+  the period ends (at most 365 days). Free text of other positions that mentions the person
+  is not searched.
+- 🔴 **Bad:** Until ADR-0419 is in effect an invalid result ends the run without a fallback
+  path.
 - 🔴 **Bad:** After removal a position can no longer be matched across runs (its `id` is
   gone), and `summary[].label`, `fields[].label` and `reason` stay as the plugin wrote them.
 - 🔴 **Bad:** Until the period ends names, merchants, amounts and message texts lie in the
@@ -224,10 +263,9 @@ step it enters at.
   open position. A failed or partial run shows an older or incomplete state; the view names
   the run it shows.
 - ⚪ **Neutral:** Follow-up work: fields, schema and validation in `conductor-core`, the
-  result path through the action invoker, the types in `@idaria/plugin-api`, Conductor
-  migration 0018, the removal job, the two routes, and canvas and run view in
-  `idaria-admin`. The per-trigger entry is needed first by the "receipt arrived in chat"
-  path of a later stage.
+  result path through the action invoker, the types in `@idaria/plugin-api`, the removal
+  job, the purge layer, the two routes, and canvas and run view in `idaria-admin`. Reserved
+  migration: Conductor 0018 (step display and typed results).
 
 ## Pros and Cons of the Options
 
@@ -257,8 +295,14 @@ step it enters at.
 ## More Information
 
 - Conforms to [ADR-0128](0128-conductor-durable-runs-lease-fencing-and-reconcile.md)
-  (checkpoint per step, at-least-once for one step) and
+  (checkpoint per step, at-least-once for one step),
+  [ADR-0131](0131-conductor-pure-engine-decides-the-kernel-performs.md) (the engine reads
+  none of the new fields) and
   [ADR-0129](0129-conductor-ephemeral-workflows-only-from-curated-patterns.md) (untouched).
+- Not part of this record: an entry step per trigger, which would hang the "receipt arrived
+  in chat" path into the same canvas. It belongs to a later stage and gets its own record.
+- Spec: `specs/2042-agents-as-virtual-employees/spec.md` §5.10 (agents and plugins: the
+  boundary).
 - In work, referenced only: ADR-0419 (typed action failures, fallback path and the workflow
   incident shown on canvas and list; it replaces the throw boundary of ADR-0125; on the
   branch of the failure-alert change), and ADR-0415, ADR-0416 (value slots, which carry an
