@@ -22,7 +22,11 @@
  *
  * The kernel publishes the service; no plugin provides it. Declare it as
  * `optional_requires` and ask for it with `permissions.turn_uploads` in the
- * manifest (media types, largest size). The name is unrelated to the web
+ * manifest (media types, largest size). ADR 0433: with
+ * `requires_upload_ingest_off: true` the plugin reads only in turns of an
+ * agent that keeps uploads from its model; otherwise every call answers
+ * `model_ingest_on` (`list` is empty), so an agent switched back to `on`
+ * stops passing files on instead of sending them to a model as well. The name is unrelated to the web
  * chat route's internal `turnUploadsFor` helper.
  */
 
@@ -75,7 +79,11 @@ export type TurnUploadReadFailure =
   /** The leading bytes are a known type other than the stated one. */
   | 'media_type_mismatch'
   /** The store failed or the instance has none; a later read may succeed. */
-  | 'unavailable';
+  | 'unavailable'
+  /** ADR 0433 — the manifest sets `requires_upload_ingest_off` and the turn's
+   *  agent let its model read uploads (`upload_ingest: on`). Decided before
+   *  `not_found`, with the value the turn recorded when its message arrived. */
+  | 'model_ingest_on';
 
 export type TurnUploadReadResult =
   | {
@@ -103,11 +111,11 @@ export type TurnUploadReleaseResult =
   /** The upload is unreadable from now on and its object is deleted, or
    *  queued for deletion where the store deletes later. */
   | { readonly ok: true }
-  | { readonly ok: false; readonly reason: 'not_found' | 'not_declared' | 'unavailable' };
+  | { readonly ok: false; readonly reason: 'not_found' | 'not_declared' | 'unavailable' | 'model_ingest_on' };
 
 export interface TurnUploadsService {
   /** The uploads the current call may read, newest first. Empty wherever
-   *  `read` would answer `not_found` or `not_declared`. */
+   *  `read` would answer `not_found`, `not_declared` or `model_ingest_on`. */
   list(): Promise<readonly TurnUpload[]>;
   /** The bytes of one upload. Never throws for a named failure. */
   read(uploadId: string): Promise<TurnUploadReadResult>;

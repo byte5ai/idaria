@@ -176,6 +176,12 @@ capabilities:
     conductor_only: true
 ```
 
+**Dateien, die kein Modell sehen soll (ADR-0433).** Ein Plugin, das Belege o. Ä. über
+`turnUploads@1` weiterreicht, kann `permissions.turn_uploads.requires_upload_ingest_off: true`
+setzen. Dann liest es nur in Turns eines Agenten mit `upload_ingest: off`; sonst antworten `read`
+und `release` mit `model_ingest_on` und `list` ist leer. Der Fall gehört in die Fehlerbehandlung
+des Tools (dem Menschen sagen, dass der Agent Dateien hier nicht annimmt).
+
 ### 7. Kein System-Prompt
 Ein Capability-Plugin hat keine Rolle und keinen Tonfall. Was ein Agent
 wissen muss, steht in den **Tool-Beschreibungen** (was das Tool tut, welche

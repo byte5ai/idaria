@@ -298,6 +298,21 @@ describe('ADR-0415 · manifest declaration and update reason', () => {
 
   it('drops a malformed declaration (the plugin then reads nothing)', () => {
     assert.equal(parseTurnUploadsDeclaration(undefined, 'p'), null);
+    // ADR-0433 — the requirement is kept, a malformed one drops the declaration.
+    assert.equal(
+      parseTurnUploadsDeclaration({ media_types: ['application/pdf'], max_bytes: 10, requires_upload_ingest_off: true }, 'p')
+        ?.requires_upload_ingest_off,
+      true,
+    );
+    assert.equal(
+      parseTurnUploadsDeclaration({ media_types: ['application/pdf'], max_bytes: 10, requires_upload_ingest_off: false }, 'p')
+        ?.requires_upload_ingest_off,
+      undefined,
+    );
+    assert.equal(parseTurnUploadsDeclaration({ media_types: ['application/pdf'], max_bytes: 10, requires_upload_ingest_off: 'yes' }, 'p'), null);
+    const off = { media_types: ['application/pdf'], max_bytes: 10, requires_upload_ingest_off: true as const };
+    assert.equal(addsTurnUploads(off, { media_types: ['application/pdf'], max_bytes: 10 }), true, 'dropping the requirement widens');
+    assert.equal(addsTurnUploads({ media_types: ['application/pdf'], max_bytes: 10 }, off), false, 'adding it narrows');
     assert.equal(parseTurnUploadsDeclaration({ media_types: ['image/*'], max_bytes: 1 }, 'p'), null);
     assert.equal(parseTurnUploadsDeclaration({ media_types: [], max_bytes: 1 }, 'p'), null);
     assert.equal(parseTurnUploadsDeclaration({ media_types: ['application/pdf'], max_bytes: 0 }, 'p'), null);

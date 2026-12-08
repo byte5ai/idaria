@@ -73,6 +73,7 @@ function harness(options: {
   readonly noStore?: boolean;
   readonly deleteFails?: boolean;
   readonly deletedAgent?: boolean;
+  readonly turnIngest?: 'on' | 'off';
 } = {}): Harness {
   const rows = options.rows ?? [row()];
   const queries: ReachQuery[] = [];
@@ -128,6 +129,7 @@ function harness(options: {
     declarationOf: (pluginId) => (pluginId === PLUGIN ? (options.declaration === undefined ? DECLARED : options.declaration) : null),
     reachFor: currentUploadTurnReach,
     agentIdOf: (slug) => (options.deletedAgent === true ? undefined : `id-of-${slug}`),
+    turnUploadIngest: () => options.turnIngest,
     settings: () => Promise.resolve({ windowMinutes: 0, chatRetentionDays: null }),
     now: () => new Date('2026-12-08T10:00:00Z'),
     log: () => undefined,
@@ -313,6 +315,34 @@ describe('ADR-0415 · turnUploads@1 read', () => {
     const h = harness({ auditFails: true });
     const service = createTurnUploadsService(h.deps, PLUGIN);
     assert.deepEqual(await inTurn(() => service.read(UPLOAD_ID)), { ok: false, reason: 'unavailable' });
+  });
+});
+
+describe('ADR-0433 · requires_upload_ingest_off', () => {
+  const REQUIRES_OFF: TurnUploadsDeclaration = { ...DECLARED, requires_upload_ingest_off: true };
+
+  it('answers model_ingest_on while the turn recorded `on`, before not_found; list is empty', async () => {
+    const h = harness({ declaration: REQUIRES_OFF, turnIngest: 'on' });
+    const service = createTurnUploadsService(h.deps, PLUGIN);
+    assert.deepEqual(await inTurn(() => service.read(UPLOAD_ID)), { ok: false, reason: 'model_ingest_on' });
+    assert.deepEqual(await inTurn(() => service.read('not-a-handle')), { ok: false, reason: 'model_ingest_on' });
+    assert.deepEqual(await inTurn(() => service.release(UPLOAD_ID, 'delivered')), { ok: false, reason: 'model_ingest_on' });
+    assert.deepEqual(await inTurn(() => service.list()), []);
+    assert.deepEqual(h.queries, [], 'the store is not asked');
+    assert.deepEqual(h.released, []);
+  });
+
+  it('reads as usual in a turn that keeps uploads from the model', async () => {
+    const h = harness({ declaration: REQUIRES_OFF, turnIngest: 'off' });
+    const service = createTurnUploadsService(h.deps, PLUGIN);
+    const result = await inTurn(() => service.read(UPLOAD_ID));
+    assert.equal(result.ok, true);
+  });
+
+  it('without the property a plugin reads under either setting', async () => {
+    const h = harness({ turnIngest: 'on' });
+    const service = createTurnUploadsService(h.deps, PLUGIN);
+    assert.equal((await inTurn(() => service.read(UPLOAD_ID))).ok, true);
   });
 });
 

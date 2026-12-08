@@ -16,6 +16,8 @@ import { canonicalMediaType } from './mediaSignature.js';
 export interface TurnUploadsDeclaration {
   readonly media_types: readonly string[];
   readonly max_bytes: number;
+  /** ADR-0433 — read only in turns of an agent that keeps uploads from its model. */
+  readonly requires_upload_ingest_off?: true;
 }
 
 const MEDIA_TYPE_PATTERN = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/;
@@ -48,12 +50,22 @@ export function parseTurnUploadsDeclaration(raw: unknown, pluginId: string): Tur
   if (typeof maxBytes !== 'number' || !Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
     return warn('needs max_bytes as a positive whole number');
   }
-  return { media_types: mediaTypes, max_bytes: Math.min(maxBytes, TURN_UPLOAD_MAX_BYTES) };
+  // ADR-0433 — a restriction: a value that is not a boolean drops the whole
+  // declaration (the plugin reads nothing), never the restriction alone.
+  const requiresOff = block['requires_upload_ingest_off'];
+  if (requiresOff !== undefined && typeof requiresOff !== 'boolean') {
+    return warn('requires_upload_ingest_off must be true or false');
+  }
+  return {
+    media_types: mediaTypes,
+    max_bytes: Math.min(maxBytes, TURN_UPLOAD_MAX_BYTES),
+    ...(requiresOff === true ? { requires_upload_ingest_off: true as const } : {}),
+  };
 }
 
 /**
  * ADR-0415 — does the next version newly declare `turn_uploads`, or widen
- * its media types or its size? A narrower or equal declaration needs no
+ * its media types or its size (ADR-0433: or drop `requires_upload_ingest_off`)? A narrower or equal declaration needs no
  * confirmation.
  */
 export function addsTurnUploads(
@@ -63,5 +75,8 @@ export function addsTurnUploads(
   if (!next) return false;
   if (!installed) return true;
   const before = new Set(installed.media_types);
-  return next.media_types.some((type) => !before.has(type)) || next.max_bytes > installed.max_bytes;
+  // ADR-0433 — dropping `requires_upload_ingest_off` widens too: the plugin
+  // then reads in turns whose model also reads the file.
+  const dropsIngestOff = installed.requires_upload_ingest_off === true && next.requires_upload_ingest_off !== true;
+  return next.media_types.some((type) => !before.has(type)) || next.max_bytes > installed.max_bytes || dropsIngestOff;
 }

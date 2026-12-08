@@ -10,6 +10,14 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 1.136.0 — 2026-12-08
+
+ADR 0433: `permissions.turn_uploads.requires_upload_ingest_off: true` lets a plugin read uploads
+only in turns of an agent that keeps them from its model (`upload_ingest: off`). Otherwise
+`turnUploads@1` answers `read` and `release` with the new reason `model_ingest_on` (decided before
+`not_found`, with the value the turn recorded) and `list` is empty. A plugin that switches over
+every `TurnUploadReadFailure` or release reason adds the case.
+
 ## 1.135.0 — 2026-12-08
 
 No type change. The first kernel with this version **enforces access scopes at routes and
