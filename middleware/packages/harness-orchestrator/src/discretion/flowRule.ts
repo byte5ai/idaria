@@ -14,6 +14,7 @@
  */
 
 import {
+  accessScopeLabelCapability,
   labelId,
   readersWithin,
   type DiscretionLabel,
@@ -36,6 +37,17 @@ export interface IntegrationReadership {
   readonly acceptsClassifications: readonly string[];
 }
 
+/**
+ * ADR 0424 §10 — the access scopes (`scope:<plugin>:<scope>`) every recipient
+ * of an egress holds, resolved before the check (bindings, groups,
+ * administrators). Absent from an egress = none: a scope label fails there.
+ * There is no "not enforced" value: switching the audience floor off does not
+ * switch scopes off.
+ */
+export interface AccessScopeAllowance {
+  readonly held: ReadonlySet<string>;
+}
+
 export type DiscretionEgress =
   | {
       readonly kind: 'people';
@@ -53,6 +65,14 @@ export type DiscretionEgress =
        * team (`viaTeam`) passes only while it is among them. Absent = none.
        */
       readonly reachableSystems?: ReadonlySet<string>;
+      /** ADR 0424 — the scopes every reader holds. */
+      readonly accessScopes?: AccessScopeAllowance;
+      /**
+       * ADR 0424 §9 — the destination an unattended run's originator fixed
+       * (the chat a routine delivers into): its delivery is not checked
+       * against its readers for scope labels; what is delivered keeps them.
+       */
+      readonly originatorDestination?: true;
     }
   | {
       readonly kind: 'agent';
@@ -61,6 +81,8 @@ export type DiscretionEgress =
       readonly grantedSystems: ReadonlySet<string>;
       readonly contextKey?: string;
       readonly readers: Readers;
+      /** ADR 0424 — the scopes every reader the receiving agent answers to holds. */
+      readonly accessScopes?: AccessScopeAllowance;
     }
   | { readonly kind: 'memory'; readonly contextKey?: string; readonly readers: Readers }
   | {
@@ -71,6 +93,16 @@ export type DiscretionEgress =
       readonly readership?: IntegrationReadership;
       /** The turn's own conversation: what its members said there passes. */
       readonly currentContextKey?: string;
+      /**
+       * ADR 0424 §10 — the scope the called tool is registered with
+       * (`scope:<plugin>:<scope>`). A scope label passes into a tool of the
+       * declaring plugin registered with that same scope: back into the
+       * scope's own system. Absent = the tool has no scope.
+       */
+      readonly toolScope?: string;
+      /** ADR 0424 §10 — the scopes the readers the operator declared for this
+       *  system hold. Absent = none. */
+      readonly readershipScopes?: AccessScopeAllowance;
     };
 
 export interface FlowViolation {
@@ -82,7 +114,8 @@ export interface FlowViolation {
     | 'integration_undeclared'
     | 'integration_readership'
     | 'classification_not_accepted'
-    | 'readers_lack_field_right';
+    | 'readers_lack_field_right'
+    | 'readers_lack_access_scope';
 }
 
 export type FlowDecision =
@@ -149,6 +182,28 @@ function checkClassification(
   }
 }
 
+function checkAccessScope(
+  label: Extract<DiscretionLabel, { kind: 'access_scope' }>,
+  egress: DiscretionEgress,
+): FlowViolation['reason'] | undefined {
+  const capability = accessScopeLabelCapability(label);
+  switch (egress.kind) {
+    case 'people':
+      if (egress.originatorDestination === true) return undefined;
+      return egress.accessScopes?.held.has(capability) === true ? undefined : 'readers_lack_access_scope';
+    case 'agent':
+      return egress.accessScopes?.held.has(capability) === true ? undefined : 'readers_lack_access_scope';
+    case 'memory':
+      // The label travels into the tier and is asked again where it comes up.
+      return undefined;
+    case 'integration':
+      // Every plugin and MCP tool counts as leaving, whatever it is for.
+      if (egress.toolScope === capability) return undefined;
+      if (egress.readershipScopes?.held.has(capability) === true) return undefined;
+      return egress.readership ? 'integration_readership' : 'integration_undeclared';
+  }
+}
+
 /** Check `labels` against one egress. Deterministic and side-effect free. */
 export function checkFlow(labels: LabelSet, egress: DiscretionEgress): FlowDecision {
   const violations: FlowViolation[] = [];
@@ -156,6 +211,7 @@ export function checkFlow(labels: LabelSet, egress: DiscretionEgress): FlowDecis
     let reason: FlowViolation['reason'] | undefined;
     if (label.kind === 'context') reason = checkContext(label, egress);
     else if (label.kind === 'source') reason = checkSource(label, egress);
+    else if (label.kind === 'access_scope') reason = checkAccessScope(label, egress);
     else reason = checkClassification(label, egress);
     if (reason !== undefined) violations.push({ label, reason });
   }
