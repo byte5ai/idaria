@@ -1,0 +1,196 @@
+/**
+ * ADR 0424 §4/§8/§9/§10 — whom a turn's tool calls are for, the kernel's
+ * answers about them, the scope label at an egress, and `ctx.accessScopes`.
+ */
+
+import { strict as assert } from 'node:assert';
+import { afterEach, describe, it } from 'node:test';
+
+import type { ChatTurnInput } from '@idaria/channel-sdk';
+import { callAudienceForTurn } from '../../packages/harness-orchestrator/src/turnCallAudience.js';
+import {
+  runWithCallAudience,
+  scopeEgressFor,
+  setToolAccessAuthority,
+} from '../../packages/harness-orchestrator/src/toolAccessScope.js';
+import { unionLabels } from '../../packages/harness-orchestrator/src/discretion/labels.js';
+import type { ChatParticipant, ChatParticipantsProvider } from '../../packages/harness-orchestrator/src/chatParticipants.js';
+import { createToolAccessAuthority, type AccountRecord } from '../../src/accessScopes/toolAuthority.js';
+import { createAccessScopeResolver } from '../../src/accessScopes/accessScopeResolver.js';
+import { InMemoryAccessScopeGrantStore } from '../../src/accessScopes/accessScopeGrantStore.js';
+import { accessScopesFacadeFor, installAccessScopeAnswers } from '../../src/accessScopes/facade.js';
+import type { AuditEntryInput } from '../../src/auth/adminAuditLog.js';
+
+const PLUGIN = '@acme/hr';
+const ACCOUNT = '5e4d3c2b-1a09-48f7-a6e5-d4c3b2a19087';
+const TENANT = '7a1b2c3d-0000-4000-8000-000000000001';
+const catalog = {
+  get: (id: string) =>
+    id === PLUGIN
+      ? { plugin: { permissions_summary: { access_scopes: [{ id: 'hr.absences', label: { en: 'A' }, reason: { en: 'r' } }] } } }
+      : undefined,
+};
+
+function roster(list: Partial<ChatParticipant>[], complete = true): ChatParticipantsProvider {
+  const provider = (async () =>
+    list.map((p) => ({ channelUserId: 'x', aadObjectId: null, displayName: 'x', email: null, userPrincipalName: null, ...p }))) as ChatParticipantsProvider;
+  return Object.assign(provider, complete ? { completeRoster: true } : {});
+}
+
+void describe('ADR 0424 — whom a turn’s tool calls are for', () => {
+  const teamsGroup = {
+    userMessage: 'q',
+    userId: 'aad-erika',
+    origin: { channelType: 'teams', scope: { kind: 'channel', channelId: 'c' }, conversationType: 'group', entraTenantId: TENANT },
+  } as unknown as ChatTurnInput;
+
+  void it('reads a complete roster at every call, with the activity tenant for Teams participants', async () => {
+    const audience = callAudienceForTurn({
+      input: teamsGroup,
+      routedPrincipal: 'user:erika.musterfrau@example.com',
+      participants: roster([{ channelUserId: '29:a', aadObjectId: 'AAD-ERIKA' }, { channelUserId: '29:b', aadObjectId: 'AAD-MAX', email: 'max@example.com' }, { kind: 'agent' }]),
+    });
+    assert.equal(audience.kind, 'readers');
+    if (audience.kind !== 'readers') return;
+    assert.deepEqual(await audience.readers(), [
+      { principal: 'user:erika.musterfrau@example.com', entraObjectId: 'aad-erika', entraTenantId: TENANT },
+      { principal: 'user:max@example.com', entraObjectId: 'aad-max', entraTenantId: TENANT },
+    ]);
+  });
+
+  void it('has no readers for a roster that does not promise to be complete', async () => {
+    const audience = callAudienceForTurn({ input: teamsGroup, participants: roster([{ channelUserId: '29:a' }], false) });
+    assert.equal(audience.kind === 'readers' ? await audience.readers() : 'x', undefined);
+  });
+
+  void it('names the web account, the 1:1 sender and an API key run', async () => {
+    const web = callAudienceForTurn({
+      input: { userMessage: 'q', userId: 'kg-1', origin: { channelType: 'http', scope: { kind: 'personal', userId: 'kg-1' } } } as unknown as ChatTurnInput,
+      accountUserId: ACCOUNT,
+      routedPrincipal: 'user:a@example.com',
+    });
+    assert.deepEqual(web.kind === 'readers' ? await web.readers() : undefined, [{ accountUserId: ACCOUNT, principal: 'user:a@example.com' }]);
+    const api = callAudienceForTurn({
+      input: { userMessage: 'q', userId: 'key:k1', origin: { channelType: 'api', scope: { kind: 'personal', userId: 'key:k1' } } } as unknown as ChatTurnInput,
+    });
+    assert.deepEqual(api, { kind: 'unattended', run: 'api_key', ref: 'k1', originator: { apiKeyId: 'k1' } });
+    const stated = { kind: 'unattended' as const, run: 'schedule' as const, ref: 'r' };
+    assert.equal(callAudienceForTurn({ input: teamsGroup, stated }), stated);
+  });
+
+  void it('ignores a tenant stated on a non-Teams origin', async () => {
+    const slack = callAudienceForTurn({
+      input: { userMessage: 'q', userId: 'U1', origin: { channelType: 'slack', scope: { kind: 'personal', userId: 'U1' }, entraTenantId: TENANT } } as unknown as ChatTurnInput,
+      routedPrincipal: 'user:u@example.com',
+    });
+    assert.deepEqual(slack.kind === 'readers' ? await slack.readers() : undefined, [{ principal: 'user:u@example.com' }]);
+  });
+});
+
+function kernel(opts: { accounts?: Record<string, AccountRecord>; owners?: Record<string, { userId?: string; email: string }>; rows?: AuditEntryInput[]; noAudit?: boolean; allow?: string[] } = {}) {
+  const store = new InMemoryAccessScopeGrantStore();
+  const resolver = createAccessScopeResolver({ catalog: () => catalog, store, log: () => undefined });
+  const authority = createToolAccessAuthority({
+    resolver,
+    identity: {
+      entraSignInTenant: () => TENANT,
+      findEntraAccount: async (oid) => (oid === 'aad-admin' ? { id: ACCOUNT, email: 'admin@example.com', status: 'active' } : null),
+      isAllowListed: (email) => (opts.allow ?? ['admin@example.com']).includes(email),
+      log: () => undefined,
+    },
+    findAccount: async (id) => opts.accounts?.[id] ?? null,
+    apiKeyOwner: async (keyId) => opts.owners?.[keyId],
+    audit: () => (opts.noAudit ? undefined : { record: async (r: AuditEntryInput) => void opts.rows?.push(r) }),
+    log: () => undefined,
+  });
+  return { store, resolver, authority };
+}
+
+void describe('ADR 0424 — the kernel’s answers', () => {
+  const admin: AccountRecord = { id: ACCOUNT, email: 'admin@example.com', provider: 'entra', status: 'active' };
+
+  void it('holds for a bound reader and an administrator account, not for others', async () => {
+    const { store, authority } = kernel({ accounts: { [ACCOUNT]: admin } });
+    await store.bind(PLUGIN, 'hr.absences', 'user:erika.musterfrau@example.com', 'op');
+    assert.equal((await authority.forReaders(PLUGIN, 'hr.absences', [{ principal: 'user:erika.musterfrau@example.com' }, { accountUserId: ACCOUNT }])).outcome, 'held');
+    assert.equal((await authority.forReaders(PLUGIN, 'hr.absences', [{ principal: 'user:max@example.com' }])).outcome, 'refused');
+  });
+
+  void it('makes a Teams participant an administrator only with the verified activity tenant', async () => {
+    const { authority } = kernel();
+    assert.equal((await authority.forReaders(PLUGIN, 'hr.absences', [{ entraObjectId: 'aad-admin', entraTenantId: TENANT }])).outcome, 'held');
+    assert.equal((await authority.forReaders(PLUGIN, 'hr.absences', [{ entraObjectId: 'aad-admin' }])).outcome, 'refused');
+  });
+
+  void it('names an API key’s owner by the account id the key records, never by address', async () => {
+    const { authority } = kernel({
+      accounts: { [ACCOUNT]: admin },
+      owners: { k1: { userId: ACCOUNT, email: 'admin@example.com' }, k2: { email: 'admin@example.com' } },
+    });
+    assert.equal((await authority.forOriginator(PLUGIN, 'hr.absences', { apiKeyId: 'k1' })).outcome, 'held');
+    assert.deepEqual(await authority.forOriginator(PLUGIN, 'hr.absences', { apiKeyId: 'k2' }), { outcome: 'refused', reason: 'no_originator' });
+  });
+
+  void it('does not carry a run for an originator whose account is disabled or off the allow-list', async () => {
+    const off = kernel({ accounts: { [ACCOUNT]: { ...admin, status: 'disabled' } } });
+    assert.equal((await off.authority.forOriginator(PLUGIN, 'hr.absences', { accountUserId: ACCOUNT })).outcome, 'refused');
+    const unlisted = kernel({ accounts: { [ACCOUNT]: admin }, allow: [] });
+    assert.equal((await unlisted.authority.forOriginator(PLUGIN, 'hr.absences', { accountUserId: ACCOUNT })).outcome, 'refused');
+  });
+
+  void it('writes unattended_use as the kernel, and throws without an audit store', async () => {
+    const rows: AuditEntryInput[] = [];
+    const use = { pluginId: PLUGIN, scopeId: 'hr.absences', run: 'schedule' as const, ref: 'r-1', originator: { accountUserId: ACCOUNT }, via: 'administrator' as const };
+    await kernel({ rows }).authority.recordUnattendedUse(use);
+    assert.deepEqual([rows[0]?.action, rows[0]?.actor.email], ['access_scope.unattended_use', 'system:access-scope']);
+    await assert.rejects(kernel({ noAudit: true }).authority.recordUnattendedUse(use));
+  });
+
+  void it('lets an orphaned label reach administrators only', async () => {
+    const { authority } = kernel({ accounts: { [ACCOUNT]: admin } });
+    assert.equal(await authority.labelReachesReaders(PLUGIN, 'hr.removed', [{ accountUserId: ACCOUNT }]), true);
+    assert.equal(await authority.labelReachesReaders(PLUGIN, 'hr.removed', [{ principal: 'user:erika.musterfrau@example.com' }]), false);
+  });
+});
+
+afterEach(() => {
+  setToolAccessAuthority(undefined);
+  installAccessScopeAnswers(undefined);
+});
+
+void describe('ADR 0424 — the scope label at an egress, and ctx.accessScopes', () => {
+  const labels = unionLabels([{ kind: 'access_scope', plugin: PLUGIN, scope: 'hr.absences' }]);
+
+  void it('names the scopes the readers hold, passes an unattended run’s own destination, and holds nothing without a record', async () => {
+    const { store, authority } = kernel();
+    await store.bind(PLUGIN, 'hr.absences', 'role:none', 'op');
+    setToolAccessAuthority(authority);
+    assert.deepEqual(await scopeEgressFor(labels, 'people'), { accessScopes: { held: new Set() } });
+    await store.bind(PLUGIN, 'hr.absences', 'user:erika.musterfrau@example.com', 'op');
+    const held = await runWithCallAudience({ kind: 'readers', readers: async () => [{ principal: 'user:erika.musterfrau@example.com' }] }, () =>
+      scopeEgressFor(labels, 'people'),
+    );
+    assert.deepEqual(held, { accessScopes: { held: new Set(['scope:@acme/hr:hr.absences']) } });
+    const unattended = await runWithCallAudience({ kind: 'unattended', run: 'schedule', ref: 'r' }, () => scopeEgressFor(labels, 'people'));
+    assert.deepEqual(unattended, { originatorDestination: true });
+    assert.deepEqual(await scopeEgressFor(unionLabels([]), 'people'), {});
+  });
+
+  void it('publishes exactly two members, and answers by the kernel’s records', async () => {
+    const { resolver, authority } = kernel();
+    assert.equal(accessScopesFacadeFor(PLUGIN), undefined);
+    installAccessScopeAnswers(resolver);
+    setToolAccessAuthority(authority);
+    const facade = accessScopesFacadeFor(PLUGIN);
+    assert.ok(facade);
+    assert.deepEqual(Object.keys(facade).sort(), ['routeCallerHolds', 'turnAudienceHolds']);
+    assert.ok(Object.isFrozen(facade));
+    assert.equal(accessScopesFacadeFor('@acme/undeclared'), undefined);
+    assert.deepEqual(await facade.routeCallerHolds({ idariaCaller: { kind: 'session', administrator: true, scopes: [] } }, 'hr.absences'), {
+      outcome: 'refused',
+      reason: 'no_caller',
+    });
+    assert.deepEqual(await facade.turnAudienceHolds('hr.absences'), { outcome: 'refused', reason: 'unattributed' });
+    assert.deepEqual(await facade.turnAudienceHolds('hr.other'), { outcome: 'refused', reason: 'unknown_scope' });
+  });
+});
