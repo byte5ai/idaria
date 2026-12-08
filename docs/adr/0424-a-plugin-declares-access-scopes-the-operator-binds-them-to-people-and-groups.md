@@ -297,14 +297,15 @@ At every later egress the kernel asks again, as it does for a field classificati
 - an answer or a post to people, a message or mail a tool sends, a card: every recipient holds
   the scope (points 3 and 4);
 - a contribution to another agent: the readers that agent answers to hold it;
-- a tool call that leaves the kernel (to a plugin's backend, an MCP server, the network), in
-  a turn or run whose label set holds the scope: an egress whatever the tool does, because a
-  read sends its input out as a write sends its payload. The label set is the turn's
-  (ADR-0019); the kernel does not search the input for the data. Such a call passes in two
-  cases only:
+- a tool call that leaves the kernel, in a turn or run whose label set holds the scope: an
+  egress whatever the tool does, because a read sends its input out as a write sends its
+  payload. Every plugin tool and every MCP tool counts as leaving; the kernel does not judge
+  what a tool is for. The label set is the turn's (ADR-0019); the kernel does not search the
+  input for the data. Such a call passes in two cases only:
   - *back into the scope's own system:* the tool belongs to the plugin that declared the scope
-    and is itself registered with an access scope. By that registration the plugin states that
-    the tool works inside its own backend. This covers that plugin's own labels and no others.
+    and is itself registered with that same scope. By that registration the plugin states that
+    the tool works inside its own backend, on data of that scope. A tool registered with
+    another scope of the same plugin, or with none, is not covered.
   - *a system with a declared readership:* the operator declared who reads that system, and
     those readers hold the scope (the rule of ADR-0019 for restricted data). A system with no
     declaration gets none.
@@ -413,14 +414,18 @@ boundary.
   conversation has disclosed it there; the scope does not stop a holder, and the kernel records
   the run. Every other way out of the run is checked.
 - 🔴 **Bad:** Once a turn or run holds a scoped result, it can call out of the kernel only
-  into scoped tools of the declaring plugin and into systems whose declared readership holds
-  the scope. A web search or another plugin's lookup in the same turn is refused, because its
-  input could carry the data out. Agents will have to be told to look things up in a different
-  order, or in a separate turn.
+  into tools registered with that same scope and into systems whose declared readership holds
+  it. A web search, another plugin's lookup and a tool of the same plugin under another scope
+  are refused in that turn, because their input could carry the data out. Agents will have to
+  be told to look things up in a different order, or in a separate turn.
 - 🔴 **Bad (accepted):** A scope protects against callers, not against plugin code. A plugin
   runs in the kernel process
   ([ADR-0411](0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md)),
-  can ignore its own declaration and can keep results in storage of its own.
+  can ignore its own declaration and can keep results in storage of its own. The write-back
+  case of point 10 rests on exactly that trust: on the plugin keeping its word that a scoped
+  tool works inside its own backend, and on that backend being readable only by people who
+  hold the scope. It is to be decided again when the trust of ADR-0411 ends, which is when the
+  hub opens to third parties.
 - 🔴 **Bad (accepted):** The channel's own history is outside the kernel (point 10).
 - 🔴 **Bad:** A conversation that once took up a scoped result is refused later answers built
   on it as soon as someone without the scope is present. That is the rule working; it will read

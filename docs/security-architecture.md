@@ -2085,9 +2085,11 @@ own change.
   memory, knowledge-graph capture, workflow run state, canvas sources, routine delivery
   context, turn records), and every later egress is checked: recipients hold the scope;
   recipients that cannot be enumerated are a refusal; a tool call that leaves the kernel in a
-  turn or run holding the label, reads included, passes only into a scoped tool of the
-  declaring plugin (its own backend, its own labels) or into a system whose declared readership
-  holds the scope. Delivery to people goes through the kernel's send services. A label whose scope is no longer declared is kept and admits administrators
+  turn or run holding the label, reads included, passes only into a tool the declaring plugin
+  registered with that same scope (its own backend) or into a system whose declared readership
+  holds the scope. Every plugin and MCP tool counts as leaving the kernel. Delivery to people
+  goes through the kernel's send services. The write-back case rests on the plugin trust of
+  ADR-0411 and is to be decided again when that trust ends. A label whose scope is no longer declared is kept and admits administrators
   only. Outside the kernel's reach: the
   channel's own message history, and administrators, who hold every scope.
 - **Not a boundary against plugin code.** A plugin runs in the kernel process (ADR-0411) and

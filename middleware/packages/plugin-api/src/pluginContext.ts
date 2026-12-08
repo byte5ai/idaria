@@ -1045,9 +1045,11 @@ export interface ToolRegistrationOptions {
    * is checked again where an agent brings it up later (ADR 0019).
    *
    * Registering a tool with a scope is also a statement about the tool: it
-   * works inside the plugin's own backend. That is why the kernel lets it be
-   * called in a turn that already holds scoped data of this plugin, where a
-   * call to any other system is refused. A scoped tool therefore never
+   * works inside the plugin's own backend, on data of that scope. That is
+   * why the kernel lets it be called in a turn that already holds data of
+   * the same scope, where a call to any other tool (another plugin's, an MCP
+   * server's, this plugin's under another scope or none) is refused unless
+   * the operator declared that system's readership. A scoped tool therefore never
    * delivers what it receives to a person or an address by its own means
    * (its own mail, webhook or post). To send, use the kernel's send services;
    * they check the recipients.

@@ -104,7 +104,7 @@ Grenzen wie für `integration` (dort ausführlicher):
   halten; ein Tool, dessen Daten dort nie fließen dürfen, fragt
   `ctx.accessScopes.turnAudienceHolds(id)` und bricht bei `by: 'originator'` ab.
   Das Ergebnis behält den Scope als Diskretions-Label; danach lässt der
-  Kernel im selben Turn nur noch Scope-Tools desselben Plugins und Systeme mit
+  Kernel im selben Turn nur noch Tools mit demselben Scope und Systeme mit
   deklarierter Leserschaft zu. Ein Scope-Tool arbeitet im eigenen Backend und
   versendet nichts auf eigenem Weg (Mail, Webhook): Versand an Personen läuft
   über die Sende-Dienste des Kernels.
