@@ -24,6 +24,7 @@ import type {
 import { EmailWhitelist } from '../../src/auth/whitelist.js';
 import { createAdminUsersRouter } from '../../src/routes/adminUsers.js';
 import { createAuthRouter } from '../../src/routes/auth.js';
+import { isCrossSiteRequest } from '../../src/routes/authLogout.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
 
 /**
@@ -425,6 +426,90 @@ describe('POST /api/v1/auth/logout ends the session server-side', () => {
     assert.equal((await call(h, 'POST', '/api/v1/auth/logout', entra)).status, 200);
     assert.deepEqual(h.forgotten, [ENTRA_EMAIL]);
     assert.equal(h.table.row('entra', ENTRA_SUB).sessionVersion, 1);
+  });
+});
+
+describe('POST /api/v1/auth/logout from another site changes nothing (#2623)', () => {
+  /** A logout POST with free-form headers, as a browser would send it. */
+  async function post(
+    h: Harness,
+    headers: Record<string, string>,
+  ): Promise<{ status: number; code: string | undefined; res: Response }> {
+    const res = await fetch(`${h.base}/api/v1/auth/logout`, { method: 'POST', headers });
+    const body = (await res.json().catch(() => ({}))) as { code?: string };
+    return { status: res.status, code: body.code, res };
+  }
+
+  it('refuses a cross-site request (403) and sets no cookie, even when one arrives', async () => {
+    const h = await start();
+    const token = await login(h);
+    const res = await post(h, {
+      'sec-fetch-site': 'cross-site',
+      cookie: `${SESSION_COOKIE}=${token}; idaria-ui-prefs=theme%3Ddark`,
+    });
+    assert.deepEqual(pick(res), { status: 403, code: 'auth.cross_site_refused' });
+    assert.deepEqual(res.res.headers.getSetCookie(), [], 'no cookie is touched');
+    assert.equal(h.table.row('local', EMAIL).sessionVersion, 0);
+    assert.equal((await call(h, 'GET', '/api/v1/admin/ping', token)).status, 200);
+  });
+
+  it('a request without cookies clears none (what a SameSite=Lax browser sends cross-site)', async () => {
+    const h = await start();
+    const res = await post(h, {});
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.res.headers.getSetCookie(), [], 'nothing arrived, so nothing is cleared');
+    assert.deepEqual(h.table.patches, []);
+  });
+
+  it('a same-origin sign-out clears the session and the UI-prefs cookie it carried', async () => {
+    const h = await start();
+    const token = await login(h);
+    const res = await post(h, {
+      'sec-fetch-site': 'same-origin',
+      cookie: `${SESSION_COOKIE}=${token}; idaria-ui-prefs=theme%3Ddark`,
+    });
+    assert.equal(res.status, 200);
+    const cleared = res.res.headers.getSetCookie().map((line) => line.split('=')[0]);
+    assert.deepEqual(cleared.sort(), ['idaria-ui-prefs', SESSION_COOKIE].sort());
+    assert.equal(h.table.row('local', EMAIL).sessionVersion, 1, 'the server ended the session');
+  });
+
+  it('a same-site request (sibling host of the same site) still signs out', async () => {
+    const h = await start();
+    const token = await login(h);
+    const res = await post(h, { 'sec-fetch-site': 'same-site', cookie: `${SESSION_COOKIE}=${token}` });
+    assert.equal(res.status, 200);
+    assert.ok(clearsSessionCookie(res.res));
+    assert.equal(h.table.row('local', EMAIL).sessionVersion, 1);
+  });
+
+  it('a same-origin request with an unusable cookie still gets it cleared', async () => {
+    const h = await start();
+    const res = await post(h, { 'sec-fetch-site': 'same-origin', cookie: `${SESSION_COOKIE}=garbage` });
+    assert.equal(res.status, 200);
+    assert.ok(clearsSessionCookie(res.res));
+    assert.deepEqual(h.table.patches, []);
+  });
+
+  it('reads the fetch-metadata header in any case and spacing', () => {
+    const req = (value?: string) => ({
+      get: (name: string) => (name.toLowerCase() === 'sec-fetch-site' ? value : undefined),
+    });
+    for (const value of ['cross-site', ' Cross-Site ', 'CROSS-SITE', 'same-origin, cross-site']) {
+      assert.equal(isCrossSiteRequest(req(value) as never), true, value);
+    }
+    for (const value of [undefined, '', 'same-origin', 'same-site', 'none']) {
+      assert.equal(isCrossSiteRequest(req(value) as never), false, String(value));
+    }
+  });
+
+  it('a session cookie alone clears only the session cookie', async () => {
+    const h = await start();
+    const token = await login(h);
+    const res = await post(h, { cookie: `${SESSION_COOKIE}=${token}` });
+    assert.equal(res.status, 200);
+    const cleared = res.res.headers.getSetCookie().map((line) => line.split('=')[0]);
+    assert.deepEqual(cleared, [SESSION_COOKIE]);
   });
 });
 
