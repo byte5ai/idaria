@@ -110,6 +110,10 @@ leaves the base set of ADR-0366 as it is.
   canvas views unfilled. It is shown as a hint, not silent, but it is a step an operator can
   miss.
 - 🔴 **Bad:** Two packages to version together (`canvasPublish@1` is their contract).
+- ⚪ **Neutral:** Any plugin that requires `canvasPublish@1` can, inside a turn, have the real
+  rows of a `datasetId` resolved into a canvas sentinel, as it can through `privacyRedact@1`
+  today. If `privacyRedact` is ever restricted to fewer callers, `canvasPublish@1` needs the
+  same restriction.
 - 🔴 **Bad (accepted):** The rule is a log line, not a refusal, until the next plugin-api major.
   A system module can still register a tool that reaches no agent with a grant set.
 - ⚪ **Neutral:** Tool names and specs are unchanged; the Privacy Shield's producer list, the
