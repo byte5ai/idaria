@@ -96,3 +96,47 @@ describe('KnowledgeGraphTool — enforce-strict view', () => {
     assert.equal(summary['error'], 'not_found');
   });
 });
+
+describe('KnowledgeGraphTool — tail-only turns stay in their conversation (ADR-0428)', () => {
+  const USER = '00000000-0000-4000-8000-000000000001';
+  const prefix = 'agent-x::';
+  async function seedTailOnly(): Promise<KnowledgeGraphTool> {
+    const g = new InMemoryKnowledgeGraph();
+    const write = (scope: string, time: string, text: string, tailOnly: boolean) =>
+      g.ingestTurn({
+        scope,
+        time,
+        userId: USER,
+        userMessage: text,
+        assistantAnswer: 'ok',
+        entityRefs: [],
+        owners: [USER],
+        ...(tailOnly ? { tailOnly: true } : {}),
+      });
+    // The agent's automatic memory was off for this turn: conversation only.
+    await write(OTHER, '2026-10-05T09:00:00.000Z', 'Kreditlimit K-4711', true);
+    await write(OTHER, '2026-10-05T09:05:00.000Z', 'Termin Freitag', false);
+    await write(OWN, '2026-10-05T10:00:00.000Z', 'Notiz eigenes Gespräch', true);
+    return new KnowledgeGraphTool(g);
+  }
+  const userView = { userId: USER, agentScopePrefix: prefix, ownScope: OWN };
+  const membersView = { audienceOwners: [USER], agentScopePrefix: prefix };
+
+  it('session_summary from another conversation leaves the tail-only turn out (user view)', async () => {
+    const tool = await seedTailOnly();
+    const other = parse(await tool.handle({ query: 'session_summary', scope: OTHER }, userView));
+    const texts = JSON.stringify(other['turns']);
+    assert.doesNotMatch(texts, /K-4711/);
+    assert.match(texts, /Termin Freitag/, 'CONTROL: the remembered turn of that conversation is there');
+    // The own conversation reads in full, as its tail does.
+    const mine = parse(await tool.handle({ query: 'session_summary', scope: OWN }, userView));
+    assert.match(JSON.stringify(mine['turns']), /Notiz eigenes Gespräch/);
+  });
+
+  it('session_summary leaves tail-only turns out under the members view', async () => {
+    const tool = await seedTailOnly();
+    const other = parse(await tool.handle({ query: 'session_summary', scope: OTHER }, membersView));
+    assert.doesNotMatch(JSON.stringify(other), /K-4711/);
+    assert.match(JSON.stringify(other['turns']), /Termin Freitag/, 'CONTROL: the session is readable');
+  });
+});

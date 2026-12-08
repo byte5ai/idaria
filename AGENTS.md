@@ -61,6 +61,9 @@ docker compose logs middleware | grep "setup token"
 **Nur am Kernel arbeiten:** `cd middleware && npm install && npm run dev` (Port aus `PORT`,
 Default 3979; Postgres z. B. über `docker compose up -d postgres`). Gates vor einem PR:
 `npm run lint`, `npm run typecheck`, `npm test` in `middleware/`.
+Lokal laufen höchstens zwei schwere Läufe (`npm test`, `test:pg`, `build`) gleichzeitig über alle
+Worktrees (`middleware/scripts/heavy-run.mjs`, weitere warten), daher beim Arbeiten gezielt
+`npm run test:file -- <testdateien>` und die volle Suite der CI des PRs überlassen (CI-first).
 
 **An der UI arbeiten:** nie in `./web-ui` dieses Repos committen (das ist ein Checkout am Pin).
 Eigener Klon bzw. Worktree von `byte5ai/idaria-admin`, dort `cp .env.example .env.local`
@@ -271,7 +274,7 @@ ALLOW_PUSH_TO_MAIN=1 git push origin main
 - Eine logische Änderung pro PR — kein "While I'm at it…"-Stacking.
 - CI muss grün sein vor Merge. Required sind die Status-Checks `middleware`, `schema`, `desktop` und die zwei `audit`-Jobs (middleware, desktop). Der `web-ui`-Job und sein `audit`-Leg sind mit dem Operator-UI nach `byte5ai/idaria-admin` umgezogen (ADR 0364).
 - Squash-Merge ist Default; der PR-Titel wird zur Commit-Subject-Zeile (Repo-Einstellung `PR_TITLE`, ADR 0158/0381).
-- **Landen: heute up to date + grün → Squash-Merge; die Merge Queue (ADR 0381) ist vorbereitet, aber noch nicht eingeschaltet.** Marcel hat die Aktivierung bis zur Auswertung einer Messwoche (2026-12-04 bis 2026-12-11, `node scripts/landing-metrics.mjs --since <datum>`) zurückgestellt. Ist sie an, wird ein grüner PR eingereiht (`gh pr merge <n> --auto`), nicht per Hand auf `main` aktualisiert; die Queue testet ihn zusammen mit den PRs davor (`merge_group`-Lauf, immer voll) und merged dann. **Fork-PRs erst nach Review einreihen:** ein Merge-Group-Lauf braucht keine Fork-Freigabe und läuft mit Repo-Kontext, Einreihen ist die Freigabe. Bypass nur durch den Owner im Notfall, mit Changelog-Fragment.
+- **Landen: grün + reviewed → REST-Squash-Merge, kein Nachziehen auf `main`.** Seit 2026-12-08 verlangt `main` nicht mehr „up to date“ (`strict` aus im Ruleset „Protect Main“ und in der klassischen Branch Protection); die fünf Required Checks, die PR-Pflicht und `enforce_admins` bleiben. Gemergt wird per `gh api -X PUT repos/byte5ai/idaria/pulls/<n>/merge -f merge_method=squash -f sha=<head>`, nicht über `gh pr merge`. **Die Merge Queue (ADR 0381) ist aus** (Owner-Entscheidung 2026-12-08): Einreihen geht nur über GraphQL und scheiterte bei parallelen Sessions am sekundären GraphQL-Limit. Restrisiko: zwei einzeln grüne PRs können zusammen `main` brechen — nach einem Merge den `push`-Lauf auf `main` im Blick behalten und einen roten `main` sofort reparieren. Bypass nur durch den Owner im Notfall, mit Changelog-Fragment.
 
 ## Meta
 

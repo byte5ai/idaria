@@ -63,6 +63,8 @@ export class ConductorScheduleStore {
    */
   async reconcileOnClient(client: PoolClient, workflowId: string, graph: WorkflowGraph): Promise<void> {
     // De-duplicate identical expressions so two equal cron triggers don't double-fire each minute.
+    // Publish already refused a pattern checkCronSchedule rejects (#2566, ADR 0240); the skip below
+    // only guards rows that reach this store another way.
     const zones = new Map<string, string | null>();
     for (const t of graph.triggers ?? []) {
       if (t.kind !== 'cron' || typeof t.cron !== 'string' || !isValidCron(t.cron)) continue;

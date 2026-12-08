@@ -2,9 +2,9 @@
 //
 // Lets an operator co-design a Conductor workflow by chatting. A turn is STATELESS: the client
 // sends the current draft `WorkflowGraph` + the user's message (+ prior turns for context); the
-// agent proposes a set of structured `GraphPatch`es; we apply them, run `@idaria/conductor-core`
-// `validate()` on the result, and return the patched draft + the assistant's prose + the
-// validation verdict. The draft itself lives client-side (parity with the visual Designer — both
+// agent proposes a set of structured `GraphPatch`es; we apply them, score the result with the
+// publish check `validatePublishGraph` (core `validate()` plus the kernel-only checks), and return
+// the patched draft + the assistant's prose + the validation verdict. The draft itself lives client-side (parity with the visual Designer — both
 // surfaces serialize the same graph), so there is no server draft store: this is a pure transform
 // from (graph, message) → (graph, reply).
 //
@@ -21,7 +21,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { isCliPrivacyRefusal, isPromptMaskBlockedNotice, type OrchestratorRegistry } from '@idaria/orchestrator';
-import { resolveLocalizedText, validate } from '@idaria/conductor-core';
+import { resolveLocalizedText } from '@idaria/conductor-core';
 import type {
   KnownRefs,
   TemplateManifest,
@@ -32,6 +32,7 @@ import type {
 } from '@idaria/conductor-core';
 
 import { applyGraphPatches, emptyGraph, type GraphPatch } from './graphPatch.js';
+import { validatePublishGraph } from './publishValidation.js';
 import type { TemplateSummary } from './templateCatalog.js';
 import {
   collectMissingCapabilities,
@@ -50,7 +51,7 @@ import {
   type PersonSuggestion,
   type TemplatePersonSuggestion,
 } from './builderPeople.js';
-import { actionCatalogId, type ActionCatalogEntry } from './mcpActionInvoker.js';
+import { actionCatalogId, requiredActionInputsOf, type ActionCatalogEntry } from './mcpActionInvoker.js';
 
 export type { MissingCapability } from './builderCapabilities.js';
 export type {
@@ -133,7 +134,7 @@ export interface ConductorBuilderTurnResult {
    *  v1 wire shape of `POST /builder/turn` is byte-identical without proposals. */
   templateProposals?: TemplateProposal[];
   /** action/agent refs in the draft that no registered invoker can run — the
-   *  "connector missing → connect it inline" signal. Computed BESIDE validate()
+   *  "connector missing → connect it inline" signal. Computed BESIDE validatePublishGraph
    *  so the draft keeps its placeholder step. ADDITIVE: absent when none. */
   missingCapabilities?: MissingCapability[];
   /** people-directory lookups for `user` principals still carrying a display
@@ -165,7 +166,7 @@ export interface ConductorBuilderAgentDeps {
    *  instance's default agent (ADR-0012 — there is no special `fallback` agent
    *  any more, #2055). */
   builderAgentSlug?: string;
-  /** known references (event ids etc.) so validate() can flag unknown refs and the prompt can list them. */
+  /** known references (event ids etc.) so `validatePublishGraph` can flag unknown refs and the prompt can list them. */
   knownRefs?: () => KnownRefs | Promise<KnownRefs>;
   /** viewer-scoped composite template catalog (#478 B4) — feeds the prompt digest and
    *  is the allowlist proposals are filtered against (the agent must never surface a
@@ -185,6 +186,9 @@ export interface ConductorBuilderAgentDeps {
   /** people-directory search for human steps whose `user` principal is a name, not an
    *  address. Absent ⇒ no suggestions. Never fed to the LLM. */
   searchPeople?: ConductorPeopleSearch;
+  /** #2586 — the publish check for an operator account UUID used as a human principal, so the
+   *  builder sees `invalid_user_ref` before the publish does. Absent ⇒ that check is skipped. */
+  isOperatorAccountId?: (id: string) => Promise<boolean>;
   log?: (msg: string) => void;
 }
 
@@ -259,6 +263,7 @@ export class ConductorBuilderAgent {
     // Capability awareness — best-effort reads. A failing action/agent list degrades to
     // "no capability check this turn" (never a failed turn, never everything-is-missing).
     const known = await this.readKnownIds();
+    const isOperatorAccountId = this.accountCheck();
 
     // Up to two attempts; the second is a self-correction. We keep the BEST attempt, not the latest:
     // a parseable-but-invalid graph (inspectable, useful) must outrank an unparseable retry that left
@@ -303,7 +308,19 @@ export class ConductorBuilderAgent {
       }
       const parsed = parseTurnResponse(text);
       const applyRes = applyGraphPatches(baseGraph, parsed.patches);
-      const validation = validate(applyRes.graph, knownRefs);
+      // #2586 — score with the publish check itself (core validate() plus the kernel-only
+      // checks: action inputs, account UUIDs, and the cron schedule once #2581 lands), so a draft the publish would refuse
+      // goes back into the self-correction attempt instead of being reported valid. Known
+      // action/agent ids stay out on purpose (see conductor/index.ts): an `unknown_action_ref`
+      // would delete a placeholder step. The required inputs of KNOWN actions go in, so a
+      // missing input reaches the correction; a placeholder step's action is not in that map.
+      const validation = await validatePublishGraph(applyRes.graph, {
+        templateKnownRefs: async () => ({
+          ...knownRefs,
+          ...(known.requiredActionInputs ? { requiredActionInputs: known.requiredActionInputs } : {}),
+        }),
+        ...(isOperatorAccountId ? { isOperatorAccountId } : {}),
+      });
       // Defensive server-side gate (#478 B4): unknown/invisible template ids dropped,
       // prefill vetted against declared slots + live KnownRefs, ≤3 survive.
       const proposals = filterTemplateProposals(parsed.templateProposals, catalog, templateRefs);
@@ -348,6 +365,8 @@ export class ConductorBuilderAgent {
         out.actionServerNames = new Map(entries.flatMap((entry) =>
           typeof entry === 'string' || !entry.serverName ? [] : [[entry.id, entry.serverName] as const],
         ));
+        // #2586 — same map the publish route builds (conductor/index.ts `templateKnownRefs`).
+        out.requiredActionInputs = requiredActionInputsOf(entries);
       }
     } catch (err) {
       this.deps.log?.(`[conductor] builder: action catalog unavailable — no capability check this turn (${err instanceof Error ? err.message : String(err)})`);
@@ -359,6 +378,22 @@ export class ConductorBuilderAgent {
       this.deps.log?.(`[conductor] builder: agent list unavailable — no agent check this turn (${err instanceof Error ? err.message : String(err)})`);
     }
     return out;
+  }
+
+  /** #2586 — the account check of the publish validation, best-effort here: a failing user
+   *  lookup must not fail the builder turn. It reads as "not an account" and is logged; the
+   *  publish route itself still runs the check and refuses. */
+  private accountCheck(): ((id: string) => Promise<boolean>) | undefined {
+    const check = this.deps.isOperatorAccountId;
+    if (!check) return undefined;
+    return async (id) => {
+      try {
+        return await check(id);
+      } catch (err) {
+        this.deps.log?.(`[conductor] builder: account lookup failed — invalid_user_ref not checked this attempt (${err instanceof Error ? err.message : String(err)})`);
+        return false;
+      }
+    };
   }
 
   /** Directory candidates for names in template proposals; a failing directory yields none. */
@@ -660,6 +695,7 @@ function buildPrompt(
     "    - kind 'timer': set timer = { duration: 'PT3M' } (positive ISO-8601) and fallbackTransitionId to the edge taken on expiry.",
     "  Transition = { id: string, source: stepId, target: stepId, guard?, label?: string } — give a guarded edge a short label in the operator's language that says when it is taken (e.g. 'montags', 'Beleg fehlt'); display only.",
     "  Trigger = { id: string, kind: 'manual'|'event'|'cron', eventId?, cron?, timezone? }",
+    "    - kind 'cron': cron is exactly 5 numeric fields (minute hour day-of-month month day-of-week) using digits, '*', ',', '-', '/' only: no @daily, no MON/JAN names, no '?', no L/W/#. Write Monday to Friday as 1-5. It must fire at least twice.",
     "    - kind 'cron': when the operator means local wall-clock time, set timezone to an IANA name (e.g. 'Europe/Berlin'); without it a new schedule runs in UTC. In a zone with daylight saving time avoid times from 02:00 to 02:59: that hour is skipped once a year and runs twice once a year.",
     '  Predicate (for guard/postcondition) is a JSON AST, e.g. {"op":"eq","path":"stepResult.approved","value":true}. NEVER write code; only this AST.',
     '',
@@ -705,6 +741,13 @@ function correctionSummary(prev: ConductorBuilderTurnResult): string {
   const parts: string[] = [];
   if (!prev.validation.ok) {
     parts.push(`The graph failed validation: ${prev.validation.errors.map((e) => `${e.code} (${e.message})`).join('; ')}.`);
+    // #2586 — a missing or invalid input must not be "fixed" with a made-up value.
+    if (prev.validation.errors.some((e) => e.code === 'invalid_action_input')) {
+      parts.push(
+        'For invalid_action_input: do not invent a URL or any other value the user did not give. ' +
+          'Use a placeholder the run fills in (a run token such as {{ctx.webhookUrl}}) and ask the user for the value in your reply.',
+      );
+    }
   }
   if (prev.applyErrors.length > 0) {
     parts.push(`Some patches could not apply: ${prev.applyErrors.join('; ')}.`);

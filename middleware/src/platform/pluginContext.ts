@@ -105,7 +105,7 @@ import { pluginLlmUsageSource, recordPluginLlmUsage } from './pluginLlmUsage.js'
 import { shieldPluginLlmCall } from './pluginLlmPrivacy.js';
 import { builtinClassDefault } from './builtinLlmProviders.js';
 import type { NativeToolRegistry } from '@idaria/orchestrator';
-import { refuseUnenforcedAccessScope } from './accessScopeRegistration.js';
+import { declaredRegistrationScope, refuseUnenforcedAccessScope } from './accessScopeRegistration.js';
 import type { PluginRouteRegistry } from './pluginRouteRegistry.js';
 import type { NotificationRouter } from './notificationRouter.js';
 import type { UiRouteCatalog } from './uiRouteCatalog.js';
@@ -947,6 +947,11 @@ export function createPluginContext(
   // disagree about what was declared.
   const declaredPublicPaths: readonly string[] =
     catalog.get(agentId)?.plugin.permissions_summary?.public_paths ?? [];
+  // ADR 0424 — the access scopes the installed manifest declares, read once
+  // like the public paths above.
+  const declaredAccessScopeIds: readonly string[] = (
+    catalog.get(agentId)?.plugin.permissions_summary?.access_scopes ?? []
+  ).map((scope) => scope.id);
 
   // Routes accessor: append to the kernel's route queue. The kernel mounts
   // after all plugins have activated.
@@ -972,8 +977,9 @@ export function createPluginContext(
   // session; undeclared is not registerable at all.
   const routes: RoutesAccessor = {
     register(prefix, router, options) {
-      // ADR 0424 — never serve a route unchecked that asked for a scope.
-      refuseUnenforcedAccessScope(agentId, 'route', prefix, options?.scope);
+      // ADR 0424 — a route scope must be one the installed manifest declares;
+      // the route registry then checks it per request, after authentication.
+      declaredRegistrationScope(agentId, 'route', prefix, options?.scope, declaredAccessScopeIds);
       const auth = options?.auth ?? 'session';
       const body = options?.body ?? 'json';
       if (auth !== 'session' || body === 'raw') {

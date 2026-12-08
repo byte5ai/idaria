@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { isValidLoginEmail } from './accountEmail.js';
+
 export const GRAPH_NODE_TYPES = [
   'Session',
   'Turn',
@@ -202,7 +204,9 @@ const ChannelIdentityPropsSchema = z
     channelKind: z.enum(CHANNEL_KINDS),
     channelUserId: z.string().min(1),
     displayName: z.string().min(1).optional(),
-    email: z.string().email().optional(),
+    // #2618 — the account rule, not zod's stricter `.email()`: an account that
+    // can sign in (`admin@localhost`, a non-ASCII address) must get an identity.
+    email: z.string().refine(isValidLoginEmail, { message: 'invalid email address' }).optional(),
     emailVerified: z.boolean().optional(),
     /** Microsoft AAD object id (claims.oid). First-class merge key —
      *  used by the resolver to deterministically link AAD-authenticated

@@ -2171,10 +2171,25 @@ Not part of this change: channel-teams still uses its own copy of the verifier
 "Expose an API" setup (`access_as_user` scope, Teams client pre-authorization)
 on the bot's app registration.
 
-## 5b-1a. Access scopes for plugin routes and tools (ADR-0424; contract only)
+## 5b-1a. Access scopes for plugin routes and tools (ADR-0424; routes enforced, tools follow)
 
-Decided, with the types in `@idaria/plugin-api` 1.126.0; the kernel's checks follow in their
-own change.
+Decided, with the types in `@idaria/plugin-api` 1.126.0. The kernel enforces route scopes
+(declaration, bindings, the caller on the request, the check in the route stack); tool scopes
+and `ctx.accessScopes` follow in a second kernel change, and until then a tool registration
+that names a scope is refused.
+
+- **Where it is enforced today.** `accessScopes/routeAccess.ts` states the caller and checks a
+  route's scope after authentication and before the route's body parser and handler (the
+  global JSON parser has read a JSON body by then; the handler sees it only after the check);
+  the caller property is a
+  kernel accessor (not writable, not configurable) that reads the kernel's own record of the
+  request, and every plugin route clears it first. Bindings live in
+  `plugin_access_scope_grants` (migration 0144), written only by the consent surface; group
+  membership comes from the Conductor's role snapshot, the same one availability and the
+  audience floor read. A Teams caller's person and administrator status are cached for 30 s
+  per `oid`: a disabled account or a removed allow-list entry takes effect there up to 30 s
+  later, like the group snapshot. `scope` with `body: 'raw'` is refused at registration: a raw body is
+  buffered before authentication.
 
 - **Model.** A plugin declares scopes in `permissions.access_scopes`; the operator binds each
   to people (`user:<e-mail>`, as for availability) and groups (Conductor roles) on the plugin's
@@ -2194,10 +2209,13 @@ own change.
 - **Closed directions.** An unbound scope admits administrators only; a partial group lookup
   confers no membership; a caller without a principal holds no binding (on a `'teams-sso'`
   route the principal comes from the directory by `oid`, never from the sign-in name in the
-  token); readers the kernel cannot establish do not run a scoped tool, also when the operator
-  switched the audience floor off; `requireRouteScope` refuses when the host stated no caller;
-  and until the checks exist the kernel refuses a registration that names a scope
-  (`platform/accessScopeRegistration.ts`).
+  token, and without a directory source for the tenant there is none); readers the kernel cannot
+  establish do not run a scoped tool, also when the operator switched the audience floor off;
+  `requireRouteScope` refuses when the host stated no caller; a scope the installed manifest
+  does not declare fails the registration; and until tool checks exist the kernel refuses a
+  tool registration that names a scope (`platform/accessScopeRegistration.ts`).
+- **Known gap (fail closed).** The tenant of the Teams activity is not yet part of a turn's
+  input, so a Teams participant is never an administrator in a turn check until it is.
 - **One call site for a scoped tool.** The kernel calls the handler from one function at the
   tool registry, which checks first, so the model's tool loop, `ctx.tools.invoke`, the tool
   servers, workflow steps and helpers cannot differ. A call with nobody on record (a plugin
@@ -6174,6 +6192,9 @@ itself still current: a revoked copy reaching the public `/logout` route gets
 its own cookie cleared and changes nothing server-side. When the version cannot
 be read or written, `/logout` answers 503 `auth.logout_revocation_failed` and
 keeps the cookie instead of reporting a sign-out that did not happen (§10k).
+`/logout` acts only on requests from idaria's own site: a request the browser
+marks `Sec-Fetch-Site: cross-site` gets 403 `auth.cross_site_refused` and
+changes nothing, and the route clears only the cookies the request carried.
 
 Re-signing carries `sv` and `sid` over together with `auth_time`: a renewed
 token belongs to the same sign-in of the same account version, so a later
@@ -7604,11 +7625,14 @@ was tried. It is per episode rather than per request, so a refusal flood cannot
 become a log or database write flood.
 
 A sign-in that fails verification (#1315) is recorded the same way: the first
-failure of an (account, client) pair per minute writes one log line
+failure of an (account, client) pair per minute writes one log line (the
+account is the address as the sign-in looks it up, trimmed and ASCII
+lower-cased, not the limiter's fold, #2622)
 (`[auth] login failed (<code>) provider=<id> client=<key> user=<uuid>`) and one
 `admin_audit` row (`auth.login_failed`, system actor, target
 `login-client:<key>`). The account is recorded only as the `users` row a
-well-formed address resolves to (`account_user_id` plus that row's email);
+well-formed address resolves to, looked up like the sign-in itself
+(`account_user_id` plus that row's email);
 anything else, an address-shaped password such as `Summer@2024` included, is
 recorded as `null`, and the log line names the user id, never the typed text.
 The password never reaches the reporter. The reporter

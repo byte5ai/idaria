@@ -202,6 +202,35 @@ function installedRoleMembership(principal: string, roleKey: string): boolean {
   return (globalThis as unknown as RoleMembershipHolder)[ROLE_MEMBERSHIP_KEY]?.(principal, roleKey) === true;
 }
 
+/**
+ * ADR 0424 — every group a principal holds, with whether the answer is
+ * complete (`partial` when a holder source did not answer or the snapshot is
+ * not loaded yet). The audience floor reads it as its role source.
+ */
+export type PrincipalRoles = (principal: string) => {
+  readonly roles: readonly string[];
+  /** Roles whose holders were not read in full: the person may hold them. */
+  readonly incomplete?: readonly string[];
+  /** Nothing is known yet (the snapshot has not loaded). */
+  readonly partial: boolean;
+};
+
+const PRINCIPAL_ROLES_KEY = Symbol.for('idaria.routing.principalRoles');
+
+type PrincipalRolesHolder = Record<symbol, PrincipalRoles | undefined>;
+
+/** Kernel-only: install (or, with `undefined`, remove) the group lookup by
+ *  principal, from the same Conductor snapshot as {@link setRoleMembership}. */
+export function setPrincipalRoles(lookup: PrincipalRoles | undefined): void {
+  (globalThis as unknown as PrincipalRolesHolder)[PRINCIPAL_ROLES_KEY] = lookup;
+}
+
+/** The installed group lookup; `undefined` before the kernel installs one
+ *  (an instance without the Conductor has no groups). */
+export function installedPrincipalRoles(): PrincipalRoles | undefined {
+  return (globalThis as unknown as PrincipalRolesHolder)[PRINCIPAL_ROLES_KEY];
+}
+
 export interface ManagementRouterOptions {
   readonly view: RoutingView;
   /** Overrides the process's installed role membership (tests). */

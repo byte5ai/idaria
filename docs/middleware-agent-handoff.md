@@ -2074,7 +2074,10 @@ emittiert** — der Transport ist vollständig.
   (`triggers[].timezone`, IANA, z. B. `Europe/Berlin`): sie wird beim Veröffentlichen
   gespeichert; ohne das Feld bleibt die gespeicherte Zone. Zurück auf UTC nur mit
   `"UTC"`. Fehlercodes: `invalid_cron_timezone`, `conflicting_cron_timezone`
-  (derselbe Ausdruck mit zwei Zonen). Angenommen werden nur IANA-Namen (`Area/City`,
+  (derselbe Ausdruck mit zwei Zonen), `invalid_cron` (#2566: `checkCronSchedule` nach
+  ADR-0240 lehnt das Muster ab; die Meldung nennt Trigger und Grund, z. B.
+  `unsupported_syntax`, `question_mark`, `fires_at_most_once`; nur 5 Felder aus Ziffern,
+  `*`, `,`, `-`, `/`, kein `@daily`, `MON`, `L`/`W`/`#`). Angenommen werden nur IANA-Namen (`Area/City`,
   `Etc/*`, `UTC`), keine Offsets oder Kürzel; gespeichert wird die kanonische Form.
   `timezone` an einem Nicht-Cron-Trigger wird abgelehnt. In Zonen mit Sommerzeit
   02:00–02:59 meiden (die Stunde fällt einmal im Jahr aus und läuft einmal doppelt). Der Poller protokolliert verpasste oder deaktivierte Slots und startet
@@ -5066,6 +5069,9 @@ Sitzung ohne Navigation.
   zu melden, die nicht stattfand. Das Menü der UI zeigt das mit einem Knopf
   zum Wiederholen. Ein erneuter Versuch nach Erholung des Stores widerruft
   wie gewohnt.
+  Eine Anfrage, die der Browser als `Sec-Fetch-Site: cross-site` markiert,
+  beantwortet `/logout` mit 403 `auth.cross_site_refused` und ändert nichts;
+  gelöscht werden nur Cookies, die die Anfrage mitbrachte.
 - **UI** (`web-ui/app/_components/SessionWatcher.tsx`, `renewSession()` in
   `_lib/api.ts`): Erfolg setzt die Phase von `warning` zurück auf `normal`
   und plant die Timer neu. Ein Heartbeat, der vor der Verlängerung losging,
@@ -5783,6 +5789,72 @@ Session-Cookie öffnet sie nicht. Dateien: `auth/teamsSsoVerifier.ts`,
 `index.ts` (`teamsSsoGateRef`). Builder-Codegen nutzt das für die Teams-Tabs
 der `ui_routes` (`/p/<slug>/teams`, siehe `docs/security-architecture.md`
 §5b-1).
+
+### Zugriffsbereiche an Plugin-Routen (ADR 0424, Kernel-Teil 1)
+
+Ein Plugin deklariert Scopes in `permissions.access_scopes` (Leser:
+`parseAccessScopesDeclaration`, Kernel: `accessScopes/declaration.ts`,
+`permissions_summary.access_scopes`). Der Betreiber bindet sie auf der
+Consent-Fläche `GET|PUT /api/v1/admin/runtime/installed/:id/grants` an Personen
+(`user:<e-mail>`, `user:<kind>:<id>`, die Form der Verfügbarkeit) und Gruppen
+(`role:<key>`, Conductor-Rollen): Body `access_scopes: { "<scope>": [principals] }`
+als vollständige Menge, revisionsgeprüft, `granted_by` aus der Sitzung, Audit
+`access_scope.grant`/`.revoke` je Bindung; die Ansicht zeigt `declared`,
+`granted.access_scopes`, `orphaned_access_scopes`, `access_scopes_unreadable`.
+Eine reine Bindungsänderung aktiviert das Plugin nicht neu. Speicher:
+`plugin_access_scope_grants` (Migration 0144, `accessScopes/accessScopeGrantStore.ts`),
+Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
+`onMigrate` (nur Scopes, die beide Versionen deklarieren); beides schreibt
+`access_scope.revoke` mit `system:access-scope` (`cleanUpBindings`).
+
+- **Aufrufer:** Auf jeder Plugin-Route entfernt der Kernel zuerst einen
+  angegebenen Aufrufer; auf `session`- und `teams-sso`-Routen setzt er
+  `req.idariaCaller` (`RouteCaller`, eingefroren, Property weder beschreibbar
+  noch konfigurierbar, liest den kernel-eigenen Datensatz je Request,
+  `accessScopes/routeAccess.ts`). `session`: `user:<e-mail>`, Administrator.
+  `teams-sso`: Principal = Mail (sonst Anmeldename) der aktiven
+  Verzeichnis-Person zum Token-`oid` im Token-Tenant; ohne Verzeichnisquelle
+  für den Tenant kein Principal (nie der Anmeldename aus dem Token).
+  Administrator nur, wenn Token-Tenant = Tenant der Entra-Anmeldung der Instanz,
+  aktives `users`-Konto `provider='entra'` mit `provider_user_id = oid` und
+  dessen gespeicherte Adresse auf der Allow-List (`accessScopes/callerIdentity.ts`).
+  Person und Admin-Status eines Teams-Aufrufers werden 30 s je `oid` gecacht: ein
+  deaktiviertes Konto oder eine entzogene Allow-List-Zeile wirkt dort bis zu 30 s
+  später (wie der Gruppen-Snapshot).
+- **Prüfung:** `ctx.routes.register(prefix, router, { auth, scope })`; Stapel
+  Guard → Auth → Aufrufer + Scope → Body → Router (`pluginRouteRegistry.ts`); der
+  globale `express.json` hat einen JSON-Body davor schon gelesen, der Handler sieht ihn
+  erst nach der Prüfung. Der Schritt wird beim Boot vor `activateAllInstalled()`
+  verdrahtet und sonst je Request aufgelöst (Scope-Route bis dahin 503). Ein
+  gescopter Präfix unter einem früher montierten, breiteren ohne diesen Scope wird
+  abgelehnt. `requireRouteScope` auf einer Route ohne Kernel-Scope schreibt kein
+  `admin_use` (Lücke; mit `routeCallerHolds` in Teil 2).
+  Ohne Scope: `403 access.scope_required` (Body nennt keinen Scope), Grund ins
+  Server-Log. `scope` nur mit `session`/`teams-sso`, nie mit `body: 'raw'` (der
+  Raw-Body wird vor der Authentifizierung gepuffert); sonst wirft die
+  Registrierung, ebenso für einen nicht deklarierten Scope
+  (`platform/accessScopeRegistration.ts`). Ein entkommener
+  `AccessScopeRequiredError` wird im Terminal-Handler zu derselben Antwort.
+- **Wer hält einen Scope** (`accessScopes/accessScopeResolver.ts`): Bindung an
+  den Principal oder an eine Gruppe, in der er Mitglied ist (Conductor-Snapshot,
+  `RoleMembershipSnapshot.membership`, `unknown` bei Teilantwort), sonst ein
+  Administrator (`access_scope.admin_use`, einmal je Konto, Scope und UTC-Tag,
+  `accessScopes/adminUseRecorder.ts`). Unlesbare Bindungen oder Gruppen:
+  Ablehnung `unavailable`, Administratoren bleiben durch.
+- **Eine Mitgliedschaftsquelle:** derselbe Conductor-Snapshot beantwortet
+  Verfügbarkeit (`hasRole`), Scope-Gruppen (`membership`) und ist jetzt die
+  Rollenquelle des Audience-Floors (`setPrincipalRoles`, `rolesOf`). Der Floor
+  sucht jede anwesende Person unter ihrem Routing-Principal
+  (`participantRoutingPrincipal`, `turnReaders.ts`: Absender = `RoutedSender`,
+  sonst Roster-Mail, sonst `user:<kind>:<id>`); eine unvollständige Gruppe schließt den
+  Floor nur, wenn der Floor für sie Grants oder Verbote hat.
+- **Oberfläche:** `GET /api/v1/ui/navigation` lässt Einträge weg, deren
+  Plugin-Route (`/p/<id>/ui/` bzw. ein `/p/…`-Href) einen Scope braucht, den der
+  Aufrufer nicht hält; `GET /api/v1/auth/me` liefert `access_scopes`
+  (`plugin`, `scope`, `via`).
+- **Noch nicht:** Tool-Scopes (`accessScope`) lehnt der Kernel weiter ab, und
+  `ctx.accessScopes` wird nicht veröffentlicht; beides kommt mit Kernel-Teil 2
+  (§13).
 
 ### Plugin-Grenze, Modell-Gateway, Netz-Sandbox — Routen (Epic #2042 S3a)
 
@@ -8192,22 +8264,25 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 
 ## 13. Offene Roadmap
 
-- **Zugriffsbereiche für Plugin-Routen und Tools (ADR 0424) — Vertrag steht, Umsetzung offen:**
-  `@idaria/plugin-api` 1.126.0 enthält `permissions.access_scopes`, `RouteRegisterOptions.scope`,
-  `ToolRegistrationOptions.accessScope`, `RouteCaller`/`requireRouteScope` und
-  `ctx.accessScopes`. Der Kernel lehnt eine Registrierung mit Scope bis zur Umsetzung ab
-  (`platform/accessScopeRegistration.ts`) und veröffentlicht kein `ctx.accessScopes`. Offen:
-  (1) Kernel: Scope-Katalog aus dem Manifest (`parseAccessScopesDeclaration` im Loader),
-  Bindungen an Personen und Gruppen auf der Consent-Fläche, `req.idariaCaller` für `session`
-  und `teams-sso`, Prüfung im Routen-Stack (`403 access.scope_required`), Tool-Prüfung je Aufruf
+- **Zugriffsbereiche für Plugin-Routen und Tools (ADR 0424) — Routen geprüft, Tools offen:**
+  `@idaria/plugin-api` 1.126.0 enthält den Vertrag. Der Kernel liest die Deklaration, bindet
+  auf der Consent-Fläche, setzt `req.idariaCaller` und prüft Routen-Scopes (Abschnitt
+  „Zugriffsbereiche an Plugin-Routen“). Tool-Registrierungen mit `accessScope` lehnt er weiter
+  ab und veröffentlicht kein `ctx.accessScopes`. Offen:
+  (1) Kernel-Teil 2: Tool-Prüfung je Aufruf
   an **einer** Aufrufstelle der Tool-Registry (deckt Tool-Schleife, `ctx.tools.invoke`,
   Tool-Server, Workflow-Schritte, Helfer): Leser der Unterhaltung bzw. beim unbeaufsichtigten
   Lauf der Urheber (Ersteller von Routine/Trigger, Konto hinter Workflow-Version oder API-Key),
   Audit-Zeile vorab; Leser oder Urheber nicht feststellbar: Ablehnung. Ergebnis eines
   Scope-Tools trägt den Scope als Diskretions-Label (ADR 0019) und wird bei späterer Ausgabe
-  erneut geprüft. Administrator-Regel über die
-  Entra-Objekt-ID, eine Mitgliedschaftsquelle (Conductor-Rollen) für Verfügbarkeit, Floor und
-  Scopes, Audit `access_scope.grant` / `.revoke` / `.admin_use` / `.unattended_use`. (2) `idaria-admin`: Gruppen
+  erneut geprüft (Label auch für Workflow-Run-State und Step-Outputs, KG-Capture, Canvas,
+  Routine-Zustellung, Turn-Records; Ausgaben an zur Laufzeit gewählte Empfänger eines
+  unbeaufsichtigten Laufs gegen diese Empfänger; Leser kanal-ausgelöster Läufe je Aufruf über
+  die mitgeführte Gesprächsreferenz; ein verwaistes Label lässt nur Administratoren durch),
+  Audit `.unattended_use`, Fassade `ctx.accessScopes`, `compat.core`-Hinweis.
+  Ebenfalls offen: der Tenant der verifizierten Teams-Aktivität steht nicht im Turn-Input,
+  Teams-Teilnehmer sind deshalb in Turn-Prüfungen nie Administrator (fail closed); die
+  Rollenquelle der Feldrechte (`fieldRightSources` in `index.ts`) ist weiter leer. (2) `idaria-admin`: Gruppen
   und Scope-Zuweisung auf der Plugin-Seite, Navigation gefiltert. (3) Plugins mit
   eingeschränkten Daten, Starter-Doku und Builder-Codegen. Eigene ADRs später: Entra-Gruppen
   als Inhaber-Quelle, Konten ohne Administratorrechte, Leser für geplante Läufe.
@@ -9359,6 +9434,23 @@ der Code-Lektüre beim Connect-Prompt-Fix, nicht per Test reproduziert. Der
 Connect-Prompt hat deshalb einen eigenen AsyncLocalStorage
 (`McpAuthPromptMint`); für den Sentinel reicht dasselbe oder die Weitergabe des
 Felds in beiden Re-Scopes.
+
+### `query_graph`: Antwortform und deklarierte PII (#2579)
+
+Die Kernel-Kopie von `query_graph` (`harness-verifier/src/graphLookupTool.ts`)
+antwortet wie die Kopie in `idaria-integration-odoo` 0.9.0: Datensätze von
+`res.partner` und `hr.employee` stehen unter `people`, alle anderen unter
+`entities`; die synchronisierten Felder sind Spalten der Zeile (`email`,
+`workPhone`, `managerName` …), kein verschachteltes `extras`. Das Tool deklariert
+`piiFields` (`GRAPH_LOOKUP_PII_FIELDS`: Name, E-Mail, Telefon und USt-ID einer
+Person, `managerName` einer Abteilung). Der Privacy Shield v4 wendet eine
+Deklaration nur auf Spalten des einen Datensatz-Arrays an
+(`v4/declaredPii.ts`); unter `extras.*` griff sie nie. Journal-, Konto- und
+Abteilungsnamen berührt die Deklaration nicht (Klassifikator und Operator-Einträge
+entscheiden wie bisher). Nutzer der Kernel-Kopie sind nur noch Installationen mit
+integration-odoo ≤ 0.8.x (über `@idaria/verifier` vom Host). Der CRM-Scope hat keinen
+Graph-Lookup (ADR 0421 §6). Beide Kopien dürfen bis zum Entfernen des
+Kernel-Exports (#2545) nicht auseinanderlaufen.
 
 ### Graph-Tools: exakte ID-Abfrage auch für Agenten
 
@@ -10628,7 +10720,7 @@ Team-Install — ohne dass die Middleware selbst je Graph/ARM spricht.
 | Migration | `middleware/migrations/0049_agent_teams_identities.sql` | 1 Identity/Agent (PK `agent_id`), global unique `bot_slug`, State-CHECK (7 Werte), Evidence-Spalten, `team_id` als Resume-Ziel. KEINE Secret-Spalte. |
 | Store | `middleware/src/platform/agentTeamsIdentityStore.ts` | Einziger Writer von `state`/`last_error`; exportiert DIE State-Union (`TEAMS_PROVISIONING_STATES`), die Runner+Router importieren. Query-Fehler surfacen (kein stilles `pending`). |
 | Accessor | `middleware/src/platform/teamsProvisionerService.ts` | Einzige `serviceRegistry.get('teamsProvisioner')`-Stelle (KERNEL_SERVICE_CALLER), gespiegelter Connector-Contract v0.3.1 (inkl. `getCatalogApp`), Duck-typed Error-Guards, Secret-Stripping, SingleTenant-Guard, `buildTeamsBotMessagingEndpoint()` → `https://<base>/api/teams/<botSlug>/messages`. |
-| Job-Runner | `middleware/src/services/teamsProvisioningJob.ts` | Async in-process, idempotenter Resume ab persistiertem State, bounded Retries (Throttle-Hint ≤ `maxRetryDelayMs`), ConsentMissing→`failed`+Scopes, ArmNotConfigured→bleibt `app_registered`+actionable `last_error`; Team-Konflikt-Enqueue wird `rejected`, nie fremdes Ergebnis. `asBackgroundJob()` (Registry-Lifecycle, start() re-armt nach stop()). |
+| Job-Runner | `middleware/src/services/teamsProvisioningJob.ts` | Async in-process, idempotenter Resume ab persistiertem State, bounded Retries (Throttle-Hint ≤ `maxRetryDelayMs`), ConsentMissing→`failed`+Scopes, ArmNotConfigured→bleibt `app_registered`+actionable `last_error`; Team-Konflikt-Enqueue wird `rejected`, nie fremdes Ergebnis. Halbe Installation (#2599): meldet der Install-Schritt `already-existed` in einem Ziel, in dem ein Install dieses Runners gescheitert ist (dieser oder ein früherer Lauf desselben Prozesses, `failedInstallTargets`), entfernt der Runner die App einmal pro Lauf aus Team bzw. Chat und installiert neu (`completeHalfInstall`); meldet Graph die entfernte App noch, wiederholt der Lauf mit Backoff (`TeamsHalfInstallPendingError`). Ohne `uninstallFromTeam`/`uninstallFromChat` im Connector bleibt es bei `installed` mit Log-Hinweis; ein Neustart vergisst die Markierung. `asBackgroundJob()` (Registry-Lifecycle, start() re-armt nach stop()). |
 | Package-Assets | `middleware/src/services/teamsAppPackageAssets.ts` | Liest `appPackage/{manifest.json.template,color.png,outline.png}` aus dem installierten channel-teams-Package, füllt Platzhalter template-getrieben, deterministische Teams-App-GUID pro Agent (Katalog-Idempotenz). |
 | Endpoints | `middleware/src/routes/operatorAgents.ts` | `POST/GET /api/v1/operator/agents/:slug/teams-identity` — 202-async, `{ ok: true }`-Envelope, camelCase `teams_bot`-Projektion (paste-ready für `teams_bots[]`), 503/404/400/409-Reihenfolge korrekt, ehrliches `running`, Enqueue-Fehler landen in `last_error`. |
 | Boot-Wiring | `middleware/src/index.ts` (nach graphPool-Resolution) | Registriert `agentTeamsIdentityStore` + `teamsProvisioningJobRunner`, bindet `TEAMS_PUBLIC_BASE_URL ?? PUBLIC_BASE_URL` in den URL-Builder, `backgroundJobRegistry`, Resume offener Jobs (`listResumable`, nur mit `team_id`, `failed` bleibt geparkt). |
@@ -12305,6 +12397,33 @@ Tests: `test/fastLaneIdentityGuard.test.ts`, `test/dataPlanBoundaries.test.ts`,
 `test/agentFastLane.pg.test.ts`, `test/fastPathAnswerCache.test.ts`,
 `test/fastPathGenericToolSpecs.test.ts`.
 
+## Automatisches Merken: Schalter pro Agent (#2582, ADR-0428)
+
+- **Schalter pro Agent:** `agents.auto_memory` (Migration 0145, Default `true` = bisheriges
+  Verhalten), `GET/PUT /api/v1/operator/agents/:slug/auto-memory` (`{ enabled }`, strikter
+  Body, `expected_revision` unter der Ressource `auto_memory`, Audit
+  `agent.auto_memory_change` und `[security-audit]`-Zeile). Kein Registry-Reload nötig.
+- **Was er sperrt:** jedes automatische Schreiben aus einem Turn ins Langzeitgedächtnis —
+  den Turn-Datensatz (aus → `tailOnly`: bleibt Gesprächs-Tail, kein Embedding, keine
+  Entity-Anker, kein Cross-Session-Recall, nie promotet, auch nicht später per Bulk),
+  Fakten-Extraktion (`TurnRecordWriter.startFactExtraction`), Live-Auto-Promotion
+  (`Orchestrator.maybePromoteTurn`) und MCP → KG-Ingestion. Alle Turn-Pfade (gepufferter Turn
+  für Kanäle/Routinen/Trigger, Web-Chat-Stream, Verifier-Commit, CLI-Record) laufen darüber.
+  Bulk-Promotion fragt den aktuellen Schalter nicht (Operator-Akt; `tailOnly`-Turns sind ohnehin
+  keine Kandidaten).
+- **Live gelesen, fail closed:** `autoMemoryGate.ts` fragt vor jedem Schreiben
+  `ConfigStore.readAutoMemory(slug)`; nur ein explizites `true` lässt schreiben. Kein Reader
+  (kein Postgres), kein Agent-Datensatz (`default`-Bundle ohne Registry), Nicht-Boolean,
+  Lesefehler oder ein werfendes Gate → aus (geloggt). Ein `Orchestrator` ohne
+  `memoryExtractionAllowed` schreibt nichts ins Gedächtnis.
+- **Bleibt:** Transkript unter `/memories/sessions`, Excerpt-Vorschlag und manuelles Speichern,
+  das `memory`-Tool des Agenten, Plugins über ihre begrenzten Dienste.
+- **Auch tail-only bei aus:** Fast-Lane-Antworten, Aufnahme-Transkripte, die Session-Summary
+  des Briefings über tail-only Turns; `query_knowledge_graph` lässt tail-only Turns anderer
+  Gespräche weg. Eine tail-only geschriebene Zeile bekommt keine Fakten-Extraktion.
+- **Offen (Folge-Issues):** Scratch-Reaper (Notizen → MK), Step-Zusammenfassungen des
+  Plan-Runners und der Opt-in-Backfill `BACKFILL_AT_STARTUP` lesen den Schalter noch nicht.
+
 ## Canvas: generische Zeilendetails (`canvas.detail-tool`, 2026-11-03)
 
 „Details anzeigen“ war nur für `odoo_query` LLM-frei. Bei jeder anderen Tabelle
@@ -13515,8 +13634,8 @@ Entscheidung: [ADR 0244](adr/0244-routine-deliveries-are-context-of-their-chat.m
   'agent_deleted'` (Option `agentIdForSlug`). Der Web-Chat zeigt das Recovery-Banner
   (`unavailableReplacedBody`) und setzt Pin und Auswahl beim Neu-Zuordnen zurück.
 - **Revisionen der Agent-Config-Writes (#2315, ADR-0277, Migration 0121):** `PUT /:slug/plugins`,
-  `/bindings`, `/model-policy`, `/context-memory`, `/fast-lane`, `/agent-to-agent`,
-  `/availability` nehmen optional `expected_revision`; ein Zähler pro Ressource in
+  `/bindings`, `/model-policy`, `/context-memory`, `/fast-lane`, `/auto-memory`,
+  `/agent-to-agent`, `/availability` nehmen optional `expected_revision`; ein Zähler pro Ressource in
   `agents.config_revisions`, `ConfigStore.claimConfigRevision` vor dem ersten Write (das
   Hinzufügen eines Team-Mitglieds zieht die `team`-Revision seit #2515 in der Transaktion von
   `AgentTeamStore.addMember`, nach dessen eigener Prüfung: `claimConfigRevisionWith`). Stale →
