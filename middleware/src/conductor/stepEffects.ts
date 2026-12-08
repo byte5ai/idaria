@@ -66,6 +66,12 @@ export interface StepMeta {
    */
   workflowId?: string | null;
   /**
+   * ADR 0424 §9 — the account (`users.id`) that saved the version this run
+   * runs: the originator of an unattended run. Absent: not on record, so the
+   * run holds no access scope.
+   */
+  publishedBy?: string | null;
+  /**
    * #2217 — the step runs inside a draft preview (`previewRun`). An agent
    * effect then runs a real turn WITHOUT tools (`ChatTurnInput.toolsOff`),
    * keeps it out of the session transcript and graph, and neither publishes

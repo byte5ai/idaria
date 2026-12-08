@@ -23,6 +23,7 @@
  * marker form until the specific tool migrates to plugin-contributed.
  */
 
+import { scopedToolHandler } from './toolAccessScope.js';
 import type {
   NativeToolAttachmentSink,
   NativeToolHandler,
@@ -37,6 +38,12 @@ export interface NativeToolRegistration {
    *  or kernel-refactored to full form). Absent for marker-only kernel
    *  registrations; dispatch falls through to the hardcoded branches. */
   readonly handler?: NativeToolHandler;
+  /**
+   * ADR 0424 — the access scope (local id of `agentId`'s declaration) the
+   * tool needs. When set, `handler` is the registry's checking wrapper
+   * (`scopedToolHandler`), never the plugin's handler itself.
+   */
+  readonly accessScope?: string;
   /** Canonical spec for the system-prompt tool list. Required whenever
    *  handler is present. */
   readonly spec?: NativeToolSpec;
@@ -187,6 +194,8 @@ export interface NativeToolRegistrationOptions {
   modelDispatchOnly?: boolean;
   /** #1346 — see `NativeToolRegistration.isAvailable`. */
   isAvailable?: () => boolean;
+  /** ADR 0424 — see `NativeToolRegistration.accessScope`. Needs `agentId`. */
+  accessScope?: string;
 }
 
 /**
@@ -218,6 +227,24 @@ export interface NativeToolHandlerRegistrationOptions {
   /** #1346 — see `NativeToolRegistration.isAvailable`. Gates the promptDoc
    *  on this path (there is no spec to hide). */
   isAvailable?: () => boolean;
+  /** ADR 0424 — see `NativeToolRegistration.accessScope`. Needs `agentId`. */
+  accessScope?: string;
+}
+
+/**
+ * ADR 0424 §8 — the handler the registry hands out. A tool with an access
+ * scope gets the checking wrapper; the plugin's handler itself is never
+ * stored, so no caller can reach it without the check.
+ */
+function guardedHandler(
+  name: string,
+  options: { readonly handler: NativeToolHandler; readonly accessScope?: string; readonly agentId?: string },
+): NativeToolHandler {
+  if (options.accessScope === undefined) return options.handler;
+  if (!options.agentId) {
+    throw new Error(`NativeToolRegistry: '${name}' names an access scope but no owning plugin`);
+  }
+  return scopedToolHandler(options.agentId, options.accessScope, name, options.handler);
 }
 
 export class NativeToolRegistry {
@@ -244,8 +271,9 @@ export class NativeToolRegistry {
     const entry: NativeToolRegistration = options
       ? {
           name,
-          handler: options.handler,
+          handler: guardedHandler(name, options),
           spec: options.spec,
+          ...(options.accessScope !== undefined ? { accessScope: options.accessScope } : {}),
           ...(options.promptDoc !== undefined
             ? { promptDoc: options.promptDoc }
             : {}),
@@ -301,7 +329,8 @@ export class NativeToolRegistry {
     }
     const entry: NativeToolRegistration = {
       name,
-      handler: options.handler,
+      handler: guardedHandler(name, options),
+      ...(options.accessScope !== undefined ? { accessScope: options.accessScope } : {}),
       ...(options.promptDoc !== undefined
         ? { promptDoc: options.promptDoc }
         : {}),

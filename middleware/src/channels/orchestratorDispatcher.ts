@@ -74,6 +74,13 @@ function readTurnOrigin(raw: unknown, channelId: string): TurnOrigin | undefined
       : undefined;
 
   const rawType = candidate['conversationType'];
+  // ADR 0424 §4 — the activity's Entra tenant, from a Teams origin only and
+  // only as a GUID: it decides whether a participant can be an administrator.
+  const rawTenant = candidate['entraTenantId'];
+  const entraTenantId =
+    channelType.trim().toLowerCase() === 'teams' && typeof rawTenant === 'string' && ENTRA_TENANT_ID.test(rawTenant)
+      ? rawTenant.toLowerCase()
+      : undefined;
   return {
     channelType,
     scope: scope as TurnOrigin['scope'],
@@ -81,8 +88,11 @@ function readTurnOrigin(raw: unknown, channelId: string): TurnOrigin | undefined
     ...(principal ? { principal } : {}),
     // #2043 — only the two known values pass; anything else stays "unknown".
     ...(rawType === 'group' || rawType === 'direct' ? { conversationType: rawType } : {}),
+    ...(entraTenantId ? { entraTenantId } : {}),
   };
 }
+
+const ENTRA_TENANT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The Public API channel plugin, the one channel that may state an `api` origin. */
 const PUBLIC_API_CHANNEL_ID = '@idaria/channel-api';

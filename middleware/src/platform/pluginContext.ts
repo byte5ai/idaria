@@ -105,7 +105,9 @@ import { pluginLlmUsageSource, recordPluginLlmUsage } from './pluginLlmUsage.js'
 import { shieldPluginLlmCall } from './pluginLlmPrivacy.js';
 import { builtinClassDefault } from './builtinLlmProviders.js';
 import type { NativeToolRegistry } from '@idaria/orchestrator';
-import { declaredRegistrationScope, refuseUnenforcedAccessScope } from './accessScopeRegistration.js';
+import { guardScopeLabelsAtTool } from '@idaria/orchestrator';
+import { declaredRegistrationScope } from './accessScopeRegistration.js';
+import { accessScopesFacadeFor } from '../accessScopes/facade.js';
 import type { PluginRouteRegistry } from './pluginRouteRegistry.js';
 import type { NotificationRouter } from './notificationRouter.js';
 import type { UiRouteCatalog } from './uiRouteCatalog.js';
@@ -747,6 +749,12 @@ export function createPluginContext(
       ? createNetAccessor({ agentId, allowed: tcpTargets })
       : undefined;
 
+  // ADR 0424 — the access scopes the installed manifest declares, read once
+  // like the public paths above.
+  const declaredAccessScopeIds: readonly string[] = (
+    catalog.get(agentId)?.plugin.permissions_summary?.access_scopes ?? []
+  ).map((scope) => scope.id);
+
   // ADR-0393 — what `tools.invoke` may run. The manifest facts are read once,
   // from the catalogue entry of the INSTALLED plugin: a changed manifest
   // reaches a plugin only through a new activation, and nothing the plugin
@@ -770,8 +778,9 @@ export function createPluginContext(
   const tools: ToolsAccessor = {
     register(spec, handler, options) {
       assertMayRegisterToolName(agentId, spec.name, bundled, 'register');
-      // ADR 0424 — never run a tool unchecked that asked for a scope.
-      refuseUnenforcedAccessScope(agentId, 'tool', spec.name, options?.accessScope);
+      // ADR 0424 — a tool scope must be one the installed manifest declares;
+      // the registry stores the checking wrapper, never this handler itself.
+      const accessScope = declaredRegistrationScope(agentId, 'tool', spec.name, options?.accessScope, declaredAccessScopeIds);
       // OB-77 — domain priority: spec-level override (rare, plugins
       // contributing tools across domains) > manifest-level (`ctx.domain`).
       // Always defined here because `domain` is non-optional on PluginContext.
@@ -812,6 +821,7 @@ export function createPluginContext(
         ...(options?.isAvailable !== undefined
           ? { isAvailable: options.isAvailable }
           : {}),
+        ...(accessScope !== undefined ? { accessScope } : {}),
       });
       // ADR 0413 — a system module's model-facing tool can be granted to no
       // agent; name it once it is registered.
@@ -828,8 +838,8 @@ export function createPluginContext(
       // call `nativeToolRegistry.registerHandler()` directly without an
       // agentId), so this only ever attaches a real plugin's own id.
       assertMayRegisterToolName(agentId, name, bundled, 'registerHandler');
-      // ADR 0424 — same refusal as `register()` above.
-      refuseUnenforcedAccessScope(agentId, 'tool', name, options?.accessScope);
+      // ADR 0424 — same rule as `register()` above.
+      const accessScope = declaredRegistrationScope(agentId, 'tool', name, options?.accessScope, declaredAccessScopeIds);
       return opts.nativeToolRegistry.registerHandler(name, {
         handler,
         agentId,
@@ -855,6 +865,7 @@ export function createPluginContext(
         ...(options?.isAvailable !== undefined
           ? { isAvailable: options.isAvailable }
           : {}),
+        ...(accessScope !== undefined ? { accessScope } : {}),
       });
     },
     async invoke(name, input, options) {
@@ -906,6 +917,17 @@ export function createPluginContext(
             })
           : undefined;
       const via = toolInvokeGate.assertCovered(name, entry, options?.agentId, operatorKernelCapabilities);
+      // ADR 0424 §10 — a scope label in the running turn makes this call an
+      // egress like the model's own tool call: it passes only back into a tool
+      // of the declaring plugin registered with that same scope.
+      const scopeRefusal = entry.agentId
+        ? await guardScopeLabelsAtTool(undefined, name, {
+            system: entry.agentId,
+            effect: 'unknown',
+            ...(entry.accessScope !== undefined ? { scope: `scope:${entry.agentId}:${entry.accessScope}` } : {}),
+          })
+        : undefined;
+      if (scopeRefusal !== undefined) throw new ToolInvokePermissionError(scopeRefusal);
       const handler = entry.handler;
       // S3c — the caller gets the model-facing text of a structured result.
       // #2507 / ADR-0409 — the handler runs for the agent the decision ran it
@@ -928,11 +950,6 @@ export function createPluginContext(
   // disagree about what was declared.
   const declaredPublicPaths: readonly string[] =
     catalog.get(agentId)?.plugin.permissions_summary?.public_paths ?? [];
-  // ADR 0424 — the access scopes the installed manifest declares, read once
-  // like the public paths above.
-  const declaredAccessScopeIds: readonly string[] = (
-    catalog.get(agentId)?.plugin.permissions_summary?.access_scopes ?? []
-  ).map((scope) => scope.id);
 
   // Routes accessor: append to the kernel's route queue. The kernel mounts
   // after all plugins have activated.
@@ -1301,6 +1318,7 @@ export function createPluginContext(
         })
       : undefined;
 
+  const accessScopes = accessScopesFacadeFor(agentId);
   return {
     agentId,
     domain,
@@ -1329,6 +1347,9 @@ export function createPluginContext(
     ...(opts.operatorAuth
       ? { operatorAuth: scopeOperatorAuthToPlugin(opts.operatorAuth, agentId) }
       : {}),
+    // ADR 0424 — present iff this kernel enforces scopes and the plugin
+    // declares one: the one feature test.
+    ...(accessScopes ? { accessScopes } : {}),
     status,
     log,
   };

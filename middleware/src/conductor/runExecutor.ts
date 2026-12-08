@@ -231,7 +231,12 @@ export class ConductorRunExecutor {
    */
   private async triggerMetaFor(
     runId: string,
-  ): Promise<{ triggerKind?: TriggerKind; triggerEventId?: string; workflowId?: string | null }> {
+  ): Promise<{
+    triggerKind?: TriggerKind;
+    triggerEventId?: string;
+    workflowId?: string | null;
+    publishedBy?: string | null;
+  }> {
     const run = await this.runStore.get(runId);
     if (!run) return {};
     const source = run.triggerSource;
@@ -246,18 +251,16 @@ export class ConductorRunExecutor {
     // A dry run rehearses; it must not speak into a live conversation. Leaving
     // the workflow id off is how that is enforced — the say service refuses a
     // turn that belongs to no workflow.
-    const workflowId = run.isDryRun
-      ? null
-      : await this.workflowStore
-          .getVersion(run.workflowVersionId)
-          .then((v) => v?.workflowId ?? null)
-          .catch(() => null);
+    const version = await this.workflowStore.getVersion(run.workflowVersionId).catch(() => null);
+    const workflowId = run.isDryRun ? null : (version?.workflowId ?? null);
     return {
       ...(run.triggerKind ? { triggerKind: run.triggerKind } : {}),
       ...(typeof eventId === 'string' && eventId !== ''
         ? { triggerEventId: eventId }
         : {}),
       workflowId,
+      // ADR 0424 §9 — who answers for the run's scoped tools.
+      ...(version?.publishedBy ? { publishedBy: version.publishedBy } : {}),
     };
   }
 

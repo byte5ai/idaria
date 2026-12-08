@@ -105,6 +105,9 @@ import type { MemoryToolHandler } from '@idaria/memory';
 import type { BoundTurnMemory, MemoryBinder } from './memoryBinder.js';
 import { memoryIndexHint, prefetchMemoryIndex } from './memoryIndexPrefetch.js';
 import { buildToolCallContext, currentToolCallContext } from './toolCallContext.js';
+import type { CallAudience } from './callAudience.js';
+import { statedRunAudience } from './toolAccessScope.js';
+import { callAudienceForTurn } from './turnCallAudience.js';
 import type { ChatParticipant } from './chatParticipants.js';
 import { currentRoutedSender } from './routing/routedSender.js';
 import { installedPrincipalRoles } from './routing/managementRouter.js';
@@ -329,6 +332,7 @@ import { UNKNOWN_READERS, readersOf, unionLabels, type DiscretionLabel, type Lab
 import { seededDiscretionFor } from './discretion/seededTurn.js';
 import {
   guardIntegrationEgress,
+  guardScopeLabelsAtTool,
   guardMemoryEgress,
   labelSubjectWithTurn,
   labelTurnWithSubjects,
@@ -449,6 +453,7 @@ import { kernelGraphReadView } from './kernelTurnIdentity.js';
 import { MEMORY_TOOL_NAME } from './registry/subAgentMemoryTool.js';
 import {
   openAgentTurn,
+  publishAgentTurnAccess,
   publishAgentTurnGraphRead,
   runGeneratorInAgentTurn,
   turnClock,
@@ -4634,7 +4639,7 @@ export class Orchestrator {
    */
   public async cliDiscretionTurnFields(
     input: ChatTurnInput,
-  ): Promise<Pick<TurnContextValue, 'discretion' | 'audienceFloor' | 'consultation'>> {
+  ): Promise<Pick<TurnContextValue, 'discretion' | 'audienceFloor' | 'consultation' | 'callAudience'>> {
     const parent = turnContext.current();
     const turnOwner = await resolveTurnOwnerIdentity(this.identityGraph, input, this.identityDirectory?.());
     const runTraceUserId = await resolveRunTraceOwner(
@@ -4644,10 +4649,15 @@ export class Orchestrator {
       turnOwner.originClusterUserId,
     );
     const floorFields = this.audienceFloorFor(input, parent, runTraceUserId);
+    // ADR 0424 — the CLI backend opened the agent turn before the room was
+    // known: record whom its tool calls are for now (the first record stays).
+    const callAudience = this.callAudienceFor(input, parent, turnAccountUserId(input, turnOwner));
+    publishAgentTurnAccess(this, callAudience);
     // ADR-0379 — the consultation state too: without the turn's origin no
     // colleague counts as connected.
     return {
       ...floorFields,
+      callAudience,
       ...(await this.withTeamRoom(this.discretionTurnFields(input, parent, turnOwner.idariaUserId, floorFields.audienceFloor), input)),
     };
   }
@@ -6122,6 +6132,29 @@ export class Orchestrator {
   }
 
   /**
+   * ADR 0424 §8 — whom this turn's tool calls are for, recorded with the
+   * kernel's agent turn (`openAgentTurn`) and read by the registry's check of
+   * a scoped tool. A roster is read again at every call.
+   */
+  private callAudienceFor(
+    input: ChatTurnInput,
+    parent: TurnContextValue | undefined,
+    accountUserId: string | undefined,
+  ): CallAudience {
+    const stated = statedRunAudience();
+    const inherited = isConsultationRunOf(this.agentId) ? parent?.callAudience : undefined;
+    const routed = currentRoutedSender();
+    return callAudienceForTurn({
+      input,
+      ...(accountUserId ? { accountUserId } : {}),
+      ...(routed?.principal ? { routedPrincipal: routed.principal } : {}),
+      ...(parent?.chatParticipants ? { participants: parent.chatParticipants } : {}),
+      ...(stated ? { stated } : {}),
+      ...(inherited ? { inherited } : {}),
+    });
+  }
+
+  /**
    * #575 / #2048 — the audience floor provider for one turn, as a spread for
    * the turn context. Installed whenever the deployment supplied a grant store,
    * which since #2048 is every deployment unless the operator switched the
@@ -6501,6 +6534,8 @@ export class Orchestrator {
     // #2085 — the turn's side-channel data, put on the result below.
     const dataSideChannel = this.dataCollectorFor(boundLedger);
     const floorFields = this.audienceFloorFor(input, parent, runTraceUserId);
+    // ADR 0424 — whom this turn's tool calls are for.
+    const callAudience = this.callAudienceFor(input, parent, accountUserId);
     // ADR-0393 — this agent's turn, as the kernel knows it; ends with it.
     // #2507 / ADR-0409 — with the identity established above, frozen.
     const agentTurn = openAgentTurn(this, {
@@ -6512,7 +6547,7 @@ export class Orchestrator {
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
       // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
-    });
+    }, callAudience);
     const core = await agentTurn.run(async () => turnContext.run(
       {
         turnId,
@@ -6560,6 +6595,7 @@ export class Orchestrator {
         // unattended inside the turn.
         ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
         ...floorFields,
+        callAudience,
         ...(privacyHandle ? { privacyHandle } : {}),
         ...(parent?.captureRawToolResult
           ? { captureRawToolResult: parent.captureRawToolResult }
@@ -8705,6 +8741,8 @@ export class Orchestrator {
       channelTurnMcpUserKey(input, turnOwner);
 
     const streamFloorFields = this.audienceFloorFor(input, parent, runTraceUserId);
+    // ADR 0424 — whom this turn's tool calls are for.
+    const callAudience = this.callAudienceFor(input, parent, accountUserId);
     // ADR-0393 — this agent's turn, as the kernel knows it; ends with it.
     // #2507 / ADR-0409 — with the identity established above, frozen.
     const agentTurn = openAgentTurn(this, {
@@ -8716,7 +8754,7 @@ export class Orchestrator {
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
       // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
-    });
+    }, callAudience);
     const context: TurnContextValue = {
       turnId,
       // #2376 / #2379 (ADR-0350) — one reading, in the speaker's zone if known.
@@ -8750,6 +8788,7 @@ export class Orchestrator {
       // call; it carried no floor at all before, so every guard stood down
       // on exactly the turns that have an audience.
       ...streamFloorFields,
+      callAudience,
       // W3-A / W4-1 — see the matching `turnContext.run` above.
       ...(mcpUserKey ? { mcpUserKey } : {}),
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
@@ -12650,13 +12689,28 @@ export class Orchestrator {
    * manifest at the egress). Kernel tools belong to no system, unless they
    * declare one (`kernelSystem`, #2319).
    */
+  /**
+   * ADR 0424 §10 — the scope labels of the running turn against a tool call,
+   * for the subscription-CLI loopback dispatcher (`ToolDispatchService`).
+   * The refusal text, or `undefined` when the call may run.
+   */
+  public guardScopeLabelsAtTool(name: string, input: unknown): Promise<string | undefined> {
+    return guardScopeLabelsAtTool(this.discretion, name, this.toolSystemOf(name, input));
+  }
+
   private toolSystemOf(name: string, input?: unknown): ToolSystem | undefined {
     const native = this.nativeTools.get(name);
     if (native?.agentId !== undefined) {
       // #2338 / ADR-0299 — a declared write capability is a write; else the
       // effect the plugin declared at registration; else the manifest decides.
       const effect = isWriteCapableTool(native.writeCapabilities) ? 'write' : (native.sideEffects ?? 'unknown');
-      return { system: native.agentId, effect };
+      return {
+        system: native.agentId,
+        effect,
+        // ADR 0424 §10 — a scope label passes back into the declaring plugin's
+        // tool registered with that same scope.
+        ...(native.accessScope !== undefined ? { scope: `scope:${native.agentId}:${native.accessScope}` } : {}),
+      };
     }
     // #2319 — a kernel tool that reaches an outside system (the credential
     // broker) is checked like an integration, with its declared effect.

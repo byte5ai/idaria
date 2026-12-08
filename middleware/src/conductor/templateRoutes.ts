@@ -429,6 +429,8 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
       // would be the Power Automate footgun. Enforced ATOMICALLY by expectNew (no racy
       // pre-check): of two racing instantiates exactly one INSERT wins, the loser 409s.
       const out = await deps.workflowStore.createOrPublish({
+        // ADR 0424 §9 — the originator of the workflow's unattended runs.
+        publishedBy: publisherOf(req),
         slug,
         // Manifest fallbacks are localizable; the store persists plain strings → resolve to en.
         name: typeof body.name === 'string' && body.name.trim() ? body.name : resolveLocalizedText(resolved.manifest.name),
@@ -542,4 +544,11 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
       res.status(500).json({ code: 'conductor.save_as_template_failed', message: errMsg(err) });
     }
   });
+}
+
+/** ADR 0424 §9 — the account that saves a version: the session's `users.id`
+ *  when it is a uuid (the column's type), else nobody (null). */
+function publisherOf(req: Request): string | null {
+  const uid = req.session?.uid;
+  return typeof uid === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uid) ? uid : null;
 }

@@ -225,6 +225,12 @@ export class ToolDispatchService {
   constructor(
     private readonly deps: {
       readonly nativeTools: NativeToolRegistry;
+      /**
+       * ADR 0424 §10 — the running turn's scope labels against a tool call
+       * (`Orchestrator.guardScopeLabelsAtTool`): with a scope label in the
+       * turn, every plugin and MCP tool call is an egress. The refusal text.
+       */
+      readonly scopeLabelEgress?: (name: string, input: unknown) => Promise<string | undefined>;
       /** Static sub-agent tools (M1 tests / fixed sets). */
       readonly domainTools?: readonly DomainTool[];
       /** Live sub-agent tools — read on every dispatch/list so sub-agents that
@@ -433,6 +439,8 @@ export class ToolDispatchService {
     const nativeRegistration = this.deps.nativeTools.get(name);
     const nativeHandler =
       this.deps.kernelNativeHandler?.(name) ?? nativeRegistration?.handler;
+    const scopeRefusal = await this.deps.scopeLabelEgress?.(name, input);
+    if (scopeRefusal !== undefined) return { content: scopeRefusal, isError: true, origin: 'dispatcher' };
     // Mirrors Orchestrator ordering: plugin/native handlers win first.
     if (nativeRegistration !== undefined && nativeHandler !== undefined) {
       // #1598 — grant first: the readiness message names the plugin.

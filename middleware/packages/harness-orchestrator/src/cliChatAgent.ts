@@ -1183,7 +1183,7 @@ export interface CliChatAgentDeps {
    */
   readonly discretionTurnFields?: (
     input: ChatTurnInput,
-  ) => Promise<Pick<TurnContextValue, 'discretion' | 'audienceFloor' | 'consultation'>>;
+  ) => Promise<Pick<TurnContextValue, 'discretion' | 'audienceFloor' | 'consultation' | 'callAudience'>>;
   /**
    * #1960 (ADR-0178) — bind one adapter-stated upload to the conversation of
    * the turn context it runs in (`AttachmentReader.bindToCurrentConversation`).

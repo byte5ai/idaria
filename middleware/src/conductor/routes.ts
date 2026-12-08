@@ -317,6 +317,8 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         return;
       }
       const out = await deps.workflowStore.createOrPublish({
+        // ADR 0424 §9 — the originator of the workflow's unattended runs.
+        publishedBy: publisherOf(req),
         slug,
         name,
         description: typeof body.description === 'string' ? body.description : null,
@@ -1003,4 +1005,11 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   });
 
   return router;
+}
+
+/** ADR 0424 §9 — the account that saves a version: the session's `users.id`
+ *  when it is a uuid (the column's type), else nobody (null). */
+function publisherOf(req: Request): string | null {
+  const uid = req.session?.uid;
+  return typeof uid === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uid) ? uid : null;
 }

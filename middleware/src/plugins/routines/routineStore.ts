@@ -1,3 +1,4 @@
+import { parseStoredOriginator, type RunOriginator } from '@idaria/orchestrator';
 import type { Pool } from 'pg';
 
 import {
@@ -52,6 +53,9 @@ export interface Routine {
   timezone?: string | null;
   /** #1745 — id of the agent that runs it (migration 0010); null = bound on its next run. */
   agentId?: string | null;
+  /** ADR 0424 §9 — who answers for its runs (migration 0014); null = nobody
+   *  on record, so its runs hold no access scope. */
+  originator?: RunOriginator | null;
 }
 
 export interface CreateRoutineInput {
@@ -73,6 +77,8 @@ export interface CreateRoutineInput {
   agentId?: string | null;
   /** #1907 — see Routine.mcpUserKey. */
   mcpUserKey?: string | null;
+  /** ADR 0424 — see Routine.originator. */
+  originator?: RunOriginator | null;
   /**
    * #2316 (ADR-0279) — the session scope of the conversation the routine was
    * created in; channel turns there see its recent deliveries. Write-only.
@@ -151,13 +157,16 @@ interface RoutineRow {
   timezone: string | null;
   /** #1745 — migration 0010. */
   agent_id: string | null;
+  /** ADR 0424 — migration 0014. */
+  originator?: unknown;
 }
 
 const SELECT_COLUMNS = `
   id, tenant, user_id, name, cron, prompt, channel, conversation_ref,
   status, timeout_ms, created_at, updated_at,
   last_run_at, last_run_status, last_run_error,
-  output_template, agent_slug, until, renewal_asked_at, timezone, agent_id, mcp_user_key
+  output_template, agent_slug, until, renewal_asked_at, timezone, agent_id, mcp_user_key,
+  originator
 `;
 
 function rowToRoutine(row: RoutineRow): Routine {
@@ -198,6 +207,7 @@ function rowToRoutine(row: RoutineRow): Routine {
     renewalAskedAt: row.renewal_asked_at ?? null,
     timezone: row.timezone ?? null,
     agentId: row.agent_id ?? null,
+    originator: parseStoredOriginator(row.originator) ?? null,
   };
 }
 
@@ -274,8 +284,8 @@ export class RoutineStore {
         `INSERT INTO routines
            (tenant, user_id, name, cron, prompt, channel,
             conversation_ref, timeout_ms, output_template, agent_slug, timezone, agent_id, mcp_user_key,
-            origin_scope)
-         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10, $11, $12, $13, $14)
+            origin_scope, originator)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10, $11, $12, $13, $14, $15::jsonb)
          RETURNING ${SELECT_COLUMNS}`,
         [
           input.tenant,
@@ -294,6 +304,7 @@ export class RoutineStore {
           input.agentId ?? null,
           input.mcpUserKey ?? null,
           input.originScope ?? null,
+          input.originator ? JSON.stringify(input.originator) : null,
         ],
       );
       const row = result.rows[0];

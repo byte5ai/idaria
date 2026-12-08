@@ -44,6 +44,7 @@ import {
   currentConsultation,
   currentLiveTurnId,
   currentRoutedSender,
+  scopeEgressFor,
   decideDisclosure,
   existenceText,
   labelSummary,
@@ -527,6 +528,9 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
       grantedSystems: heldSystems(to),
       ...(request.contextKey !== undefined ? { contextKey: request.contextKey } : {}),
       readers: request.readers,
+      // ADR 0424 §10 — B answers into the asking conversation: its readers
+      // (or, in an unattended run, its originator) must hold every scope.
+      ...(await scopeEgressFor(request.labels, 'agent')),
     });
     // ADR-0387 — inside a team, sources the member does not hold do not end
     // the consultation: the member is asked with the person's own message,
@@ -797,6 +801,8 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
           grantedSystems: fromSystems,
           ...(request.contextKey !== undefined ? { contextKey: request.contextKey } : {}),
           readers: request.readers,
+          // ADR 0424 §10 — the contribution reaches the asker's readers.
+          ...(await scopeEgressFor(labels, 'agent')),
         });
         const outcome = decideDisclosure({
           contribution: labels,

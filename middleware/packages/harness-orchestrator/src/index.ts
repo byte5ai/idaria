@@ -1294,6 +1294,25 @@ export * from './privacyAudience.js';
 export * from './routing/routedSender.js';
 // ADR 0424 — people present, named in the routing form.
 export { participantRoutingPrincipal, type RoutedTurnSender } from './turnReaders.js';
+// ADR 0424 §8–§10 — whom a tool call is for, and the one check of a scoped tool.
+export type { CallAudience, ReaderIdentity, RunOriginator, UnattendedRunKind } from './callAudience.js';
+export {
+  ACCESS_SCOPE_TOOL_REFUSAL,
+  checkToolAccessScope,
+  currentCallAudience,
+  currentOriginatorCandidate,
+  parseStoredOriginator,
+  runWithCallAudience,
+  setToolAccessAuthority,
+  statedRunAudience,
+  type ScopeDecision,
+  type ToolAccessAuthority,
+  type ToolScopeCheck,
+  type UnattendedUse,
+} from './toolAccessScope.js';
+export { callAudienceForTurn } from './turnCallAudience.js';
+export { scopeEgressFor } from './toolAccessScope.js';
+export { guardScopeLabelsAtTool } from './discretion/toolFlow.js';
 export * from './consultation/consultationScope.js';
 export * from './consultation/consultTool.js';
 export * from './discretion/toolFlow.js';

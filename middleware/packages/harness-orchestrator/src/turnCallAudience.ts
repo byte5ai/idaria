@@ -1,0 +1,123 @@
+/**
+ * ADR 0424 §8 — whom the tool calls of a turn are for, decided once when the
+ * kernel opens the agent turn and recorded with it (`openAgentTurn`).
+ *
+ *  1. A run a kernel entry point stated (routine, trigger, workflow step,
+ *     channel-triggered run): its audience.
+ *  2. A consulted agent: the audience of the turn that asked.
+ *  3. A call with an API key (the public API channel): an unattended run
+ *     whose originator is the key's owner.
+ *  4. A web chat turn: its account.
+ *  5. A channel turn: the sender in a one-to-one chat, else everyone the
+ *     conversation's roster lists, read again at every call.
+ *  6. Anything else: readers that cannot be established, so nothing is held.
+ */
+
+import type { ChatTurnInput } from '@idaria/channel-sdk';
+
+import type { CallAudience, ReaderIdentity } from './callAudience.js';
+import type { ChatParticipantsProvider } from './chatParticipants.js';
+import { turnChannelKind } from './resolveTurnOwnerIdentity.js';
+import { participantRoutingPrincipal } from './turnReaders.js';
+import { isWebAccountTurn } from './webAccountOrigin.js';
+
+export interface TurnCallAudienceInput {
+  readonly input: ChatTurnInput;
+  /** The account the turn speaks for (`turnAccountUserId`). */
+  readonly accountUserId?: string;
+  /** The routing principal the management layer routed the turn by. */
+  readonly routedPrincipal?: string;
+  /** The conversation's roster, when the channel installed one. */
+  readonly participants?: ChatParticipantsProvider;
+  /** What a kernel entry point stated around the turn. */
+  readonly stated?: CallAudience;
+  /** For a consulted agent: the asking turn's audience. */
+  readonly inherited?: CallAudience;
+}
+
+const API_KEY_SCOPE_PREFIX = 'key:';
+
+/** The Entra tenant the Teams channel verified for the activity (TurnOrigin). */
+function activityTenantOf(input: ChatTurnInput): string | undefined {
+  if (input.origin?.channelType.trim().toLowerCase() !== 'teams') return undefined;
+  const tenant = input.origin.entraTenantId;
+  return typeof tenant === 'string' && /^[0-9a-f-]{36}$/i.test(tenant) ? tenant.toLowerCase() : undefined;
+}
+
+function senderOf(input: ChatTurnInput, routedPrincipal: string | undefined): ReaderIdentity {
+  const teams = turnChannelKind(input) === 'teams';
+  const objectId = teams ? (input.channelIdentity?.channelUserId ?? input.userId) : undefined;
+  const tenant = teams ? activityTenantOf(input) : undefined;
+  return {
+    ...(routedPrincipal ? { principal: routedPrincipal } : {}),
+    ...(objectId ? { entraObjectId: objectId.toLowerCase() } : {}),
+    ...(tenant ? { entraTenantId: tenant } : {}),
+  };
+}
+
+const NOBODY: CallAudience = { kind: 'readers', readers: () => Promise.resolve(undefined) };
+
+export function callAudienceForTurn(opts: TurnCallAudienceInput): CallAudience {
+  const { input } = opts;
+  if (opts.stated) return opts.stated;
+  if (opts.inherited) return opts.inherited;
+
+  const origin = input.origin;
+  if (origin?.channelType === 'api' || input.channelIdentity?.channelKind === 'api') {
+    const scopeUser = origin?.scope.kind === 'personal' ? origin.scope.userId : undefined;
+    const keyId = scopeUser?.startsWith(API_KEY_SCOPE_PREFIX) ? scopeUser.slice(API_KEY_SCOPE_PREFIX.length) : undefined;
+    return {
+      kind: 'unattended',
+      run: 'api_key',
+      ...(keyId ? { ref: keyId, originator: { apiKeyId: keyId } } : {}),
+    };
+  }
+
+  if (isWebAccountTurn(input)) {
+    if (!opts.accountUserId) return NOBODY;
+    const reader: ReaderIdentity = {
+      accountUserId: opts.accountUserId,
+      ...(opts.routedPrincipal ? { principal: opts.routedPrincipal } : {}),
+    };
+    return { kind: 'readers', readers: () => Promise.resolve([reader]), sender: reader };
+  }
+
+  const viaChannel = input.channelIdentity !== undefined || origin !== undefined;
+  if (!viaChannel) return NOBODY;
+  const sender = senderOf(input, opts.routedPrincipal);
+  const oneReader = origin?.scope.kind === 'personal' || origin?.conversationType === 'direct';
+  if (oneReader) return { kind: 'readers', readers: () => Promise.resolve([sender]), sender };
+
+  // A roster that does not promise to list every member is no audience: a
+  // silent member left off the list would read the answer (ADR 0424 §8).
+  const participants = opts.participants;
+  if (!participants || participants.completeRoster !== true) {
+    return { kind: 'readers', readers: () => Promise.resolve(undefined), sender };
+  }
+  const channelKind = turnChannelKind(input);
+  const tenant = channelKind === 'teams' ? activityTenantOf(input) : undefined;
+  const routedSender = {
+    ...((input.channelIdentity?.channelUserId ?? input.userId)
+      ? { channelUserId: input.channelIdentity?.channelUserId ?? input.userId }
+      : {}),
+    ...(opts.routedPrincipal ? { principal: opts.routedPrincipal } : {}),
+  };
+  return {
+    kind: 'readers',
+    sender,
+    readers: async () => {
+      const roster = await participants();
+      const humans = roster.filter((participant) => participant.kind !== 'agent');
+      if (humans.length === 0) return undefined;
+      return humans.map((participant): ReaderIdentity => {
+        const principal = participantRoutingPrincipal(participant, channelKind, routedSender);
+        const objectId = channelKind === 'teams' ? participant.aadObjectId : null;
+        return {
+          ...(principal ? { principal } : {}),
+          ...(objectId ? { entraObjectId: objectId.toLowerCase() } : {}),
+          ...(tenant && objectId ? { entraTenantId: tenant } : {}),
+        };
+      });
+    },
+  };
+}

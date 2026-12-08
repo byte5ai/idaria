@@ -1,3 +1,4 @@
+import { turnContext } from './turnContext.js';
 import type {
   CaptureDisclosure,
   MemoryStore,
@@ -287,7 +288,13 @@ export class SessionLogger {
       const turnExternalId = turnNodeId(gScope, iso);
       let captureDisclosure: CaptureDisclosure | undefined;
       try {
-        const ingested = await this.graph.ingestTurn(turnIngestOf(entry, gScope, iso, entityRefs));
+        // ADR 0424 §10 — a turn that read a scoped tool is not knowledge: it
+        // stays a session-continuity record (no embedding, no cross-session
+        // recall, no entity capture), so nothing of it becomes knowledge the
+        // graph serves without its label.
+        const scoped = holdsScopeLabel();
+        const ingest = turnIngestOf(entry, gScope, iso, scoped ? [] : entityRefs);
+        const ingested = await this.graph.ingestTurn(scoped ? { ...ingest, tailOnly: true } : ingest);
         // #1082 — the capture filter wrote this turn for session continuity
         // only. Counted per TURN, with or without a trace: the number of
         // filtered turns is the metric, not a trace outcome. Optional chaining
@@ -354,6 +361,11 @@ export class SessionLogger {
 }
 
 /** The graph turn of one session-log row. */
+/** ADR 0424 §10 — whether the running turn's label set holds a scope label. */
+function holdsScopeLabel(): boolean {
+  return turnContext.current()?.discretion?.labels.labels.some((label) => label.kind === 'access_scope') === true;
+}
+
 function turnIngestOf(entry: SessionLogEntry, gScope: string, iso: string, entityRefs: EntityRef[]): TurnIngest {
   return {
     scope: gScope,

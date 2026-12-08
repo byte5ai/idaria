@@ -21,7 +21,9 @@ import {
   isAnswerWithheldText,
   narrowFieldClasses,
   readersWithin,
+  runWithCallAudience,
   runWithLiveTurnOrigin,
+  type CallAudience,
   runWithSeededDiscretion,
   today,
   turnContext,
@@ -50,8 +52,22 @@ import type { Trigger } from './types.js';
  * OAuth flow, no parked input, and never the identity of whatever turn happens
  * to be open.
  */
-function runUnattended<T>(work: () => Promise<T>): Promise<T> {
-  return turnContext.run({ turnId: '', turnDate: today(), mcpUnattended: true }, work);
+function runUnattended<T>(trigger: Trigger, work: () => Promise<T>): Promise<T> {
+  return runWithCallAudience(triggerAudience(trigger), () =>
+    turnContext.run({ turnId: '', turnDate: today(), mcpUnattended: true }, work),
+  );
+}
+
+/**
+ * ADR 0424 §9 — a firing is an unattended run: its scoped tools run only when
+ * the person who created the trigger holds the scope now. A firing by an event
+ * cannot yet tell a person's message from any other event, so it carries no
+ * originator and runs no scoped tool (owner decision E4, until a marker
+ * exists).
+ */
+function triggerAudience(trigger: Trigger): CallAudience {
+  const originator = trigger.kind === 'on_event' ? undefined : (trigger.originator ?? undefined);
+  return { kind: 'unattended', run: 'trigger', ref: trigger.id, ...(originator ? { originator } : {}) };
 }
 export const NOTHING_TO_SAY = '[[nothing]]';
 
@@ -200,6 +216,10 @@ export function createKernelExecutors(deps: KernelExecutorDeps): StepExecutors {
       contextKey: room.contextKey,
       readers: room.readers,
       fieldClasses: fieldClassesFromList(await fieldClassesAtFiring(trigger, discretion, room)),
+      // ADR 0424 §9/§10 — the destination the trigger's originator fixed when
+      // creating it: a scope label is not asked of its readers there. A trigger
+      // without an originator (or fired by an event) gets no such pass.
+      ...(trigger.kind !== 'on_event' && trigger.originator ? { originatorDestination: true as const } : {}),
     });
     return decision.allowed
       ? undefined
@@ -219,7 +239,7 @@ export function createKernelExecutors(deps: KernelExecutorDeps): StepExecutors {
   return {
     ...checks,
     // ADR-0206 — a firing's data action has no human either.
-    runDataAction: (trigger, action) => runUnattended(() => deps.dataActions.run(trigger.agentSlug, action)),
+    runDataAction: (trigger, action) => runUnattended(trigger, () => deps.dataActions.run(trigger.agentSlug, action)),
     async post(trigger, text) {
       const withheld = await refusedByDiscretion(trigger);
       if (withheld) return withheld;
@@ -267,7 +287,7 @@ export function createKernelExecutors(deps: KernelExecutorDeps): StepExecutors {
       // the identity of whatever turn happens to be open.
       // ADR 0376 — the firing states what starts the turn it runs.
       const unattended = (work: () => Promise<SemanticAnswer>): Promise<SemanticAnswer> =>
-        runUnattended(() => runWithLiveTurnOrigin({ kind: 'trigger', ref: trigger.id }, work));
+        runUnattended(trigger, () => runWithLiveTurnOrigin({ kind: 'trigger', ref: trigger.id }, work));
       const chat = (): Promise<SemanticAnswer> =>
         discretion && room
           ? runWithSeededDiscretion(
