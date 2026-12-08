@@ -861,6 +861,12 @@ export interface NativeToolCallContext {
      *  Absent when the channel gave none: fall back to the id, never guess. */
     readonly displayName?: string;
   };
+  /** Platform id of the message the turn's message replies to or quotes, when
+   *  the channel stated one (the same value as `TurnOrigin.replyToMessageId`).
+   *  A reply to a message the agent sent with `operatorDirectSend@1` carries
+   *  that send's `messageId` here (ADR 0415). Absent = no reply, or a kernel
+   *  older than plugin-api 1.122.0. */
+  readonly replyToMessageId?: string;
 }
 
 /**
