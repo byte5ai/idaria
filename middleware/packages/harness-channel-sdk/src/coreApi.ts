@@ -218,7 +218,7 @@ export interface CoreApi {
 
   /**
    * Register the channel's people-directory capability (Conductor human-step
-   * principal resolution: "Eskalation an Teresita Biel" → her routing key).
+   * principal resolution: "Eskalation an Henrike Quast" → her routing key).
    * Optional — same feature-detect
    * (`typeof core.registerPeopleDirectoryProvider === 'function'`) and
    * deactivate lifecycle as {@link registerRosterProvider}. One provider per

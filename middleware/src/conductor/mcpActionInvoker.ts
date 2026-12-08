@@ -5,7 +5,8 @@
 // share the MCP admin router's auth gate, so a workflow calling an enabled
 // server's tool is the operator calling it. There is no acting end-user in a
 // run, hence only `service`-delegation servers are callable — `per_user` (and
-// anything unknown) fails closed. Results are plain text in the run context,
+// anything unknown) fails closed. A `pluginOnly` server (ADR-0418) is never
+// callable here, whatever its delegation. Results are plain text in the run context,
 // as with every other action step.
 
 import type {
@@ -92,6 +93,15 @@ export function createMcpActionInvoker(deps: McpActionInvokerDeps): (actionId: s
     const server = (await deps.listServers()).find((s) => s.id === ref.serverId);
     if (!server) throw new McpActionError(`action '${actionId}': mcp server not found`, 'refused');
     if (server.status !== 'enabled') throw new McpActionError(`action '${actionId}': mcp server disabled`, 'refused');
+    // ADR-0418 — a server reserved for plugins is no Conductor action, also
+    // under `service` delegation. Checked on the live row before anything else
+    // about the call; the runtime call guard refuses it a second time.
+    if (server.pluginOnly === true) {
+      throw new McpActionError(
+        `action '${actionId}': mcp server is reserved for plugins with a granted tool list`,
+        'refused',
+      );
+    }
     // Allowlist, not denylist: a missing/unknown delegation value must not be callable.
     if (server.delegation !== 'service') {
       throw new McpActionError(
@@ -138,6 +148,8 @@ export function listMcpActions(
   const out: McpActionEntry[] = [];
   for (const server of servers) {
     if (server.status !== 'enabled' || server.delegation !== 'service') continue;
+    // ADR-0418 — reserved for plugins: never offered as an action.
+    if (server.pluginOnly === true) continue;
     for (const tool of server.discoveredTools) {
       const name = isRecord(tool) && typeof tool.name === 'string' ? tool.name.trim() : '';
       if (!isRecord(tool) || name.length === 0) continue;

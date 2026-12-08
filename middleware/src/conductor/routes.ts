@@ -520,7 +520,19 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         return { role: r.role as 'user' | 'assistant', text: r.text as string };
       });
     try {
-      const result = await deps.builderAgent.runTurn({ graph, message, history, viewer: req.session?.sub ?? 'operator' });
+      // The UI's language for the kernel's own sentences in the reply (a
+      // "did you mean …?" about a person); a short tag only, anything else ignored.
+      const locale = typeof body.locale === 'string' && /^[a-z]{2}(?:-[A-Za-z]{2})?$/.test(body.locale) ? body.locale : undefined;
+      const result = await deps.builderAgent.runTurn({
+        graph,
+        message,
+        history,
+        viewer: req.session?.sub ?? 'operator',
+        ...(locale ? { locale } : {}),
+        // The builder's directory searches count against the same per-operator
+        // budget as GET /people.
+        allowPeopleSearch: () => peopleRateAllow(req.session?.sub ?? req.ip ?? 'anonymous'),
+      });
       res.json(result);
     } catch (err) {
       if (err instanceof ConductorBuilderUnavailableError) {

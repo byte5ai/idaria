@@ -271,6 +271,8 @@ export const ACCESSORS: Readonly<Record<string, Classification>> = {
   'operatorAuth.hasValidSession': none('session check'),
   'operatorAuth.sessionPrincipal': none('session principal'),
   'operatorAuth.recordAdminAction': none('writes the admin audit log'),
+  'accessScopes.routeCallerHolds': none('answers whether a route caller holds an access scope of the plugin (ADR 0424); reads bindings and group membership, no memory'),
+  'accessScopes.turnAudienceHolds': none('answers whether the readers of the current turn hold an access scope of the plugin (ADR 0424); a yes/no with a reason, no memory'),
   'routes.register': none('registers a route (listed under ROUTES as PLUGIN)'),
   'uiRoutes.register': none('registers a UI route'),
   'uiRoutes.registerNav': none('registers a nav entry'),

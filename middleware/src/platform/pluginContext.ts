@@ -105,6 +105,7 @@ import { pluginLlmUsageSource, recordPluginLlmUsage } from './pluginLlmUsage.js'
 import { shieldPluginLlmCall } from './pluginLlmPrivacy.js';
 import { builtinClassDefault } from './builtinLlmProviders.js';
 import type { NativeToolRegistry } from '@idaria/orchestrator';
+import { refuseUnenforcedAccessScope } from './accessScopeRegistration.js';
 import type { PluginRouteRegistry } from './pluginRouteRegistry.js';
 import type { NotificationRouter } from './notificationRouter.js';
 import type { UiRouteCatalog } from './uiRouteCatalog.js';
@@ -778,6 +779,8 @@ export function createPluginContext(
   const tools: ToolsAccessor = {
     register(spec, handler, options) {
       assertMayRegisterToolName(agentId, spec.name, bundled, 'register');
+      // ADR 0424 — never run a tool unchecked that asked for a scope.
+      refuseUnenforcedAccessScope(agentId, 'tool', spec.name, options?.accessScope);
       // OB-77 — domain priority: spec-level override (rare, plugins
       // contributing tools across domains) > manifest-level (`ctx.domain`).
       // Always defined here because `domain` is non-optional on PluginContext.
@@ -839,6 +842,8 @@ export function createPluginContext(
       // call `nativeToolRegistry.registerHandler()` directly without an
       // agentId), so this only ever attaches a real plugin's own id.
       assertMayRegisterToolName(agentId, name, bundled, 'registerHandler');
+      // ADR 0424 — same refusal as `register()` above.
+      refuseUnenforcedAccessScope(agentId, 'tool', name, options?.accessScope);
       return opts.nativeToolRegistry.registerHandler(name, {
         handler,
         agentId,
@@ -967,6 +972,8 @@ export function createPluginContext(
   // session; undeclared is not registerable at all.
   const routes: RoutesAccessor = {
     register(prefix, router, options) {
+      // ADR 0424 — never serve a route unchecked that asked for a scope.
+      refuseUnenforcedAccessScope(agentId, 'route', prefix, options?.scope);
       const auth = options?.auth ?? 'session';
       const body = options?.body ?? 'json';
       if (auth !== 'session' || body === 'raw') {
@@ -1559,6 +1566,8 @@ interface McpHostServerRow {
   readonly endpoint: string | null;
   readonly headers: Record<string, unknown>;
   readonly status: 'enabled' | 'disabled';
+  /** ADR-0418 — reserved for plugins with a granted tool list. */
+  readonly pluginOnly?: boolean;
 }
 
 interface McpHostServiceConfig {
@@ -1579,6 +1588,10 @@ interface McpHostService {
   ): Promise<string>;
   listServers(): Promise<readonly McpHostServerRow[]>;
   listGrantedServerIds(pluginId: string): Promise<readonly string[]>;
+  /** ADR-0418 — the tool list of the plugin's grant on the server; `null` for
+   *  a server-wide grant (or none). Absent on a host without tool lists, which
+   *  then refuses every `pluginOnly` server. */
+  grantedToolsFor?(pluginId: string, serverId: string): Promise<readonly string[] | null>;
 }
 
 /**
@@ -1619,7 +1632,9 @@ export function createPluginMcpAccessor(
     }
     return service;
   };
-  const resolveGranted = async (serverId: string): Promise<McpHostServiceConfig> => {
+  const resolveGranted = async (
+    serverId: string,
+  ): Promise<{ cfg: McpHostServiceConfig; tools: ReadonlySet<string> | null }> => {
     const service = host();
     const granted = await service.listGrantedServerIds(pluginId);
     if (!granted.includes(serverId)) {
@@ -1631,22 +1646,36 @@ export function createPluginMcpAccessor(
     if (!row || row.status === 'disabled') {
       throw new Error(`MCP server "${serverId}" is not available (missing or disabled)`);
     }
-    return mcpHostRowToConfig(row);
+    // ADR-0418 — a grant with a tool list admits exactly those tools. A
+    // server-wide grant (null) still opens an open server, never a reserved one.
+    const list = service.grantedToolsFor ? await service.grantedToolsFor(pluginId, serverId) : null;
+    if (row.pluginOnly === true && (list === null || list.length === 0)) {
+      throw new Error(
+        `MCP server "${serverId}" is reserved for plugins with a granted tool list; plugin "${pluginId}" holds none`,
+      );
+    }
+    return { cfg: mcpHostRowToConfig(row), tools: list === null ? null : new Set(list) };
   };
   return {
     async listServers(): Promise<readonly string[]> {
       return host().listGrantedServerIds(pluginId);
     },
     async listTools(serverId: string): Promise<readonly McpAccessorToolDescriptor[]> {
-      const cfg = await resolveGranted(serverId);
-      return host().listTools(cfg);
+      const { cfg, tools } = await resolveGranted(serverId);
+      const all = await host().listTools(cfg);
+      return tools === null ? all : all.filter((t) => tools.has(t.name));
     },
     async callTool(
       serverId: string,
       toolName: string,
       args: Record<string, unknown>,
     ): Promise<string> {
-      const cfg = await resolveGranted(serverId);
+      const { cfg, tools } = await resolveGranted(serverId);
+      if (tools !== null && !tools.has(toolName)) {
+        // Fail closed: a tool the operator did not list is not callable, even
+        // when the server would offer it.
+        throw new Error(`MCP tool "${toolName}" is not on the tool list granted to plugin "${pluginId}"`);
+      }
       const current = turnContext.current();
       // #2507 / ADR-0409 — whose token and which agent: what the kernel
       // established for the work in progress, never the plugin's scope.
