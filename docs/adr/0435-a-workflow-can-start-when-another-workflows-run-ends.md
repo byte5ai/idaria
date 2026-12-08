@@ -5,7 +5,9 @@
 Proposed
 
 - **Date:** 2026-12-08
-- **Deciders:** Owner (Marcel Wege), variant B of issue #2638; idaria maintainers.
+- **Deciders:** Owner (Marcel Wege), variant B of issue #2638, and the eight open points
+  of the draft decided on 2026-12-08 (at-most-once in version 1, ids/status/scalars only,
+  sticky channel origin, the bounds below); idaria maintainers.
 - **Supersedes:** — (extends
   [ADR-0028](0028-channel-triggered-workflows-start-only-for-the-addressed-agent.md),
   [ADR-0127](0127-conductor-channel-origin-binds-agent-steps.md) and
@@ -47,7 +49,7 @@ What exists and is reused:
   a workflow subscribes with an `event` trigger, and ADR-0028 and ADR-0127 bind the run to
   the addressed agent.
 - A run's end is already observed in one place: `finalizeIfEnded` (`runExecutor.ts`) calls
-  `notifyRunEnded` once for a terminal, non-dry run. The hook in `conductor/index.ts` sends
+  `notifyRunEnded` once for a terminal run. The hook in `conductor/index.ts` sends
   the outbound webhooks `run.completed`, `run.failed` and `run.cancelled`
   (`webhookEvents.ts`), reaps ephemeral workflows and updates the workflow's incident
   (ADR-0419). The hook is fire-and-forget after the terminal status is committed; the webhook
@@ -146,21 +148,29 @@ The examples use the fictional workflows `invoice-intake` and `payment-reminder`
 - `input` holds the `pass` fields and is absent without `pass`.
 - The context goes through `sanitizeRunContext` like every start payload.
 
-**Where it fires.** A run that reaches `completed` or `failed` and is not a dry run is
+**Where it fires.** A run that reaches `completed` or `failed` is
 evaluated once against the active version of every enabled workflow that declares a
 `workflow` trigger naming its slug. This is an internal source of the conductor. It is
 **not** an event id on `ConductorEventRouter`: event ids belong to their sender
 ([ADR-0042](0042-conductor-event-ids-belong-to-the-sender.md)), and an id `run.completed` on
 that bus could be emitted by the operator emit route or a plugin and would fake a run's end.
-Preview runs and dry runs start nothing (they do not reach `notifyRunEnded`). Runs of
+Previews start nothing: they store no run and never reach `notifyRunEnded` (ADR-0043; the
+never-set `is_dry_run` column is no longer read, #2640). Runs of
 ephemeral workflows start nothing.
 
-**Exactly one start per ending run and target.** The follow-up is keyed by
-(source run id, target workflow); a second start for the same pair is refused by a unique
-key in the database. The evaluation is recorded on the source run. A run that ended and was
-not evaluated (the process died between the commit and the hook) is evaluated by a
-reconciliation pass, **if it ended at most 10 minutes ago**. An older one is marked as
-expired and logged, and starts nothing.
+**At most one start per ending run and target (version 1).** The evaluation runs once, in
+the `notifyRunEnded` hook, in the process that ended the run. Before it starts a follow-up it
+takes a transaction-scoped advisory lock on (source run id, target workflow) and looks for a
+run of the target whose `triggerSource.sourceRunId` is the source run; if one exists it
+starts nothing. That covers the known double call of `notifyRunEnded` in the
+expire-versus-cancel race without a schema change (transaction-scoped locks only, as the
+pooled database requires). Version 1 needs **no migration**.
+
+A run that ended while the process died between the commit and the hook is **not
+evaluated**: its follow-up never starts, and nothing records that it was missed. A
+reconciliation pass (an evaluation mark on the source run, a unique key, a short catch-up
+window like the outbound webhooks') is a later change with its own migration; it is named
+as a follow-up below, not decided here.
 
 ### 2. Loop protection
 
@@ -270,7 +280,9 @@ letting labelled data cross:
   context, agent output included. What crosses is whether the follow-up starts.
 
 Carrying a label set on a run, so that agent output can cross with its labels, needs a
-record of its own. It would lift the agent-output restriction; it is not part of this one.
+record of its own (its number comes from the coordinator). It would lift the agent-output
+restriction; it is not part of this one. Until then `pass` carries ids, status and scalars
+only.
 
 ### 5. Outcomes: `completed` and `failed`; `cancelled` starts nothing
 
@@ -290,8 +302,8 @@ before.
   row; ADR-0250 does not apply.
 - In the spirit of ADR-0251 (a missed cron slot expires), an ending that found its target
   disabled, without an active version or not yet published **is not caught up** when the
-  target is enabled or published later. Only the 10-minute reconciliation of section 1
-  exists, and it covers a lost evaluation, not a target that was off.
+  target is enabled or published later. Version 1 also does not catch up an evaluation
+  lost to a process kill (section 1).
 - A cron slot that expired produced no run, so nothing follows it.
 - Enabling a workflow never starts it for runs that ended before.
 
@@ -302,11 +314,13 @@ Refused is exactly this: a `Trigger` with `kind: 'channel'` or `kind: 'agent'` i
 
 - **Where.** `validate` (`@idaria/conductor-core`) reports `unsupported_trigger_kind` with the
   trigger's id. Every path that stores a version runs it through `validatePublishGraph`:
-  `POST /conductors` (the kernel has no save apart from publish), template instantiation
+  `POST /conductors` (the kernel has no save apart from publish, so the refusal is a publish
+  check), template instantiation
   (`templateRoutes.ts`) and the builder (`builderAgent.ts`). The builder's `set_trigger`
   patch refuses the two kinds as well, and the builder prompt gains `workflow` next to
-  `manual`, `event`, `cron`. The Designer in `idaria-admin` offers `workflow` and neither of
-  the two.
+  `manual`, `event`, `cron`. The Designer in `idaria-admin` is to offer `workflow` and neither
+  of the two; what it offers today is checked before the kernel change lands, and the kernel
+  check holds either way.
 - **Stored graphs stay as they are.** No migration rewrites a graph. The JSON schema and
   `Trigger.kind` keep both values, marked deprecated, so a stored version is read, shown and
   run as before; its `channel` or `agent` trigger never fired and still does not. Publishing
@@ -367,15 +381,18 @@ trigger for a disabled or missing workflow starts nothing and is logged) are kep
     ([ADR-0186](0186-user-purge-erases-one-person.md)) with its known limits reaches it.
   - The publish-time cycle check sees active versions only. Two publishes at the same time
     can close a cycle; the run-time chain check then stops it at the first repeat.
-  - An evaluation lost for more than 10 minutes (long outage) starts nothing. The chain
-    stops and only a log line says so.
+  - Version 1 is at most once: an evaluation lost to a process kill between the commit and
+    the hook starts nothing, and no log line says so. The chain stops silently until the
+    reconciliation follow-up lands.
   - The rate bound is per pair. Many targets behind one busy source multiply the load; the
     depth bound and each workflow's own step budget are the limit then.
 - ⚪ **Neutral:** Follow-up runs emit the outbound webhooks like every run, with
   `triggerKind: "workflow"`. Webhook subscriptions are unchanged.
 - ⚪ **Neutral:** The run view (ADR-0417) should show the source run of a follow-up and the
   follow-ups of a run; both are read from `triggerSource`.
-- ⚪ **Neutral:** Follow-up records: a label set on runs; the note in Spec 005.
+- ⚪ **Neutral:** Follow-ups: a record for a label set on runs (number from the
+  coordinator); a reconciliation pass for lost evaluations, with its migration; the note in
+  Spec 005.
 
 ## Pros and Cons of the Options
 
@@ -392,7 +409,8 @@ trigger for a disabled or missing workflow starts nothing and is logged) are kep
 - 🟢 Adds the one start path that is missing, on the hook that already observes a run's end.
 - 🟢 Keeps one path for channel starts and one set of origin rules.
 - 🟢 Leaves the delegation question of `agent` to a decision of its own.
-- 🔴 New surface: trigger fields, three bounds, a sticky origin, a reconciliation pass.
+- 🔴 New surface: trigger fields, three bounds, a sticky origin.
+- 🔴 Version 1 is at most once; a lost evaluation is not caught up.
 - 🔴 Agent output cannot cross until runs carry labels.
 
 ### C — Wire all three
@@ -430,10 +448,9 @@ Files:
   for `pass` paths.
 - New `middleware/src/conductor/workflowCompletionRouter.ts`: match, filter, bounds, origin,
   payload, start. Called from `notifyRunEnded` in `conductor/index.ts` for `completed` and
-  `failed`; the reconciliation pass next to the webhook one.
-- `middleware/src/conductor/runStore.ts`: `RunTriggerKind`; the rate count; the unique key
-  and the evaluation mark (one migration in `src/conductor/migrations/`, number from the
-  coordinator).
+  `failed`; the advisory lock and the existence check (no reconciliation in version 1).
+- `middleware/src/conductor/runStore.ts`: `RunTriggerKind`; the rate count; the lookup of a
+  follow-up by source run id (no migration in version 1).
 - `middleware/src/conductor/runError.ts`: three codes with their category and fixed
   sentences. `incidentRecorder.ts`: the "no run existed" path takes a trigger kind
   `'workflow'`.
@@ -451,7 +468,7 @@ Tests:
   ephemeral slug; cycle of two and of three workflows; chain-length warning; `pass` path
   into an agent step refused.
 - Router: starts on `completed`; starts on `failed` only when listed; never on `cancelled`,
-  dry run, preview, ephemeral source; filter true and false; disabled target is suppressed
+  preview, ephemeral source; filter true and false; disabled target is suppressed
   and logged, and is not started after it is enabled.
 - Payload: exactly `sourceRun` and `input`; no context, no error message; non-scalar and
   over-long values left out; agent-step path left out at run time after the source was
@@ -459,10 +476,10 @@ Tests:
 - Bounds: depth 3 starts nothing further; a cycle forced past the publish check stops at
   the first repeat; the 61st start in 60 minutes is not made; each opens an incident with
   its code on the target.
-- Once only: two concurrent evaluations of one ending run start one follow-up; the
-  reconciliation starts a missed one inside 10 minutes and expires an older one.
+- At most once: two concurrent evaluations of one ending run (the double `notifyRunEnded`)
+  start one follow-up; an evaluation that never ran starts nothing.
 - Origin: a `teams.*`-started chain starts a follow-up whose agent steps are the addressed
   agent and skips one with a foreign agent; unresolved bot with agent steps is not started;
   the step rule refuses a foreign agent step in a `'workflow'` run with an origin; a
   cron-started chain is unaffected.
-- pg suite on a fresh database for the migration and the unique key.
+- pg suite on a fresh database for the advisory lock and the source-run lookup.
