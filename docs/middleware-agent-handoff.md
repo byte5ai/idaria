@@ -3856,6 +3856,14 @@ weiter; Designer-Checkbox). Validator liefert jetzt non-blocking `warnings`
 `POST /` und amber im Designer. Rollen-Baton-Änderungen landen im
 `admin_audit` (`conductor.role_holders_change`), verdrahtet über
 `wireConductor.auditRoleChange`. Tests: `test/conductorCancelAndStrictApproval.test.ts`.
+Seit #2639 prüft `resolveAwait` jede Antwort gegen `human.responseSchema` (JSON Schema
+2020-12, `checkHumanResponse` in `@idaria/conductor-core`), nach dem Holder-Gate und vor
+`recordResponse`: passt sie nicht, wirft der Executor `AwaitResponseInvalidError`, nichts
+wird gespeichert, der Await bleibt offen; die Operator-Route antwortet 422
+`conductor.response_invalid` mit `problems` (Pfad + Regel, keine Werte). Der Karten-Resolver
+(`conductorAwaitResolver@1`) reicht den Fehler weiter. Ein Schema, das nicht kompiliert,
+lehnt die Publish-Prüfung ab (`human_response_schema_invalid`). Tests:
+`test/conductorResponseSchema.test.ts`.
 Known limitations: (a) im engen Expire-vs-Cancel-Race kann `notifyRunEnded`
 **zweimal** feuern (Run-Ended-Webhooks sind at-least-once — Subscriber müssen
 das tolerieren) und ein konkurrierender Writer kann auf `UNIQUE(run_id, seq)`
@@ -8825,6 +8833,14 @@ einen minimalen HTML-Body statt JSON ausliefern — JSON-Form für API-Aufrufer
 bleibt —, oder `PluginUiFrame` einen lokalisierten „UI nicht verfügbar“-Zustand
 geben (zwei neue Keys in allen `web-ui/messages/*.json`).
 
+### Conductor: Spalte `is_dry_run` droppen (#2640)
+
+- Seit #2640 liest der Kernel `conductor_runs.is_dry_run` nicht mehr (nie gesetzt;
+  Previews speichern keinen Run, ADR 0043). Mit der nächsten Conductor-Migration:
+  Spalte droppen, die Teilindizes aus `0004`, `0007` und `0014` ohne das Prädikat
+  neu anlegen, dann die Prädikate `is_dry_run = false` in `runStore.ts`
+  (`claimResumableRuns`) und `webhookSubscriptionStore.ts` entfernen.
+
 ### Ephemere Runs: stiller TTL-Kill + Per-Caller-Service (nach 0012)
 
 - **TTL-Ablauf ist ein stiller Kill.** Läuft `expires_at` ab, cancelt der Reaper
@@ -13419,7 +13435,20 @@ Spec 2042 §5.10, Kriterium 15. Branch `feat/2042-s3b-plugin-contract`.
   nur die Bäume aus `permissions.memory.trees` (`src/platform/memoryTrees.ts`). Das
   erste Plugin, das einen Baum benutzt, besitzt ihn (`/memories/_plugin-trees/<tree>.json`,
   privat). `core` ist für Plugins read-only. `pairings` gehört über eine datierte
-  Legacy-Zeile `@idaria/channel-telegram`.
+  Legacy-Zeile `@idaria/channel-telegram`. Seit #2637 behält eine Datei, die ein
+  Plugin über `memoryStore@1` oder `ctx.memory` in einem Turn mit Diskretionsstatus
+  schreibt, die Diskretions-Labels des Turns (dieselbe Schicht `LabelledMemoryStore` wie
+  die Notizen der Agenten, Subjekt `memory_file`, physischer Pfad), und ein Lesen fügt
+  sie dem Turn hinzu (`labelledPluginMemory` in `boundedGraphServices.ts`). Ohne
+  den Dienst `discretion` liest und schreibt ein Plugin in einem solchen Turn
+  keine Datei (fail closed); die Besitz-Records bleiben ungelabelt. Außerhalb eines
+  Turns (ADR 0436) bekommt ein nicht gebündeltes Plugin eine gelabelte Datei nicht
+  (`LabelledMemoryOutsideTurnError`, Code `memory.labelled_outside_turn`), ein
+  gebündeltes Modul liest sie mit Log-Eintrag (`refusesLabelledReadsOutsideTurn`).
+  Der Kanal-Zustandsbaum `pairings` bleibt ungelabelt (`UNLABELLED_PLUGIN_TREES`),
+  kein Umbenennen über diese Grenze. `discretion` steht in `BUNDLED_ONLY_SERVICE_NAMES`.
+  `@idaria/fast-path` lädt Answer-Cache und Learned Plans in `activate`. `list` und
+  `exists` bleiben ungelabelt wie in der Kernel-Schicht.
 - **Recall/Kuration (ADR-0257, #2231):** `BOUNDARY_ONLY_SERVICE_NAMES` in
   `pluginServiceGrants.ts` löst nur für `GRAPH_BOUNDARY_IMPLEMENTERS` auf
   (`graphBoundaryImplementers.ts`). `entityRefBus@1` ist für alle anderen Plugins

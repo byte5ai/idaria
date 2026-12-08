@@ -33,6 +33,7 @@ import {
   AwaitNotFoundError,
   AwaitNotPendingError,
   AwaitResponderNotHolderError,
+  AwaitResponseInvalidError,
   RunAlreadyEndedError,
   WorkflowDisabledError,
   WorkflowNotFoundError,
@@ -771,6 +772,9 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         // A non-holder tried to answer. The authz gate already refused; surface it as 403,
         // not a generic 500.
         res.status(403).json({ code: 'conductor.await_forbidden', message: err.message });
+      } else if (err instanceof AwaitResponseInvalidError) {
+        // #2639 — the response does not match the step's responseSchema; nothing recorded.
+        res.status(422).json({ code: 'conductor.response_invalid', message: err.message, problems: err.problems });
       } else {
         console.error('[conductor] respond failed:', err);
         res.status(500).json({ code: 'conductor.respond_failed', message: errMsg(err) });
