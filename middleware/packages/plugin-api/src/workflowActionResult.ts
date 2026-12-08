@@ -58,11 +58,29 @@ export const WORKFLOW_MESSAGE_OUTCOMES = [
 
 export type WorkflowMessageOutcome = (typeof WORKFLOW_MESSAGE_OUTCOMES)[number];
 
-/** One count of a step, e.g. `{ key: 'open', label: 'offen', value: 3, tone: 'warning' }`. */
+/**
+ * ADR 0434 — a label in a result, in the shape of ADR-0132's `LocalizedText`: a plain
+ * string, which reads as English, or a locale map with a required `en` entry,
+ * e.g. `{ en: 'reminded', de: 'erinnert' }`. Keys are language tags of language,
+ * optional script and optional region (`de`, `pt-BR`, `zh-Hant-TW`, `es-419`);
+ * the operator UI shows the reader's locale and falls back to `en`.
+ */
+export type WorkflowResultText = string | WorkflowResultTextMap;
+
+/** The locale map of {@link WorkflowResultText}. Every entry is a non-empty string. */
+export interface WorkflowResultTextMap {
+  readonly en: string;
+  readonly [locale: string]: string;
+}
+
+/** One count of a step, e.g. `{ key: 'open', label: { en: 'open', de: 'offen' }, value: 3, tone: 'warning' }`. */
 export interface WorkflowResultSummaryEntry {
   /** lower_snake; also the key of `ctx.steps.<id>.counts`. */
   readonly key: string;
-  readonly label: string;
+  /** What the count is called; at most 120 characters per locale. A plain string
+   *  is shown in every locale, so a plugin that knows its readers' languages sends
+   *  a locale map (ADR 0434). */
+  readonly label: WorkflowResultText;
   /** A finite number ≥ 0. */
   readonly value: number;
   readonly tone?: 'success' | 'warning' | 'danger' | 'neutral';
@@ -71,7 +89,8 @@ export interface WorkflowResultSummaryEntry {
 /** One labelled value of a position, e.g. the amount. Person field. */
 export interface WorkflowResultItemField {
   readonly key: string;
-  readonly label: string;
+  /** What the value is, e.g. `{ en: 'Amount', de: 'Betrag' }`; at most 120 characters per locale. */
+  readonly label: WorkflowResultText;
   readonly value: string;
   readonly kind?: 'date' | 'money' | 'text';
 }
@@ -102,8 +121,8 @@ export interface WorkflowResultItem {
   readonly fields?: readonly WorkflowResultItemField[];
   /** Oldest first. At most 50. */
   readonly history?: readonly WorkflowResultHistoryEntry[];
-  /** Person field. */
-  readonly link?: { readonly label: string; readonly url: string };
+  /** Person field. `label` at most 120 characters per locale. */
+  readonly link?: { readonly label: WorkflowResultText; readonly url: string };
 }
 
 /** One message the action sent, or would send in report mode. */

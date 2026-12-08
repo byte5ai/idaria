@@ -36,9 +36,25 @@ class CapturingKroki {
   }
 }
 
-function make(): { service: DiagramService; store: StubStore; kroki: CapturingKroki } {
+/**
+ * ADR-0178 — `readable` is the kernel's binding check: the keys this
+ * conversation may read. `'all'` = every key (the substitution tests), `null`
+ * = no check wired (an older kernel), which reads nothing.
+ */
+function make(readable: 'all' | ReadonlySet<string> | null = 'all'): {
+  service: DiagramService;
+  store: StubStore;
+  kroki: CapturingKroki;
+  reads: string[];
+} {
   const store = new StubStore();
   const kroki = new CapturingKroki();
+  const reads: string[] = [];
+  const originalGetStream = store.getStream.bind(store);
+  store.getStream = (key: string) => {
+    reads.push(key);
+    return originalGetStream(key);
+  };
   const service = new DiagramService({
     kroki,
     store,
@@ -48,8 +64,11 @@ function make(): { service: DiagramService; store: StubStore; kroki: CapturingKr
     signedUrlTtlSec: 900,
     maxSourceBytes: 1_000_000,
     maxPngBytes: 900_000,
+    ...(readable === null
+      ? {}
+      : { isKeyReadableHere: (key: string) => Promise.resolve(readable === 'all' || readable.has(key)) }),
   });
-  return { service, store, kroki };
+  return { service, store, kroki, reads };
 }
 
 const LOGO_BYTES = Buffer.from([
@@ -171,5 +190,38 @@ describe('diagram/brand-logo substitution', () => {
     assert.notEqual(r1.key, r2.key, 'cache key must depend on inlined bytes');
     // Kroki called twice (no cache-hit across different logos).
     assert.ok(kroki.lastSource);
+  });
+});
+
+describe('diagram/brand-logo binding (ADR-0178)', () => {
+  const KEY = 'teams-attachments/byte5/other-chat/logo.png';
+  const spec = JSON.stringify({ mark: 'image', encoding: { url: { value: 'brand://logo' } } });
+
+  it('refuses a key that is not an upload of this conversation, without reading it', async () => {
+    const { service, store, reads } = make(new Set(['teams-attachments/byte5/this-chat/logo.png']));
+    store.objects.set(KEY, LOGO_BYTES);
+    await assert.rejects(
+      service.render({ kind: 'vegalite', source: spec, brandLogoStorageKey: KEY }),
+      /not available in this conversation/,
+    );
+    assert.deepEqual(reads, [], 'the object store was never asked for the foreign key');
+  });
+
+  it('reads nothing when the kernel offers no binding check', async () => {
+    const { service, store, reads } = make(null);
+    store.objects.set(KEY, LOGO_BYTES);
+    await assert.rejects(
+      service.render({ kind: 'vegalite', source: spec, brandLogoStorageKey: KEY }),
+      /not available in this conversation/,
+    );
+    assert.deepEqual(reads, []);
+  });
+
+  it('reads a key bound to this conversation', async () => {
+    const { service, store, kroki, reads } = make(new Set([KEY]));
+    store.objects.set(KEY, LOGO_BYTES);
+    await service.render({ kind: 'vegalite', source: spec, brandLogoStorageKey: KEY });
+    assert.deepEqual(reads, [KEY]);
+    assert.match(kroki.lastSource ?? '', /data:image\/png;base64,/);
   });
 });

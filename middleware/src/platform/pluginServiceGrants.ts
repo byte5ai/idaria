@@ -371,14 +371,21 @@ export const KERNEL_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
  *    starts the consulted agent's turn with them. The agent runtime states
  *    them from its own turn; no other plugin may.
  *
+ *  - `discretion` (#2637): the kernel's discretion label store. Plugin
+ *    memory files are labelled through it; a plugin that could read it
+ *    would see every subject's labels, one that could wrap it would decide
+ *    which labels its own files keep.
+ *
  * Audit 2026-12-07: among the plugin repositories only the bundled
  * `@idaria/orchestrator` consumes `nativeToolRegistry` and `consultation` and
- * publishes `orchestratorRegistry`.
+ * publishes `orchestratorRegistry`. Audit 2026-12-08: only it consumes
+ * `discretion`.
  */
 export const BUNDLED_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
   'nativeToolRegistry',
   'orchestratorRegistry',
   'consultation',
+  'discretion',
 ]);
 
 export function isBundledOnlyServiceName(name: string): boolean {

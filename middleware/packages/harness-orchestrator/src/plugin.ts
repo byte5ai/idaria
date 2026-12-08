@@ -90,9 +90,11 @@ import type { ChatPeerAgentsProvider } from './chatParticipants.js';
 import { DEFAULT_CLI_BINARY } from './cliChatAgent.js';
 import { createScopedChatAgent } from './scopedChatAgent.js';
 import {
+  ATTACHMENT_STORE_URLS_SERVICE,
   audienceGuardedAttachmentReader,
   createAttachmentReader,
   type AttachmentByteStore,
+  type AttachmentStoreUrls,
 } from './attachmentReaderFactory.js';
 import type { AttachmentBindingStore } from './attachmentBinding.js';
 import type { TurnHookRunner } from './turnHooks.js';
@@ -749,9 +751,16 @@ export async function activate(
   // absent means that second check stands down, and the reader behaves exactly
   // as it did before.
   const attachmentBindings = ctx.services.get<AttachmentBindingStore>('attachmentBindings');
+  // ADR-0178 / ADR-0415 — the kernel names the URLs of its own object store;
+  // `readByUrl` refuses them (an upload is read by key, through its binding).
+  const attachmentStoreUrls = ctx.services.get<AttachmentStoreUrls>(ATTACHMENT_STORE_URLS_SERVICE);
   const attachmentReader = audienceGuardedAttachmentReader(
-    createAttachmentReader(attachmentByteStore),
+    createAttachmentReader(attachmentByteStore, {
+      refusesRedirectTo: (url) =>
+        attachmentStoreUrls?.refusesRedirectTo?.(url) ?? attachmentStoreUrls?.isOwnStoreUrl(url) ?? false,
+    }),
     attachmentBindings,
+    attachmentStoreUrls ? { isOwnStoreUrl: (url) => attachmentStoreUrls.isOwnStoreUrl(url) } : {},
   );
   // Phase-1 of the Kemia integration. Late-bound `responseGuard@1` getter —
   // the orchestrator generally activates BEFORE its tool plugins, so a

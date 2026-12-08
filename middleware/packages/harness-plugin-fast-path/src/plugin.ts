@@ -49,6 +49,11 @@ export async function activate(ctx: PluginContext): Promise<FastPathPluginHandle
     `[fast-path] ${service.enabled ? `tools: ${[...service.tools].join(',')}` : 'disabled (fast_path_tools empty)'}; ` +
       `generic tools: ${service.genericToolsEnabled ? 'on' : 'off'}; decision model: ${service.decisionModel()?.provider ?? 'none'}; answer cache: ${service.answerCache ? 'on' : 'off'}; timezone: ${service.timeZone}; channels: ${ctx.config?.get<string>('fast_path_channels')?.trim() || 'all'}`,
   );
+  // #2637 — both files are shared by every room's turns, so they keep the
+  // discretion labels of all of them. Read here, outside any turn, they
+  // label no turn; read lazily by the first triage they would label that
+  // turn with every room's labels. Neither load throws.
+  await Promise.all([service.plans.load(), service.answerCache?.load()]);
   const dispose = ctx.services.provide(FAST_PATH_SERVICE, service);
   return {
     async close(): Promise<void> {

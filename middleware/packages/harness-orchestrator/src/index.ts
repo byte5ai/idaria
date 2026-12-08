@@ -1090,8 +1090,18 @@ export {
   transcribeRecordingToolSpec,
 } from './tools/transcribeRecordingTool.js';
 export type { TranscribeRecordingToolDeps } from './tools/transcribeRecordingTool.js';
-export { createAttachmentReader } from './attachmentReaderFactory.js';
-export type { AttachmentByteStore } from './attachmentReaderFactory.js';
+export {
+  ATTACHMENT_KEY_CHECK_SERVICE,
+  ATTACHMENT_STORE_URLS_SERVICE,
+  createAttachmentKeyCheck,
+  createAttachmentReader,
+  ownStoreUrlMatcher,
+} from './attachmentReaderFactory.js';
+export type {
+  AttachmentByteStore,
+  AttachmentKeyCheck,
+  AttachmentStoreUrls,
+} from './attachmentReaderFactory.js';
 // #575 — the handle→room binding contract. Exported so the kernel can supply a
 // Postgres implementation; the enforcement itself stays inside the reader
 // wrapper, where every resolution path is covered by construction.
@@ -1114,11 +1124,25 @@ export {
   bindingForRawScope,
   bindingForScope,
   bindingsEqual,
+  cleanUploadFileName,
+  normaliseMediaType,
 } from './attachmentBinding.js';
 export type {
   AttachmentBindingStore,
   AttachmentScopeBinding,
+  AttachmentUploadFacts,
+  StatedUpload,
 } from './attachmentBinding.js';
+// ADR-0415 — the kernel's record of a turn that answers a person.
+export { uploadTurnFactsOf } from './uploadTurnFacts.js';
+export {
+  attestationOf,
+  currentAttestedChannelTurn,
+  runGeneratorWithChannelAttestation,
+  runWithChannelAttestation,
+} from './attestedChannelTurn.js';
+export type { AttestedChannelTurn } from './attestedChannelTurn.js';
+export type { UploadTurnFacts } from './turnContext.js';
 export {
   QUERY_DATASET_TOOL_NAME,
   QueryDatasetTool,
@@ -1322,7 +1346,7 @@ export * from './discretion/bulkPromotionGate.js';
 // #2582 / ADR-0428 — the per-agent automatic memory switch.
 export * from './autoMemoryGate.js';
 // #1881 — a deleted agent's memory moves with its discretion labels.
-export { LabelledMemoryStore } from './discretion/labelledMemoryStore.js';
+export { LabelledMemoryStore, canonicalMemoryPath } from './discretion/labelledMemoryStore.js';
 
 // #1983 / #1987 — stored form of transcript entries (marker + chunking).
 export {
