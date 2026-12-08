@@ -72,7 +72,8 @@ decision while removing the hand work.
   with a reason: fields rated `personal`, fields whose sampled values were a name near-miss
   (`detector_hit`: the admin confirms them one by one), fields the setting already covers, any
   field an admin decided on before (reject, keep masked, revert, or a decision the field drifted
-  from), a revoked auto-approval, a field the plugin no longer declares.
+  from), a revoked auto-approval, a field the plugin no longer declares. Undoing a take-over
+  records `revert`, so its fields are the admin's to confirm one by one afterwards.
 - **Override of a personal rating.** `POST …/:id/decision` with `action: confirm` and
   `override: true` releases a field whose status is `personal` (or a revoked auto-approval of a
   field that is personal now). Without the flag the confirm stays 409 `action_not_allowed`, now with
