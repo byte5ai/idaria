@@ -1626,6 +1626,41 @@ left. The bounds:
 - Only the kernel provides the name (`decorateOnProvide` with no plugin providers): a plugin
   cannot provide or wrap it, which would let it read every other plugin's addresses.
 
+### Operator direct sends: an agent writes to directory people only on an operator policy (ADR-0420)
+
+`operatorDirectSend@1` (`src/channels/operatorDirectSend/`) lets a plugin's deterministic code
+have an agent write a private message to a person of the directory. It is a separate ground
+from `targetedSend` with `asAgentSlug` (facilitators writing to people of a conversation they
+moderate); those rules are unchanged.
+
+- **The policy is the boundary.** The plugin declares `permissions.direct_messages` (channel
+  types); that grants nothing. The operator grants a policy on the consent surface
+  (`plugin_direct_message_grants`, admin audit row per change): agents, recipients (`list` of
+  person ids or the whole `directory`), per-recipient daily limit (1, at most 5), total per day
+  (required for `directory`), rate per minute (30, at most 120), delivery window. Nothing in a
+  request widens it. A stored policy the kernel cannot parse grants nothing (`unavailable`).
+- **Fail closed, list first.** No grant, an agent not named, an agent without its own channel
+  identity, a person not on the list (checked before the directory is asked, so an unknown
+  person on a list grant gets the same answer as a known one), outside the window, over a
+  limit: nothing is sent. The plugin id is the kernel's caller id, never a request field.
+- **Not from a model turn — a brake, not the boundary.** A call inside an agent turn or a turn
+  scope is refused (`in_model_turn`). Code that runs later is outside a turn, so the boilerplate
+  rule stands: recipient and text never come from a model's or an agent step's output.
+- **At most one send per key.** The row is reserved (`sending`, `key_held`) before the channel is
+  called, counted under a transaction-level advisory lock per plugin (pooler-safe). A partial
+  unique index on (plugin, key hash) over key-holding rows forbids a second send, also under
+  races. A `sending` row older than 10 minutes becomes `outcome_unknown` and is never resent:
+  a lost result is reported, not repeated. A key reused for another request is
+  `idempotency_conflict`, compared by SHA-256, never by stored text.
+- **What goes out.** Plain text only (control characters stripped, no mentions, cards or
+  attachments), as the agent's own identity, with the AI disclosure. A send opens no
+  subscription, scope or membership; a later message is again a `send` under the policy.
+- **What is kept.** The send log holds ids, outcome, code and hashes, never the message text;
+  `runId`/`stepId` are taken from the Conductor action the call runs in. Rows go after 90 days
+  and with the person in the user purge. Update rule U1: a version that newly declares
+  `direct_messages` or a channel needs the update confirmation; the grant narrows to what the
+  installed version declares and is deleted on uninstall.
+
 ## 4a. Third-party npm dependencies: audit gate, Dependabot scope, the desktop runtime
 
 Plugins are operator-curated (§4); the npm dependencies of the kernel, the

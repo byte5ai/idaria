@@ -182,6 +182,24 @@ export class DirectoryStore {
     return res.rows[0] ? toPerson(res.rows[0]) : null;
   }
 
+  /** ADR-0420 — which of these ids the directory holds (any status). */
+  async existingIds(ids: readonly string[]): Promise<ReadonlySet<string>> {
+    const valid = ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+    if (valid.length === 0) return new Set<string>();
+    const res = await this.pool.query<{ id: string }>(`SELECT id FROM directory_people WHERE id = ANY($1::uuid[])`, [valid]);
+    return new Set(res.rows.map((row) => row.id.toLowerCase()));
+  }
+
+  /** ADR-0420 — the ids of the people with these object ids (any tenant, any status). */
+  async idsOfExternalIds(externalIds: readonly string[]): Promise<string[]> {
+    if (externalIds.length === 0) return [];
+    const res = await this.pool.query<{ id: string }>(
+      `SELECT id FROM directory_people WHERE source = 'entra' AND external_id = ANY($1::text[])`,
+      [[...externalIds]],
+    );
+    return res.rows.map((row) => row.id);
+  }
+
   async findByExternalId(source: DirectorySourceKind, tenantId: string, externalId: string): Promise<DirectoryPerson | null> {
     const res = await this.pool.query<PersonRow>(
       `SELECT ${PERSON_COLUMNS} FROM directory_people WHERE source = $1 AND LOWER(tenant_id) = LOWER($2) AND external_id = $3`,

@@ -46,6 +46,9 @@ import type { JsonFileFailureCode, JsonFileFieldSpec } from '../plugins/setupJso
 import type { PublicPathGrantRegistry } from '../platform/publicPathGrants.js';
 import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import type { DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
+import type { SendLogStore } from '../channels/operatorDirectSend/sendLog.js';
+import { registerDirectSendLogRoute } from './runtimeDirectSends.js';
 import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import type { SecretVault } from '../secrets/vault.js';
@@ -129,6 +132,14 @@ interface RuntimeDeps {
   sqlGrantStore?: PluginSqlGrantStore;
   /** ADR-0407 — operator grants of kernel capabilities without an agent. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** ADR-0420 — operator grants of direct messages, with their policy. */
+  directMessageGrantStore?: DirectMessageGrantStore;
+  /** ADR-0420 — see `DirectMessageGrantDeps.agentExists`. */
+  agentExists?: (agentSlug: string) => boolean;
+  /** ADR-0420 — see `DirectMessageGrantDeps.knownPersonIds`. */
+  knownPersonIds?: (personIds: readonly string[]) => Promise<ReadonlySet<string>>;
+  /** ADR-0420 — the send log behind `GET /installed/:id/direct-sends`. */
+  operatorDirectSendLog?: SendLogStore;
   /** #2522 — see `GrantRouteDeps.tearDownPluginSandbox`. */
   tearDownPluginSandbox?: PluginSandboxTeardown;
   /** #1347 — consent changes land in the admin audit trail. */
@@ -509,6 +520,8 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
   // identity from the session, and why the plugin is re-activated in-process
   // rather than the operator being told to restart the middleware.
   registerGrantRoutes(router, deps);
+  // ADR-0420 — whom a plugin let an agent write to (no text).
+  registerDirectSendLogRoute(router, deps);
 
   // ── Epic #470 C4 / H1 — public-path consent (ALIAS over the same core) ────
   //

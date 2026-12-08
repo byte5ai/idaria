@@ -13,6 +13,7 @@ import {
 import type { SemanticAnswer } from '@idaria/channel-sdk';
 import type { JsonObject, JsonValue, Step } from '@idaria/conductor-core';
 
+import { runInConductorAction } from './actionScope.js';
 import { renderActionInput, renderAgentPrompt, renderAgentRef } from './runInterpolation.js';
 import type { ConductorSayOutcome, ConductorSayService } from './sayService.js';
 import type { StepEffects, StepExecution, StepMeta } from './stepEffects.js';
@@ -295,7 +296,13 @@ export class RealStepEffects implements StepEffects {
     // template text to whatever it talks to.
     const input = renderActionInput(step.input ?? {}, context);
     this.deps.log?.(`[conductor] action step '${step.id}' → tool '${toolId}' (run ${meta.runId})`);
-    const out = await withTimeout(this.deps.invokeAction(toolId, input), this.stepTimeoutMs, `action step '${step.id}'`);
+    // ADR-0420 — kernel services the action calls read run and step from here.
+    const invoke = this.deps.invokeAction;
+    const out = await withTimeout(
+      runInConductorAction({ runId: meta.runId, stepId: step.id }, () => invoke(toolId, input)),
+      this.stepTimeoutMs,
+      `action step '${step.id}'`,
+    );
     if (out === undefined) {
       throw new ActionUnavailableError(`action '${toolId}' is not registered or returned nothing`);
     }

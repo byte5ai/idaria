@@ -639,6 +639,13 @@ import { PluginRouteRegistry } from './platform/pluginRouteRegistry.js';
 import { PublicPathGrantRegistry } from './platform/publicPathGrants.js';
 import { createLazyPublicPathGrantStore } from './platform/publicPathGrantStore.js';
 import { createLazyKernelCapabilityGrantStore } from './platform/pluginKernelCapabilityGrantStore.js';
+import { createLazyDirectMessageGrantStore } from './channels/operatorDirectSend/grantStore.js';
+import { createLazySendLogStore } from './channels/operatorDirectSend/sendLog.js';
+import {
+  publishOperatorDirectSendService,
+  purgeDirectSendsOfUser,
+  startSendLogRetention,
+} from './channels/operatorDirectSend/wiring.js';
 import { createPluginRawBodyMount } from './platform/pluginRawBodyMount.js';
 import { createPublicPathMount } from './platform/publicPathMount.js';
 import { buildResolutionChain } from './platform/pluginContext.js';
@@ -1067,6 +1074,10 @@ async function main(): Promise<void> {
   const kernelCapabilityGrantStore = createLazyKernelCapabilityGrantStore(() =>
     serviceRegistry.get<Pool>('graphPool'),
   );
+  // ADR-0420 — operator grants of direct messages (policy per plugin) and the
+  // send log of `operatorDirectSend@1`. Late-bound like the stores above.
+  const directMessageGrantStore = createLazyDirectMessageGrantStore(() => serviceRegistry.get<Pool>('graphPool'));
+  const operatorDirectSendLog = createLazySendLogStore(() => serviceRegistry.get<Pool>('graphPool'));
   // #2522 — a plugin's own sandbox (ADR-0407) is removed on uninstall and on
   // revoke of `kernel:sandbox`. Same lazy pool as the grant store.
   let pluginSandboxRegistry: { readonly pool: Pool; readonly registry: PostgresSandboxRegistry } | undefined;
@@ -2375,6 +2386,8 @@ async function main(): Promise<void> {
     sqlGrantStore,
     // ADR-0407 — kernel capabilities a plugin runs without an agent.
     kernelCapabilityGrantStore,
+    // ADR-0420 — narrowed to the declaration at activation.
+    directMessageGrantStore,
     // #2088 — an archetype plugin's database: own schema, own login roles,
     // never the pool above. The roles connect to the address the kernel
     // itself uses (through the pooler when that is a pooled address).
@@ -2585,6 +2598,7 @@ async function main(): Promise<void> {
     publicPathGrantStore,
     sqlGrantStore,
     kernelCapabilityGrantStore,
+    directMessageGrantStore,
     tearDownPluginSandbox,
     agentPluginBindingStore,
     builtInOptOuts,
@@ -5287,6 +5301,21 @@ async function main(): Promise<void> {
       store: memoryStore,
       ...(knowledgeGraph ? { knowledgeGraph } : {}),
       ...(graphPool ? { graphPool } : {}),
+      // ADR-0420 — the person's rows of the operator direct-send log.
+      ...(directoryStore && knowledgeGraph?.listUserChannelIdentities
+        ? {
+            purgeDirectSends: (idariaUserId: string) =>
+              purgeDirectSendsOfUser({
+                idariaUserId,
+                listTeamsObjectIds: async (cluster) =>
+                  ((await knowledgeGraph.listUserChannelIdentities?.(cluster)) ?? [])
+                    .filter((identity) => identity.channelKind === 'teams')
+                    .map((identity) => identity.channelUserId),
+                personIdsOfObjectIds: (objectIds) => directoryStore.idsOfExternalIds(objectIds),
+                sendLog: operatorDirectSendLog,
+              }),
+          }
+        : {}),
       seedDir: config.MEMORY_SEED_DIR,
       tenantId: graphTenantId,
       ...(syncDurableRules ? { syncDurableRules } : {}),
@@ -7643,7 +7672,10 @@ async function main(): Promise<void> {
       // that leave with the plugin.
       ...(adminAudit ? { audit: adminAudit } : {}),
       grantsOf: (pluginId) =>
-        readGrantSnapshot({ publicPathGrantStore, sqlGrantStore, installedRegistry, kernelCapabilityGrantStore }, pluginId),
+        readGrantSnapshot(
+          { publicPathGrantStore, sqlGrantStore, installedRegistry, kernelCapabilityGrantStore, directMessageGrantStore },
+          pluginId,
+        ),
       // #1463 — a capability the local catalog cannot provide may be provided
       // by the Hub's newer version of an installed parent.
       // Only offered where the wizard can act on it: Hub installs go through
@@ -7770,6 +7802,8 @@ async function main(): Promise<void> {
       store: uploadedPackageStore,
       // ADR-0407 — an update prunes the kernel-capability grants it no longer declares.
       kernelCapabilityGrantStore,
+      // ADR-0420 — and narrows the direct-message grant to what both versions declare.
+      directMessageGrantStore,
       tearDownPluginSandbox,
       catalog: pluginCatalog,
       packagesDir: uploadedPackagesDir,
@@ -8013,6 +8047,14 @@ async function main(): Promise<void> {
       sqlGrantStore,
       // ADR-0407 — the third grant of the consent surface.
       kernelCapabilityGrantStore,
+      // ADR-0420 — direct messages with a policy, and whom they reached.
+      directMessageGrantStore,
+      agentExists: (agentSlug: string) => {
+        const registry = getRegistry();
+        return registry ? registry.get(agentSlug) !== undefined : true;
+      },
+      ...(directoryStore ? { knownPersonIds: (ids: readonly string[]) => directoryStore.existingIds(ids) } : {}),
+      operatorDirectSendLog,
       // #2522 — revoking `kernel:sandbox` removes the plugin's own sandbox.
       tearDownPluginSandbox,
       // #1347 — who opened or closed which path lands in admin_audit.
@@ -9158,6 +9200,23 @@ async function main(): Promise<void> {
       log: (m) => console.log(m),
     },
   });
+  // ADR-0420 — 'operatorDirectSend@1': an operator process lets an agent write
+  // to a directory person, inside the policy the operator granted the plugin.
+  publishOperatorDirectSendService({
+    serviceRegistry,
+    deps: {
+      grants: directMessageGrantStore,
+      sendLog: operatorDirectSendLog,
+      declarationOf: (pluginId) => pluginCatalog.get(pluginId)?.plugin.permissions_summary.direct_messages ?? null,
+      findPerson: directoryStore ? (personId) => directoryStore.findById(personId) : undefined,
+      providers: targetedSendRegistry,
+      identityFor: ownIdentitySend.identityFor,
+      disclosure: ownIdentitySend.disclosure,
+      ...(targetedBindingLookup ? { lookupConversationRefs: targetedBindingLookup } : {}),
+      log: (m) => console.log(m),
+    },
+  });
+  startSendLogRetention(() => (graphPool ? operatorDirectSendLog : undefined), (m) => console.log(m));
 
   const channelCoreApi = createCoreApi({
     dispatcher: orchestratorDispatcher,
@@ -9266,6 +9325,7 @@ async function main(): Promise<void> {
     sqlGrantStore,
     // ADR-0407 — and the operator grants of kernel capabilities.
     kernelCapabilityGrantStore,
+    directMessageGrantStore,
     packagePathOf: (agentId) => channelPluginResolver.packagePathOf(agentId),
     coreApi: channelCoreApi,
     routes: routeRegistry,

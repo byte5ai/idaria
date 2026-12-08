@@ -36,6 +36,7 @@ import {
 } from '../platform/httpRateLimit.js';
 import { isKernelReservedSystem } from '../platform/kernelNodeNamespaces.js';
 import { parseKernelCapabilitiesDeclaration } from '../platform/pluginKernelCapabilityGrants.js';
+import { parseDirectMessagesDeclaration } from '../channels/operatorDirectSend/policy.js';
 import { isDeclarableMemoryTree } from '../platform/memoryTrees.js';
 import { parseSqlPermission } from '../platform/pluginSqlGrants.js';
 import { readArchetypeManifest, type ArchetypeManifestDescriptor } from './archetypeManifest.js';
@@ -1130,6 +1131,10 @@ export function extractPermissions(
     // it resolves people. A declaration, not a grant: the install and update
     // steps show it, the service reads it on each call.
     directory_resolve: parseDirectoryDeclaration(permissions?.['directory'], pluginId),
+    // ADR-0420 — the plugin ASKS to let agents write to directory people.
+    // A request only: the operator answers with a policy on the consent
+    // surface. Malformed = dropped with a warning (the safe direction).
+    direct_messages: parseDirectMessagesDeclaration(permissions?.['direct_messages'], pluginId),
   };
 }
 
@@ -1171,6 +1176,8 @@ function parseDirectoryDeclaration(raw: unknown, pluginId: string): DirectoryRes
 const KNOWN_PERMISSION_KEYS: ReadonlySet<string> = new Set([
   // ADR-0416 — `directoryPeople@1` (resolve directory people by mail).
   'directory',
+  // ADR-0420 — operator-granted direct messages to directory people.
+  'direct_messages',
   'events',
   // OM-89 — a live ctx.scratch gate, read from the raw manifest at activation;
   // absence from permissions_summary does not make this a retired permission.

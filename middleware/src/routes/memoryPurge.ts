@@ -109,6 +109,9 @@ export interface MemoryPurgeDeps {
   /** #1843 — the processes a person created go with a user purge. Resolved
    *  per call: the provider can change at runtime. */
   processMemory?: () => ProcessMemoryService | undefined;
+  /** ADR-0420 — the person's rows of the operator direct-send log go with a
+   *  user purge (ADR-0186). */
+  purgeDirectSends?: (idariaUserId: string) => Promise<number>;
   /** #1986 (ADR-0187) — generated Office/Diagram files: the user axis
    *  releases the person's, axis `all` every record. */
   generatedObjects?: GeneratedObjectsRegistry;
@@ -350,6 +353,7 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
     return {
       ...(deps.knowledgeGraph ? { kg: deps.knowledgeGraph } : {}),
       ...(processMemory ? { processMemory } : {}),
+      ...(deps.purgeDirectSends ? { purgeDirectSends: deps.purgeDirectSends } : {}),
     };
   }
 
