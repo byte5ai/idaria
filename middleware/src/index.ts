@@ -3175,6 +3175,9 @@ async function main(): Promise<void> {
   // ADR 0424 §11 — `ctx.accessScopes` answers from the same resolver; only a
   // kernel that checks routes AND tools publishes it.
   installAccessScopeAnswers(accessScopeResolver);
+  // ADR 0424 §9 — read-only key store for the owner of an API key run (the
+  // store has no lookup by id; keys are few).
+  const accessScopeKeyStore = createVerifyOnlyApiKeyStore(secretVault);
   // ADR 0424 §8–§9 — the kernel's answers for scoped tool calls; without it
   // the registry's check refuses every scoped tool.
   setToolAccessAuthority(
@@ -3185,8 +3188,7 @@ async function main(): Promise<void> {
         const row = await linkableUsers.current?.findById(id);
         return row ? { id: row.id, email: row.email, provider: row.provider, status: row.status } : null;
       },
-      apiKeyOwner: async (keyId) =>
-        (await createVerifyOnlyApiKeyStore(secretVault).list()).find((key) => key.id === keyId)?.createdBy,
+      apiKeyOwner: async (keyId) => (await accessScopeKeyStore.list()).find((key) => key.id === keyId)?.createdBy,
       audit: () => pluginAdminAudit.current,
     }),
   );

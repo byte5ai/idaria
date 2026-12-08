@@ -1302,6 +1302,7 @@ export {
   checkToolAccessScope,
   currentCallAudience,
   currentOriginatorCandidate,
+  markScopedResult,
   parseStoredOriginator,
   runWithCallAudience,
   setToolAccessAuthority,

@@ -108,15 +108,18 @@ export function createToolAccessAuthority(deps: ToolAuthorityDeps): ToolAccessAu
 
   return {
     async forReaders(pluginId, scopeId, readers) {
-      let unavailable = false;
-      for (const reader of readers) {
-        const answer: ScopeAnswer = await deps.resolver.holds(pluginId, scopeId, await personOfReader(reader), 'tool');
-        if (answer.outcome === 'refused') {
-          if (answer.reason !== 'unavailable') return answer;
-          unavailable = true;
-        }
+      let answers: ScopeAnswer[];
+      try {
+        answers = await Promise.all(
+          readers.map(async (reader) => deps.resolver.holds(pluginId, scopeId, await personOfReader(reader), 'tool')),
+        );
+      } catch (err) {
+        log(`[access-scopes] readers could not be checked: ${err instanceof Error ? err.message : String(err)}`);
+        return { outcome: 'refused', reason: 'unavailable' };
       }
-      return unavailable ? { outcome: 'refused', reason: 'unavailable' } : { outcome: 'held' };
+      const refused = answers.find((answer) => answer.outcome === 'refused' && answer.reason !== 'unavailable');
+      if (refused) return refused;
+      return answers.some((answer) => answer.outcome === 'refused') ? { outcome: 'refused', reason: 'unavailable' } : { outcome: 'held' };
     },
     async forOriginator(pluginId, scopeId, originator) {
       if (!originator) return { outcome: 'refused', reason: 'no_originator' };
@@ -127,14 +130,19 @@ export function createToolAccessAuthority(deps: ToolAuthorityDeps): ToolAccessAu
         person = undefined;
       }
       if (!person) return { outcome: 'refused', reason: 'no_originator' };
-      return deps.resolver.holds(pluginId, scopeId, person, 'tool');
+      try {
+        return await deps.resolver.holds(pluginId, scopeId, person, 'tool');
+      } catch (err) {
+        log(`[access-scopes] the originator could not be checked: ${err instanceof Error ? err.message : String(err)}`);
+        return { outcome: 'refused', reason: 'unavailable' };
+      }
     },
     async labelReachesReaders(pluginId, scopeId, readers) {
       if (readers.length === 0) return false;
-      for (const reader of readers) {
-        if (!(await labelReaches(pluginId, scopeId, await personOfReader(reader)))) return false;
-      }
-      return true;
+      const reached = await Promise.all(
+        readers.map(async (reader) => labelReaches(pluginId, scopeId, await personOfReader(reader))),
+      );
+      return reached.every(Boolean);
     },
     async labelReachesOriginator(pluginId, scopeId, originator) {
       if (!originator) return false;

@@ -2057,11 +2057,22 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   event carries no originator. A Teams participant is an administrator only with the tenant
   the Teams channel verified for the activity (`TurnOrigin.entraTenantId`).
 - **Results keep the scope.** The wrapper adds an `access_scope` discretion label to the turn.
-  People and other agents get it only when every recipient holds the scope (an unattended
-  run's fixed destination excepted); every plugin and MCP tool call with such a label in the
-  turn is an egress and passes only into a tool of the declaring plugin registered with the
-  same scope; an orphaned label reaches administrators only; a scoped turn is stored in the
-  knowledge graph as session continuity only.
+  People and other agents get it only when every recipient holds the scope; at the destination
+  an unattended run's originator fixed, the readers are not asked but the originator is, per
+  label, now; every plugin and MCP tool call with such a label in the turn is an egress and
+  passes only into a tool of the declaring plugin registered with the same scope; an orphaned
+  label reaches administrators only; a scoped turn is stored in the knowledge graph as
+  session continuity only; a routine delivery with scoped data is never reused as
+  conversation context. `ctx.accessScopes.turnAudienceHolds` answering `held` labels the turn
+  as a scoped tool does.
+- **Closed on purpose (not labelled yet).** A system's declared readership is never taken to
+  hold a scope (its readers are knowledge-graph ids no binding names), so a scope label never
+  leaves into an integration by readership; workflow runs refuse scoped tools until their
+  state carries labels; a trigger fired by an event has no originator and runs no scoped tool;
+  a trigger's data action runs without a turn label set, so its result reaches only the
+  destination its originator fixed. The canvas channel keeps its stored tree in its own
+  plugin storage: a refresh re-runs tools through the check and the answer passes the people
+  check, the stored tree carries no label (the plugin-storage limit of ADR 0424 §10).
 
 - **Where it is enforced today.** `accessScopes/routeAccess.ts` states the caller and checks a
   route's scope after authentication and before the route's body parser and handler (the
@@ -2100,10 +2111,6 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   does not declare fails the registration (`platform/accessScopeRegistration.ts`).
 - **Known gap (fail closed).** Until the Teams channel states `TurnOrigin.entraTenantId`, a
   Teams participant is never an administrator in a turn check.
-- **One call site for a scoped tool.** The kernel calls the handler from one function at the
-  tool registry, which checks first, so the model's tool loop, `ctx.tools.invoke`, the tool
-  servers, workflow steps and helpers cannot differ. A call with nobody on record (a plugin
-  job, a plugin route) is refused.
 - **Unattended runs.** Work no person's message started (a routine, a trigger firing by time,
   a workflow run, an API key call) runs a scoped tool only when its originator holds the scope
   now: the creator of the routine or trigger, the account that saved the workflow, the owner
@@ -2113,18 +2120,10 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   a recipient chosen while the run is under way, a message a tool sends and a write to another
   system are checked like any later egress. A run a person's channel message set off is not
   unattended; the readers of that conversation count, enumerated again at every call.
-- **Results keep their scope.** What a scoped tool returned carries the scope as a discretion
-  label (ADR-0019) into every store derived from it (memory, history, summaries, process
-  memory, knowledge-graph capture, workflow run state, canvas sources, routine delivery
-  context, turn records), and every later egress is checked: recipients hold the scope;
-  recipients that cannot be enumerated are a refusal; a tool call that leaves the kernel in a
-  turn or run holding the label, reads included, passes only into a tool the declaring plugin
-  registered with that same scope (its own backend) or into a system whose declared readership
-  holds the scope. Every plugin and MCP tool counts as leaving the kernel. Delivery to people
-  goes through the kernel's send services. The write-back case rests on the plugin trust of
-  ADR-0411 and is to be decided again when that trust ends. A label whose scope is no longer declared is kept and admits administrators
-  only. Outside the kernel's reach: the
-  channel's own message history, and administrators, who hold every scope.
+- **Outside the kernel's reach.** The channel's own message history, and administrators, who
+  hold every scope. Delivery to people goes through the kernel's send services; the
+  write-back case (a scope label passing into the declaring plugin's tool with the same scope)
+  rests on the plugin trust of ADR-0411 and is to be decided again when that trust ends.
 - **Not a boundary against plugin code.** A plugin runs in the kernel process (ADR-0411) and
   can ignore its own declaration.
 

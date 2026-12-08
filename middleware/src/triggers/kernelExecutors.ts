@@ -23,6 +23,7 @@ import {
   readersWithin,
   runWithCallAudience,
   runWithLiveTurnOrigin,
+  scopeEgressFor,
   type CallAudience,
   runWithSeededDiscretion,
   today,
@@ -65,7 +66,7 @@ function runUnattended<T>(trigger: Trigger, work: () => Promise<T>): Promise<T> 
  * originator and runs no scoped tool (owner decision E4, until a marker
  * exists).
  */
-function triggerAudience(trigger: Trigger): CallAudience {
+export function triggerAudience(trigger: Trigger): CallAudience {
   const originator = trigger.kind === 'on_event' ? undefined : (trigger.originator ?? undefined);
   return { kind: 'unattended', run: 'trigger', ref: trigger.id, ...(originator ? { originator } : {}) };
 }
@@ -217,9 +218,10 @@ export function createKernelExecutors(deps: KernelExecutorDeps): StepExecutors {
       readers: room.readers,
       fieldClasses: fieldClassesFromList(await fieldClassesAtFiring(trigger, discretion, room)),
       // ADR 0424 §9/§10 — the destination the trigger's originator fixed when
-      // creating it: a scope label is not asked of its readers there. A trigger
-      // without an originator (or fired by an event) gets no such pass.
-      ...(trigger.kind !== 'on_event' && trigger.originator ? { originatorDestination: true as const } : {}),
+      // creating it: its readers are not asked for a scope label, the
+      // originator is, now. A trigger without an originator (or fired by an
+      // event) holds none.
+      ...(await runWithCallAudience(triggerAudience(trigger), () => scopeEgressFor(discretion.labels))),
     });
     return decision.allowed
       ? undefined

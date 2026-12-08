@@ -184,12 +184,6 @@ export interface TurnContextValue {
    */
   audienceFloor?: AudienceFloorProvider;
   /**
-   * ADR 0424 — the audience the kernel recorded for this turn's tool calls
-   * (`openAgentTurn`), carried so a consulted agent's turn inherits the asking
-   * turn's. The check reads the kernel's record, never this copy.
-   */
-  callAudience?: CallAudience;
-  /**
    * #580 — resolves the shell-normalizing command policy in force for this turn.
    * Read PER tool dispatch by `commandPolicyGuard.guardToolCommands`, which
    * normalizes any command-shaped argument and applies the org floor + cascade.

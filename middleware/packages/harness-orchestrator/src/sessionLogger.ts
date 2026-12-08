@@ -360,12 +360,12 @@ export class SessionLogger {
   }
 }
 
-/** The graph turn of one session-log row. */
 /** ADR 0424 §10 — whether the running turn's label set holds a scope label. */
 function holdsScopeLabel(): boolean {
   return turnContext.current()?.discretion?.labels.labels.some((label) => label.kind === 'access_scope') === true;
 }
 
+/** The graph turn of one session-log row. */
 function turnIngestOf(entry: SessionLogEntry, gScope: string, iso: string, entityRefs: EntityRef[]): TurnIngest {
   return {
     scope: gScope,

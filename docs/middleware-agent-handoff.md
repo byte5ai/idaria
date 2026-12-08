@@ -5771,9 +5771,16 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
   Gesprächskontext (ADR-0279) wiederverwendet: Marker `accessScoped` im
   Web-Chat-Dokument, Spalte `routine_runs.access_scoped` (Routinen-Migration 0014).
   Workflow-Läufe lehnen Scope-Tools ab, bis ihr Run-State Labels trägt
-  (`WORKFLOW_RUN_STATE_CARRIES_LABELS`). Canvas: der Refresh läuft durch den
+  (`RealStepEffectsDeps.scopedToolsInWorkflows`, aus). Canvas: der Refresh läuft durch den
   Registry-Check, die Antwort durch die Personen-Prüfung; den gespeicherten Baum
   hält das Canvas-Kanal-Plugin in eigenem Speicher (Grenze nach ADR 0424 §10).
+  Eine Trigger-Datenaktion läuft ohne Turn-Label-Set: ihr Ergebnis erreicht nur das
+  vom Urheber festgelegte Ziel. Am festen Ziel eines unbeaufsichtigten Laufs fragt
+  die Flow-Regel je Label, ob der Urheber den Scope **jetzt** hält (nicht die Leser
+  dort). `turnAudienceHolds` = `held` setzt das Label wie ein Scope-Tool
+  (`markScopedResult`). Konsultierte Agenten übernehmen die Zielgruppe aus dem
+  Kernel-Datensatz des fragenden Turns (der Broker gibt sie per
+  `runWithCallAudience` an).
 - **Fassade:** `ctx.accessScopes` (`accessScopes/facade.ts`) mit genau
   `routeCallerHolds` (liest den kernel-eigenen Request-Datensatz) und
   `turnAudienceHolds`; nur für Plugins mit deklariertem Scope.
@@ -8173,28 +8180,19 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 
 ## 13. Offene Roadmap
 
-- **Zugriffsbereiche für Plugin-Routen und Tools (ADR 0424) — Routen und Tools geprüft, Reste offen:**
-  `@idaria/plugin-api` 1.126.0 enthält den Vertrag. Der Kernel liest die Deklaration, bindet
-  auf der Consent-Fläche, setzt `req.idariaCaller` und prüft Routen-Scopes (Abschnitt
-  „Zugriffsbereiche an Plugin-Routen“). Tool-Registrierungen mit `accessScope` lehnt er weiter
-  ab und veröffentlicht kein `ctx.accessScopes`. Offen:
-  (1) Kernel-Teil 2: Tool-Prüfung je Aufruf
-  an **einer** Aufrufstelle der Tool-Registry (deckt Tool-Schleife, `ctx.tools.invoke`,
-  Tool-Server, Workflow-Schritte, Helfer): Leser der Unterhaltung bzw. beim unbeaufsichtigten
-  Lauf der Urheber (Ersteller von Routine/Trigger, Konto hinter Workflow-Version oder API-Key),
-  Audit-Zeile vorab; Leser oder Urheber nicht feststellbar: Ablehnung. Ergebnis eines
-  Scope-Tools trägt den Scope als Diskretions-Label (ADR 0019) und wird bei späterer Ausgabe
-  erneut geprüft (Label auch für Workflow-Run-State und Step-Outputs, KG-Capture, Canvas,
-  Routine-Zustellung, Turn-Records; Ausgaben an zur Laufzeit gewählte Empfänger eines
-  unbeaufsichtigten Laufs gegen diese Empfänger; Leser kanal-ausgelöster Läufe je Aufruf über
-  die mitgeführte Gesprächsreferenz; ein verwaistes Label lässt nur Administratoren durch),
-  Audit `.unattended_use`, Fassade `ctx.accessScopes`, `compat.core`-Hinweis.
-  Ebenfalls offen: der Tenant der verifizierten Teams-Aktivität steht nicht im Turn-Input,
-  Teams-Teilnehmer sind deshalb in Turn-Prüfungen nie Administrator (fail closed); die
-  Rollenquelle der Feldrechte (`fieldRightSources` in `index.ts`) ist weiter leer. (2) `idaria-admin`: Gruppen
-  und Scope-Zuweisung auf der Plugin-Seite, Navigation gefiltert. (3) Plugins mit
-  eingeschränkten Daten, Starter-Doku und Builder-Codegen. Eigene ADRs später: Entra-Gruppen
-  als Inhaber-Quelle, Konten ohne Administratorrechte, Leser für geplante Läufe.
+- **Zugriffsbereiche (ADR 0424) — Reste:** Routen und Tools werden geprüft (Abschnitte
+  „Zugriffsbereiche an Plugin-Routen“ und „… an Tool-Aufrufen“). Offen: (1) Labels im
+  Workflow-Run-State und in Step-Outputs, dann `scopedToolsInWorkflows` einschalten
+  (bis dahin lehnen Workflow-Läufe Scope-Tools ab). (2) Marker „von einer
+  Personennachricht ausgelöst“ für `on_event`-Trigger (bis dahin ohne Urheber, kein
+  Scope). (3) channel-teams setzt `TurnOrigin.entraTenantId` (bis dahin sind
+  Teams-Teilnehmer in Turn-Prüfungen nie Administrator). (4) Rollenquelle der Feldrechte
+  (`fieldRightSources` in `index.ts`) ist weiter leer. (5) `requireRouteScope` auf einer
+  Route ohne Kernel-Scope schreibt kein `admin_use` (Plugins nutzen dafür
+  `routeCallerHolds`). (6) `idaria-admin`: Gruppen und Scope-Zuweisung auf der
+  Plugin-Seite. (7) Plugins mit eingeschränkten Daten, Starter-Doku, Builder-Codegen.
+  Eigene ADRs später: Entra-Gruppen als Inhaber-Quelle, Konten ohne Administratorrechte,
+  Leser für geplante Läufe.
 - **Conductor-Störungen (ADR 0419) — Reste:** (1) User-Purge (ADR 0186) für
   `conductor_runs.error_message`, `conductor_run_steps.error_message` und
   `conductor_workflow_incidents.error_message` und `acknowledged_by` (`users.id`): braucht eine KG-Methode „Name, E-Mail,

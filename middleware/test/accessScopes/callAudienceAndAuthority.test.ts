@@ -165,15 +165,15 @@ void describe('ADR 0424 — the scope label at an egress, and ctx.accessScopes',
     const { store, authority } = kernel();
     await store.bind(PLUGIN, 'hr.absences', 'role:none', 'op');
     setToolAccessAuthority(authority);
-    assert.deepEqual(await scopeEgressFor(labels, 'people'), { accessScopes: { held: new Set() } });
+    assert.deepEqual(await scopeEgressFor(labels), { accessScopes: { held: new Set() } });
     await store.bind(PLUGIN, 'hr.absences', 'user:erika.musterfrau@example.com', 'op');
     const held = await runWithCallAudience({ kind: 'readers', readers: async () => [{ principal: 'user:erika.musterfrau@example.com' }] }, () =>
-      scopeEgressFor(labels, 'people'),
+      scopeEgressFor(labels),
     );
     assert.deepEqual(held, { accessScopes: { held: new Set(['scope:@acme/hr:hr.absences']) } });
-    const unattended = await runWithCallAudience({ kind: 'unattended', run: 'schedule', ref: 'r' }, () => scopeEgressFor(labels, 'people'));
-    assert.deepEqual(unattended, { originatorDestination: true });
-    assert.deepEqual(await scopeEgressFor(unionLabels([]), 'people'), {});
+    const unattended = await runWithCallAudience({ kind: 'unattended', run: 'schedule', ref: 'r' }, () => scopeEgressFor(labels));
+    assert.deepEqual(unattended, { accessScopes: { held: new Set() } }, 'no originator: the fixed destination gets nothing');
+    assert.deepEqual(await scopeEgressFor(unionLabels([])), {});
   });
 
   void it('publishes exactly two members, and answers by the kernel’s records', async () => {

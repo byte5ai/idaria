@@ -65,14 +65,12 @@ export type DiscretionEgress =
        * team (`viaTeam`) passes only while it is among them. Absent = none.
        */
       readonly reachableSystems?: ReadonlySet<string>;
-      /** ADR 0424 — the scopes every reader holds. */
-      readonly accessScopes?: AccessScopeAllowance;
       /**
-       * ADR 0424 §9 — the destination an unattended run's originator fixed
-       * (the chat a routine delivers into): its delivery is not checked
-       * against its readers for scope labels; what is delivered keeps them.
+       * ADR 0424 — the scopes every reader holds; for the destination an
+       * unattended run's originator fixed, the scopes the originator holds
+       * now (§9: its readers are not asked, the originator always is).
        */
-      readonly originatorDestination?: true;
+      readonly accessScopes?: AccessScopeAllowance;
     }
   | {
       readonly kind: 'agent';
@@ -189,7 +187,6 @@ function checkAccessScope(
   const capability = accessScopeLabelCapability(label);
   switch (egress.kind) {
     case 'people':
-      if (egress.originatorDestination === true) return undefined;
       return egress.accessScopes?.held.has(capability) === true ? undefined : 'readers_lack_access_scope';
     case 'agent':
       return egress.accessScopes?.held.has(capability) === true ? undefined : 'readers_lack_access_scope';

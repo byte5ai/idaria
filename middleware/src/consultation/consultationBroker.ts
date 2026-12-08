@@ -43,8 +43,11 @@ import {
   checkFlow,
   currentConsultation,
   currentLiveTurnId,
+  currentCallAudience,
   currentRoutedSender,
+  runWithCallAudience,
   scopeEgressFor,
+  type CallAudience,
   decideDisclosure,
   existenceText,
   labelSummary,
@@ -76,6 +79,10 @@ import { teamConsultationBlock } from './teamConsultationStanding.js';
 import { COLLEAGUE_HIDDEN_MESSAGE, notConnectedMessage, type ColleagueIdentity, type ContributionDelivery } from './contributionDelivery.js';
 
 /** What the broker needs of a registry entry (structural, for tests). */
+
+/** ADR 0424 §8 — readers that cannot be established: nothing is held. */
+const NO_AUDIENCE: CallAudience = { kind: 'readers', readers: () => Promise.resolve(undefined) };
+
 export interface ConsultRegistryEntry {
   readonly agent: {
     readonly id: string;
@@ -400,15 +407,20 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
       ...(parent?.audienceFloor ? { audienceFloor: parent.audienceFloor } : {}),
     };
+    // ADR 0424 §8 — the consulted agent answers to whom the asking turn
+    // answers: its audience is taken from the KERNEL's record of the asking
+    // turn here, before that turn is left, and stated for the consulted
+    // agent's turn. No record: nobody, never one computed from the request.
+    const askerAudience: CallAudience = currentCallAudience() ?? NO_AUDIENCE;
     try {
       return await Promise.race([
         // ADR-0393 — the consulted agent's work is its own from the first
         // step, never the asker's: its turn opens inside, as its own.
-        outsideAgentTurn(() =>
+        runWithCallAudience(askerAudience, () => outsideAgentTurn(() =>
           turnContext.run(outer, () =>
             runAsConsultation(scope, () => entry.built.bundle.agent.chat(turn)),
           ),
-        ),
+        )),
         deadline,
       ]);
     } finally {
@@ -530,7 +542,7 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
       readers: request.readers,
       // ADR 0424 §10 — B answers into the asking conversation: its readers
       // (or, in an unattended run, its originator) must hold every scope.
-      ...(await scopeEgressFor(request.labels, 'agent')),
+      ...(await scopeEgressFor(request.labels)),
     });
     // ADR-0387 — inside a team, sources the member does not hold do not end
     // the consultation: the member is asked with the person's own message,
@@ -802,7 +814,7 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
           ...(request.contextKey !== undefined ? { contextKey: request.contextKey } : {}),
           readers: request.readers,
           // ADR 0424 §10 — the contribution reaches the asker's readers.
-          ...(await scopeEgressFor(labels, 'agent')),
+          ...(await scopeEgressFor(labels)),
         });
         const outcome = decideDisclosure({
           contribution: labels,

@@ -110,6 +110,12 @@ export interface RealStepEffectsDeps {
    * person's channel message set off is for them.
    */
   conversationReaders?: (channelType: string, conversationId: string) => Promise<readonly ReaderIdentity[] | undefined>;
+  /**
+   * ADR 0424 §10 — whether scoped tools may run in workflow steps. Off until
+   * a run's state and step outputs carry discretion labels; the audiences
+   * below are what a step gets once it is on.
+   */
+  scopedToolsInWorkflows?: boolean;
   log?: (msg: string) => void;
 }
 
@@ -128,12 +134,6 @@ export const DEFAULT_STEP_TIMEOUT_MS = 600_000;
  * This is the seam that distinguishes an *Agent* (an independent orchestrator instance that
  * runs a full tool/sub-agent/memory loop) from a sub-agent or a bare model call.
  */
-/** ADR 0424 §10 — flips once a run's state and step outputs carry labels. */
-const WORKFLOW_RUN_STATE_CARRIES_LABELS = false;
-
-/** Readers that cannot be established: every scoped tool call refuses. */
-const NO_SCOPED_TOOLS: CallAudience = { kind: 'readers', readers: () => Promise.resolve(undefined) };
-
 export class RealStepEffects implements StepEffects {
   private readonly stepTimeoutMs: number;
 
@@ -152,8 +152,10 @@ export class RealStepEffects implements StepEffects {
     // ADR 0424 §10 — a step's output goes into the run's state, which carries
     // no discretion labels yet: scoped data could reach later steps and
     // `say` posts without its scope. Until labels travel with the run state,
-    // no scoped tool runs in a workflow (closed; owner decision pending).
-    if (!WORKFLOW_RUN_STATE_CARRIES_LABELS) return NO_SCOPED_TOOLS;
+    // no scoped tool runs in a workflow (owner decision, 2026-12-08).
+    if (this.deps.scopedToolsInWorkflows !== true) {
+      return { kind: 'closed', why: 'workflow run state carries no labels' };
+    }
     const eventId = meta.triggerEventId;
     const channelTriggered =
       (meta.triggerKind === 'event' || meta.triggerKind === 'webhook') && eventId !== undefined && isChannelEvent(eventId);

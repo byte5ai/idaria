@@ -22,7 +22,8 @@ import { processWideStore } from './facilitatorAgent.js';
 import type { CallAudience, ReaderIdentity, RunOriginator, UnattendedRunKind } from './callAudience.js';
 import { currentAgentTurnAccess, turnContext } from './turnContext.js';
 import { currentDispatchCaller } from './toolCallerContext.js';
-import { accessScopeLabelCapability, unionLabels, type LabelSet } from './discretion/labels.js';
+import { accessScopeLabelCapability, type LabelSet } from './discretion/labels.js';
+import { addTurnLabels } from './discretion/turnLabels.js';
 import type { AccessScopeAllowance } from './discretion/flowRule.js';
 
 export type ScopeDecision =
@@ -111,7 +112,7 @@ export function currentCallAudience(): CallAudience | undefined {
  */
 export function currentOriginatorCandidate(): RunOriginator | undefined {
   const audience = currentCallAudience();
-  if (!audience) return undefined;
+  if (!audience || audience.kind === 'closed') return undefined;
   return audience.kind === 'readers' ? audience.sender : audience.originator;
 }
 
@@ -138,7 +139,8 @@ export type ToolScopeCheck =
   | { readonly outcome: 'refused'; readonly reason: AccessScopeRefusalReason };
 
 /** ADR 0424 §10 — runs whose output carries a scope (a scoped tool ran in
- *  them, or their answer went out with a scope label). */
+ *  them, a plugin read scoped data in them, or their answer went out with a
+ *  scope label). */
 const scopedRuns = new WeakSet<CallAudience>();
 
 /**
@@ -150,8 +152,32 @@ export function carriedScopedData(audience: CallAudience): boolean {
   return scopedRuns.has(audience);
 }
 
-/** One `unattended_use` row per run and scope: which audiences wrote for which scope. */
-const recordedUses = new WeakMap<CallAudience, Set<string>>();
+/**
+ * ADR 0424 §10 — scoped data entered the running call: the turn's label set
+ * gets the scope, and the run is marked as carrying scoped data. Called by
+ * the registry's wrapper after a scoped tool ran, and by
+ * `ctx.accessScopes.turnAudienceHolds` when it answered `held` (the plugin
+ * serves that scope's data now).
+ */
+export function markScopedResult(pluginId: string, scopeId: string): void {
+  const audience = currentCallAudience();
+  if (audience) scopedRuns.add(audience);
+  addTurnLabels([{ kind: 'access_scope', plugin: pluginId, scope: scopeId }]);
+}
+
+/**
+ * One `unattended_use` row per run and scope. Keyed by the run's audience
+ * object (one per run); the write in flight is shared, so two concurrent
+ * calls of a run write one row and both wait for it.
+ */
+const recordedUses = new WeakMap<CallAudience, Map<string, Promise<void>>>();
+
+/** A short, content-free reference to whom a call was for, for the log. */
+function audienceRef(audience: CallAudience | undefined): string {
+  if (!audience) return 'nobody';
+  if (audience.kind === 'closed') return `closed:${audience.why}`;
+  return audience.kind === 'readers' ? 'readers' : `${audience.run}:${audience.ref ?? '?'}`;
+}
 
 /**
  * Whether the call running here may use `scopeId` of `pluginId`. Writes the
@@ -166,6 +192,7 @@ export async function checkToolAccessScope(
   if (!authority) return { outcome: 'refused', reason: 'unavailable' };
   const audience = currentCallAudience();
   if (!audience) return { outcome: 'refused', reason: 'unattributed' };
+  if (audience.kind === 'closed') return { outcome: 'refused', reason: 'unavailable' };
   if (audience.kind === 'readers') {
     let readers: readonly ReaderIdentity[] | undefined;
     try {
@@ -177,29 +204,36 @@ export async function checkToolAccessScope(
     const decision = await authority.forReaders(pluginId, scopeId, readers);
     return decision.outcome === 'held' ? { outcome: 'held', by: 'readers' } : decision;
   }
+  if (!audience.originator) return { outcome: 'refused', reason: 'no_originator' };
   const decision = await authority.forOriginator(pluginId, scopeId, audience.originator);
   if (decision.outcome === 'refused') return decision;
-  if (!audience.originator) return { outcome: 'refused', reason: 'no_originator' };
-  const written = recordedUses.get(audience) ?? new Set<string>();
+  // How the originator holds it is part of the row; an answer without it is
+  // not one the kernel gave.
+  if (decision.via === undefined) return { outcome: 'refused', reason: 'unavailable' };
+  const writes = recordedUses.get(audience) ?? new Map<string, Promise<void>>();
+  recordedUses.set(audience, writes);
   const key = `${pluginId}\u0000${scopeId}`;
-  if (!written.has(key)) {
+  let write = writes.get(key);
+  if (!write) {
     const ctx = turnContext.current();
-    try {
-      await authority.recordUnattendedUse({
-        pluginId,
-        scopeId,
-        ...(toolName !== undefined ? { toolName } : {}),
-        ...(ctx?.agentSlug ? { agentSlug: ctx.agentSlug } : {}),
-        run: audience.run,
-        ...(audience.ref !== undefined ? { ref: audience.ref } : {}),
-        originator: audience.originator,
-        via: decision.via ?? 'binding',
-      });
-    } catch {
-      return { outcome: 'refused', reason: 'unavailable' };
-    }
-    written.add(key);
-    recordedUses.set(audience, written);
+    write = authority.recordUnattendedUse({
+      pluginId,
+      scopeId,
+      ...(toolName !== undefined ? { toolName } : {}),
+      ...(ctx?.agentSlug ? { agentSlug: ctx.agentSlug } : {}),
+      run: audience.run,
+      ...(audience.ref !== undefined ? { ref: audience.ref } : {}),
+      originator: audience.originator,
+      via: decision.via,
+    });
+    writes.set(key, write);
+  }
+  try {
+    await write;
+  } catch {
+    // Not written: the next call tries again, and this one is refused.
+    if (writes.get(key) === write) writes.delete(key);
+    return { outcome: 'refused', reason: 'unavailable' };
   }
   return { outcome: 'held', by: 'originator', run: audience.run };
 }
@@ -223,36 +257,31 @@ export function scopedToolHandler(
   return async (input, context) => {
     const check = await checkToolAccessScope(pluginId, scopeId, toolName);
     if (check.outcome === 'refused') {
-      console.warn(`[access-scopes] tool refused: plugin=${pluginId} scope=${scopeId} tool=${toolName} reason=${check.reason}`);
+      console.warn(
+        `[access-scopes] tool refused: plugin=${pluginId} scope=${scopeId} tool=${toolName} reason=${check.reason} for=${audienceRef(currentCallAudience())}`,
+      );
       return ACCESS_SCOPE_TOOL_REFUSAL;
     }
     const result = await handler(input, context);
-    const audience = currentCallAudience();
-    if (audience) scopedRuns.add(audience);
-    // ADR 0424 §10 — what the tool returned keeps its scope in the turn.
-    const state = turnContext.current()?.discretion;
-    if (state) state.labels = unionLabels(state.labels, [{ kind: 'access_scope', plugin: pluginId, scope: scopeId }]);
+    markScopedResult(pluginId, scopeId);
     return result;
   };
 }
 
 /**
- * ADR 0424 §10 — what the flow rule needs about the scope labels of `labels`
- * at an egress to people (`people`) or to another agent (`agent`) from the
- * current call:
+ * ADR 0424 §9/§10 — the scopes the recipients of an egress from the current
+ * call hold, for the scope labels of `labels`:
  *
- *  - readers on record: the scopes every one of them holds (`accessScopes`);
- *  - an unattended run, towards people: its delivery goes to the destination
- *    its originator fixed (`originatorDestination`);
- *  - an unattended run, towards an agent: the scopes its originator holds;
- *  - nobody on record, or no authority: no scope (`accessScopes` empty).
+ *  - readers on record: the scopes every one of them holds;
+ *  - an unattended run: the scopes its originator holds NOW. The readers of
+ *    the destination the originator fixed are not asked (§9), the originator
+ *    always is: a label the originator does not hold (recalled from elsewhere,
+ *    seeded into a trigger, contributed by a colleague) does not go out;
+ *  - nobody on record, or no authority: none.
  *
  * Empty object when `labels` holds no scope label: nothing to decide.
  */
-export async function scopeEgressFor(
-  labels: LabelSet,
-  towards: 'people' | 'agent',
-): Promise<{ readonly accessScopes?: AccessScopeAllowance; readonly originatorDestination?: true }> {
+export async function scopeEgressFor(labels: LabelSet): Promise<{ readonly accessScopes?: AccessScopeAllowance }> {
   const scoped = labels.labels.filter(
     (label): label is Extract<typeof label, { kind: 'access_scope' }> => label.kind === 'access_scope',
   );
@@ -260,11 +289,7 @@ export async function scopeEgressFor(
   const none = { accessScopes: { held: new Set<string>() } };
   const authority = installedAuthority();
   const audience = currentCallAudience();
-  if (!authority || !audience) return none;
-  if (audience.kind === 'unattended' && towards === 'people') {
-    scopedRuns.add(audience);
-    return { originatorDestination: true };
-  }
+  if (!authority || !audience || audience.kind === 'closed') return none;
   let readers: readonly ReaderIdentity[] | undefined;
   if (audience.kind === 'readers') {
     try {
@@ -273,18 +298,21 @@ export async function scopeEgressFor(
       readers = undefined;
     }
     if (!readers || readers.length === 0) return none;
+  } else {
+    // What an unattended run sends out carries scoped data.
+    scopedRuns.add(audience);
   }
-  const held = new Set<string>();
-  for (const label of scoped) {
-    try {
-      const reaches =
-        audience.kind === 'readers'
+  const reached = await Promise.all(
+    scoped.map(async (label) => {
+      try {
+        return audience.kind === 'readers'
           ? await authority.labelReachesReaders(label.plugin, label.scope, readers ?? [])
           : await authority.labelReachesOriginator(label.plugin, label.scope, audience.originator);
-      if (reaches) held.add(accessScopeLabelCapability(label));
-    } catch {
-      // Not known to reach them: left out, so the flow refuses.
-    }
-  }
-  return { accessScopes: { held } };
+      } catch {
+        // Not known to reach them: left out, so the flow refuses.
+        return false;
+      }
+    }),
+  );
+  return { accessScopes: { held: new Set(scoped.filter((_, i) => reached[i]).map(accessScopeLabelCapability)) } };
 }

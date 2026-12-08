@@ -104,8 +104,7 @@ import { createLlmProviderFromNeutral } from './anthropicLlmProvider.js';
 import { pluginLlmUsageSource, recordPluginLlmUsage } from './pluginLlmUsage.js';
 import { shieldPluginLlmCall } from './pluginLlmPrivacy.js';
 import { builtinClassDefault } from './builtinLlmProviders.js';
-import type { NativeToolRegistry } from '@idaria/orchestrator';
-import { guardScopeLabelsAtTool } from '@idaria/orchestrator';
+import { guardScopeLabelsAtTool, type DiscretionPort, type NativeToolRegistry } from '@idaria/orchestrator';
 import { declaredRegistrationScope } from './accessScopeRegistration.js';
 import { accessScopesFacadeFor } from '../accessScopes/facade.js';
 import type { PluginRouteRegistry } from './pluginRouteRegistry.js';
@@ -921,7 +920,7 @@ export function createPluginContext(
       // egress like the model's own tool call: it passes only back into a tool
       // of the declaring plugin registered with that same scope.
       const scopeRefusal = entry.agentId
-        ? await guardScopeLabelsAtTool(undefined, name, {
+        ? await guardScopeLabelsAtTool(serviceRegistry.get<DiscretionPort>('discretion'), name, {
             system: entry.agentId,
             effect: 'unknown',
             ...(entry.accessScope !== undefined ? { scope: `scope:${entry.agentId}:${entry.accessScope}` } : {}),

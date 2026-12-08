@@ -30,7 +30,7 @@ import { runGeneratorInExecutionContext, type ModelExecutionContext } from '@ida
  * cannot throw and that `channelType`/`container` cannot be smuggled through
  * as non-strings.
  */
-function readTurnOrigin(raw: unknown, channelId: string): TurnOrigin | undefined {
+export function readTurnOrigin(raw: unknown, channelId: string): TurnOrigin | undefined {
   if (raw === null || typeof raw !== 'object') return undefined;
   const candidate = raw as Record<string, unknown>;
 

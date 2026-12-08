@@ -8,6 +8,7 @@
 // reviewer on the single-tier operator API), 'private' ones only to their author.
 // Write paths (POST/PUT/DELETE) are author-only on user-source templates.
 
+import { publisherOf } from './workflowPublisher.js';
 import type { Request, RequestHandler, Response, Router } from 'express';
 
 import {
@@ -544,11 +545,4 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
       res.status(500).json({ code: 'conductor.save_as_template_failed', message: errMsg(err) });
     }
   });
-}
-
-/** ADR 0424 §9 — the account that saves a version: the session's `users.id`
- *  when it is a uuid (the column's type), else nobody (null). */
-function publisherOf(req: Request): string | null {
-  const uid = req.session?.uid;
-  return typeof uid === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uid) ? uid : null;
 }

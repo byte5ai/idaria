@@ -113,6 +113,6 @@ export async function peopleEgressDecision(
     fieldClasses: await state.resolveFieldClasses(),
     ...(reachableSystems !== undefined ? { reachableSystems } : {}),
     // ADR 0424 §10 — a scope label reaches the people only when they hold it.
-    ...(await scopeEgressFor(state.labels, 'people')),
+    ...(await scopeEgressFor(state.labels)),
   });
 }

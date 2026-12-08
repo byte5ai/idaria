@@ -4639,7 +4639,7 @@ export class Orchestrator {
    */
   public async cliDiscretionTurnFields(
     input: ChatTurnInput,
-  ): Promise<Pick<TurnContextValue, 'discretion' | 'audienceFloor' | 'consultation' | 'callAudience'>> {
+  ): Promise<Pick<TurnContextValue, 'discretion' | 'audienceFloor' | 'consultation'>> {
     const parent = turnContext.current();
     const turnOwner = await resolveTurnOwnerIdentity(this.identityGraph, input, this.identityDirectory?.());
     const runTraceUserId = await resolveRunTraceOwner(
@@ -4657,7 +4657,6 @@ export class Orchestrator {
     // colleague counts as connected.
     return {
       ...floorFields,
-      callAudience,
       ...(await this.withTeamRoom(this.discretionTurnFields(input, parent, turnOwner.idariaUserId, floorFields.audienceFloor), input)),
     };
   }
@@ -6141,8 +6140,9 @@ export class Orchestrator {
     parent: TurnContextValue | undefined,
     accountUserId: string | undefined,
   ): CallAudience {
+    // A consulted agent's turn finds the asking turn's audience stated by the
+    // consultation broker, from the kernel's record (never the turn scope).
     const stated = statedRunAudience();
-    const inherited = isConsultationRunOf(this.agentId) ? parent?.callAudience : undefined;
     const routed = currentRoutedSender();
     return callAudienceForTurn({
       input,
@@ -6150,7 +6150,6 @@ export class Orchestrator {
       ...(routed?.principal ? { routedPrincipal: routed.principal } : {}),
       ...(parent?.chatParticipants ? { participants: parent.chatParticipants } : {}),
       ...(stated ? { stated } : {}),
-      ...(inherited ? { inherited } : {}),
     });
   }
 
@@ -6595,7 +6594,6 @@ export class Orchestrator {
         // unattended inside the turn.
         ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
         ...floorFields,
-        callAudience,
         ...(privacyHandle ? { privacyHandle } : {}),
         ...(parent?.captureRawToolResult
           ? { captureRawToolResult: parent.captureRawToolResult }
@@ -8788,7 +8786,6 @@ export class Orchestrator {
       // call; it carried no floor at all before, so every guard stood down
       // on exactly the turns that have an audience.
       ...streamFloorFields,
-      callAudience,
       // W3-A / W4-1 — see the matching `turnContext.run` above.
       ...(mcpUserKey ? { mcpUserKey } : {}),
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
@@ -12682,14 +12679,6 @@ export class Orchestrator {
   }
 
   /**
-   * Spec 2042 §5.11 — the system a tool belongs to (its plugin, or the MCP
-   * server) and what the runtime itself knows of its effect: `write` for a
-   * declared write capability or an MCP tool without `readOnlyHint`, `read`
-   * for an MCP tool with it, else `unknown` (refined from the plugin's
-   * manifest at the egress). Kernel tools belong to no system, unless they
-   * declare one (`kernelSystem`, #2319).
-   */
-  /**
    * ADR 0424 §10 — the scope labels of the running turn against a tool call,
    * for the subscription-CLI loopback dispatcher (`ToolDispatchService`).
    * The refusal text, or `undefined` when the call may run.
@@ -12698,6 +12687,14 @@ export class Orchestrator {
     return guardScopeLabelsAtTool(this.discretion, name, this.toolSystemOf(name, input));
   }
 
+  /**
+   * Spec 2042 §5.11 — the system a tool belongs to (its plugin, or the MCP
+   * server) and what the runtime itself knows of its effect: `write` for a
+   * declared write capability or an MCP tool without `readOnlyHint`, `read`
+   * for an MCP tool with it, else `unknown` (refined from the plugin's
+   * manifest at the egress). Kernel tools belong to no system, unless they
+   * declare one (`kernelSystem`, #2319).
+   */
   private toolSystemOf(name: string, input?: unknown): ToolSystem | undefined {
     const native = this.nativeTools.get(name);
     if (native?.agentId !== undefined) {

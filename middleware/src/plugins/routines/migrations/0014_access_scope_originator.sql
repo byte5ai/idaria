@@ -1,3 +1,7 @@
+-- ADR 0424 — access scopes in routine runs. Additive and idempotent
+-- (ADD COLUMN IF NOT EXISTS): applying it twice changes nothing, and rows
+-- written before it read as "no originator" / "not scoped".
+--
 -- ADR 0424 §9 — the originator of a routine: the person in whose turn it was
 -- created, from the kernel's record of that turn (an account id, a routing
 -- principal, an Entra object id with the tenant the channel verified; or the

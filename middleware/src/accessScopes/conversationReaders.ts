@@ -4,11 +4,13 @@
  * triggered run carries is resolved here, never a list frozen at its start.
  *
  * Only a roster the channel reports as complete counts: a member left off a
- * partial list would read what was never theirs. Bots are not readers.
+ * partial list would read what was never theirs. Bots are not readers. A
+ * person is named exactly as in a turn of that conversation
+ * (`participantRoutingPrincipal`), so one binding answers both.
  */
 
-import { channelUserPrincipal, rosterStatusOf, type ConversationRoster } from '@idaria/channel-sdk';
-import type { ReaderIdentity } from '@idaria/orchestrator';
+import { rosterStatusOf, type ConversationRoster } from '@idaria/channel-sdk';
+import { CHANNEL_KIND_BY_ORIGIN, participantRoutingPrincipal, type ReaderIdentity } from '@idaria/orchestrator';
 
 export type RosterReader = (
   channelType: string,
@@ -26,10 +28,21 @@ export function createScopeConversationReaders(deps: {
       if (!roster || rosterStatusOf(roster) !== 'complete') return undefined;
       const humans = roster.participants.filter((participant) => participant.isBot !== true);
       if (humans.length === 0) return undefined;
+      const channelKind = CHANNEL_KIND_BY_ORIGIN[channelType];
       return humans.map((participant): ReaderIdentity => {
-        const objectId = channelType === 'teams' ? participant.externalId?.toLowerCase() : undefined;
+        const objectId = channelKind === 'teams' ? participant.externalId?.toLowerCase() : undefined;
+        const principal = participantRoutingPrincipal(
+          {
+            channelUserId: participant.userRef.id,
+            aadObjectId: participant.externalId ?? null,
+            displayName: participant.userRef.displayName ?? '',
+            email: participant.userRef.email ?? null,
+            userPrincipalName: participant.userPrincipalName ?? null,
+          },
+          channelKind,
+        );
         return {
-          principal: channelUserPrincipal(participant.userRef),
+          ...(principal ? { principal } : {}),
           ...(objectId ? { entraObjectId: objectId } : {}),
         };
       });

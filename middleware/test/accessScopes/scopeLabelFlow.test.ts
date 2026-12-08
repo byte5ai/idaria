@@ -35,9 +35,6 @@ void describe('ADR 0424 — the access_scope label', () => {
     assert.equal(checkFlow(labels, { kind: 'people', readers: EVERYONE, accessScopes: { held: new Set([CAP]) } }).allowed, true);
   });
 
-  void it('passes into the destination an unattended run’s originator fixed', () => {
-    assert.equal(checkFlow(labels, { kind: 'people', readers: EVERYONE, originatorDestination: true }).allowed, true);
-  });
 
   void it('reaches another agent only when the readers it answers to hold the scope', () => {
     const base = { kind: 'agent' as const, agentId: 'b', grantedSystems: new Set<string>(), readers: EVERYONE };

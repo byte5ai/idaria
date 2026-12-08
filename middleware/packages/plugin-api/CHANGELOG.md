@@ -16,6 +16,8 @@ No type change. The first kernel with this version **enforces access scopes at r
 tools** (ADR 0424) and publishes `ctx.accessScopes` to a plugin that declares a scope: the one
 feature test. A plugin that uses scopes sets `compat.core` to `>=1.130.0`; a kernel from 1.126.0 up to 1.129.x
 refuses its scoped registrations, so it never runs unchecked there.
+`ctx.accessScopes.turnAudienceHolds` answering `held` now also labels the running turn with
+the scope (documented on the method).
 
 ## 1.126.0 — 2026-12-08
 

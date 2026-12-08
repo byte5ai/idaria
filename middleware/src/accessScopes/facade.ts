@@ -10,7 +10,7 @@
  */
 
 import type { AccessScopesAccessor, RouteScopeCheck, TurnScopeCheck } from '@idaria/plugin-api';
-import { checkToolAccessScope } from '@idaria/orchestrator';
+import { checkToolAccessScope, markScopedResult } from '@idaria/orchestrator';
 
 import type { AccessScopeResolver } from './accessScopeResolver.js';
 import { routeCallerRecordOf } from './routeAccess.js';
@@ -46,6 +46,9 @@ export function accessScopesFacadeFor(pluginId: string): AccessScopesAccessor | 
       if (!resolver?.declares(pluginId, scopeId)) return { outcome: 'refused', reason: 'unknown_scope' };
       const check = await checkToolAccessScope(pluginId, scopeId, undefined);
       if (check.outcome === 'refused') return check;
+      // ADR 0424 §10 — `held` means the plugin serves that scope's data now:
+      // the turn carries its label from here on, as after a scoped tool.
+      markScopedResult(pluginId, scopeId);
       return check.by === 'readers'
         ? { outcome: 'held', by: 'readers' }
         : { outcome: 'held', by: 'originator', run: check.run };

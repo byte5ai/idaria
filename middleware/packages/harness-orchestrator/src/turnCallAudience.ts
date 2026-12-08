@@ -4,7 +4,8 @@
  *
  *  1. A run a kernel entry point stated (routine, trigger, workflow step,
  *     channel-triggered run): its audience.
- *  2. A consulted agent: the audience of the turn that asked.
+ *  2. A consulted agent: the audience of the turn that asked, stated by the
+ *     consultation broker from the kernel's record of that turn.
  *  3. A call with an API key (the public API channel): an unattended run
  *     whose originator is the key's owner.
  *  4. A web chat turn: its account.
@@ -29,12 +30,13 @@ export interface TurnCallAudienceInput {
   readonly routedPrincipal?: string;
   /** The conversation's roster, when the channel installed one. */
   readonly participants?: ChatParticipantsProvider;
-  /** What a kernel entry point stated around the turn. */
+  /** What a kernel entry point (or the consultation broker, for a consulted
+   *  agent) stated around the turn. */
   readonly stated?: CallAudience;
-  /** For a consulted agent: the asking turn's audience. */
-  readonly inherited?: CallAudience;
 }
 
+/** `CHANNEL_KEY_PREFIX` of the public API channel (`key:<id>`), restated:
+ *  this package does not depend on the channel. */
 const API_KEY_SCOPE_PREFIX = 'key:';
 
 /** The Entra tenant the Teams channel verified for the activity (TurnOrigin). */
@@ -60,7 +62,6 @@ const NOBODY: CallAudience = { kind: 'readers', readers: () => Promise.resolve(u
 export function callAudienceForTurn(opts: TurnCallAudienceInput): CallAudience {
   const { input } = opts;
   if (opts.stated) return opts.stated;
-  if (opts.inherited) return opts.inherited;
 
   const origin = input.origin;
   if (origin?.channelType === 'api' || input.channelIdentity?.channelKind === 'api') {

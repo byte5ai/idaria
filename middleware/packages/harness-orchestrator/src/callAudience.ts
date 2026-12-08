@@ -53,4 +53,10 @@ export type CallAudience =
       readonly ref?: string;
       /** Absent: not on record, so no scope is held. */
       readonly originator?: RunOriginator;
+    }
+  | {
+      /** Work where no scope may be held, for a reason the kernel states
+       *  (`why`, for the log): a workflow run while its state carries no labels. */
+      readonly kind: 'closed';
+      readonly why: string;
     };
