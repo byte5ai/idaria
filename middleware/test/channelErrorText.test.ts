@@ -111,13 +111,13 @@ describe('channel error text bound (ADR-0406)', () => {
       status: 'unknown',
       statusCode: 'forbidden',
       statusDetail: `{"error":"Authorization_RequestDenied","token":"${MARKER}"}`,
-    } as ConversationRoster;
+    } as unknown as ConversationRoster;
     const provider = { channelType: 'teams', getRoster: async () => next } as unknown as ConversationRosterProvider;
     registry.register('teams-plugin', provider);
     const roster = await registry.getRoster('teams', 'c1');
     assert.equal(roster?.statusDetail, 'the channel reported forbidden');
     assert.equal(roster?.statusCode, 'forbidden');
-    next = { participants: [], status: 'partial', statusDetail: 'paged read stopped at 500 (HTTP 429)' } as ConversationRoster;
+    next = { participants: [], status: 'partial', statusDetail: 'paged read stopped at 500 (HTTP 429)' } as unknown as ConversationRoster;
     assert.equal((await registry.getRoster('teams', 'c1'))?.statusDetail, 'paged read stopped at 500 (HTTP 429)');
   });
 

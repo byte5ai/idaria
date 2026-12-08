@@ -268,19 +268,19 @@ describe('own-identity sends', () => {
       // A platform error body passed on as the message: withheld, the code stays.
       nextOutcome = {
         outcome: 'unreachable',
-        code: 'forbidden',
+        code: 'blocked',
         message: '{"error":{"code":"Forbidden","message":"token sk-MARKER-123 for https://graph.example.invalid/v1"}}',
       };
-      assert.deepEqual(await post(), { outcome: 'unreachable', code: 'forbidden', message: 'the channel reported forbidden' });
+      assert.deepEqual(await post(), { outcome: 'unreachable', code: 'blocked', message: 'the channel reported blocked' });
       // A long multi-line sentence: one line, cut at 300 characters.
-      nextOutcome = { outcome: 'unreachable', code: 'rate_limited', message: `slow down\n${'x'.repeat(400)}` };
+      nextOutcome = { outcome: 'unreachable', code: 'channel_error', message: `slow down\n${'x'.repeat(400)}` };
       const long = await post();
-      assert.equal(long.outcome === 'unreachable' && long.code, 'rate_limited');
+      assert.equal(long.outcome === 'unreachable' && long.code, 'channel_error');
       const text = long.outcome === 'unreachable' ? long.message : '';
       assert.equal(text.length, 300);
       assert.ok(!text.includes('\n'));
       // A code that is prose is replaced.
-      nextOutcome = { outcome: 'unreachable', code: 'Bearer abc def', message: 'no' };
+      nextOutcome = { outcome: 'unreachable', code: 'Bearer abc def' as never, message: 'no' };
       assert.deepEqual(await post(), { outcome: 'unreachable', code: 'channel_error', message: 'no' });
     });
 
