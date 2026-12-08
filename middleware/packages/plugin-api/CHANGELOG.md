@@ -10,6 +10,16 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 1.122.0 — 2026-12-08
+
+Additive (ADR 0413): `AgentEnvelope.holdsPlugin?: (pluginId: string) => boolean`.
+
+- A system module that works for an agent (the canvas presentation helper) asks whether the
+  agent holds a plugin, with the same answer as the grant check of one of that plugin's tools.
+  The canvas helper uses it to show a missing `@idaria/canvas-publish` grant instead of an empty
+  canvas.
+- Optional: an older kernel does not set it, and a caller treats its absence as "unknown".
+
 ## 1.121.0 — 2026-12-07
 
 Additive (ADR 0405 decision 2): two symbols move here from `@idaria/diagrams`, a kernel

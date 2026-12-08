@@ -22,7 +22,11 @@ export interface AgentEnvelopeSource<TAgent> {
   getById(agentId: string):
     | {
         readonly agent: { readonly id: string; readonly status: string };
-        readonly built: { readonly bundle: { readonly agent: TAgent } };
+        readonly built: {
+          readonly bundle: { readonly agent: TAgent };
+          /** ADR 0393 / ADR 0413 — the grant check of the agent's own orchestrator. */
+          readonly orchestrator: { holdsPlugin(pluginId: string): boolean };
+        };
       }
     | undefined;
 }
@@ -43,7 +47,20 @@ export function createAgentEnvelopeResolver<TAgent>(
       if (typeof agentId !== 'string' || agentId.trim().length === 0) return undefined;
       const active = source()?.getById(agentId);
       if (!active || active.agent.id !== agentId || active.agent.status !== 'enabled') return undefined;
-      return { agentId: active.agent.id, agent: active.built.bundle.agent };
+      return {
+        agentId: active.agent.id,
+        agent: active.built.bundle.agent,
+        // ADR 0413 — looked up again on every call: a grant change rebuilds
+        // the agent, so the orchestrator of this lookup may be stale. An agent
+        // that cannot serve any more holds nothing; the instance default
+        // (ADR 0366) answers false for every plugin.
+        holdsPlugin: (pluginId: string): boolean => {
+          if (typeof pluginId !== 'string' || pluginId.length === 0) return false;
+          const current = source()?.getById(agentId);
+          if (!current || current.agent.id !== agentId || current.agent.status !== 'enabled') return false;
+          return current.built.orchestrator.holdsPlugin(pluginId);
+        },
+      };
     },
   };
 }
@@ -77,7 +94,11 @@ export function agentEnvelopeService<TAgent>(
       resolve(agentId: string): AgentEnvelope<TAgent> | undefined {
         const envelope = resolver.resolve(agentId);
         if (envelope === undefined) return undefined;
-        return Object.freeze({ agentId: envelope.agentId, agent: wrapAgent(envelope.agent, caller) });
+        return Object.freeze({
+          agentId: envelope.agentId,
+          agent: wrapAgent(envelope.agent, caller),
+          ...(envelope.holdsPlugin !== undefined ? { holdsPlugin: envelope.holdsPlugin } : {}),
+        });
       },
     });
   });

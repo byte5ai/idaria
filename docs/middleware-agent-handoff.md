@@ -1626,6 +1626,17 @@ Canvas-Orchestrator (PR-9, erster Consumer).
 > `uiOrchestrator*.test.ts` und die Canvas-Hälften der Fast-Path-/Privacy-Tests)
 > liegen dort unter `packages/ui-orchestrator/test/`.
 
+> **Stand 2026-12-08 (ADR 0413, idaria#2510): Canvas-Publish ist ein Grant.** Ein
+> System-Modul bringt keine modellseitigen Tools, weil nur Capability-Plugins gegrantet
+> werden können. `canvas_publish_rows`/`_choice`/`_lumen` (Namen unverändert) registriert ab
+> `ui-orchestrator` 0.7.0 das Capability-Plugin `@idaria/canvas-publish` (kind `tool`, gleiches
+> Repo); es leitet an den Service `canvasPublish@1` des Helpers weiter, der Handler, Privacy-
+> Auflösung und Provenance hält. Der Agent eines Canvas braucht den Grant; ohne ihn meldet
+> `AgentEnvelope.holdsPlugin('@idaria/canvas-publish')` (plugin-api 1.122.0) `false`, und der
+> Helper antwortet als Chat mit Hinweis statt leerem Canvas. `ctx.tools.register` eines
+> System-Moduls bleibt registriert und wird einmal pro Plugin und Tool geloggt
+> (`src/platform/systemModuleTools.ts`).
+
 Neues Plugin-Package `packages/idaria-ui-orchestrator/` (`@idaria/ui-orchestrator`,
 `kind: extension`) — wird vom `builtInPackageStore` automatisch entdeckt (jeder
 `packages/*`-Ordner mit gültiger `manifest.yaml`), **kein Boot-Edit nötig**. Es

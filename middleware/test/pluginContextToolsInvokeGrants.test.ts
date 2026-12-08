@@ -852,3 +852,34 @@ describe('ADR-0407 — a kernel capability the operator granted the plugin', () 
     assert.ok(warnings.some((l) => /grant read for '@acme\/caller' failed: database down/.test(l)), warnings.join('\n'));
   });
 });
+
+describe('ADR 0413 — a system module brings no model-facing tools', () => {
+  const SM_TOOL = 'adr0413_system_module_tool';
+  const register = (h: Harness, name: string): void => {
+    const fn = h.ctx.tools.register;
+    assert.ok(fn, 'ctx.tools.register must be present');
+    fn({ name, description: name, input_schema: { type: 'object', properties: {} } }, async () => `${name}: ok`);
+  };
+
+  it('keeps the registration, names it once, and offers the tool to no agent that does not hold the module', async () => {
+    const h = harness({ kind: 'system-module' });
+    const warnings = await capturingWarnings(async () => {
+      register(h, SM_TOOL);
+    });
+    assert.ok(h.nativeToolRegistry.get(SM_TOOL), 'published system modules keep their registration');
+    assert.equal(warnings.filter((l) => l.includes(SM_TOOL) && /ADR 0413/.test(l)).length, 1, warnings.join('\n'));
+    // its own tool stays callable for the module (ui-orchestrator ≤ 0.6.x)
+    assert.equal(await h.invoke(SM_TOOL), `${SM_TOOL}: ok`);
+    // an agent's grant set never holds a system module (`not_a_capability_plugin`)
+    assert.equal(h.grantsOf('stranger').isToolGranted(SM_TOOL, CALLER), false);
+    assert.equal(h.grantsOf(DEFAULT_SLUG).isToolGranted(SM_TOOL, CALLER), false);
+  });
+
+  it('says nothing for a capability plugin', async () => {
+    const h = harness({ kind: 'tool' });
+    const warnings = await capturingWarnings(async () => {
+      register(h, `${SM_TOOL}_capability`);
+    });
+    assert.deepEqual(warnings.filter((l) => /ADR 0413/.test(l)), []);
+  });
+});

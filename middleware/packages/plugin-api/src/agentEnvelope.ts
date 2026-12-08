@@ -23,6 +23,16 @@ export interface AgentEnvelope<TAgent = unknown> {
   readonly agentId: string;
   /** runs turns in that agent's envelope */
   readonly agent: TAgent;
+  /**
+   * ADR 0413 — whether this agent holds the plugin `pluginId` right now: the
+   * same answer as the grant check of one of the plugin's tools (ADR 0393,
+   * ADR 0366: the instance default agent holds none). A system module whose
+   * model-facing tools ship in a capability plugin asks this before it starts
+   * work that needs those tools, so a missing grant is shown instead of an
+   * empty result. Read live on every call. Optional: kernels before plugin-api
+   * 1.122.0 do not set it.
+   */
+  readonly holdsPlugin?: (pluginId: string) => boolean;
 }
 
 export interface AgentEnvelopeResolver<TAgent = unknown> {

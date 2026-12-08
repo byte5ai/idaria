@@ -126,6 +126,7 @@ import {
 } from './memoryAccessor.js';
 import { SCRATCH_DIR } from './paths.js';
 import { assertMayRegisterToolName } from './reservedKernelToolNames.js';
+import { warnSystemModuleTool } from './systemModuleTools.js';
 import {
   BOUNDED_GRAPH_SERVICE_NAMES,
   boundGraphService,
@@ -768,6 +769,8 @@ export function createPluginContext(
   const tools: ToolsAccessor = {
     register(spec, handler, options) {
       assertMayRegisterToolName(agentId, spec.name, bundled, 'register');
+      // ADR 0413 — a system module's model-facing tool reaches no agent; say so.
+      warnSystemModuleTool(catalogEntry?.plugin.kind, agentId, spec.name);
       // OB-77 — domain priority: spec-level override (rare, plugins
       // contributing tools across domains) > manifest-level (`ctx.domain`).
       // Always defined here because `domain` is non-optional on PluginContext.
