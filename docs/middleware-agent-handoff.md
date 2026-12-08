@@ -10799,6 +10799,12 @@ key)` pro Datei, `registerDeleter` beim Aktivieren. Chat-Löschen (`DELETE /api/
 Purge-Achse User und All geben frei (refcounted); Preview-Feld `generatedFileCount`, Result
 `generatedFilesDeleted`, Warnung `generated_files_pending`.
 
+Direktnachrichten-Protokoll (ADR-0420, #2614): Die Achse User zählt und löscht die Zeilen der
+Person in `operator_direct_sends` (über ihre Teams-Identitäten und das Verzeichnis). Preview-Feld
+`directSendCount`, Result `directSendsDeleted`; beide nur, wenn das Protokoll gezählt wurde (Achse
+User, Identitäten auflistbar). Fehlt ein Feld, wurde nicht gezählt (nicht „0“). Kann der Kernel
+die Identitäten nicht auflisten, steht `direct_sends` in der Warnung `user_layers_unsupported`.
+
 **Ohne Eigentümer** (`GET|DELETE /api/v1/admin/memory/ownerless[/:id]`, ADR-0185, #1829/#1831,
 gleiches Gate): listet `MemorableKnowledge` mit leerem `acl_owners` (Scratch-Reaper, Regeln) und
 löscht einen Eintrag einzeln — `admin_audit` `memory.ownerless_delete` vorher (Fehler → 500,

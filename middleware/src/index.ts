@@ -5346,7 +5346,9 @@ async function main(): Promise<void> {
               };
             })(),
           }
-        : graphPool
+        : // A send log exists (Postgres) but the person's channel identities
+          // cannot be listed: named in `user_layers_unsupported`, not claimed.
+          directoryStore || graphPool
           ? { directSends: 'unsupported' as const }
           : {}),
       seedDir: config.MEMORY_SEED_DIR,

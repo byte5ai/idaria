@@ -201,7 +201,7 @@ describe('memory purge, axis "User", as an erasure', () => {
   it('ADR-0420 — preview and purge report the rows of the direct-send log', async () => {
     const purgedFor: string[] = [];
     const directSends = {
-      count: (id: string) => Promise.resolve(id === '' ? 0 : 3),
+      count: () => Promise.resolve(3),
       purge: (id: string) => {
         purgedFor.push(id);
         return Promise.resolve(3);
