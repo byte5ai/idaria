@@ -98,7 +98,9 @@ export function checkDirectMessagesRequest(
       message: `agent '${id}' does not declare ${undeclared.join(', ')} in permissions.direct_messages — consent cannot exceed the declaration`,
     };
   }
-  const unknownAgents = deps.agentExists ? request.agentSlugs.filter((slug) => !deps.agentExists?.(slug)) : [];
+  // Without a way to check agents, every agent is unknown (fail closed).
+  const agentExists = deps.agentExists ?? ((): boolean => false);
+  const unknownAgents = request.agentSlugs.filter((slug) => !agentExists(slug));
   if (unknownAgents.length > 0) {
     return {
       status: 400,

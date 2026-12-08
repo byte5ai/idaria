@@ -92,14 +92,19 @@ export interface SendLogStore {
   list(pluginId: string, query: SendLogListQuery): Promise<OperatorDirectSendRecordView[]>;
   /** User purge (ADR-0186): every row of these people. */
   deleteForPeople(personIds: readonly string[]): Promise<number>;
+  /** Purge preview: how many rows these people have. */
+  countForPeople(personIds: readonly string[]): Promise<number>;
   /** Retention: rows decided before `cutoff`. */
   pruneDecidedBefore(cutoff: Date): Promise<number>;
 }
 
-/** One row as the operator's list shows it: the contract record plus the dry-run mark. */
+/** One row as the operator's list shows it: the contract record plus the
+ *  dry-run mark, and `replayed` for a request answered from an earlier
+ *  delivery with the same key (nothing was sent again). */
 export interface OperatorDirectSendRecordView extends Omit<OperatorDirectSendRecord, 'outcome'> {
   readonly outcome: OperatorDirectSendRecord['outcome'] | 'would_deliver' | 'sending';
   readonly dryRun: boolean;
+  readonly replayed?: true;
 }
 
 interface HeldRow {
@@ -139,15 +144,27 @@ async function findHeldWith(db: Queryable, pluginId: string, keyHash: string): P
   return result.rows[0] ? toHeld(result.rows[0]) : undefined;
 }
 
+/**
+ * Unreachable codes a channel answers. A real row with one of them was handed
+ * to the channel, so it counts toward the rate per minute (it cost the channel
+ * a call), though not toward the daily limits, which count what may have
+ * arrived (`key_held`). `user_not_found` is also the kernel's answer for a
+ * person without a channel identity, before any call: counting that too errs
+ * toward fewer sends, never more.
+ */
+export const CHANNEL_ANSWER_CODES: readonly string[] = ['user_not_found', 'app_not_installed', 'blocked', 'channel_error'];
+
 async function countsWith(db: Queryable, input: Parameters<SendLogTx['counts']>[0]): Promise<SendCounts> {
   const result = await db.query<{ recipient_today: string; total_today: string; last_minute: string }>(
     `SELECT
-       count(*) FILTER (WHERE agent_slug = $2 AND person_id = $3 AND decided_at >= $4) AS recipient_today,
-       count(*) FILTER (WHERE decided_at >= $4) AS total_today,
+       count(*) FILTER (WHERE key_held AND agent_slug = $2 AND person_id = $3 AND decided_at >= $4) AS recipient_today,
+       count(*) FILTER (WHERE key_held AND decided_at >= $4) AS total_today,
        count(*) FILTER (WHERE decided_at >= $5) AS last_minute
        FROM operator_direct_sends
-      WHERE plugin_id = $1 AND key_held AND decided_at >= LEAST($4::timestamptz, $5::timestamptz)`,
-    [input.pluginId, input.agentSlug, input.personId, input.dayStart, input.minuteStart],
+      WHERE plugin_id = $1 AND NOT dry_run
+        AND (key_held OR (outcome = 'unreachable' AND code = ANY($6::text[])))
+        AND decided_at >= LEAST($4::timestamptz, $5::timestamptz)`,
+    [input.pluginId, input.agentSlug, input.personId, input.dayStart, input.minuteStart, CHANNEL_ANSWER_CODES],
   );
   const row = result.rows[0];
   return {
@@ -194,6 +211,7 @@ interface ListRow {
   message_id: string | null;
   correlation: OperatorDirectSendCorrelation | null;
   dry_run: boolean;
+  key_held: boolean;
 }
 
 export class PostgresSendLogStore implements SendLogStore {
@@ -256,7 +274,7 @@ export class PostgresSendLogStore implements SendLogStore {
 
   async list(pluginId: string, query: SendLogListQuery): Promise<OperatorDirectSendRecordView[]> {
     const result = await this.pool.query<ListRow>(
-      `SELECT id, agent_slug, channel_type, person_id, decided_at, outcome, code, message_id, correlation, dry_run
+      `SELECT id, agent_slug, channel_type, person_id, decided_at, outcome, code, message_id, correlation, dry_run, key_held
          FROM operator_direct_sends
         WHERE plugin_id = $1 AND ($2::timestamptz IS NULL OR decided_at < $2)
         ORDER BY decided_at DESC, id DESC
@@ -274,7 +292,17 @@ export class PostgresSendLogStore implements SendLogStore {
       ...(row.message_id ? { messageId: row.message_id } : {}),
       ...(row.correlation ? { correlation: row.correlation } : {}),
       dryRun: row.dry_run,
+      ...(row.outcome === 'delivered' && !row.key_held ? { replayed: true as const } : {}),
     }));
+  }
+
+  async countForPeople(personIds: readonly string[]): Promise<number> {
+    if (personIds.length === 0) return 0;
+    const result = await this.pool.query<{ n: string }>(
+      `SELECT count(*) AS n FROM operator_direct_sends WHERE person_id = ANY($1::uuid[])`,
+      [[...personIds]],
+    );
+    return Number(result.rows[0]?.n ?? 0);
   }
 
   async deleteForPeople(personIds: readonly string[]): Promise<number> {
@@ -317,6 +345,7 @@ export function createLazySendLogStore(getPool: () => Pool | undefined): SendLog
     settle: (id, settlement) => lazy((s) => s.settle(id, settlement)),
     list: (pluginId, query) => lazy((s) => s.list(pluginId, query)),
     deleteForPeople: (personIds) => lazy((s) => s.deleteForPeople(personIds)),
+    countForPeople: (personIds) => lazy((s) => s.countForPeople(personIds)),
     pruneDecidedBefore: (cutoff) => lazy((s) => s.pruneDecidedBefore(cutoff)),
   };
 }

@@ -71,7 +71,12 @@ function memoryGrantStore(grants: Map<string, DirectMessageGrant>): DirectMessag
 }
 
 async function makeHarness(
-  opts: { declared?: { channels: string[]; reason: string } | null; noStore?: boolean; sendLog?: SendLogStore } = {},
+  opts: {
+    declared?: { channels: string[]; reason: string } | null;
+    noStore?: boolean;
+    sendLog?: SendLogStore;
+    noAgentCheck?: boolean;
+  } = {},
 ): Promise<Harness> {
   const registry = new InMemoryInstalledRegistry();
   await registry.register({
@@ -105,7 +110,7 @@ async function makeHarness(
         opts.declared === undefined ? { channels: ['teams'], reason: 'Belege nachfordern' } : opts.declared,
       ),
       ...(opts.noStore ? {} : { directMessageGrantStore: memoryGrantStore(grants) }),
-      agentExists: (slug: string) => slug === 'belegbert',
+      ...(opts.noAgentCheck ? {} : { agentExists: (slug: string) => slug === 'belegbert' }),
       knownPersonIds: (ids: readonly string[]) => Promise.resolve(new Set(ids.filter((id) => id === ANNA))),
       ...(opts.sendLog ? { operatorDirectSendLog: opts.sendLog } : {}),
       audit: {
@@ -245,6 +250,16 @@ void describe('ADR-0420 — direct messages on the consent surface', () => {
       assert.equal(h.auditRows.length, 0);
     } finally {
       await h.close();
+    }
+    // #2590 — without a way to check agents, every agent is unknown.
+    const blind = await makeHarness({ noAgentCheck: true });
+    try {
+      const res = await put(blind, { direct_messages: LIST_POLICY });
+      assert.equal(res.status, 400);
+      assert.equal(((await res.json()) as { code: string }).code, 'runtime.direct_messages_unknown_agent');
+      assert.equal(blind.grants.size, 0);
+    } finally {
+      await blind.close();
     }
   });
 

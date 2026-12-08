@@ -49,6 +49,11 @@ const PURPOSE_SHAPE = new RegExp(OPERATOR_DIRECT_SEND_PURPOSE_PATTERN);
 /** Control characters except tab and line feed. */
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b-\u001f\u007f]/g;
+/** Zero-width and bidirectional formatting characters (U+200B–200F,
+ *  U+202A–202E, U+2066–2069). */
+const INVISIBLE_FORMATTING = /[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g;
+/** What Markdown or Teams' mention markup could read as formatting. */
+const MARKUP_CHARACTERS = /[\\`*_~[\]()#<>|!]/g;
 
 type RefusalCode = Extract<OperatorDirectSendOutcome, { outcome: 'refused' }>['code'];
 type UnreachableCode = Extract<OperatorDirectSendOutcome, { outcome: 'unreachable' }>['code'];
@@ -128,10 +133,22 @@ interface ValidRequest {
   readonly correlation: OperatorDirectSendCorrelation | undefined;
 }
 
-/** Plain text as the kernel sends it: no control characters, no mentions,
- *  no attachments, no card; line breaks stay. */
+/** Plain text as the kernel sends it: no control characters, no
+ *  bidirectional overrides or zero-width characters (which could hide or
+ *  reorder what the person reads), no mentions, no attachments, no card;
+ *  line breaks stay. */
 function plainText(text: string): string {
-  return text.replace(CONTROL_CHARACTERS, '');
+  return text.replace(CONTROL_CHARACTERS, '').replace(INVISIBLE_FORMATTING, '');
+}
+
+/**
+ * The text as the channel gets it: every character Markdown (and Teams'
+ * `<at>` mention markup) reads is escaped, so the channel shows the text as
+ * written — no masked link, no emphasis, no mention — even where it renders
+ * Markdown by default.
+ */
+export function escapeMarkup(text: string): string {
+  return text.replace(MARKUP_CHARACTERS, (character) => `\\${character}`);
 }
 
 function validate(
@@ -260,6 +277,12 @@ export function createOperatorDirectSendService(
     if (!deps.grants) return 'unavailable';
     try {
       const grant = await deps.grants.get(pluginId);
+      if (grant && grant.policy === undefined) {
+        // A grant exists but its stored policy is not valid: the operator meant
+        // something, the kernel cannot tell what. Not `not_granted`.
+        deps.log(`[operator-direct-send] the stored policy of '${pluginId}' is not readable — answering unavailable`);
+        return 'unavailable';
+      }
       return { policy: effectivePolicy(grant?.policy, declaration) };
     } catch (err) {
       deps.log(
@@ -270,7 +293,8 @@ export function createOperatorDirectSendService(
   }
 
   async function record(request: ValidRequest, outcome: OperatorDirectSendOutcome): Promise<void> {
-    if (!deps.sendLog || outcome.outcome === 'delivered') return;
+    // A first delivery is the reservation row itself; a replay is logged.
+    if (!deps.sendLog || (outcome.outcome === 'delivered' && !outcome.replayed)) return;
     const row: NewSendRow = {
       pluginId,
       agentSlug: request.agentSlug,
@@ -306,7 +330,7 @@ export function createOperatorDirectSendService(
       };
     }
     const read = await readPolicy();
-    if (read === 'unavailable') return { outcome: refused('unavailable', 'the grant could not be read; nothing was sent') };
+    if (read === 'unavailable') return { outcome: refused('unavailable', 'the grant could not be read or is not valid; nothing was sent') };
     const policy = read.policy;
     if (!policy || !policy.channelTypes.includes(request.channelType)) {
       return { outcome: refused('not_granted', `the plugin holds no direct-message grant for '${request.channelType}'`) };
@@ -393,7 +417,9 @@ export function createOperatorDirectSendService(
       const held = await tx.findHeld(pluginId, keyHash);
       if (held) {
         const answer = answerHeld(held, requestHash, at);
-        if (answer !== 'stale') return { outcome: answer, recorded: true };
+        // A replay, `in_flight` or `idempotency_conflict` gets a row of its
+        // own (no key held), so the operator sees every request.
+        if (answer !== 'stale') return { outcome: answer, recorded: false };
         await tx.markOutcomeUnknown(held.id, 'outcome_unknown');
         deps.log(
           `[operator-direct-send] '${pluginId}': a reservation from ${held.decidedAt.toISOString()} never reported back — marked outcome_unknown, not resent`,
@@ -443,7 +469,7 @@ export function createOperatorDirectSendService(
       const marked = markOwnIdentityMessage(
         deps.disclosure,
         { agentSlug: request.agentSlug, channelType: request.channelType, target: `user:${principalId}` },
-        { text: request.text },
+        { text: escapeMarkup(request.text) },
         provider.supports,
       );
       try {

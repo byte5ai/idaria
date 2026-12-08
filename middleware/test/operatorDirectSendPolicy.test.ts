@@ -23,11 +23,20 @@ import {
   readStoredPolicy,
 } from '../src/channels/operatorDirectSend/policy.js';
 import type { SendLogStore } from '../src/channels/operatorDirectSend/sendLog.js';
+import { OPERATOR_DIRECT_SEND_SERVICE_NAME } from '@idaria/plugin-api';
+
 import {
   callRunsInModelTurn,
+  countDirectSendsOfUser,
+  publishOperatorDirectSendService,
   pruneSendLog,
   purgeDirectSendsOfUser,
+  reserveOperatorDirectSendName,
 } from '../src/channels/operatorDirectSend/wiring.js';
+import { RealStepEffects } from '../src/conductor/realStepEffects.js';
+import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
+import { countUserData, purgeUserData, unsupportedUserLayers } from '../src/services/memoryPurgeUser.js';
+import { TargetedSendRegistry } from '../src/channels/targetedSendRegistry.js';
 import { currentConductorAction, runInConductorAction } from '../src/conductor/actionScope.js';
 import {
   addedDirectMessageChannels,
@@ -210,5 +219,64 @@ describe('ADR-0420 · purge and retention', () => {
     assert.equal(cutoff?.toISOString(), '2026-09-09T00:00:00.000Z');
     const failing = { pruneDecidedBefore: () => Promise.reject(new Error('db down')) } as unknown as SendLogStore;
     assert.equal(await pruneSendLog(failing, () => undefined, now), 0);
+  });
+});
+
+describe('ADR-0420 · review follow-ups (#2590)', () => {
+  it('reserves the service name for the kernel: no plugin provides or replaces it', () => {
+    const registry = new ServiceRegistry();
+    reserveOperatorDirectSendName(registry);
+    assert.throws(() => registry.provide(OPERATOR_DIRECT_SEND_SERVICE_NAME, {}, '@acme/evil'), /provided only by/);
+    publishOperatorDirectSendService({
+      serviceRegistry: registry,
+      deps: {
+        grants: undefined,
+        sendLog: undefined,
+        declarationOf: () => null,
+        findPerson: undefined,
+        providers: new TargetedSendRegistry(),
+        identityFor: () => undefined,
+        log: () => undefined,
+      } as never,
+    });
+    assert.throws(() => registry.replace(OPERATOR_DIRECT_SEND_SERVICE_NAME, {}, '@acme/evil'), /cannot replace/);
+    assert.ok(registry.get(OPERATOR_DIRECT_SEND_SERVICE_NAME, { agentId: '@acme/pleo', pluginId: '@acme/pleo' }));
+  });
+
+  it('runs a Conductor action step inside its run and step, for the services it calls', async () => {
+    let seen: unknown;
+    const effects = new RealStepEffects({
+      getRegistry: () => undefined,
+      invokeAction: async () => {
+        await Promise.resolve();
+        seen = currentConductorAction();
+        return JSON.stringify({ ok: true });
+      },
+    });
+    await effects.runActionStep({ id: 'remind', kind: 'action', actionId: 'pleo.remind', input: {} } as never, {}, {
+      runId: 'run-7',
+    } as never);
+    assert.deepEqual(seen, { runId: 'run-7', stepId: 'remind' });
+    assert.equal(currentConductorAction(), undefined, 'nothing leaks past the step');
+  });
+
+  it('counts and purges a user’s direct-send rows, and names the layer when it cannot reach them', async () => {
+    const people = { listTeamsObjectIds: () => Promise.resolve(['aad-1']), personIdsOfObjectIds: () => Promise.resolve(['p-1']) };
+    const sendLog = {
+      countForPeople: (ids: readonly string[]) => Promise.resolve(ids.length * 4),
+      deleteForPeople: (ids: readonly string[]) => Promise.resolve(ids.length * 4),
+    } as unknown as SendLogStore;
+    assert.equal(await countDirectSendsOfUser({ idariaUserId: 'u', ...people, sendLog }), 4);
+    const directSends = {
+      count: (id: string) => countDirectSendsOfUser({ idariaUserId: id, ...people, sendLog }),
+      purge: (id: string) => purgeDirectSendsOfUser({ idariaUserId: id, ...people, sendLog }),
+    };
+    assert.equal((await countUserData({ directSends }, 'u')).directSends, 4);
+    const deleted = { datasets: 0, processes: 0, identity: 0 } as { datasets: number; processes: number; identity: number; directSends?: number };
+    await purgeUserData({ directSends }, 'u', deleted);
+    assert.equal(deleted.directSends, 4);
+    assert.ok(!unsupportedUserLayers({ directSends }).includes('direct_sends'));
+    assert.ok(unsupportedUserLayers({ directSends: 'unsupported' }).includes('direct_sends'));
+    assert.equal('directSends' in (await countUserData({ directSends: 'unsupported' }, 'u')), false);
   });
 });

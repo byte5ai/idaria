@@ -32,7 +32,9 @@ import {
   purgeUserData,
   resolveUserSelector,
   unsupportedUserLayers,
+  type DirectSendsPurge,
   type ResolvedPurgeUser,
+  type UserDataCounts,
 } from '../services/memoryPurgeUser.js';
 import type { GeneratedObjectFilter, GeneratedObjectsRegistry } from '../services/generatedObjects.js';
 
@@ -111,7 +113,7 @@ export interface MemoryPurgeDeps {
   processMemory?: () => ProcessMemoryService | undefined;
   /** ADR-0420 — the person's rows of the operator direct-send log go with a
    *  user purge (ADR-0186). */
-  purgeDirectSends?: (idariaUserId: string) => Promise<number>;
+  directSends?: DirectSendsPurge;
   /** #1986 (ADR-0187) — generated Office/Diagram files: the user axis
    *  releases the person's, axis `all` every record. */
   generatedObjects?: GeneratedObjectsRegistry;
@@ -353,7 +355,7 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
     return {
       ...(deps.knowledgeGraph ? { kg: deps.knowledgeGraph } : {}),
       ...(processMemory ? { processMemory } : {}),
-      ...(deps.purgeDirectSends ? { purgeDirectSends: deps.purgeDirectSends } : {}),
+      ...(deps.directSends ? { directSends: deps.directSends } : {}),
     };
   }
 
@@ -425,7 +427,7 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
       deleted.generatedPending = released.pending;
     }
     if (erasesUserData(plan)) {
-      const userData = { datasets: 0, processes: 0, identity: 0 };
+      const userData: UserDataCounts = { datasets: 0, processes: 0, identity: 0 };
       try {
         await purgeUserData(userDataDeps(), plan.user.idariaUserId, userData);
       } finally {
