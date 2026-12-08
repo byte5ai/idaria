@@ -4,10 +4,12 @@ import type { PoolClient } from 'pg';
  * ADR 0435 — what the `workflow` trigger reads from the stored runs, inside the
  * transaction that would create a follow-up (`ConductorRunStore.create({ admit })`).
  *
- * Version 1 needs no migration: at most one follow-up per (source run, target) is
- * held by a transaction-scoped advisory lock plus a lookup of an existing follow-up
- * by `trigger_source->>'sourceRunId'`; the rate is counted from the stored runs.
- * Transaction-scoped locks only — the database is pooled (no session state).
+ * At most one follow-up per (source run, target) is held by a transaction-scoped
+ * advisory lock plus a lookup of an existing follow-up by `trigger_source->>'sourceRunId'`;
+ * the unique key of conductor migration 0020 is the second line behind it. The rate is
+ * counted from the stored runs. Both reads use the partial indexes of migration 0020
+ * (`WHERE trigger_kind = 'workflow'`). Transaction-scoped locks only — the database is
+ * pooled (no session state).
  */
 export interface WorkflowTriggerLedger {
   /** Serialize evaluations of one (source run, target workflow), and the starts of one

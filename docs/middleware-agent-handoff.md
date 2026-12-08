@@ -3956,19 +3956,33 @@ Die Graphen liefert `publishedWorkflowGraphs` (Router- und Builder-Deps, `index.
 `notifyRunEnded`-Hook (`index.ts`), fire-and-forget wie Webhook und Incident. Kein
 Event-Id auf dem Event-Bus (ADR 0042). Ein `completed`/`failed`-Lauf eines
 Bibliotheks-Workflows wird gegen die aktive Version jedes Workflows geprüft, dessen
-Trigger den Slug nennt; `cancelled`, Previews und ephemere Workflows starten nichts.
+Trigger den Slug nennt (eine Abfrage, `workflowStore.listWorkflowTriggerTargets`, #2669);
+`cancelled`, Previews und ephemere Workflows starten nichts.
 Reihenfolge je Ziel: Outcome, Filter, aktiviert (sonst Log `workflow_disabled`), Zyklus
 und Tiefe, Kanal-Herkunft, dann `startRun({ triggerKind: 'workflow', admit })`. Der Start
 schreibt den Lauf in **einer** Transaktion mit `admit` (`ConductorRunStore.create`):
 `pg_advisory_xact_lock` auf das Paar und auf (Quelllauf, Ziel), Suche nach einem Lauf des
-Ziels mit `trigger_source->>'sourceRunId'` = Quelllauf (höchstens einmal, Version 1, keine
-Migration), Zählung der Paar-Starts der letzten 60 Minuten (`workflowTriggerLedger.ts`).
+Ziels mit `trigger_source->>'sourceRunId'` = Quelllauf, Zählung der Paar-Starts der
+letzten 60 Minuten (`workflowTriggerLedger.ts`); zweite Linie ist der eindeutige Schlüssel
+`conductor_runs_workflow_follow_up_uniq` auf (`sourceRunId`, `targetWorkflowId`) aus
+Conductor-Migration 0020 (ein 23505 darauf zählt als „schon gestartet“).
+
+**Genau einmal (#2669, Migration 0020).** Vor der Auswertung beansprucht der Router den
+Quelllauf (`follow_ups_claimed_at`, `workflowTriggerMarks.ts`), danach markiert er ihn als
+ausgewertet (`follow_ups_evaluated_at`) — nur wenn kein Ziel unerwartet scheiterte. Ein
+doppelter `notifyRunEnded`-Aufruf bekommt den Anspruch nicht und tut nichts.
+`startWorkflowTriggerReconcile` (alle 60 s, jeder Prozess) wertet Läufe aus, die in den
+letzten 24 Stunden `completed`/`failed` endeten, nicht ausgewertet sind und keinen oder
+einen über 5 Minuten alten Anspruch haben (Schonfrist 30 s für den Hook); die Migration
+markiert alle schon beendeten Läufe als ausgewertet. Ein nachgeholter Start liest die
+aktive Version und den Status des Ziels zum Zeitpunkt des Nachholens.
 Kontext des Folge-Laufs: genau `{ sourceRun: { runId, workflowSlug, outcome, errorCode,
 errorCategory, endedAt }, input? }`; nie der Kontext des Quelllaufs, nie die
 Fehlermeldung; `input` nur Skalare (String ≤ 1000 Zeichen, Zahl, Boolean, null), Pfade in
 Agent-Schritte der gelaufenen Version und ins Transkript fallen weg (Log).
-`triggerSource`: `sourceRunId`, `sourceWorkflowId`, `sourceWorkflowSlug`, `outcome`,
-`triggerId`, `depth`, `chain` (Workflow-Ids davor), `origin` (`workflowTriggerSource.ts`).
+`triggerSource`: `sourceRunId`, `sourceWorkflowId`, `sourceWorkflowSlug`,
+`targetWorkflowId` (seit #2669; ältere Folge-Läufe ohne), `outcome`, `triggerId`, `depth`,
+`chain` (Workflow-Ids davor), `origin` (`workflowTriggerSource.ts`).
 
 **Grenzen.** Zyklus (`trigger_cycle`), Tiefe 3 (`trigger_chain_too_deep`), 60 Starts pro
 rollender Stunde und Paar (`trigger_rate_limited`): kein Lauf, Log, Incident auf dem
@@ -3988,7 +4002,9 @@ Tests: `packages/conductor-core/test/workflowTrigger.test.ts`,
 `test/conductorWorkflowTriggerPublish.test.ts`,
 `test/conductorWorkflowCompletionRouter.test.ts`,
 `test/conductorWorkflowTriggerOrigin.test.ts`, `test/conductorBuilder.test.ts`,
-`test/conductorWorkflowTrigger.pg.test.ts` (Advisory-Lock, Quelllauf-Suche, Rate).
+`test/conductorWorkflowTrigger.pg.test.ts` (Advisory-Lock, Quelllauf-Suche, Rate,
+eindeutiger Schlüssel, Auswertungsmarken, Abgleich, Ziel-Abfrage, Indizes ohne
+`is_dry_run`).
 
 ### Conductor-Workflow-Delete (PR #836)
 
@@ -8981,10 +8997,6 @@ geben (zwei neue Keys in allen `web-ui/messages/*.json`).
 
 ### Conductor: `workflow`-Trigger — Folgearbeit (ADR 0435)
 
-- **Abgleich verlorener Auswertungen.** Version 1 ist höchstens einmal: stirbt der
-  Prozess zwischen Commit des Endstatus und `notifyRunEnded`, startet kein Folge-Lauf und
-  nichts vermerkt es. Folge-Änderung mit eigener Migration (Auswertungsmarke am Quelllauf
-  oder eindeutiger Schlüssel, kurzes Nachholfenster wie bei den Outbound-Webhooks).
 - **Label-Set für Läufe.** Bis Läufe Diskretions-Labels tragen, darf keine Agent-Ausgabe
   per `pass` in einen Folge-Lauf (eigenes ADR, Nummer vom Koordinator).
 - **Admin-UI (`idaria-admin`).** Designer-Formular für den `workflow`-Trigger (Quellen,
@@ -8994,22 +9006,18 @@ geben (zwei neue Keys in allen `web-ui/messages/*.json`).
   `human_response_schema_invalid`; Incident-Text für `trigger_cycle`,
   `trigger_chain_too_deep`, `trigger_rate_limited`; Lauf-Ansicht verlinkt Quelllauf und
   Folge-Läufe aus `triggerSource`. Danach Pin in `admin-ui.json`.
-- **Indizes und Abfragen.** `hasFollowUp`/`countRecentStarts` (`workflowTriggerLedger.ts`)
-  lesen ohne passenden Index; in die Abgleich-Migration gehören partielle Ausdrucksindizes
-  `WHERE trigger_kind = 'workflow'` auf `(trigger_source->>'sourceRunId')` und auf
-  `(trigger_source->>'sourceWorkflowId', started_at)`. Außerdem liest jedes Lauf-Ende
-  `workflowStore.list()` plus `getVersion` je Workflow (N+1): eine Abfrage über die aktiven
-  Versionen mit `workflow`-Triggern oder ein kurzer Cache.
 - **Spec 005.** Notiz zu FR-008 (`start_workflow` bewusst nicht, `channel` über
   `event`-Trigger) in `specs/005-idaria-conductor/`.
 
-### Conductor: Spalte `is_dry_run` droppen (#2640)
+### Conductor: Spalte `is_dry_run` droppen (#2640, nach #2669)
 
-- Seit #2640 liest der Kernel `conductor_runs.is_dry_run` nicht mehr (nie gesetzt;
-  Previews speichern keinen Run, ADR 0043). Mit der nächsten Conductor-Migration:
-  Spalte droppen, die Teilindizes aus `0004`, `0007` und `0014` ohne das Prädikat
-  neu anlegen, dann die Prädikate `is_dry_run = false` in `runStore.ts`
-  (`claimResumableRuns`) und `webhookSubscriptionStore.ts` entfernen.
+- Der Kernel liest `conductor_runs.is_dry_run` nicht mehr; Migration 0020 (#2669) hat die
+  Teilindizes aus `0004`, `0007` und `0014` ohne das Prädikat neu gebaut. Die Spalte bleibt
+  ein Release stehen, weil ein zurückgerolltes Image (ADR 0156) oder ein altes Replica sie
+  noch filtert. In der nächsten Conductor-Migration danach droppen; dann scheitert der
+  Re-apply-Lauf der Schema-CI an `0001`/`0004`/`0007`/`0014`, die die Spalte nennen —
+  `scripts/migration-reapply-skips.mjs` kennt dafür bisher nur `-- renames-column:`
+  (um eine Drop-Deklaration erweitern).
 
 ### Ephemere Runs: stiller TTL-Kill + Per-Caller-Service (nach 0012)
 

@@ -9,6 +9,7 @@ import { WorkflowDisabledError } from '../src/conductor/runExecutor.js';
 import { RunAdmissionRefusedError, type ConductorRun, type RunAdmission, type RunTriggerKind } from '../src/conductor/runStore.js';
 import { ConductorWorkflowCompletionRouter } from '../src/conductor/workflowCompletionRouter.js';
 import type { WorkflowTriggerLedger, WorkflowTriggerLockKey } from '../src/conductor/workflowTriggerLedger.js';
+import type { WorkflowTriggerEvaluationMarks } from '../src/conductor/workflowTriggerMarks.js';
 import type { ConductorVersion, ConductorWorkflow } from '../src/conductor/workflowStore.js';
 
 /**
@@ -79,6 +80,13 @@ function harness(opts: {
   addressedAgent?: string;
   /** Older versions of the intake (a run may have run on one after a republish). */
   intakeVersions?: ConductorVersion[];
+  /** #2669 — evaluation marks and the run loader of the reconciliation pass. */
+  marks?: WorkflowTriggerEvaluationMarks;
+  loadRun?: (runId: string) => Promise<ConductorRun | null>;
+  /** A start of this slug throws like a database outage would. */
+  failStartOf?: () => string | undefined;
+  /** A start of this slug hits the unique key of migration 0020. */
+  uniqueViolationOf?: string;
 }): Harness {
   const intake = workflow(INTAKE_ID, 'invoice-intake', opts.intake);
   const workflows = new Map<string, ConductorWorkflow>([[intake.id, intake]]);
@@ -95,8 +103,13 @@ function harness(opts: {
   const ledger = fakeLedger(h.ledgerRuns);
   h.router = new ConductorWorkflowCompletionRouter({
     workflowStore: {
-      // list() leaves ephemeral and removed workflows out, like the store.
-      list: async () => [...workflows.values()].filter((w) => w.origin !== 'ephemeral'),
+      // Like the store: the library (no ephemeral workflow) whose active version has a
+      // workflow trigger naming the slug.
+      listWorkflowTriggerTargets: async (slug: string) =>
+        [...workflows.values()]
+          .filter((w) => w.origin !== 'ephemeral' && w.activeVersionId)
+          .map((w) => ({ workflow: w, graph: versions.get(w.activeVersionId!)!.graph }))
+          .filter(({ graph }) => (graph.triggers ?? []).some((tr) => tr.kind === 'workflow' && (tr.sourceWorkflows ?? []).includes(slug))),
       getVersion: async (id) => versions.get(id) ?? null,
       getById: async (id) => workflows.get(id) ?? null,
     },
@@ -104,6 +117,10 @@ function harness(opts: {
       async startRun(input: { slug: string; payload: JsonObject; triggerKind?: RunTriggerKind; triggerSource?: JsonValue | null; admit?: RunAdmission }) {
         const target = [...workflows.values()].find((w) => w.slug === input.slug)!;
         if (target.status === 'disabled') throw new WorkflowDisabledError(`workflow '${input.slug}' is disabled`);
+        if (opts.failStartOf?.() === input.slug) throw new Error('connection terminated');
+        if (opts.uniqueViolationOf === input.slug) {
+          throw Object.assign(new Error('duplicate key'), { code: '23505', constraint: 'conductor_runs_workflow_follow_up_uniq' });
+        }
         const client = { held: [] as Array<() => void> };
         try {
           const refusal = input.admit ? await input.admit(client as unknown as PoolClient) : null;
@@ -124,6 +141,8 @@ function harness(opts: {
       },
     } as never,
     addressedAgent: () => opts.addressedAgent,
+    ...(opts.marks ? { marks: opts.marks } : {}),
+    ...(opts.loadRun ? { loadRun: opts.loadRun } : {}),
     log: (m) => h.logs.push(m),
   });
   return h;
@@ -173,7 +192,7 @@ describe('workflow trigger — when a run ends (ADR 0435)', () => {
       input: { batchId: 'B-2291' },
     });
     assert.deepEqual(start.triggerSource, {
-      sourceRunId: 'run-1', sourceWorkflowId: INTAKE_ID, sourceWorkflowSlug: 'invoice-intake',
+      sourceRunId: 'run-1', sourceWorkflowId: INTAKE_ID, sourceWorkflowSlug: 'invoice-intake', targetWorkflowId: REMINDER_ID,
       outcome: 'completed', triggerId: 'after-intake', depth: 1, chain: [INTAKE_ID], origin: null,
     });
   });
@@ -449,5 +468,102 @@ describe('workflow trigger — several triggers on one target and republished so
     await h.router.onRunEnded(endedRun());
     assert.deepEqual(h.starts[0]!.payload.input, { __proto__x: 'B-2291', ok_1: 'B-2291' });
     assert.ok(h.logs.some((l) => l.includes("'a.b'") && l.includes('invalid_key')));
+  });
+});
+
+/** In-memory evaluation marks with the semantics of `PgWorkflowTriggerEvaluationMarks`. */
+function fakeMarks(): WorkflowTriggerEvaluationMarks & { claimedAt: Map<string, number>; evaluated: Set<string>; owed: string[] } {
+  const claimedAt = new Map<string, number>();
+  const evaluated = new Set<string>();
+  const owed: string[] = [];
+  return {
+    claimedAt, evaluated, owed,
+    async claim(runId, staleMs) {
+      if (evaluated.has(runId)) return false;
+      const at = claimedAt.get(runId);
+      if (at !== undefined && at >= Date.now() - staleMs) return false;
+      claimedAt.set(runId, Date.now());
+      return true;
+    },
+    async markEvaluated(runId) {
+      evaluated.add(runId);
+    },
+    async listOwed() {
+      return owed.filter((id) => !evaluated.has(id));
+    },
+  };
+}
+
+describe('workflow trigger — exactly once (#2669)', () => {
+  it('evaluates a doubly notified ending once and marks it done', async () => {
+    const marks = fakeMarks();
+    const h = harness({ targets: [reminder()], marks });
+    const run = endedRun();
+    const [a, b] = await Promise.all([h.router.onRunEnded(run), h.router.onRunEnded(run)]);
+    assert.equal(h.starts.length, 1);
+    // The second call never got the claim: nothing skipped, nothing logged as a duplicate.
+    assert.deepEqual([...a.skipped, ...b.skipped], []);
+    assert.ok(marks.evaluated.has('run-1'));
+  });
+
+  it('marks a run done that starts nothing, so the pass does not pick it up again', async () => {
+    const marks = fakeMarks();
+    const h = harness({ targets: [], marks });
+    await h.router.onRunEnded(endedRun());
+    assert.ok(marks.evaluated.has('run-1'));
+  });
+
+  it('neither claims nor marks a cancelled run', async () => {
+    const marks = fakeMarks();
+    const h = harness({ targets: [reminder()], marks });
+    await h.router.onRunEnded(endedRun({ status: 'cancelled' }));
+    assert.equal(marks.claimedAt.size + marks.evaluated.size, 0);
+  });
+
+  it('leaves the claim to go stale when a target fails, and the pass starts only what is missing', async () => {
+    const marks = fakeMarks();
+    const run = endedRun();
+    let failing: string | undefined = 'payment-reminder';
+    const second = { workflow: workflow('wf-archive', 'invoice-archive'), graph: reminderGraph() };
+    const h = harness({
+      targets: [reminder(), second],
+      marks,
+      loadRun: async (id) => (id === run.id ? run : null),
+      failStartOf: () => failing,
+    });
+    await h.router.onRunEnded(run);
+    assert.deepEqual(h.starts.map((st) => st.slug), ['invoice-archive']);
+    assert.ok(!marks.evaluated.has(run.id), 'a failed target keeps the evaluation owed');
+
+    // The claim went stale; the pass evaluates again.
+    marks.claimedAt.set(run.id, 0);
+    marks.owed.push(run.id);
+    failing = undefined;
+    assert.equal(await h.router.reconcile(), 1);
+    assert.deepEqual(h.starts.map((st) => st.slug).sort(), ['invoice-archive', 'payment-reminder']);
+    assert.ok(marks.evaluated.has(run.id));
+  });
+
+  it('catches up an ending the hook never evaluated (process kill)', async () => {
+    const marks = fakeMarks();
+    const run = endedRun();
+    const h = harness({ targets: [reminder()], marks, loadRun: async () => run });
+    marks.owed.push(run.id);
+    assert.equal(await h.router.reconcile(), 1);
+    assert.equal(h.starts.length, 1);
+    assert.equal(await h.router.reconcile(), 0, 'a done run is not owed any more');
+    assert.equal(h.starts.length, 1);
+  });
+
+  it('reconciles nothing without marks', async () => {
+    const h = harness({ targets: [reminder()], loadRun: async () => endedRun() });
+    assert.equal(await h.router.reconcile(), 0);
+  });
+
+  it('treats the unique key of migration 0020 as an existing follow-up', async () => {
+    const h = harness({ targets: [reminder()], uniqueViolationOf: 'payment-reminder' });
+    const result = await h.router.onRunEnded(endedRun());
+    assert.deepEqual(result.skipped, [{ workflowSlug: 'payment-reminder', reason: 'already_started' }]);
+    assert.equal(h.incidents.length, 0);
   });
 });

@@ -33,8 +33,9 @@ import { ConductorScheduleWorker } from './scheduleWorker.js';
 import { ConductorIncidentStore, startIncidentRetention } from './incidentStore.js';
 import { ConductorIncidentRecorder } from './incidentRecorder.js';
 import { ConductorEventRouter } from './eventRouter.js';
-import { ConductorWorkflowCompletionRouter } from './workflowCompletionRouter.js';
+import { ConductorWorkflowCompletionRouter, startWorkflowTriggerReconcile } from './workflowCompletionRouter.js';
 import { pgWorkflowTriggerLedger } from './workflowTriggerLedger.js';
+import { PgWorkflowTriggerEvaluationMarks } from './workflowTriggerMarks.js';
 import { RealStepEffects } from './realStepEffects.js';
 import { ConductorBuilderAgent } from './builderAgent.js';
 import type { ConductorPeopleSearch } from './builderAgent.js';
@@ -577,8 +578,8 @@ export async function wireConductor(deps: {
         log(`[conductor] incident update after run ${run.id} failed: ${err instanceof Error ? err.message : String(err)}`);
       });
       // ADR 0435 — start the workflows whose `workflow` trigger follows this one.
-      // Fire-and-forget like the hooks above; at most once in version 1 (a kill in
-      // this window loses the evaluation, accepted in the ADR).
+      // Fire-and-forget like the hooks above; an evaluation a kill loses in this
+      // window is caught up by the reconciliation pass below (#2669).
       if (workflowTrigger.router) {
         void workflowTrigger.router.onRunEnded(run).catch((err: unknown) => {
           log(`[conductor] workflow trigger after run ${run.id} failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -592,6 +593,8 @@ export async function wireConductor(deps: {
     workflowStore,
     executor,
     ledger: pgWorkflowTriggerLedger,
+    marks: new PgWorkflowTriggerEvaluationMarks(deps.pool),
+    loadRun: (runId) => runStore.get(runId),
     incidents: incidentRecorder,
     // Same owner resolution as the event router and the step-level origin rule.
     addressedAgent: (eventId, payload) => {
@@ -600,6 +603,9 @@ export async function wireConductor(deps: {
     },
     log,
   });
+  // #2669 — catch up evaluations a process kill lost between the terminal commit and
+  // the hook above (exactly once together with the claim in the router).
+  startWorkflowTriggerReconcile({ router: workflowTrigger.router, log });
 
   // Enriches a reminder with the structured approval payload (WHAT is being approved + the
   // workflow's current step/progress) so a channel that renders a rich approve/reject card can.
