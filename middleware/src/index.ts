@@ -468,6 +468,7 @@ import {
   ProviderRegistry,
   parseAuthProvidersEnv,
   resolveActiveProviderIds,
+  storedActiveSubsetIsVoid,
   shouldWarnEmptyAdminAllowlist,
 } from './auth/providerRegistry.js';
 import { createBootPasswordPolicy } from './auth/passwordPolicyBoot.js';
@@ -7469,6 +7470,13 @@ async function main(): Promise<void> {
       SETTING_AUTH_ACTIVE_PROVIDERS,
     );
     const activeIds = resolveActiveProviderIds(providerCatalog, storedActive);
+    if (storedActiveSubsetIsVoid(providerCatalog, storedActive)) {
+      console.warn(
+        providerCatalog.size() > 0
+          ? `[auth] none of the stored active sign-in methods is available — all allowed methods are active until one of them is configured again (#2619)`
+          : `[auth] none of the stored active sign-in methods is available, and no allowed method is configured either`,
+      );
+    }
     const providerRegistry = new ProviderRegistry();
     authProviderRegistryRef.current = providerRegistry;
     providerRegistry.replaceActive(
