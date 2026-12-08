@@ -15,6 +15,7 @@ import { Pool } from 'pg';
 import { probePgTest } from '../_helpers/pgTestDb.js';
 import { runRoutineMigrations } from '../../src/plugins/routines/migrator.js';
 import { RoutineStore } from '../../src/plugins/routines/routineStore.js';
+import { RoutineRunsStore } from '../../src/plugins/routines/routineRunsStore.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'runOriginators',
@@ -50,6 +51,21 @@ describe('originators of unattended runs (pg, 0147 + routines 0014)', { skip: !p
     const without = await store.create({ ...base, name: 'Without' });
     assert.deepEqual(withOne.originator, { accountUserId: ACCOUNT, principal: 'user:a@example.com' });
     assert.equal(without.originator, null);
+  });
+
+  it('keeps a run that delivered scoped data out of the conversation context (ADR-0279)', async () => {
+    const store = new RoutineStore({ pool, log: () => undefined });
+    const runs = new RoutineRunsStore({ pool, log: () => undefined });
+    const routine = await store.create({
+      tenant: 't', userId: 'u1', name: 'Absences', cron: '0 9 * * *', prompt: 'p', channel: 'teams',
+      conversationRef: { id: 'c' }, agentSlug: 'hr', originScope: 'teams-19:hr',
+    });
+    const at = new Date();
+    const base = { routineId: routine.id, tenant: 't', userId: 'u1', trigger: 'cron' as const, startedAt: at, finishedAt: at, status: 'ok' as const, prompt: 'p' };
+    await runs.insert({ ...base, answer: 'open report' });
+    await runs.insert({ ...base, answer: 'restricted report', accessScoped: true });
+    const delivered = await store.recentDeliveriesForScope('teams-19:hr', 'hr', new Date(at.getTime() - 60_000), 10);
+    assert.deepEqual(delivered.map((d) => d.content), ['open report']);
   });
 
   it('adds the trigger column idempotently', async () => {

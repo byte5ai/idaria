@@ -7,3 +7,9 @@
 -- the kernel can attribute: such a routine holds no scope.
 ALTER TABLE routines
   ADD COLUMN IF NOT EXISTS originator JSONB NULL;
+
+-- ADR 0424 §10 — a run whose output carries data of an access scope. Such a
+-- delivery is never read again as conversation context (ADR-0279): it would
+-- reach a later turn without its label.
+ALTER TABLE routine_runs
+  ADD COLUMN IF NOT EXISTS access_scoped BOOLEAN NOT NULL DEFAULT false;

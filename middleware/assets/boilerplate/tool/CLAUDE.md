@@ -96,8 +96,8 @@ Grenzen wie für `integration` (dort ausführlicher):
   `requireRouteScope(req, id)` bzw. `routeScopeGuard(id)`; Tool
   `ctx.tools.register(spec, handler, { accessScope })`. **Ein Feature-Test:**
   beides nur registrieren, wenn `ctx.accessScopes` vorhanden ist (ein Kernel,
-  der Routen und Tools prüft, plugin-api ab 1.127.0). `compat.core` auf
-  `>=1.127.0`; ein älterer Kernel ab 1.126.0 lehnt die Registrierung ab, die
+  der Routen und Tools prüft, plugin-api ab PLUGIN_API_NEXT). `compat.core` auf
+  `>=PLUGIN_API_NEXT`; ein älterer Kernel ab 1.126.0 lehnt die Registrierung ab, die
   Aktivierung scheitert sichtbar.
   Wer Zugriff bekommt, bindet der Betreiber; das Plugin nennt nie Personen.
   Administratoren halten jeden Scope. In einem unbeaufsichtigten Lauf

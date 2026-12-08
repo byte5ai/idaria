@@ -137,6 +137,19 @@ export type ToolScopeCheck =
   | { readonly outcome: 'held'; readonly by: 'originator'; readonly run: UnattendedRunKind }
   | { readonly outcome: 'refused'; readonly reason: AccessScopeRefusalReason };
 
+/** ADR 0424 §10 — runs whose output carries a scope (a scoped tool ran in
+ *  them, or their answer went out with a scope label). */
+const scopedRuns = new WeakSet<CallAudience>();
+
+/**
+ * Whether work done for `audience` brought scoped data into what it
+ * delivers. A routine run that did is not reused as conversation context
+ * (ADR-0279): the delivery would be read again without its label.
+ */
+export function carriedScopedData(audience: CallAudience): boolean {
+  return scopedRuns.has(audience);
+}
+
 /** One `unattended_use` row per run and scope: which audiences wrote for which scope. */
 const recordedUses = new WeakMap<CallAudience, Set<string>>();
 
@@ -214,6 +227,8 @@ export function scopedToolHandler(
       return ACCESS_SCOPE_TOOL_REFUSAL;
     }
     const result = await handler(input, context);
+    const audience = currentCallAudience();
+    if (audience) scopedRuns.add(audience);
     // ADR 0424 §10 — what the tool returned keeps its scope in the turn.
     const state = turnContext.current()?.discretion;
     if (state) state.labels = unionLabels(state.labels, [{ kind: 'access_scope', plugin: pluginId, scope: scopeId }]);
@@ -246,7 +261,10 @@ export async function scopeEgressFor(
   const authority = installedAuthority();
   const audience = currentCallAudience();
   if (!authority || !audience) return none;
-  if (audience.kind === 'unattended' && towards === 'people') return { originatorDestination: true };
+  if (audience.kind === 'unattended' && towards === 'people') {
+    scopedRuns.add(audience);
+    return { originatorDestination: true };
+  }
   let readers: readonly ReaderIdentity[] | undefined;
   if (audience.kind === 'readers') {
     try {

@@ -166,6 +166,7 @@ const MessageSchema = z.object({
       routineName: z.string().max(200).optional(),
       droppedAttachments: z.number().int().nonnegative().optional(),
       droppedInteractive: z.string().max(100).optional(),
+      accessScoped: z.literal(true).optional(),
     })
     .optional(),
 

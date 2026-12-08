@@ -1298,6 +1298,7 @@ export { participantRoutingPrincipal, type RoutedTurnSender } from './turnReader
 export type { CallAudience, ReaderIdentity, RunOriginator, UnattendedRunKind } from './callAudience.js';
 export {
   ACCESS_SCOPE_TOOL_REFUSAL,
+  carriedScopedData,
   checkToolAccessScope,
   currentCallAudience,
   currentOriginatorCandidate,

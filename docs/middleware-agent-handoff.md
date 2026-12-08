@@ -5755,7 +5755,7 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
 - **Kernel-Antworten** (`accessScopes/toolAuthority.ts`, installiert per
   `setToolAccessAuthority`): Konto = Admin, wenn aktiv und Allow-List (Entra);
   Teams-Teilnehmer = Admin per OID nur mit `TurnOrigin.entraTenantId`
-  (channel-sdk 0.3.30, nur von `teams`-Origins); API-Key-Urheber über die
+  (channel-sdk CHANNEL_SDK_NEXT, nur von `teams`-Origins); API-Key-Urheber über die
   Konto-Id im Key-Record. `access_scope.unattended_use` vor dem Handler, je Lauf
   und Scope, Akteur `system:access-scope`; ohne Audit-Speicher Ablehnung.
 - **Ergebnis-Label (P1):** der Wrapper hängt `access_scope` an das Turn-Label-Set.
@@ -5766,7 +5766,14 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
   demselben Scope; ein verwaistes Label erreicht nur Admins. Turn-Records,
   Memorables, Memory-Dateien und Prozess-Memory tragen das Label über das
   vorhandene Label-Set; ein Turn mit Scope-Label wird im KG nur als
-  Session-Kontinuität gespeichert (`tailOnly`, keine Entitäten).
+  Session-Kontinuität gespeichert (`tailOnly`, keine Entitäten). Eine
+  Routine-Zustellung mit Scope-Daten (`carriedScopedData`) wird nicht als
+  Gesprächskontext (ADR-0279) wiederverwendet: Marker `accessScoped` im
+  Web-Chat-Dokument, Spalte `routine_runs.access_scoped` (Routinen-Migration 0014).
+  Workflow-Läufe lehnen Scope-Tools ab, bis ihr Run-State Labels trägt
+  (`WORKFLOW_RUN_STATE_CARRIES_LABELS`). Canvas: der Refresh läuft durch den
+  Registry-Check, die Antwort durch die Personen-Prüfung; den gespeicherten Baum
+  hält das Canvas-Kanal-Plugin in eigenem Speicher (Grenze nach ADR 0424 §10).
 - **Fassade:** `ctx.accessScopes` (`accessScopes/facade.ts`) mit genau
   `routeCallerHolds` (liest den kernel-eigenen Request-Datensatz) und
   `turnAudienceHolds`; nur für Plugins mit deklariertem Scope.

@@ -9,6 +9,7 @@ import type {
 } from '@idaria/channel-sdk';
 import { isChatTurnError, toSemanticAnswer } from '@idaria/channel-sdk';
 import {
+  carriedScopedData,
   runWithCallAudience,
   runWithLiveTurnOrigin,
   turnContext,
@@ -960,6 +961,7 @@ export class RoutineRunner {
     let status: RoutineRunStatus = 'ok';
     let errorMessage: string | null = null;
     let result: ChatTurnResult | null = null;
+    let accessScoped = false;
     let cardBody: readonly unknown[] | undefined;
     let prompt = routine.prompt;
     let tenant = routine.tenant;
@@ -1092,9 +1094,12 @@ export class RoutineRunner {
       // A withheld answer is a notice: the template's card must not go out
       // beside it (it carries the very data the notice withholds).
       if (isWithheld(answer)) cardBody = undefined;
+      accessScoped = lastRunCarriedScopedData(fresh);
       await sender.send({
         conversationRef: fresh.conversationRef,
         message: answer,
+        // ADR 0424 §10 — a delivery with scoped data is not context later.
+        ...(accessScoped ? { accessScoped: true } : {}),
         routine: {
           id: fresh.id,
           name: fresh.name,
@@ -1146,6 +1151,7 @@ export class RoutineRunner {
           toolCalls: countsKnown ? (result?.toolCalls ?? null) : null,
           runTrace: result?.runTrace ?? null,
           costUsd,
+          accessScoped,
         });
         if (trigger === 'manual' && costUsd !== null && costUsd > 0) {
           await this.bookManualRunCost?.(routine.id, costUsd).catch((err: unknown) => {
@@ -1471,6 +1477,16 @@ function isWithheld(answer: SemanticAnswer): boolean {
  * outside the kernel (subscription CLI), else `runTurn` on its orchestrator,
  * which keeps the run trace.
  */
+/** ADR 0424 §10 — the audience of each routine object's last run, so the
+ *  runner can tell whether the run's output carries scoped data. */
+const runAudiences = new WeakMap<object, CallAudience>();
+
+/** Whether the last run of `routine` brought scoped data into its output. */
+function lastRunCarriedScopedData(routine: object): boolean {
+  const audience = runAudiences.get(routine);
+  return audience !== undefined && carriedScopedData(audience);
+}
+
 async function runAgentTurn(
   orchestrator: OrchestratorLike,
   input: ChatTurnInput,
@@ -1487,6 +1503,7 @@ async function runAgentTurn(
     ref: routine.id,
     ...(routine.originator ? { originator: routine.originator } : {}),
   };
+  runAudiences.set(routine, audience);
   const stated = <T>(fn: () => T): T => runWithCallAudience(audience, () => runWithLiveTurnOrigin(origin, fn));
   const { chat } = orchestrator;
   if (!chat) {

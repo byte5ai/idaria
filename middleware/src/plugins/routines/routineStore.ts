@@ -266,6 +266,8 @@ export class RoutineStore {
           AND r.agent_slug = $2
           AND rr.status = 'ok'
           AND rr.answer IS NOT NULL AND btrim(rr.answer) <> ''
+          -- ADR 0424 §10 — a run whose output carries scoped data is not context.
+          AND rr.access_scoped IS NOT TRUE
           AND rr.started_at >= $3
         ORDER BY rr.started_at DESC
         LIMIT $4`,

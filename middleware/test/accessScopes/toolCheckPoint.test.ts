@@ -11,6 +11,7 @@ import { afterEach, describe, it } from 'node:test';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import {
   ACCESS_SCOPE_TOOL_REFUSAL,
+  carriedScopedData,
   runWithCallAudience,
   setToolAccessAuthority,
   type ToolAccessAuthority,
@@ -134,6 +135,16 @@ void describe('ADR 0424 — the registry hands out only the checking wrapper', (
       ACCESS_SCOPE_TOOL_REFUSAL,
     );
     assert.deepEqual(calls, []);
+  });
+
+  void it('marks a run whose tool output carried scoped data, and only that run', async () => {
+    setToolAccessAuthority(authority());
+    const registry = scopedRegistry([]);
+    const used: CallAudience = { kind: 'unattended', run: 'schedule', ref: 'r-1', originator: { principal: 'user:a@example.com' } };
+    const idle: CallAudience = { kind: 'unattended', run: 'schedule', ref: 'r-2', originator: { principal: 'user:a@example.com' } };
+    await runWithCallAudience(used, () => registry.get(spec.name)!.handler!({}));
+    assert.equal(carriedScopedData(used), true);
+    assert.equal(carriedScopedData(idle), false);
   });
 
   void it('leaves a tool without a scope as it was', async () => {
