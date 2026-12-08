@@ -1,0 +1,3 @@
+### Admin UI: run steps as a vertical list, safer catalog grant order
+
+The admin UI pin moves to idaria-admin `83db1052` (idaria-admin#74, #77). The workflow run view shows its steps as a vertical list: one row per phase with status, start time and duration, the step's figures one per line with findings first and in colour, zero values folded away, and a header naming the mode, the messages and the most important finding; no horizontal scrolling. The MCP catalog wizard grants the plugin its tool list before reserving the server, never reserves a server without an installed plugin, asks for an explicit confirmation naming the write tools when a server recommended for a plugin stays open, and shows "locked" only when the server really is reserved (ADR 0418).
