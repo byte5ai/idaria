@@ -15,6 +15,7 @@ import { validateGraphShape } from './schema.js';
 import { isTemplateExpression } from './runTokens.js';
 import { unguardedHappyTransitions } from './transitions.js';
 import { displayErrors } from './display.js';
+import { triggerKindErrors } from './workflowTrigger.js';
 
 function unique(xs: string[]): string[] {
   return [...new Set(xs)];
@@ -336,11 +337,18 @@ export function validate(graph: WorkflowGraph, knownRefs?: KnownRefs): Validatio
     }
   }
 
+  // 5a. ADR 0435 — `channel` and `agent` never started a run and are refused in a new
+  //     version; a `workflow` trigger's own fields are checked, and kept off other kinds.
+  for (const tr of graph.triggers ?? []) {
+    errors.push(...triggerKindErrors(tr, knownRefs?.workflowSlugs));
+  }
+
   // 5b. cron zones (ADR 0250). Schedules are stored per expression, so one expression
   //     cannot carry two zones.
   const zoneByCron = new Map<string, string>();
   for (const tr of graph.triggers ?? []) {
-    if (tr.timezone === undefined) continue;
+    // A workflow trigger's time zone is reported by 5a (invalid_workflow_trigger).
+    if (tr.timezone === undefined || tr.kind === 'workflow') continue;
     if (tr.kind !== 'cron') {
       errors.push({ code: 'invalid_cron_timezone', message: `${tr.kind} trigger '${tr.id}' carries a time zone, which only a cron trigger can use`, nodeIds: [tr.id] });
       continue;

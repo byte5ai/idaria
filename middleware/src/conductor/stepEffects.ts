@@ -3,8 +3,10 @@ import type {
   JsonValue,
   Predicate,
   Step,
-  TriggerKind,
 } from '@idaria/conductor-core';
+
+import type { RunTriggerKind } from './runStore.js';
+import type { WorkflowTriggerOrigin } from './workflowTriggerSource.js';
 
 import type { StoredActionResult } from './typedActionResult.js';
 
@@ -53,11 +55,17 @@ export interface StepMeta {
    * older shape) keeps compiling and keeps its current behaviour: absent means
    * "not channel-triggered", which is what those callers are.
    */
-  triggerKind?: TriggerKind;
+  triggerKind?: RunTriggerKind;
   /** The domain event that started the run (`teams.message.posted`, …), when
    *  it was an event/webhook trigger. Names WHICH channel, so the origin rule
    *  applies only to channels that actually carry an addressed bot. */
   triggerEventId?: string;
+  /**
+   * ADR 0435 — for a run a `workflow` trigger started: the channel origin its chain
+   * carries (null when the chain did not begin on a channel). The origin rule applies
+   * it at every agent step exactly as for the channel-triggered first run.
+   */
+  triggerOrigin?: WorkflowTriggerOrigin | null;
   /**
    * The run's workflow id. A `say` step's floor is derived from it: the target
    * conversation's ephemeral attachment must belong to THIS workflow. Optional

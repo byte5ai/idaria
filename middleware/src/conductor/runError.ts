@@ -61,7 +61,14 @@ export type ConductorRunErrorCode =
    *  (ADR 0417, `ActionResultInvalidError`). */
   | 'action_result_invalid'
   /** A scheduled start failed before a run existed (no published version, a database error). */
-  | 'start_failed';
+  | 'start_failed'
+  // ADR 0435 — a `workflow` trigger's bound held back a follow-up; no run existed.
+  /** The target is already in the chain (or is the ending run's own workflow). */
+  | 'trigger_cycle'
+  /** The ending run is already the last follow-up the depth bound allows. */
+  | 'trigger_chain_too_deep'
+  /** The (source, target) pair already started its maximum in the rolling window. */
+  | 'trigger_rate_limited';
 
 /**
  * The vocabulary as a value, written as an exhaustive record so adding a member
@@ -95,6 +102,10 @@ const RUN_ERROR_CODES: Record<ConductorRunErrorCode, true> = {
   action_result_invalid: true,
   // scheduler (ADR 0419)
   start_failed: true,
+  // workflow trigger (ADR 0435)
+  trigger_cycle: true,
+  trigger_chain_too_deep: true,
+  trigger_rate_limited: true,
 };
 
 /**
@@ -148,6 +159,9 @@ const RUN_ERROR_CATEGORIES: Record<ConductorRunErrorCode, ConductorRunErrorCateg
   action_plugin_error: 'plugin',
   action_result_invalid: 'plugin',
   start_failed: 'workflow',
+  trigger_cycle: 'workflow',
+  trigger_chain_too_deep: 'workflow',
+  trigger_rate_limited: 'workflow',
 };
 
 export function runErrorCategory(code: ConductorRunErrorCode): ConductorRunErrorCategory {
@@ -403,6 +417,9 @@ const RUN_ERROR_SENTENCES: Record<ConductorRunErrorCode, string> = {
   action_plugin_error: 'The plugin action failed.',
   action_result_invalid: 'The action returned a result that does not match its declared shape.',
   start_failed: 'The scheduled start failed.',
+  trigger_cycle: 'The workflow was not started: it is already part of the chain of workflows that led here.',
+  trigger_chain_too_deep: 'The workflow was not started: the chain of workflows that led here is already at its maximum depth.',
+  trigger_rate_limited: 'The workflow was not started: the workflow before it started it too often in the last hour.',
 };
 
 export function runErrorSentence(code: ConductorRunErrorCode): string {

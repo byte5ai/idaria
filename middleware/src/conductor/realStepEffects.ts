@@ -23,6 +23,7 @@ import { openConductorAction } from './actionScope.js';
 import { renderActionInput, renderAgentPrompt, renderAgentRef } from './runInterpolation.js';
 import type { ConductorSayOutcome, ConductorSayService } from './sayService.js';
 import type { ActionInvocationOutput, StepEffects, StepExecution, StepMeta } from './stepEffects.js';
+import type { WorkflowTriggerOrigin } from './workflowTriggerSource.js';
 import {
   parseWorkflowActionResult,
   summaryCounts,
@@ -525,6 +526,15 @@ function assertChannelOriginAllows(
   defaultBotKey: DefaultChannelBotKey | undefined,
   log?: (msg: string) => void,
 ): void {
+  // ADR 0435 — a follow-up of a chain that began on a channel stays bound to the agent
+  // that channel event was addressed to, at every hop.
+  if (meta.triggerKind === 'workflow') {
+    // `undefined` = the caller could not say where the chain began. Fail closed like an
+    // unreadable record (ADR 0127): only an explicit null means "not a channel chain".
+    const origin = meta.triggerOrigin === undefined ? { eventId: 'unknown', addressedAgent: null } : meta.triggerOrigin;
+    assertWorkflowOriginAllows(step, origin, log);
+    return;
+  }
   const eventId = meta.triggerEventId;
   const isChannelTrigger =
     (meta.triggerKind === 'event' || meta.triggerKind === 'webhook') &&
@@ -572,6 +582,42 @@ function assertChannelOriginAllows(
         `Agent '${owner.agentSlug}'. Work started by a message to a bot runs with that bot's ` +
         `permissions only — configure this step for '${owner.agentSlug}', or trigger the workflow ` +
         `another way.`,
+    );
+  }
+}
+
+/**
+ * ADR 0435 — the origin rule for a run a `workflow` trigger started. No origin: the
+ * chain began with a manual, scheduled, webhook or non-channel event run, and nothing
+ * binds it. An origin whose agent is unknown refuses every agent step (an origin that
+ * cannot be established is refused, not guessed — ADR 0127). Otherwise the step must
+ * run as the agent the first run's message was addressed to.
+ */
+function assertWorkflowOriginAllows(
+  step: Step,
+  origin: WorkflowTriggerOrigin | null,
+  log?: (msg: string) => void,
+): void {
+  if (origin === null) return;
+  if (origin.addressedAgent === null) {
+    log?.(
+      `[conductor] agent step '${step.id}' refused — the workflow chain began with '${origin.eventId}', ` +
+        `whose addressed bot resolves to no active Agent`,
+    );
+    throw new Error(
+      `agent step '${step.id}' cannot run: the workflow chain began with the channel event '${origin.eventId}', ` +
+        `and the Agent it was addressed to could not be established`,
+    );
+  }
+  if (origin.addressedAgent !== step.agentId) {
+    log?.(
+      `[conductor] agent step '${step.id}' refused — the workflow chain began with a message to Agent ` +
+        `'${origin.addressedAgent}' but the step is configured to run as '${String(step.agentId)}'`,
+    );
+    throw new Error(
+      `agent step '${step.id}' cannot run as '${String(step.agentId)}': the workflow chain began with a ` +
+        `message to Agent '${origin.addressedAgent}', and work started by a message to a bot runs with ` +
+        `that bot's permissions only — also in the workflows that follow it`,
     );
   }
 }
