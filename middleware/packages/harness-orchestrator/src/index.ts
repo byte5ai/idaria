@@ -112,11 +112,14 @@ export {
   ManagementRouter,
   defaultEntryFor,
   routeRoomOf,
+  installedPrincipalRoles,
+  setPrincipalRoles,
   setRoleMembership,
   setRoomAccess,
   setTeamRoomAccess,
 } from './routing/managementRouter.js';
 export type {
+  PrincipalRoles,
   RoleMembership,
   RoomAccess,
   RoomAccessGiver,
@@ -1289,6 +1292,8 @@ export * from './discretion/fieldRights.js';
 export * from './privacyAudience.js';
 // Spec 2042 §5.4 (#2047) — consultation instead of delegation.
 export * from './routing/routedSender.js';
+// ADR 0424 — people present, named in the routing form.
+export { participantRoutingPrincipal, type RoutedTurnSender } from './turnReaders.js';
 export * from './consultation/consultationScope.js';
 export * from './consultation/consultTool.js';
 export * from './discretion/toolFlow.js';

@@ -158,6 +158,7 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'open_card_questions',
   'operator_direct_sends',
   'platform_settings',
+  'plugin_access_scope_grants',
   'plugin_direct_message_grants',
   'plugin_mcp_grants',
   'plugin_kernel_capability_grants',

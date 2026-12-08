@@ -31,12 +31,17 @@ import { requestIsSecure } from '../http/requestTrust.js';
 import {
   signSession,
   verifySession,
+  type SessionClaims,
   type VerifiedSession,
 } from '../auth/sessionJwt.js';
 import type { SessionRevocation } from '../auth/sessionRevocation.js';
 import type { UserStore } from '../auth/userStore.js';
 import type { SecretVault } from '../secrets/vault.js';
-import { endSessionsOnLogout } from './authLogout.js';
+import {
+  endSessionsOnLogout,
+  isCrossSiteRequest,
+  UI_PREFS_COOKIE,
+} from './authLogout.js';
 import {
   createRenewHandler,
   renewableUntil,
@@ -76,6 +81,12 @@ interface AuthDeps {
    * compiling.
    */
   setupToken?: string;
+  /**
+   * ADR 0424 §13 — the access scopes the signed-in account holds, listed in
+   * `GET /me`. Convenience for the UI; the route check is the boundary.
+   * Absent, or a throw: the field is left out.
+   */
+  accessScopesOf?: (session: SessionClaims) => Promise<readonly { plugin: string; scope: string; via: string }[]>;
   /**
    * Slice 1b-channel-web — optional adapter that resolves the just-
    * authenticated identity into a KG `User`-Cluster + `ChannelIdentity`
@@ -157,6 +168,21 @@ interface AuthDeps {
 const PKCE_COOKIE = 'harness_auth_pkce';
 const PKCE_COOKIE_MAX_AGE_S = 600;
 
+/** ADR 0424 — `{ access_scopes }` for `GET /me`, or nothing when it cannot be read. */
+async function accessScopesField(
+  deps: AuthDeps,
+  claims: SessionClaims,
+): Promise<{ access_scopes?: readonly { plugin: string; scope: string; via: string }[] }> {
+  if (!deps.accessScopesOf) return {};
+  try {
+    return { access_scopes: await deps.accessScopesOf(claims) };
+  } catch (err) {
+    console.warn('[auth] access scopes for /me could not be read:', err instanceof Error ? err.message : String(err));
+    return {};
+  }
+}
+
+
 /**
  * Provider-aware Auth router (OB-49a).
  *
@@ -170,7 +196,9 @@ const PKCE_COOKIE_MAX_AGE_S = 600;
  *   GET  /api/v1/auth/login/:id/start  oidc-provider redirect to IdP
  *   GET  /api/v1/auth/login/:id/cb     oidc-provider callback handler
  *   POST /api/v1/auth/logout           clear cookie, end every session of
- *                                      the user, optional IdP-logout
+ *                                      the user, optional IdP-logout; 403
+ *                                      `auth.cross_site_refused` for a
+ *                                      request another site started
  *   GET  /api/v1/auth/me               current session (or 401); never sets
  *                                      the sign-in device cookie (only a
  *                                      password sign-in does)
@@ -376,7 +404,17 @@ export function createAuthRouter(deps: AuthDeps): Router {
 
   // ── POST /logout ─────────────────────────────────────────────────────────
   router.post('/logout', async (req: Request, res: Response) => {
-    const token = readCookies(req)[SESSION_COOKIE];
+    // Only idaria's own pages sign out (#2623). A request another site
+    // started changes nothing: no server-side sign-out, no cookie cleared.
+    if (isCrossSiteRequest(req)) {
+      res.status(403).json({
+        code: 'auth.cross_site_refused',
+        message: 'sign-out is accepted only from the idaria web UI',
+      });
+      return;
+    }
+    const cookies = readCookies(req);
+    const token = cookies[SESSION_COOKIE];
     // Expired / malformed → no claims; the cookie is still cleared below.
     const claims = token
       ? await verifyQuietly(token, deps.signingKey)
@@ -410,11 +448,15 @@ export function createAuthRouter(deps: AuthDeps): Router {
         return;
       }
     }
-    res.clearCookie(SESSION_COOKIE, { path: '/' });
+    // Clear only the cookies this request carried: a request that brought
+    // none (the browser withheld them) has nothing here to sign out of.
+    if (token !== undefined) res.clearCookie(SESSION_COOKIE, { path: '/' });
     // Also clear the non-secret UI-prefs cookie (1-year max-age). On a shared
     // browser this stops the next user's first server paint from rendering the
     // previous user's palette/theme until the client's getUiPrefs() corrects it.
-    res.clearCookie('idaria-ui-prefs', { path: '/' });
+    if (cookies[UI_PREFS_COOKIE] !== undefined) {
+      res.clearCookie(UI_PREFS_COOKIE, { path: '/' });
+    }
 
     // Surface the IdP-side logout URL when the session was minted from an
     // oidc-provider so the SPA can bounce the browser to it. For local
@@ -479,6 +521,7 @@ export function createAuthRouter(deps: AuthDeps): Router {
       // offer "sign in again" up front for the final window instead of
       // an "I'm still here" click that is bound to be refused.
       renewable_until: renewableUntil(claims.auth_time, deps.renewal),
+      ...(await accessScopesField(deps, claims)),
     });
   });
 
