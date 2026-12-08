@@ -10,6 +10,23 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 1.124.0 — 2026-12-08
+
+Additive: the contract of `turnContext@1` (ADR 0427).
+
+- `TurnContextService` (`TURN_CONTEXT_SERVICE_NAME`): `turnId()`, `isUnattended()` and
+  `toolCall()` (`TurnContextToolCall`: agent slug, channel type, conversation id, caller
+  principal) for the agent turn the calling code runs in, answered from the kernel's record of
+  that turn. Read-only: no member opens a scope or selects another turn. Outside an agent turn,
+  after it ended and in a handler another plugin started through `ctx.tools.invoke`, `turnId()`
+  and `toolCall()` are `undefined`; a placeholder id of an entry point is never answered.
+- The kernel publishes the service from this version on and no plugin provides or replaces
+  the name. Older kernels publish an untyped object under the same name without these members:
+  check `typeof service.turnId === 'function'` and treat its absence as "no turn".
+- The other members the resolved object still carries (`current`, `currentTurnId`, `run`, …)
+  are the kernel's turn scope accessor, kept for existing readers. They are not part of the
+  contract and will be removed; read the three members above instead.
+
 ## 1.123.0 — 2026-12-08
 
 Additive (ADR 0419): a plugin's Conductor action names why it failed.

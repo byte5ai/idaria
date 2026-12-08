@@ -1397,6 +1397,7 @@ export * from './conductorActionError.js';
 export * from './operatorDirectSend.js';
 export * from './turnUploads.js';
 export * from './directoryPeople.js';
+export * from './turnContext.js';
 
 // ===== knowledgeGraph.d.ts =====
 import type { EntityRef } from './entityRef.js';
@@ -4439,6 +4440,20 @@ readonly onMinutesMetered?: (agentKey: string, minutes: number, providerId: stri
 readonly now?: () => number;
 }
 export declare function withTranscriptionGuardrails(inner: TranscriptionService, options?: TranscriptionGuardrailOptions): TranscriptionService;
+
+// ===== turnContext.d.ts =====
+export declare const TURN_CONTEXT_SERVICE_NAME = "turnContext";
+export interface TurnContextToolCall {
+readonly agentSlug: string;
+readonly channelType?: string;
+readonly conversationId?: string;
+readonly callerPrincipalId?: string;
+}
+export interface TurnContextService {
+turnId(): string | undefined;
+isUnattended(): boolean;
+toolCall(): TurnContextToolCall | undefined;
+}
 
 // ===== turnReceiptStore.d.ts =====
 import type { PrivacyReceipt } from './privacyReceipt.js';

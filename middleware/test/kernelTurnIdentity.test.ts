@@ -12,6 +12,7 @@ import { InMemoryMemoryStore } from '@idaria/memory';
 import {
   actingAgent,
   kernelTurnIdentity,
+  kernelTurnRecord,
   runForNoAgent,
   openAgentTurn,
   outsideAgentTurn,
@@ -106,10 +107,12 @@ function catalog(kind: string): PluginCatalog {
 function harness(kind = 'integration') {
   const nativeToolRegistry = new NativeToolRegistry();
   const seen: Record<string, unknown>[] = [];
+  const turnIdsSeen: (string | undefined)[] = [];
   nativeToolRegistry.register(KERNEL_TOOL, {
     spec: { name: KERNEL_TOOL, description: KERNEL_TOOL, input_schema: { type: 'object', properties: {} } },
     handler: async () => {
       seen.push(identityOfScope());
+      turnIdsSeen.push(kernelTurnRecord()?.turnId);
       return 'ok';
     },
   });
@@ -136,7 +139,7 @@ function harness(kind = 'integration') {
     uiRouteCatalog: {} as unknown as CtxOpts['uiRouteCatalog'],
     logger: () => {},
   });
-  return { ctx, seen, memoryStore };
+  return { ctx, seen, memoryStore, turnIdsSeen };
 }
 
 describe('#2507 · the agent turn carries the identity the kernel established', () => {
@@ -247,5 +250,20 @@ describe('#2507 · ctx.memory keys on the agent the kernel established', () => {
     await inForgedScope(() => memory.writeFile('job.md', 'x'));
     assert.equal(await h.memoryStore.fileExists(`/memories/orchestrators/boss/plugins/${CALLER}/job.md`), false);
     assert.equal(await h.memoryStore.fileExists(`/memories/orchestrators/default/plugins/${CALLER}/job.md`), true);
+  });
+});
+
+describe('#2578 / ADR-0427 · a handler reached through ctx.tools.invoke has no turn record', () => {
+  it('in the turn of an agent that holds the plugin, the handler reads no turn id; the turn keeps its own', async () => {
+    const { ctx, turnIdsSeen } = harness();
+    const turn = openAgentTurn(GRANTS_EVERYTHING, CLARA, { turnId: 't-kernel', toolCall: { agentSlug: 'clara' } });
+    await turn.run(() =>
+      turnContext.run({ turnId: 't-kernel', turnDate: '2026-12-08', ...CLARA } as TurnContextValue, async () => {
+        assert.equal(kernelTurnRecord()?.turnId, 't-kernel');
+        await ctx.tools.invoke(KERNEL_TOOL, {});
+        assert.equal(kernelTurnRecord()?.turnId, 't-kernel');
+      }),
+    );
+    assert.deepEqual(turnIdsSeen, [undefined]);
   });
 });

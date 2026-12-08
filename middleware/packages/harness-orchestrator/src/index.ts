@@ -951,6 +951,9 @@ export { actingAgent, currentActingAgent, currentActingIdentity, runForNoAgent }
 // #2507 / ADR-0409 — the identity the kernel established for the work in progress.
 export {
   kernelTurnIdentity,
+  kernelTurnRecord,
+  runAsPluginInvokedHandler,
+  kernelTurnUnattended,
   // #2551 — the graph read boundary of the work in progress, from the kernel's record.
   kernelGraphReadView,
   turnIdentityOf,

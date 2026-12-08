@@ -255,3 +255,7 @@ export * from './turnUploads.js';
 // ADR 0416 — mail addresses to people of the kernel's directory
 // (`directoryPeople@1`), a facade in the sense of ADR 0408.
 export * from './directoryPeople.js';
+
+// ADR 0427 — the id, the unattended mark and the tool call of the turn a
+// plugin's code runs in (`turnContext@1`), a facade in the sense of ADR 0408.
+export * from './turnContext.js';
