@@ -396,9 +396,7 @@ describe('#2550 · agentEnvelope@1 hands out a facade (ADR-0408, ADR-0409 rules 
     };
     const source = {
       getById: (id: string) =>
-        id === 'id-mira'
-          ? { agent: { id: 'id-mira', status: 'enabled' }, built: { bundle: { agent }, orchestrator: { holdsPlugin: () => false } } }
-          : undefined,
+        id === 'id-mira' ? { agent: { id: 'id-mira', status: 'enabled' }, built: { bundle: { agent } } } : undefined,
     };
     const registry = new ServiceRegistry();
     registry.provide(

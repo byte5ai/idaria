@@ -769,13 +769,11 @@ export function createPluginContext(
   const tools: ToolsAccessor = {
     register(spec, handler, options) {
       assertMayRegisterToolName(agentId, spec.name, bundled, 'register');
-      // ADR 0413 — a system module's model-facing tool reaches no agent; say so.
-      warnSystemModuleTool(catalogEntry?.plugin.kind, agentId, spec.name);
       // OB-77 — domain priority: spec-level override (rare, plugins
       // contributing tools across domains) > manifest-level (`ctx.domain`).
       // Always defined here because `domain` is non-optional on PluginContext.
       const resolvedDomain = spec.domain ?? domain;
-      return opts.nativeToolRegistry.register(spec.name, {
+      const dispose = opts.nativeToolRegistry.register(spec.name, {
         spec,
         handler,
         domain: resolvedDomain,
@@ -812,6 +810,10 @@ export function createPluginContext(
           ? { isAvailable: options.isAvailable }
           : {}),
       });
+      // ADR 0413 — a system module's model-facing tool can be granted to no
+      // agent; name it once it is registered.
+      warnSystemModuleTool(catalogEntry?.plugin.kind, agentId, spec.name);
+      return dispose;
     },
     registerHandler(name, handler, options) {
       // Issue #474 (round 8) — thread the calling plugin's agentId through

@@ -861,7 +861,7 @@ describe('ADR 0413 — a system module brings no model-facing tools', () => {
     fn({ name, description: name, input_schema: { type: 'object', properties: {} } }, async () => `${name}: ok`);
   };
 
-  it('keeps the registration, names it once, and offers the tool to no agent that does not hold the module', async () => {
+  it('keeps the registration and names it once; only a legacy grant row of the module offers the tool', async () => {
     const h = harness({ kind: 'system-module' });
     const warnings = await capturingWarnings(async () => {
       register(h, SM_TOOL);
@@ -870,9 +870,12 @@ describe('ADR 0413 — a system module brings no model-facing tools', () => {
     assert.equal(warnings.filter((l) => l.includes(SM_TOOL) && /ADR 0413/.test(l)).length, 1, warnings.join('\n'));
     // its own tool stays callable for the module (ui-orchestrator ≤ 0.6.x)
     assert.equal(await h.invoke(SM_TOOL), `${SM_TOOL}: ok`);
-    // an agent's grant set never holds a system module (`not_a_capability_plugin`)
+    // A new grant of a system module is refused (`not_a_capability_plugin`), so
+    // an agent's grant set does not hold it, and the instance default never does.
     assert.equal(h.grantsOf('stranger').isToolGranted(SM_TOOL, CALLER), false);
     assert.equal(h.grantsOf(DEFAULT_SLUG).isToolGranted(SM_TOOL, CALLER), false);
+    // The residual ADR 0413 names: a grant row written before #2054 still offers it.
+    assert.equal(h.grantsOf('plain').isToolGranted(SM_TOOL, CALLER), true);
   });
 
   it('says nothing for a capability plugin', async () => {

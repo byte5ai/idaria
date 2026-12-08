@@ -894,11 +894,6 @@ export interface NativeToolAttachment {
  * unregisters the tool — callers who get one at `activate()`-time MUST
  * invoke it at `close()`-time so deactivation really removes the tool
  * from the system-prompt and dispatch table.
- *
- * ADR 0413 — an agent is offered a tool only when it holds the owning plugin,
- * and only capability plugins (`integration`, `tool`, `skill`) can be granted.
- * No agent can be granted a system module's model-facing tool; ship it in a
- * capability plugin instead (the kernel logs such a registration once).
  */
 export interface ToolsAccessor {
   register(

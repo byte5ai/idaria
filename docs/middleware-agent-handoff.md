@@ -1631,9 +1631,9 @@ Canvas-Orchestrator (PR-9, erster Consumer).
 > werden können. `canvas_publish_rows`/`_choice`/`_lumen` (Namen unverändert) registriert ab
 > `ui-orchestrator` 0.7.0 das Capability-Plugin `@idaria/canvas-publish` (kind `tool`, gleiches
 > Repo); es leitet an den Service `canvasPublish@1` des Helpers weiter, der Handler, Privacy-
-> Auflösung und Provenance hält. Der Agent eines Canvas braucht den Grant; ohne ihn meldet
-> `AgentEnvelope.holdsPlugin('@idaria/canvas-publish')` (plugin-api 1.122.0) `false`, und der
-> Helper antwortet als Chat mit Hinweis statt leerem Canvas. `ctx.tools.register` eines
+> Auflösung und Provenance hält. Der Agent eines Canvas braucht den Grant; fehlt
+> `canvas_publish_rows` in `offeredToolNames()` des Envelope-Agenten (nicht gegrantet oder
+> nicht aktiv), antwortet der Helper als Chat mit Hinweis statt leerem Canvas. `ctx.tools.register` eines
 > System-Moduls bleibt registriert und wird einmal pro Plugin und Tool geloggt
 > (`src/platform/systemModuleTools.ts`).
 
@@ -7875,6 +7875,13 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 ---
 
 ## 13. Offene Roadmap
+
+- **Canvas-Publish als Grant (ADR 0413) — Reste:** (1) Plugin-Seite in `byte5ai/idaria-ui-support`:
+  `@idaria/canvas-publish` 0.1.0 und `@idaria/ui-orchestrator` 0.7.0 (eigener PR; Merge dort
+  publiziert auf den Hub). (2) Mit dem nächsten plugin-api-Major `ctx.tools.register` eines
+  System-Moduls ablehnen statt nur protokollieren (`platform/systemModuleTools.ts`).
+  (3) Operator-UI: im Install-Flow von `@idaria/canvas-publish` die Agenten anbieten, an die ein
+  Canvas gebunden ist.
 
 - **Delegierter Teams-Sign-out (ADR 0403) — Rest:** Die Operator-UI (`byte5ai/idaria-admin`,
   `revokeTeamsSignIn`) liest aus `DELETE /api/v1/operator/teams/sign-in` nur `signIn`. Offen:

@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-08
 - **Deciders:** Owner (byte5)
@@ -33,7 +33,7 @@ tools: inside the grant of the agent it works for. It did not say whether a syst
   ([ADR-0016](0016-least-privilege-and-the-agent-envelope.md), ADR-0366).
 - The base set of ADR-0366 is a fixed list; widening it widens every agent, the instance
   default included.
-- A missing grant must show, not look like an empty canvas (INV-7).
+- A missing grant must show, not look like an empty canvas (spec 2042 INV-7).
 - Published versions of the canvas helper must keep activating on a new kernel.
 - The three tool names are a contract for other code: the Privacy Shield's producer list, the
   fast path's learning capture and refresh recipes, the helper's canvas-output allow-set.
@@ -53,7 +53,9 @@ leaves the base set of ADR-0366 as it is.
    turns it runs in and acts there as a caller (ADR-0393). When infrastructure needs a
    model-facing surface, a capability plugin ships that surface and is granted per agent. The
    system module keeps the state and offers the work as a service the capability plugin
-   requires.
+   requires. This record binds system modules. It does not decide whether channel or model
+   plugins may own model-facing tools (no core plugin of those kinds registers one); archetype
+   plugins keep their own rule (the facilitator's engine grant, [ADR-0022](0022-native-facilitators-as-an-archetype-plugin.md)).
 2. **Canvas.** A new plugin `@idaria/canvas-publish` (kind `tool`, repo
    `byte5ai/idaria-ui-support`) registers the three tools with unchanged names and specs. Its
    handlers forward to the service `canvasPublish@1`, provided by `@idaria/ui-orchestrator`
@@ -65,14 +67,17 @@ leaves the base set of ADR-0366 as it is.
    runs through `ctx.tools.invoke` for the turn's agent (ADR-0393, point 3). The tool is no
    longer the helper's own, so the call needs that agent's grant of `@idaria/canvas-publish`,
    like the model path.
-4. **A missing grant is visible.** `agentEnvelope@1` gains
-   `holdsPlugin?(pluginId: string): boolean` (plugin-api 1.122.0, additive, optional). It gives
-   the same answer as the grant check of one of the plugin's tools
-   (`Orchestrator.holdsPlugin`), is looked up live on every call, and is `false` for the
-   instance default agent (ADR-0366). The helper asks it before it composes a skeleton. When
-   the answer is `false`, the turn runs as a plain chat answer and the canvas says that the
-   agent needs the `@idaria/canvas-publish` grant. When the member is absent (older kernel),
-   the helper behaves as before.
+4. **A missing grant is visible, without a new contract.** The envelope's agent already says
+   which tools its model is offered right now: `ChatAgent.offeredToolNames()` of the
+   `agentEnvelope@1` facade ([ADR-0408](0408-plugin-facing-kernel-services-are-contract-facades.md)).
+   A tool is in that set only when it is registered, its plugin is ready and the agent holds the
+   plugin; the instance default agent (ADR-0366) never has `canvas_publish_rows` in it. The
+   helper asks it before it composes a skeleton. When the set lacks `canvas_publish_rows`, the
+   turn runs as a plain chat answer and the canvas says that the agent needs
+   `@idaria/canvas-publish` installed and granted. When the member is absent, the helper
+   behaves as before. A dedicated `holdsPlugin` on the envelope was considered and dropped: it
+   answers only the grant, so a granted plugin that failed to activate would still leave an
+   empty canvas, and it would have needed a plugin-api release before the plugin could ship.
 5. **The kernel names the registration; it does not refuse it.** Published
    `@idaria/ui-orchestrator` up to 0.6.x registers its tools during activation and calls
    `canvas_publish_lumen` as its own tool through `ctx.tools.invoke`. A refusal of
@@ -140,10 +145,11 @@ leaves the base set of ADR-0366 as it is.
   set, grants), [ADR-0393](0393-a-plugin-runs-a-tool-only-inside-a-grant.md) (a system module
   as a caller, `agentId`), [ADR-0016](0016-least-privilege-and-the-agent-envelope.md)
   (envelope), [ADR-0408](0408-plugin-facing-kernel-services-are-contract-facades.md)
-  (`agentEnvelope@1` is handed out as a facade; `holdsPlugin` passes through it).
+  (`agentEnvelope@1` is handed out as a facade with `offeredToolNames`).
 - Terms: system module, capability plugin, instance default agent in `docs/terminology.md`.
 - Code: `middleware/src/platform/systemModuleTools.ts` (notice, called from `tools.register` in
-  `middleware/src/platform/pluginContext.ts`), `middleware/packages/plugin-api/src/agentEnvelope.ts`
-  and `middleware/src/platform/agentEnvelopeService.ts` (`holdsPlugin`),
-  `Orchestrator.holdsPlugin` (`middleware/packages/harness-orchestrator/src/orchestrator.ts`).
-  Tests: `middleware/test/systemModuleTools.test.ts`, `middleware/test/agentEnvelopeService.test.ts`.
+  `middleware/src/platform/pluginContext.ts`), `chatAgentFacade` with `offeredToolNames`
+  (`middleware/src/channels/pluginServiceFacades.ts`), `Orchestrator.offeredToolNames`
+  (`middleware/packages/harness-orchestrator/src/orchestrator.ts`).
+  Tests: `middleware/test/systemModuleTools.test.ts`,
+  `middleware/test/pluginContextToolsInvokeGrants.test.ts`.

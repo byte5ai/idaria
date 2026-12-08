@@ -361,7 +361,7 @@ bump: it holds the data volume, exactly as with the compose stack.
 
 ## Next release — canvas publishing is a grant (ADR 0413)
 
-plugin-api 1.122.0. A system module brings no model-facing tools
+A system module brings no model-facing tools
 ([ADR-0413](adr/0413-a-system-module-brings-no-model-facing-tools.md)): only capability plugins
 can be granted to an agent, so a system module's tools reached no agent that could be granted them
 (idaria#2510). The canvas publish tools (`canvas_publish_rows`, `canvas_publish_choice`,
@@ -375,11 +375,11 @@ can be granted to an agent, so a system module's tools reached no agent that cou
   answers a canvas turn as plain chat, and the canvas says which grant is missing. Grant rows
   for `@idaria/ui-orchestrator` from before #2054 stop giving the tools once the helper is on
   0.7.0. Older helper versions keep working on the new kernel as before.
-- **Plugin authors.** `AgentEnvelope.holdsPlugin?(pluginId)` (optional) answers whether the
-  agent holds a plugin, with the same answer as the grant check of one of its tools. A system
-  module that calls `ctx.tools.register` still gets its tool registered, and the kernel log
-  names it once: `system module '…' registered the model-facing tool '…'`. Move such a tool
-  into a capability plugin that requires a service of the system module.
+- **Plugin authors.** A system module that calls `ctx.tools.register` still gets its tool
+  registered, and the kernel log names it once: `system module '…' registered the
+  model-facing tool '…'`. Move such a tool into a capability plugin that requires a service of
+  the system module. To learn whether an agent's model is offered a tool right now (registered,
+  active and granted), a system module reads `offeredToolNames()` of the envelope's agent.
 - No migration, no new environment variable.
 
 ## Next release — `ctx.tools.invoke` runs a tool only inside a grant (ADR 0393)

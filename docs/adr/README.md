@@ -396,7 +396,7 @@ that date.
 | 0410 | [A default-agent confirmation binds its entry; the broad-reach lock stays per process](0410-a-default-agent-confirmation-binds-its-entry-and-the-gate-lock-stays-per-process.md) | Accepted | 2026-12-07 |
 | 0411 | [Plugins run in the kernel process until the Hub opens to third-party publishers](0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md) | Accepted | 2026-12-07 |
 | 0412 | [The Microsoft operator UI stays in the core UI; an instance without Teams offers one "Connect Microsoft Teams" card](0412-microsoft-operator-ui-stays-in-the-core-ui-and-offers-a-connect-teams-card.md) | Accepted | 2026-12-07 |
-| 0413 | [A system module brings no model-facing tools; a capability plugin ships them and is granted per agent](0413-a-system-module-brings-no-model-facing-tools.md) | Proposed | 2026-12-08 |
+| 0413 | [A system module brings no model-facing tools; a capability plugin ships them and is granted per agent](0413-a-system-module-brings-no-model-facing-tools.md) | Accepted | 2026-12-08 |
 
 ### The agent model (0012–0022)
 

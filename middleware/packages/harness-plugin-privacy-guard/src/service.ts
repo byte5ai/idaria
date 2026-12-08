@@ -144,8 +144,8 @@ function collectIdentityValues(value: unknown, out: Set<string>): void {
 }
 
 /**
- * The canvas producer tools (`@idaria/canvas-publish` since ADR 0413, before
- * that `@idaria/ui-orchestrator`). Their results are still INTERNED — a `datasetId` publish
+ * The canvas producer tools (`@idaria/ui-orchestrator` up to 0.6.x, from its
+ * 0.7.0 on `@idaria/canvas-publish`, ADR 0413). Their results are still INTERNED — a `datasetId` publish
  * resolves real rows — but they skip the Haiku schema classifier: its verdict
  * only feeds the receipt's `identityValuesOnWire` count (never masking), and
  * the rows they publish come from a source tool result whose values were

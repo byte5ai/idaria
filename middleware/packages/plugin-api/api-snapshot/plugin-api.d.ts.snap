@@ -40,7 +40,6 @@ export declare const AGENT_ENVELOPE_SERVICE_NAME = "agentEnvelope";
 export interface AgentEnvelope<TAgent = unknown> {
 readonly agentId: string;
 readonly agent: TAgent;
-readonly holdsPlugin?: (pluginId: string) => boolean;
 }
 export interface AgentEnvelopeResolver<TAgent = unknown> {
 resolve(agentId: string): AgentEnvelope<TAgent> | undefined;
