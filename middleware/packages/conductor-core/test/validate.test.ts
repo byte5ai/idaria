@@ -234,3 +234,65 @@ describe('validate', () => {
     expect(codes(g, { eventIds: ['a.b'] })).not.toContain('unknown_event_ref');
   });
 });
+
+describe('validate: cron time zones', () => {
+  const graph = (...triggers: WorkflowGraph['triggers'] & object): WorkflowGraph => ({
+    entryStepId: 's1',
+    steps: [{ id: 's1', kind: 'agent', agentId: 'a1' }],
+    transitions: [],
+    triggers,
+  });
+  const cron = '30 9 * * 1-5';
+
+  it('accepts an IANA zone', () => {
+    expect(codes(graph({ id: 't1', kind: 'cron', cron, timezone: 'Europe/Berlin' }))).toEqual([]);
+  });
+
+  it('rejects an unknown or empty zone', () => {
+    for (const timezone of ['Europe/Atlantis', '  ', '+01:00', 'EST', 'CET']) {
+      expect(codes(graph({ id: 't1', kind: 'cron', cron, timezone }))).toEqual(['invalid_cron_timezone']);
+    }
+  });
+
+  it('accepts UTC and Etc zones', () => {
+    for (const timezone of ['UTC', 'utc', 'Etc/UTC', 'Etc/GMT+1']) {
+      expect(codes(graph({ id: 't1', kind: 'cron', cron, timezone }))).toEqual([]);
+    }
+  });
+
+  it('treats aliases and other spellings of one zone as the same zone', () => {
+    for (const other of ['europe/berlin', 'Europe/Berlin']) {
+      expect(
+        codes(
+          graph(
+            { id: 't1', kind: 'cron', cron, timezone: 'Europe/Berlin' },
+            { id: 't2', kind: 'cron', cron, timezone: other },
+          ),
+        ),
+      ).toEqual([]);
+    }
+    expect(
+      codes(
+        graph(
+          { id: 't1', kind: 'cron', cron, timezone: 'Europe/Kiev' },
+          { id: 't2', kind: 'cron', cron, timezone: 'Europe/Kyiv' },
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('rejects a zone on a trigger that is not a cron', () => {
+    expect(codes(graph({ id: 't1', kind: 'manual', timezone: 'Europe/Berlin' }))).toEqual(['invalid_cron_timezone']);
+  });
+
+  it('rejects one expression with two zones', () => {
+    expect(
+      codes(
+        graph(
+          { id: 't1', kind: 'cron', cron, timezone: 'Europe/Berlin' },
+          { id: 't2', kind: 'cron', cron: ` ${cron} `, timezone: 'UTC' },
+        ),
+      ),
+    ).toEqual(['conflicting_cron_timezone']);
+  });
+});

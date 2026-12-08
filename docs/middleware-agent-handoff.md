@@ -1630,6 +1630,18 @@ Canvas-Orchestrator (PR-9, erster Consumer).
 > `uiOrchestrator*.test.ts` und die Canvas-Hälften der Fast-Path-/Privacy-Tests)
 > liegen dort unter `packages/ui-orchestrator/test/`.
 
+> **Stand 2026-12-08 (ADR 0413, idaria#2510): Canvas-Publish ist ein Grant.** Ein
+> System-Modul bringt keine modellseitigen Tools, weil nur Capability-Plugins gegrantet
+> werden können. `canvas_publish_rows`/`_choice`/`_lumen` (Namen unverändert) registriert ab
+> `ui-orchestrator` 0.7.0 das Capability-Plugin `@idaria/canvas-publish` (kind `tool`, gleiches
+> Repo); es leitet an den Service `canvasPublish@1` des Helpers weiter, der Handler, Privacy-
+> Auflösung und Provenance hält. Der Agent eines Canvas braucht den Grant; bietet
+> `offeredToolNames()` des Envelope-Agenten kein Canvas-Output-Tool an (nicht gegrantet oder
+> nicht aktiv), beantwortet der Helper eine neue Ansicht als Chat mit Hinweis statt leerem
+> Canvas; deterministische Aktionen anderer Plugins und Refresh laufen weiter. `ctx.tools.register` eines
+> System-Moduls bleibt registriert und wird einmal pro Plugin und Tool geloggt
+> (`src/platform/systemModuleTools.ts`).
+
 Neues Plugin-Package `packages/idaria-ui-orchestrator/` (`@idaria/ui-orchestrator`,
 `kind: extension`) — wird vom `builtInPackageStore` automatisch entdeckt (jeder
 `packages/*`-Ordner mit gültiger `manifest.yaml`), **kein Boot-Edit nötig**. Es
@@ -2058,7 +2070,14 @@ emittiert** — der Transport ist vollständig.
 
 - **Zeitpläne:** `GET /:slug` liefert die gespeicherten Zonen als `schedules`.
   Derselbe Cron-Ausdruck behält seine Zeile und Zone, neue Ausdrücke starten in UTC
-  (ADR-0250). Der Poller protokolliert verpasste oder deaktivierte Slots und startet
+  (ADR-0250). Ein Cron-Trigger kann die Zone im Graphen nennen
+  (`triggers[].timezone`, IANA, z. B. `Europe/Berlin`): sie wird beim Veröffentlichen
+  gespeichert; ohne das Feld bleibt die gespeicherte Zone. Zurück auf UTC nur mit
+  `"UTC"`. Fehlercodes: `invalid_cron_timezone`, `conflicting_cron_timezone`
+  (derselbe Ausdruck mit zwei Zonen). Angenommen werden nur IANA-Namen (`Area/City`,
+  `Etc/*`, `UTC`), keine Offsets oder Kürzel; gespeichert wird die kanonische Form.
+  `timezone` an einem Nicht-Cron-Trigger wird abgelehnt. In Zonen mit Sommerzeit
+  02:00–02:59 meiden (die Stunde fällt einmal im Jahr aus und läuft einmal doppelt). Der Poller protokolliert verpasste oder deaktivierte Slots und startet
   nur im aktuellen Zeitfenster. `POST /emit` liefert deaktivierte Event-Abonnenten
   unter `suppressed` (ADR-0251).
 
@@ -7890,6 +7909,15 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 ---
 
 ## 13. Offene Roadmap
+
+- **Canvas-Publish als Grant (ADR 0413) — Reste:** (1) Plugin-Seite in `byte5ai/idaria-ui-support`:
+  `@idaria/canvas-publish` 0.1.0 und `@idaria/ui-orchestrator` 0.7.0 (eigener PR; Merge dort
+  publiziert auf den Hub). (2) Mit dem nächsten plugin-api-Major `ctx.tools.register` eines
+  System-Moduls ablehnen statt nur protokollieren (`platform/systemModuleTools.ts`).
+  (3) Operator-UI: im Install-Flow von `@idaria/canvas-publish` die Agenten anbieten, an die ein
+  Canvas gebunden ist. (4) Die Namen `canvas_publish_*` sind nur per Name vertraut (Privacy-Guard-
+  Producer-Liste, Canvas-Output-Allow-Set des Helpers); für `@idaria/canvas-publish` reservieren
+  oder den Besitzer prüfen.
 
 - **Delegierter Teams-Sign-out (ADR 0403) — Rest:** Die Operator-UI (`byte5ai/idaria-admin`,
   `revokeTeamsSignIn`) liest aus `DELETE /api/v1/operator/teams/sign-in` nur `signIn`. Offen:
