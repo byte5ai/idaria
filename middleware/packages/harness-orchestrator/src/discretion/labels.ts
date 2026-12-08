@@ -38,12 +38,23 @@ export function readersOf(ids: readonly string[]): Readers {
  *   (ADR-0387 item 9). What carries it is reused only while the agent still
  *   reaches that system (`teamKnowledge.ts`);
  * - `classification`: classified data the model saw unmasked (today: personal
- *   fields a privacy-shield bypass let through).
+ *   fields a privacy-shield bypass let through);
+ * - `access_scope`: the result of a tool registered with an access scope
+ *   (ADR 0424 §10). Only people who hold the scope may know it; it is never
+ *   dropped, also when the plugin no longer declares the scope (then only
+ *   administrators hold it).
  */
 export type DiscretionLabel =
   | { readonly kind: 'context'; readonly key: string; readonly readers: Readers }
   | { readonly kind: 'source'; readonly system: string; readonly restricted: boolean; readonly viaTeam?: true }
-  | { readonly kind: 'classification'; readonly class: string };
+  | { readonly kind: 'classification'; readonly class: string }
+  | { readonly kind: 'access_scope'; readonly plugin: string; readonly scope: string };
+
+/** ADR 0424 — the capability an `access_scope` label stands for
+ *  (`scope:<plugin>:<scope>`, `accessScopeCapability` of plugin-api). */
+export function accessScopeLabelCapability(label: { readonly plugin: string; readonly scope: string }): string {
+  return `scope:${label.plugin}:${label.scope}`;
+}
 
 /** Identity of a label in a set: two labels with the same id merge. */
 export function labelId(label: DiscretionLabel): string {
@@ -54,6 +65,8 @@ export function labelId(label: DiscretionLabel): string {
       return `source:${label.system}`;
     case 'classification':
       return `classification:${label.class}`;
+    case 'access_scope':
+      return `access_scope:${label.plugin}:${label.scope}`;
   }
 }
 
@@ -171,6 +184,9 @@ function parseLabel(value: unknown): DiscretionLabel | undefined {
   }
   if (v['kind'] === 'classification' && isText(v['class'])) {
     return { kind: 'classification', class: v['class'] };
+  }
+  if (v['kind'] === 'access_scope' && isText(v['plugin']) && isText(v['scope'])) {
+    return { kind: 'access_scope', plugin: v['plugin'], scope: v['scope'] };
   }
   return undefined;
 }

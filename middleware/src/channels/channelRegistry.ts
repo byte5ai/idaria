@@ -1,4 +1,9 @@
 import { createPluginContext } from '../platform/pluginContext.js';
+import {
+  assertConductorOnlyAccepted,
+  recordConductorOnlyAccepted,
+  UpdateConfirmationRequiredError,
+} from '../plugins/conductorOnlyAcceptance.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
 import { pruneUndeclaredDirectMessageGrant, type DirectMessageGrantStore } from './operatorDirectSend/grantStore.js';
 import { pruneUndeclaredKernelCapabilityGrants } from '../platform/pluginKernelCapabilityGrants.js';
@@ -163,11 +168,17 @@ export class DefaultChannelRegistry implements ChannelRegistry {
         // first try), exactly as the tool runtime's boot loop does it.
         // The operator-triggered seams flip immediately instead.
         try {
-          await this.deps.installedRegistry.markActivationFailed(
-            entry.id,
-            describeActivationFailure(err),
-            entry.unresolved_requires,
-          );
+          // ADR-0423 — waiting for the operator is no transient failure:
+          // blocked at once, as in the tool runtime.
+          if (err instanceof UpdateConfirmationRequiredError) {
+            await this.deps.installedRegistry.markActivationBlocked(entry.id, describeActivationFailure(err));
+          } else {
+            await this.deps.installedRegistry.markActivationFailed(
+              entry.id,
+              describeActivationFailure(err),
+              entry.unresolved_requires,
+            );
+          }
         } catch (regErr) {
           console.error(
             `[channels] registry markActivationFailed FAILED for ${entry.id}:`,
@@ -185,6 +196,10 @@ export class DefaultChannelRegistry implements ChannelRegistry {
     if (!catalogEntry || catalogEntry.plugin.kind !== 'channel') {
       throw new Error(`channel not in catalog: ${agentId}`);
     }
+
+    // ADR-0423 — a dropped `conductor_only` flag waits for the operator, as
+    // in the tool runtime (before the resolver imports the package: no plugin code runs).
+    assertConductorOnlyAccepted(this.deps.installedRegistry, agentId, catalogEntry.plugin);
 
     // Phase 5B: resolver may be sync (FixedChannelPluginResolver) or async
     // (DynamicChannelPluginResolver — dynamic-imports dist/plugin.js).
@@ -327,6 +342,7 @@ export class DefaultChannelRegistry implements ChannelRegistry {
     // — a registry write must not undo an activation that already happened.
     try {
       await recordActivationSuccess(this.deps.installedRegistry, agentId);
+      await recordConductorOnlyAccepted(this.deps.installedRegistry, agentId, catalogEntry.plugin);
     } catch (err) {
       console.error(
         `[channels] registry markActivationSucceeded FAILED for ${agentId}:`,

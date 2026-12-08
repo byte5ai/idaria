@@ -139,7 +139,7 @@ export function createWebChatProactiveSender(
       if (!store) throw new Error(NO_STORE_ERROR);
       if (!(await store.get(sessionId))) throw goneError(sessionId);
     },
-    async send({ conversationRef, message, routine }): Promise<void> {
+    async send({ conversationRef, message, routine, accessScoped }): Promise<void> {
       const sessionId = targetSessionId(conversationRef);
       // Checked before the store lookup and the empty-text throw: a quiet run
       // must neither post the literal sentinel into the chat nor fail.
@@ -178,6 +178,7 @@ export function createWebChatProactiveSender(
         ...(routine ? { routineId: routine.id, routineName: routine.name } : {}),
         ...(attachmentCount > 0 ? { droppedAttachments: attachmentCount } : {}),
         ...(message.interactive ? { droppedInteractive: message.interactive.kind } : {}),
+        ...(accessScoped === true ? { accessScoped: true } : {}),
         // #1775 — the run's receipt, shown like a chat turn's (ADR 0093: only
         // present when the shield acted).
         ...(message.privacyReceipt ? { privacyReceipt: message.privacyReceipt } : {}),

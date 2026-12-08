@@ -181,6 +181,8 @@ export function createRoutineTriggerScheduler(deps: RoutineTriggerDeps): Routine
         deliveryRef: routine.conversationRef,
         discretion: null,
         createdBy: `routine:${routine.id} owner ${routine.tenant}/${routine.userId}`,
+        // ADR 0424 §9 — the routine answers for its trigger's runs.
+        originator: routine.originator ?? null,
       },
     ).catch((err: unknown) => {
       // Another machine scheduled it first (one trigger per routine).

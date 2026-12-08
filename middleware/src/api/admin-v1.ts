@@ -1237,6 +1237,9 @@ export type ActivationErrorCode =
   // runs no such plugin; a newer version of a capability or template kind
   // replaces it.
   | 'kind_retired'
+  // ADR-0423 — the version would stop declaring a tool `conductor_only` (its
+  // tool would reach agents) and no operator confirmed that yet.
+  | 'update_confirmation_required'
   // ADR 0426 — the person-data declaration (`permissions.sql.tables`,
   // `permissions.memory.person_paths`) is malformed; the author fixes it.
   | 'person_data_invalid'

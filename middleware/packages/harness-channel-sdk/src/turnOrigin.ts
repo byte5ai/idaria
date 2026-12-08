@@ -117,6 +117,16 @@ export interface TurnOrigin {
     readonly id: string;
     readonly displayName?: string;
   };
+  /**
+   * ADR 0424 §4 — the Entra tenant id of the activity, as the Teams channel
+   * verified it (the tenant of the bot's inbound activity, not a configured
+   * tenant of the bot). With it, a Teams participant whose Entra object id
+   * belongs to an active administrator account of the instance's sign-in
+   * tenant counts as an administrator in access-scope checks. Lower-case
+   * GUID. The kernel accepts it from a `teams` origin only; absent = no
+   * participant of the turn is an administrator. Since channel-sdk 0.3.31.
+   */
+  readonly entraTenantId?: string;
 }
 
 /** The memory axes a turn may reach, in the scope grammar of design §3. */

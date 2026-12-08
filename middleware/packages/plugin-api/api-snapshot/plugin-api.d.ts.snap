@@ -4733,15 +4733,20 @@ export declare const WORKFLOW_ITEM_STATUSES: readonly ["open", "reminded", "seco
 export type WorkflowItemStatus = (typeof WORKFLOW_ITEM_STATUSES)[number];
 export declare const WORKFLOW_MESSAGE_OUTCOMES: readonly ["delivered", "would_deliver", "deferred", "refused", "unreachable"];
 export type WorkflowMessageOutcome = (typeof WORKFLOW_MESSAGE_OUTCOMES)[number];
+export type WorkflowResultText = string | WorkflowResultTextMap;
+export interface WorkflowResultTextMap {
+readonly en: string;
+readonly [locale: string]: string;
+}
 export interface WorkflowResultSummaryEntry {
 readonly key: string;
-readonly label: string;
+readonly label: WorkflowResultText;
 readonly value: number;
 readonly tone?: 'success' | 'warning' | 'danger' | 'neutral';
 }
 export interface WorkflowResultItemField {
 readonly key: string;
-readonly label: string;
+readonly label: WorkflowResultText;
 readonly value: string;
 readonly kind?: 'date' | 'money' | 'text';
 }
@@ -4763,7 +4768,7 @@ readonly email?: string;
 readonly fields?: readonly WorkflowResultItemField[];
 readonly history?: readonly WorkflowResultHistoryEntry[];
 readonly link?: {
-readonly label: string;
+readonly label: WorkflowResultText;
 readonly url: string;
 };
 }

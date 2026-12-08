@@ -1,3 +1,4 @@
+import type { ReaderIdentity } from '@idaria/orchestrator';
 import { randomUUID } from 'node:crypto';
 
 import type { Express, RequestHandler } from 'express';
@@ -32,6 +33,8 @@ import { ConductorScheduleWorker } from './scheduleWorker.js';
 import { ConductorIncidentStore, startIncidentRetention } from './incidentStore.js';
 import { ConductorIncidentRecorder } from './incidentRecorder.js';
 import { ConductorEventRouter } from './eventRouter.js';
+import { ConductorWorkflowCompletionRouter } from './workflowCompletionRouter.js';
+import { pgWorkflowTriggerLedger } from './workflowTriggerLedger.js';
 import { RealStepEffects } from './realStepEffects.js';
 import { ConductorBuilderAgent } from './builderAgent.js';
 import type { ConductorPeopleSearch } from './builderAgent.js';
@@ -51,6 +54,7 @@ import type { ConductorRouterDeps } from './routes.js';
 import { UserStore } from '../auth/userStore.js';
 import { actionCatalogId, requiredActionInputsOf, type ActionCatalogEntry } from './mcpActionInvoker.js';
 import type { PublishKnownRefs } from './publishValidation.js';
+import type { PublishedWorkflowGraph } from './workflowTriggerPublish.js';
 import { ConductorDiscussionAdmin } from './discussionAdmin.js';
 import { ConductorSayService } from './sayService.js';
 import type { AgentChannelIdentityResolver, ConductorSayDeps } from './sayService.js';
@@ -263,6 +267,9 @@ export async function wireConductor(deps: {
   defaultChannelBotKey?: DefaultChannelBotKey;
   /** invokes a deterministic-action / connector tool by id for action steps. */
   invokeAction?: (toolId: string, input: unknown) => Promise<ActionInvocationOutput | undefined>;
+  /** ADR 0424 §8 — the readers of a channel conversation, for the scoped tools
+   *  of a run a person's channel message set off. */
+  conversationReaders?: (channelType: string, conversationId: string) => Promise<readonly ReaderIdentity[] | undefined>;
   /** ADR-0423 — the plugin whose manifest declares an action id. */
   declaringPluginOf?: (toolId: string) => string | undefined;
   /** ADR 0417 — the `output_schema` an action's capability declares, if any. */
@@ -504,6 +511,10 @@ export async function wireConductor(deps: {
     if (version) await disposeEphemeralWorkflow(version.workflowId, 'on terminal run state');
   };
 
+  // ADR 0435 — the `workflow` trigger. Built after the executor (it starts runs through
+  // it) and read late by the terminal hook below.
+  const workflowTrigger: { router?: ConductorWorkflowCompletionRouter } = {};
+
   const executor = new ConductorRunExecutor({
     workflowStore,
     runStore,
@@ -512,6 +523,7 @@ export async function wireConductor(deps: {
       getRegistry: deps.getRegistry,
       ...(deps.defaultChannelBotKey ? { defaultChannelBotKey: deps.defaultChannelBotKey } : {}),
       ...(deps.invokeAction ? { invokeAction: deps.invokeAction } : {}),
+      ...(deps.conversationReaders ? { conversationReaders: deps.conversationReaders } : {}),
       ...(deps.declaringPluginOf ? { declaringPluginOf: deps.declaringPluginOf } : {}),
       ...(deps.actionOutputSchema ? { actionOutputSchema: deps.actionOutputSchema } : {}),
       // The agent-dialogue seam: a `say` step's answer reaches the chat through
@@ -564,6 +576,27 @@ export async function wireConductor(deps: {
       void incidentRecorder.onRunEnded(run).catch((err: unknown) => {
         log(`[conductor] incident update after run ${run.id} failed: ${err instanceof Error ? err.message : String(err)}`);
       });
+      // ADR 0435 — start the workflows whose `workflow` trigger follows this one.
+      // Fire-and-forget like the hooks above; at most once in version 1 (a kill in
+      // this window loses the evaluation, accepted in the ADR).
+      if (workflowTrigger.router) {
+        void workflowTrigger.router.onRunEnded(run).catch((err: unknown) => {
+          log(`[conductor] workflow trigger after run ${run.id} failed: ${err instanceof Error ? err.message : String(err)}`);
+        });
+      }
+    },
+    log,
+  });
+
+  workflowTrigger.router = new ConductorWorkflowCompletionRouter({
+    workflowStore,
+    executor,
+    ledger: pgWorkflowTriggerLedger,
+    incidents: incidentRecorder,
+    // Same owner resolution as the event router and the step-level origin rule.
+    addressedAgent: (eventId, payload) => {
+      const registry = deps.getRegistry();
+      return registry ? addressedAgentForEvent(registry, eventId, payload, deps.defaultChannelBotKey) : undefined;
     },
     log,
   });
@@ -704,6 +737,19 @@ export async function wireConductor(deps: {
     return [...ids].sort();
   };
 
+  // ADR 0435 — what a `workflow` trigger may name: library workflows (never ephemeral
+  // or removed ones, which `list()` leaves out), and their active graphs for the
+  // publish check's cycle, chain and `pass` rules.
+  const libraryWorkflowSlugs = async (): Promise<string[]> => (await workflowStore.list()).map((wf) => wf.slug);
+  const publishedWorkflowGraphs = async (): Promise<PublishedWorkflowGraph[]> => {
+    const graphs: PublishedWorkflowGraph[] = [];
+    for (const wf of await workflowStore.list()) {
+      const version = wf.activeVersionId ? await workflowStore.getVersion(wf.activeVersionId) : null;
+      if (version) graphs.push({ slug: wf.slug, graph: version.graph });
+    }
+    return graphs;
+  };
+
   // One live catalog for publish, template resolution and builder proposal prefills.
   const templateKnownRefs = async (): Promise<PublishKnownRefs> => {
     const actions = (await deps.listActions?.()) ?? [];
@@ -714,6 +760,7 @@ export async function wireConductor(deps: {
       requiredActionInputs,
       roleKeys: await roleStore.listRoleKeys(),
       eventIds: await knownEventIds(),
+      workflowSlugs: await libraryWorkflowSlugs(),
     };
   };
   const users = new UserStore(deps.pool);
@@ -726,12 +773,13 @@ export async function wireConductor(deps: {
   // placeholder step the operator needs to see ("connector missing → connect it inline").
   const builderAgent = new ConductorBuilderAgent({
     getRegistry: deps.getRegistry,
-    knownRefs: async () => ({ eventIds: await knownEventIds() }),
+    knownRefs: async () => ({ eventIds: await knownEventIds(), workflowSlugs: await libraryWorkflowSlugs() }),
     ...(deps.listActions ? { listActions: deps.listActions } : {}),
     listAgents: () => (deps.getRegistry()?.list() ?? []).map((a) => a.agent.slug),
     ...(deps.searchPeople ? { searchPeople: deps.searchPeople } : {}),
     templateCatalog,
     templateKnownRefs,
+    publishedWorkflowGraphs,
     isOperatorAccountId: async (id) => (await users.findById(id)) !== null,
     log,
   });
@@ -771,6 +819,7 @@ export async function wireConductor(deps: {
       templateCatalog,
       templateStore,
       templateKnownRefs,
+      publishedWorkflowGraphs,
       isOperatorAccountId: async (id) => (await users.findById(id)) !== null,
       hasOtherActiveOperator: (actor, subject) => users.hasOtherActiveOperator(actor.id, actor.email ?? subject),
       ...(deps.auditGovernanceChange ? { auditGovernanceChange: deps.auditGovernanceChange } : {}),

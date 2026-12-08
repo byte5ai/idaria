@@ -141,6 +141,8 @@ export const conductorGraphSchema = {
     },
     trigger: {
       type: 'object',
+      $comment:
+        "ADR 0435: kinds 'channel' and 'agent' are deprecated. They stay readable in stored graphs, never start a run, and validate refuses them in a new version (unsupported_trigger_kind).",
       required: ['id', 'kind'],
       additionalProperties: false,
       properties: {
@@ -150,6 +152,11 @@ export const conductorGraphSchema = {
         filter: { $ref: '#/$defs/predicate' },
         cron: { type: 'string' },
         timezone: { type: 'string' },
+        // ADR 0435 — `workflow` triggers. Types only: bounds, values and the kind they
+        // belong to are checked by `validate`, which names them (`invalid_workflow_trigger`).
+        sourceWorkflows: { type: 'array', items: { type: 'string' } },
+        outcomes: { type: 'array', items: { type: 'string' } },
+        pass: { type: 'object', additionalProperties: { type: 'string' } },
       },
     },
     predicate: {

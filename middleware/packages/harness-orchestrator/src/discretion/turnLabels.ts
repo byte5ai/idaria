@@ -17,6 +17,7 @@ import {
   type Readers,
 } from './labels.js';
 import { NO_FIELD_CLASS, type FieldClassAllowance } from './fieldRights.js';
+import { scopeEgressFor } from '../toolAccessScope.js';
 
 export interface DiscretionTurnState {
   /** Grows during the turn; never shrinks. */
@@ -131,5 +132,7 @@ export async function peopleEgressDecision(
     readers,
     fieldClasses: await state.resolveFieldClasses(),
     ...(reachableSystems !== undefined ? { reachableSystems } : {}),
+    // ADR 0424 §10 — a scope label reaches the people only when they hold it.
+    ...(await scopeEgressFor(state.labels)),
   });
 }

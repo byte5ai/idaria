@@ -120,4 +120,28 @@ void describe('channel activation reaches the installed registry (#1452)', () =>
     assert.equal(entry?.activation_failure_count, 2, 'the attempt is counted');
     assert.match(String(entry?.last_activation_error), /ChannelPlugin/);
   });
+
+  void it('ADR-0423: a dropped conductor_only flag blocks the channel before its code is loaded', async () => {
+    const installed = new InMemoryInstalledRegistry();
+    await installed.register({
+      id: CHANNEL_ID,
+      installed_version: '0.2.0',
+      installed_at: '2026-10-01T00:00:00.000Z',
+      status: 'active',
+      config: {},
+      conductor_only_tools: ['channel_send_reminders'],
+    });
+    let resolved = 0;
+    const channels = makeRegistry(installed, async () => {
+      resolved += 1;
+      return { activate: async () => ({ close: async () => undefined }) };
+    });
+
+    await channels.activateAllInstalled();
+
+    const entry = installed.get(CHANNEL_ID);
+    assert.equal(resolved, 0, 'the package is not even imported');
+    assert.equal(entry?.status, 'errored');
+    assert.equal(entry?.last_activation_error_code, 'update_confirmation_required');
+  });
 });

@@ -12,7 +12,10 @@ import type { Plugin } from '../src/api/admin-v1.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { createPluginContext } from '../src/platform/pluginContext.js';
-import { refuseUnenforcedAccessScope } from '../src/platform/accessScopeRegistration.js';
+import { declaredRegistrationScope } from '../src/platform/accessScopeRegistration.js';
+import { installAccessScopeAnswers } from '../src/accessScopes/facade.js';
+import { createAccessScopeResolver } from '../src/accessScopes/accessScopeResolver.js';
+import { InMemoryAccessScopeGrantStore } from '../src/accessScopes/accessScopeGrantStore.js';
 
 type CtxOpts = Parameters<typeof createPluginContext>[0];
 
@@ -55,7 +58,7 @@ function makeCatalog(): PluginCatalog {
 
 function makeCtx() {
   const routes: Array<string | [string, unknown]> = [];
-  const tools: string[] = [];
+  const tools: Array<string | [string, unknown]> = [];
   const ctx = createPluginContext({
     agentId: PLUGIN_ID,
     vault: { get: async () => undefined, listKeys: async () => [] },
@@ -63,12 +66,12 @@ function makeCtx() {
     catalog: makeCatalog(),
     serviceRegistry: new ServiceRegistry(),
     nativeToolRegistry: {
-      register: (name: string) => {
-        tools.push(name);
+      register: (name: string, options?: { accessScope?: string }) => {
+        tools.push(options?.accessScope !== undefined ? [name, options.accessScope] : name);
         return () => {};
       },
-      registerHandler: (name: string) => {
-        tools.push(name);
+      registerHandler: (name: string, options?: { accessScope?: string }) => {
+        tools.push(options?.accessScope !== undefined ? [name, options.accessScope] : name);
         return () => {};
       },
     },
@@ -93,8 +96,16 @@ const spec = (name: string) => ({
 });
 
 describe('ADR 0424 — scope registrations', () => {
-  it('publishes no ctx.accessScopes, so the feature test reads absent', () => {
+  it('publishes ctx.accessScopes only on a kernel that installed its answers, for a declaring plugin', () => {
     assert.equal(makeCtx().ctx.accessScopes, undefined);
+    installAccessScopeAnswers(
+      createAccessScopeResolver({ catalog: () => makeCatalog(), store: new InMemoryAccessScopeGrantStore(), log: () => undefined }),
+    );
+    try {
+      assert.deepEqual(Object.keys(makeCtx().ctx.accessScopes ?? {}).sort(), ['routeCallerHolds', 'turnAudienceHolds']);
+    } finally {
+      installAccessScopeAnswers(undefined);
+    }
   });
 
   it('hands a declared route scope to the route registry, which checks it per request', () => {
@@ -118,24 +129,23 @@ describe('ADR 0424 — scope registrations', () => {
     assert.deepEqual(routes, []);
   });
 
-  it('refuses a tool registered with an access scope, by spec and by handler', () => {
+  it('hands a declared tool scope to the registry, by spec and by handler', () => {
     const { ctx, tools } = makeCtx();
-    assert.throws(
-      () => ctx.tools.register(spec('acme_absences'), async () => 'x', { accessScope: 'hr.absences' }),
-      /does not enforce access scopes yet/,
-    );
-    assert.throws(
-      () => ctx.tools.registerHandler('acme_absences', async () => 'x', { accessScope: 'hr.absences' }),
-      /does not enforce access scopes yet/,
-    );
-    assert.deepEqual(tools, []);
+    ctx.tools.register(spec('acme_absences'), async () => 'x', { accessScope: 'hr.absences' });
+    ctx.tools.registerHandler('acme_raw', async () => 'x', { accessScope: 'hr.absences' });
+    assert.deepEqual(tools, [
+      ['acme_absences', 'hr.absences'],
+      ['acme_raw', 'hr.absences'],
+    ]);
   });
 
-  it('refuses any stated value, an empty or malformed one included', () => {
-    for (const value of ['', '*', null, 7]) {
-      assert.throws(() => refuseUnenforcedAccessScope(PLUGIN_ID, 'route', '/p/acme', value));
-      assert.throws(() => refuseUnenforcedAccessScope(PLUGIN_ID, 'tool', 'acme_tool', value));
+  it('refuses a tool scope the manifest does not declare, an empty or malformed one included', () => {
+    const { ctx, tools } = makeCtx();
+    for (const value of ['hr.salaries', '', '*', 7]) {
+      assert.throws(() => ctx.tools.register(spec('acme_x'), async () => 'x', { accessScope: value as string }), /does not declare/);
+      assert.throws(() => declaredRegistrationScope(PLUGIN_ID, 'tool', 'acme_tool', value, ['hr.absences']));
     }
+    assert.deepEqual(tools, []);
   });
 
   it('leaves registrations without the options as they were', () => {
@@ -146,6 +156,6 @@ describe('ADR 0424 — scope registrations', () => {
     ctx.tools.registerHandler('acme_handler', async () => 'x');
     assert.deepEqual(routes, ['/p/acme/admin', PUBLIC_PREFIX]);
     assert.deepEqual(tools, ['acme_open', 'acme_handler']);
-    assert.doesNotThrow(() => refuseUnenforcedAccessScope(PLUGIN_ID, 'route', '/p/acme', undefined));
+    assert.equal(declaredRegistrationScope(PLUGIN_ID, 'route', '/p/acme', undefined, []), undefined);
   });
 });
