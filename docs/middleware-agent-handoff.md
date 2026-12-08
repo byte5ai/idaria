@@ -9404,6 +9404,23 @@ Connect-Prompt hat deshalb einen eigenen AsyncLocalStorage
 (`McpAuthPromptMint`); für den Sentinel reicht dasselbe oder die Weitergabe des
 Felds in beiden Re-Scopes.
 
+### `query_graph`: Antwortform und deklarierte PII (#2579)
+
+Die Kernel-Kopie von `query_graph` (`harness-verifier/src/graphLookupTool.ts`)
+antwortet wie die Kopie in `idaria-integration-odoo` 0.9.0: Datensätze von
+`res.partner` und `hr.employee` stehen unter `people`, alle anderen unter
+`entities`; die synchronisierten Felder sind Spalten der Zeile (`email`,
+`workPhone`, `managerName` …), kein verschachteltes `extras`. Das Tool deklariert
+`piiFields` (`GRAPH_LOOKUP_PII_FIELDS`: Name, E-Mail, Telefon und USt-ID einer
+Person, `managerName` einer Abteilung). Der Privacy Shield v4 wendet eine
+Deklaration nur auf Spalten des einen Datensatz-Arrays an
+(`v4/declaredPii.ts`); unter `extras.*` griff sie nie. Journal-, Konto- und
+Abteilungsnamen berührt die Deklaration nicht (Klassifikator und Operator-Einträge
+entscheiden wie bisher). Nutzer der Kernel-Kopie sind nur noch Installationen mit
+integration-odoo ≤ 0.8.x (über `@idaria/verifier` vom Host). Der CRM-Scope hat keinen
+Graph-Lookup (ADR 0421 §6). Beide Kopien dürfen bis zum Entfernen des
+Kernel-Exports (#2545) nicht auseinanderlaufen.
+
 ### Graph-Tools: exakte ID-Abfrage auch für Agenten
 
 Seit plugin-api 1.21.0 kann `findEntities` einen Datensatz über `id` exakt
