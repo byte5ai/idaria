@@ -21,7 +21,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { Pool } from 'pg';
 
-import { probePgTest } from '../_helpers/pgTestDb.js';
+import { endAndDisconnect, probePgTest } from '../_helpers/pgTestDb.js';
 
 import { runGraphMigrations } from '../../packages/harness-knowledge-graph-neon/src/migrator.js';
 import { runMemoryMigrations } from '../../packages/harness-memory-postgres/src/migrator.js';
@@ -106,20 +106,6 @@ function withUser(url: string, user: string, password: string, database?: string
   u.password = password;
   if (database) u.pathname = `/${database}`;
   return u.toString();
-}
-
-async function endAndDisconnect(pool: Pool): Promise<void> {
-  const open = pool.totalCount;
-  let closed = 0;
-  const gone = new Promise<void>((done) => {
-    if (open === 0) done();
-    pool.on('remove', () => {
-      closed += 1;
-      if (closed >= open) done();
-    });
-  });
-  await pool.end();
-  await gone;
 }
 
 describe('ADR-0362 instance migration on Postgres', { skip: !pgAvailable }, () => {
