@@ -432,7 +432,7 @@ describe('pageTypedResults (cursor paging)', () => {
   });
   const results = [row(1, 3, 2), row(2, 0, 0), row(4, 4, 0)];
 
-  function walk(limit: number, status?: string): string[] {
+  function walk(limit: number, status?: readonly string[]): string[] {
     const seen: string[] = [];
     let cursor: string | undefined;
     for (let guard = 0; guard < 50; guard += 1) {
@@ -459,14 +459,14 @@ describe('pageTypedResults (cursor paging)', () => {
   });
 
   it('filters positions by status, totals included', () => {
-    const page = pageTypedResults(results, itemsPage(undefined, undefined, { status: 'resolved' })!, 'resolved');
+    const page = pageTypedResults(results, itemsPage(undefined, undefined, { status: 'resolved' })!, ['resolved']);
     assert.deepEqual(page.steps[0]?.items.map((i) => i.id), ['i1-1']);
     assert.equal(page.steps[0]?.itemTotal, 1);
     assert.equal(page.nextCursor, null);
   });
 
   it('a cursor is valid only for the filters it was made for', () => {
-    const first = pageTypedResults(results, itemsPage(undefined, '1', { status: 'open' })!, 'open');
+    const first = pageTypedResults(results, itemsPage(undefined, '1', { status: 'open' })!, ['open']);
     assert.ok(first.nextCursor);
     assert.ok(itemsPage(first.nextCursor, '1', { status: 'open' }));
     assert.equal(itemsPage(first.nextCursor, '1', { status: 'resolved' }), null);

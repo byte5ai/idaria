@@ -15,6 +15,10 @@ import type { RunStepTypedResult } from './runStore.js';
 
 export const DEFAULT_ITEMS_PAGE = 200;
 export const MAX_ITEMS_PAGE = 500;
+/** A cursor's `seq` and index never exceed these (a run has at most 1000 steps,
+ *  a step at most 2000 positions and 2000 messages); a larger value is forged. */
+const MAX_CURSOR_SEQ = 100_000;
+const MAX_CURSOR_INDEX = 4_000;
 
 export interface ItemsPage {
   seq: number;
@@ -48,8 +52,8 @@ function encodeCursor(body: CursorBody): string {
 function decodeCursor(raw: string): CursorBody | null {
   try {
     const body = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as Partial<CursorBody>;
-    return Number.isInteger(body.s) && Number.isInteger(body.i) && (body.s ?? -1) >= 0 && (body.i ?? -1) >= 0 &&
-      typeof body.f === 'string'
+    const inRange = (n: unknown, max: number): boolean => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= max;
+    return inRange(body.s, MAX_CURSOR_SEQ) && inRange(body.i, MAX_CURSOR_INDEX) && typeof body.f === 'string'
       ? { s: body.s!, i: body.i!, f: body.f }
       : null;
   } catch {
@@ -91,17 +95,18 @@ export interface TypedResultPage {
   nextCursor: string | null;
 }
 
-/** One page over `results` (already in `seq` order), `status` filtering positions. */
+/** One page over `results` (already in `seq` order); `statuses` filters positions
+ *  (any of them), messages are never filtered. */
 export function pageTypedResults(
   results: readonly RunStepTypedResult[],
   page: ItemsPage,
-  status?: string,
+  statuses?: readonly string[],
 ): TypedResultPage {
   const steps: TypedResultPageStep[] = [];
   let budget = page.limit;
   for (const r of results) {
     if (r.seq < page.seq) continue;
-    const items = status ? r.data.items.filter((item) => item.status === status) : r.data.items;
+    const items = statuses ? r.data.items.filter((item) => statuses.includes(item.status)) : r.data.items;
     const messages = r.data.messages ?? [];
     const total = items.length + messages.length;
     const start = r.seq === page.seq ? page.index : 0;

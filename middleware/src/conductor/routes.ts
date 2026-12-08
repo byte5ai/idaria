@@ -939,8 +939,12 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   // Single run with its ordered step trace (audit / US9 surface).
   router.get('/:slug/runs/:runId', async (req: Request, res: Response): Promise<void> => {
     try {
-      const run = await deps.runStore.get(paramStr(req.params.runId));
-      if (!run) {
+      // ADR 0417 — the trace carries typed-result overviews now: a run is read
+      // only under its own workflow's slug, like its positions.
+      const wf = await deps.workflowStore.getBySlug(paramStr(req.params.slug));
+      const run = wf ? await deps.runStore.get(paramStr(req.params.runId)) : null;
+      const version = run ? await deps.workflowStore.getVersion(run.workflowVersionId) : null;
+      if (!wf || !run || version?.workflowId !== wf.id) {
         res.status(404).json({ code: 'conductor.not_found', message: 'run not found' });
         return;
       }
@@ -963,12 +967,22 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
       }
       const runId = paramStr(req.params.runId);
       const stepId = typeof req.query.stepId === 'string' && req.query.stepId ? req.query.stepId : undefined;
-      const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : undefined;
-      if (status !== undefined && !isWorkflowItemStatus(status)) {
+      // `status` filters positions; several values are comma-separated
+      // (`status=open,reminded,second_reminder`). It filters each step's ENTRY
+      // by the status it has in that step, not a position by its latest status
+      // across the run: a position escalated in a later step still shows up
+      // under `open` with its earlier entry. A view that groups positions by
+      // their latest status loads the run unfiltered and groups itself
+      // (coordination decision 2026-12-08: a Pleo run fits one page).
+      const statuses = typeof req.query.status === 'string' && req.query.status
+        ? [...new Set(req.query.status.split(',').map((s) => s.trim()).filter(Boolean))].sort()
+        : undefined;
+      if (statuses !== undefined && (statuses.length === 0 || !statuses.every(isWorkflowItemStatus))) {
         res.status(400).json({ code: 'conductor.invalid_status', message: `status must be one of ${WORKFLOW_ITEM_STATUSES.join(', ')}` });
         return;
       }
-      const page = itemsPage(req.query.cursor, req.query.limit, { stepId, status });
+      const status = statuses?.join(',');
+      const page = itemsPage(req.query.cursor, req.query.limit, { stepId, ...(status ? { status } : {}) });
       if (!page) {
         res.status(400).json({ code: 'conductor.invalid_page', message: `cursor must come from nextCursor of the same filters, limit 1..${String(MAX_ITEMS_PAGE)}` });
         return;
@@ -982,7 +996,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         res.status(404).json({ code: 'conductor.not_found', message: 'run not found' });
         return;
       }
-      res.json({ runId, ...pageTypedResults(results, page, status) });
+      res.json({ runId, ...pageTypedResults(results, page, statuses) });
     } catch (err) {
       res.status(500).json({ code: 'conductor.get_run_items_failed', message: errMsg(err) });
     }
