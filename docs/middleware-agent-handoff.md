@@ -2070,7 +2070,14 @@ emittiert** — der Transport ist vollständig.
 
 - **Zeitpläne:** `GET /:slug` liefert die gespeicherten Zonen als `schedules`.
   Derselbe Cron-Ausdruck behält seine Zeile und Zone, neue Ausdrücke starten in UTC
-  (ADR-0250). Der Poller protokolliert verpasste oder deaktivierte Slots und startet
+  (ADR-0250). Ein Cron-Trigger kann die Zone im Graphen nennen
+  (`triggers[].timezone`, IANA, z. B. `Europe/Berlin`): sie wird beim Veröffentlichen
+  gespeichert; ohne das Feld bleibt die gespeicherte Zone. Zurück auf UTC nur mit
+  `"UTC"`. Fehlercodes: `invalid_cron_timezone`, `conflicting_cron_timezone`
+  (derselbe Ausdruck mit zwei Zonen). Angenommen werden nur IANA-Namen (`Area/City`,
+  `Etc/*`, `UTC`), keine Offsets oder Kürzel; gespeichert wird die kanonische Form.
+  `timezone` an einem Nicht-Cron-Trigger wird abgelehnt. In Zonen mit Sommerzeit
+  02:00–02:59 meiden (die Stunde fällt einmal im Jahr aus und läuft einmal doppelt). Der Poller protokolliert verpasste oder deaktivierte Slots und startet
   nur im aktuellen Zeitfenster. `POST /emit` liefert deaktivierte Event-Abonnenten
   unter `suppressed` (ADR-0251).
 
@@ -7942,6 +7949,23 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   Quittieren, Link zur MCP-Verbindung bei `auth`. (3) Keine Push-Meldung an einen Menschen;
   eine Benachrichtigung ist eine spätere Entscheidung.
 
+- **Betreiberprozesse schreiben Kollegen an (ADR 0415, 0416, 0420) — Verträge stehen, Umsetzung
+  offen:** `@idaria/plugin-api` 1.122.0 enthält nur die Typen; kein Kernel veröffentlicht die
+  Dienste. Offen: (1) `operatorDirectSend@1` (ADR 0420): Dienst mit Reservierung vor dem Senden,
+  Freigabe `permissions.direct_messages` mit Policy auf der Consent-Fläche, Tabelle
+  `operator_direct_sends`, Policy-Editor und Sendeliste in `idaria-admin`. (2)
+  `directoryPeople@1` (ADR 0416): Fassade über `directory_people` nach ADR 0408 (`resolveByEmail`
+  mit UPN-Ersatz und Tageskontingent, `currentTurnPerson`), Erklärung `permissions.directory`.
+  (3) `turnUploads@1` (ADR 0415): Absender, tragende Nachricht und Freigabe an
+  `attachment_bindings`, Sweep, `NativeToolCallContext.replyToMessageId` füllen, Erklärung
+  `permissions.turn_uploads`, Hinweis „liest Dateien, die Personen diesem Agenten schicken“ im
+  Zuweisungsdialog; dazu ein eigenes ADR für den Schalter „Uploads nicht ans Modell“ pro Agent.
+  (4) Wert-Slots für Vorlagen (ADR 0416, `conductor-core/src/templateValueSlots.ts`): `values`
+  in `TemplateSlots`/`TemplateSlotMapping`, Substitution, `checkTemplateManifest`, Formular; bis
+  dahin erklärt kein Manifest Wert-Slots. (5) Boilerplate-Checkliste
+  (`middleware/assets/boilerplate/{integration,tool}/CLAUDE.md`): Empfänger und Text eines
+  Direktversands nie aus Modell- oder Agent-Schritt-Ausgaben; Upload-Bytes nie in Tool-Ergebnis,
+  Log, Laufkontext oder Memory.
 - **Canvas-Publish als Grant (ADR 0413) — Reste:** (1) Plugin-Seite in `byte5ai/idaria-ui-support`:
   `@idaria/canvas-publish` 0.1.0 und `@idaria/ui-orchestrator` 0.7.0 (eigener PR; Merge dort
   publiziert auf den Hub). (2) Mit dem nächsten plugin-api-Major `ctx.tools.register` eines
