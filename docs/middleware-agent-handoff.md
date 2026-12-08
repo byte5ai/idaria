@@ -8209,6 +8209,20 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   „ähnlich“ markiert, nie vorausgewählt), `personQuestions[].text` als Rückfrage unter der
   Antwort, und `locale` im `POST /builder/turn` mitschicken (idaria-admin).
 
+- **`conductor_only`-Capabilities und Upload-Ingest pro Agent (ADR 0423, 0433) — entschieden,
+  nicht gebaut:** (1) ADR 0423: Manifest-Eigenschaft `conductor_only` an einer Capability mit
+  `deterministic_action: true`; der Kernel führt das Tool nur als Aktionsschritt eines Laufs
+  aus. Offen: Flag an der Registrierung (`NativeToolRegistration.conductorOnly`), Wrapper um
+  den Handler, Ablehnung in jedem Dispatcher (Hydration, Tool-Loop, Helfer, `ctx.tools.invoke`
+  mit Code `conductor_only`, Canvas-Schnellpfad, Tool-Server), `actionId` im Aktions-Scope
+  (`conductor/actionScope.ts`), Manifest-Prüfung, Update-Grund `removes_conductor_only`,
+  Hub-Prüfung des `compat`-Minimums; `integration-pleo` erklärt das Flag an seinen sechs
+  Aktionen. (2) ADR 0433: Agent-Einstellung `upload_ingest` (`on`/`off`, Core-Migration);
+  bei `off` kein Bild, kein extrahierter Text, keine Reader-Tools, nur ein Platzhalter, kein
+  `[attachments-info]`-Block; `requires_upload_ingest_off` in `permissions.turn_uploads` und
+  die Antwort `model_ingest_on` von `turnUploads@1`; Schalter und Zuweisungsdialog in
+  `idaria-admin`. Beides kommt mit K3 des Pleo-Plans, Security-Review vor dem Merge.
+
 - **Betreiberprozesse schreiben Kollegen an (ADR 0415, 0416, 0420) — Verträge stehen, Umsetzung
   teilweise:** Offen: (1) `operatorDirectSend@1` (ADR 0420): Kernel-Dienst, Freigabe und
   Sendeprotokoll stehen (Migration 0140, §3 „Operator-Direktversand“); offen sind Policy-Editor,
@@ -8224,7 +8238,8 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   (3) `turnUploads@1` (ADR 0415): Absender, tragende Nachricht und Freigabe an
   `attachment_bindings`, Sweep, `NativeToolCallContext.replyToMessageId` füllen, Erklärung
   `permissions.turn_uploads`, Hinweis „liest Dateien, die Personen diesem Agenten schicken“ im
-  Zuweisungsdialog; dazu ein eigenes ADR für den Schalter „Uploads nicht ans Modell“ pro Agent.
+  Zuweisungsdialog; der Schalter „Uploads nicht ans Modell“ pro Agent ist in ADR 0433
+  entschieden (`upload_ingest`, Status Proposed), Umsetzung offen (siehe unten).
   (4) Wert-Slots für Vorlagen (ADR 0416, `conductor-core/src/templateValueSlots.ts`): `values`
   in `TemplateSlots`/`TemplateSlotMapping`, Substitution, `checkTemplateManifest`, Formular; bis
   dahin erklärt kein Manifest Wert-Slots. (5) Boilerplate-Checkliste
@@ -10896,6 +10911,12 @@ Erzeugte Dateien (ADR-0187, #1986): Kernel-Service `generatedObjects@1`
 key)` pro Datei, `registerDeleter` beim Aktivieren. Chat-Löschen (`DELETE /api/chat/sessions/:id`),
 Purge-Achse User und All geben frei (refcounted); Preview-Feld `generatedFileCount`, Result
 `generatedFilesDeleted`, Warnung `generated_files_pending`.
+
+Direktnachrichten-Protokoll (ADR-0420, #2614): Die Achse User zählt und löscht die Zeilen der
+Person in `operator_direct_sends` (über ihre Teams-Identitäten und das Verzeichnis). Preview-Feld
+`directSendCount`, Result `directSendsDeleted`; beide nur, wenn das Protokoll gezählt wurde (Achse
+User, Identitäten auflistbar). Fehlt ein Feld, wurde nicht gezählt (nicht „0“). Kann der Kernel
+die Identitäten nicht auflisten, steht `direct_sends` in der Warnung `user_layers_unsupported`.
 
 **Ohne Eigentümer** (`GET|DELETE /api/v1/admin/memory/ownerless[/:id]`, ADR-0185, #1829/#1831,
 gleiches Gate): listet `MemorableKnowledge` mit leerem `acl_owners` (Scratch-Reaper, Regeln) und
