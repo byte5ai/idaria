@@ -1,5 +1,6 @@
 {
   "id": "notify-and-escalate",
+  "version": 2,
   "name": {
     "en": "Notify and escalate on incident",
     "de": "Benachrichtigen und eskalieren bei Vorfall"

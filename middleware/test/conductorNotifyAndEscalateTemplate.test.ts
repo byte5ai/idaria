@@ -138,13 +138,30 @@ describe('notify-and-escalate template (#2562)', () => {
     assert.equal(run.status, 'failed');
   });
 
-  it('a missed deadline still escalates', async () => {
+  it('an answer without `approved` escalates rather than counting as an acknowledgement', async () => {
+    // Deliberate: the edge asks for an explicit `approved: true`. Card, inbox and run trace
+    // all send that key; a keyless body only reaches the raw REST route. For an incident,
+    // paging the escalation role early is the safer misread than treating noise as "on it".
     const graph = instantiate();
     const { executor, awaitsCreated } = makeHarness(graph);
 
     await executor.startRun({ slug: 'probe', payload: { summary: 'payments API 500s' }, awaitCompletion: true });
+    await executor.resolveAwait('aw1', 'user-1', { comment: 'on it' });
+
+    assert.equal(awaitsCreated.length, 2);
+    assert.equal(awaitsCreated[1]!.stepId, 'escalate');
+  });
+
+  it('a missed deadline still escalates', async () => {
+    const graph = instantiate();
+    const { executor, awaitsCreated, recorded } = makeHarness(graph);
+
+    await executor.startRun({ slug: 'probe', payload: { summary: 'payments API 500s' }, awaitCompletion: true });
     await executor.expireAwait('aw1');
 
+    const ack = recorded.find((r) => r.stepId === 'acknowledge');
+    assert.equal(ack?.transitionTaken, 't-ack-timeout');
+    assert.equal((ack?.error as { code?: string } | undefined)?.code, 'await_timed_out');
     assert.equal(awaitsCreated.length, 2);
     assert.equal(awaitsCreated[1]!.stepId, 'escalate');
   });
