@@ -10,7 +10,7 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
-## 1.126.0 — 2026-12-08
+## 1.127.0 — 2026-12-08
 
 Additive (ADR 0430, #2588): `ToolRegistrationOptions.nonPersonalFields?: readonly string[]` —
 result columns a tool declares not personal (status and refusal codes, operation names). A

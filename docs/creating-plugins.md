@@ -171,7 +171,7 @@ ctx.tools.register(spec, handler, {
 
 ### Strukturelle Spalten vorschlagen: `nonPersonalFields`
 
-Das Gegenstück zu `piiFields` (ADR 0430, plugin-api 1.126.0): Spalten, die
+Das Gegenstück zu `piiFields` (ADR 0430, plugin-api 1.127.0): Spalten, die
 sicher keine Personendaten tragen — Status- und Fehlercodes, Operationsnamen,
 technische Host- oder Modellnamen —, schlägt das Tool bei der Registrierung
 vor. Das ist **nur ein Vorschlag**: der Privacy Shield liest ihn nicht, die

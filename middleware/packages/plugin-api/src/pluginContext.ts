@@ -1009,7 +1009,7 @@ export interface ToolRegistrationOptions {
    */
   readonly piiFields?: readonly ToolPIIField[];
   /**
-   * ADR 0430 (1.126.0) — result columns this tool vouches for as structural,
+   * ADR 0430 (1.127.0) — result columns this tool vouches for as structural,
    * not personal: status and refusal codes, operation names, technical host
    * or model names (`status`, `code`, `next_step`). Each entry names one
    * column of the result rows as the Privacy Shield sees them (`status`,

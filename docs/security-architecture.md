@@ -3415,7 +3415,7 @@ column); a deeper path names no column and is ignored.
 
 **Plugin-declared non-personal columns and the override (ADR 0430, #2588).** A tool may
 declare result columns it vouches for as structural, not personal
-(`ToolRegistrationOptions.nonPersonalFields`, plugin-api 1.126.0). The Privacy Shield never
+(`ToolRegistrationOptions.nonPersonalFields`, plugin-api 1.127.0). The Privacy Shield never
 reads that declaration: a declared column stays masked until an admin acts. The
 field-classification page shows it ("declared by the plugin") and the admin can take one
 plugin's declaration over in one step (`POST …/declared/:pluginId/accept` with the ids the admin

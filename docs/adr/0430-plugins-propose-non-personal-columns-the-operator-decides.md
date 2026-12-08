@@ -51,7 +51,7 @@ Chosen option: **C** (owner decision 2026-12-08), because it keeps every clearin
 decision while removing the hand work.
 
 - **Contract.** `ToolRegistrationOptions.nonPersonalFields?: readonly string[]` (plugin-api
-  1.126.0), on `ctx.tools.register` and `registerHandler`, stored on the native tool registration.
+  1.127.0), on `ctx.tools.register` and `registerHandler`, stored on the native tool registration.
   Each entry names one column of the result rows (`status`, `manager.name`). Entries holding `[`,
   `]`, `,`, `;`, `:`, `/`, a control or a format character, longer than 200 characters, beyond the
   first 200, or listed in the same tool's `piiFields` do not count. The kernel copies and freezes

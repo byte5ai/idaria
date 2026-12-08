@@ -3609,7 +3609,7 @@ Odoo-Plugin-Repo soll Relationen vorab liefern (`odoo_describe` mit
 `relation` oder `odoo.schema@1`), damit Vorschläge vor dem ersten Chat
 entstehen.
 
-**Vom Plugin erklärte Spalten + Übersteuerung (ADR 0430, #2588, plugin-api 1.126.0,
+**Vom Plugin erklärte Spalten + Übersteuerung (ADR 0430, #2588, plugin-api 1.127.0,
 Migration `0146_privacy_field_decision_basis`).** `ToolRegistrationOptions.nonPersonalFields`
 (Spaltennamen der Ergebniszeilen) landet über `ctx.tools.register`/`registerHandler` auf der
 `NativeToolRegistration`; der Privacy Guard liest es nie. `declared.ts` (Lookup über die
