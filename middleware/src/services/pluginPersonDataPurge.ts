@@ -47,6 +47,7 @@ import {
   resolvePluginDataReach,
   type FreeTextNote,
   type KnownSqlPlugin,
+  type LedgerUnreadable,
   type PluginTableTarget,
   type UndeclaredPlugin,
   type UnreachableTable,
@@ -113,6 +114,13 @@ export interface PluginDataPlan {
    *  stored for them, which may be older or missing
    *  (`plugin_data_declarations_pending`). */
   readonly pendingDeclarations: readonly string[];
+  /** Ledgers D6 could not read (`plugin_ledger_unreadable`): those plugins'
+   *  migration tables outside every prefix are not in `undeclared`. */
+  readonly ledgerUnreadable: readonly LedgerUnreadable[];
+  /** The catalog's migration evidence could not be built
+   *  (`plugin_evidence_unavailable`): D6 outside the prefix is missing, and
+   *  plugin-declared tables outside their prefix are `contested`. */
+  readonly evidenceUnavailable: boolean;
 }
 
 export interface PluginDataOutcome {
@@ -247,8 +255,10 @@ async function grantTargetRoles(client: PoolClient, targets: readonly PluginTabl
 
 /** Namespace lock, then ledger lock, per plugin in id order (ADR 0425 D3,
  *  the keys of `pluginMigrations.ts`). Several plugins' locks in one
- *  transaction, always in id order: two purges wait for each other, they
- *  never deadlock (ADR 0426 D4). */
+ *  transaction, always in id order: two purges wait for each other. A ledger
+ *  name two plugins share could form a cycle with another path; the
+ *  `lock_timeout` set before (or the deadlock detector) ends it, and the purge
+ *  answers `plugin_data_busy` (ADR 0426 D4). */
 async function takeLocks(client: PoolClient, targets: readonly PluginTableTarget[]): Promise<void> {
   const ledgers = new Map<string, string | null>();
   for (const t of targets) if (!ledgers.get(t.pluginId)) ledgers.set(t.pluginId, t.ledger);
@@ -315,13 +325,30 @@ const UNIQUE_CHECK_UNREACHABLE = {
   failed: 'unique_check_failed',
 } as const;
 
+/** The catalog's migration evidence, or `unavailable` when reading it failed:
+ *  a warning-only input must not fail the erasure (D4). */
+async function readEvidence(
+  deps: PluginPersonDataDeps,
+  log: (msg: string) => void,
+): Promise<{ evidence?: EvidenceIndex; unavailable: boolean }> {
+  if (!deps.evidence) return { unavailable: false };
+  try {
+    return { evidence: await deps.evidence(), unavailable: false };
+  } catch (err) {
+    // Package paths and fs errors only: no person value can be in it.
+    const reason = err instanceof Error ? err.message : String(err);
+    log(`[memory-purge] WARN the plugins' migration evidence could not be read (${reason}); planning without it`);
+    return { unavailable: true };
+  }
+}
+
 export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginPersonDataLayer {
   const log = deps.log ?? ((m: string) => console.log(m));
 
   return {
     async plan(sets) {
       // File I/O (the packages' migration files) before the transaction.
-      const evidence = deps.evidence ? await deps.evidence() : undefined;
+      const { evidence, unavailable: evidenceUnavailable } = await readEvidence(deps, log);
       const stored = await deps.declarations.list();
       const client = await deps.pool.connect();
       try {
@@ -330,6 +357,7 @@ export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginP
         const reach = await resolvePluginDataReach(client, {
           stored,
           ...(evidence ? { evidence } : {}),
+          ...(evidenceUnavailable ? { evidenceUnavailable } : {}),
           ...(deps.kernelDeclarations ? { kernel: deps.kernelDeclarations } : {}),
           ...(deps.knownPlugins ? { knownPlugins: deps.knownPlugins() } : {}),
           ...(deps.sharedSchema ? { sharedSchema: deps.sharedSchema } : {}),
@@ -357,7 +385,18 @@ export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginP
           });
         }
         await client.query('COMMIT');
-        return { ...reach, targets, unreachable, counts, countFailures, pendingDeclarations: stored.pending ?? [] };
+        for (const u of reach.ledgerUnreadable) {
+          log(`[memory-purge] WARN ledger of ${u.pluginId} not read (SQLSTATE class ${u.sqlStateClass}); its tables outside the prefix are not named`);
+        }
+        return {
+          ...reach,
+          targets,
+          unreachable,
+          counts,
+          countFailures,
+          pendingDeclarations: stored.pending ?? [],
+          evidenceUnavailable,
+        };
       } catch (err) {
         await client.query('ROLLBACK').catch(() => undefined);
         throw err;

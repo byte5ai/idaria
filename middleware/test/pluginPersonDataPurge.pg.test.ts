@@ -13,7 +13,7 @@ import {
   createPersonDataDeclarationStore,
   type PersonDataDeclarationStore,
 } from '../src/platform/personDataDeclarationStore.js';
-import type { EvidenceIndex } from '../src/platform/pluginDataMigrationScan.js';
+import type { EvidenceIndex, PluginEvidence } from '../src/platform/pluginDataMigrationScan.js';
 import { PLUGIN_MIGRATION_LOCK_NS } from '../src/platform/pluginMigrations.js';
 import { buildPersonValueSets } from '../src/services/personIdentityValues.js';
 import {
@@ -486,7 +486,9 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
         pool,
         declarations: scoped(),
         kernelDeclarations: {},
-        knownPlugins: () => [{ id: SHAPES, ledger: SHAPES_LEDGER }, { id: '@fixture/shapes-x' }],
+        // `fixture` has a SHORTER prefix (`plg_fixture_`): it never takes a
+        // name of @fixture/shapes (ADR 0426 D1, the longest prefix owns it).
+        knownPlugins: () => [{ id: SHAPES, ledger: SHAPES_LEDGER }, { id: '@fixture/shapes-x' }, { id: 'fixture' }],
         objectKeyPrefix: 'teams-attachments',
         sharedSchema: SCHEMA,
         log: () => undefined,
@@ -653,6 +655,86 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
       });
       plan = await layer().plan(sets);
       assert.deepEqual(mine(plan), [{ pluginId: CARDS, tables: 1 }], 'only the prefix table is left');
+      assert.deepEqual(plan.targets.map((t) => t.table), ['fixture_question_cards']);
+      assert.deepEqual(plan.ledgerUnreadable, []);
+      assert.equal(plan.evidenceUnavailable, false);
+    });
+
+    it('PG: a ledger locked elsewhere is skipped and named; the purge still plans and runs', async () => {
+      await pool.query('INSERT INTO fixture_question_cards (asked_by) VALUES ($1), ($2)', [PRINCIPAL, `user:${OTHER_AAD}`]);
+      const holder = await pool.connect();
+      try {
+        await holder.query('BEGIN');
+        await holder.query(`LOCK TABLE ${CARDS_LEDGER} IN ACCESS EXCLUSIVE MODE`);
+        const started = Date.now();
+        const plan = await layer().plan(sets);
+        assert.ok(Date.now() - started < 4_000, 'the short lock_timeout skips the ledger, not the statement budget');
+        assert.deepEqual(plan.ledgerUnreadable, [{ pluginId: CARDS, sqlStateClass: '55' }]);
+        // D6 outside the prefix is incomplete for it; what is declared still runs.
+        assert.deepEqual(plan.targets.map((t) => t.table), ['fixture_question_cards']);
+        assert.deepEqual(plan.counts.map((c) => [c.table, c.rows]), [['fixture_question_cards', 1]]);
+        const outcome = await layer().execute(plan, sets);
+        assert.equal(outcome.rowsDeleted, 1);
+        assert.equal(await count(pool, 'fixture_question_cards WHERE asked_by = $1', [PRINCIPAL]), 0);
+        assert.equal(await count(pool, 'fixture_question_cards WHERE asked_by = $1', [`user:${OTHER_AAD}`]), 1);
+      } finally {
+        await holder.query('ROLLBACK').catch(() => undefined);
+        holder.release();
+      }
+    });
+
+    it('PG: evidence that cannot be built is named; a declared table outside the prefix is then contested', async () => {
+      await pool.query('INSERT INTO fixture_question_cards (asked_by) VALUES ($1)', [PRINCIPAL]);
+      const logged: string[] = [];
+      const blind = createPluginPersonDataLayer({
+        pool,
+        declarations: scoped(),
+        kernelDeclarations: {},
+        evidence: () => Promise.reject(new Error('catalog unreadable')),
+        objectKeyPrefix: 'teams-attachments',
+        sharedSchema: SCHEMA,
+        log: (m) => void logged.push(m),
+      });
+      const plan = await blind.plan(sets);
+      assert.equal(plan.evidenceUnavailable, true);
+      assert.deepEqual(plan.targets, [], 'fail closed: no plugin-declared table outside its prefix runs');
+      assert.deepEqual(plan.unreachable.filter((u) => u.pluginId === CARDS), [
+        { pluginId: CARDS, table: 'fixture_question_cards', reason: 'contested' },
+      ]);
+      assert.ok(logged.some((m) => m.includes('migration evidence could not be read')));
+      await blind.execute(plan, sets);
+      assert.equal(await count(pool, 'fixture_question_cards WHERE asked_by = $1', [PRINCIPAL]), 1, 'untouched');
+    });
+
+    it("PG: another plugin's migration evidence, or its unreadable migrations, contest a declared table", async () => {
+      const RIVAL = '@fixture/rival';
+      const rivalFiles = (created: string[], warnings: PluginEvidence['warnings'] = []): PluginEvidence => ({
+        ledger: 'plg_fixture_rival_migrations',
+        files: new Map([['0001.sql', { unqualified: new Set(created), publicQualified: new Set<string>() }]]),
+        ownsDatabase: false,
+        warnings,
+      });
+      const withRival = (rival: PluginEvidence) =>
+        createPluginPersonDataLayer({
+          pool,
+          declarations: scoped(),
+          kernelDeclarations: {},
+          evidence: () => Promise.resolve(new Map([...evidence, [RIVAL, rival]])),
+          objectKeyPrefix: 'teams-attachments',
+          sharedSchema: SCHEMA,
+          log: () => undefined,
+        });
+      // The rival's migration file creates the table (not applied anywhere: no ledger is read for this).
+      let plan = await withRival(rivalFiles(['fixture_question_cards'])).plan(sets);
+      assert.deepEqual(plan.targets, []);
+      assert.deepEqual(plan.unreachable.filter((u) => u.pluginId === CARDS).map((u) => [u.table, u.reason]), [
+        ['fixture_question_cards', 'contested'],
+      ]);
+      // The rival's migrations cannot be read: outside the prefix, fail closed.
+      plan = await withRival(rivalFiles([], [{ code: 'migration_unparsed', file: '0002.sql' }])).plan(sets);
+      assert.deepEqual(plan.targets, []);
+      // A rival naming something else leaves the declaration its own.
+      plan = await withRival(rivalFiles(['plg_fixture_rival_rows'])).plan(sets);
       assert.deepEqual(plan.targets.map((t) => t.table), ['fixture_question_cards']);
     });
   });

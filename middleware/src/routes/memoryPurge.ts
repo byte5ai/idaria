@@ -188,7 +188,11 @@ export interface PurgeWarning {
     /** ADR 0426 — a count of the plan failed (timeout, privilege); the delete still runs. */
     | 'plugin_count_failed'
     /** ADR 0426 — a plugin's current declaration is not stored yet; the purge used the stored one. */
-    | 'plugin_data_declarations_pending';
+    | 'plugin_data_declarations_pending'
+    /** ADR 0426 D6 — a plugin's ledger or the catalog's migration evidence
+     *  could not be read; the purge runs without it. */
+    | 'plugin_ledger_unreadable'
+    | 'plugin_evidence_unavailable';
   params?: Record<string, string>;
 }
 

@@ -33,6 +33,8 @@ const PLAN: PluginDataPlan = {
   freeText: [{ pluginId: '@acme/tool', table: 'plg_acme_tool_members', columns: ['note'] }],
   countFailures: [{ pluginId: '@acme/tool', table: 'plg_acme_tool_slow', sqlStateClass: '57' }],
   pendingDeclarations: ['@acme/late'],
+  ledgerUnreadable: [{ pluginId: '@acme/locked', sqlStateClass: '55' }],
+  evidenceUnavailable: true,
 };
 
 class FakeLayer implements PluginPersonDataLayer {
@@ -112,8 +114,15 @@ describe('memory purge · plugin layer (ADR 0426)', () => {
           'plugin_free_text_not_searched',
           'plugin_count_failed',
           'plugin_data_declarations_pending',
+          'plugin_ledger_unreadable',
+          'plugin_evidence_unavailable',
         ],
       );
+      // D6 inputs that could not be read: named with the SQLSTATE class, the purge still runs.
+      const ledger = (p.body['warnings'] as Json[]).find((w) => w['code'] === 'plugin_ledger_unreadable');
+      assert.deepEqual(ledger?.['params'], { count: '1', plugins: '@acme/locked (SQLSTATE class 55)' });
+      assert.deepEqual(data['ledgerUnreadable'], PLAN.ledgerUnreadable);
+      assert.equal(data['evidenceUnavailable'], true);
       const countFailed = (p.body['warnings'] as Json[]).find((w) => w['code'] === 'plugin_count_failed');
       assert.deepEqual(countFailed?.['params'], { count: '1', tables: '@acme/tool/plg_acme_tool_slow (SQLSTATE class 57)' });
       // A declaration the store still keeps unwritten: named, the purge still runs.
@@ -144,6 +153,9 @@ describe('memory purge · plugin layer (ADR 0426)', () => {
       assert.equal(audit.starts[0]?.planned.pluginRows, 4);
       assert.deepEqual(audit.starts[0]?.planned.pluginCountFailed, PLAN.countFailures);
       assert.deepEqual(audit.starts[0]?.planned.pluginDeclarationsPending, ['@acme/late']);
+      assert.deepEqual(audit.starts[0]?.planned.pluginLedgerUnreadable, PLAN.ledgerUnreadable);
+      assert.equal(audit.starts[0]?.planned.pluginEvidenceUnavailable, true);
+      assert.deepEqual(audit.outcomes[0]?.deleted.pluginLedgerUnreadable, PLAN.ledgerUnreadable);
       assert.equal(audit.outcomes[0]?.status, 'completed');
       assert.deepEqual(audit.outcomes[0]?.deleted.pluginDeclarationsPending, ['@acme/late']);
       assert.equal(audit.outcomes[0]?.deleted.pluginRowsAnonymized, 1);
