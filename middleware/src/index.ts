@@ -37,6 +37,10 @@ import { ADMIN_TOKEN_PATH, mountAdminTokenSurface } from './routes/adminTokenMou
 import { adminTokenThrottleWarnings, createAdminTokenThrottle } from './routes/adminTokenThrottle.js';
 import { parseClientAddressPolicy } from './auth/clientAddress.js';
 import { createMemoryPurgeRouter } from './routes/memoryPurge.js';
+import { createPluginDataService } from './platform/pluginDataService.js';
+import { createPluginDataPreviewTokens } from './platform/pluginDataPreviewToken.js';
+import { hasSqlData } from './platform/pluginDataInventory.js';
+import type { ObjectDeleter } from './platform/pluginDataPurge.js';
 import { createMemoryOwnerlessRouter } from './routes/memoryOwnerless.js';
 import { runDurableRulesSync } from './services/durableRulesSync.js';
 import {
@@ -184,6 +188,7 @@ import {
   setTeamRoomAccess,
   speakerFor,
   speakerOf,
+  logConductorOnlyRefusal,
 } from '@idaria/orchestrator';
 import type {
   ConfigStore as MultiOrchestratorConfigStore,
@@ -516,7 +521,7 @@ import {
   PendingFlowStore,
 } from './plugins/oauth/index.js';
 import { blockRetiredAgentPlugins, noRuntimeError } from './plugins/retiredAgentPlugins.js';
-import { invokePluginTool, invokePluginToolResult, pluginToolOwner } from './platform/pluginToolInvoker.js';
+import { invokeCanvasTool, invokeDeclaredAction, pluginToolOwner } from './platform/pluginToolInvoker.js';
 import { createWorkflowResultPurge, type WorkflowResultPurge } from './conductor/typedResultPurge.js';
 import { JobScheduler } from './plugins/jobScheduler.js';
 import { MigrationRunner } from './plugins/migrationRunner.js';
@@ -1026,7 +1031,16 @@ async function main(): Promise<void> {
   // (de)activation; the ui-orchestrator derives its LLM-free dispatch set from
   // it lazily. The `deterministic_action_tools` config field stays as override.
   const deterministicActionRegistry = new DeterministicActionRegistry();
-  serviceRegistry.provide('deterministicActionRegistry', deterministicActionRegistry);
+  // ADR-0423 — plugins get a read-only view: the registry decides which
+  // plugin declared an action (`declaringPlugin`), so no plugin may
+  // `register`/`unregister` in it. The kernel uses the instance directly.
+  serviceRegistry.provide(
+    'deterministicActionRegistry',
+    Object.freeze({
+      has: (name: string): boolean => deterministicActionRegistry.has(name),
+      list: (): string[] => deterministicActionRegistry.list(),
+    }),
+  );
   // Event-catalog autodiscovery (US4 Conductor Surface): plugins declaring `event_emit: true`
   // capabilities resolve into this registry on (de)activation from BOTH runtimes (dynamic + tool),
   // so the Designer can list emittable events and ctx.events.emit enforces deny-by-default.
@@ -2029,6 +2043,8 @@ async function main(): Promise<void> {
       ),
     getRegistry: () => serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
     audit: (entry) => discretionStore.audit(entry),
+    // ADR-0431 — a member that can write starts with this conversation's labels.
+    pluginMayWrite: (pluginId) => discretionStore.pluginMayWrite(pluginId),
     log: (m) => console.log(m),
   });
   serviceRegistry.provide('discretion', discretionStore);
@@ -2387,10 +2403,12 @@ async function main(): Promise<void> {
     return standard?.isToolGranted(toolId, owner) === true;
   };
   serviceRegistry.provide('agentToolInvoker', {
+    // ADR-0423 — a workflow step is no canvas action: answered as an
+    // unknown id, and logged.
     invoke: (toolId: string, input: unknown): Promise<string | undefined> =>
-      standardOrchestratorGrants(toolId)
-        ? invokePluginTool(nativeToolRegistry, toolId, input)
-        : Promise.resolve(undefined),
+      invokeCanvasTool(nativeToolRegistry, toolId, input, standardOrchestratorGrants, (tool, owner) =>
+        logConductorOnlyRefusal({ tool, owner, route: 'canvas_action' }),
+      ),
     hasStream: (): boolean => false,
     invokeStream: (): AsyncGenerator<string> => (async function* () {})(),
   });
@@ -2664,10 +2682,32 @@ async function main(): Promise<void> {
     isInstalled: (pluginId) => installedRegistry.has(pluginId),
   });
 
+  // #2574 (ADR 0425) — what an uninstalled plugin left behind: inventory,
+  // preview and purge (routes under /api/v1/admin/runtime/plugin-data), and
+  // the leftover check of a first SQL grant. Everything resolved per call: the
+  // pool, the memory store and the attachment store are published later.
+  const pluginData = createPluginDataService({
+    pool: () => serviceRegistry.get<Pool>('graphPool'),
+    catalog: pluginCatalog,
+    installedRegistry,
+    sqlGrantStore,
+    builtInOptOuts,
+    memoryStore: () => serviceRegistry.get<MemoryStore>('memoryStore'),
+    objectStore: () => serviceRegistry.get<ObjectDeleter>('tigrisStore'),
+    // Only Teams attachment files are deleted with `teams_attachments` rows.
+    objectKeyPrefix: config.TEAMS_ATTACHMENT_KEY_PREFIX,
+  });
+  // The preview token is signed with a sub-key of the session signing key.
+  const pluginDataPreviewTokens = createPluginDataPreviewTokens(sessionSigningKey);
+
   const installService = new InstallService({
     catalog: pluginCatalog,
     registry: installedRegistry,
     vault: secretVault,
+    // #2574 — a missing SQL grant over leftover data says so in activation_state.
+    hasLeftoverSqlData: async (pluginId) =>
+      pluginData.available() &&
+      hasSqlData(await pluginData.inventory(pluginId, [], { sqlOnly: true }), (other) => other !== pluginId && installedRegistry.has(other)),
     // #478 — lazily resolved: the conductor's composite template catalog is
     // wired ~1400 LOC below (graphPool block). Undefined until then / on the
     // in-memory backend; the install-time template gate validates regardless.
@@ -7112,14 +7152,17 @@ async function main(): Promise<void> {
             : // S3c — only what `listActions` offers: a plugin tool that declares
               // `deterministic_action: true`. Any other id runs nothing.
               // ADR 0417 — the handler's `structured` result travels with its text.
-              deterministicActionRegistry.has(toolId)
-              ? invokePluginToolResult(nativeToolRegistry, toolId, input)
-              : Promise.resolve(undefined),
+              // ADR-0423 — and only the tool of the plugin that declared the
+              // action: another plugin's tool of the same name runs nothing.
+              // `getAction` is the one lookup that finds a `conductor_only`
+              // tool; its handler runs only inside this step's action scope.
+              invokeDeclaredAction(nativeToolRegistry, deterministicActionRegistry, toolId, input),
+      declaringPluginOf: (toolId) => deterministicActionRegistry.declaringPlugin(toolId),
       actionOutputSchema: (toolId) => deterministicActionRegistry.outputSchema(toolId),
       listActions: async () => [
         WEBHOOK_POST_ACTION_ID,
         ...deterministicActionRegistry.list().map((id) => {
-          const requiredInputs = nativeToolRegistry.get(id)?.spec?.input_schema.required;
+          const requiredInputs = nativeToolRegistry.getAction(id)?.spec?.input_schema.required;
           const outputSchema = deterministicActionRegistry.outputSchema(id);
           return requiredInputs?.length || outputSchema
             ? { id, ...(requiredInputs?.length ? { requiredInputs } : {}), ...(outputSchema ? { outputSchema } : {}) }
@@ -8003,6 +8046,15 @@ async function main(): Promise<void> {
     });
     packageUploadService = new PackageUploadService({
       store: uploadedPackageStore,
+      // ADR-0423 — the agents a `removes_conductor_only` update would hand the tools.
+      agentsHoldingPlugin: async (pluginId) => {
+        const snapshot = await agentPluginBindingStore()?.loadSnapshot();
+        if (!snapshot) return [];
+        const holders = new Set(
+          snapshot.agentPlugins.filter((row) => row.enabled && row.pluginId === pluginId).map((row) => row.agentId),
+        );
+        return snapshot.agents.filter((agent) => holders.has(agent.id)).map((agent) => agent.slug);
+      },
       // ADR-0407 — an update prunes the kernel-capability grants it no longer declares.
       kernelCapabilityGrantStore,
       // ADR 0424 — and the access-scope bindings of scopes it does not keep.
@@ -8275,6 +8327,9 @@ async function main(): Promise<void> {
       tearDownPluginSandbox,
       // #1347 — who opened or closed which path lands in admin_audit.
       ...(adminAudit ? { audit: adminAudit } : {}),
+      // #2574 (ADR 0425) — plugin data inventory, preview and purge.
+      pluginData,
+      pluginDataPreviewTokens,
       // #1556 follow-up — the posture banner's open field count.
       ...(fieldClassificationStore
         ? {
@@ -8978,7 +9033,8 @@ async function main(): Promise<void> {
       schedule: (userEmail: string, draftId: string) =>
         builderRebuildScheduler.schedule(userEmail, draftId),
     },
-    catalogToolNames: () => nativeToolRegistry.list(),
+    // ADR-0423 — a name is taken by a `conductor_only` tool too.
+    catalogToolNames: () => nativeToolRegistry.allNames(),
     knownPluginIds: () => pluginCatalog.list().map((entry) => entry.plugin.id),
     slotTypechecker: builderSlotTypechecker,
     // Theme G (2026-05-04): the catalog used to be a hardcoded map in

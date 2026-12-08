@@ -21,6 +21,16 @@ the map as it is and the operator UI shows the reader's locale, falling back to 
 without `en`, with a key that is no language tag or an empty or too long entry fails the step
 like any invalid result. A plugin that reads its own labels back as `string` narrows first.
 
+## 1.131.0 — 2026-12-08
+
+Additive (ADR 0423): `conductor_only: true` on a manifest capability. The kernel runs such a tool
+only as the action of a Conductor step; every other route (agents, `ctx.tools.invoke`, the
+canvas action path, tool servers, the Builder preview) treats it as unknown or refuses it with
+code `conductor_only`. `readConductorOnlyDeclarations(manifest)` reads the declarations and
+names the invalid ones (not a boolean, without `deterministic_action: true`, with
+`canvas_output: true`); the kernel refuses to activate a plugin with any.
+`CONDUCTOR_ONLY_REFUSAL_CODE` is the refusal code. A plugin that declares it sets `compat` to a
+kernel that enforces it.
 ## 1.128.0 — 2026-12-08
 
 Additive: the contract of `turnContext@1` (ADR 0427).

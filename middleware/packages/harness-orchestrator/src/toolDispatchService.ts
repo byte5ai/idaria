@@ -11,6 +11,7 @@
  * closed and what is still deliberately orchestrator-only.
  */
 
+import { logConductorOnlyRefusal } from './conductorOnlyGate.js';
 import { fieldExemptModelCopy, internFailedNotice, isInternExemptCall } from './privacyInternPolicy.js';
 import { capToolResultText } from './toolResultCap.js';
 import {
@@ -481,6 +482,10 @@ export class ToolDispatchService {
       return this.invoke(name, input, () => domainTool.handle(input), options);
     }
 
+    // ADR-0423 — a workflow step is unknown to a tool server; the refusal is logged.
+    if (this.deps.nativeTools.isConductorOnly?.(name) === true) {
+      logConductorOnlyRefusal({ tool: name, owner: this.deps.nativeTools.getAction?.(name)?.agentId, route: 'tool_server' });
+    }
     return { content: `Error: unknown tool \`${name}\`.`, isError: true, origin: 'dispatcher' };
   }
 

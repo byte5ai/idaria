@@ -932,6 +932,12 @@ export interface Plugin {
    */
   is_reference_only?: boolean;
   /**
+   * ADR-0423 — capability ids the manifest declares `conductor_only: true`:
+   * tools that run only as a workflow action step ("runs only as a workflow
+   * step" in the manifest panel). Absent = none.
+   */
+  conductor_only_tools?: string[];
+  /**
    * Multi-orchestrator runtime — may this plugin be activated for more
    * than one Agent in a single process? Defaults to `true` (the loader
    * fills it); a plugin that genuinely cannot sets `multi_instance: false`
@@ -1143,7 +1149,9 @@ export type InstallJobState =
  * by coincidence. Both are produced by `plugins/grantGap.ts`.
  */
 export type MissingGrant =
-  | { readonly kind: 'sql'; readonly ledger: string }
+  // #2574 (ADR 0425, D4) — `existing_data`: an earlier installation left SQL
+  // data, so the grant needs `adopt_existing_data: true` (install job only).
+  | { readonly kind: 'sql'; readonly ledger: string; readonly existing_data?: true }
   | { readonly kind: 'public_path'; readonly path: string }
   // ADR-0407 — a declared kernel capability (`kernel:<capability>`) the
   // operator has not granted. Never fails the activation: the plugin runs and

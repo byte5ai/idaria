@@ -28,6 +28,7 @@ import {
 } from './installedRegistry.js';
 import {
   addedDirectMessageChannels,
+  removedConductorOnlyTools,
   addedKernelCapabilities,
   updateConfirmationReasons,
 } from './archetypeUpdateConfirmation.js';
@@ -190,6 +191,9 @@ export const INGEST_CONFLICT_CODES: ReadonlySet<string> = new Set([
 
 export interface PackageUploadServiceDeps {
   store: UploadedPackageStore;
+  /** ADR-0423 — slugs of the agents that hold `pluginId` (enabled), named by
+   *  the `removes_conductor_only` confirmation. Absent = not named. */
+  agentsHoldingPlugin?: (pluginId: string) => Promise<string[]>;
   /** ADR-0407 — kernel-capability grants a new version no longer declares are
    *  removed when it replaces the installed one, so an old confirmation never
    *  covers a later version that asks again. */
@@ -660,6 +664,16 @@ export class PackageUploadService {
                 : {}),
               ...(reasons.includes('adds_direct_messages')
                 ? { direct_message_channels: addedDirectMessageChannels(catalogEntry.plugin, plugin) }
+                : {}),
+              // ADR-0423 — the tools that stop being workflow-only, and the
+              // agents holding the plugin that would gain them.
+              ...(reasons.includes('removes_conductor_only')
+                ? {
+                    conductor_only_removed: removedConductorOnlyTools(catalogEntry.plugin, plugin),
+                    ...(this.deps.agentsHoldingPlugin
+                      ? { agents_gaining_tools: await this.deps.agentsHoldingPlugin(plugin.id) }
+                      : {}),
+                  }
                 : {}),
               from_version: catalogEntry.plugin.version,
               to_version: plugin.version,

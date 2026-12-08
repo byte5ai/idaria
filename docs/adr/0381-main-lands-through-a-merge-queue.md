@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed — prepared, activation deferred until the measurement (owner decision, 2026-12-04)
+Superseded by [0437](0437-main-lands-without-up-to-date-via-rest-squash-merge.md)
 
 The code side is on `main` (`merge_group` trigger, `scope`, the `admin-ui-pin` guard, the
 squash title). The ruleset switch below is not made yet: for one week, 2026-12-04 to

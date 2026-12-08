@@ -42,6 +42,12 @@ export interface ConsultationRunScope {
    */
   readonly initialLabels?: LabelSet;
   /**
+   * ADR-0431 — the labels of A's turn that B's run does not start with (the
+   * context labels of other conversations, for a team member that can write).
+   * B's egress checks do not see them; everything B's run stores keeps them.
+   */
+  readonly keptLabels?: LabelSet;
+  /**
    * Who reads A's conversation. B answers into that room (it runs with A's
    * origin but carries no sender), so its label of the conversation carries
    * A's readers: resolving the room itself gives `unknown`, which would stick

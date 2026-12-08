@@ -1,4 +1,5 @@
 import { admitModelCall, ModelCallRefusedError } from '@idaria/llm-provider';
+import { outsideConductorAction, outsideConductorActionGenerator } from './conductorActionScope.js';
 import { modelCallHaltFor } from '@idaria/usage-telemetry';
 import { replayUserLine } from './recordingTranscript.js';
 
@@ -1769,6 +1770,11 @@ export class CliChatAgent implements ChatAgent {
    * ignored; it can never fail the turn.
    */
   public async chat(input: ChatTurnInput, hooks?: CliChatHooks): Promise<SemanticAnswer> {
+    // ADR-0423 — a turn entry clears the Conductor action scope.
+    return outsideConductorAction(() => this.chatOutsideAction(input, hooks));
+  }
+
+  private async chatOutsideAction(input: ChatTurnInput, hooks?: CliChatHooks): Promise<SemanticAnswer> {
     const turnContext = this.captureTurnContext(input);
     try {
       return await this.chatCaptured(input, turnContext, hooks);
@@ -2067,6 +2073,14 @@ export class CliChatAgent implements ChatAgent {
    * generator below.
    */
   public chatStream(
+    input: ChatTurnInput,
+    observer?: ChatStreamObserver,
+  ): AsyncGenerator<ChatStreamEvent> {
+    // ADR-0423 — as `chat`: the turn runs outside every action step.
+    return outsideConductorActionGenerator(() => this.chatStreamOutsideAction(input, observer));
+  }
+
+  private chatStreamOutsideAction(
     input: ChatTurnInput,
     observer?: ChatStreamObserver,
   ): AsyncGenerator<ChatStreamEvent> {

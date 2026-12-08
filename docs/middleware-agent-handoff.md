@@ -117,6 +117,20 @@ src/
 
 ## 3. Die Execution-Layer im Detail
 
+### Workflow-Schritte, die kein Agent-Tool sind (`conductor_only`, ADR-0423)
+
+- Manifest: `capabilities[].conductor_only: true` (nur mit `deterministic_action: true`, nie mit
+  `canvas_output: true`); gelesen mit `readConductorOnlyDeclarations` (`@idaria/plugin-api`
+  1.131.0), ungültig ⇒ Aktivierung scheitert (`toolPluginRuntime.assertConductorOnlyDeclarations`).
+- `pluginContext.ts` stempelt `conductorOnly` auf die Registrierung; `NativeToolRegistry` blendet
+  solche Tools aus allen normalen Lookups aus, nur `getAction` (Conductor-Aufrufer in `index.ts`)
+  findet sie. Der gespeicherte Handler ist `conductorOnlyHandler` (`conductorOnlyGate.ts`) und
+  läuft nur im Aktions-Scope (`conductorActionScope.ts`: `runId`, `stepId`, `actionId`,
+  `declaringPluginId`), den `realStepEffects.ts` öffnet und beim Ende des Schritts schließt.
+- `ctx.tools.invoke` ⇒ `ToolInvokePermissionError` mit `code: 'conductor_only'`; Canvas-Aktion ⇒
+  wie unbekannte ID; Builder-Vorschau bietet das Tool nicht an. `Plugin.conductor_only_tools` im
+  Admin-API; Update-Grund `removes_conductor_only` (nur Paket-Upload).
+
 ### Management-Layer, Speaker und Identity-Guard (Spec 2042, #2045 #2046 #2055 #2056 #1880)
 
 - **Routing** (`harness-orchestrator/src/routing/managementRouter.ts`, rein,
@@ -283,7 +297,15 @@ src/
   abgelehnt: Das Mitglied bekommt statt der Formulierung der Leitung die **eigene Nachricht der
   Person** aus diesem Turn (`ConsultRequest.personMessage`, `framePersonMessage`) und startet nur
   mit den Labels des Gesprächs; das Zurückgehaltene steht im `discretion_flow_audit`. Wissen aus
-  einem anderen Gespräch und klassifizierte Felder lehnen weiter ab. Für jede Rückfrage gilt:
+  einem anderen Gespräch und klassifizierte Felder lehnen weiter ab. **Schreibendes Mitglied
+  (ADR-0431):** Hält das Mitglied ein Plugin, dessen Manifest ein Tool mit `side_effects: write`
+  erklärt (`DiscretionStore.pluginMayWrite`, Basis-Module zählen nicht), startet es in der
+  Team-Rückfrage mit der Formulierung der Leitung, aber ohne die Kontext-Labels anderer
+  Gespräche, die die Leitung erinnert hat (`currentConversationOnly`); Quellen- und
+  Klassifizierungs-Labels bleiben, die Eingangsprüfung liest vorher den vollen Satz. Was es
+  speichert, behält die weggelassenen Labels (`keptLabels`, `labelsToKeep`). Audit-Zeile mit
+  `write_member_current_conversation`. So geht „Person fragt die Leitung, das CRM-Mitglied
+  schreibt nach Bestätigung“ (ADR-0421 Regel 4). Für jede Rückfrage gilt:
   Die Plugins hinter den Basis-Modulen (`memory` …) zählen als von beiden Agenten gehalten
   (`baseModuleSystems`), sonst sperrt ein `memory`-Aufruf der Leitung jede spätere Rückfrage.
   Alles andere (Tiefe 1, Budgets, Ledger, Audience Floor, Diskretion,
@@ -1466,6 +1488,59 @@ Die Anfrage gewährt nichts; erst der Operator bestätigt pro Capability.
   `kernel:sandbox`) bauen den Sandbox-Container `plugin:<id>` ab (`createPluginSandboxTeardown`,
   #2522; Best Effort, geloggt). Scheitert `docker rm`, bleibt die Registry-Zeile, und `/admin/sandboxes` zeigt den
   Container weiter an.
+
+### Daten deinstallierter Plugins: Inventar, Vorschau, Löschen (ADR 0425, #2574)
+
+Eine Deinstallation behält die Daten eines Plugins. Löschen ist eine eigene Operator-Aktion auf
+dem Runtime-Router (`/api/v1/admin/runtime`, Session nötig, `routes/pluginData.ts`):
+
+- **`GET /plugin-data`:** deinstallierte bekannte Ids mit eigenen Präfix-Relationen, Ledger,
+  Archetyp-Schema/-Rollen, Zeilen in eigenen Kernel-Tabellen oder Memory-Bäumen, je mit einer
+  Zusammenfassung aus Planner-Schätzungen (`relations`, `unattributed`, `estimated_rows`,
+  `rows_estimated`, `has_archetype`, `owned_rows`, `memory_trees`, `ledger`); dazu `plg_`-Namen
+  (Relation, Schema, Rolle), die keiner bekannten Id gehören. Bekannte Ids: Katalog,
+  installiert, `plugin_sql_grants`, Built-in-Opt-outs, Schlüssel von
+  `PLUGIN_OWNED_KERNEL_RELATIONS`.
+- **`GET /plugin-data/:id[?include=a,b]`:** Inventar jeder Id; für ein nicht installiertes Plugin
+  zusätzlich `previewToken` (HMAC mit einem Unterschlüssel des Session-Signing-Keys,
+  `platform/pluginDataPreviewToken.ts`, 10 Minuten), gebunden an Inventar und Auswahl.
+- **`DELETE /plugin-data/:id`** `{ confirm: "<id>", previewToken, include? }`. Alle Codes stehen in
+  ADR 0425 D2 (u. a. `preview_invalid` auch bei anderer `include`-Liste, `include_invalid` 409,
+  `other_plugin_installed`, `known_ids_incomplete`, `outcome_unknown`). Nie DB-Text in der
+  Antwort.
+- **Zuordnung nach Beleg** (`platform/pluginDataAttribution.ts`, `pluginDataMigrationScan.ts`):
+  Ledger aus `permissions.sql.ledger` und Relationen aus den Migrationsdateien, die das eigene
+  Ledger als angewendet führt (in der Transaktion gelesen; ohne Ledger kein Beleg). Ein Plugin
+  mit eigenem Schema zählt nur `public.`-qualifizierte Namen. Der Scanner maskiert Kommentare,
+  Literale und `$$`-Bodies, ignoriert `TEMP`, verlangt eine Namensgrenze; eine Datei mit
+  `search_path`, JS oder Unlesbarem gibt nichts her (Warnung). Gruppen: `relations`
+  (zugeordnet, Präfix), `named_outside_prefix` und `unattributed` (bleiben, außer per `include`),
+  `contested` (andere Katalog-Plugins nennen sie, fremdes `plg_`-Präfix, Präfix eines
+  installierten Plugins, oder ein installiertes Plugin hat unlesbare Migrationen; nie löschbar).
+  `KERNEL_SQL_RELATIONS` werden nie gedroppt; `PLUGIN_OWNED_KERNEL_RELATIONS[id]` werden mit einem
+  `TRUNCATE` ohne CASCADE geleert. Archetyp-Schema und Rollen gehen mit, außer ein Objekt
+  außerhalb hängt davon ab (`pg_depend`); Rollen sind clusterweit.
+- **Ablauf** (`platform/pluginDataPurge.ts`): Katalog-Belege und Memory vor den Locks lesen; dann
+  eine Transaktion mit den Budgets des Migrationsrunners, Namespace-Lock
+  `PLUGIN_NAMESPACE_LOCK_NS` (4421, `hashtext(archetypeDatabaseNames(id).schema)`, derselbe Lock
+  wie die Archetyp-Einrichtung; `runPluginMigrations` nimmt ihn vor dem Ledger-Lock) und
+  Ledger-Lock; nicht installiert, kein SQL-Grant, Inventar neu, Digest-Vergleich, Audit
+  `plugin.data_purge`, DROP/TRUNCATE/Archetyp, COMMIT. Gescheitertes COMMIT →
+  `outcome_unknown`, kaputte Verbindung wird verworfen. Danach best effort: Memory-Bäume
+  (`/memories/agents/<id>`, `/memories/orchestrators/*/plugins/<id>`, beanspruchte Bäume mit
+  deklarierbarem Namen samt Claim-Record), Teams-Anhänge nur unter
+  `TEAMS_ATTACHMENT_KEY_PREFIX` und ohne Kernel-Verweis, zweite Audit-Zeile mit
+  `objects.keys_left` (Logs nur Zahlen).
+- **Grant über Restdaten (D4, `routes/runtimeGrantsExistingData.ts`):** `PUT
+  /installed/:id/grants` mit `sql: true` ohne Grant auf Record und mit SQL-Restdaten → 409
+  `runtime.sql_existing_data`, außer `adopt_existing_data: true`
+  (`after.sql.adopted_existing_data` im Audit). Unlesbar → 503
+  `runtime.sql_existing_data_unreadable`. Nicht gezählt: `contested` und Reste unter dem Präfix
+  eines installierten Plugins; gebündelte Rampen-Plugins werden nie gefragt. Das Install-Job-
+  `activation_state.missing` markiert einen fehlenden SQL-Grant über Restdaten mit
+  `existing_data: true`.
+- **Manifest:** `lifecycle.uninstall_policy` ist veraltet, wird akzeptiert, nie ausgewertet, eine
+  Warnung pro Plugin (`manifestLoader.ts`).
 
 ### Keyless-Provider werden wirklich geprüft (#1460)
 
@@ -4235,6 +4310,34 @@ Runs behalten ihren Snapshot-Graph, also v4-Prompts).
 `if (graphPool)`-Block provided. Ein Plugin darf Kernel-Services daher nicht
 nur in `activate()` auflösen; Rehydrierung muss lazy beim ersten Tool-Call
 passieren (Facilitator 0.6.0: `Hydrator.ensure()`).
+
+### Conductor — Benachrichtigung beim Öffnen eines Human-Steps (#2569, ADR 0422)
+
+Erreicht ein Lauf einen Human-Step, bekommen die Holder die Nachricht des Schritts sofort
+auf ihrem Kanal (Spec 005 US5), nicht erst mit der ersten Erinnerung. Gesendet wird vom
+`ConductorAwaitWorker` im nächsten Tick (bis zu eine Minute), vor den Erinnerungen:
+`awaitStore.listOpenNoticesDue` liefert wartende Human-Awaits mit `notified_at IS NULL`,
+`claimOpenNotice` setzt `notified_at` bedingt (Claim-then-Send, replica-sicher), dann
+derselbe Zustellweg wie eine Erinnerung (Holder live aufgelöst, `quorum: 'all'` ohne
+Antwortende, `ApprovalReminder`-Karte, `unreachable`), nur ohne Präfix `Reminder:`. Die
+erste Erinnerung ist ein `reminderInterval` nach der Benachrichtigung fällig
+(`COALESCE(last_reminder_at, notified_at, created_at)`), nie im selben Tick.
+
+- Höchstens einmal: Absturz, fehlgeschlagener Versand oder Holder-Auflösung nach dem Claim
+  verbrauchen die Nachricht ohne Wiederholung (ADR 0422, akzeptiertes Restrisiko).
+- Fehlt dem Kanal noch der Proactive-Sender (Boot), bleibt die Nachricht bis
+  `OPEN_NOTICE_SENDER_GRACE_MS` (15 min) nach dem Öffnen offen; danach `unreachable`.
+  Rolle ohne aktuellen Holder: `unreachable` plus Log. Ein Await mit bereits gesendeter
+  Erinnerung bekommt keine Öffnungsnachricht mehr (Rollback-Fall).
+
+- Pro Schritt abschaltbar: `human.notifyOnOpen: false` schreibt das Await als bereits
+  benachrichtigt (Schritt bleibt still bis zur ersten Erinnerung bzw. nur in der Inbox).
+  Fehlt das Feld, wird benachrichtigt. Timer-Awaits werden nie benachrichtigt.
+- Migration `0019_await_open_notice.sql` (Conductor-Serie): Spalte `notified_at`,
+  Backfill `notified_at = created_at` für alle bestehenden Zeilen, nur zusammen mit dem
+  Anlegen der Spalte. Awaits, die beim Update schon offen waren, bekommen keine Nachricht.
+- Die Schritt-Maske des Operator-UI (`byte5ai/idaria-admin`) hat noch keinen Schalter;
+  das Feld läuft über das Graph-JSON (Templates, Builder, Import).
 
 ### Conductor — Run-Kontext-Interpolation (`{{ctx.*}}` / `{{steps.*}}`, #1709)
 
