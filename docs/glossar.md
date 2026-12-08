@@ -28,11 +28,11 @@ Die Spalte „Code“ nennt den Bezeichner, der im Kernel dafür steht, und was 
 
 Die Spalte „English“ ist der Vorschlag für die englische UI (`messages/en/`) und die englische
 Doku. Abgestimmt sind bisher nur die deutschen Wörter; die englischen folgen derselben Regel
-(ein Wort pro Sache) und sind als Vorschlag zu lesen. Vier Stellen weichen vom heutigen
+(ein Wort pro Sache) und sind als Vorschlag zu lesen. Fünf Stellen weichen vom heutigen
 `terminology.md` ab: „Moderator“ und „Moderation“ statt „Facilitator“ und „Facilitation“,
-„System function“ statt „System module“, „Chat“ statt „Conversation“, und „Clarifying
-question“ als neuer Begriff für die Frage des Agenten an den Menschen. Die englischen
-UI-Texte sind noch nicht ausgezählt.
+„Blueprint“ statt „Archetype“, „System function“ statt „System module“, „Chat“ statt
+„Conversation“, und „Clarifying question“ als neuer Begriff für die Frage des Agenten an
+den Menschen. Die englischen UI-Texte sind noch nicht ausgezählt.
 
 ### Menschen
 
@@ -56,7 +56,7 @@ UI-Texte sind noch nicht ausgezählt.
 | Helfer | Helper | Ein Lauf innerhalb eines Agenten, der einen Teil seiner Arbeit erledigt. Hat nach außen keinen Namen. | **ÄNDERT SICH** `sub-agent` → `helper` |
 | Persönlichkeit | Personality | Die einstellbare Art, wie ein Agent spricht: Ton, Ausführlichkeit, Achsen. | **ÄNDERT SICH** `persona` → `personality` |
 | Arbeitsmodus | Working mode | Ein Skill, den ein Agent pro Turn wählt, um seine Arbeitsweise anzupassen. Ändert nie Name oder Persönlichkeit. | **ÄNDERT SICH** `persona_skill` → `working_mode` |
-| Archetyp | Archetype (open) | Die feste Grundform eines Agenten (heute: Standard oder Moderator). Name offen, siehe unten. | **OFFEN** `archetype` → Name vertagt |
+| Blueprint | Blueprint | Die feste Grundform eines Agenten (heute: Standard oder Moderator). Sie steht fest, sobald der Agent angelegt ist, und wechselt nie. Hieß bisher „Archetyp“. | **OFFEN** `archetype` → `blueprint`? |
 
 ### Was Agenten bekommen
 
@@ -186,17 +186,19 @@ UI-Texte sind noch nicht ausgezählt.
 | Orchestrator | Agentenlaufzeit bzw. Verwaltungsebene | Nur noch im Code (`harness-orchestrator`, 2.908 Treffer) und im Plugin-Namen `idaria-ui-orchestrator`. |
 | Fast Path | Schnellspur | Paket `harness-plugin-fast-path`, Schlüssel `fast_path`. |
 | Kanalidentität als UI-Wort | Bot | Das bisherige Glossar verbot „Bot“; es wird das Nutzerwort. |
+| Archetyp (35) | Blueprint | UI, `terminology.md` („Archetype“, „Archetype plugin“), Manifest-Art `archetype` und Code (`archetype`). Das Archetyp-Plugin wird das Blueprint-Plugin. |
 
 ## Offene Punkte
 
-- Archetyp. Die Entscheidung ist vertagt. Im Raum stehen „Grundtyp“, „Charakter“ und
-  „Persönlichkeit“. Die beiden letzten sind heute für die einstellbare Art zu sprechen
-  vergeben; wer eines davon nimmt, muss das Einstellbare umbenennen. Daran hängt auch das
-  Paar „Standard-Agent“ (Agent des eingebauten Archetyps) und „Standard-Ansprechpartner“
-  (antwortet, wenn niemand angesprochen ist), das fast gleich klingt.
+- Blueprint. Der Name ist entschieden (bisher „Archetyp“). Offen bleibt das Paar
+  „Standard-Agent“ (Agent des eingebauten Blueprints) und „Standard-Ansprechpartner“
+  (antwortet, wenn niemand angesprochen ist), das fast gleich klingt. Der Builder zeigt
+  außerdem einen „Bauplan“ (UI-Schlüssel `blueprint`), der etwas anderes meint: die
+  wachsende Beschreibung des Agenten, der gerade gebaut wird. Folgt der Code dem Wort,
+  braucht dieser Schlüssel einen anderen Namen.
 - Welche Code-Namen dem Produktwort folgen: `operator` (Administrator), `conversation`
-  (Chat), `facilitator` (Moderator), `orchestrator` (Agentenlaufzeit). Zurückgestellt, bis
-  der Code an der Reihe ist.
+  (Chat), `facilitator` (Moderator), `archetype` (Blueprint), `orchestrator`
+  (Agentenlaufzeit). Zurückgestellt, bis der Code an der Reihe ist.
 - Noch nicht bestätigte Vorschläge: „Angemeldet bis …“ statt „Sitzung bis …“, „Fähigkeit“
   statt „Capability“, „Hintergrundaufgabe“ statt Job und Task, „Startpaket“ statt „Profil“
   für den vorkonfigurierten Plugin-Satz, „Export“ statt „Bundle“.
@@ -205,7 +207,7 @@ UI-Texte sind noch nicht ausgezählt.
 
 ## Was das an bestehenden Regeln ändert
 
-Der Vorschlag widerspricht dem heutigen `terminology.md` an vier Stellen. Jede braucht ein
+Der Vorschlag widerspricht dem heutigen `terminology.md` an fünf Stellen. Jede braucht ein
 ADR im selben PR, in dem das Glossar umgestellt wird:
 
 - Die Sprachregel. Die deutsche Spalte sagt heute Werkzeug, Auslöser, Gespräch, Kern und
@@ -216,6 +218,9 @@ ADR im selben PR, in dem das Glossar umgestellt wird:
 - „Moderator“ ersetzt „Facilitator“ in den Nutzertexten. Betroffen sind ADR 0023, 0026,
   0029, `specs/2043-native-facilitators/spec.md` und die Abnahmematrix in
   `idaria-agent-facilitator`.
+- „Blueprint“ ersetzt „Archetyp“ bzw. „Archetype“, in beiden Sprachen. Betroffen sind
+  ADR 0015, 0022 und 0166 sowie die Einträge „Archetype“ und „Archetype plugin“ in
+  `terminology.md`. Die Abgrenzung bleibt: Ein Blueprint ist keine Agentenvorlage.
 
 Später, wenn der Code folgt: Die mit ÄNDERT SICH markierten Namen wechseln. `role` wird `group` und löst den Code-Teil von ADR 0424 ab;
 gespeicherte Principals der Form `role:<key>` brauchen eine Migration.
