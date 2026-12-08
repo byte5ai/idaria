@@ -305,10 +305,45 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
       res.status(409).json({ code: 'runtime.nothing_to_confirm', message: `agent '${id}' has no update waiting for confirmation` });
       return;
     }
+    // The operator confirms the version they saw: a different one (a newer
+    // bundle after a restart) is not confirmed by this click.
+    const toVersion = (req.body as { to_version?: unknown } | undefined)?.to_version;
+    if (toVersion !== plugin.version) {
+      res.status(409).json({
+        code: 'runtime.version_mismatch',
+        message: `confirm the version that waits: '${plugin.version}'`,
+        details: { to_version: plugin.version, conductor_only_removed: dropped },
+      });
+      return;
+    }
     await deps.installedRegistry.acceptConductorOnlyTools(id, plugin.conductor_only_tools ?? []);
+    await recordOperatorAudit(deps.audit, req, {
+      action: 'plugin.conductor_only_removed',
+      target: 'plugin:' + id,
+      before: { conductor_only_tools: entry.conductor_only_tools ?? [] },
+      after: { conductor_only_tools: plugin.conductor_only_tools ?? [], removed: dropped, to_version: plugin.version },
+    });
+    console.warn(`[security-audit] conductor_only removed confirmed for ${id} ${plugin.version}: ${dropped.join(', ')}`);
+    // A plugin an operator set inactive stays so; the confirmation only lets it start.
+    if (entry.status === 'inactive') {
+      res.json({ confirmed: true, conductor_only_removed: dropped, to_version: plugin.version, activated: false });
+      return;
+    }
     await deps.installedRegistry.clearActivationError(id);
-    if (deps.reactivate) await deps.reactivate(id);
-    res.json({ confirmed: true, conductor_only_removed: dropped, to_version: plugin.version });
+    if (!deps.reactivate) {
+      res.json({ confirmed: true, conductor_only_removed: dropped, to_version: plugin.version, activated: false, restart_pending: true });
+      return;
+    }
+    try {
+      await deps.reactivate(id);
+      res.json({ confirmed: true, conductor_only_removed: dropped, to_version: plugin.version, activated: true });
+    } catch (err) {
+      res.status(502).json({
+        code: 'runtime.reactivate_failed',
+        message: err instanceof Error ? err.message : String(err),
+        details: { confirmed: true, conductor_only_removed: dropped, to_version: plugin.version },
+      });
+    }
   });
 
   // POST /installed/:id/verify — #1453. Re-run the plugin's OWN credential

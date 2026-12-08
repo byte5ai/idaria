@@ -124,7 +124,7 @@ describe('ADR-0423 · a dropped conductor_only flag waits for the operator', () 
 });
 
 describe('ADR-0423 · POST /installed/:id/confirm-update', () => {
-  it('records the declaration, clears the block and reactivates; 409 when nothing waits', async () => {
+  async function routeHarness(opts: { status?: 'active' | 'inactive'; reactivate?: 'ok' | 'throws' | 'absent' } = {}) {
     const express = (await import('express')).default;
     const { createRuntimeRouter } = await import('../src/routes/runtime.js');
     const registry = new InMemoryInstalledRegistry();
@@ -132,13 +132,14 @@ describe('ADR-0423 · POST /installed/:id/confirm-update', () => {
       id: PLUGIN,
       installed_version: '2.0.0',
       installed_at: '2026-12-08T00:00:00Z',
-      status: 'active',
+      status: opts.status ?? 'active',
       config: {},
       conductor_only_tools: ['expenses_send'],
     });
-    await registry.markActivationBlocked(PLUGIN, 'waiting');
+    if ((opts.status ?? 'active') === 'active') await registry.markActivationBlocked(PLUGIN, 'waiting');
     const plugin = { id: PLUGIN, version: '2.0.0', conductor_only_tools: [] as string[] };
     const reactivated: string[] = [];
+    const audits: unknown[] = [];
     const stubReg = { names: () => [], counts: () => ({ before_turn: 0, after_tool_call: 0, after_turn: 0 }) };
     const app = express();
     app.use(express.json());
@@ -152,27 +153,88 @@ describe('ADR-0423 · POST /installed/:id/confirm-update', () => {
         chatAgentWrapRegistry: { labels: () => [], count: () => 0 } as never,
         promptContributionRegistry: { labels: () => [], count: () => 0 } as never,
         catalog: { get: (id: string) => (id === PLUGIN ? { plugin } : undefined) } as never,
-        reactivate: async (id: string) => {
-          reactivated.push(id);
-        },
+        audit: () => ({ record: async (row: unknown) => void audits.push(row) }) as never,
+        ...(opts.reactivate === 'absent'
+          ? {}
+          : {
+              reactivate: async (id: string) => {
+                if (opts.reactivate === 'throws') throw new Error('boom');
+                reactivated.push(id);
+              },
+            }),
       } as never),
     );
     const server = await new Promise<import('node:http').Server>((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
+    const port = (server.address() as import('node:net').AddressInfo).port;
+    const url = `http://127.0.0.1:${String(port)}/rt/installed/${encodeURIComponent(PLUGIN)}/confirm-update`;
+    const post = (body: unknown) =>
+      fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    return { registry, reactivated, post, close: () => new Promise<void>((r) => server.close(() => r())) };
+  }
+
+  it('confirms the version that waits, records, lifts the block, reactivates; 409 afterwards', async () => {
+    const h = await routeHarness();
     try {
-      const port = (server.address() as import('node:net').AddressInfo).port;
-      const url = `http://127.0.0.1:${String(port)}/rt/installed/${encodeURIComponent(PLUGIN)}/confirm-update`;
-      const first = await fetch(url, { method: 'POST' });
-      assert.equal(first.status, 200);
-      assert.deepEqual(await first.json(), { confirmed: true, conductor_only_removed: ['expenses_send'], to_version: '2.0.0' });
-      assert.deepEqual(registry.get(PLUGIN)?.conductor_only_tools, []);
-      assert.notEqual(registry.get(PLUGIN)?.status, 'errored');
-      assert.deepEqual(reactivated, [PLUGIN]);
-      const again = await fetch(url, { method: 'POST' });
-      assert.equal(again.status, 409);
+      const wrong = await h.post({ to_version: '1.9.0' });
+      assert.equal(wrong.status, 409);
+      assert.equal(((await wrong.json()) as { code: string }).code, 'runtime.version_mismatch');
+      assert.deepEqual(h.registry.get(PLUGIN)?.conductor_only_tools, ['expenses_send'], 'nothing confirmed');
+      const ok = await h.post({ to_version: '2.0.0' });
+      assert.equal(ok.status, 200);
+      assert.deepEqual(await ok.json(), { confirmed: true, conductor_only_removed: ['expenses_send'], to_version: '2.0.0', activated: true });
+      assert.deepEqual(h.registry.get(PLUGIN)?.conductor_only_tools, []);
+      assert.notEqual(h.registry.get(PLUGIN)?.status, 'errored');
+      assert.deepEqual(h.reactivated, [PLUGIN]);
+      assert.equal((await h.post({ to_version: '2.0.0' })).status, 409);
     } finally {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await h.close();
+    }
+  });
+
+  it('an inactive plugin stays inactive; no reactivate → restart pending; a failing reactivate → 502', async () => {
+    const inactive = await routeHarness({ status: 'inactive' });
+    try {
+      const res = await inactive.post({ to_version: '2.0.0' });
+      assert.equal(((await res.json()) as { activated: boolean }).activated, false);
+      assert.equal(inactive.registry.get(PLUGIN)?.status, 'inactive');
+      assert.deepEqual(inactive.reactivated, []);
+    } finally {
+      await inactive.close();
+    }
+    const absent = await routeHarness({ reactivate: 'absent' });
+    try {
+      assert.equal(((await (await absent.post({ to_version: '2.0.0' })).json()) as { restart_pending: boolean }).restart_pending, true);
+    } finally {
+      await absent.close();
+    }
+    const throws = await routeHarness({ reactivate: 'throws' });
+    try {
+      const res = await throws.post({ to_version: '2.0.0' });
+      assert.equal(res.status, 502);
+      assert.equal(((await res.json()) as { code: string }).code, 'runtime.reactivate_failed');
+    } finally {
+      await throws.close();
+    }
+  });
+});
+
+describe('ADR-0423 · the record survives a reload of installed.json', () => {
+  it('FileInstalledRegistry persists conductor_only_tools', async () => {
+    const { FileInstalledRegistry } = await import('../src/plugins/fileInstalledRegistry.js');
+    const dir = await mkdtemp(join(tmpdir(), 'co-registry-'));
+    try {
+      const file = join(dir, 'installed.json');
+      const first = new FileInstalledRegistry(file);
+      await first.load();
+      await first.register({ id: PLUGIN, installed_version: '1.0.0', installed_at: '2026-12-08T00:00:00Z', status: 'active', config: {} });
+      await first.acceptConductorOnlyTools(PLUGIN, ['b', 'a']);
+      const second = new FileInstalledRegistry(file);
+      await second.load();
+      assert.deepEqual(second.get(PLUGIN)?.conductor_only_tools, ['a', 'b']);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   });
 });

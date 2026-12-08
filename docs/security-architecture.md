@@ -9137,7 +9137,15 @@ step. The kernel decides it from its own facts, never from what the plugin passe
   last ran or confirmed (`InstalledAgent.conductor_only_tools`), and a version that declares
   fewer is blocked with `update_confirmation_required` until `POST
   /api/v1/admin/runtime/installed/:id/confirm-update` records the new declaration and
-  reactivates. Entries recorded before this have no record and compare with nothing.
+  reactivates. The check runs in the tool and the channel runtime before any plugin code is
+  loaded; the route takes the version the operator saw (`to_version`, else 409), writes the admin
+  audit (`plugin.conductor_only_removed`), leaves an `inactive` plugin inactive and reports a
+  failed reactivation (502). The ingest compares with the catalog and the record together and
+  records a confirmation only once the new version is installed.
+- **Accepted residual risk:** an entry without a record (written before this change, including
+  v0.297–v0.298 where #2658 was already out) compares with nothing: a bundled version that drops
+  the flag in the same image update would start unconfirmed. Today no bundled manifest declares
+  `conductor_only`.
 - **The scope has no global key.** The action scope is a module-private `AsyncLocalStorage` of
   `@idaria/orchestrator` (not a `Symbol.for` store), and opening one is not in the package index
   (the run executor imports the module itself). This is no hard boundary: an uploaded plugin
