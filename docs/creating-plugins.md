@@ -119,6 +119,15 @@ Bei vagem „Plugin" zuerst klären, was es liefern soll (Tabelle oben):
   genau dieses Agenten oder `undefined`, ohne Modell. Andere Kinds bekommen
   den Service nicht. Ein Plugin, das ihn nutzt, deklariert
   `compat.core: ">=1.83.0 <2.0"`.
+  Ein System-Modul bringt **keine Tools fürs Modell** (ADR 0413): Agenten
+  bekommen Tools nur über den Grant ihres Plugins, und nur Capability-Plugins
+  sind grantbar. Braucht die Infrastruktur eine Modell-Oberfläche, liefert sie
+  ein eigenes `tool`-Plugin, das einen Service des System-Moduls `requires`
+  und pro Agent gegrantet wird (Vorbild: `@idaria/canvas-publish` über
+  `canvasPublish@1` des Canvas-Helfers). Ob dem Modell eines Agenten ein Tool
+  gerade angeboten wird, sagt `offeredToolNames()` des Envelope-Agenten.
+  `ctx.tools.register` eines System-Moduls registriert noch, der Kernel
+  protokolliert es aber einmal pro Tool.
 - **`agent-template`** — nur Vorlagen (siehe unten).
 
 ### Was ein Tool tut: `capabilities[].side_effects`
