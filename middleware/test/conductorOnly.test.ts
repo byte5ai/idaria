@@ -98,8 +98,9 @@ describe('ADR-0423 · registry', () => {
     assert.equal(registry.isConductorOnly('pleo_attach_receipt'), false);
   });
 
-  it('a name stays taken: a second registration of it throws', () => {
+  it('a name stays taken: allNames lists it and a second registration throws', () => {
     const { registry } = registryWithStep();
+    assert.ok(registry.allNames().includes(TOOL));
     assert.throws(() => registry.register(TOOL, { handler: async () => 'x', spec: { name: TOOL, description: '', input_schema: { type: 'object', properties: {} } } }), /duplicate/);
   });
 });
@@ -126,13 +127,52 @@ describe('ADR-0423 · handler gate', () => {
     assert.match(errors[0] ?? '', /handler_gate/);
   });
 
-  it('the scope ends when the step settles: work left running reads none', async () => {
-    let later: (() => unknown) | undefined;
+  it('the scope ends when the step settles: work the handler left running reads none', async () => {
+    let readLater: Promise<unknown> | undefined;
+    let insideNow: unknown;
     await runInConductorAction(step(), async () => {
-      later = () => currentConductorAction();
+      insideNow = currentConductorAction();
+      // Started inside the step, in its async context, and not awaited.
+      readLater = new Promise((resolve) => setTimeout(() => resolve(currentConductorAction()), 5));
       return 'done';
     });
-    assert.equal(later?.(), undefined);
+    assert.equal((insideNow as { actionId?: string } | undefined)?.actionId, TOOL);
+    assert.equal(await readLater, undefined, 'the timer runs in the step context, after the step settled');
+  });
+
+  it('a failing step ends its scope too', async () => {
+    let readLater: Promise<unknown> | undefined;
+    await assert.rejects(
+      runInConductorAction(step(), async () => {
+        readLater = new Promise((resolve) => setTimeout(() => resolve(currentConductorAction()), 5));
+        throw new Error('boom');
+      }),
+      /boom/,
+    );
+    assert.equal(await readLater, undefined);
+  });
+
+  it('the stream wrapper passes return and throw through to the turn', async () => {
+    const seen: string[] = [];
+    async function* turn(): AsyncGenerator<number, string> {
+      try {
+        yield 1;
+        yield 2;
+      } catch (err) {
+        seen.push(`caught ${(err as Error).message}`);
+        return 'recovered';
+      } finally {
+        seen.push('finally');
+      }
+      return 'end';
+    }
+    const thrown = outsideConductorActionGenerator(turn);
+    assert.deepEqual(await thrown.next(), { value: 1, done: false });
+    assert.deepEqual(await thrown.throw(new Error('stop')), { value: 'recovered', done: true });
+    const returned = outsideConductorActionGenerator(turn);
+    await returned.next();
+    assert.deepEqual(await returned.return('early'), { value: 'early', done: true });
+    assert.deepEqual(seen, ['caught stop', 'finally', 'finally']);
   });
 
   it('a turn entry clears the scope (call and stream)', async () => {
@@ -177,5 +217,36 @@ describe('ADR-0423 · update confirmation', () => {
     assert.ok(updateConfirmationReasons(flagged, base).includes('removes_conductor_only'));
     assert.ok(!updateConfirmationReasons(base, flagged).includes('removes_conductor_only'));
     assert.deepEqual(updateConfirmationReasons(flagged, flagged), []);
+  });
+});
+
+describe('ADR-0423 · the run executor opens the scope', () => {
+  it('carries the action id and the declaring plugin, and ends after a throw and after a timeout', async () => {
+    const { RealStepEffects } = await import('../src/conductor/realStepEffects.js');
+    const kernelScope = await import('../src/conductor/actionScope.js');
+    const seen: unknown[] = [];
+    const late: Promise<unknown>[] = [];
+    const effects = (mode: 'ok' | 'throw' | 'hang') =>
+      new RealStepEffects({
+        getRegistry: () => undefined,
+        stepTimeoutMs: 20,
+        declaringPluginOf: (id: string) => (id === TOOL ? PLEO : undefined),
+        invokeAction: async () => {
+          seen.push(kernelScope.currentConductorAction());
+          late.push(new Promise((resolve) => setTimeout(() => resolve(kernelScope.currentConductorAction()), 40)));
+          if (mode === 'throw') throw new Error('boom');
+          if (mode === 'hang') await new Promise((resolve) => setTimeout(resolve, 30));
+          return JSON.stringify({ ok: true });
+        },
+      } as never);
+    const run = (mode: 'ok' | 'throw' | 'hang') =>
+      effects(mode).runActionStep({ id: 'send', kind: 'action', actionId: TOOL, input: {} } as never, {}, { runId: 'run-1' } as never);
+    await run('ok');
+    await assert.rejects(run('throw'));
+    await assert.rejects(run('hang'));
+    for (const scope of seen) {
+      assert.deepEqual(scope, { runId: 'run-1', stepId: 'send', actionId: TOOL, declaringPluginId: PLEO });
+    }
+    assert.deepEqual(await Promise.all(late), [undefined, undefined, undefined], 'no scope after the step settled');
   });
 });

@@ -415,6 +415,14 @@ export class NativeToolRegistry {
     return this.entries.get(name);
   }
 
+  /**
+   * ADR-0423 — every registered name, `conductor_only` tools included: for a
+   * check whether a new name is still free (the Builder's collision lint).
+   */
+  allNames(): readonly string[] {
+    return Array.from(this.entries.keys());
+  }
+
   /** ADR-0423 — is `name` registered as a `conductor_only` tool? */
   isConductorOnly(name: string): boolean {
     return this.entries.get(name)?.conductorOnly === true;

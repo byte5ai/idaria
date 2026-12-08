@@ -1025,7 +1025,16 @@ async function main(): Promise<void> {
   // (de)activation; the ui-orchestrator derives its LLM-free dispatch set from
   // it lazily. The `deterministic_action_tools` config field stays as override.
   const deterministicActionRegistry = new DeterministicActionRegistry();
-  serviceRegistry.provide('deterministicActionRegistry', deterministicActionRegistry);
+  // ADR-0423 — plugins get a read-only view: the registry decides which
+  // plugin declared an action (`declaringPlugin`), so no plugin may
+  // `register`/`unregister` in it. The kernel uses the instance directly.
+  serviceRegistry.provide(
+    'deterministicActionRegistry',
+    Object.freeze({
+      has: (name: string): boolean => deterministicActionRegistry.has(name),
+      list: (): string[] => deterministicActionRegistry.list(),
+    }),
+  );
   // Event-catalog autodiscovery (US4 Conductor Surface): plugins declaring `event_emit: true`
   // capabilities resolve into this registry on (de)activation from BOTH runtimes (dynamic + tool),
   // so the Designer can list emittable events and ctx.events.emit enforces deny-by-default.
@@ -8995,7 +9004,8 @@ async function main(): Promise<void> {
       schedule: (userEmail: string, draftId: string) =>
         builderRebuildScheduler.schedule(userEmail, draftId),
     },
-    catalogToolNames: () => nativeToolRegistry.list(),
+    // ADR-0423 — a name is taken by a `conductor_only` tool too.
+    catalogToolNames: () => nativeToolRegistry.allNames(),
     knownPluginIds: () => pluginCatalog.list().map((entry) => entry.plugin.id),
     slotTypechecker: builderSlotTypechecker,
     // Theme G (2026-05-04): the catalog used to be a hardcoded map in

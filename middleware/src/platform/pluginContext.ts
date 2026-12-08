@@ -775,10 +775,15 @@ export function createPluginContext(
   const bundled = catalogEntry?.origin === 'bundled';
   // ADR-0423 — the capabilities this plugin's INSTALLED manifest declares
   // `conductor_only`. Read before `activate()`; the plugin cannot switch it.
-  // An invalid declaration already failed the activation (toolPluginRuntime).
-  const conductorOnlyIds: ReadonlySet<string> = new Set(
-    readConductorOnlyDeclarations(catalogEntry?.manifest).ids,
-  );
+  // An invalid declaration refuses the context, for every runtime (tool,
+  // channel, …): dropping it would drop a restriction.
+  const conductorOnlyDeclarations = readConductorOnlyDeclarations(catalogEntry?.manifest);
+  if (conductorOnlyDeclarations.errors.length > 0) {
+    throw new Error(
+      `plugin '${agentId}' cannot start — ${conductorOnlyDeclarations.errors.join('; ')} (ADR-0423)`,
+    );
+  }
+  const conductorOnlyIds: ReadonlySet<string> = new Set(conductorOnlyDeclarations.ids);
   const conductorOnlyFlag = (name: string): { conductorOnly?: true } =>
     conductorOnlyIds.has(name) ? { conductorOnly: true } : {};
 

@@ -731,15 +731,25 @@ export class PreviewRuntime {
 
 /**
  * ADR-0423 — the capability ids the draft's `manifest.yaml` declares
- * `conductor_only: true`. A missing or unparsable manifest declares none; an
- * invalid declaration throws, as the kernel refuses the activation.
+ * `conductor_only: true`. A missing manifest declares none (test packages);
+ * an unparsable one or an invalid declaration throws, as the kernel refuses
+ * the activation.
  */
 async function manifestConductorOnlyIds(packageRoot: string): Promise<ReadonlySet<string>> {
-  let parsed: unknown;
+  let raw: string;
   try {
-    parsed = yaml.parse(await fs.readFile(path.join(packageRoot, 'manifest.yaml'), 'utf-8'));
+    raw = await fs.readFile(path.join(packageRoot, 'manifest.yaml'), 'utf-8');
   } catch {
     return new Set();
+  }
+  let parsed: unknown;
+  try {
+    parsed = yaml.parse(raw);
+  } catch (err) {
+    // Fail closed: an unreadable manifest could hide a `conductor_only` flag.
+    throw new Error(`preview: manifest.yaml does not parse (${err instanceof Error ? err.message : String(err)})`, {
+      cause: err,
+    });
   }
   const { ids, errors } = readConductorOnlyDeclarations(parsed);
   if (errors.length > 0) throw new Error(`preview: ${errors.join('; ')} (ADR-0423)`);

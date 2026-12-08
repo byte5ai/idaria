@@ -14,11 +14,12 @@
  * reads no scope. Every turn entry clears it (`outsideConductorAction`), so a
  * turn started from inside an action runs without it.
  *
- * Lives in this package, in a process-wide store, because the orchestrator's
- * turn entries clear it and this package can be loaded twice.
+ * Lives in this package because the orchestrator's turn entries clear it.
+ * The store is module-private: only code that imports the kernel's copy of
+ * this module opens or clears a scope.
  */
 
-import { processWideStore } from './facilitatorAgent.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 export interface ConductorActionScope {
   readonly runId: string;
@@ -34,7 +35,11 @@ interface ActionState {
   active: boolean;
 }
 
-const store = processWideStore<ActionState | null>('idaria.conductorAction');
+// Module-private on purpose (security review of #2658): a store under a
+// global key (`Symbol.for`) could be entered by any code in the process, so a
+// plugin could forge an action scope. A second copy of this package has its
+// own store and opens no scope the kernel's gate accepts (fails closed).
+const store = new AsyncLocalStorage<ActionState | null>();
 
 /** One action step the run executor opened. */
 export interface ConductorAction {
@@ -83,24 +88,19 @@ export function outsideConductorAction<T>(fn: () => T): T {
 /**
  * {@link outsideConductorAction} for a stream: `make` is called NOW (a turn
  * entry captures its context at the call, not at the first advance) and
- * every advance runs outside every action step too.
+ * every `next`, `return` and `throw` runs outside every action step too,
+ * passed through to the inner generator unchanged.
  */
 export function outsideConductorActionGenerator<T, R>(make: () => AsyncGenerator<T, R>): AsyncGenerator<T, R> {
-  return advanceOutsideConductorAction(store.run(null, make));
-}
-
-async function* advanceOutsideConductorAction<T, R>(inner: AsyncGenerator<T, R>): AsyncGenerator<T, R> {
-  let done = false;
-  try {
-    for (;;) {
-      const step = await store.run(null, () => inner.next());
-      if (step.done) {
-        done = true;
-        return step.value;
-      }
-      yield step.value;
-    }
-  } finally {
-    if (!done) await store.run(null, () => inner.return(undefined as never));
-  }
+  const inner = store.run(null, make);
+  const outer: AsyncGenerator<T, R> = {
+    next: (...args: [] | [unknown]) => store.run(null, () => inner.next(...args)),
+    return: (value: R | PromiseLike<R>) => store.run(null, () => inner.return(value)),
+    throw: (err: unknown) => store.run(null, () => inner.throw(err)),
+    [Symbol.asyncIterator]: () => outer,
+    [Symbol.asyncDispose]: async () => {
+      await store.run(null, () => inner.return(undefined as never));
+    },
+  };
+  return outer;
 }

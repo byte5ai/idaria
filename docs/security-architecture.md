@@ -9097,10 +9097,26 @@ step. The kernel decides it from its own facts, never from what the plugin passe
   (`removes_conductor_only`, with the tools and the agents holding the plugin). Today only the
   package upload asks for update confirmations; Hub update, bundled reconcile and inactive
   plugins do not (same gap as the other reasons, follow-up).
+- **The scope cannot be forged from a global key.** The action scope is a module-private
+  `AsyncLocalStorage` of `@idaria/orchestrator` (not a `Symbol.for` store), so the ADR-0420 rule
+  "nothing a plugin can reach writes it" holds again for run and step too. Plugins get the
+  `deterministicActionRegistry` service as a read-only view (`has`, `list`): who declared an
+  action decides which plugin's tool a step runs. An invalid `conductor_only` declaration
+  refuses the plugin context, so every runtime (tool, channel) fails closed.
+- **Refusal lines** are written where a route answers: `tools_invoke`, `canvas_action`,
+  `builder_preview`, `model_loop` (unknown tool in the agent's loop), `tool_server` (public MCP,
+  CLI loopback) and `handler_gate`. Routes that only list tools (hydration, helpers, trigger data
+  actions, setup resolvers) do not see the tool and write no line.
+- **Two plugins declare the same action id:** the step runs nothing (`declaringPlugin` is
+  ambiguous), flagged or not.
 - **Residual risks.** On an older kernel the property is silent: the plugin's `compat` minimum and
   its own refusal cover that. A person's text can reach an action's input through a workflow the
   operator built that way. A plugin's other code can call the logic behind its own action
-  directly; that is a review rule (boilerplate checklist).
+  directly; that is a review rule (boilerplate checklist). Code that imports the kernel's own
+  copy of `@idaria/orchestrator` (bundled packages) can open an action scope; an uploaded plugin
+  bundles its own copy, whose scope the kernel's gate does not see. A plugin that registers the
+  name of a hidden `conductor_only` tool gets "duplicate native-tool name", which reveals that
+  the name is taken (no takeover: the name stays the declaring plugin's).
 
 ## 11. Reviewer checklist
 

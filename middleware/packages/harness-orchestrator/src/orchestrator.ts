@@ -457,6 +457,7 @@ import {
   type GraphReadScope,
 } from './turnContext.js';
 import { outsideConductorAction, outsideConductorActionGenerator } from './conductorActionScope.js';
+import { logConductorOnlyRefusal } from './conductorOnlyGate.js';
 import {
   crossScopeRecallRefused,
   guardContextRecall,
@@ -6083,7 +6084,13 @@ export class Orchestrator {
     }
   }
 
-  async runTurn(input: ChatTurnInput): Promise<ChatTurnResult> {
+  runTurn(input: ChatTurnInput): Promise<ChatTurnResult> {
+    // ADR-0423 — every caller of `runTurn` (chat, the verifier, routines)
+    // starts its turn outside every Conductor action step.
+    return outsideConductorAction(() => this.runTurnOutsideAction(input));
+  }
+
+  private async runTurnOutsideAction(input: ChatTurnInput): Promise<ChatTurnResult> {
     let result: ChatTurnResult;
     try {
       result = await this.runTurnCore(input);
@@ -11527,6 +11534,15 @@ export class Orchestrator {
       return turnContext.run({ ...ctx, subAgentMemoryHandler: memoryHandler }, () =>
         Promise.resolve(domainTool.handle(input, observer)),
       );
+    }
+    // ADR-0423 — a workflow step is unknown here; the refusal is logged.
+    if (this.nativeTools.isConductorOnly(name)) {
+      logConductorOnlyRefusal({
+        tool: name,
+        owner: this.nativeTools.getAction(name)?.agentId,
+        route: 'model_loop',
+        caller: this.agentId,
+      });
     }
     return refuse(`Error: unknown tool \`${name}\`.`);
   }

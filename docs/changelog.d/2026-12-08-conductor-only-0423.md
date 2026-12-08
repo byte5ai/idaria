@@ -15,3 +15,9 @@ time. The admin API reports `conductor_only_tools`; a package upload that drops 
 the update confirmation `removes_conductor_only` (with `conductor_only_removed` and
 `agents_gaining_tools`). `@idaria/plugin-api` 1.131.0 adds `readConductorOnlyDeclarations` and
 `CONDUCTOR_ONLY_REFUSAL_CODE`. No migration, no new ENV variable.
+
+Also: the Conductor action scope is now a module-private store (no global key a plugin could
+enter), every turn entry including `Orchestrator.runTurn` (verifier, routines) clears it, the
+`deterministicActionRegistry` service is a read-only view for plugins, and the Builder's name
+collision check sees `conductor_only` tools. Behaviour change for all actions: when two plugins
+declare the same action id, the step runs nothing.
