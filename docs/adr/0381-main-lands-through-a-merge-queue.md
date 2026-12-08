@@ -2,14 +2,15 @@
 
 ## Status
 
-Proposed — prepared, activation deferred until the measurement (owner decision, 2026-12-04)
+Accepted — merge queue switched on 2026-12-08 (owner decision; the measurement week of
+2026-12-04 to 2026-12-11 ended early because 21 finished pull requests waited, 13 of them
+behind `main`).
 
-The code side is on `main` (`merge_group` trigger, `scope`, the `admin-ui-pin` guard, the
-squash title). The ruleset switch below is not made yet: for one week, 2026-12-04 to
-2026-12-11, `main` lands with changelog fragments (ADR-0380) and `strict` as before, and
-`scripts/landing-metrics.mjs` measures CI runs per pull request, update rounds, green-to-merge
-time and conflicts. That measurement decides whether the queue is switched on; until then
-this record stays `Proposed`.
+The ruleset "Protect Main" carries the rules "Require status checks to pass" (the five
+required checks, not `strict`) and "Require merge queue" with the parameters below; `strict`
+is off in the classic branch protection, `enforce_admins` stays on. Until the switch, `main`
+landed with changelog fragments (ADR-0380) and `strict`, measured by
+`scripts/landing-metrics.mjs`.
 
 - **Date:** 2026-12-03
 - **Deciders:** Marcel Wege (owner), platform engineering

@@ -365,7 +365,7 @@ that date.
 | 0378 | [The Teams target directory answers a stale list while it renews, and searches ids only for id-like text](0378-the-teams-target-directory-answers-a-stale-list-while-it-renews.md) | Accepted | 2026-12-03 |
 | 0379 | [A consulted agent answers as itself, or is not consulted](0379-a-consulted-agent-answers-as-itself-or-is-not-consulted.md) | Accepted; Superseded in part by 0382, 0383; Amended by 0387, 0390 | 2026-12-03 |
 | 0380 | [Changelog entries are fragments, folded into the changelog by hand](0380-changelog-entries-are-fragments-folded-by-hand.md) | Proposed | 2026-12-03 |
-| 0381 | [`main` lands through a merge queue](0381-main-lands-through-a-merge-queue.md) | Proposed; activation deferred until measurement | 2026-12-03 |
+| 0381 | [`main` lands through a merge queue](0381-main-lands-through-a-merge-queue.md) | Accepted; queue on since 2026-12-08 | 2026-12-03 |
 | 0382 | [`consult` offers only colleagues available to the asker](0382-consult-offers-only-colleagues-available-to-the-asker.md) | Proposed; Superseded in part by 0387 | 2026-12-04 |
 | 0383 | [The identity judge reads long answers in overlapping windows](0383-the-identity-judge-reads-long-answers-in-overlapping-windows.md) | Proposed | 2026-12-04 |
 | 0384 | [An agent may lead a team of agents, as a named relation without authority](0384-an-agent-may-lead-a-team-of-agents.md) | Accepted | 2026-12-04 |
