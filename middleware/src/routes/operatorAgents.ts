@@ -1958,6 +1958,9 @@ export interface OperatorAgentsRouterOptions {
    * Absent (minimal mounts, unit tests) = neither happens.
    */
   readonly slugState?: AgentSlugState;
+  /** ADR-0420 — a deleted agent leaves every direct-message grant that names
+   *  it; returns the plugin ids whose grant changed. Absent = nothing to do. */
+  readonly removeAgentFromDirectMessageGrants?: (agentSlug: string) => Promise<string[]>;
   /** The admin audit; absent = no database for it, the change is logged only. */
   readonly recordAudit?: (entry: AuditEntryInput) => Promise<void>;
   /** A tombstone younger than this needs a typed confirmation to be purged. Default 30. */
@@ -3172,6 +3175,40 @@ export function createOperatorAgentsRouter(
       // every list and from routing. The hard delete is `POST
       // /deleted/:id/purge`.
       const actor = auditActorFromRequest(req);
+      // ADR-0420 — first, and fail closed: no direct-message grant may keep
+      // naming the agent (a later agent under the same slug would inherit
+      // it). When that cannot be done, nothing is deleted.
+      if (options.removeAgentFromDirectMessageGrants) {
+        let changed: string[];
+        try {
+          changed = await options.removeAgentFromDirectMessageGrants(existing.slug);
+        } catch (err) {
+          const cause = err instanceof Error ? err.message : String(err);
+          console.error(`[operator-agents] could not remove '${existing.slug}' from direct-message grants:`, cause);
+          await recordAudit({
+            actor,
+            action: 'agent.delete',
+            target: `agent:${existing.id}`,
+            before: { slug: existing.slug },
+            after: { refused: 'direct_message_grants_cleanup_failed' },
+          });
+          res.status(503).json({
+            error: 'direct_message_grants_cleanup_failed',
+            slug: existing.slug,
+            message: `could not remove "${existing.slug}" from the direct-message grants; nothing was deleted, try again`,
+          });
+          return;
+        }
+        if (changed.length > 0) {
+          await recordAudit({
+            actor,
+            action: 'plugin.grants_change',
+            target: `agent:${existing.id}`,
+            before: { direct_messages_agent: existing.slug, plugins: changed },
+            after: { direct_messages_agent: null },
+          });
+        }
+      }
       // ADR-0386 — while its bots are still known: the rooms it led a team
       // into, or came along into, end, and the bots the kernel brought go.
       try {
