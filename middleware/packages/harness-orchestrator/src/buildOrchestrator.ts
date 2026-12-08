@@ -132,6 +132,7 @@ import { AnswerDetailsMemory, withAnswerDetailsNote, withAnswerDetailsRecall } f
 import { maskRestoredValues, withIdentityGuard } from './identityGuard/guardedChatAgent.js';
 import { createLlmIdentityJudge } from './identityGuard/llmJudge.js';
 import { assembleAgentIdentity, identityPreamble } from './agentIdentityLayers.js';
+import { asRemembered, autoMemoryGate, type AutoMemoryReader } from './autoMemoryGate.js';
 import { AgentAnswerEmitter } from './management/answerEmitter.js';
 import { withSpeaker } from './management/speakingChatAgent.js';
 
@@ -464,6 +465,12 @@ export interface OrchestratorDeps {
   readonly contextRetriever?: ContextRetriever;
   readonly sessionBriefing?: SessionBriefingService;
   readonly factExtractor?: FactExtractor;
+  /**
+   * #2582 / ADR-0428 — live read of `agents.auto_memory` by slug, asked before
+   * every fact extraction and auto-promotion of an agent. Absent (no agent
+   * registry: no Postgres) → no automatic memory for any agent (fail closed).
+   */
+  readonly readAutoMemory?: AutoMemoryReader;
   readonly excerptExtractor?: PalaiaExcerptExtractor;
   /** #1815 / ADR-0194 — a fixed client or a per-call resolver. */
   readonly embeddingClient?: EmbeddingClientSource;
@@ -684,6 +691,9 @@ export function buildOrchestratorForAgent(
     inner: transcriptStore,
   });
   const chatSessionStore = new ChatSessionStore(transcriptStore);
+  // #2582 / ADR-0428 — the agent's automatic memory switch, read live before
+  // every automatic memory write of this agent (fail closed).
+  const rememberTurns = autoMemoryGate(deps.readAutoMemory, config.agentId);
   const sessionLogger = new SessionLogger(
     transcriptStore,
     deps.knowledgeGraph,
@@ -775,7 +785,9 @@ export function buildOrchestratorForAgent(
           checkPlan: dataPlanGuard,
           // Criterion 33 — and every summary, new or cached, before release.
           checkSummary: summaryGuard,
-          logSession: (entry) => sessionLogger.log(entry),
+          // ADR-0428 — a fast-lane answer is a turn like any other: with the
+          // agent's automatic memory off it is kept tail-only.
+          logSession: async (entry) => sessionLogger.log(await asRemembered(rememberTurns, entry)),
           privacyGuarded: () => deps.privacyGuard() !== undefined,
           log: (m) => console.log(m),
         });
@@ -1029,6 +1041,8 @@ export function buildOrchestratorForAgent(
   // Agent's DB-defined sub-agent tools once the registry exists.
   const orchestrator = new Orchestrator({
     agentId: config.agentId,
+    // #2582 / ADR-0428 — the operator's per-agent switch, read live.
+    memoryExtractionAllowed: rememberTurns,
     // Spec 2042 §6 criterion 1 — every run trace names the agent that answers.
     traceAgentId: agentSpeaker.agentId,
     // Never masked by the privacy shield in this agent's own turn; read per

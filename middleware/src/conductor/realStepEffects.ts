@@ -4,6 +4,8 @@ import {
   runWithCallAudience,
   runWithLiveTurnOrigin,
   type CallAudience,
+  today,
+  turnContext,
   type LiveTurnOrigin,
   type OrchestratorRegistry,
   type ReaderIdentity,
@@ -270,7 +272,7 @@ export class RealStepEffects implements StepEffects {
     let answer;
     try {
       answer = await withTimeout(
-        runWithCallAudience(this.audienceOf(context, meta), () => runWithLiveTurnOrigin(stepTurnOrigin(meta, participants !== undefined), () =>
+        runWithCallAudience(this.audienceOf(context, meta), () => runUnattendedStep(() => runWithLiveTurnOrigin(stepTurnOrigin(meta, participants !== undefined), () =>
           entry.built.bundle.agent.chat(
             // #2217 — a preview turn runs without tools and without a session
             // scope: no transcript row, no graph turn, no recall into a later
@@ -279,7 +281,7 @@ export class RealStepEffects implements StepEffects {
               ? { userMessage, toolsOff: true }
               : { userMessage, sessionScope: `conductor:${meta.runId}:${step.id}` },
           ),
-        )),
+        ))),
         this.stepTimeoutMs,
         `agent step '${step.id}'`,
       );
@@ -452,6 +454,19 @@ export class RealStepEffects implements StepEffects {
  * ADR 0376 — what starts an agent step's turn: an agent discussion (#2067, a
  * run agents started themselves) or a workflow, named by its workflow id.
  */
+/**
+ * #2564 (ADR-0206, ADR-0242) — an agent step of a run has nobody to answer an MCP sign-in or
+ * input request, whatever started the run (the action invoker passes `unattended` for the
+ * same reason). Its turn runs with `mcpUnattended`, so such an outcome ends as a typed
+ * `auth_required` / `input_required` refusal instead of starting an OAuth flow or parking a
+ * question. The open scope is kept as it is (identity, privacy handle, capture callbacks:
+ * the turn inherited them before) and only gains the flag, which nothing lifts.
+ */
+export function runUnattendedStep<T>(fn: () => Promise<T>): Promise<T> {
+  const open = turnContext.current();
+  return turnContext.run({ ...(open ?? { turnId: '', turnDate: today() }), mcpUnattended: true }, fn);
+}
+
 export function stepTurnOrigin(meta: StepMeta, isDiscussion: boolean): LiveTurnOrigin {
   const kind = isDiscussion ? 'discussion' : 'workflow';
   return meta.workflowId ? { kind, ref: meta.workflowId } : { kind };

@@ -53,6 +53,8 @@ export type AuditAction =
   | 'agent.model_policy_change'
   | 'agent.identity_change'
   | 'agent.fast_lane_change'
+  // ADR-0428 — the per-agent automatic memory switch.
+  | 'agent.auto_memory_change'
   | 'agent.area_change'
   // ADR-0384 — a team member added or removed (once per agent of the edge).
   | 'agent.team_change'

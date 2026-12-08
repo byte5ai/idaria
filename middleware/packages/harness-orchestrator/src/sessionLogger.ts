@@ -97,6 +97,13 @@ export interface SessionLogEntry {
   maskedView?: TurnMaskedView;
   /** #1507 — see `TurnIngest.unprotected`. Handed to the graph only. */
   unprotected?: boolean;
+  /**
+   * #2582 / ADR-0428 — the agent's automatic memory is off: the turn is kept
+   * for the conversation's own tail only (`TurnIngest.tailOnly`: no embedding,
+   * no cross-session recall, no entity edges, never promoted). Handed to the
+   * graph only; the transcript is unchanged.
+   */
+  tailOnly?: boolean;
   /** Spec 2042 — see `TurnIngest.identityGuard`. Handed to the graph only. */
   identityGuard?: TurnIdentityGuardVerdict;
   /**
@@ -376,7 +383,10 @@ function turnIngestOf(entry: SessionLogEntry, gScope: string, iso: string, entit
     assistantAnswer: entry.assistantAnswer,
     toolCalls: entry.toolCalls,
     iterations: entry.iterations,
-    entityRefs,
+    // ADR-0428 — a tail-only turn anchors no entity: entity-anchored recall
+    // is a knowledge path (as the capture filter's own tail-only branch).
+    entityRefs: entry.tailOnly === true ? [] : entityRefs,
+    ...(entry.tailOnly === true ? { tailOnly: true } : {}),
     ...(entry.userId ? { userId: entry.userId } : {}),
     ...(entry.owners !== undefined ? { owners: entry.owners } : {}),
     ...(entry.speaker !== undefined ? { speaker: entry.speaker } : {}),

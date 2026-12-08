@@ -6,6 +6,7 @@ import {
   ProviderRegistry,
   parseAuthProvidersEnv,
   resolveActiveProviderIds,
+  storedActiveSubsetIsVoid,
   shouldWarnEmptyAdminAllowlist,
 } from '../../src/auth/providerRegistry.js';
 import type { AuthProvider } from '../../src/auth/providers/AuthProvider.js';
@@ -137,6 +138,34 @@ describe('resolveActiveProviderIds', () => {
       resolveActiveProviderIds(catalog(), ['local', 'google']),
       ['local'],
     );
+  });
+
+  it('falls back to "all whitelisted" when nothing stored is whitelisted any more (#2619)', () => {
+    // Stored `["entra"]`, then the Entra secrets were removed: the catalog
+    // only holds `local`. Boot must not end with no sign-in method.
+    const localOnly = new ProviderCatalog();
+    localOnly.add(fakePassword);
+    assert.deepEqual(resolveActiveProviderIds(localOnly, ['entra']), ['local']);
+    assert.deepEqual(resolveActiveProviderIds(catalog(), ['google']), ['local', 'entra']);
+  });
+
+  it('stays empty only when the catalog itself is empty', () => {
+    assert.deepEqual(resolveActiveProviderIds(new ProviderCatalog(), ['entra']), []);
+  });
+
+  it('reads a stored value that is not a list of ids as no subset', () => {
+    for (const junk of ['entra', '', 0, 5, {}, [7, null]]) {
+      assert.deepEqual(resolveActiveProviderIds(catalog(), junk), ['local', 'entra'], JSON.stringify(junk));
+    }
+  });
+
+  it('reports a void subset only when one was stored and none of it survives', () => {
+    const localOnly = new ProviderCatalog();
+    localOnly.add(fakePassword);
+    assert.equal(storedActiveSubsetIsVoid(localOnly, ['entra']), true);
+    assert.equal(storedActiveSubsetIsVoid(localOnly, ['entra', 'local']), false);
+    assert.equal(storedActiveSubsetIsVoid(localOnly, []), false);
+    assert.equal(storedActiveSubsetIsVoid(localOnly, null), false);
   });
 });
 
