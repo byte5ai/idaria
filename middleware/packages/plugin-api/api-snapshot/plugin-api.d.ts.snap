@@ -2871,6 +2871,7 @@ readonly promptDoc?: string;
 readonly attachmentSink?: NativeToolAttachmentSink;
 readonly writeCapabilities?: readonly WriteCapability[];
 readonly piiFields?: readonly ToolPIIField[];
+readonly nonPersonalFields?: readonly string[];
 readonly sideEffects?: 'read' | 'write' | 'none';
 readonly isAvailable?: () => boolean;
 }

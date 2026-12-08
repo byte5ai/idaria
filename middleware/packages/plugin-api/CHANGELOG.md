@@ -10,6 +10,15 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 1.126.0 — 2026-12-08
+
+Additive (ADR 0430, #2588): `ToolRegistrationOptions.nonPersonalFields?: readonly string[]` —
+result columns a tool declares not personal (status and refusal codes, operation names). A
+proposal only: the Privacy Shield never reads it, the column stays masked until an operator takes
+the plugin's declaration over on the field-classification page. A column also listed in
+`piiFields` is never proposed. Entries with `[ ] , ; : /`, longer than 200 characters or beyond the
+first 200 do not count.
+
 ## 1.125.0 — 2026-12-08
 
 Additive types (ADR 0417): the typed result of a workflow action.

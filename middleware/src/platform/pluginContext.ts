@@ -801,6 +801,11 @@ export function createPluginContext(
         // Spec 2042 §5.10 — the tool's declared PII fields, handed to the
         // Privacy Shield with every interned result of this tool.
         ...(options?.piiFields !== undefined ? { piiFields: options.piiFields } : {}),
+        // ADR 0430 — columns the plugin declares not personal: shown on the
+        // field-classification page as a proposal, never applied by itself.
+        ...(options?.nonPersonalFields !== undefined
+          ? { nonPersonalFields: options.nonPersonalFields }
+          : {}),
         // #2338 / ADR-0299 — the effect decided at activation, for the
         // discretion integration egress (`Orchestrator.toolSystemOf`).
         ...(options?.sideEffects !== undefined ? { sideEffects: options.sideEffects } : {}),
@@ -842,6 +847,11 @@ export function createPluginContext(
         // Spec 2042 §5.10 — the tool's declared PII fields, handed to the
         // Privacy Shield with every interned result of this tool.
         ...(options?.piiFields !== undefined ? { piiFields: options.piiFields } : {}),
+        // ADR 0430 — columns the plugin declares not personal: shown on the
+        // field-classification page as a proposal, never applied by itself.
+        ...(options?.nonPersonalFields !== undefined
+          ? { nonPersonalFields: options.nonPersonalFields }
+          : {}),
         // #2338 / ADR-0299 — the effect decided at activation, for the
         // discretion integration egress (`Orchestrator.toolSystemOf`).
         ...(options?.sideEffects !== undefined ? { sideEffects: options.sideEffects } : {}),

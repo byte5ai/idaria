@@ -1009,6 +1009,23 @@ export interface ToolRegistrationOptions {
    */
   readonly piiFields?: readonly ToolPIIField[];
   /**
+   * ADR 0430 (1.126.0) — result columns this tool vouches for as structural,
+   * not personal: status and refusal codes, operation names, technical host
+   * or model names (`status`, `code`, `next_step`). Each entry names one
+   * column of the result rows as the Privacy Shield sees them (`status`,
+   * `manager.name`); `[`, `,`, `;`, `:` and `/` are not allowed, entries
+   * longer than 200 characters and more than 200 entries are dropped.
+   *
+   * A **proposal only**: on its own it changes nothing, the column stays
+   * masked. The operator's field-classification page shows it as "declared by
+   * the plugin" and can take over every declared column of a plugin in one
+   * step; only then does the column reach the model in clear. A column the
+   * plugin also lists in `piiFields` is never proposed. Removing a column
+   * from the declaration in a later version does not clear an operator's
+   * earlier approval; the page flags it for review instead.
+   */
+  readonly nonPersonalFields?: readonly string[];
+  /**
    * #2338 / ADR-0299 (1.111.0) — what calling this tool does to its system,
    * decided at activation: the same values as the manifest's
    * `capabilities[].side_effects`, for a tool whose effect depends on the
