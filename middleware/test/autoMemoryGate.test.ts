@@ -157,7 +157,11 @@ describe('TurnRecordWriter.startFactExtraction (ADR-0428)', () => {
   });
 
   it('asRemembered (fast lane rows): off or unwired → tail-only, on → unchanged', async () => {
-    const row = { scope: 's', userMessage: 'q', assistantAnswer: 'a' };
+    const row: { scope: string; userMessage: string; assistantAnswer: string; tailOnly?: boolean } = {
+      scope: 's',
+      userMessage: 'q',
+      assistantAnswer: 'a',
+    };
     assert.equal((await asRemembered(() => Promise.resolve(false), row)).tailOnly, true);
     assert.equal((await asRemembered(undefined, row)).tailOnly, true);
     assert.equal(await asRemembered(() => Promise.resolve(true), row), row);
