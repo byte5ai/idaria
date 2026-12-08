@@ -6401,8 +6401,12 @@ dem `v`-Flag der Browser (`web-ui/app/_lib/agentSlug.ts`).
   Teams-Datenroute teilen den Router), `__runToolFor(scope)` liest nur Tools desselben Scopes
   oder ohne Scope; ohne `ctx.accessScopes` werden Seite, Deskriptor und Teams-Seite nicht
   registriert.
-- **Offen:** die Builder-Vorschau (`previewRuntime.ts`) registriert keine Routen und
-  ignoriert Tool-Optionen, ein Scope wirkt dort nicht (§13).
+- **Slot-Lint:** In einem Plugin mit Scopes lehnt `generate()` einen Slot ab, der selbst
+  Tools oder Routen registriert (`slotScopeLint.ts`, `slot_registers_unscoped`); Textprüfung,
+  keine Sandbox (ADR-0411).
+- **Vorschau:** Die Builder-Vorschau (`previewRuntime.ts`) hat kein `ctx.accessScopes`, also
+  registriert der generierte Code dort weder Tools noch Seiten mit Scope; sie fehlen in der
+  Vorschau, ungeprüft laufen sie dort nicht.
 
 ### Plugin Builder: nur Capability-Plugins, Preview als Draft-Agent (#2049, Spec 2042 §5.10)
 
@@ -8599,8 +8603,8 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   Route ohne Kernel-Scope schreibt kein `admin_use` (Plugins nutzen dafür
   `routeCallerHolds`). (6) `idaria-admin`: Gruppen und Scope-Zuweisung auf der
   Plugin-Seite. (7) Plugins mit eingeschränkten Daten, Starter-Doku, Builder-Codegen
-  (Builder: Spec-Felder und Codegen erledigt; offen ist die Builder-Vorschau, die keine
-  Routen registriert und Tool-Optionen ignoriert, Scopes wirken dort nicht).
+  (Builder: Spec-Felder, Codegen und Slot-Lint erledigt; die Vorschau registriert Tools und
+  Seiten mit Scope nicht).
   (8) Diskretions-Labels im Kernel-Datensatz des Agent-Turns statt im Turn-Scope
   (Restgrenze nach ADR 0411, Aufwand ca. 1–1,5 Tage: ~47 Lesestellen in 9 Dateien,
   dazu Konsultation, Sub-Agenten, Verifier-Wiederholung und Generator-Turns).
