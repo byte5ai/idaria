@@ -29,6 +29,8 @@ export interface ReadableUploadRow {
 export interface ReachQuery {
   readonly pluginId: string;
   readonly agentSlug: string;
+  /** The live agent's id, from the kernel's registry (tombstones are never in it). */
+  readonly agentId: string;
   readonly scopeKind: string;
   readonly scopeRef: string;
   readonly senderPrincipal: string;
@@ -107,9 +109,11 @@ interface ReadableDbRow {
  * The reach query. Parameters:
  *  $1 scope_kind  $2 scope_ref  $3 sender  $4 turn key  $5 message id
  *  $6 window start  $7 read retention cutoff  $8 bound retention cutoff
- *  $9 plugin id  $10 agent slug  $11 channel conversation id
+ *  $9 plugin id  $10 agent slug  $11 channel conversation id  $12 agent id
  * The assignment of the plugin to the agent is an enabled `agent_plugins`
- * row of the live agent with that slug; without one nothing is readable.
+ * row of the live agent (its id from the kernel's registry, which holds no
+ * tombstone; `agents` itself is read by the config store only); without one
+ * nothing is readable.
  * Its `created_at` is kept when an operator disables and re-enables the
  * plugin (upsert), so uploads of a disabled stretch count as after the
  * assignment: the agent held the plugin before them, and the person's
@@ -120,8 +124,7 @@ const READABLE = `
          b.bound_at, b.reply_to_message_id, b.first_plugin_read_at,
          COALESCE(b.turn_key = $4 OR (b.message_id IS NOT NULL AND b.message_id = $5), false) AS in_current_turn
     FROM attachment_scope_bindings b
-    JOIN agent_plugins ap ON ap.plugin_id = $9 AND ap.enabled
-    JOIN agents a ON a.id = ap.agent_id AND a.slug = $10 AND (to_jsonb(a) ->> 'deleted_at') IS NULL
+    JOIN agent_plugins ap ON ap.plugin_id = $9 AND ap.enabled AND ap.agent_id = $12
    WHERE b.scope_kind = $1 AND b.scope_ref = $2
      AND b.sender_principal = $3
      AND b.upload_id IS NOT NULL
@@ -157,6 +160,7 @@ function readableParams(q: ReachQuery): unknown[] {
     q.pluginId,
     q.agentSlug,
     q.channelConversationId ?? null,
+    q.agentId,
   ];
 }
 
@@ -180,7 +184,7 @@ export class PostgresTurnUploadStore implements TurnUploadStore {
   constructor(private readonly pool: Pool) {}
 
   async listReadable(query: ReachQuery, limit: number): Promise<ReadableUploadRow[]> {
-    const result = await this.pool.query<ReadableDbRow>(`${READABLE} ORDER BY b.bound_at DESC LIMIT $12`, [
+    const result = await this.pool.query<ReadableDbRow>(`${READABLE} ORDER BY b.bound_at DESC LIMIT $13`, [
       ...readableParams(query),
       limit,
     ]);
@@ -190,7 +194,7 @@ export class PostgresTurnUploadStore implements TurnUploadStore {
   async findReadable(query: ReachQuery, uploadId: string): Promise<ReadableUploadRow | undefined> {
     // A malformed handle is `not_found`, never a database error.
     if (!UUID_PATTERN.test(uploadId)) return undefined;
-    const result = await this.pool.query<ReadableDbRow>(`${READABLE} AND b.upload_id = $12::uuid`, [
+    const result = await this.pool.query<ReadableDbRow>(`${READABLE} AND b.upload_id = $13::uuid`, [
       ...readableParams(query),
       uploadId,
     ]);

@@ -65,6 +65,8 @@ export interface TurnUploadsDeps {
   readonly declarationOf: (pluginId: string) => TurnUploadsDeclaration | null;
   /** The reach of the current call for `pluginId`, from the kernel's turn record; `undefined` = none. */
   readonly reachFor: (pluginId: string) => UploadTurnReach | undefined;
+  /** The id of the LIVE agent with this slug (the kernel's registry), `undefined` = none. */
+  readonly agentIdOf: (agentSlug: string) => string | undefined;
   readonly settings: () => Promise<TurnUploadSettings>;
   readonly now?: () => Date;
   readonly log: (line: string) => void;
@@ -152,12 +154,13 @@ export async function deleteReleasedObject(
 export function createTurnUploadsService(deps: TurnUploadsDeps, pluginId: string): TurnUploadsService {
   const now = deps.now ?? (() => new Date());
 
-  const reachQuery = async (reach: UploadTurnReach): Promise<ReachQuery> => {
+  const reachQuery = async (reach: UploadTurnReach & { readonly agentId: string }): Promise<ReachQuery> => {
     const settings = await deps.settings();
     const at = now().getTime();
     return {
       pluginId,
       agentSlug: reach.agentSlug,
+      agentId: reach.agentId,
       scopeKind: reach.scopeKind,
       scopeRef: reach.scopeRef,
       senderPrincipal: reach.senderPrincipal,
@@ -173,14 +176,19 @@ export function createTurnUploadsService(deps: TurnUploadsDeps, pluginId: string
   };
 
   /** Declared, in reach and with a store; otherwise the failure to answer. */
-  const prepare = (): { ok: true; store: TurnUploadStore; reach: UploadTurnReach; declaration: TurnUploadsDeclaration } | { ok: false; reason: 'not_declared' | 'not_found' | 'unavailable' } => {
+  const prepare = ():
+    | { ok: true; store: TurnUploadStore; reach: UploadTurnReach & { readonly agentId: string }; declaration: TurnUploadsDeclaration }
+    | { ok: false; reason: 'not_declared' | 'not_found' | 'unavailable' } => {
     const declaration = deps.declarationOf(pluginId);
     if (declaration === null) return { ok: false, reason: 'not_declared' };
     const reach = deps.reachFor(pluginId);
     if (reach === undefined) return { ok: false, reason: 'not_found' };
+    // A turn of an agent the registry no longer serves (deleted) reaches nothing.
+    const agentId = deps.agentIdOf(reach.agentSlug);
+    if (agentId === undefined) return { ok: false, reason: 'not_found' };
     const store = deps.store();
     if (store === undefined) return { ok: false, reason: 'unavailable' };
-    return { ok: true, store, reach, declaration };
+    return { ok: true, store, reach: { ...reach, agentId }, declaration };
   };
 
   return Object.freeze({

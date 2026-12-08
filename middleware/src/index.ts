@@ -9404,6 +9404,9 @@ async function main(): Promise<void> {
       store: () => turnUploadStore,
       objects: () => attachmentStore.store,
       declarationOf: (pluginId) => pluginCatalog.get(pluginId)?.plugin.permissions_summary.turn_uploads ?? null,
+      // The live agent's id: the registry serves no deleted agent.
+      agentIdOf: (slug) =>
+        serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.get(slug)?.agent.id,
       settings: readUploadSettings,
       log: (m) => console.warn(m),
     },

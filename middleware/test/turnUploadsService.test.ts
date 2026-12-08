@@ -72,6 +72,7 @@ function harness(options: {
   readonly auditFails?: boolean;
   readonly noStore?: boolean;
   readonly deleteFails?: boolean;
+  readonly deletedAgent?: boolean;
 } = {}): Harness {
   const rows = options.rows ?? [row()];
   const queries: ReachQuery[] = [];
@@ -126,6 +127,7 @@ function harness(options: {
     }),
     declarationOf: (pluginId) => (pluginId === PLUGIN ? (options.declaration === undefined ? DECLARED : options.declaration) : null),
     reachFor: currentUploadTurnReach,
+    agentIdOf: (slug) => (options.deletedAgent === true ? undefined : `id-of-${slug}`),
     settings: () => Promise.resolve({ windowMinutes: 0, chatRetentionDays: null }),
     now: () => new Date('2026-12-08T10:00:00Z'),
     log: () => undefined,
@@ -200,6 +202,7 @@ describe('ADR-0415 · turnUploads@1 reach', () => {
     assert.ok(query);
     assert.equal(query.pluginId, PLUGIN);
     assert.equal(query.agentSlug, 'belegbert');
+    assert.equal(query.agentId, 'id-of-belegbert', 'the live agent id from the registry');
     assert.equal(query.scopeKind, 'personal');
     assert.equal(query.senderPrincipal, 'user:teams-user-1');
     assert.equal(query.turnKey, 'turn-key-1');
@@ -221,6 +224,14 @@ describe('ADR-0415 · turnUploads@1 reach', () => {
     const service = createTurnUploadsService(h.deps, PLUGIN);
     const listed = await inTurn(() => service.list());
     assert.deepEqual(listed.map((u) => u.uploadId), [UPLOAD_ID]);
+  });
+
+  it('reads nothing for an agent the registry no longer serves (deleted)', async () => {
+    const h = harness({ deletedAgent: true });
+    const service = createTurnUploadsService(h.deps, PLUGIN);
+    assert.deepEqual(await inTurn(() => service.read(UPLOAD_ID)), { ok: false, reason: 'not_found' });
+    assert.deepEqual(await inTurn(() => service.list()), []);
+    assert.deepEqual(h.queries, [], 'the store is not asked');
   });
 
   it('answers unavailable without a store (no Postgres)', async () => {

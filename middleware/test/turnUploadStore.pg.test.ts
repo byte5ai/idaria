@@ -106,6 +106,7 @@ function query(overrides: Partial<ReachQuery> = {}): ReachQuery {
   return {
     pluginId: PLUGIN,
     agentSlug: AGENT,
+    agentId,
     ...ROOM,
     senderPrincipal: SENDER,
     turnKey: 'turn-now',
@@ -203,7 +204,12 @@ describe('ADR-0415 · reach query (real PG)', () => {
     await pool.query(`UPDATE agent_plugins SET enabled = false`);
     assert.deepEqual(ids(await store.listReadable(query(), 50)), [], 'assignment disabled');
     await pool.query(`UPDATE agent_plugins SET enabled = true`);
-    assert.deepEqual(ids(await store.listReadable(query({ agentSlug: 'another-agent' }), 50)), [], 'another agent');
+    const other = await pool.query<{ id: string }>(`INSERT INTO agents (slug, name) VALUES ('another-agent', 'Other') RETURNING id`);
+    assert.deepEqual(
+      ids(await store.listReadable(query({ agentSlug: 'another-agent', agentId: other.rows[0]?.id ?? '' }), 50)),
+      [],
+      'another agent (it does not hold the plugin)',
+    );
     assert.deepEqual(ids(await store.listReadable(query(), 50)), [upload.uploadId]);
   });
 
