@@ -1,6 +1,6 @@
 ### Docs — ADR 0417 (workflow display and typed action results) and ADR 0418 (curated MCP catalog, per-tool plugin grant) (2026-12-08)
 
-Two proposed records for the first production workflow ("request missing Pleo receipts"), text
+Two records for the first production workflow ("request missing Pleo receipts"), text
 only, no code. ADR 0417: optional display fields on the workflow graph (`step.label`,
 `step.description`, `step.phase`, `graph.phases`) that the engine never reads; a plugin action
 that declares `output_schema: "workflowActionResult@1"` returns a typed result (`summary`,

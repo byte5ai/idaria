@@ -398,8 +398,8 @@ that date.
 | 0411 | [Plugins run in the kernel process until the Hub opens to third-party publishers](0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md) | Accepted | 2026-12-07 |
 | 0412 | [The Microsoft operator UI stays in the core UI; an instance without Teams offers one "Connect Microsoft Teams" card](0412-microsoft-operator-ui-stays-in-the-core-ui-and-offers-a-connect-teams-card.md) | Accepted | 2026-12-07 |
 | 0414 | [An LLM-free canvas answer is not a recorded turn; only the kernel records turns](0414-an-llm-free-canvas-answer-is-not-a-recorded-turn.md) | Accepted | 2026-12-08 |
-| 0417 | [A workflow shows its steps by title and phase, and an action step returns typed results the run view reads](0417-a-workflow-shows-its-steps-phases-and-typed-action-results.md) | Proposed | 2026-12-08 |
-| 0418 | [Remote MCP servers are offered from a curated catalog on the Hub, and a plugin is granted named tools of a server closed to agents](0418-remote-mcp-servers-come-from-a-curated-hub-catalog-and-a-plugin-is-granted-named-tools.md) | Proposed | 2026-12-08 |
+| 0417 | [A workflow shows its steps by title and phase, and an action step returns typed results the run view reads](0417-a-workflow-shows-its-steps-phases-and-typed-action-results.md) | Accepted | 2026-12-08 |
+| 0418 | [Remote MCP servers are offered from a curated catalog on the Hub, and a plugin is granted named tools of a server closed to agents](0418-remote-mcp-servers-come-from-a-curated-hub-catalog-and-a-plugin-is-granted-named-tools.md) | Accepted | 2026-12-08 |
 
 ### The agent model (0012–0022)
 

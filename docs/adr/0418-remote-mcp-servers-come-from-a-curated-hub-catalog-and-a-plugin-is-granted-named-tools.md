@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-08
 - **Deciders:** Marcel Wege (owner decisions of 2026-12-08 on the UX concept: catalog only on
