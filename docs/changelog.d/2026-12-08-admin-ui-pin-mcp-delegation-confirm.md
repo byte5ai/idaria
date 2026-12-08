@@ -1,0 +1,3 @@
+### Admin UI: switching an MCP server to service delegation asks first
+
+The admin UI pin moves to idaria-admin `0e9cea3c` (idaria-admin#62, fixes idaria-admin#61): switching an MCP server to "Dienst" (service delegation) in the server view or the workbench chat card now opens a confirmation that names the server-wide effect and only then sends `confirm: true`, as ADR 0208 requires. Before, the switch failed with 409 `delegation_confirmation_required` and a shared service sign-in could not be set up from the UI. Refusals stay in the dialog with the MCP error text, and a failed reload after a successful switch is shown separately.
