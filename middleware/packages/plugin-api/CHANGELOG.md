@@ -12,28 +12,29 @@ implements, is a major.
 
 ## 1.122.0 — 2026-12-08
 
-Additive: the contracts of three kernel services and one error, ahead of their implementation
-(ADR 0415, 0416, 0419, 0420). No kernel publishes the services yet; a plugin that resolves one
-gets nothing and must treat it as optional (`optional_requires`).
+Additive: the contracts of three kernel services, ahead of their implementation (ADR 0415,
+0416, 0420). No kernel publishes the services yet; a plugin that resolves one gets nothing and
+must treat it as optional (`optional_requires`).
 
 - `operatorDirectSend@1` (`OPERATOR_DIRECT_SEND_SERVICE_NAME`, `OperatorDirectSendService`,
   ADR 0420): an operator process lets an agent write a first private message to a directory
   person, inside an operator grant (`permissions.direct_messages`). Request, policy and record
   types; outcomes `delivered`, `would_deliver`, `deferred`, `refused`, `unreachable` with closed
   code unions (`OperatorDirectSendDeferralCode`, `OperatorDirectSendRefusalCode`,
-  `OperatorDirectSendUnreachableCode`).
+  `OperatorDirectSendUnreachableCode`), among them `in_flight` and `outcome_unknown` for a
+  request whose `idempotencyKey` is being sent or was cut off.
 - `turnUploads@1` (`TURN_UPLOADS_SERVICE_NAME`, `TurnUploadsService`, ADR 0415): a tool reads the
-  bytes of an upload bound to its turn's conversation and sent by the person the turn answers
-  (`list`, `read`, `release`); `permissions.turn_uploads` declares media types and size.
+  bytes of a file the person its turn answers handed over, in that message or in a reply to a
+  message of the plugin (`list`, `read`, `release`); `permissions.turn_uploads` declares media
+  types and size.
 - `NativeToolCallContext.replyToMessageId` (optional, ADR 0415): the platform id of the message
   the turn's message replies to.
 - `directoryPeople@1` (`DIRECTORY_PEOPLE_SERVICE_NAME`, `DirectoryPeopleService`, ADR 0416):
   `resolveByEmail` turns mail addresses into directory people, with a typed reason for every
   miss (`DirectoryUnresolvedReason`) and for a directory that cannot answer
-  (`DirectoryUnavailableCode`); `permissions.directory` declares it.
-- `ConductorActionError`, `conductorActionErrorCode`, `CONDUCTOR_ACTION_ERROR_CODES` (ADR 0419):
-  a plugin's Conductor action names why it failed (`auth_required`, `unreachable`, `refused`,
-  `tool_error`). A kernel that does not read the code yet treats it like any thrown error.
+  (`DirectoryUnavailableCode`); `currentTurnPerson` names the directory person a turn answers;
+  `permissions.directory` declares it.
+
 ## 1.121.1 — 2026-12-08
 
 Documentation only. ADR 0406: `CardUpdateOutcome` states what a channel plugin puts into an

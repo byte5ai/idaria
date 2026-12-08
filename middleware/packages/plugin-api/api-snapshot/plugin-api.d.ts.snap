@@ -404,20 +404,6 @@ export type UnretireOutcome = 'unretired' | 'not_found' | 'no_person_owner';
 export declare const BULK_PROMOTION_SERVICE_NAME = "bulkPromotion";
 export declare const BULK_PROMOTION_CAPABILITY = "bulkPromotion@1";
 
-// ===== conductorActionError.d.ts =====
-export type ConductorActionErrorCode =
-'auth_required'
-| 'unreachable'
-| 'refused'
-| 'tool_error';
-export declare const CONDUCTOR_ACTION_ERROR_CODES: readonly ConductorActionErrorCode[];
-export declare const CONDUCTOR_ACTION_ERROR_NAME = "ConductorActionError";
-export declare class ConductorActionError extends Error {
-readonly code: ConductorActionErrorCode;
-constructor(code: ConductorActionErrorCode, message: string);
-}
-export declare function conductorActionErrorCode(err: unknown): ConductorActionErrorCode | undefined;
-
 // ===== conductorApproval.d.ts =====
 export interface ApprovalReminder {
 awaitId: string;
@@ -857,7 +843,6 @@ export interface DirectoryPersonRef {
 readonly personId: string;
 readonly tenantId: string;
 readonly objectId: string;
-readonly displayName: string;
 }
 export type DirectoryMatchField =
 'mail'
@@ -882,6 +867,7 @@ export type DirectoryUnavailableCode =
 | 'no_directory'
 | 'never_synced'
 | 'invalid_request'
+| 'quota_exceeded'
 | 'failed';
 export type DirectoryResolveResult = {
 readonly outcome: 'answered';
@@ -894,6 +880,7 @@ readonly message: string;
 };
 export interface DirectoryPeopleService {
 resolveByEmail(emails: readonly string[]): Promise<DirectoryResolveResult>;
+currentTurnPerson(): Promise<DirectoryPersonRef | undefined>;
 }
 
 // ===== embeddingClient.d.ts =====
@@ -1395,7 +1382,6 @@ export * from './objectStore.js';
 export * from './operatorDirectSend.js';
 export * from './turnUploads.js';
 export * from './directoryPeople.js';
-export * from './conductorActionError.js';
 
 // ===== knowledgeGraph.d.ts =====
 import type { EntityRef } from './entityRef.js';
@@ -2565,11 +2551,7 @@ export declare function isNotFound(err: unknown): boolean;
 export declare const OPERATOR_DIRECT_SEND_SERVICE_NAME = "operatorDirectSend";
 export declare const OPERATOR_DIRECT_SEND_MAX_TEXT_LENGTH = 4000;
 export declare const OPERATOR_DIRECT_SEND_MAX_IDEMPOTENCY_KEY_LENGTH = 200;
-export interface OperatorDirectSendCorrelation {
-readonly runId?: string;
-readonly stepId?: string;
-readonly purpose?: string;
-}
+export declare const OPERATOR_DIRECT_SEND_PURPOSE_PATTERN = "^[a-z0-9_-]{1,64}$";
 export interface OperatorDirectSendRequest {
 readonly agentSlug: string;
 readonly channelType: string;
@@ -2579,7 +2561,7 @@ readonly text: string;
 };
 readonly idempotencyKey: string;
 readonly dryRun?: boolean;
-readonly correlation?: OperatorDirectSendCorrelation;
+readonly purpose?: string;
 }
 export type OperatorDirectSendRefusalCode =
 'not_granted'
@@ -2589,17 +2571,21 @@ export type OperatorDirectSendRefusalCode =
 | 'in_model_turn'
 | 'invalid_request'
 | 'idempotency_conflict'
+| 'in_flight'
 | 'unavailable';
 export type OperatorDirectSendDeferralCode =
 'outside_window'
-| 'daily_limit';
+| 'daily_limit'
+| 'daily_limit_total'
+| 'rate_limit';
 export type OperatorDirectSendUnreachableCode =
 'person_not_found'
 | 'person_inactive'
 | 'user_not_found'
 | 'app_not_installed'
 | 'blocked'
-| 'channel_error';
+| 'channel_error'
+| 'outcome_unknown';
 export type OperatorDirectSendOutcome = {
 readonly outcome: 'delivered';
 readonly messageId?: string;
@@ -2643,7 +2629,14 @@ readonly channelTypes: readonly string[];
 readonly agentSlugs: readonly string[];
 readonly recipients: OperatorDirectSendRecipients;
 readonly dailyLimitPerRecipient: number;
+readonly dailyLimitTotal?: number;
+readonly ratePerMinute: number;
 readonly window: OperatorDirectSendWindow;
+}
+export interface OperatorDirectSendCorrelation {
+readonly runId?: string;
+readonly stepId?: string;
+readonly purpose?: string;
 }
 export interface OperatorDirectSendRecord {
 readonly id: string;
@@ -2651,7 +2644,8 @@ readonly agentSlug: string;
 readonly channelType: string;
 readonly personId: string;
 readonly at: string;
-readonly outcome: 'delivered' | 'deferred' | 'refused' | 'unreachable';
+readonly dryRun: boolean;
+readonly outcome: 'delivered' | 'would_deliver' | 'deferred' | 'refused' | 'unreachable' | 'sending';
 readonly code?: OperatorDirectSendDeferralCode | OperatorDirectSendRefusalCode | OperatorDirectSendUnreachableCode;
 readonly messageId?: string;
 readonly correlation?: OperatorDirectSendCorrelation;
@@ -4450,6 +4444,7 @@ record(entry: TurnReceiptRecordInput): Promise<void>;
 // ===== turnUploads.d.ts =====
 export declare const TURN_UPLOADS_SERVICE_NAME = "turnUploads";
 export declare const TURN_UPLOAD_MAX_BYTES: number;
+export declare const TURN_UPLOAD_MAX_FILE_NAME_LENGTH = 120;
 export interface TurnUpload {
 readonly uploadId: string;
 readonly fileName: string;
@@ -4461,15 +4456,16 @@ readonly replyToMessageId?: string;
 }
 export type TurnUploadReadFailure =
 'not_found'
+| 'not_declared'
 | 'too_large'
 | 'media_type_not_declared'
 | 'media_type_mismatch'
-| 'not_permitted'
 | 'unavailable';
 export type TurnUploadReadResult = {
 readonly ok: true;
 readonly upload: TurnUpload;
 readonly bytes: Uint8Array;
+readonly detectedMediaType?: string;
 readonly sha256: string;
 } | {
 readonly ok: false;
@@ -4483,7 +4479,7 @@ export type TurnUploadReleaseResult =
 readonly ok: true;
 } | {
 readonly ok: false;
-readonly reason: 'not_found' | 'not_permitted' | 'unavailable';
+readonly reason: 'not_found' | 'not_declared' | 'unavailable';
 };
 export interface TurnUploadsService {
 list(): Promise<readonly TurnUpload[]>;
