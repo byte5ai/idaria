@@ -34,6 +34,12 @@ export interface DirectMessageGrantStore {
    * channel the operator never confirmed for this version.
    */
   narrowChannels(pluginId: string, keep: readonly string[]): Promise<string[]>;
+  /**
+   * A deleted agent leaves every grant that names it; a grant left with no
+   * agent is deleted (it could send for nobody). Returns the plugin ids whose
+   * grant changed. Throws on failure.
+   */
+  removeAgent?(agentSlug: string): Promise<string[]>;
 }
 
 /** Used without a database: grants nothing, refuses to write. */
@@ -42,6 +48,7 @@ export const NULL_DIRECT_MESSAGE_GRANT_STORE: DirectMessageGrantStore = {
   put: () => Promise.reject(new Error('direct-message grants require a database — none is configured')),
   revoke: () => Promise.resolve(false),
   narrowChannels: () => Promise.resolve([]),
+  removeAgent: () => Promise.resolve([]),
 };
 
 interface GrantRow {
@@ -102,6 +109,35 @@ export class PostgresDirectMessageGrantStore implements DirectMessageGrantStore 
     const before = result.rows[0]?.before ?? [];
     return before.filter((type) => !keep.includes(type)).sort();
   }
+
+  async removeAgent(agentSlug: string): Promise<string[]> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const changed = await client.query<{ plugin_id: string }>(
+        `UPDATE plugin_direct_message_grants
+            SET policy = jsonb_set(
+                  policy, '{agentSlugs}',
+                  COALESCE((SELECT jsonb_agg(a) FROM jsonb_array_elements(policy->'agentSlugs') AS a
+                             WHERE a <> to_jsonb($1::text)), '[]'::jsonb))
+          WHERE policy->'agentSlugs' ? $1
+          RETURNING plugin_id`,
+        [agentSlug],
+      );
+      await client.query(
+        `DELETE FROM plugin_direct_message_grants
+          WHERE plugin_id = ANY($1::text[]) AND jsonb_array_length(policy->'agentSlugs') = 0`,
+        [changed.rows.map((row) => row.plugin_id)],
+      );
+      await client.query('COMMIT');
+      return changed.rows.map((row) => row.plugin_id).sort();
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
 }
 
 /**
@@ -118,6 +154,7 @@ export function createLazyDirectMessageGrantStore(getPool: () => Pool | undefine
     put: (pluginId, policy, grantedBy) => resolve().put(pluginId, policy, grantedBy),
     revoke: (pluginId) => resolve().revoke(pluginId),
     narrowChannels: (pluginId, keep) => resolve().narrowChannels(pluginId, keep),
+    removeAgent: (agentSlug) => resolve().removeAgent?.(agentSlug) ?? Promise.resolve([]),
   };
 }
 

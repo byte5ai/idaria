@@ -1958,6 +1958,9 @@ export interface OperatorAgentsRouterOptions {
    * Absent (minimal mounts, unit tests) = neither happens.
    */
   readonly slugState?: AgentSlugState;
+  /** ADR-0420 — a deleted agent leaves every direct-message grant that names
+   *  it; returns the plugin ids whose grant changed. Absent = nothing to do. */
+  readonly removeAgentFromDirectMessageGrants?: (agentSlug: string) => Promise<string[]>;
   /** The admin audit; absent = no database for it, the change is logged only. */
   readonly recordAudit?: (entry: AuditEntryInput) => Promise<void>;
   /** A tombstone younger than this needs a typed confirmation to be purged. Default 30. */
@@ -3192,6 +3195,25 @@ export function createOperatorAgentsRouter(
         after: { tombstone: true, deleted_at: tombstone?.deletedAt ?? null },
       });
       await live.registry.reload();
+      // ADR-0420 — no grant may keep naming a deleted agent: a new agent
+      // under the same slug must be granted anew.
+      try {
+        const changed = (await options.removeAgentFromDirectMessageGrants?.(existing.slug)) ?? [];
+        if (changed.length > 0) {
+          await recordAudit({
+            actor,
+            action: 'plugin.grants_change',
+            target: `agent:${existing.id}`,
+            before: { direct_messages_agent: existing.slug, plugins: changed },
+            after: { direct_messages_agent: null },
+          });
+        }
+      } catch (err) {
+        console.error(
+          `[operator-direct-send] could not remove deleted agent '${existing.slug}' from direct-message grants:`,
+          err instanceof Error ? err.message : err,
+        );
+      }
       // #1881 (ADR-0218) — after the reload, so no runtime of the agent
       // writes under the old slug any more: its memory moves under the
       // tombstone's placeholder slug, its MCP key bindings go.

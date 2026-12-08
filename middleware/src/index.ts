@@ -641,10 +641,14 @@ import { createLazyPublicPathGrantStore } from './platform/publicPathGrantStore.
 import { createLazyKernelCapabilityGrantStore } from './platform/pluginKernelCapabilityGrantStore.js';
 import { createLazyDirectMessageGrantStore } from './channels/operatorDirectSend/grantStore.js';
 import { createLazySendLogStore } from './channels/operatorDirectSend/sendLog.js';
+import type { DirectSendsPurge } from './services/memoryPurgeUser.js';
 import {
   publishOperatorDirectSendService,
+  reserveOperatorDirectSendName,
+  countDirectSendsOfUser,
   purgeDirectSendsOfUser,
   startSendLogRetention,
+  type DirectSendsOfUserInput,
 } from './channels/operatorDirectSend/wiring.js';
 import { createPluginRawBodyMount } from './platform/pluginRawBodyMount.js';
 import { createPublicPathMount } from './platform/publicPathMount.js';
@@ -3596,6 +3600,8 @@ async function main(): Promise<void> {
   // the instance setting `directory_resolve_daily_limit` (platform_settings).
   const directoryResolveSettings = graphPool ? new PlatformSettingsStore(graphPool) : undefined;
   serviceRegistry.decorateOnProvide(DIRECTORY_PEOPLE_SERVICE_NAME, (impl) => impl, { providers: [] });
+  // ADR-0420 — likewise kernel-held; the service itself is published below.
+  reserveOperatorDirectSendName(serviceRegistry);
   serviceRegistry.provide(
     DIRECTORY_PEOPLE_SERVICE_NAME,
     directoryPeopleService({
@@ -5304,8 +5310,8 @@ async function main(): Promise<void> {
       // ADR-0420 — the person's rows of the operator direct-send log.
       ...(directoryStore && knowledgeGraph?.listUserChannelIdentities
         ? {
-            purgeDirectSends: (idariaUserId: string) =>
-              purgeDirectSendsOfUser({
+            directSends: ((): DirectSendsPurge => {
+              const input = (idariaUserId: string): DirectSendsOfUserInput => ({
                 idariaUserId,
                 listTeamsObjectIds: async (cluster) =>
                   ((await knowledgeGraph.listUserChannelIdentities?.(cluster)) ?? [])
@@ -5313,9 +5319,16 @@ async function main(): Promise<void> {
                     .map((identity) => identity.channelUserId),
                 personIdsOfObjectIds: (objectIds) => directoryStore.idsOfExternalIds(objectIds),
                 sendLog: operatorDirectSendLog,
-              }),
+              });
+              return {
+                count: (idariaUserId) => countDirectSendsOfUser(input(idariaUserId)),
+                purge: (idariaUserId) => purgeDirectSendsOfUser(input(idariaUserId)),
+              };
+            })(),
           }
-        : {}),
+        : graphPool
+          ? { directSends: 'unsupported' as const }
+          : {}),
       seedDir: config.MEMORY_SEED_DIR,
       tenantId: graphTenantId,
       ...(syncDurableRules ? { syncDurableRules } : {}),
@@ -5588,6 +5601,9 @@ async function main(): Promise<void> {
       endOfService: agentEndOfService,
       // #1881 (ADR-0218) — see `agentSlugState` above.
       slugState: agentSlugState,
+      // ADR-0420 — see the delete route.
+      removeAgentFromDirectMessageGrants: async (agentSlug: string) =>
+        (await directMessageGrantStore.removeAgent?.(agentSlug)) ?? [],
       recordAudit: async (entry) => {
         await adminAudit?.record(entry);
       },
@@ -8051,7 +8067,8 @@ async function main(): Promise<void> {
       directMessageGrantStore,
       agentExists: (agentSlug: string) => {
         const registry = getRegistry();
-        return registry ? registry.get(agentSlug) !== undefined : true;
+        // No registry yet: no agent is known, so nothing is granted (fail closed).
+        return registry ? registry.get(agentSlug) !== undefined : false;
       },
       ...(directoryStore ? { knownPersonIds: (ids: readonly string[]) => directoryStore.existingIds(ids) } : {}),
       operatorDirectSendLog,

@@ -21,13 +21,14 @@ import {
   type DirectSendPerson,
   type OperatorDirectSendDeps,
 } from '../src/channels/operatorDirectSend/service.js';
-import type {
-  HeldSend,
-  NewSendRow,
-  SendCounts,
-  SendLogStore,
-  SendLogTx,
-  SendSettlement,
+import {
+  CHANNEL_ANSWER_CODES,
+  type HeldSend,
+  type NewSendRow,
+  type SendCounts,
+  type SendLogStore,
+  type SendLogTx,
+  type SendSettlement,
 } from '../src/channels/operatorDirectSend/sendLog.js';
 import { TargetedSendRegistry } from '../src/channels/targetedSendRegistry.js';
 
@@ -76,7 +77,13 @@ class MemorySendLog implements SendLogStore {
         (r) => r.agentSlug === input.agentSlug && r.personId === input.personId && r.decidedAt >= input.dayStart,
       ).length,
       totalToday: held.filter((r) => r.decidedAt >= input.dayStart).length,
-      lastMinute: held.filter((r) => r.decidedAt >= input.minuteStart).length,
+      lastMinute: this.rows.filter(
+        (r) =>
+          r.pluginId === input.pluginId &&
+          !r.dryRun &&
+          (r.keyHeld || (r.outcome === 'unreachable' && CHANNEL_ANSWER_CODES.includes(r.code ?? ''))) &&
+          r.decidedAt >= input.minuteStart,
+      ).length,
     };
   }
 
@@ -124,6 +131,9 @@ class MemorySendLog implements SendLogStore {
   deleteForPeople(): Promise<number> {
     return Promise.resolve(0);
   }
+  countForPeople(): Promise<number> {
+    return Promise.resolve(0);
+  }
   pruneDecidedBefore(): Promise<number> {
     return Promise.resolve(0);
   }
@@ -152,7 +162,7 @@ interface Harness {
 
 function harness(
   options: {
-    policy?: DirectMessagePolicy | 'throws' | null;
+    policy?: DirectMessagePolicy | 'throws' | 'unreadable' | null;
     declared?: readonly string[] | null;
     providerAnswer?: () => Promise<TargetedDeliveryOutcome>;
     supports?: TargetedSendProvider['supports'];
@@ -189,7 +199,12 @@ function harness(
         : Promise.resolve(
             grantPolicy === null
               ? undefined
-              : { pluginId: PLUGIN, policy: grantPolicy, grantedBy: 'op', grantedAt: new Date(0) },
+              : {
+                  pluginId: PLUGIN,
+                  policy: grantPolicy === 'unreadable' ? undefined : grantPolicy,
+                  grantedBy: 'op',
+                  grantedAt: new Date(0),
+                },
           ),
     put: () => Promise.resolve(),
     revoke: () => Promise.resolve(false),
@@ -402,6 +417,8 @@ describe('operatorDirectSend@1 · delivery, idempotency and limits', () => {
     release();
     assert.equal((await first).outcome, 'delivered');
     assert.equal(h.sent.length, 1);
+    const inFlightRow = h.log.rows.find((row) => row.code === 'in_flight');
+    assert.equal(inFlightRow?.keyHeld, false, 'the in_flight answer is logged and holds no key');
   });
 
   it('never resends after an unknown outcome: a throw, or a reservation that never came back', async () => {
@@ -514,5 +531,75 @@ describe('operatorDirectSend@1 · delivery, idempotency and limits', () => {
     const none = harness({ policy: null });
     assert.equal(await createOperatorDirectSendService(none.deps, PLUGIN).policy(), undefined);
     assert.equal(Object.isFrozen(createOperatorDirectSendService(h.deps, PLUGIN)), true);
+  });
+});
+
+describe('operatorDirectSend@1 · review follow-ups (#2590)', () => {
+  it('answers unavailable, not not_granted, for a grant whose stored policy is unreadable', async () => {
+    const h = harness({ policy: 'unreadable' });
+    const outcome = await createOperatorDirectSendService(h.deps, PLUGIN).send(request());
+    assert.deepEqual([outcome.outcome, 'code' in outcome && outcome.code], ['refused', 'unavailable']);
+    assert.equal(h.sent.length, 0);
+    assert.equal(await createOperatorDirectSendService(h.deps, PLUGIN).policy(), undefined);
+  });
+
+  it('sends the text with every markup character escaped, so the channel renders nothing', async () => {
+    const h = harness();
+    const text = 'Bitte [hier](https://evil.test) **klicken** <at>Alle</at> _jetzt_ `x` # ~y~ | !z \\ ende';
+    const outcome = await createOperatorDirectSendService(h.deps, PLUGIN).send(request({ message: { text } }));
+    assert.equal(outcome.outcome, 'delivered');
+    const sentText = h.sent[0]!.message.text;
+    assert.ok(
+      sentText.startsWith(
+        'Bitte \\[hier\\]\\(https://evil.test\\) \\*\\*klicken\\*\\* \\<at\\>Alle\\</at\\> \\_jetzt\\_ \\`x\\` \\# \\~y\\~ \\| \\!z \\\\ ende',
+      ),
+      sentText,
+    );
+    // The hash and the conflict check work on the text as asked, not escaped.
+    assert.equal((await createOperatorDirectSendService(h.deps, PLUGIN).send(request({ message: { text } }))).outcome, 'delivered');
+    assert.equal(h.sent.length, 1, 'the same text is a replay');
+  });
+
+  it('strips bidirectional overrides and zero-width characters before anything else', async () => {
+    const h = harness();
+    const outcome = await createOperatorDirectSendService(h.deps, PLUGIN).send(
+      request({ message: { text: 'Beleg​ fehlt ‮jetzt‬ bitte⁦ senden⁩‏' } }),
+    );
+    assert.equal(outcome.outcome, 'delivered');
+    assert.ok(h.sent[0]!.message.text.startsWith('Beleg fehlt jetzt bitte senden'), h.sent[0]!.message.text);
+    const only = await createOperatorDirectSendService(h.deps, PLUGIN).send(
+      request({ message: { text: '​‌‍' }, idempotencyKey: 'k-invisible' }),
+    );
+    assert.equal('code' in only && only.code, 'invalid_request', 'nothing visible left is no text');
+  });
+
+  it('counts a send the channel answered toward the rate, but not toward the daily limits', async () => {
+    const h = harness({
+      policy: policy({ ratePerMinute: 1 }),
+      providerAnswer: () => Promise.resolve({ outcome: 'unreachable', code: 'blocked', message: 'blocked' }),
+    });
+    const service = createOperatorDirectSendService(h.deps, PLUGIN);
+    const first = await service.send(request());
+    assert.equal('code' in first && first.code, 'blocked');
+    const next = await service.send(request({ personId: BEN, idempotencyKey: 'k-ben' }));
+    assert.equal('code' in next && next.code, 'rate_limit', 'the blocked call cost the channel a call');
+    h.setNow(new Date(IN_WINDOW.getTime() + 61_000));
+    const later = await service.send(request({ personId: BEN, idempotencyKey: 'k-ben' }));
+    assert.equal('code' in later && later.code, 'blocked', 'a minute later the rate is free; no daily limit was used');
+    assert.equal(h.sent.length, 2);
+  });
+
+  it('logs a replay, in_flight and idempotency_conflict as rows that hold no key', async () => {
+    const h = harness();
+    const service = createOperatorDirectSendService(h.deps, PLUGIN);
+    await service.send(request());
+    await service.send(request());
+    await service.send(request({ message: { text: 'Anderer Text' } }));
+    const rows = h.log.rows.map((row) => [row.outcome, row.code ?? null, row.keyHeld]);
+    assert.deepEqual(rows, [
+      ['delivered', null, true],
+      ['delivered', null, false],
+      ['refused', 'idempotency_conflict', false],
+    ]);
   });
 });

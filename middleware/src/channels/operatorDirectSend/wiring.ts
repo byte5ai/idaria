@@ -37,6 +37,16 @@ export function callRunsInModelTurn(): boolean {
 
 export type OperatorDirectSendWiringDeps = Omit<OperatorDirectSendDeps, 'inModelTurn' | 'conductorAction'>;
 
+/**
+ * Reserve the name for the kernel: no plugin may provide, wrap or replace
+ * `operatorDirectSend@1` (a plugin that did would see every other plugin's
+ * recipients and texts, and could send without a policy). Call before the
+ * plugins are activated.
+ */
+export function reserveOperatorDirectSendName(serviceRegistry: ServiceRegistry): void {
+  serviceRegistry.decorateOnProvide(OPERATOR_DIRECT_SEND_SERVICE_NAME, (impl) => impl, { providers: [] });
+}
+
 export function publishOperatorDirectSendService(input: {
   readonly serviceRegistry: ServiceRegistry;
   readonly deps: OperatorDirectSendWiringDeps;
@@ -89,14 +99,25 @@ export function startSendLogRetention(store: () => SendLogStore | undefined, log
  * many rows went; throws when a read or the delete fails, so the purge
  * reports the layer as failed instead of claiming it.
  */
-export async function purgeDirectSendsOfUser(input: {
+export interface DirectSendsOfUserInput {
   readonly idariaUserId: string;
   readonly listTeamsObjectIds: (idariaUserId: string) => Promise<readonly string[]>;
   readonly personIdsOfObjectIds: (objectIds: readonly string[]) => Promise<readonly string[]>;
   readonly sendLog: SendLogStore;
-}): Promise<number> {
+}
+
+async function directoryPeopleOfUser(input: DirectSendsOfUserInput): Promise<readonly string[]> {
   const objectIds = await input.listTeamsObjectIds(input.idariaUserId);
-  if (objectIds.length === 0) return 0;
-  const personIds = await input.personIdsOfObjectIds(objectIds);
-  return input.sendLog.deleteForPeople(personIds);
+  return objectIds.length === 0 ? [] : input.personIdsOfObjectIds(objectIds);
+}
+
+export async function purgeDirectSendsOfUser(input: DirectSendsOfUserInput): Promise<number> {
+  const personIds = await directoryPeopleOfUser(input);
+  return personIds.length === 0 ? 0 : input.sendLog.deleteForPeople(personIds);
+}
+
+/** The purge preview's count of the same rows. */
+export async function countDirectSendsOfUser(input: DirectSendsOfUserInput): Promise<number> {
+  const personIds = await directoryPeopleOfUser(input);
+  return personIds.length === 0 ? 0 : input.sendLog.countForPeople(personIds);
 }
