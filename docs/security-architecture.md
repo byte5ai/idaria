@@ -1611,14 +1611,18 @@ left. The bounds:
   (`adds_directory`) show it. Without the declaration the facade answers `not_declared`. This holds
   while plugins run in the kernel process (ADR-0411); a Hub open to third parties needs an
   operator grant here.
-- At most 200 addresses per call and `DIRECTORY_RESOLVE_DAILY_LIMIT` (default 2000) **distinct**
-  addresses per plugin and UTC day (process-local, hashed); a call that would pass the bound is
-  refused whole (`quota_exceeded`) and reads nothing.
+- At most 200 addresses per call and the instance setting `directory_resolve_daily_limit`
+  (`platform_settings`, default 2000) **distinct** addresses per plugin and UTC day, counted in
+  Postgres (`directory_resolve_quota`, migration 0142) under a per-plugin transaction advisory
+  lock, so neither a restart nor concurrent calls lift it. Rows hold SHA-256 over plugin, day and
+  address, never the address, and a plugin's earlier days are deleted on its next call. A call
+  that would pass the bound is refused whole (`quota_exceeded`) and reads nothing.
 - The sender of a turn comes from the kernel's record of the turn (`directoryPersonKey`, ADR-0409),
   which is not a turn-scope field: a plugin running code under a scope of its own making cannot
   name another person as the sender.
 - No search, no listing, no mail or UPN in the answer; the store only, never Graph.
-- One log line per call with counts per outcome and the day's distinct count, never an address.
+- One log line per call with counts per outcome and the day's distinct count, never an address; a
+  read error logs its class and code only (a database message may quote values).
 - Only the kernel provides the name (`decorateOnProvide` with no plugin providers): a plugin
   cannot provide or wrap it, which would let it read every other plugin's addresses.
 

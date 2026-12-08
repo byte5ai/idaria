@@ -637,7 +637,9 @@ fine — `ctx.services.get(...)` mehrfach pro `activate()` ist OK.
 > `invalid_email`); `unavailable` heißt „das Verzeichnis kann nichts sagen“,
 > nie „gibt es nicht“. Verschiedene Adressen je Tag sind begrenzt
 > (`quota_exceeded`): dieselben Leute wiederholt fragen kostet nichts, das
-> Verzeichnis durchprobieren schon. Den Absender eines Turns liefert
+> Verzeichnis durchprobieren schon. `syncedAt` prüfen: Ist der Stand alt
+> (Sync gescheitert, z. B. Zustimmung entzogen), kann eine ausgeschiedene Person noch
+> `resolved` sein — vor einem Versand in den Bericht damit. Den Absender eines Turns liefert
 > `currentTurnPerson()`; nie aus `callerUserRef` oder Modell-Eingaben ableiten.
 >
 > **`graphPool` (ADR-0255)**: Der geliehene Pool (nur mit `permissions.sql`

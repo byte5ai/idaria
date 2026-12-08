@@ -6016,7 +6016,8 @@ Mitarbeitende), gegen das synchronisierte Entra-Verzeichnis (`directory_people`,
 Kein Auflisten, keine Namenssuche, kein Graph-Aufruf.
 
 - **Code:** `middleware/src/directory/directoryPeopleService.ts` (Fassade, Abgleich
-  `resolveAddresses`), `directoryResolveQuota.ts` (Tagesgrenze), `DirectoryStore.findByAddresses`
+  `resolveAddresses`), `directoryResolveQuota.ts` (Tagesgrenze, `PgDirectoryResolveQuota`,
+  Migration 0142 `directory_resolve_quota`), `DirectoryStore.findByAddresses`
   (`LOWER(mail)`/`LOWER(upn)` = ANY, nur Mandanten registrierter Quellen). Verdrahtung in
   `src/index.ts` direkt nach dem `DirectoryService`: `decorateOnProvide(…, { providers: [] })`
   + `perCallerService` — kein Plugin darf den Namen bereitstellen oder ersetzen (ein Wrapper sähe
@@ -6037,12 +6038,21 @@ Kein Auflisten, keine Namenssuche, kein Graph-Aufruf.
 - **Nicht verfügbar:** `not_declared`, `invalid_request` (kein Array, > 200, Nicht-String),
   `no_directory` (keine DB oder keine registrierte Quelle), `never_synced` (eine registrierte
   Quelle ohne abgeschlossenen Lauf, z. B. Graph 403; der Fehlertext geht nicht ans Plugin),
-  `failed` (Lesefehler; Detail nur im Server-Log), `quota_exceeded` (siehe unten).
-  `syncedAt` = ältester abgeschlossener Lauf der registrierten Quellen.
-- **Tagesgrenze (Security-Review #2567, Befund 9):** höchstens `DIRECTORY_RESOLVE_DAILY_LIMIT`
-  (Default 2000) verschiedene Adressen je Plugin und UTC-Tag (SHA-256-Hashes, prozesslokal,
-  Neustart setzt zurück). Schon gefragte Adressen zählen nicht neu; ein Aufruf, dessen neue
-  Adressen die Grenze überschreiten, wird ganz abgelehnt (`quota_exceeded`) und liest nichts.
+  `failed` (Lesefehler; ins Server-Log nur Fehlerklasse und -code, nie die Meldung),
+  `quota_exceeded` (siehe unten). `syncedAt` = ältester abgeschlossener Lauf der registrierten
+  Quellen. Ist nach dem letzten abgeschlossenen Lauf einer gescheitert (`last_error` gesetzt, z. B.
+  Graph-Zustimmung entzogen), antwortet die Fassade weiter und schreibt eine Warnung ins Log;
+  Plugins prüfen `syncedAt`.
+- **Tagesgrenze (Security-Review #2567, Befund 9):** höchstens so viele verschiedene Adressen je
+  Plugin und UTC-Tag, wie die Instanz-Einstellung `directory_resolve_daily_limit` in
+  `platform_settings` sagt (Standard 2000; ungültiger Wert → Standard + Warnung). Gezählt in
+  Postgres (`directory_resolve_quota`, Migration 0142: Plugin, Tag, SHA-256 über Plugin, Tag und
+  Adresse), in einer Transaktion unter `pg_advisory_xact_lock` je Plugin; übersteht Neustarts.
+  Ältere Tage eines Plugins löscht dessen nächster Aufruf. Schon gefragte Adressen zählen nicht
+  neu; ein Aufruf, dessen neue Adressen die Grenze überschreiten, wird ganz abgelehnt
+  (`quota_exceeded`) und liest nichts; ein gescheiterter Lesezugriff gibt seine Adressen zurück.
+  Ändern heute nur per SQL (`INSERT INTO platform_settings (key, value) VALUES
+  ('directory_resolve_daily_limit', '500') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`).
 - **Log:** eine Zeile je Aufruf: Plugin, Anzahl, Zähler je Ergebnis, Tagesstand. Keine Adressen.
 - **Absender des Turns:** `currentTurnPerson()` liest den Personenschlüssel aus dem Kernel-Record
   des Turns (`AgentTurnIdentity.directoryPersonKey`, gesetzt aus `resolveTurnOwnerIdentity` in
@@ -6798,8 +6808,8 @@ SUB_AGENT_MODEL=claude-opus-4-7     # kann auf haiku/sonnet runter
 SUB_AGENT_MAX_TOKENS=16000
 SUB_AGENT_MAX_ITERATIONS=16
 SKILLS_DIR=../skills                # relativ zum middleware root
-# Verzeichnis-Fassade (ADR-0416)
-DIRECTORY_RESOLVE_DAILY_LIMIT=2000  # verschiedene Adressen je Plugin und UTC-Tag (directoryPeople@1)
+# Verzeichnis-Fassade (ADR-0416): keine Env-Variable. Die Tagesgrenze ist die Instanz-Einstellung
+# platform_settings.directory_resolve_daily_limit (Standard 2000), heute nur per SQL änderbar.
 # Memory
 MEMORY_DIR=./.memory
 MEMORY_SEED_DIR=./seed/memory
@@ -7967,7 +7977,9 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   `directoryPeople@1` (ADR 0416): Fassade gebaut (§3 „Verzeichnis-Fassade für Plugins“). Rest:
   Anzeige im Operator-UI (`idaria-admin`: `permissions.directory` im Store-Block, Text zum
   Update-Grund `adds_directory`) — bis dahin stimmt „der Install-Schritt zeigt es“ aus ADR 0416
-  nicht, also vor dem ersten Plugin, das die Erklärung trägt; `directoryPersonKey` auch in Fast
+  nicht, also vor dem ersten Plugin, das die Erklärung trägt; Route/UI für die Instanz-Einstellung
+  `directory_resolve_daily_limit` (heute nur per SQL); eine Grenze für veraltete
+  Verzeichnisdaten (heute nur Log-Warnung); `directoryPersonKey` auch in Fast
   Lane und Abo-CLI (`turnIdentityOf`), bis dahin antwortet `currentTurnPerson()` dort
   `undefined`; Indizes auf `LOWER(mail)`/`LOWER(upn)`, sobald ein Verzeichnis groß wird.
   (3) `turnUploads@1` (ADR 0415): Absender, tragende Nachricht und Freigabe an

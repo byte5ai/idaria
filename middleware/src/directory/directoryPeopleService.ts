@@ -23,7 +23,7 @@ import {
 import type { DirectorySourceKind } from '@idaria/channel-sdk';
 
 import type { DirectoryPerson, DirectoryStore } from './directoryStore.js';
-import { DirectoryResolveQuota } from './directoryResolveQuota.js';
+import { InMemoryDirectoryResolveQuota, readDailyLimit, type DirectoryResolveQuota } from './directoryResolveQuota.js';
 
 /** What the facade reads of the store. */
 export type DirectoryPeopleReader = Pick<DirectoryStore, 'findByAddresses' | 'getSyncState' | 'findActiveByObjectId'>;
@@ -41,12 +41,13 @@ export interface DirectoryPeopleServiceDeps {
    * scope a plugin can run code under. `undefined` outside a turn.
    */
   readonly turnPersonKey: () => string | undefined;
-  /** Distinct addresses per plugin and UTC day (`DIRECTORY_RESOLVE_DAILY_LIMIT`). Default: one shared quota with the default bound. */
+  /** Distinct addresses per plugin and UTC day (Postgres in the kernel). Default: in memory. */
   readonly quota?: DirectoryResolveQuota;
+  /** The bound per plugin and day (instance setting `directory_resolve_daily_limit`). Default: 2000. */
+  readonly dailyLimit?: () => Promise<number>;
+  readonly now?: () => Date;
   readonly log?: (message: string) => void;
 }
-
-
 
 /** Longest address accepted (RFC 5321 path limit, as stored: 320). */
 const MAX_ADDRESS_LENGTH = 320;
@@ -108,7 +109,13 @@ function readRequest(emails: unknown): string[] | undefined {
 }
 
 type SyncCoverage =
-  | { readonly ok: true; readonly syncedAt: Date; readonly tenants: ReadonlyMap<DirectorySourceKind, string[]> }
+  | {
+      readonly ok: true;
+      readonly syncedAt: Date;
+      readonly tenants: ReadonlyMap<DirectorySourceKind, string[]>;
+      /** A run after the last completed one failed (e.g. consent withdrawn): the data may be stale. */
+      readonly stale: boolean;
+    }
   | { readonly ok: false; readonly code: DirectoryUnavailableCode; readonly message: string };
 
 /**
@@ -125,7 +132,8 @@ async function syncCoverage(deps: DirectoryPeopleServiceDeps, store: DirectoryPe
       message: 'No directory source is connected on this instance (the Teams channel contributes it).',
     };
   }
-  let oldest: Date | undefined;
+  const completed: Date[] = [];
+  let stale = false;
   const tenants = new Map<DirectorySourceKind, string[]>();
   for (const { source, tenantId } of sources) {
     const state = await store.getSyncState(source, tenantId);
@@ -133,11 +141,13 @@ async function syncCoverage(deps: DirectoryPeopleServiceDeps, store: DirectoryPe
       const failed = state?.lastError ? ' Its last attempt failed; the directory page shows why.' : '';
       return { ok: false, code: 'never_synced', message: `The directory has not completed a sync yet.${failed}` };
     }
-    if (oldest === undefined || state.lastCompletedAt < oldest) oldest = state.lastCompletedAt;
+    completed.push(state.lastCompletedAt);
+    // A completed run clears `last_error`; one that is set again came from a later, failed run.
+    if (state.lastError) stale = true;
     tenants.set(source, [...(tenants.get(source) ?? []), tenantId]);
   }
-  if (oldest === undefined) return { ok: false, code: 'never_synced', message: 'The directory has not completed a sync yet.' };
-  return { ok: true, syncedAt: oldest, tenants };
+  const syncedAt = new Date(Math.min(...completed.map((d) => d.getTime())));
+  return { ok: true, syncedAt, tenants, stale };
 }
 
 function outcomeCounts(results: readonly DirectoryEmailResolution[]): string {
@@ -149,13 +159,22 @@ function outcomeCounts(results: readonly DirectoryEmailResolution[]): string {
   return [...counts].map(([k, n]) => `${k}=${String(n)}`).join(' ') || 'none';
 }
 
+/** Class and code of an error, never its message (a database error may quote values). */
+function errorKind(err: unknown): string {
+  if (!(err instanceof Error)) return typeof err;
+  const code = (err as { code?: unknown }).code;
+  return typeof code === 'string' ? `${err.name} ${code}` : err.name;
+}
+
 /** The service for one calling plugin. Never throws for a named outcome. */
 export function createDirectoryPeopleService(
   deps: DirectoryPeopleServiceDeps,
   pluginId: string,
-  quota: DirectoryResolveQuota = deps.quota ?? new DirectoryResolveQuota(),
+  quota: DirectoryResolveQuota = deps.quota ?? new InMemoryDirectoryResolveQuota(),
 ): DirectoryPeopleService {
   const log = deps.log ?? ((m: string) => console.log(m));
+  const now = deps.now ?? (() => new Date());
+  const dailyLimit = deps.dailyLimit ?? (() => readDailyLimit(undefined, log));
   const refuse = (code: DirectoryUnavailableCode, message: string): DirectoryResolveResult => {
     log(`[directory] ${pluginId}: resolveByEmail unavailable (${code})`);
     return unavailable(code, message);
@@ -176,8 +195,13 @@ export function createDirectoryPeopleService(
     try {
       const coverage = await syncCoverage(deps, store);
       if (!coverage.ok) return refuse(coverage.code, coverage.message);
+      if (coverage.stale) {
+        log(
+          `[directory] ${pluginId}: resolveByEmail answers from data synced ${coverage.syncedAt.toISOString()} — a later sync failed (see the directory page)`,
+        );
+      }
       const addresses = [...new Set(request.map(normaliseAddress).filter((a): a is string => a !== undefined))];
-      const admission = quota.admit(pluginId, addresses);
+      const admission = await quota.admit(pluginId, addresses, await dailyLimit(), now());
       if (!admission.admitted) {
         log(
           `[directory] ${pluginId}: resolveByEmail refused — ${String(admission.requested)} new address(es) would pass the day's bound (${String(admission.used)}/${String(admission.limit)} used)`,
@@ -194,7 +218,7 @@ export function createDirectoryPeopleService(
         }
       } catch (err) {
         // A call that read nothing costs nothing of the day's bound.
-        admission.undo();
+        await admission.undo().catch(() => undefined);
         throw err;
       }
       const results = resolveAddresses(request, people);
@@ -207,7 +231,7 @@ export function createDirectoryPeopleService(
         syncedAt: coverage.syncedAt.toISOString(),
       });
     } catch (err) {
-      log(`[directory] ${pluginId}: resolveByEmail read failed — ${err instanceof Error ? err.message : String(err)}`);
+      log(`[directory] ${pluginId}: resolveByEmail read failed (${errorKind(err)})`);
       return unavailable('failed', 'The directory could not be read. Try again later.');
     }
   };
@@ -224,7 +248,7 @@ export function createDirectoryPeopleService(
         .some((s) => s.source === person?.source && s.tenantId.toLowerCase() === person.tenantId.toLowerCase());
       return person && isUsable(person) && registered ? personRef(person) : undefined;
     } catch (err) {
-      log(`[directory] ${pluginId}: currentTurnPerson read failed — ${err instanceof Error ? err.message : String(err)}`);
+      log(`[directory] ${pluginId}: currentTurnPerson read failed (${errorKind(err)})`);
       return undefined;
     }
   };
@@ -236,6 +260,6 @@ export function createDirectoryPeopleService(
 
 /** `directoryPeople@1` as the registry publishes it: one facade per caller. */
 export function directoryPeopleService(deps: DirectoryPeopleServiceDeps): PerCallerFactory<DirectoryPeopleService> {
-  const quota = deps.quota ?? new DirectoryResolveQuota();
+  const quota = deps.quota ?? new InMemoryDirectoryResolveQuota();
   return perCallerService((caller) => createDirectoryPeopleService(deps, caller.pluginId, quota));
 }

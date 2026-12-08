@@ -25,7 +25,7 @@ import {
   type DirectoryPeopleReader,
   type DirectoryPeopleServiceDeps,
 } from '../src/directory/directoryPeopleService.js';
-import { DirectoryResolveQuota } from '../src/directory/directoryResolveQuota.js';
+import { InMemoryDirectoryResolveQuota, readDailyLimit } from '../src/directory/directoryResolveQuota.js';
 import type { DirectoryPerson, DirectorySyncState } from '../src/directory/directoryStore.js';
 import { addsDirectory, updateConfirmationReasons } from '../src/plugins/archetypeUpdateConfirmation.js';
 import { adaptManifestV1, type PluginCatalog, type PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
@@ -274,38 +274,52 @@ describe('ADR-0416 · the directory that cannot answer says why', () => {
     assert.equal(unavailableCode(await createDirectoryPeopleService(half, PLUGIN).resolveByEmail(['a@b.de'])), 'never_synced');
   });
 
-  it('failed: a read error answers a fixed sentence; the detail goes to the log only', async () => {
+  it('failed: a read error answers a fixed sentence; the log names only the error class and code', async () => {
     const store: DirectoryPeopleReader = {
       ...reader([]),
       findByAddresses: async () => {
-        throw new Error('connection to 10.0.0.5 refused');
+        throw Object.assign(new Error('value a@b.de violates connection to 10.0.0.5'), { code: '57P01' });
       },
     };
-    const quota = new DirectoryResolveQuota(1);
-    const { d, lines } = deps(store, { quota });
+    const quota = new InMemoryDirectoryResolveQuota();
+    const { d, lines } = deps(store, { quota, dailyLimit: async () => 1 });
     const r = await createDirectoryPeopleService(d, PLUGIN).resolveByEmail(['a@b.de']);
     assert.equal(unavailableCode(r), 'failed');
-    assert.equal(quota.admit(PLUGIN, ['z@b.de']).admitted, true, 'a failed read consumed nothing');
+    const log = lines.join('\n');
     assert.doesNotMatch(JSON.stringify(r), /10\.0\.0\.5/);
-    assert.match(lines.join('\n'), /10\.0\.0\.5/);
+    assert.doesNotMatch(log, /10\.0\.0\.5|a@b\.de/);
+    assert.match(log, /read failed \(Error 57P01\)/);
+    // undo: the failed call gave its address back, so a bound of 1 still admits a new one.
+    assert.equal((await quota.admit(PLUGIN, ['z@b.de'], 1, new Date())).admitted, true, 'a failed read consumed nothing');
+  });
+
+  it('warns in the log when a sync after the last completed one failed (stale data)', async () => {
+    const { d, lines } = deps(reader([], { lastCompletedAt: SYNCED, lastError: 'Graph 403' }));
+    const r = answered(await createDirectoryPeopleService(d, PLUGIN).resolveByEmail(['a@b.de']));
+    assert.equal(r.syncedAt, SYNCED.toISOString());
+    assert.match(lines.join('\n'), /answers from data synced 2026-12-08T06:00:00.000Z — a later sync failed/);
+    assert.doesNotMatch(lines.join('\n'), /403/);
   });
 });
 
 describe('ADR-0416 · distinct addresses per plugin and day (security review #2567, finding 9)', () => {
   it('refuses a call whose new addresses pass the bound; repeats are free; the next UTC day starts over', async () => {
     let now = new Date('2026-12-08T10:00:00.000Z');
-    const quota = new DirectoryResolveQuota(3, () => now);
+    const quota = new InMemoryDirectoryResolveQuota();
     const store = reader([]);
-    const { d, lines } = deps(store, { quota });
+    const { d, lines } = deps(store, { quota, dailyLimit: async () => 3, now: () => now });
     const svc = createDirectoryPeopleService(d, PLUGIN);
     answered(await svc.resolveByEmail(['a@b.de', 'B@b.de']));
     // Same two again (another spelling) plus one new: 3 of 3.
     answered(await svc.resolveByEmail(['A@b.de', 'b@b.de', 'c@b.de', 'junk']));
     const calls = store.calls.length;
-    const refused = await svc.resolveByEmail(['a@b.de', 'd@b.de']);
+    const refused = await svc.resolveByEmail(['a@b.de', 'secret.person@b.de']);
     assert.equal(unavailableCode(refused), 'quota_exceeded');
     assert.equal(store.calls.length, calls, 'a refused call reads nothing');
-    assert.match(lines.join('\n'), /would pass the day's bound \(3\/3 used\)/);
+    const log = lines.join('\n');
+    assert.match(log, /would pass the day's bound \(3\/3 used\)/);
+    assert.doesNotMatch(log, /@b\.de/, 'no log line names an address');
+    assert.doesNotMatch(JSON.stringify(refused), /secret\.person/);
     // Asking again only about known ones still works.
     answered(await svc.resolveByEmail(['c@b.de']));
     // Another plugin has its own count.
@@ -316,11 +330,37 @@ describe('ADR-0416 · distinct addresses per plugin and day (security review #25
   });
 
   it('an unavailable directory consumes nothing', async () => {
-    const quota = new DirectoryResolveQuota(1);
-    const { d } = deps(reader([], null), { quota });
+    const quota = new InMemoryDirectoryResolveQuota();
+    const { d } = deps(reader([], null), { quota, dailyLimit: async () => 1 });
     const svc = createDirectoryPeopleService(d, PLUGIN);
     assert.equal(unavailableCode(await svc.resolveByEmail(['a@b.de'])), 'never_synced');
-    assert.equal(quota.admit(PLUGIN, ['z@b.de']).admitted, true);
+    assert.equal((await quota.admit(PLUGIN, ['z@b.de'], 1, new Date())).admitted, true);
+  });
+
+  it('undo gives back only the call\'s new addresses', async () => {
+    const quota = new InMemoryDirectoryResolveQuota();
+    const at = new Date('2026-12-08T10:00:00.000Z');
+    await quota.admit(PLUGIN, ['a@b.de'], 2, at);
+    const second = await quota.admit(PLUGIN, ['a@b.de', 'b@b.de'], 2, at);
+    assert.ok(second.admitted);
+    assert.equal(second.used, 2);
+    await second.undo();
+    const third = await quota.admit(PLUGIN, ['c@b.de'], 2, at);
+    assert.ok(third.admitted, 'b@ was given back, a@ stays counted');
+    assert.equal((await quota.admit(PLUGIN, ['d@b.de'], 2, at)).admitted, false);
+  });
+
+  it('the bound is the instance setting when it is a positive integer, else 2000 with a warning', async () => {
+    const lines: string[] = [];
+    const kv = (value: unknown) => ({ get: <T,>(): Promise<T | null> => Promise.resolve(value as T | null) });
+    assert.equal(await readDailyLimit(undefined, (m) => lines.push(m)), 2000);
+    assert.equal(await readDailyLimit(kv(null), (m) => lines.push(m)), 2000);
+    assert.equal(await readDailyLimit(kv(50), (m) => lines.push(m)), 50);
+    assert.equal(lines.length, 0);
+    assert.equal(await readDailyLimit(kv('50'), (m) => lines.push(m)), 2000);
+    assert.equal(await readDailyLimit(kv(0), (m) => lines.push(m)), 2000);
+    assert.equal(lines.length, 2);
+    assert.match(lines[0] ?? '', /directory_resolve_daily_limit is not a positive integer/);
   });
 });
 
@@ -378,7 +418,8 @@ describe('ADR-0416 · currentTurnPerson answers from the kernel record of the tu
     };
     const { d, lines } = deps(failing, { turnPersonKey: () => sender.externalId });
     assert.equal(await createDirectoryPeopleService(d, PLUGIN).currentTurnPerson(), undefined);
-    assert.match(lines.join('\n'), /currentTurnPerson read failed — pool gone/);
+    assert.match(lines.join('\n'), /currentTurnPerson read failed \(Error\)/);
+    assert.doesNotMatch(lines.join('\n'), /pool gone/);
   });
 });
 
