@@ -721,7 +721,10 @@ jobs:
           # facade + daily bound in migration 0142)
           # 974 → 978: +4 pluginPersonDataPurge.pg.test.ts (ADR 0426,
           # declarations in migration 0149 and the purge's plugin layer)
-          PG_TEST_FLOOR: '978'
+          # 978 → 983: ADR 0426 review — +3 pluginPersonDataPurge.pg.test.ts
+          # (refused shapes, failed count, busy lock), +2
+          # pluginPersonDataArchetype.pg.test.ts (own schema, non-superuser kernel)
+          PG_TEST_FLOOR: '983'
         run: |
           set -euo pipefail
           shopt -s nullglob

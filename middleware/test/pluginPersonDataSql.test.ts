@@ -9,12 +9,17 @@ import {
   valuesForKey,
 } from '../src/services/personIdentityValues.js';
 import {
+  PSEUDONYM_LENGTH,
   anonymizeStatement,
   columnMismatch,
   countStatement,
   deleteStatement,
+  newPseudonym,
+  uniqueConflictStatement,
+  uniqueIndexRisks,
   type ColumnInfo,
   type ResolvedTable,
+  type UniqueIndexInfo,
 } from '../src/services/pluginPersonDataSql.js';
 
 /**
@@ -35,7 +40,7 @@ const sets = buildPersonValueSets({
     { channelKind: 'web', channelUserId: ACCOUNT },
     { channelKind: 'telegram', channelUserId: '777001' },
   ],
-  emails: ['Lena.Hartwig@Example.test'],
+  emails: ['Testperson.Alpha@Example.test'],
   accountAadObjectIds: ['e1e1e1e1-0000-4000-8000-0000000000e1'],
 });
 
@@ -63,8 +68,8 @@ describe('person value sets (ADR 0426 D3)', () => {
     // Spec 2042 §5.3: `user:<kind>-…:<id>` and `user:<e-mail>`.
     assert.ok(sets.forms.routing_principal.includes(`user:teams-aad:${AAD.toLowerCase()}`));
     assert.ok(sets.forms.routing_principal.includes('user:telegram-chat:777001'));
-    assert.ok(sets.forms.routing_principal.includes('user:lena.hartwig@example.test'));
-    assert.deepEqual(sets.forms.email, ['lena.hartwig@example.test']);
+    assert.ok(sets.forms.routing_principal.includes('user:testperson.alpha@example.test'));
+    assert.deepEqual(sets.forms.email, ['testperson.alpha@example.test']);
   });
 
   it('narrows channel_user_id by channel', () => {
@@ -169,5 +174,82 @@ describe('plugin purge statements (ADR 0426)', () => {
     assert.equal(columnMismatch({ keys: [key('a')], action: 'anonymize', set: { a: null, u: 'pseudonym' } }, live), 'set_type_mismatch');
     assert.equal(columnMismatch({ keys: [key('a')], action: 'anonymize', set: { a: null, u: null } }, live), undefined);
     assert.equal(columnMismatch({ keys: [key('j', ['x'])], action: 'delete' }, live), undefined);
+  });
+
+  it('refuses a key on json without a path and a key on an array column', () => {
+    const live = cols({ j: { type: 'jsonb' }, js: { type: 'json' }, arr: { type: '_text', isArray: true } });
+    assert.equal(columnMismatch({ keys: [{ column: 'j', form: 'email' }], action: 'delete' }, live), 'json_column_without_path');
+    assert.equal(columnMismatch({ keys: [{ column: 'js', form: 'email' }], action: 'delete' }, live), 'json_column_without_path');
+    assert.equal(columnMismatch({ keys: [{ column: 'arr', form: 'principal' }], action: 'delete' }, live), 'array_column');
+    assert.equal(
+      columnMismatch({ keys: [{ column: 'arr', json_path: ['x'], form: 'principal' }], action: 'delete' }, live),
+      'array_column',
+    );
+  });
+
+  it('refuses a pseudonym or value longer than a varchar(n)/char(n)', () => {
+    assert.equal(newPseudonym().length, PSEUDONYM_LENGTH);
+    const live = cols({
+      short: { type: 'varchar', maxLength: PSEUDONYM_LENGTH - 1 },
+      fits: { type: 'varchar', maxLength: PSEUDONYM_LENGTH },
+      tiny: { type: 'bpchar', maxLength: 3 },
+    });
+    const anon = (set: NonNullable<PersonRowDeclaration['set']>): PersonRowDeclaration => ({
+      keys: [{ column: 'fits', form: 'principal' }],
+      action: 'anonymize',
+      set: { fits: 'pseudonym', ...set },
+    });
+    assert.equal(columnMismatch(anon({ short: 'pseudonym' }), live), 'set_too_long');
+    assert.equal(columnMismatch(anon({ tiny: { value: 'gone' } }), live), 'set_too_long');
+    assert.equal(columnMismatch(anon({ tiny: { value: 'x' } }), live), undefined);
+    assert.equal(columnMismatch(anon({}), live), undefined);
+  });
+});
+
+describe('unique indexes vs one pseudonym per run (ADR 0426 D1)', () => {
+  const unique = (columns: string[], extra: Partial<UniqueIndexInfo> = {}): UniqueIndexInfo => ({
+    name: `u_${columns.join('_')}`,
+    columns,
+    hasExpression: false,
+    nullsNotDistinct: false,
+    ...extra,
+  });
+  const anon: PersonRowDeclaration = {
+    keys: [
+      { column: 'principal_id', form: 'principal' },
+      { column: 'email', form: 'email' },
+    ],
+    action: 'anonymize',
+    set: { principal_id: 'pseudonym', display_name: { value: 'removed' }, email: null },
+  };
+
+  it('a fixed value without a pseudonym in the index is a static conflict', () => {
+    assert.deepEqual(uniqueIndexRisks(anon, [unique(['meeting', 'display_name'])]), ['conflict']);
+    assert.deepEqual(uniqueIndexRisks(anon, [unique(['display_name'])]), ['conflict']);
+    // NULLS NOT DISTINCT: the null written collides like a value.
+    assert.deepEqual(uniqueIndexRisks(anon, [unique(['meeting', 'email'], { nullsNotDistinct: true })]), ['conflict']);
+  });
+
+  it('a pseudonym in the index is checked on the data, grouped by the unwritten columns', () => {
+    assert.deepEqual(uniqueIndexRisks(anon, [unique(['meeting', 'principal_id'])]), [
+      { index: 'u_meeting_principal_id', groupBy: ['meeting'], nullsNotDistinct: false },
+    ]);
+    assert.deepEqual(uniqueIndexRisks(anon, [unique(['principal_id', 'display_name'])]), [
+      { index: 'u_principal_id_display_name', groupBy: [], nullsNotDistinct: false },
+    ]);
+  });
+
+  it('ignores indexes it cannot break', () => {
+    // Nothing written, or a null written (nulls distinct).
+    assert.deepEqual(uniqueIndexRisks(anon, [unique(['id']), unique(['meeting', 'email'])]), []);
+  });
+
+  it('builds the duplicate check with bound values and quoted columns', () => {
+    const statement = uniqueConflictStatement(table, anon, sets, { index: 'u', groupBy: ['note'], nullsNotDistinct: false });
+    assert.ok(statement);
+    assert.match(statement.text, /^SELECT EXISTS \(SELECT 1 FROM "public"\."plg_acme_tool_participants" AS t WHERE \(.+\) AND t\."note" IS NOT NULL GROUP BY t\."note" HAVING count\(\*\) > 1\) AS conflict$/);
+    assert.ok(!statement.text.includes('testperson'));
+    const all = uniqueConflictStatement(table, anon, sets, { index: 'u', groupBy: [], nullsNotDistinct: false });
+    assert.match(all?.text ?? '', /GROUP BY \(\) HAVING/);
   });
 });

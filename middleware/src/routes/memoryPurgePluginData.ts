@@ -81,6 +81,7 @@ export function plannedPluginCounts(plan: PluginLayerPlan | null): Partial<Memor
     pluginTables: [...data.counts],
     pluginUnreachable: [...data.unreachable],
     pluginUndeclared: [...data.undeclared],
+    ...(data.countFailures.length > 0 ? { pluginCountFailed: [...data.countFailures] } : {}),
     pluginFiles: data.counts
       .filter((c) => data.targets.some((t) => t.objectKeyColumn && t.table === c.table && t.pluginId === c.pluginId))
       .reduce((sum, c) => sum + (c.rows ?? 0), 0),
@@ -88,27 +89,35 @@ export function plannedPluginCounts(plan: PluginLayerPlan | null): Partial<Memor
   };
 }
 
-/** What the executed plugin layer did, for the result and the audit row. */
+/**
+ * What the executed plugin layer did, for the result and the audit row. The
+ * memory paths are not part of it: they are deleted with the scratch targets
+ * and counted when that step succeeded (`memoryPurge.ts`).
+ */
 export function executedPluginCounts(
   plan: PluginLayerPlan,
   outcome: PluginDataOutcome | null,
 ): Partial<MemoryPurgeCounts> {
-  const memory = { pluginMemoryPaths: plan.memoryTargets.length };
-  if (!outcome || !plan.data) return memory;
+  if (!outcome || !plan.data) return {};
   return {
-    ...memory,
     pluginRows: outcome.rowsDeleted + outcome.rowsAnonymized,
     pluginRowsAnonymized: outcome.rowsAnonymized,
     pluginTables: [...outcome.tables],
     pluginUnreachable: [...plan.data.unreachable],
     pluginUndeclared: [...plan.data.undeclared],
+    ...(plan.data.countFailures.length > 0 ? { pluginCountFailed: [...plan.data.countFailures] } : {}),
     pluginFiles: outcome.filesDeleted,
-    ...(outcome.filesLeft.length > 0 ? { pluginFilesLeft: [...outcome.filesLeft] } : {}),
+    ...(outcome.filesLeft > 0 ? { pluginFilesLeft: outcome.filesLeft } : {}),
   };
 }
 
 export interface PluginWarning {
-  code: 'plugin_data_undeclared' | 'plugin_data_unreachable' | 'plugin_free_text_not_searched' | 'plugin_files_left';
+  code:
+    | 'plugin_data_undeclared'
+    | 'plugin_data_unreachable'
+    | 'plugin_free_text_not_searched'
+    | 'plugin_files_left'
+    | 'plugin_count_failed';
   params: Record<string, string>;
 }
 
@@ -142,8 +151,18 @@ export function pluginWarnings(counts: MemoryPurgeCounts, plan: PluginLayerPlan 
       params: { tables: freeText.map((f) => `${f.pluginId}/${f.table}: ${f.columns.join(', ')}`).join('; ') },
     });
   }
-  if ((counts.pluginFilesLeft?.length ?? 0) > 0) {
-    warnings.push({ code: 'plugin_files_left', params: { count: String(counts.pluginFilesLeft?.length ?? 0) } });
+  const countFailed = counts.pluginCountFailed ?? [];
+  if (countFailed.length > 0) {
+    warnings.push({
+      code: 'plugin_count_failed',
+      params: {
+        count: String(countFailed.length),
+        tables: countFailed.map((f) => `${f.pluginId}/${f.table} (SQLSTATE class ${f.sqlStateClass})`).join(', '),
+      },
+    });
+  }
+  if ((counts.pluginFilesLeft ?? 0) > 0) {
+    warnings.push({ code: 'plugin_files_left', params: { count: String(counts.pluginFilesLeft ?? 0) } });
   }
   return warnings;
 }
@@ -157,6 +176,7 @@ export function pluginPreviewBody(counts: MemoryPurgeCounts, plan: PluginLayerPl
       tables: counts.pluginTables ?? [],
       unreachable: counts.pluginUnreachable ?? [],
       undeclared: counts.pluginUndeclared ?? [],
+      countFailed: counts.pluginCountFailed ?? [],
       freeText: plan.data?.freeText ?? [],
       fileCount: counts.pluginFiles ?? 0,
       memoryPathCount: plan.memoryTargets.length,
@@ -176,7 +196,7 @@ export function pluginDeleteBody(deleted: MemoryPurgeCounts, plan: PluginLayerPl
       unreachable: deleted.pluginUnreachable ?? [],
       undeclared: deleted.pluginUndeclared ?? [],
       filesDeleted: deleted.pluginFiles ?? 0,
-      filesLeft: deleted.pluginFilesLeft?.length ?? 0,
+      filesLeft: deleted.pluginFilesLeft ?? 0,
       memoryPathsDeleted: deleted.pluginMemoryPaths ?? 0,
     },
   };

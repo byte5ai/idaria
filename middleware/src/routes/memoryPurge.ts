@@ -48,6 +48,7 @@ import {
   type PluginDataRouterDeps,
   type PluginLayerPlan,
 } from './memoryPurgePluginData.js';
+import { PLUGIN_DATA_BUSY } from '../services/pluginPersonDataPurge.js';
 
 /**
  * Danger-Zone memory purge — operator-facing admin endpoints.
@@ -179,7 +180,9 @@ export interface PurgeWarning {
     | 'plugin_data_undeclared'
     | 'plugin_data_unreachable'
     | 'plugin_free_text_not_searched'
-    | 'plugin_files_left';
+    | 'plugin_files_left'
+    /** ADR 0426 — a count of the plan failed (timeout, privilege); the delete still runs. */
+    | 'plugin_count_failed';
   params?: Record<string, string>;
 }
 
@@ -506,6 +509,8 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
       Object.assign(deleted, executedPluginCounts(plan.plugin, outcome));
     }
     deleted.scratch = await deletePurgeTargets(deps.store, plan.scratchTargets);
+    // The plugins' memory paths are scratch targets: deleted only now.
+    if (plan.plugin) deleted.pluginMemoryPaths = plan.plugin.memoryTargets.length;
     if (kg && plan.mkFilter) {
       const mk = await kg.purgeMemorableKnowledge(plan.mkFilter);
       deleted.kg = mk.deletedNodes;
@@ -738,7 +743,9 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
             console.error('[memory-purge] audit outcome write failed:', errorMessage(auditErr));
           });
       }
-      res.status(500).json({ error: errorCode(err) ?? 'memory_purge_failed', message: errorMessage(err) });
+      const code = errorCode(err);
+      // ADR 0426 — a plugin's lock is held elsewhere: nothing was deleted, try again.
+      res.status(code === PLUGIN_DATA_BUSY ? 409 : 500).json({ error: code ?? 'memory_purge_failed', message: errorMessage(err) });
       return;
     }
 

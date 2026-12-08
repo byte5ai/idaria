@@ -12,6 +12,7 @@ import {
   createPersonDataDeclarationStore,
   type PersonDataDeclarationStore,
 } from '../src/platform/personDataDeclarationStore.js';
+import { PLUGIN_MIGRATION_LOCK_NS } from '../src/platform/pluginMigrations.js';
 import { buildPersonValueSets } from '../src/services/personIdentityValues.js';
 import {
   PluginDataPurgeError,
@@ -26,7 +27,10 @@ import { probePgTest } from './_helpers/pgTestDb.js';
  * with one pseudonym per run, jsonb paths, contested and unreachable tables,
  * undeclared plugin tables, the kernel's own declarations for teams_* and
  * dev_* with the attachment files, and the rollback of the whole layer when a
- * statement fails. Runs in a schema of its own; needs a Postgres in
+ * statement fails; declarations the live table refuses (length, json, array,
+ * unique indexes, a longer prefix), a count that fails and a lock held
+ * elsewhere. The own-database case (ADR 0166) with a non-superuser kernel is
+ * `pluginPersonDataArchetype.pg.test.ts`. Runs in a schema of its own; needs a Postgres in
  * `GRAPH_PG_TEST_URL` or `MEMORY_PG_TEST_URL` and skips without one.
  */
 
@@ -43,7 +47,7 @@ const SCHEMA = `n0426_${String(process.pid)}`;
 // The person: fictional, with every form the fixtures store.
 const IDARIA_USER = '4c1d7e20-0000-4000-8000-00000000c0de';
 const AAD = 'aad1aad1-0000-4000-8000-0000000000a1';
-const EMAIL = 'lena.hartwig@example.test';
+const EMAIL = 'testperson.alpha@example.test';
 const OTHER_AAD = 'aad2aad2-0000-4000-8000-0000000000a2';
 const PRINCIPAL = `user:${AAD}`;
 
@@ -186,8 +190,8 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
       );
       await pool.query(
         `INSERT INTO plg_fixture_votes_members (principal_id, email, display_name, note) VALUES
-           ($1, $2, 'Lena Hartwig', 'prefers mornings'), ('user:jonas', 'jonas.weber@example.test', 'Jonas Weber', 'n'),
-           ('user:legacy-row', upper($2), 'Lena H.', '')`,
+           ($1, $2, 'Testperson Alpha', 'prefers mornings'), ('user:testperson-beta', 'testperson.beta@example.test', 'Testperson Beta', 'n'),
+           ('user:legacy-row', upper($2), 'Testperson A.', '')`,
         [PRINCIPAL, EMAIL],
       );
       await pool.query(
@@ -198,7 +202,7 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
            (jsonb_build_object('organizer', jsonb_build_object('aadObjectId', $3::text)))`,
         [AAD, IDARIA_USER, OTHER_AAD],
       );
-      await pool.query(`INSERT INTO plg_fixture_votes_old (voter) VALUES ($1), ('user:jonas')`, [PRINCIPAL]);
+      await pool.query(`INSERT INTO plg_fixture_votes_old (voter) VALUES ($1), ('user:testperson-beta')`, [PRINCIPAL]);
       await pool.query(`INSERT INTO fixture_shared_notes (author) VALUES ($1)`, [EMAIL]);
       // Kernel tables of the two Hub plugins.
       await pool.query(
@@ -214,7 +218,7 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
       );
       await pool.query(
         `INSERT INTO teams_conversation_refs (conversation_id, ref) VALUES
-           ('c-dm', jsonb_build_object('user', jsonb_build_object('aadObjectId', $1::text, 'name', 'Lena Hartwig'))),
+           ('c-dm', jsonb_build_object('user', jsonb_build_object('aadObjectId', $1::text, 'name', 'Testperson Alpha'))),
            ('c-other', jsonb_build_object('user', jsonb_build_object('aadObjectId', $2::text)))`,
         [AAD, OTHER_AAD],
       );
@@ -281,6 +285,11 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
         table: 'plg_fixture_votes_members',
         columns: ['note'],
       });
+      // The kernel names the prose of dev-platform's tables without person keys.
+      assert.deepEqual(
+        plan.freeText.filter((f) => f.pluginId === '@idaria/dev-platform').map((f) => `${f.table}:${f.columns.join(',')}`).sort(),
+        ['dev_job_artifacts:content', 'dev_job_events:payload', 'dev_job_gates:answers', 'dev_jobs:brief,error'],
+      );
     });
 
     it('PG: executes in one transaction, with one pseudonym, and deletes the files after the commit', async () => {
@@ -296,7 +305,7 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
       const members = await pool.query<{ principal_id: string; email: string | null; display_name: string; note: string }>(
         `SELECT principal_id, email, display_name, note FROM plg_fixture_votes_members ORDER BY id`,
       );
-      assert.equal(members.rows[1]?.principal_id, 'user:jonas');
+      assert.equal(members.rows[1]?.principal_id, 'user:testperson-beta');
       const pseudonym = members.rows[0]!.principal_id;
       assert.match(pseudonym, /^purged:[A-Za-z0-9_-]{16,}$/);
       assert.equal(members.rows[0]?.email, null);
@@ -316,7 +325,8 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
       assert.equal(await count(pool, 'teams_attachments'), 1);
       assert.equal(await count(pool, 'teams_conversation_refs'), 1);
       assert.deepEqual(objects.deleted, ['teams-attachments/t/c1/a.png']);
-      assert.deepEqual([...outcome.filesLeft].sort(), ['elsewhere/a.png', 'teams-attachments/t/c1/kept.png']);
+      // A count only: the keys carry conversation ids.
+      assert.equal(outcome.filesLeft, 2);
       assert.equal(outcome.filesDeleted, 1);
     });
 
@@ -386,6 +396,141 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
       const outcome = await ok.execute(await ok.plan(sets), sets);
       assert.ok(outcome.rowsDeleted >= 1);
       assert.equal(await count(pool, `plg_fixture_votes_ballots WHERE voter = $1`, [PRINCIPAL]), 0);
+    });
+  });
+
+  describe('declarations the live table refuses, failed counts and busy locks', () => {
+    const SHAPES = '@fixture/shapes';
+    const SHAPES_LEDGER = 'plg_fixture_shapes_migrations';
+    const anonymizePrincipal = (extra: Record<string, unknown> = {}) => ({
+      keys: [
+        { column: 'principal_id', form: 'principal' as const },
+        { column: 'email', form: 'email' as const },
+      ],
+      action: 'anonymize' as const,
+      set: { principal_id: 'pseudonym' as const, email: null, ...extra },
+    });
+    const shapesTables: SqlTableDeclaration[] = [
+      // varchar(10) cannot hold the pseudonym; varchar(5) not the value.
+      { name: 'plg_fixture_shapes_short', person: anonymizePrincipal() },
+      {
+        name: 'plg_fixture_shapes_short_value',
+        person: { keys: [{ column: 'email', form: 'email' }], action: 'anonymize', set: { email: { value: 'removed-for-good' } } },
+      },
+      { name: 'plg_fixture_shapes_json', person: { keys: [{ column: 'state', form: 'aad_object_id' }], action: 'delete' } },
+      { name: 'plg_fixture_shapes_arr', person: { keys: [{ column: 'members', form: 'principal' }], action: 'delete' } },
+      // A fixed value in a unique index: the second person collides, always.
+      { name: 'plg_fixture_shapes_static', person: anonymizePrincipal({ display_name: { value: 'removed' } }) },
+      // A pseudonym in a unique index: two of this run's rows in one meeting collide.
+      { name: 'plg_fixture_shapes_dup', person: anonymizePrincipal() },
+      // The common case — one row per person under a primary key — runs.
+      { name: 'plg_fixture_shapes_ok', person: anonymizePrincipal() },
+      // Under the longer prefix of `@fixture/shapes-x`: not this plugin's.
+      { name: 'plg_fixture_shapes_x_rows', person: { keys: [{ column: 'voter', form: 'principal' }], action: 'delete' } },
+    ];
+    const scoped: () => PersonDataDeclarationStore = () => ({
+      ...store,
+      list: async () => {
+        const all = await store.list();
+        return { tables: all.tables.filter((t) => t.pluginId === SHAPES), paths: [] };
+      },
+    });
+    const layer = () =>
+      createPluginPersonDataLayer({
+        pool,
+        declarations: scoped(),
+        kernelDeclarations: {},
+        knownPlugins: () => [{ id: SHAPES, ledger: SHAPES_LEDGER }, { id: '@fixture/shapes-x' }],
+        objectKeyPrefix: 'teams-attachments',
+        sharedSchema: SCHEMA,
+        log: () => undefined,
+      });
+
+    before(async () => {
+      await pool.query(`
+        CREATE TABLE plg_fixture_shapes_short (id serial PRIMARY KEY, principal_id varchar(10), email text);
+        CREATE TABLE plg_fixture_shapes_short_value (id serial PRIMARY KEY, email varchar(5));
+        CREATE TABLE plg_fixture_shapes_json (id serial PRIMARY KEY, state jsonb);
+        CREATE TABLE plg_fixture_shapes_arr (id serial PRIMARY KEY, members text[]);
+        CREATE TABLE plg_fixture_shapes_static (id serial PRIMARY KEY, meeting text, principal_id text,
+          email text, display_name text, UNIQUE (meeting, display_name));
+        CREATE TABLE plg_fixture_shapes_dup (id serial PRIMARY KEY, meeting text, principal_id text,
+          email text, UNIQUE (meeting, principal_id));
+        CREATE TABLE plg_fixture_shapes_ok (principal_id text PRIMARY KEY, email text);
+        CREATE TABLE plg_fixture_shapes_x_rows (id serial PRIMARY KEY, voter text);
+      `);
+      // Matched by principal in one row and by e-mail in another, same meeting.
+      await pool.query(
+        `INSERT INTO plg_fixture_shapes_dup (meeting, principal_id, email) VALUES ('m1', $1, NULL), ('m1', 'user:legacy', $2), ('m2', 'user:testperson-beta', NULL)`,
+        [PRINCIPAL, EMAIL],
+      );
+      await pool.query(`INSERT INTO plg_fixture_shapes_ok (principal_id, email) VALUES ($1, $2), ('user:testperson-beta', NULL)`, [PRINCIPAL, EMAIL]);
+      await pool.query(`INSERT INTO plg_fixture_shapes_x_rows (voter) VALUES ($1)`, [PRINCIPAL]);
+      await store.record({ pluginId: SHAPES, pluginVersion: '1.0.0', schemaName: null, ledger: SHAPES_LEDGER, tables: shapesTables, personPaths: [] });
+    });
+
+    it('PG: reports length, json, array, unique-index and prefix problems as unreachable; the rest runs', async () => {
+      const plan = await layer().plan(sets);
+      assert.deepEqual(
+        Object.fromEntries(plan.unreachable.map((u) => [u.table, u.reason])),
+        {
+          plg_fixture_shapes_short: 'set_too_long',
+          plg_fixture_shapes_short_value: 'set_too_long',
+          plg_fixture_shapes_json: 'json_column_without_path',
+          plg_fixture_shapes_arr: 'array_column',
+          plg_fixture_shapes_static: 'set_unique_conflict',
+          plg_fixture_shapes_dup: 'set_unique_conflict',
+          plg_fixture_shapes_x_rows: 'contested',
+        },
+      );
+      assert.deepEqual(plan.targets.map((t) => t.table), ['plg_fixture_shapes_ok']);
+      assert.deepEqual(plan.countFailures, []);
+      const outcome = await layer().execute(plan, sets);
+      assert.equal(outcome.rowsAnonymized, 1);
+      const rows = await pool.query<{ principal_id: string }>('SELECT principal_id FROM plg_fixture_shapes_ok ORDER BY principal_id');
+      assert.match(rows.rows[0]?.principal_id ?? '', /^purged:/);
+      assert.equal(await count(pool, 'plg_fixture_shapes_x_rows'), 1, 'the other plugin\'s table stays');
+      assert.equal(await count(pool, 'plg_fixture_shapes_dup WHERE principal_id = $1', [PRINCIPAL]), 1, 'skipped, untouched');
+    });
+
+    it('PG: a count that runs out of its budget is reported (plugin_count_failed), the delete still runs it', async () => {
+      await pool.query(`INSERT INTO plg_fixture_shapes_ok (principal_id) VALUES ($1)`, [PRINCIPAL]);
+      const holder = await pool.connect();
+      try {
+        await holder.query('BEGIN');
+        await holder.query('LOCK TABLE plg_fixture_shapes_ok IN ACCESS EXCLUSIVE MODE');
+        const plan = await layer().plan(sets);
+        assert.deepEqual(plan.countFailures, [{ pluginId: SHAPES, table: 'plg_fixture_shapes_ok', sqlStateClass: '57' }]);
+        assert.equal(plan.counts.find((c) => c.table === 'plg_fixture_shapes_ok')?.rows, null);
+        assert.deepEqual(plan.targets.map((t) => t.table), ['plg_fixture_shapes_ok']);
+        await holder.query('ROLLBACK');
+        const outcome = await layer().execute(plan, sets);
+        assert.equal(outcome.rowsAnonymized, 1);
+      } finally {
+        await holder.query('ROLLBACK').catch(() => undefined);
+        holder.release();
+      }
+    });
+
+    it('PG: a plugin lock held elsewhere answers busy, naming the lock; nothing is deleted', async () => {
+      await pool.query(`INSERT INTO plg_fixture_shapes_ok (principal_id) VALUES ($1)`, [PRINCIPAL]);
+      const plan = await layer().plan(sets);
+      const holder = await pool.connect();
+      try {
+        await holder.query('SELECT pg_advisory_lock($1::int, hashtext($2)::int)', [PLUGIN_MIGRATION_LOCK_NS, SHAPES_LEDGER]);
+        await assert.rejects(layer().execute(plan, sets), (err: unknown) => {
+          assert.ok(err instanceof PluginDataPurgeError);
+          assert.equal(err.code, 'plugin_data_busy');
+          assert.equal(err.step, 'lock');
+          assert.equal(err.sqlState, '55P03');
+          assert.match(err.message, /@fixture\/shapes.*ledger lock/);
+          return true;
+        });
+        assert.equal(await count(pool, 'plg_fixture_shapes_ok WHERE principal_id = $1', [PRINCIPAL]), 1);
+      } finally {
+        await holder.query('SELECT pg_advisory_unlock_all()');
+        holder.release();
+      }
     });
   });
 });

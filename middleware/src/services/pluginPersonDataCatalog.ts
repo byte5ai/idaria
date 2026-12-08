@@ -20,14 +20,22 @@ import { KERNEL_PERSON_DATA_DECLARATIONS, type KernelTableDeclaration } from '..
 import { KERNEL_SQL_RELATIONS } from '../platform/kernelSqlRelations.js';
 import type { StoredDeclarations } from '../platform/personDataDeclarationStore.js';
 import { PLUGIN_LEDGER_NAMESPACE, sanitizedPluginPrefix } from '../platform/pluginSqlGrants.js';
-import { columnMismatch, type ColumnInfo, type ColumnMismatch } from './pluginPersonDataSql.js';
+import {
+  columnMismatch,
+  uniqueIndexRisks,
+  type ColumnInfo,
+  type ColumnMismatch,
+  type UniqueIndexInfo,
+  type UniqueRisk,
+} from './pluginPersonDataSql.js';
 
 /** Where unqualified names of a plugin on the shared pool live. */
 export const SHARED_SCHEMA = 'public';
 
 export type UnreachableReason =
   | ColumnMismatch
-  /** More than one plugin claims the table; no purge touches it. */
+  /** More than one plugin claims the table, or the name sits under a longer
+   *  `plg_` prefix of another plugin; no purge touches it. */
   | 'contested'
   /** The stored declaration no longer passes the shape reader. */
   | 'invalid_declaration'
@@ -46,6 +54,12 @@ export interface PluginTableTarget {
   /** The plugin's current version no longer declares it (ADR 0426 D2). */
   readonly withdrawn: boolean;
   readonly declaredBy: 'kernel' | 'plugin';
+  /** ADR 0166: the table lives in the plugin's own schema and belongs to its
+   *  migration role. The kernel's membership is without INHERIT, so count and
+   *  DML run under `SET LOCAL ROLE <actAs>`. */
+  readonly actAs?: string;
+  /** Unique indexes `anonymize` must check on the data (a pseudonym column). */
+  readonly uniqueChecks: readonly Exclude<UniqueRisk, 'conflict'>[];
 }
 
 export interface UnreachableTable {
@@ -85,9 +99,12 @@ interface Entry {
   readonly table: string;
   readonly person: KernelTableDeclaration['person'];
   readonly objectKeyColumn?: string;
+  /** Kernel only: prose columns of a table without person keys (D3). */
+  readonly proseColumns?: readonly string[];
   readonly ledger: string | null;
   readonly withdrawn: boolean;
   readonly declaredBy: 'kernel' | 'plugin';
+  readonly actAs?: string;
 }
 
 const relKey = (schema: string, table: string): string => `${schema}.${table}`;
@@ -100,6 +117,7 @@ function kernelEntries(kernel: Readonly<Record<string, readonly KernelTableDecla
       table: t.name,
       person: t.person,
       ...(t.objectKeyColumn ? { objectKeyColumn: t.objectKeyColumn } : {}),
+      ...(t.proseColumns ? { proseColumns: t.proseColumns } : {}),
       ledger: null,
       withdrawn: false,
       declaredBy: 'kernel' as const,
@@ -107,19 +125,59 @@ function kernelEntries(kernel: Readonly<Record<string, readonly KernelTableDecla
   );
 }
 
+/** The `plg_` prefix of a plugin on the shared pool. */
+export function pluginTablePrefix(pluginId: string): string {
+  return `${PLUGIN_LEDGER_NAMESPACE}${sanitizedPluginPrefix(pluginId)}_`;
+}
+
+/**
+ * The plugin whose prefix a name sits under: the LONGEST matching prefix wins,
+ * so `plg_acme_tool_x_votes` is `@acme/tool-x`'s and not `@acme/tool`'s
+ * (ADR 0426 D1, prefix of a prefix).
+ */
+export function prefixOwner(name: string, pluginIds: Iterable<string>): string | undefined {
+  let owner: { id: string; length: number } | undefined;
+  for (const id of pluginIds) {
+    const prefix = pluginTablePrefix(id);
+    if (name.startsWith(prefix) && prefix.length > (owner?.length ?? 0)) owner = { id, length: prefix.length };
+  }
+  return owner?.id;
+}
+
+/** Why a stored row cannot be used at all, before the live catalog is read. */
+function storedRowProblem(
+  row: StoredDeclarations['tables'][number],
+  person: PersonRowDeclaration | 'none' | undefined,
+  issues: number,
+  knownIds: ReadonlySet<string>,
+): UnreachableReason | undefined {
+  if (issues > 0 || person === undefined) return 'invalid_declaration';
+  // A schema is only ever the plugin's own (ADR 0166); any other is not data
+  // the kernel wrote.
+  if (row.schemaName !== null) {
+    return row.schemaName === archetypeDatabaseNames(row.pluginId).schema ? undefined : 'invalid_declaration';
+  }
+  if (KERNEL_SQL_RELATIONS.has(row.table)) return 'kernel_relation';
+  const owner = prefixOwner(row.table, knownIds);
+  return owner !== undefined && owner !== row.pluginId ? 'contested' : undefined;
+}
+
 /** Stored plugin rows, re-read through the shape reader (the row is data,
- *  not code). A row that fails it, or names a kernel table, is unreachable. */
-function pluginEntries(stored: StoredDeclarations, shared: string, unreachable: UnreachableTable[]): Entry[] {
+ *  not code). A row that fails it, names a kernel table, or sits under
+ *  another plugin's prefix is unreachable. */
+function pluginEntries(
+  stored: StoredDeclarations,
+  shared: string,
+  knownIds: ReadonlySet<string>,
+  unreachable: UnreachableTable[],
+): Entry[] {
   const entries: Entry[] = [];
   for (const row of stored.tables) {
     const reread = parseSqlTablesDeclaration([{ name: row.table, person: row.person }]);
     const person = reread.tables[0]?.person;
-    if (reread.issues.length > 0 || person === undefined) {
-      unreachable.push({ pluginId: row.pluginId, table: row.table, reason: 'invalid_declaration' });
-      continue;
-    }
-    if (row.schemaName === null && KERNEL_SQL_RELATIONS.has(row.table)) {
-      unreachable.push({ pluginId: row.pluginId, table: row.table, reason: 'kernel_relation' });
+    const problem = storedRowProblem(row, person, reread.issues.length, knownIds);
+    if (problem || person === undefined) {
+      if (problem) unreachable.push({ pluginId: row.pluginId, table: row.table, reason: problem });
       continue;
     }
     entries.push({
@@ -130,6 +188,7 @@ function pluginEntries(stored: StoredDeclarations, shared: string, unreachable: 
       ledger: row.ledger,
       withdrawn: row.withdrawn,
       declaredBy: 'plugin',
+      ...(row.schemaName !== null ? { actAs: archetypeDatabaseNames(row.pluginId).migrationRole } : {}),
     });
   }
   return entries;
@@ -147,11 +206,24 @@ async function liveTables(client: PoolClient): Promise<Set<string>> {
   return new Set(res.rows.map((r) => relKey(r.schema, r.name)));
 }
 
+/** `varchar(n)` / `char(n)` store `n + 4` in `atttypmod` (VARHDRSZ). */
+const VARHDRSZ = 4;
+const LENGTH_LIMITED_TYPES: ReadonlySet<string> = new Set(['varchar', 'bpchar']);
+
 async function liveColumns(client: PoolClient, entries: readonly Entry[]): Promise<Map<string, Map<string, ColumnInfo>>> {
   const columns = new Map<string, Map<string, ColumnInfo>>();
   if (entries.length === 0) return columns;
-  const res = await client.query<{ schema: string; tbl: string; col: string; type: string; nullable: boolean }>(
-    `SELECT n.nspname AS schema, c.relname AS tbl, a.attname AS col, ty.typname AS type, NOT a.attnotnull AS nullable
+  const res = await client.query<{
+    schema: string;
+    tbl: string;
+    col: string;
+    type: string;
+    nullable: boolean;
+    typmod: number;
+    is_array: boolean;
+  }>(
+    `SELECT n.nspname AS schema, c.relname AS tbl, a.attname AS col, ty.typname AS type,
+            NOT a.attnotnull AS nullable, a.atttypmod AS typmod, ty.typcategory = 'A' AS is_array
        FROM pg_attribute a
        JOIN pg_class c ON c.oid = a.attrelid
        JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -163,10 +235,47 @@ async function liveColumns(client: PoolClient, entries: readonly Entry[]): Promi
   for (const row of res.rows) {
     const key = relKey(row.schema, row.tbl);
     const map = columns.get(key) ?? new Map<string, ColumnInfo>();
-    map.set(row.col, { type: row.type, nullable: row.nullable });
+    const limited = LENGTH_LIMITED_TYPES.has(row.type) && row.typmod > VARHDRSZ;
+    map.set(row.col, {
+      type: row.type,
+      nullable: row.nullable,
+      ...(limited ? { maxLength: row.typmod - VARHDRSZ } : {}),
+      ...(row.is_array ? { isArray: true } : {}),
+    });
     columns.set(key, map);
   }
   return columns;
+}
+
+/** Unique indexes (primary keys and unique constraints included) per table.
+ *  `indnullsnotdistinct` is read through `to_jsonb` so a server before 15,
+ *  which has no such column, reads `false` instead of failing. */
+async function liveUniqueIndexes(client: PoolClient, entries: readonly Entry[]): Promise<Map<string, UniqueIndexInfo[]>> {
+  const uniques = new Map<string, UniqueIndexInfo[]>();
+  if (entries.length === 0) return uniques;
+  const res = await client.query<{ schema: string; tbl: string; name: string; cols: string[]; has_expr: boolean; nnd: boolean }>(
+    `SELECT n.nspname AS schema, c.relname AS tbl, ic.relname AS name,
+            ARRAY(SELECT a.attname::text FROM unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
+                    JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+                   WHERE k.ord <= i.indnkeyatts ORDER BY k.ord) AS cols,
+            EXISTS (SELECT 1 FROM unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
+                     WHERE k.ord <= i.indnkeyatts AND k.attnum = 0) AS has_expr,
+            COALESCE((to_jsonb(i) ->> 'indnullsnotdistinct')::boolean, false) AS nnd
+       FROM pg_index i
+       JOIN pg_class c ON c.oid = i.indrelid
+       JOIN pg_class ic ON ic.oid = i.indexrelid
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE i.indisunique
+        AND (n.nspname, c.relname) IN (SELECT * FROM unnest($1::text[], $2::text[]))`,
+    [entries.map((e) => e.schema), entries.map((e) => e.table)],
+  );
+  for (const row of res.rows) {
+    const key = relKey(row.schema, row.tbl);
+    const list = uniques.get(key) ?? [];
+    list.push({ name: row.name, columns: row.cols, hasExpression: row.has_expr, nullsNotDistinct: row.nnd });
+    uniques.set(key, list);
+  }
+  return uniques;
 }
 
 async function grantedPlugins(client: PoolClient): Promise<KnownSqlPlugin[]> {
@@ -186,7 +295,7 @@ function undeclaredPlugins(
 ): UndeclaredPlugin[] {
   const owners = [...candidates.keys()].map((id) => ({
     id,
-    prefix: `${PLUGIN_LEDGER_NAMESPACE}${sanitizedPluginPrefix(id)}_`,
+    prefix: pluginTablePrefix(id),
     schema: archetypeDatabaseNames(id).schema,
     ledger: candidates.get(id) ?? null,
   }));
@@ -214,13 +323,39 @@ export interface ReachInput {
   readonly sharedSchema?: string;
 }
 
+/** Every plugin the kernel knows to hold or have held tables: catalog
+ *  plugins with `permissions.sql`, SQL grants, stored declarations and the
+ *  plugins whose kernel tables the kernel declares. Id → ledger. */
+async function candidatePlugins(
+  client: PoolClient,
+  input: ReachInput,
+  kernel: Readonly<Record<string, readonly KernelTableDeclaration[]>>,
+): Promise<Map<string, string | null>> {
+  const candidates = new Map<string, string | null>();
+  for (const p of [...(input.knownPlugins ?? []), ...(await grantedPlugins(client))]) {
+    if (!candidates.get(p.id)) candidates.set(p.id, p.ledger ?? null);
+  }
+  for (const row of input.stored.tables) if (!candidates.has(row.pluginId)) candidates.set(row.pluginId, row.ledger);
+  for (const id of Object.keys(kernel)) if (!candidates.has(id)) candidates.set(id, null);
+  return candidates;
+}
+
+/** Free-text notes: declared `free_text` of a target, and the kernel's prose
+ *  columns of tables without person keys (D3: named, never searched). */
+function freeTextOf(e: Entry): FreeTextNote | undefined {
+  const columns = e.person === 'none' ? (e.proseColumns ?? []) : (e.person.free_text ?? []);
+  return columns.length > 0 ? { pluginId: e.pluginId, table: e.table, columns } : undefined;
+}
+
 /** Resolve the declarations against the live database. Read-only. */
 export async function resolvePluginDataReach(client: PoolClient, input: ReachInput): Promise<PluginDataReach> {
   const unreachable: UnreachableTable[] = [];
   const shared = input.sharedSchema ?? SHARED_SCHEMA;
+  const kernel = input.kernel ?? KERNEL_PERSON_DATA_DECLARATIONS;
+  const candidates = await candidatePlugins(client, input, kernel);
   const entries = [
-    ...kernelEntries(input.kernel ?? KERNEL_PERSON_DATA_DECLARATIONS, shared),
-    ...pluginEntries(input.stored, shared, unreachable),
+    ...kernelEntries(kernel, shared),
+    ...pluginEntries(input.stored, shared, new Set(candidates.keys()), unreachable),
   ];
   // Stable: kernel declarations before the plugin's own, manifest order within.
   entries.sort((a, b) => a.pluginId.localeCompare(b.pluginId));
@@ -230,33 +365,35 @@ export async function resolvePluginDataReach(client: PoolClient, input: ReachInp
     claims.set(key, (claims.get(key) ?? new Set()).add(e.pluginId));
   }
   const tables = await liveTables(client);
-  const active = entries.filter((e) => e.person !== 'none' && tables.has(relKey(e.schema, e.table)));
+  const present = entries.filter((e) => tables.has(relKey(e.schema, e.table)));
+  const active = present.filter((e) => e.person !== 'none');
   const columns = await liveColumns(client, active);
+  const uniques = await liveUniqueIndexes(client, active.filter((e) => e.person !== 'none' && e.person.action === 'anonymize'));
   const targets: PluginTableTarget[] = [];
   const freeText: FreeTextNote[] = [];
-  for (const e of active) {
-    if (e.person === 'none') continue;
+  for (const e of present) {
+    if (e.person === 'none') {
+      const note = freeTextOf(e);
+      if (note) freeText.push(note);
+      continue;
+    }
     const key = relKey(e.schema, e.table);
     if ((claims.get(key)?.size ?? 0) > 1) {
       unreachable.push({ pluginId: e.pluginId, table: e.table, reason: 'contested' });
       continue;
     }
     const cols = columns.get(key) ?? new Map<string, ColumnInfo>();
-    const mismatch = columnMismatch(e.person, cols);
+    const risks = e.person.action === 'anonymize' ? uniqueIndexRisks(e.person, uniques.get(key) ?? []) : [];
+    const mismatch = columnMismatch(e.person, cols) ?? (risks.includes('conflict') ? 'set_unique_conflict' : undefined);
     if (mismatch) {
       unreachable.push({ pluginId: e.pluginId, table: e.table, reason: mismatch });
       continue;
     }
-    targets.push({ ...e, person: e.person, columns: cols });
-    if (e.person.free_text && e.person.free_text.length > 0) {
-      freeText.push({ pluginId: e.pluginId, table: e.table, columns: e.person.free_text });
-    }
+    const uniqueChecks = risks.filter((r): r is Exclude<UniqueRisk, 'conflict'> => r !== 'conflict');
+    targets.push({ ...e, person: e.person, columns: cols, uniqueChecks });
+    const note = freeTextOf(e);
+    if (note) freeText.push(note);
   }
-  const candidates = new Map<string, string | null>();
-  for (const p of [...(input.knownPlugins ?? []), ...(await grantedPlugins(client))]) {
-    if (!candidates.get(p.id)) candidates.set(p.id, p.ledger ?? null);
-  }
-  for (const row of input.stored.tables) if (!candidates.has(row.pluginId)) candidates.set(row.pluginId, row.ledger);
   const declared = new Set(entries.map((e) => `${e.pluginId}|${relKey(e.schema, e.table)}`));
   return { targets, unreachable, undeclared: undeclaredPlugins(tables, candidates, declared, shared), freeText };
 }

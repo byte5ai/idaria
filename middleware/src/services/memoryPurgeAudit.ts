@@ -72,11 +72,16 @@ export interface MemoryPurgeCounts {
   pluginUnreachable?: ReadonlyArray<{ readonly pluginId: string; readonly table: string; readonly reason: string }>;
   /** Plugins whose tables nobody declared (`plugin_data_undeclared`). */
   pluginUndeclared?: ReadonlyArray<{ readonly pluginId: string; readonly tables: number }>;
-  /** Object-store files behind the rows (`teams_attachments`), and the keys
-   *  that stayed (outside the prefix, still referenced, delete failed). */
+  /** Counts of the plan that failed (`plugin_count_failed`): plugin, table
+   *  and SQLSTATE class only. The delete still ran these tables. */
+  pluginCountFailed?: ReadonlyArray<{ readonly pluginId: string; readonly table: string; readonly sqlStateClass: string }>;
+  /** Object-store files behind the rows (`teams_attachments`), and how many
+   *  stayed (outside the prefix, still referenced, delete failed). A count,
+   *  never the keys: they carry conversation ids. */
   pluginFiles?: number;
-  pluginFilesLeft?: readonly string[];
-  /** Declared per-person memory paths of plugins (part of `scratch`). */
+  pluginFilesLeft?: number;
+  /** Declared per-person memory paths of plugins (part of `scratch`).
+   *  Deleted: set only after the scratch step deleted them. */
   pluginMemoryPaths?: number;
 }
 

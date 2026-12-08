@@ -31,6 +31,7 @@ const PLAN: PluginDataPlan = {
   unreachable: [{ pluginId: '@acme/tool', table: 'plg_acme_tool_old', reason: 'column_missing' }],
   undeclared: [{ pluginId: '@acme/legacy', tables: 2 }],
   freeText: [{ pluginId: '@acme/tool', table: 'plg_acme_tool_members', columns: ['note'] }],
+  countFailures: [{ pluginId: '@acme/tool', table: 'plg_acme_tool_slow', sqlStateClass: '57' }],
 };
 
 class FakeLayer implements PluginPersonDataLayer {
@@ -55,8 +56,8 @@ class FakeLayer implements PluginPersonDataLayer {
       ],
       rowsDeleted: 3,
       rowsAnonymized: 1,
-      filesDeleted: 0,
-      filesLeft: [],
+      filesDeleted: 1,
+      filesLeft: 2,
     };
   }
 }
@@ -85,7 +86,7 @@ async function harness() {
     pluginPersonPaths: () => Promise.resolve([PERSON_PATH]),
   });
   layer.store = h.store;
-  await h.store.createFile(`/memories/acme/people/${ALICE}.json`, '{"name":"Lena Hartwig"}');
+  await h.store.createFile(`/memories/acme/people/${ALICE}.json`, '{"name":"Testperson Alpha"}');
   await h.store.createFile('/memories/acme/people/someone-else.json', '{}');
   return { h, audit, layer };
 }
@@ -101,10 +102,13 @@ describe('memory purge · plugin layer (ADR 0426)', () => {
       assert.equal(data['memoryPathCount'], 1);
       assert.deepEqual(data['undeclared'], PLAN.undeclared);
       assert.deepEqual(data['unreachable'], PLAN.unreachable);
+      assert.deepEqual(data['countFailed'], PLAN.countFailures);
       assert.deepEqual(
         codes(p.body).filter((c) => c.startsWith('plugin_')),
-        ['plugin_data_undeclared', 'plugin_data_unreachable', 'plugin_free_text_not_searched'],
+        ['plugin_data_undeclared', 'plugin_data_unreachable', 'plugin_free_text_not_searched', 'plugin_count_failed'],
       );
+      const countFailed = (p.body['warnings'] as Json[]).find((w) => w['code'] === 'plugin_count_failed');
+      assert.deepEqual(countFailed?.['params'], { count: '1', tables: '@acme/tool/plg_acme_tool_slow (SQLSTATE class 57)' });
       // Another axis has no plugin layer.
       const agent = await preview(h, { axis: 'agent', selector: 'a' });
       assert.equal(agent.body['pluginData'], undefined);
@@ -127,8 +131,14 @@ describe('memory purge · plugin layer (ADR 0426)', () => {
       assert.equal(await h.store.fileExists('/memories/acme/people/someone-else.json'), true);
       assert.equal(layer.executed, 1);
       assert.equal(audit.starts[0]?.planned.pluginRows, 4);
+      assert.deepEqual(audit.starts[0]?.planned.pluginCountFailed, PLAN.countFailures);
       assert.equal(audit.outcomes[0]?.status, 'completed');
       assert.equal(audit.outcomes[0]?.deleted.pluginRowsAnonymized, 1);
+      assert.equal(audit.outcomes[0]?.deleted.pluginMemoryPaths, 1);
+      // Files that stayed are a count: their keys carry conversation ids.
+      assert.equal(audit.outcomes[0]?.deleted.pluginFilesLeft, 2);
+      assert.equal(data['filesLeft'], 2);
+      assert.ok(codes(r.body).includes('plugin_files_left'));
       assert.ok(!JSON.stringify(audit.outcomes).includes('purged:'));
     } finally {
       await h.close();
@@ -149,7 +159,26 @@ describe('memory purge · plugin layer (ADR 0426)', () => {
       assert.equal(await h.store.fileExists(`/memories/acme/people/${ALICE}.json`), true);
       assert.equal(audit.outcomes[0]?.status, 'failed');
       assert.equal(audit.outcomes[0]?.deleted.scratch, 0);
+      // The memory paths were planned, not deleted: the audit row does not claim them.
+      assert.equal(audit.outcomes[0]?.deleted.pluginMemoryPaths, undefined);
       assert.match(audit.outcomes[0]?.error ?? '', /plg_acme_tool_votes/);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('a plugin lock held elsewhere answers 409 plugin_data_busy, naming the lock', async () => {
+    const { h, audit, layer } = await harness();
+    try {
+      layer.failWith = new PluginDataPurgeError('@acme/tool', 'ledger lock', '55P03', 'lock');
+      const p = await preview(h, { axis: 'user', selector: ALICE });
+      const d = await call(h.baseUrl, 'DELETE', { axis: 'user', selector: ALICE, confirm: ALICE, previewToken: p.body['previewToken'] });
+      assert.equal(d.status, 409);
+      assert.equal(d.body['error'], 'plugin_data_busy');
+      assert.match(String(d.body['message']), /@acme\/tool.*ledger lock.*55P03.*try again/);
+      assert.equal(await h.store.directoryExists('/memories/orchestrators/a'), true);
+      assert.equal(audit.outcomes[0]?.status, 'failed');
+      assert.match(audit.outcomes[0]?.error ?? '', /ledger lock/);
     } finally {
       await h.close();
     }
