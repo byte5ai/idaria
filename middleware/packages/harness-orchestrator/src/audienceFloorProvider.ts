@@ -6,8 +6,9 @@ import {
   type AudienceFloor,
   type GrantStore,
   type Principal,
-  type RoleSourceRegistry,
+  RoleSourceRegistry,
 } from '@idaria/channel-sdk';
+import type { PrincipalRoles } from './routing/managementRouter.js';
 import { rosterStatusOf, type ChatTurnInput, type ConversationRoster } from '@idaria/channel-sdk';
 import type { ChannelKind, KnowledgeGraph } from '@idaria/plugin-api';
 
@@ -66,6 +67,48 @@ export interface AudienceFloorProviderDeps {
    * `shared` (and absence, for callers predating #2048) reads the roster.
    */
   readonly room?: AudienceRoom;
+  /**
+   * ADR 0424 — the Conductor's groups as the floor's role source. Groups are
+   * held by routing principals (`user:<e-mail>`), not by the cluster ids the
+   * floor's grants are keyed on, so each person present is looked up under
+   * their routing principal: {@link roleSubjectOf} for a roster member,
+   * {@link ownerRoleSubject} for a one-reader room. A partial lookup leaves
+   * that person unresolved and closes the floor (a partial answer is never a
+   * conclusion, ADR 0130); a person without a routing principal holds no
+   * group, since no group can name them.
+   * Absent: `roles` alone, as before.
+   */
+  readonly principalRoles?: PrincipalRoles;
+  readonly roleSubjectOf?: (participant: ChatParticipant) => string | undefined;
+  readonly ownerRoleSubject?: string;
+}
+
+/** A role registry that answers for `subject` from the Conductor's groups,
+ *  beside the sources of `base`. */
+function rolesUnder(
+  base: RoleSourceRegistry,
+  principalRoles: PrincipalRoles | undefined,
+  subject: string | undefined,
+): RoleSourceRegistry {
+  if (!principalRoles) return base;
+  const registry = new RoleSourceRegistry();
+  for (const source of base.list()) registry.register(source);
+  registry.register({
+    id: 'conductor-groups',
+    displayName: 'Conductor groups',
+    rolesFor: () => {
+      // Nobody can name a person without a routing principal as a group's
+      // holder, so they hold no group: a complete answer, not an outage.
+      if (subject === undefined) return Promise.resolve({ outcome: 'resolved', roles: [] });
+      const answer = principalRoles(subject);
+      return Promise.resolve(
+        answer.partial
+          ? { outcome: 'unavailable', code: 'source_error', message: 'group membership incomplete' }
+          : { outcome: 'resolved', roles: [...answer.roles] },
+      );
+    },
+  });
+  return registry;
 }
 
 /** See {@link AudienceFloorProviderDeps.room}. */
@@ -78,9 +121,10 @@ export function createAudienceFloorProvider(deps: AudienceFloorProviderDeps): Au
     if (deps.room?.kind === 'personal') {
       const owner = deps.room.owner;
       if (!owner) return audienceFloor({ kind: 'unknown', reason: 'no_provider' });
+      const roles = rolesUnder(deps.roles, deps.principalRoles, deps.ownerRoleSubject);
       return audienceFloor(
         await resolveAudience([owner], (principal) =>
-          resolveCapabilities(principal, deps.roles, deps.grants),
+          resolveCapabilities(principal, roles, deps.grants),
         ),
       );
     }
@@ -104,7 +148,8 @@ export function createAudienceFloorProvider(deps: AudienceFloorProviderDeps): Au
     const audience = await resolveAudience(humans, async (participant) => {
       const principal = await deps.resolvePrincipal(participant);
       if (!principal) return undefined;
-      return resolveCapabilities(principal, deps.roles, deps.grants);
+      const roles = rolesUnder(deps.roles, deps.principalRoles, deps.roleSubjectOf?.(participant));
+      return resolveCapabilities(principal, roles, deps.grants);
     });
 
     return audienceFloor(audience);

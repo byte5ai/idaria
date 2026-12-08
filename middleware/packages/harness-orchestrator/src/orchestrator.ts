@@ -105,6 +105,10 @@ import type { MemoryToolHandler } from '@idaria/memory';
 import type { BoundTurnMemory, MemoryBinder } from './memoryBinder.js';
 import { memoryIndexHint, prefetchMemoryIndex } from './memoryIndexPrefetch.js';
 import { buildToolCallContext, currentToolCallContext } from './toolCallContext.js';
+import type { ChatParticipant } from './chatParticipants.js';
+import { currentRoutedSender } from './routing/routedSender.js';
+import { installedPrincipalRoles } from './routing/managementRouter.js';
+import { participantRoutingPrincipal, type RoutedTurnSender } from './turnReaders.js';
 import type { ChatParticipantsTool } from './tools/chatParticipantsTool.js';
 import {
   CHAT_PARTICIPANTS_TOOL_NAME,
@@ -6144,16 +6148,32 @@ export class Orchestrator {
     if (!this.audienceGrants) return {};
     const room = audienceRoomFor(input, turnOwnerId);
     if (!room) return {};
+    // ADR 0424 — the Conductor's groups are the floor's role source, looked
+    // up under each person's routing principal (the form group holders use).
+    const principalRoles = installedPrincipalRoles();
+    const channelKind = turnChannelKind(input);
+    const routed = currentRoutedSender();
+    const sender: RoutedTurnSender = {
+      ...((input.channelIdentity?.channelUserId ?? input.userId)
+        ? { channelUserId: input.channelIdentity?.channelUserId ?? input.userId }
+        : {}),
+      ...(routed?.principal ? { principal: routed.principal } : {}),
+    };
     return {
       audienceFloor: createAudienceFloorProvider({
         participants: parent?.chatParticipants,
-        resolvePrincipal: knowledgeGraphPrincipalResolver(
-          this.identityGraph,
-          turnChannelKind(input),
-        ),
+        resolvePrincipal: knowledgeGraphPrincipalResolver(this.identityGraph, channelKind),
         roles: this.audienceRoleSources,
         grants: this.audienceGrants,
         room,
+        ...(principalRoles
+          ? {
+              principalRoles,
+              roleSubjectOf: (participant: ChatParticipant) =>
+                participantRoutingPrincipal(participant, channelKind, sender),
+              ...(routed?.principal ? { ownerRoleSubject: routed.principal } : {}),
+            }
+          : {}),
       }),
     };
   }

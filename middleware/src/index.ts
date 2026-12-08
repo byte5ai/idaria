@@ -177,6 +177,7 @@ import {
   ManagementRouter,
   BASE_MODULE_TOOL_NAMES,
   emitterOf,
+  setPrincipalRoles,
   setRoleMembership,
   setRoomAccess,
   setTeamRoomAccess,
@@ -7147,8 +7148,14 @@ async function main(): Promise<void> {
     // Spec 2042 §5.3 — availability entries `role:<key>` are answered by the
     // same registry, from the Conductor's role snapshot (every router asks it).
     setRoleMembership(conductorWiring.roleMembership.hasRole);
-    // ADR 0424 — and access-scope group bindings, from the same snapshot.
+    // ADR 0424 — and access-scope group bindings and the audience floor's
+    // role source, from the same snapshot: one membership source.
     accessScopeMembershipRef.current = conductorWiring.roleMembership.membership;
+    // Installed once the snapshot has loaded: before that every lookup is
+    // partial and would close the floor of every shared room for the boot.
+    void conductorWiring.roleMembership
+      .whenLoaded()
+      .then(() => setPrincipalRoles(conductorWiring.roleMembership.rolesOf));
     targetedBindingLookup = (principalIds, channelType) =>
       conductorWiring.channelBindingStore.getMany(principalIds, channelType);
     // #478 — plugin-borne workflow templates: hand the composite catalog's

@@ -49,6 +49,11 @@ export class RoleMembershipSnapshot {
   /** Roles whose last lookup was partial or failed (ADR 0130). */
   private incomplete: ReadonlySet<string> = new Set();
   private loaded = false;
+  private markLoaded: () => void = () => undefined;
+  /** ADR 0424 — settles once the first load has completed. */
+  private readonly firstLoad = new Promise<void>((resolve) => {
+    this.markLoaded = resolve;
+  });
   private timer: ReturnType<typeof setInterval> | undefined;
   private running: Promise<void> | undefined;
   private again = false;
@@ -61,6 +66,12 @@ export class RoleMembershipSnapshot {
     if (parsed?.kind !== 'user') return false;
     return this.members.get(roleKey.trim())?.has(parsed.userId) === true;
   };
+
+  /** ADR 0424 — resolves once the snapshot has been loaded once, so a reader
+   *  that treats "not loaded" as an outage can be installed after it. */
+  whenLoaded(): Promise<void> {
+    return this.firstLoad;
+  }
 
   /**
    * ADR 0424 — the same question as {@link hasRole}, answering `unknown`
@@ -150,5 +161,6 @@ export class RoleMembershipSnapshot {
     this.members = next;
     this.incomplete = incomplete;
     this.loaded = true;
+    this.markLoaded();
   }
 }
