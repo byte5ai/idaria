@@ -216,6 +216,7 @@ async function start(): Promise<Harness> {
   app.use(
     '/api/v1/auth',
     createAuthRouter({
+      whitelist: { isAllowed: () => true }, // the stub IdP vouches; the allow-list is not under test here
       registry,
       userStore,
       signingKey: KEY,

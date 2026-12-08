@@ -8,7 +8,7 @@ import {
   type SessionRevocation,
   type SessionVerdict,
 } from './sessionRevocation.js';
-import type { EmailWhitelist } from './whitelist.js';
+import { passesAllowList, type EmailWhitelist } from './whitelist.js';
 
 export const SESSION_COOKIE = 'idaria_session';
 
@@ -72,8 +72,8 @@ export function sessionFailureStatus(code: SessionFailureCode): 401 | 403 | 503 
  * accessor (`operatorAuthAccessor.ts`), the channel WebSocket upgrade and
  * `POST /renew` can never drift apart on what "a valid operator session"
  * means. In order: verify the JWT against `signingKey`, apply the
- * Entra-whitelist gate (local-provider sessions skip it — see the doc comment
- * below), then ask the revocation guard whether the account still vouches for
+ * allow-list gate (every provider but `local` — see the doc comment below),
+ * then ask the revocation guard whether the account still vouches for
  * the session.
  */
 export async function evaluateSessionToken(
@@ -94,9 +94,10 @@ async function verifyAndGate(
   }
   try {
     const claims = await verifySession(token, deps.signingKey);
-    // Whitelist gate applies only to OIDC-managed identities. Local
-    // users rely on the users-table status (checked by the revocation step).
-    if (claims.provider === 'entra' && !deps.whitelist.isAllowed(claims.email)) {
+    // The allow-list gates every provider but `local`, whose users rely on
+    // the users-table status (checked by the revocation step). A provider
+    // added later is gated too, so it fails closed (#2653).
+    if (!passesAllowList((email) => deps.whitelist.isAllowed(email), claims.provider, claims.email)) {
       return {
         ok: false,
         code: 'auth.not_whitelisted',
@@ -145,7 +146,8 @@ export async function applyRevocation(
  * Gate for /api/v1/* routes (except /api/v1/auth/*).
  *
  * Per-provider authorisation rules:
- *   - **entra** (and any future OIDC plugin): the email must be on the
+ *   - **entra**, and every provider that is not `local`, including one added
+ *     later (`passesAllowList`, #2653): the email must be on the
  *     `ADMIN_ALLOWED_EMAILS` whitelist. The whitelist decides who may hold an
  *     Entra session at all; the OIDC callback also upserts a `users` row for
  *     every Entra sign-in, and that row carries the revocation state below.
@@ -160,7 +162,7 @@ export async function applyRevocation(
  * when the cookie expires.
  *
  * Strict: missing/invalid/expired/revoked cookie → 401. Whitelist-rejected
- * (Entra path only) → 403. Revocation lookup failed → 503 (an outage, so the
+ * (every provider but `local`) → 403. Revocation lookup failed → 503 (an outage, so the
  * UI does not sign the operator out). Admin UI redirects to /login on 401.
  *
  * Public-path bypass (post-deploy 2026-05-14 hotfix): OB-106 mounted

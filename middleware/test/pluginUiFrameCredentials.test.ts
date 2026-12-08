@@ -84,6 +84,7 @@ before(async () => {
   app.use(
     '/api/v1/auth',
     createAuthRouter({
+      whitelist: { isAllowed: () => false },
       registry,
       userStore: {
         count: async () => 1,

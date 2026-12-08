@@ -185,6 +185,15 @@ void describe('ADR 0424 — the kernel’s answers', () => {
     assert.equal((await unlisted.authority.forOriginator(PLUGIN, 'hr.absences', { accountUserId: ACCOUNT })).outcome, 'refused');
   });
 
+  void it('applies the allow-list to an account of any provider but local (#2653)', async () => {
+    const other = kernel({ accounts: { [ACCOUNT]: { ...admin, provider: 'oidc' } }, allow: [] });
+    assert.equal((await other.authority.forOriginator(PLUGIN, 'hr.absences', { accountUserId: ACCOUNT })).outcome, 'refused');
+    const listed = kernel({ accounts: { [ACCOUNT]: { ...admin, provider: 'oidc' } } });
+    assert.equal((await listed.authority.forOriginator(PLUGIN, 'hr.absences', { accountUserId: ACCOUNT })).outcome, 'held');
+    const local = kernel({ accounts: { [ACCOUNT]: { ...admin, provider: 'local' } }, allow: [] });
+    assert.equal((await local.authority.forOriginator(PLUGIN, 'hr.absences', { accountUserId: ACCOUNT })).outcome, 'held');
+  });
+
   void it('lets no binding carry a run for an originator who no longer stands (§9)', async () => {
     const bound = 'user:erika.musterfrau@example.com';
     const erika: AccountRecord = { id: ACCOUNT, email: 'erika.musterfrau@example.com', provider: 'local', status: 'active' };

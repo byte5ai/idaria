@@ -173,9 +173,11 @@ export interface AdminAllowlistWarningInput {
 /**
  * Whether an empty `ADMIN_ALLOWED_EMAILS` is worth warning about (OM-92).
  *
- * The allowlist only gates the Entra/OAuth path — `EntraProvider` is the sole
- * consumer. `LocalPasswordProvider` authenticates against the users table and
- * never consults it. The boot log nevertheless announced "every sign-in will
+ * The allowlist gates every sign-in provider but `local` (`passesAllowList`,
+ * #2653); today that is `entra` alone, so the warning keys on it. A provider
+ * added later must join this check, or an empty list refuses its sessions
+ * with no boot warning. `LocalPasswordProvider` authenticates against the
+ * users table and never consults the list. The boot log nevertheless announced "every sign-in will
  * 403 until the secret is set" on every desktop start, where the registry two
  * screens further down reports `1 active: local`. A beta tester read that as a
  * broken install and went looking for a secret that does not apply to them.

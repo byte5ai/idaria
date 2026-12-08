@@ -471,8 +471,8 @@ working across it:
   an unscoped trigger let one principal push messages into another tenant's
   conversation on demand. The operator HTTP router stays deliberately
   cross-tenant, stated once as `OPERATOR_SCOPE`. Precisely: it sits behind
-  `requireAuth`, which verifies the session JWT and, for Entra sessions, the
-  `ADMIN_ALLOWED_EMAILS` whitelist — it checks neither role nor tenant, so
+  `requireAuth`, which verifies the session JWT and, for every provider but
+  `local` (§10k), the `ADMIN_ALLOWED_EMAILS` whitelist — it checks neither role nor tenant, so
   the gate is "any valid operator session", not "operators-only" as an
   earlier draft of this entry claimed.
 
@@ -6007,7 +6007,7 @@ wired into every plugin-context factory
 `ToolPluginRuntime` and `DefaultChannelRegistry`).
 `hasValidSession(cookieHeader)` reuses `evaluateSessionToken` — the EXACT
 SAME session-verification logic `requireAuth` runs (same cookie name, same
-signing key, same Entra-whitelist rule) — extracted into
+signing key, same whitelist rule for every provider but `local`) — extracted into
 `middleware/src/auth/requireAuth.ts` so there is exactly one code path that
 decides session validity, never two that can drift apart.
 `adminKeysRouter.ts` applies this as router-level middleware ahead of every
@@ -6474,7 +6474,7 @@ so no WebSocket is ever allocated for it. An unregistered path is `404`.
 
 - **Channel routes** (`register`, reached by plugins only through
   `CoreApi.registerWebSocket`) authenticate with `requireAuth`'s own
-  `evaluateSessionToken`: same signing key, same Entra-whitelist gate, same
+  `evaluateSessionToken`: same signing key, same whitelist gate (every provider but `local`), same
   server-side revocation guard (§10k), same status mapping
   (`auth.not_whitelisted` → 403, a revoked session → 401 plus one log line,
   a failed revocation lookup → 503, anything else → 401). A
@@ -7200,6 +7200,23 @@ such a token is tied to its row by its sign-in time (`auth_time`) instead. The
 row it was minted for existed at that moment, so a row created in a later
 second is a re-creation and does not vouch for it. Its first renewal stamps
 the id of the row that renewal verified, and from then on the id decides.
+
+**The allow-list gate (#2653).** Before the revocation check,
+`evaluateSessionToken` applies `ADMIN_ALLOWED_EMAILS` to every session whose
+provider is not `local`: `passesAllowList` (`auth/whitelist.ts`) exempts
+`local` by name and gates everything else, `entra` and any provider added
+later, so a new sign-in provider fails closed (403 `auth.not_whitelisted`)
+until its people are on the list. The OIDC callback (`routes/auth.ts`)
+applies the same helper before it writes a `users` row or mints a session,
+whatever the provider checked itself: an address off the list gets 401
+`auth.unknown_user` and nothing is stored. A refused callback answers with
+the code only; the provider's message, which can name the address, goes to
+the server log. Before #2653 the gate named `entra` alone,
+and a further provider would have reached admin and operator routes without
+it. The tool-access authority (`accessScopes/toolAuthority.ts`, ADR 0424)
+judges an account's standing with the same helper, so the two cannot
+disagree. `local` accounts stay governed by their `users` row, which only an
+admin creates (ADR 0113).
 
 **Where it is checked.** `evaluateSessionToken` (`auth/requireAuth.ts`), after
 the signature and the whitelist gate, asks `SessionRevocationGuard.check`
