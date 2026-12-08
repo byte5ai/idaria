@@ -2,9 +2,12 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-08
+- **Amended:** 2026-12-08, version 2 (#2669): exactly once through evaluation marks, a
+  reconciliation pass and a unique key (section 1, section 6, residual risks). Planned in
+  version 1 as its follow-up; no new record.
 - **Deciders:** Owner (Marcel Wege), variant B of issue #2638, and the eight open points
   of the draft decided on 2026-12-08 (at-most-once in version 1, ids/status/scalars only,
   sticky channel origin, the bounds below); idaria maintainers.
@@ -166,11 +169,32 @@ starts nothing. That covers the known double call of `notifyRunEnded` in the
 expire-versus-cancel race without a schema change (transaction-scoped locks only, as the
 pooled database requires). Version 1 needs **no migration**.
 
-A run that ended while the process died between the commit and the hook is **not
-evaluated**: its follow-up never starts, and nothing records that it was missed. A
-reconciliation pass (an evaluation mark on the source run, a unique key, a short catch-up
-window like the outbound webhooks') is a later change with its own migration; it is named
-as a follow-up below, not decided here.
+In version 1 a run that ended while the process died between the commit and the hook was
+**not evaluated**: its follow-up never started, and nothing recorded that it was missed.
+
+**Exactly once (version 2, #2669, conductor migration 0020).** The follow-up named in
+version 1 is in place:
+
+- **Evaluation marks on the source run.** Before it evaluates, the router claims the run
+  (`follow_ups_claimed_at`); after every target was evaluated it marks the run done
+  (`follow_ups_evaluated_at`). A second `notifyRunEnded` call does not get the claim and
+  does nothing, so a bound hit is no longer reported twice. A target that fails
+  unexpectedly leaves the run unmarked.
+- **Reconciliation pass.** Every process looks once a minute for runs that ended
+  `completed` or `failed` in the last **24 hours** (the outbound webhooks' window), are not
+  marked done, and have no claim or one older than 5 minutes, and evaluates them like the
+  hook. It leaves a run alone for 30 seconds after its end, the hook's time.
+- **Unique key on the follow-up.** `triggerSource.targetWorkflowId` is written, and a
+  unique partial index on (`sourceRunId`, `targetWorkflowId`) of `workflow` runs is the
+  second line behind the lookup under the advisory lock. An evaluation that runs again
+  after a lost claim starts only the targets still missing.
+- Runs that had ended before the migration count as evaluated; nothing is caught up from
+  version 1.
+
+A caught-up evaluation reads the target as it is when it runs: its active version, and
+whether it is enabled. This is the one case where a target enabled after the source run
+ended can still be started (within the 24 hours, and only for an evaluation that was
+lost).
 
 ### 2. Loop protection
 
@@ -305,8 +329,9 @@ before.
   row; ADR-0250 does not apply.
 - In the spirit of ADR-0251 (a missed cron slot expires), an ending that found its target
   disabled, without an active version or not yet published **is not caught up** when the
-  target is enabled or published later. Version 1 also does not catch up an evaluation
-  lost to a process kill (section 1).
+  target is enabled or published later. An evaluation lost to a process kill is caught up
+  within 24 hours (version 2, section 1); it is the evaluation that is caught up, not a
+  refused or suppressed start.
 - A cron slot that expired produced no run, so nothing follows it.
 - Enabling a workflow never starts it for runs that ended before.
 
@@ -388,9 +413,13 @@ trigger for a disabled or missing workflow starts nothing and is logged) are kep
     such a graph.
   - The publish-time cycle check sees active versions only. Two publishes at the same time
     can close a cycle; the run-time chain check then stops it at the first repeat.
-  - Version 1 is at most once: an evaluation lost to a process kill between the commit and
-    the hook starts nothing, and no log line says so. The chain stops silently until the
-    reconciliation follow-up lands.
+  - Exactly once only within the 24-hour window (version 2): an evaluation lost while no
+    process ran for longer than that is not caught up. An evaluation that runs again after
+    a lost claim can report a cycle or depth hit a second time on the target's incident.
+    A caught-up evaluation can start a target that was enabled after the source run ended
+    (section 1). The marks are per source run, not per target: when one target fails
+    unexpectedly, the next evaluation looks at every target again, and a target that was
+    rate-limited or disabled the first time can start then.
   - The rate bound is per pair. Many targets behind one busy source multiply the load; the
     depth bound and each workflow's own step budget are the limit then.
 - ⚪ **Neutral:** Follow-up runs emit the outbound webhooks like every run, with
@@ -398,8 +427,8 @@ trigger for a disabled or missing workflow starts nothing and is logged) are kep
 - ⚪ **Neutral:** The run view (ADR-0417) should show the source run of a follow-up and the
   follow-ups of a run; both are read from `triggerSource`.
 - ⚪ **Neutral:** Follow-ups: a record for a label set on runs (number from the
-  coordinator); a reconciliation pass for lost evaluations, with its migration; the note in
-  Spec 005.
+  coordinator); the note in Spec 005. The reconciliation pass landed as version 2
+  (#2669, conductor migration 0020).
 
 ## Pros and Cons of the Options
 
@@ -417,7 +446,8 @@ trigger for a disabled or missing workflow starts nothing and is logged) are kep
 - 🟢 Keeps one path for channel starts and one set of origin rules.
 - 🟢 Leaves the delegation question of `agent` to a decision of its own.
 - 🔴 New surface: trigger fields, three bounds, a sticky origin.
-- 🔴 Version 1 is at most once; a lost evaluation is not caught up.
+- 🔴 Version 1 was at most once; version 2 (#2669) catches a lost evaluation up within 24
+  hours, at the cost of a migration and a periodic pass.
 - 🔴 Agent output cannot cross until runs carry labels.
 
 ### C — Wire all three

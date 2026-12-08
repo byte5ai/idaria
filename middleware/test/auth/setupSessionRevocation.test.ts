@@ -121,6 +121,7 @@ describe('the first admin created by the wizard is signed in past the revocation
     app.use(
       '/api/v1/auth',
       createAuthRouter({
+        whitelist: { isAllowed: () => false },
         registry,
         userStore,
         signingKey: KEY,

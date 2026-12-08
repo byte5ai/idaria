@@ -99,6 +99,10 @@ Die Daten stehen oben in der Datei (`WORKFORCE`).
 | Runde | Facilitator | alle, Teams | Archetyp `facilitator` |
 | Otto | IT-Betrieb | Rolle `it`, Teams | deaktiviert |
 
+Die drei Rollen sind Gruppen (ADR 0424): der Seed legt `vertrieb`, `buchhaltung` und `it` über die
+Conductor-Rollenrouten an (`seed-roles.mjs`), je mit fiktiven Mitgliedern (`…@example.com`) und
+dem lokalen Admin aus `dev.env`. Ohne Gruppe erreicht `role:<key>` niemanden.
+
 Rückfrage-Freigaben: Karen → Paul (`full`), Karen → Jonas (`aggregate`, Kontext nur `existence`),
 Mira → Jonas (`redacted`, nur Teams, 20/Tag), Mira → Paul (`full`), Lea → Karen (`redacted`,
 Kontext `none`). Plugin-Freigaben nimmt der Seed aus dem, was der Kernel installiert hat;

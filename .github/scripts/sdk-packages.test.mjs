@@ -18,6 +18,7 @@ import {
   distTagFor,
   fileListProblems,
   interpretView,
+  isVersionConflict,
   manifestProblems,
 } from './sdk-packages.mjs';
 
@@ -172,4 +173,16 @@ test('a pull request that changes sources or consumer fields must raise the vers
   assert.deepEqual(bumpProblems({ dir, changed: [`${dir}/package.json`, `${dir}/test/a.test.ts`, `${dir}/README.md`], basePkg, headPkg: devOnly }), []);
   // A package that is new in the change has nothing to compare with.
   assert.deepEqual(bumpProblems({ dir, changed: src, basePkg: null, headPkg: same }), []);
+});
+
+test('isVersionConflict recognises the npm E409 on a staged or published version', () => {
+  const stderr = 'npm error code E409\nnpm error 409 Conflict - Cannot publish over previously staged version 0.3.32';
+  assert.equal(isVersionConflict({ stderr }), true);
+  assert.equal(isVersionConflict({ stderr: 'You cannot publish over the previously published versions: 0.3.32.' }), true);
+});
+
+test('isVersionConflict leaves every other publish error alone', () => {
+  assert.equal(isVersionConflict({ stderr: 'npm error code E403\nnpm error 403 Forbidden' }), false);
+  assert.equal(isVersionConflict({ stderr: 'npm error code ENEEDAUTH' }), false);
+  assert.equal(isVersionConflict({}), false);
 });

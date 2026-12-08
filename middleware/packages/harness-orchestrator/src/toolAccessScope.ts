@@ -22,6 +22,7 @@ import type { AccessScopeHolding, AccessScopeRefusalReason, NativeToolHandler } 
 
 import type { CallAudience, ReaderIdentity, RunOriginator, UnattendedRunKind } from './callAudience.js';
 import { currentAgentTurnAccess, turnContext } from './turnContext.js';
+import { runGeneratorInStore } from './generatorInStore.js';
 import { accessScopeLabelCapability, type LabelSet } from './discretion/labels.js';
 import { addTurnLabels } from './discretion/turnLabels.js';
 import type { AccessScopeAllowance } from './discretion/flowRule.js';
@@ -94,6 +95,46 @@ export function runWithCallAudience<T>(audience: CallAudience, fn: () => T): T {
 /** The audience a run entry point stated around the current call, if any. */
 export function statedRunAudience(): CallAudience | undefined {
   return runAudiences.getStore();
+}
+
+/**
+ * ADR 0424 §4 — the account a web session was minted for (`users.id`, session
+ * claim `uid`), bound to the session's User-Cluster id (`idaria_user_id`).
+ * The kernel's web chat routes state it around the turn they start. A web
+ * chat turn's reader is this account, an administrator when it is active and
+ * stands; the turn's own user id is the cluster id, another namespace that
+ * names no account. The account counts only for the turn whose user id is
+ * this cluster id, so asynchronous work that starts later under the same
+ * context inherits nothing. Module-private, like {@link runAudiences}: not
+ * part of the turn scope plugins read.
+ */
+export interface WebSessionAccount {
+  /** `users.id` of the session's account. */
+  readonly accountId: string;
+  /** The session's User-Cluster id, the web turn's `userId`. */
+  readonly clusterId: string;
+}
+
+const webSessionAccounts = new AsyncLocalStorage<WebSessionAccount | null>();
+
+/** Kernel only (the web chat routes): run `fn` for the session's account. A
+ *  session that names none states none, so nothing from an enclosing scope
+ *  carries over. */
+export function runAsWebSessionAccount<T>(account: WebSessionAccount | undefined, fn: () => T): T {
+  return webSessionAccounts.run(account ?? null, fn);
+}
+
+/** Kernel only: {@link runAsWebSessionAccount} for a stream, every step. */
+export function runGeneratorAsWebSessionAccount<T>(
+  account: WebSessionAccount | undefined,
+  make: () => AsyncIterable<T>,
+): AsyncGenerator<T> {
+  return runGeneratorInStore<WebSessionAccount | null, T>(webSessionAccounts, account ?? null, make);
+}
+
+/** Kernel only: the web session's account stated around the current call. */
+export function currentWebSessionAccount(): WebSessionAccount | undefined {
+  return webSessionAccounts.getStore() ?? undefined;
 }
 
 /** Whom the current call is for, by the kernel's records; `undefined`: nobody. */

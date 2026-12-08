@@ -12,12 +12,14 @@ import type { ConductorRunError } from '../src/conductor/runError.js';
 import { ConductorRunStore, type RunAdmission, type RunTriggerKind } from '../src/conductor/runStore.js';
 import { ConductorWorkflowCompletionRouter } from '../src/conductor/workflowCompletionRouter.js';
 import { pgWorkflowTriggerLedger } from '../src/conductor/workflowTriggerLedger.js';
+import { PgWorkflowTriggerEvaluationMarks } from '../src/conductor/workflowTriggerMarks.js';
 import { ConductorWorkflowStore } from '../src/conductor/workflowStore.js';
 
-// ADR 0435 — the at-most-once rule of version 1 and the rate bound, against a real
+// ADR 0435 — one follow-up per (source run, target) and the rate bound, against a real
 // Postgres: transaction-scoped advisory locks, the lookup of a follow-up by
-// `trigger_source->>'sourceRunId'`, and the count of the pair's recent starts. No
-// migration: everything reads the existing `conductor_runs` columns.
+// `trigger_source->>'sourceRunId'`, and the count of the pair's recent starts. #2669 —
+// conductor migration 0020: the evaluation marks, the reconciliation pass, the unique
+// key, the single target query, and the indexes rebuilt without `is_dry_run`.
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'conductorWorkflowTrigger',
@@ -74,7 +76,7 @@ describe('workflow trigger (pg)', { skip: !pgAvailable }, () => {
 
   /** An intake and a reminder that follows it, plus a router whose executor only
    *  writes the run (the drive is not under test here). */
-  async function setup() {
+  async function setup(opts: { marks?: boolean } = {}) {
     const slugs = new Map<string, string>();
     const intake = await publish(() => ({
       entryStepId: 'read', steps: [{ id: 'read', kind: 'action', actionId: 'noop' }], transitions: [],
@@ -87,7 +89,8 @@ describe('workflow trigger (pg)', { skip: !pgAvailable }, () => {
     const router = new ConductorWorkflowCompletionRouter({
       workflowStore: {
         // Only this test's workflows: the shared database may hold others.
-        list: async () => (await workflowStore.list()).filter((w) => w.id === reminder.id),
+        listWorkflowTriggerTargets: async (slug: string) =>
+          (await workflowStore.listWorkflowTriggerTargets(slug)).filter((t) => t.workflow.id === reminder.id),
         getVersion: (id) => workflowStore.getVersion(id),
         getById: (id) => workflowStore.getById(id),
       },
@@ -105,6 +108,17 @@ describe('workflow trigger (pg)', { skip: !pgAvailable }, () => {
         },
       } as never,
       ledger: pgWorkflowTriggerLedger,
+      ...(opts.marks
+        ? {
+            marks: new PgWorkflowTriggerEvaluationMarks(pool),
+            // Only this test's runs: the shared database may owe others.
+            loadRun: async (id: string) => {
+              const run = await runStore.get(id);
+              return run?.workflowVersionId === intake.versionId ? run : null;
+            },
+            limits: { reconcileGraceMs: 0 },
+          }
+        : {}),
       incidents: { async onStartWithoutRun(_wf: unknown, _kind: unknown, error: ConductorRunError) { incidents.push(error.code); } } as never,
     });
     return { intake, reminder, router, incidents };
@@ -165,5 +179,111 @@ describe('workflow trigger (pg)', { skip: !pgAvailable }, () => {
     );
     const later = await router.onRunEnded(await endedIntakeRun(intake.versionId));
     assert.equal(later.started.length, 1);
+  });
+
+  /** An intake run whose terminal row is committed, as `notifyRunEnded` sees it. */
+  async function committedEnd(intakeVersionId: string, endedAgo = '1 minute') {
+    const run = await endedIntakeRun(intakeVersionId);
+    await pool.query(
+      `UPDATE conductor_runs SET status = 'completed', ended_at = now() - $2::interval WHERE id = $1`,
+      [run.id, endedAgo],
+    );
+    return (await runStore.get(run.id))!;
+  }
+
+  async function marksOf(runId: string) {
+    const { rows } = await pool.query<{ claimed: boolean; evaluated: boolean }>(
+      `SELECT follow_ups_claimed_at IS NOT NULL AS claimed, follow_ups_evaluated_at IS NOT NULL AS evaluated
+         FROM conductor_runs WHERE id = $1`,
+      [runId],
+    );
+    return rows[0];
+  }
+
+  it('lists the targets of a source in one query, from active versions only', async () => {
+    const { intake, reminder } = await setup();
+    const targets = await workflowStore.listWorkflowTriggerTargets(intake.slug);
+    assert.deepEqual(targets.map((t) => t.workflow.id), [reminder.id]);
+    assert.equal(targets[0]!.graph.triggers?.[0]?.kind, 'workflow');
+    // A new active version without the trigger is no target any more.
+    await workflowStore.createOrPublish({
+      slug: reminder.slug, name: reminder.slug, enable: true,
+      graph: { entryStepId: 'notify', steps: [{ id: 'notify', kind: 'action', actionId: 'noop' }], transitions: [] },
+    });
+    assert.deepEqual(await workflowStore.listWorkflowTriggerTargets(intake.slug), []);
+  });
+
+  it('refuses a second follow-up of one source run on one target by the unique key', async () => {
+    const { intake, reminder } = await setup();
+    const source = { sourceRunId: randomUUID(), sourceWorkflowId: intake.id, targetWorkflowId: reminder.id };
+    const insert = () => pool.query(
+      `INSERT INTO conductor_runs (workflow_version_id, status, context, trigger_kind, trigger_source)
+       VALUES ($1, 'running', '{}'::jsonb, 'workflow', $2::jsonb)`,
+      [reminder.versionId, JSON.stringify(source)],
+    );
+    await insert();
+    await assert.rejects(insert(), (err: { code?: string; constraint?: string }) =>
+      err.code === '23505' && err.constraint === 'conductor_runs_workflow_follow_up_uniq');
+  });
+
+  it('claims an evaluation once, marks it done, and lets a stale claim be taken over', async () => {
+    const { intake } = await setup();
+    const marks = new PgWorkflowTriggerEvaluationMarks(pool);
+    const run = await committedEnd(intake.versionId);
+    assert.equal(await marks.claim(run.id, 60_000), true);
+    assert.equal(await marks.claim(run.id, 60_000), false, 'a fresh claim holds');
+    assert.equal(await marks.claim(run.id, 0), true, 'a stale claim is taken over');
+    await marks.markEvaluated(run.id);
+    assert.equal(await marks.claim(run.id, 0), false, 'a done evaluation is never claimed again');
+    const owed = await marks.listOwed({ windowMs: 3_600_000, graceMs: 0, staleMs: 0, limit: 200 });
+    assert.ok(!owed.includes(run.id));
+  });
+
+  it('owes no evaluation for a cancelled run, a run inside the grace or one past the window', async () => {
+    const { intake } = await setup();
+    const marks = new PgWorkflowTriggerEvaluationMarks(pool);
+    const cancelled = await committedEnd(intake.versionId);
+    await pool.query(`UPDATE conductor_runs SET status = 'cancelled' WHERE id = $1`, [cancelled.id]);
+    const fresh = await committedEnd(intake.versionId, '1 second');
+    const old = await committedEnd(intake.versionId, '25 hours');
+    const owed = await marks.listOwed({ windowMs: 24 * 3_600_000, graceMs: 30_000, staleMs: 300_000, limit: 200 });
+    for (const id of [cancelled.id, fresh.id, old.id]) assert.ok(!owed.includes(id), id);
+  });
+
+  it('marks the evaluation done in the hook and starts nothing twice from the pass', async () => {
+    const { intake, reminder, router } = await setup({ marks: true });
+    const run = await committedEnd(intake.versionId);
+    const results = await Promise.all([router.onRunEnded(run), router.onRunEnded(run)]);
+    assert.equal(results.reduce((n, r) => n + r.started.length, 0), 1);
+    assert.deepEqual(await marksOf(run.id), { claimed: true, evaluated: true });
+    await router.reconcile();
+    assert.deepEqual(await followUpsOf(reminder.id), [{ source: run.id }]);
+  });
+
+  it('catches up an ending whose hook never ran (process kill)', async () => {
+    const { intake, reminder, router } = await setup({ marks: true });
+    const run = await committedEnd(intake.versionId);
+    assert.ok((await router.reconcile()) >= 1);
+    assert.deepEqual(await followUpsOf(reminder.id), [{ source: run.id }]);
+    assert.deepEqual(await marksOf(run.id), { claimed: true, evaluated: true });
+    // A late hook call after the pass starts nothing.
+    const late = await router.onRunEnded(run);
+    assert.equal(late.started.length + late.skipped.length, 0);
+    assert.equal((await followUpsOf(reminder.id)).length, 1);
+  });
+
+  it('rebuilt the partial indexes without is_dry_run (#2640)', async () => {
+    const { rows } = await pool.query<{ indexname: string; indexdef: string }>(
+      `SELECT indexname, indexdef FROM pg_indexes
+        WHERE schemaname = current_schema() AND tablename = 'conductor_runs'`,
+    );
+    const names = rows.map((r) => r.indexname);
+    for (const name of [
+      'conductor_runs_running_idx', 'conductor_runs_terminal_ended_idx', 'conductor_runs_cancelled_ended_idx',
+      'conductor_runs_follow_ups_owed_idx', 'conductor_runs_workflow_follow_up_uniq', 'conductor_runs_workflow_rate_idx',
+    ]) {
+      assert.ok(names.includes(name), name);
+    }
+    assert.ok(rows.every((r) => !r.indexdef.includes('is_dry_run')));
   });
 });

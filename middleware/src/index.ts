@@ -44,6 +44,7 @@ import { adminTokenThrottleWarnings, createAdminTokenThrottle } from './routes/a
 import { parseClientAddressPolicy } from './auth/clientAddress.js';
 import { createMemoryPurgeRouter } from './routes/memoryPurge.js';
 import { createPluginDataService } from './platform/pluginDataService.js';
+import { buildEvidenceIndex } from './platform/pluginDataMigrationScan.js';
 import { createPluginDataPreviewTokens } from './platform/pluginDataPreviewToken.js';
 import { hasSqlData } from './platform/pluginDataInventory.js';
 import type { ObjectDeleter } from './platform/pluginDataPurge.js';
@@ -56,7 +57,7 @@ import {
   PostgresGeneratedObjectStore,
   type GeneratedObjectStore,
 } from './services/generatedObjects.js';
-import { FILE_LINK_RENEWAL_SERVICE_NAME, GENERATED_OBJECTS_SERVICE_NAME } from '@idaria/plugin-api';
+import { FILE_LINK_RENEWAL_SERVICE_NAME, GENERATED_OBJECTS_SERVICE_NAME, personPathForm } from '@idaria/plugin-api';
 import { createFileLinkRenewalRegistry } from './services/fileLinkRenewal.js';
 import { createFileLinkRenewRouter } from './routes/fileLinkRenew.js';
 import { createMemoryPromoteRouter } from './routes/memoryPromote.js';
@@ -664,6 +665,8 @@ import { createScopeConversationReaders } from './accessScopes/conversationReade
 import { createLazyAccessScopeGrantStore } from './accessScopes/accessScopeGrantStore.js';
 import { createLazyPublicPathGrantStore } from './platform/publicPathGrantStore.js';
 import { createLazyKernelCapabilityGrantStore } from './platform/pluginKernelCapabilityGrantStore.js';
+import { createLazyPersonDataDeclarationStore } from './platform/personDataDeclarationStore.js';
+import { createPluginPersonDataLayer } from './services/pluginPersonDataPurge.js';
 import { createLazyDirectMessageGrantStore } from './channels/operatorDirectSend/grantStore.js';
 import { createLazySendLogStore } from './channels/operatorDirectSend/sendLog.js';
 import type { DirectSendsPurge, TurnUploadsPurge } from './services/memoryPurgeUser.js';
@@ -1150,6 +1153,11 @@ async function main(): Promise<void> {
   // (write), the install service (purge on uninstall) and the ingest (prune
   // on update). Late-bound like the two above.
   const kernelCapabilityGrantStore = createLazyKernelCapabilityGrantStore(() =>
+    serviceRegistry.get<Pool>('graphPool'),
+  );
+  // ADR 0426 — plugins' person-data declarations: written by both runtimes at
+  // activation, read by the user purge. Late-bound like the stores above.
+  const personDataDeclarationStore = createLazyPersonDataDeclarationStore(() =>
     serviceRegistry.get<Pool>('graphPool'),
   );
   // ADR 0424 — operator bindings of plugins' access scopes. One store for the
@@ -2512,6 +2520,8 @@ async function main(): Promise<void> {
     // published by a plugin THIS runtime activates, ~600 lines below where the
     // runtime is built, so a store bound here would be permanently null.
     sqlGrantStore,
+    // ADR 0426 — the person-data declaration, stored before `activate()`.
+    personDataDeclarationStore,
     // ADR-0407 — kernel capabilities a plugin runs without an agent.
     kernelCapabilityGrantStore,
     // ADR-0420 — narrowed to the declaration at activation.
@@ -2725,6 +2735,8 @@ async function main(): Promise<void> {
     installedRegistry,
     sqlGrantStore,
     builtInOptOuts,
+    // ADR 0426 D2 — a declared table is evidence (e); the purge deletes the rows.
+    personDataDeclarations: personDataDeclarationStore,
     memoryStore: () => serviceRegistry.get<MemoryStore>('memoryStore'),
     objectStore: () => serviceRegistry.get<ObjectDeleter>('tigrisStore'),
     // Only Teams attachment files are deleted with `teams_attachments` rows.
@@ -5615,6 +5627,44 @@ async function main(): Promise<void> {
       ...(syncDurableRules ? { syncDurableRules } : {}),
       processMemory: () => serviceRegistry.get<ProcessMemoryService>('processMemory'),
       generatedObjects,
+      // ADR 0426 — the plugin layer of a user purge: declared plugin tables and
+      // the kernel's declarations for teams_* / dev_*, with the attachment
+      // files behind teams_attachments; and declared per-person memory paths.
+      ...(graphPool
+        ? {
+            pluginPersonData: createPluginPersonDataLayer({
+              pool: graphPool,
+              declarations: personDataDeclarationStore,
+              knownPlugins: () =>
+                pluginCatalog.list().flatMap((entry) => {
+                  const sql = entry.plugin.permissions_summary.sql;
+                  return sql ? [{ id: entry.plugin.id, ledger: sql.ledger }] : [];
+                }),
+              // D6 outside the prefix: ADR 0425's migration-file evidence.
+              evidence: () => buildEvidenceIndex(pluginCatalog),
+              objectStore: () => attachmentStore.store,
+              objectKeyPrefix: config.TEAMS_ATTACHMENT_KEY_PREFIX,
+            }),
+          }
+        : {}),
+      pluginPersonPaths: async () =>
+        graphPool
+          ? (await personDataDeclarationStore.list()).paths
+          : // Without Postgres the installed manifests are the only record (D2).
+            pluginCatalog.list().flatMap((entry) =>
+              installedRegistry.has(entry.plugin.id)
+                ? (entry.plugin.permissions_summary.person_data?.person_paths ?? []).flatMap((template) => {
+                    const form = personPathForm(template);
+                    return form ? [{ pluginId: entry.plugin.id, template, form }] : [];
+                  })
+                : [],
+            ),
+      accountAadObjectIds: async (accountIds) => {
+        const users = purgeSessionUserStore;
+        if (!users) return [];
+        const records = await Promise.all(accountIds.map((id) => users.findById(id)));
+        return records.flatMap((user) => (user?.provider === 'entra' ? [user.providerUserId] : []));
+      },
     }),
   );
 
@@ -7665,6 +7715,7 @@ async function main(): Promise<void> {
         registry: providerRegistry,
         userStore,
         signingKey: sessionSigningKey,
+        whitelist: emailWhitelist,
         // ADR 0424 §13 — the scopes the signed-in account holds.
         accessScopesOf: (session) =>
           listHeldScopes(
@@ -9723,6 +9774,7 @@ async function main(): Promise<void> {
     // idaria#838 — channels that declare `permissions.sql` get the grant
     // check and kernel-run migrations of ADR-0050, like the tool runtime.
     sqlGrantStore,
+    personDataDeclarationStore,
     // ADR-0407 — and the operator grants of kernel capabilities.
     kernelCapabilityGrantStore,
     directMessageGrantStore,

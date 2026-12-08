@@ -57,6 +57,44 @@ export interface MemoryPurgeCounts {
   workflowMessages?: number;
   /** ADR 0417 — result rows that changed under every purge pass and were not written. */
   workflowRowsSkipped?: number;
+  /** ADR 0426 — the plugin layer of a user purge. Planned: matching rows;
+   *  deleted: rows deleted plus rows anonymised. No value and no pseudonym is
+   *  ever part of these counts. */
+  pluginRows?: number;
+  pluginRowsAnonymized?: number;
+  /** Per plugin and table: the action and the rows (planned or done). */
+  pluginTables?: ReadonlyArray<{
+    readonly pluginId: string;
+    readonly table: string;
+    readonly action: 'delete' | 'anonymize';
+    readonly rows: number | null;
+    readonly withdrawn?: boolean;
+  }>;
+  /** Declared tables the purge skipped (contested, a column missing, …). */
+  pluginUnreachable?: ReadonlyArray<{ readonly pluginId: string; readonly table: string; readonly reason: string }>;
+  /** Plugins whose tables nobody declared (`plugin_data_undeclared`). */
+  pluginUndeclared?: ReadonlyArray<{ readonly pluginId: string; readonly tables: number }>;
+  /** Counts of the plan that failed (`plugin_count_failed`): plugin, table
+   *  and SQLSTATE class only. The delete still ran these tables. */
+  pluginCountFailed?: ReadonlyArray<{ readonly pluginId: string; readonly table: string; readonly sqlStateClass: string }>;
+  /** Plugins whose current declaration was not stored yet: the purge used
+   *  the stored one, which may be older or missing
+   *  (`plugin_data_declarations_pending`). */
+  pluginDeclarationsPending?: readonly string[];
+  /** Catalog plugins whose ledger D6 could not read, with the SQLSTATE class
+   *  only (`plugin_ledger_unreadable`). */
+  pluginLedgerUnreadable?: ReadonlyArray<{ readonly pluginId: string; readonly sqlStateClass: string }>;
+  /** The catalog's migration evidence could not be read
+   *  (`plugin_evidence_unavailable`). */
+  pluginEvidenceUnavailable?: true;
+  /** Object-store files behind the rows (`teams_attachments`), and how many
+   *  stayed (outside the prefix, still referenced, delete failed). A count,
+   *  never the keys: they carry conversation ids. */
+  pluginFiles?: number;
+  pluginFilesLeft?: number;
+  /** Declared per-person memory paths of plugins (part of `scratch`).
+   *  Deleted: set only after the scratch step deleted them. */
+  pluginMemoryPaths?: number;
 }
 
 export interface MemoryPurgeAuditStart {

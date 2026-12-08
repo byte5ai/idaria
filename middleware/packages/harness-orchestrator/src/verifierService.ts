@@ -205,6 +205,14 @@ export class VerifierService implements ChatAgent {
       log: this.log,
       agent: opts.orchestrator.agentId,
       offeredToolNames: () => opts.orchestrator.offeredToolNames(),
+      // ADR 0424 — HR records for the readers of the checked pass only.
+      // Feature-detected like `host`: a stand-in orchestrator without them
+      // verifies without HR records.
+      takeVerificationContext: (input) => opts.orchestrator.takeVerificationContext?.(input),
+      ...(typeof opts.orchestrator.scopedHrReader === 'function'
+        ? { scopedHrReader: () => opts.orchestrator.scopedHrReader() }
+        : {}),
+      keepVerificationLabels: (input, labels) => opts.orchestrator.keepVerificationLabels?.(input, labels),
     });
     this.turnHookRegistry = opts.turnHookRegistry;
     this.locale = opts.locale;
@@ -478,7 +486,7 @@ export class VerifierService implements ChatAgent {
       return deliverWithoutRetry();
     }
 
-    const secondVerdict = await this.judge.verdictFor(runId, input, retry.result, retry.egress);
+    const secondVerdict = await this.judge.verdictFor(runId, input, retry.result, retry.egress, retryInput);
     // `enforce` never gets `undefined` (an unverifiable retry is
     // `privacy_shield`); kept for the type.
     if (secondVerdict === undefined) return deliverWithoutRetry();

@@ -96,9 +96,12 @@ void describe('ADR 0424 — whom a turn’s tool calls are for', () => {
   });
 
   void it('names the web account, the 1:1 sender and an API key run', async () => {
+    // The turn's user id is the session's User-Cluster id; the account is the
+    // `users.id` the chat route stated (`sessionAccountId`).
     const web = callAudienceForTurn({
       input: { userMessage: 'q', userId: 'kg-1', origin: { channelType: 'http', scope: { kind: 'personal', userId: 'kg-1' } } } as unknown as ChatTurnInput,
-      accountUserId: ACCOUNT,
+      accountUserId: 'kg-1',
+      sessionAccount: { accountId: ACCOUNT, clusterId: 'kg-1' },
       routedPrincipal: 'user:a@example.com',
     });
     assert.deepEqual(web.kind === 'readers' ? await web.readers() : undefined, [{ accountUserId: ACCOUNT, principal: 'user:a@example.com' }]);
@@ -180,6 +183,15 @@ void describe('ADR 0424 — the kernel’s answers', () => {
     assert.equal((await off.authority.forOriginator(PLUGIN, 'hr.absences', { accountUserId: ACCOUNT })).outcome, 'refused');
     const unlisted = kernel({ accounts: { [ACCOUNT]: admin }, allow: [] });
     assert.equal((await unlisted.authority.forOriginator(PLUGIN, 'hr.absences', { accountUserId: ACCOUNT })).outcome, 'refused');
+  });
+
+  void it('applies the allow-list to an account of any provider but local (#2653)', async () => {
+    const other = kernel({ accounts: { [ACCOUNT]: { ...admin, provider: 'oidc' } }, allow: [] });
+    assert.equal((await other.authority.forOriginator(PLUGIN, 'hr.absences', { accountUserId: ACCOUNT })).outcome, 'refused');
+    const listed = kernel({ accounts: { [ACCOUNT]: { ...admin, provider: 'oidc' } } });
+    assert.equal((await listed.authority.forOriginator(PLUGIN, 'hr.absences', { accountUserId: ACCOUNT })).outcome, 'held');
+    const local = kernel({ accounts: { [ACCOUNT]: { ...admin, provider: 'local' } }, allow: [] });
+    assert.equal((await local.authority.forOriginator(PLUGIN, 'hr.absences', { accountUserId: ACCOUNT })).outcome, 'held');
   });
 
   void it('lets no binding carry a run for an originator who no longer stands (§9)', async () => {

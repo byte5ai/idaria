@@ -18,6 +18,27 @@ only in turns of an agent that keeps them from its model (`upload_ingest: off`).
 `not_found`, with the value the turn recorded) and `list` is empty. A plugin that switches over
 every `TurnUploadReadFailure` or release reason adds the case.
 
+## 1.137.0 — 2026-12-08
+
+Additive (ADR 0426): the declaration a user purge reaches plugin data through. A plugin lists
+every table it owns and per table the person keys and what happens to a matching row; the
+kernel stores the declaration at activation and executes it itself, also after an uninstall.
+No runtime API: nothing a plugin calls changes.
+
+- `SqlPermission.tables` (`permissions.sql.tables`): `SqlTableDeclaration` with `name` and
+  `person` — `none`, or `PersonRowDeclaration` (`keys`, `action: delete | anonymize`, `set`,
+  `free_text`). A key (`PersonKeyDeclaration`) names a `column`, an optional `json_path` (object
+  keys, at most one `*` array step) and a `form` from `PERSON_IDENTITY_FORMS`; `channel` narrows
+  a `channel_user_id` key. `set` replaces a column by `null`, `{ value }` or `pseudonym`
+  (`PersonColumnReplacement`); every key column needs an entry under `anonymize`.
+- `MemoryPermission` (the shape of `permissions.memory`), new member `person_paths`: path
+  templates of per-person files inside the plugin's own trees with one `{form}` placeholder.
+- One reader for kernel and plugin contract tests: `parseSqlTablesDeclaration`,
+  `parsePersonPathsDeclaration`, `personPathForm`, with their limits
+  (`PERSON_DATA_IDENTIFIER_PATTERN`, `PERSON_DATA_MAX_TABLES`, …). A problem is reported
+  (`PersonDataDeclarationIssue`), never repaired; the kernel refuses to activate a plugin whose
+  declaration has one. A kernel before 1.137.0 ignores both keys.
+
 ## 1.136.0 — 2026-12-08
 
 Additive (#2598, ADR 0432): the model view of a server-rendered answer.

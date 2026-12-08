@@ -88,6 +88,7 @@ describe('auth router ?return= handling', () => {
     app.use(
       '/api/v1/auth',
       createAuthRouter({
+        whitelist: { isAllowed: () => true }, // the stub IdP vouches; the allow-list is not under test here
         registry,
         userStore: userStore as unknown as UserStore,
         signingKey: new TextEncoder().encode('k'.repeat(64)),

@@ -35,6 +35,7 @@ import {
 } from '../auth/sessionJwt.js';
 import type { SessionRevocation } from '../auth/sessionRevocation.js';
 import type { UserStore } from '../auth/userStore.js';
+import { passesAllowList, type EmailWhitelist } from '../auth/whitelist.js';
 import type { SecretVault } from '../secrets/vault.js';
 import {
   endSessionsOnLogout,
@@ -58,6 +59,12 @@ interface AuthDeps {
   registry: ProviderRegistry;
   userStore: UserStore;
   signingKey: Uint8Array;
+  /**
+   * `ADMIN_ALLOWED_EMAILS`. The OIDC callback applies it to every provider
+   * but `local` before it writes a `users` row or mints a session (#2653),
+   * whatever the provider itself checked.
+   */
+  whitelist: Pick<EmailWhitelist, 'isAllowed'>;
   /** Public-facing base URL (scheme+host, no trailing slash). */
   publicBaseUrl: string;
   /** Where to send users after successful login if no ?return. */
@@ -332,9 +339,19 @@ export function createAuthRouter(deps: AuthDeps): Router {
       pendingState,
     });
     if (result.outcome === 'error') {
-      res.status(httpForAuthErrorCode(result.code)).send(
-        `auth.${result.code}: ${result.message}`,
-      );
+      // The provider's message can name the address or echo IdP text: it
+      // goes to the server log only, the browser gets the code.
+      console.warn(`[auth] ${provider.id} sign-in refused: auth.${result.code}: ${result.message}`);
+      res.status(httpForAuthErrorCode(result.code)).send(`auth.${result.code}`);
+      return;
+    }
+    // The allow-list gates every provider but `local`, here as well as on
+    // every request (`passesAllowList`, #2653): an address that is not on it
+    // gets no `users` row and no session, whether or not the provider
+    // checked the list itself.
+    if (!passesAllowList((email) => deps.whitelist.isAllowed(email), provider.id, result.email)) {
+      console.warn(`[auth] ${provider.id} sign-in refused: auth.unknown_user (address not on the allow-list)`);
+      res.status(httpForAuthErrorCode('unknown_user')).send('auth.unknown_user');
       return;
     }
 

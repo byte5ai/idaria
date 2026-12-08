@@ -31,3 +31,26 @@ export class EmailWhitelist {
     return this.allowed.size;
   }
 }
+
+/**
+ * The one sign-in provider the allow-list does not gate: `local` accounts are
+ * governed by their `users` row (status, password, session version), which an
+ * admin creates by hand (ADR 0113). Every other provider, `entra` and any
+ * provider added later, is gated, so a new provider fails closed until its
+ * people are on `ADMIN_ALLOWED_EMAILS` (#2653).
+ */
+export const ALLOW_LIST_EXEMPT_PROVIDER = 'local';
+
+/**
+ * Whether an account of `provider` with `email` passes the allow-list. The
+ * single rule behind the session gate (`requireAuth.ts`) and the tool-access
+ * authority (`accessScopes/toolAuthority.ts`), so they cannot disagree on
+ * which providers it covers.
+ */
+export function passesAllowList(
+  isAllowed: (email: string) => boolean,
+  provider: string,
+  email: string,
+): boolean {
+  return provider === ALLOW_LIST_EXEMPT_PROVIDER || isAllowed(email);
+}

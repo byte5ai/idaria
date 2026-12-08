@@ -160,6 +160,9 @@ export type ClaimVerdict =
       /** What the withhold rests on. Absent: a check refuted the claim
        *  against evidence ({@link contradictionBasis}). */
       basis?: ContradictionBasis;
+      /** ADR 0424 — the check read records behind an access scope (HR):
+       *  `truth` and `detail` stay in this verdict and are never stored. */
+      scoped?: true;
     }
   | { status: 'unverified'; claim: Claim; reason: string; cause?: UnverifiedCause };
 
@@ -296,6 +299,14 @@ export type VerifierVerdict =
 /** Inputs the pipeline needs to verify one answer. */
 export interface VerifierInput {
   runId: string;
+  /**
+   * ADR 0424 — HR records for this verification, read through the HR
+   * plugin's scoped tool for the readers of the checked turn. Absent: no HR
+   * record is read, and HR claims stay unverified.
+   */
+  hrReader?: {
+    execute(req: { model: string; method: string; positionalArgs: unknown[]; kwargs: Record<string, unknown> }): Promise<unknown>;
+  };
   userMessage: string;
   answer: string;
   /**

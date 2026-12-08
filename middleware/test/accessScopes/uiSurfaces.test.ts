@@ -71,6 +71,7 @@ void describe('ADR 0424 — /auth/me lists the caller’s scopes', () => {
     app.use(
       '/api/v1/auth',
       createAuthRouter({
+        whitelist: { isAllowed: () => false },
         registry: new ProviderRegistry(),
         userStore: {} as never,
         signingKey: key,

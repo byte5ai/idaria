@@ -321,8 +321,8 @@ export class ConductorWebhookSubscriptionStore {
    * Reconciliation pass (issue #437 finding): `notifyRunEnded` fires the dispatcher
    * fire-and-forget AFTER the run's terminal status is already committed — a process
    * kill in that window loses the webhook permanently, since nothing durable links
-   * "this run ended" to "a delivery row was created" for it. This finds terminal,
-   * non-dry-run runs (within `sinceIso`) that have NO delivery row for a given
+   * "this run ended" to "a delivery row was created" for it. This finds terminal
+   * runs (within `sinceIso`) that have NO delivery row for a given
    * enabled subscription yet, and returns what's missing so the caller can create
    * it. `run_id` (generated from `payload->>'runId'`) is how a delivery is tied back
    * to its run — `createDelivery` always includes `runId` in the payload (see
@@ -357,8 +357,7 @@ export class ConductorWebhookSubscriptionStore {
            ON s.enabled = true
           AND s.event = ('run.' || r.status)
           AND r.ended_at >= s.enabled_since
-        WHERE r.is_dry_run = false
-          AND r.status IN ('completed', 'failed', 'cancelled')
+        WHERE r.status IN ('completed', 'failed', 'cancelled')
           AND r.ended_at >= $1
           AND NOT EXISTS (
                 SELECT 1 FROM conductor_webhook_deliveries d

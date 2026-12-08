@@ -4,11 +4,16 @@
  *
  *   relations             attributed by evidence, under the prefix (dropped)
  *   named_outside_prefix  own evidence, no `plg_` prefix (kept unless included)
+ *                         — a migration file or the plugin's stored
+ *                         person-data declaration (ADR 0426 D2, evidence e)
  *   unattributed          `plg_<folded>_*` without evidence (kept unless included)
  *   contested             may be another plugin's (kept, never includable)
  *   archetype             schema and roles of the plugin (dropped)
  *   kernel_tables         `PLUGIN_OWNED_KERNEL_RELATIONS[id]` (emptied, kept)
  *   memory                the plugin's memory trees (deleted after the commit)
+ *   person_data_declarations  the plugin's rows of
+ *                         `plugin_person_data_declarations` (ADR 0426 D2;
+ *                         deleted in the purge's transaction)
  *
  * Evidence rule (b) counts only the migration files the plugin's own ledger
  * records as applied, read inside the caller's transaction (S1). The memory
@@ -31,6 +36,7 @@ import {
   type AttributionWarning,
   type ContestedRelation,
   type CountedRelation,
+  type DeclarationIndex,
   type IncludableRelation,
 } from './pluginDataAttribution.js';
 import { counted, readArchetypeObjects, readLedger, relationsOf } from './pluginDataCatalogReads.js';
@@ -73,7 +79,10 @@ export type InventoryWarning =
   | AttributionWarning
   | { readonly code: 'memory_unavailable' }
   | { readonly code: 'memory_tree_invalid'; readonly name: string }
-  | { readonly code: 'known_ids_incomplete' };
+  | { readonly code: 'known_ids_incomplete' }
+  /** ADR 0426 D2 — the plugin's newest declaration is not stored yet; a
+   *  purge now would let it be written back after the purge. */
+  | { readonly code: 'declarations_pending' };
 
 /** The memory part, read before the transaction. */
 export interface MemoryReading {
@@ -103,6 +112,10 @@ export interface PluginDataInventory {
   readonly memory: readonly PluginMemoryTree[];
   /** The memory store could not be read: memory is neither listed nor deleted. */
   readonly memory_unavailable: boolean;
+  /** Rows of `plugin_person_data_declarations` the plugin has (tables and
+   *  memory paths, withdrawn ones included; ADR 0426 D2). A purge deletes
+   *  them with the data. */
+  readonly person_data_declarations: number;
   /** Includable relations the operator selected for deletion. */
   readonly include: readonly string[];
   readonly warnings: readonly InventoryWarning[];
@@ -110,6 +123,16 @@ export interface PluginDataInventory {
 
 export interface InventoryContext {
   readonly evidence: EvidenceIndex;
+  /** ADR 0426 D2, evidence (e): shared-schema tables per plugin's stored
+   *  person-data declaration. Absent: no declaration store (no evidence e). */
+  readonly declarations?: DeclarationIndex;
+  /** The same, only rows with a SQL ledger: a plugin's OWN evidence (e).
+   *  Absent: `declarations`. */
+  readonly ownDeclarations?: DeclarationIndex;
+  /** Plugins whose last declaration the lazy store still keeps unwritten
+   *  (`StoredDeclarations.pending`): the purge of such a plugin is refused
+   *  (`plugin_data.declarations_pending`), the preview warns. */
+  readonly declarationsPending?: readonly string[];
   readonly knownIds: readonly string[];
   /** False when a known-id source could not be read. */
   readonly knownIdsComplete: boolean;
@@ -186,6 +209,28 @@ async function readArchetype(
   };
 }
 
+/** ADR 0426 D2 — the declaration table, qualified like `plugin_sql_grants`
+ *  in the purge: the kernel's tables live in the shared schema. */
+export const DECLARATION_TABLE = 'public.plugin_person_data_declarations';
+
+/**
+ * The plugin's rows of {@link DECLARATION_TABLE}, counted inside the caller's
+ * transaction with the predicate the purge deletes by (`plugin_id = $1`, every
+ * row: withdrawn ones and rows the store's reader would skip as malformed).
+ * Preview, digest, audit row and DELETE therefore agree.
+ */
+async function countDeclarationRows(client: PoolClient, pluginId: string): Promise<number> {
+  const present = await client.query<{ ok: boolean }>(
+    `SELECT to_regclass('${DECLARATION_TABLE}') IS NOT NULL AS ok`,
+  );
+  if (present.rows[0]?.ok !== true) return 0;
+  const res = await client.query<{ n: string }>(
+    `SELECT count(*)::bigint AS n FROM ${DECLARATION_TABLE} WHERE plugin_id = $1`,
+    [pluginId],
+  );
+  return Number(res.rows[0]?.n ?? 0);
+}
+
 /** Read the inventory of `pluginId` on a client inside an open transaction. */
 export async function readPluginDataInventory(
   client: PoolClient,
@@ -200,12 +245,15 @@ export async function readPluginDataInventory(
   const ledger = await readLedger(client, ledgerName, archetypeDatabaseNames(pluginId).schema);
   const ownNames = createdBy(evidence, ledger.applied);
   if (ledgerName && ledger.schema === SHARED_SCHEMA) ownNames.add(ledgerName);
-  const publicRows = await relationsOf(client, SHARED_SCHEMA, { names: [...ownNames], prefix });
+  const declared = (ctx.ownDeclarations ?? ctx.declarations)?.get(pluginId) ?? new Set<string>();
+  const publicRows = await relationsOf(client, SHARED_SCHEMA, { names: [...ownNames, ...declared], prefix });
   const attribution = attributeRelations({
     pluginId,
     ownNames,
     ledger: ledgerName,
     evidence: ctx.evidence,
+    ...(ctx.declarations ? { declarations: ctx.declarations } : {}),
+    ownDeclared: declared,
     knownIds: ctx.knownIds,
     isInstalled: ctx.isInstalled,
     relations: await counted(client, SHARED_SCHEMA, publicRows, {
@@ -220,6 +268,7 @@ export async function readPluginDataInventory(
     ...(memory.unavailable ? [{ code: 'memory_unavailable' as const }] : []),
     ...memory.invalid_claims.map((name) => ({ code: 'memory_tree_invalid' as const, name })),
     ...(ctx.knownIdsComplete ? [] : [{ code: 'known_ids_incomplete' as const }]),
+    ...(ctx.declarationsPending?.includes(pluginId) ? [{ code: 'declarations_pending' as const }] : []),
   ];
   return {
     plugin_id: pluginId,
@@ -236,6 +285,7 @@ export async function readPluginDataInventory(
     kernel_tables: await readKernelTables(client, pluginId, ctx),
     memory: memory.trees,
     memory_unavailable: memory.unavailable,
+    person_data_declarations: await countDeclarationRows(client, pluginId),
     include: [...new Set(include)].sort(),
     warnings,
   };
@@ -281,8 +331,10 @@ export function hasSqlData(inv: PluginDataInventory, isInstalled: (id: string) =
 
 /**
  * S1 — what `GET /plugin-data` lists: own-prefix relations, a ledger, an
- * archetype schema or roles, owned kernel rows, memory trees. A package
- * whose only link to data is rule (b) outside its prefix is not listed.
+ * archetype schema or roles, owned kernel rows, memory trees and — ADR 0426
+ * D2 — stored person-data declarations (they outlive the uninstall and go
+ * only with a purge). A package whose only link to data is rule (b) outside
+ * its prefix is not listed.
  */
 export function hasLeftoverData(inv: PluginDataInventory): boolean {
   return (
@@ -292,7 +344,8 @@ export function hasLeftoverData(inv: PluginDataInventory): boolean {
     inv.archetype.schema_exists ||
     inv.archetype.roles.length > 0 ||
     hasKernelRows(inv) ||
-    inv.memory.length > 0
+    inv.memory.length > 0 ||
+    inv.person_data_declarations > 0
   );
 }
 
@@ -318,7 +371,10 @@ export function sqlDataSummary(
 const rowsKey = (r: { rows: number | null; estimated: boolean }): number | string | null =>
   r.estimated ? '~' : r.rows;
 
-const includableKey = (r: IncludableRelation): unknown[] => [r.name, r.kind, rowsKey(r), r.also_prefix_of];
+// `evidence` (ADR 0426 K5 review) is part of the key: an include the operator
+// confirmed for a migration-created table must not carry over to one only a
+// declaration names. Added within `v: 3`, which this change introduces.
+const includableKey = (r: IncludableRelation): unknown[] => [r.name, r.kind, rowsKey(r), r.also_prefix_of, r.evidence];
 
 /**
  * The canonical form a preview token binds. Names, kinds, exact row counts,
@@ -327,7 +383,7 @@ const includableKey = (r: IncludableRelation): unknown[] => [r.name, r.kind, row
  */
 export function canonicalInventory(inv: PluginDataInventory): string {
   return JSON.stringify({
-    v: 2,
+    v: 3,
     id: inv.plugin_id,
     include: inv.include,
     ledger_present: inv.ledger_present,
@@ -343,6 +399,7 @@ export function canonicalInventory(inv: PluginDataInventory): string {
     ],
     kernel_tables: inv.kernel_tables.map((t) => [t.name, rowsKey(t)]),
     memory: inv.memory.map((m) => [m.path, m.claim_record ?? null]),
+    person_data_declarations: inv.person_data_declarations,
   });
 }
 
