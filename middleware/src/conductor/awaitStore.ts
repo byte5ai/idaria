@@ -228,8 +228,12 @@ export class ConductorAwaitStore {
   /**
    * Candidate awaits whose reminder interval has elapsed (and whose deadline has not yet passed).
    * The interval counts from `COALESCE(last_reminder_at, created_at)`, so the FIRST reminder waits a
-   * full interval after the await opened (the holder was already notified at open time) rather than
-   * firing on the next tick.
+   * full interval after the await opened rather than firing on the next tick.
+   *
+   * #2563 — nothing notifies the holder when the await opens: `openHumanAwait` only writes this row,
+   * so the first channel message is this first reminder, and a step without `reminderInterval` is
+   * visible in the operator inbox only. Spec 005 US5 asks for a notification on open; that is
+   * tracked as #2569 and not built yet.
    */
   async listRemindersDue(now: Date): Promise<ConductorAwait[]> {
     const r = await this.pool.query<AwaitRow>(
