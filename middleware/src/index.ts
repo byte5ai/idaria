@@ -38,6 +38,7 @@ import { adminTokenThrottleWarnings, createAdminTokenThrottle } from './routes/a
 import { parseClientAddressPolicy } from './auth/clientAddress.js';
 import { createMemoryPurgeRouter } from './routes/memoryPurge.js';
 import { createPluginDataService } from './platform/pluginDataService.js';
+import { buildEvidenceIndex } from './platform/pluginDataMigrationScan.js';
 import { createPluginDataPreviewTokens } from './platform/pluginDataPreviewToken.js';
 import { hasSqlData } from './platform/pluginDataInventory.js';
 import type { ObjectDeleter } from './platform/pluginDataPurge.js';
@@ -2687,6 +2688,8 @@ async function main(): Promise<void> {
     installedRegistry,
     sqlGrantStore,
     builtInOptOuts,
+    // ADR 0426 D2 — a declared table is evidence (e); the purge deletes the rows.
+    personDataDeclarations: personDataDeclarationStore,
     memoryStore: () => serviceRegistry.get<MemoryStore>('memoryStore'),
     objectStore: () => serviceRegistry.get<ObjectDeleter>('tigrisStore'),
     // Only Teams attachment files are deleted with `teams_attachments` rows.
@@ -5523,6 +5526,8 @@ async function main(): Promise<void> {
                   const sql = entry.plugin.permissions_summary.sql;
                   return sql ? [{ id: entry.plugin.id, ledger: sql.ledger }] : [];
                 }),
+              // D6 outside the prefix: ADR 0425's migration-file evidence.
+              evidence: () => buildEvidenceIndex(pluginCatalog),
               objectStore: () => attachmentStore.store,
               objectKeyPrefix: config.TEAMS_ATTACHMENT_KEY_PREFIX,
             }),

@@ -28,6 +28,7 @@ import {
   type PluginEvidence,
 } from '../src/platform/pluginDataMigrationScan.js';
 import { createPluginDataPreviewTokens, PLUGIN_DATA_PREVIEW_TTL_MS } from '../src/platform/pluginDataPreviewToken.js';
+import { declarationEvidence, unknownNamespaces } from '../src/platform/pluginDataService.js';
 import {
   archetypeDropStatements,
   dropStatements,
@@ -288,6 +289,115 @@ describe('#2574 attribution', () => {
       name: 'plg_acme_foo_bar_stray',
       plugin: '@acme/foo-bar',
     });
+  });
+});
+
+describe('ADR 0426 K5: a stored person-data declaration is evidence (e)', () => {
+  const index: EvidenceIndex = new Map([
+    ['@acme/notes', evidence(null)],
+    ['@acme/notes-x', evidence('plg_acme_notes_x_migrations', ['plg_acme_notes_x_made'])],
+    ['@acme/other', evidence(null, ['made_by_other'])],
+  ]);
+  const known = ['@acme/notes', '@acme/notes-x', '@acme/other', '@acme/rival'];
+  const declarations = new Map<string, ReadonlySet<string>>([
+    // A runtime-created table under the prefix, one outside every prefix,
+    // one another plugin's migration creates, one another plugin declares
+    // too, one under the longer prefix of @acme/notes-x, and a kernel table.
+    ['@acme/notes', new Set(['plg_acme_notes_pages', 'notion_pages', 'made_by_other', 'both_declare', 'plg_acme_notes_x_rows', 'agents'])],
+    ['@acme/rival', new Set(['both_declare', 'plg_acme_notes_theirs'])],
+  ]);
+  const attribute = (relations: CountedRelation[], overrides: Partial<AttributionInput> = {}) =>
+    attributeRelations({
+      pluginId: '@acme/notes',
+      ownNames: new Set(),
+      ledger: null,
+      evidence: index,
+      declarations,
+      knownIds: known,
+      isInstalled: () => false,
+      relations,
+      ...overrides,
+    });
+
+  it('a declared table under the own prefix is attributed, with evidence "declaration"', () => {
+    const a = attribute([table('plg_acme_notes_pages')]);
+    assert.deepEqual(a.relations.map((r) => [r.name, r.evidence]), [['plg_acme_notes_pages', 'declaration']]);
+  });
+
+  it('a migration-created table that is also declared keeps "migration" as its evidence', () => {
+    const a = attribute([table('plg_acme_notes_pages')], { ownNames: new Set(['plg_acme_notes_pages']) });
+    assert.deepEqual(a.relations.map((r) => [r.name, r.evidence]), [['plg_acme_notes_pages', 'migration']]);
+  });
+
+  it('a declared table outside every prefix is named_outside_prefix, never attributed', () => {
+    const a = attribute([table('notion_pages')]);
+    assert.deepEqual(a.relations, []);
+    assert.deepEqual(a.named_outside_prefix.map((r) => r.name), ['notion_pages']);
+  });
+
+  it("a declared table another plugin's migration creates or another plugin declares is contested", () => {
+    const a = attribute([table('made_by_other'), table('both_declare')]);
+    assert.deepEqual(
+      a.contested.map((r) => [r.name, r.reason, r.claimed_by]),
+      [
+        ['both_declare', 'claimed', ['@acme/rival']],
+        ['made_by_other', 'claimed', ['@acme/other']],
+      ],
+    );
+  });
+
+  it('a declaration alone under the longer prefix of another known id is contested (foreign_prefix)', () => {
+    const a = attribute([table('plg_acme_notes_x_rows')]);
+    assert.deepEqual(
+      a.contested.map((r) => [r.name, r.reason, r.claimed_by]),
+      [['plg_acme_notes_x_rows', 'foreign_prefix', ['@acme/notes-x']]],
+    );
+  });
+
+  it("a declared table under an installed plugin's prefix is contested", () => {
+    const a = attribute([table('plg_acme_notes_x_rows')], { isInstalled: (id) => id === '@acme/notes-x' });
+    assert.deepEqual(a.contested.map((r) => [r.name, r.reason]), [['plg_acme_notes_x_rows', 'installed_prefix']]);
+  });
+
+  it("another plugin's declaration of a name under this prefix keeps it out of this inventory", () => {
+    const a = attribute([table('plg_acme_notes_theirs')]);
+    assert.deepEqual([a.relations, a.unattributed, a.named_outside_prefix, a.contested], [[], [], [], []]);
+  });
+
+  it('a declared kernel relation is never attributed and is named in a warning', () => {
+    const a = attribute([table('agents')]);
+    assert.deepEqual([a.relations, a.named_outside_prefix, a.contested], [[], [], []]);
+    assert.deepEqual(a.warnings, [{ code: 'kernel_relation_named', name: 'agents' }]);
+  });
+
+  it('reads evidence (e) from stored rows: shared-schema tables only, every row counted', () => {
+    const { index: ix, rows } = declarationEvidence({
+      tables: [
+        { pluginId: '@acme/notes', table: 'notion_pages', schemaName: null, person: 'none', pluginVersion: '1', position: 0, ledger: null, withdrawn: true },
+        { pluginId: '@acme/arch', table: 'process', schemaName: 'plg_acme_arch', person: 'none', pluginVersion: '1', position: 0, ledger: null, withdrawn: false },
+      ],
+      paths: [{ pluginId: '@acme/notes', template: 'notes/{email}', form: 'email', withdrawn: false }],
+    });
+    assert.deepEqual([...(ix.get('@acme/notes') ?? [])], ['notion_pages'], 'a withdrawn row still counts while the table exists');
+    assert.equal(ix.has('@acme/arch'), false, "a table in the plugin's own schema goes with the schema");
+    assert.deepEqual(Object.fromEntries(rows), { '@acme/notes': 2, '@acme/arch': 1 });
+  });
+
+  it('a plg_ name a known plugin declares is no unknown namespace', () => {
+    const rows = [
+      { kind: 'relation' as const, name: 'plg_gone_declared' },
+      { kind: 'relation' as const, name: 'plg_gone_stray' },
+    ];
+    const left = unknownNamespaces(rows, {
+      knownIds: [],
+      evidence: new Map(),
+      declarations: new Map([['@gone/x', new Set(['plg_gone_declared'])]]),
+    });
+    assert.deepEqual(left.map((r) => r.name), ['plg_gone_stray']);
+  });
+
+  it('the person-data declaration count is part of the canonical inventory', () => {
+    assert.notEqual(inventoryDigest(inventory()), inventoryDigest(inventory({ person_data_declarations: 2 })));
   });
 });
 

@@ -1,8 +1,10 @@
 /**
  * #2574 (ADR 0425, R1) — which shared-schema relations belong to a plugin.
- * Pure: it sees the plugin's own evidence (its ledger and the names its
- * APPLIED migration files create), the catalog's evidence, the known ids and
- * the relations the database has, and decides. No query, no I/O.
+ * Pure: it sees the plugin's own evidence (its ledger, the names its APPLIED
+ * migration files create and — ADR 0426 D2, evidence (e) — the tables its
+ * stored person-data declaration names), the catalog's evidence, the other
+ * plugins' declarations, the known ids and the relations the database has,
+ * and decides. No query, no I/O.
  *
  *   ATTRIBUTED           own evidence, under the plugin's prefix
  *                        `plg_<folded>_`. Dropped by a purge.
@@ -11,7 +13,11 @@
  *                        included by name.
  *   UNATTRIBUTED         under the prefix, no evidence. Kept unless included.
  *   CONTESTED            kept, never includable (fail closed):
- *                        - another catalog plugin's evidence names it too;
+ *                        - another catalog plugin's evidence or another
+ *                          plugin's declaration names it too;
+ *                        - only this plugin's declaration names it and it
+ *                          lies under the LONGER prefix of another known id
+ *                          (ADR 0426 D1: the longest prefix owns a name);
  *                        - a `plg_` name outside this plugin's prefix;
  *                        - under the prefix of an INSTALLED other plugin;
  *                        - outside the prefix while an installed plugin has
@@ -49,7 +55,9 @@ export interface CountedRelation {
 }
 
 export interface AttributedRelation extends CountedRelation {
-  readonly evidence: 'ledger' | 'migration';
+  /** `declaration`: only the plugin's stored person-data declaration names
+   *  it (ADR 0426 D2, evidence (e)). */
+  readonly evidence: 'ledger' | 'migration' | 'declaration';
 }
 
 /** An includable relation: unattributed or named outside the prefix. */
@@ -87,6 +95,15 @@ export function pluginTablePrefix(pluginId: string): string {
   return `${PLUGIN_LEDGER_NAMESPACE}${sanitizedPluginPrefix(pluginId)}_`;
 }
 
+/**
+ * ADR 0426 D2 — evidence (e): per plugin id, the shared-schema tables its
+ * stored person-data declaration names (`plugin_person_data_declarations`,
+ * withdrawn rows included: the relation still exists, the purge still uses
+ * them). Tables in a plugin's own schema (ADR 0166) are not in it: that
+ * schema goes whole.
+ */
+export type DeclarationIndex = ReadonlyMap<string, ReadonlySet<string>>;
+
 export interface AttributionInput {
   readonly pluginId: string;
   /** The plugin's own evidence for this purge: the ledger (when it exists)
@@ -95,6 +112,8 @@ export interface AttributionInput {
   readonly ledger: string | null;
   /** Evidence of every catalog plugin (all files): who else names what. */
   readonly evidence: EvidenceIndex;
+  /** Evidence (e) of every plugin with a stored declaration, this one included. */
+  readonly declarations?: DeclarationIndex;
   /** Every id the kernel knows (catalog, installed, grants, opt-outs, owned kernel tables). */
   readonly knownIds: readonly string[];
   readonly isInstalled: (id: string) => boolean;
@@ -102,12 +121,18 @@ export interface AttributionInput {
   readonly relations: readonly CountedRelation[];
 }
 
-function claimantsOf(name: string, pluginId: string, evidence: EvidenceIndex): string[] {
-  const claimants: string[] = [];
+const NO_DECLARATIONS: DeclarationIndex = new Map();
+const NO_NAMES: ReadonlySet<string> = new Set();
+
+function claimantsOf(name: string, pluginId: string, evidence: EvidenceIndex, declarations: DeclarationIndex): string[] {
+  const claimants = new Set<string>();
   for (const [id, ev] of evidence) {
-    if (id !== pluginId && namesOf(ev).has(name)) claimants.push(id);
+    if (id !== pluginId && namesOf(ev).has(name)) claimants.add(id);
   }
-  return claimants.sort();
+  for (const [id, tables] of declarations) {
+    if (id !== pluginId && tables.has(name)) claimants.add(id);
+  }
+  return [...claimants].sort();
 }
 
 function otherPrefixesOf(name: string, pluginId: string, knownIds: readonly string[]): string[] {
@@ -123,9 +148,11 @@ interface Placement {
 
 function place(rel: CountedRelation, input: AttributionInput, unreadableInstalled: readonly string[]): Placement {
   const { pluginId } = input;
-  const own = input.ownNames.has(rel.name);
+  const declarations = input.declarations ?? NO_DECLARATIONS;
+  const byPackage = input.ownNames.has(rel.name);
+  const own = byPackage || (declarations.get(pluginId) ?? NO_NAMES).has(rel.name);
   const inPrefix = rel.name.startsWith(pluginTablePrefix(pluginId));
-  const claimants = claimantsOf(rel.name, pluginId, input.evidence);
+  const claimants = claimantsOf(rel.name, pluginId, input.evidence, declarations);
   const others = otherPrefixesOf(rel.name, pluginId, input.knownIds);
   const installedOthers = others.filter((id) => input.isInstalled(id));
   if (!own) {
@@ -138,8 +165,15 @@ function place(rel: CountedRelation, input: AttributionInput, unreadableInstalle
   if (installedOthers.length > 0) return { group: 'contested', reason: 'installed_prefix', claimedBy: installedOthers };
   // A name under the LONGER prefix of another known id (`plg_acme_foo_bar_*`
   // for foo vs foo-bar) may be that plugin's even with this plugin's evidence:
-  // never dropped by default, only by an explicit include.
-  if (inPrefix) return others.length > 0 ? { group: 'unattributed', alsoPrefixOf: others } : { group: 'attributed' };
+  // never dropped by default, only by an explicit include. A declaration
+  // alone does not even make it includable: ADR 0426 D1 gives the name to
+  // the longest prefix, and its activation refuses such a declaration.
+  if (inPrefix && others.length > 0) {
+    return byPackage
+      ? { group: 'unattributed', alsoPrefixOf: others }
+      : { group: 'contested', reason: 'foreign_prefix', claimedBy: others };
+  }
+  if (inPrefix) return { group: 'attributed' };
   if (rel.name.startsWith(PLUGIN_LEDGER_NAMESPACE)) return { group: 'contested', reason: 'foreign_prefix', claimedBy: others };
   if (unreadableInstalled.length > 0) {
     return { group: 'contested', reason: 'unreadable_migrations', claimedBy: unreadableInstalled };
@@ -147,10 +181,16 @@ function place(rel: CountedRelation, input: AttributionInput, unreadableInstalle
   return { group: 'outside', alsoPrefixOf: [] };
 }
 
+function evidenceOf(name: string, input: AttributionInput): AttributedRelation['evidence'] {
+  if (name === input.ledger) return 'ledger';
+  return input.ownNames.has(name) ? 'migration' : 'declaration';
+}
+
 export function attributeRelations(input: AttributionInput): Attribution {
   const { pluginId } = input;
   const warnings: AttributionWarning[] = [];
-  for (const name of [...input.ownNames].sort()) {
+  const declared = input.declarations?.get(pluginId) ?? NO_NAMES;
+  for (const name of [...new Set([...input.ownNames, ...declared])].sort()) {
     if (KERNEL_SQL_RELATIONS.has(name)) warnings.push({ code: 'kernel_relation_named', name });
   }
   // Installed plugins whose migrations the scanner cannot read: any name
@@ -167,7 +207,7 @@ export function attributeRelations(input: AttributionInput): Attribution {
     if (KERNEL_SQL_RELATIONS.has(rel.name)) continue;
     const p = place(rel, input, unreadableInstalled);
     if (p.group === 'attributed') {
-      relations.push({ ...rel, evidence: rel.name === input.ledger ? 'ledger' : 'migration' });
+      relations.push({ ...rel, evidence: evidenceOf(rel.name, input) });
     } else if (p.group === 'outside') {
       outside.push({ ...rel, also_prefix_of: [] });
     } else if (p.group === 'unattributed') {

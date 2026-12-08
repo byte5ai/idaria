@@ -40,6 +40,8 @@ interface FakeDb {
   storageKeys: string[];
   /** Keys a kernel row (generated_objects) still references. */
   referenced: string[];
+  /** ADR 0426 D2 — rows of `plugin_person_data_declarations` (absent: no table). */
+  declarationRows?: number;
   log: string[];
   released: unknown[];
 }
@@ -68,11 +70,15 @@ function respond(db: FakeDb, sql: string, values: unknown[] = []): { rows: unkno
   if (count?.[1]) return result([{ n: String(db.relations.get(count[1])?.[1] ?? 0) }]);
   if (sql.includes("to_regclass('public.plugin_sql_grants')")) return result([{ present: true }]);
   if (sql.startsWith('SELECT 1 FROM public.plugin_sql_grants')) return db.grantRow ? result([{}]) : result();
-  if (sql.startsWith('SELECT to_regclass($1)')) return result([{ ok: values[0] === 'public.generated_objects' }]);
-  if (sql.startsWith('SELECT DISTINCT "storage_key" AS k FROM "public"."generated_objects"')) {
+  if (sql.startsWith('SELECT to_regclass($1)')) return result([{ ok: values[0] === '"public"."generated_objects"' }]);
+  if (sql.startsWith('SELECT DISTINCT "storage_key"::text AS k FROM "public"."generated_objects"')) {
     return result(db.referenced.map((k) => ({ k })));
   }
   if (sql.startsWith('SELECT "storage_key" AS k')) return result(db.storageKeys.map((k) => ({ k })));
+  if (sql.includes("to_regclass('plugin_person_data_declarations')")) {
+    return result([{ ok: db.declarationRows !== undefined }]);
+  }
+  if (sql.startsWith('DELETE FROM plugin_person_data_declarations')) return result([], db.declarationRows ?? 0);
   if (sql.startsWith('INSERT INTO admin_audit') && db.failAudit) throw sqlError('XX000');
   if (sql === 'COMMIT' && db.failCommit) throw sqlError('08006');
   if (sql === 'ROLLBACK' && db.failRollback) throw sqlError('08006');
@@ -386,6 +392,29 @@ describe('#2574 plugin data purge procedure', () => {
     assert.equal(await codeOf(purgePluginData(t.deps, { pluginId: 'x', include: [], digest, actor: ACTOR })), 'plugin_data.outcome_unknown');
     assert.ok(t.db.released[0] instanceof Error);
     assert.deepEqual(t.memory.deleted, []);
+  });
+
+  it('ADR 0426 D2: deletes the plugin\'s person-data declarations after the audit row, before COMMIT, and reports them', async () => {
+    const t = setup();
+    t.db.declarationRows = 3;
+    const digest = await t.digest();
+    const result = await purgePluginData(t.deps, { pluginId: 'x', include: [], digest, actor: ACTOR });
+    const log = t.db.log;
+    const audit = at(log, (s) => s.startsWith('INSERT INTO admin_audit'));
+    const remove = at(log, (s) => s.startsWith('DELETE FROM plugin_person_data_declarations'));
+    const commit = log.indexOf('COMMIT');
+    assert.ok(audit > 0 && audit < remove && remove < commit, log.join('\n'));
+    assert.equal(result.person_data_declarations_deleted, 3);
+    const followup = log.find((s) => s.startsWith('pool: INSERT INTO admin_audit'));
+    assert.ok(followup, 'the follow-up audit row is written');
+  });
+
+  it('ADR 0426 D2: without the declaration table nothing is deleted there and the count is 0', async () => {
+    const t = setup();
+    const digest = await t.digest();
+    const result = await purgePluginData(t.deps, { pluginId: 'x', include: [], digest, actor: ACTOR });
+    assert.ok(!t.db.log.some((s) => s.startsWith('DELETE FROM plugin_person_data_declarations')));
+    assert.equal(result.person_data_declarations_deleted, 0);
   });
 
   it('teams_attachments: TRUNCATE in the transaction; only prefixed, unreferenced files after the commit', async () => {

@@ -7,6 +7,10 @@
  * Table existence and columns are checked here, at plan time, and not at
  * activation: a table a plugin creates at runtime does not exist before its
  * first run. A missing table is skipped without a note (nothing to erase).
+ *
+ * D6 knows a plugin's tables by its `plg_` prefix or schema and — through
+ * ADR 0425's evidence (b), the migration files its ledger records as applied
+ * — by name outside every prefix (channel-teams' `teams_question_cards`).
  */
 
 import type { PoolClient } from 'pg';
@@ -19,7 +23,9 @@ import { archetypeDatabaseNames } from '../platform/archetypeDatabase.js';
 import { KERNEL_PERSON_DATA_DECLARATIONS, type KernelTableDeclaration } from '../platform/kernelPersonData.js';
 import { KERNEL_SQL_RELATIONS } from '../platform/kernelSqlRelations.js';
 import type { StoredDeclarations } from '../platform/personDataDeclarationStore.js';
-import { PLUGIN_LEDGER_NAMESPACE, sanitizedPluginPrefix } from '../platform/pluginSqlGrants.js';
+import { pluginTablePrefix } from '../platform/pluginDataAttribution.js';
+import { readLedger } from '../platform/pluginDataCatalogReads.js';
+import { SHARED_SCHEMA, createdBy, type EvidenceIndex } from '../platform/pluginDataMigrationScan.js';
 import {
   columnMismatch,
   uniqueIndexRisks,
@@ -29,8 +35,8 @@ import {
   type UniqueRisk,
 } from './pluginPersonDataSql.js';
 
-/** Where unqualified names of a plugin on the shared pool live. */
-export const SHARED_SCHEMA = 'public';
+/** Where unqualified names of a plugin on the shared pool live (ADR 0425's constant). */
+export { SHARED_SCHEMA };
 
 export type UnreachableReason =
   | ColumnMismatch
@@ -123,11 +129,6 @@ function kernelEntries(kernel: Readonly<Record<string, readonly KernelTableDecla
       declaredBy: 'kernel' as const,
     })),
   );
-}
-
-/** The `plg_` prefix of a plugin on the shared pool. */
-export function pluginTablePrefix(pluginId: string): string {
-  return `${PLUGIN_LEDGER_NAMESPACE}${sanitizedPluginPrefix(pluginId)}_`;
 }
 
 /**
@@ -286,31 +287,81 @@ async function grantedPlugins(client: PoolClient): Promise<KnownSqlPlugin[]> {
   return res.rows.map((r) => ({ id: r.plugin_id, ledger: r.ledger }));
 }
 
-/** Plugins with tables (prefix or own schema) that are not declared. */
+/**
+ * ADR 0425 evidence (b) for D6: per catalog plugin, the shared-schema names
+ * the migration files its own ledger records as applied create. Kernel
+ * relations are never a plugin's. Read-only; the ledger read runs in a
+ * savepoint, so a ledger the kernel may not read yields no names.
+ */
+async function appliedMigrationNames(
+  client: PoolClient,
+  evidence: EvidenceIndex | undefined,
+  shared: string,
+): Promise<Map<string, Set<string>>> {
+  const names = new Map<string, Set<string>>();
+  for (const [id, ev] of evidence ?? []) {
+    if (!ev.ledger || ev.files.size === 0) continue;
+    const ledger = await readLedger(client, ev.ledger, archetypeDatabaseNames(id).schema, shared);
+    const created = [...createdBy(ev, ledger.applied)].filter((n) => !KERNEL_SQL_RELATIONS.has(n));
+    if (created.length > 0) names.set(id, new Set(created));
+  }
+  return names;
+}
+
+interface Owner {
+  readonly id: string;
+  readonly prefix: string;
+  readonly schema: string;
+  readonly ledger: string | null;
+}
+
+/**
+ * Whose table a live relation is, for D6: the plugin whose own schema it is
+ * in; in the shared schema the plugin with the LONGEST matching prefix; a name
+ * outside every known prefix belongs to each plugin whose applied migrations
+ * create it (evidence b).
+ */
+function ownersOf(
+  schema: string,
+  name: string,
+  owners: readonly Owner[],
+  migrationNames: ReadonlyMap<string, ReadonlySet<string>>,
+  shared: string,
+): string[] {
+  const bySchema = owners.find((o) => o.schema === schema);
+  if (bySchema) return [bySchema.id];
+  if (schema !== shared) return [];
+  const byPrefix = owners.filter((o) => name.startsWith(o.prefix)).sort((a, b) => b.prefix.length - a.prefix.length)[0];
+  if (byPrefix) return [byPrefix.id];
+  return [...migrationNames].filter(([, names]) => names.has(name)).map(([id]) => id);
+}
+
+/** Plugins with tables (prefix, own schema, or named by their applied
+ *  migrations outside every prefix) that are not declared. */
 function undeclaredPlugins(
   tables: ReadonlySet<string>,
   candidates: ReadonlyMap<string, string | null>,
   declared: ReadonlySet<string>,
   shared: string,
+  migrationNames: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
 ): UndeclaredPlugin[] {
-  const owners = [...candidates.keys()].map((id) => ({
+  const owners: Owner[] = [...candidates.keys()].map((id) => ({
     id,
     prefix: pluginTablePrefix(id),
     schema: archetypeDatabaseNames(id).schema,
     ledger: candidates.get(id) ?? null,
   }));
+  const ledgers = new Map(owners.map((o) => [o.id, o.ledger]));
   const counts = new Map<string, number>();
   for (const key of tables) {
     const dot = key.indexOf('.');
     const schema = key.slice(0, dot);
     const name = key.slice(dot + 1);
-    const owner =
-      owners.find((o) => o.schema === schema) ??
-      (schema === shared
-        ? owners.filter((o) => name.startsWith(o.prefix)).sort((a, b) => b.prefix.length - a.prefix.length)[0]
-        : undefined);
-    if (!owner || name === owner.ledger || declared.has(`${owner.id}|${key}`)) continue;
-    counts.set(owner.id, (counts.get(owner.id) ?? 0) + 1);
+    if (schema === shared && KERNEL_SQL_RELATIONS.has(name)) continue;
+    for (const id of ownersOf(schema, name, owners, migrationNames, shared)) {
+      if (name === ledgers.get(id) || declared.has(`${id}|${key}`)) continue;
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
   }
   return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([pluginId, n]) => ({ pluginId, tables: n }));
 }
@@ -319,6 +370,8 @@ export interface ReachInput {
   readonly stored: StoredDeclarations;
   readonly kernel?: Readonly<Record<string, readonly KernelTableDeclaration[]>>;
   readonly knownPlugins?: readonly KnownSqlPlugin[];
+  /** ADR 0425's evidence of the catalog packages, for D6 outside the prefix. */
+  readonly evidence?: EvidenceIndex;
   /** Defaults to {@link SHARED_SCHEMA}; tests run in a schema of their own. */
   readonly sharedSchema?: string;
 }
@@ -395,5 +448,12 @@ export async function resolvePluginDataReach(client: PoolClient, input: ReachInp
     if (note) freeText.push(note);
   }
   const declared = new Set(entries.map((e) => `${e.pluginId}|${relKey(e.schema, e.table)}`));
-  return { targets, unreachable, undeclared: undeclaredPlugins(tables, candidates, declared, shared), freeText };
+  const migrationNames = await appliedMigrationNames(client, input.evidence, shared);
+  for (const id of migrationNames.keys()) if (!candidates.has(id)) candidates.set(id, input.evidence?.get(id)?.ledger ?? null);
+  return {
+    targets,
+    unreachable,
+    undeclared: undeclaredPlugins(tables, candidates, declared, shared, migrationNames),
+    freeText,
+  };
 }

@@ -14,7 +14,9 @@
  *   3. no object outside the archetype schema may depend on it (S10);
  *   4. the `plugin.data_purge` audit row — inside the transaction, so a
  *      purge that cannot be recorded deletes nothing;
- *   5. object keys collected, then DROP / TRUNCATE / archetype drops;
+ *   5. object keys collected, then DROP / TRUNCATE / archetype drops, then
+ *      the plugin's rows of `plugin_person_data_declarations` (ADR 0426 D2:
+ *      the declaration outlives the uninstall and goes only with the data);
  *   6. COMMIT. A COMMIT that fails is `outcome_unknown`, never "nothing
  *      deleted" (S11).
  *
@@ -121,6 +123,8 @@ export interface PurgeResult {
   /** The memory store could not be read or reached: no tree was deleted. */
   readonly memory_unavailable?: true;
   readonly objects: ObjectDeleteOutcome;
+  /** Rows of `plugin_person_data_declarations` deleted with the data (ADR 0426 D2). */
+  readonly person_data_declarations_deleted: number;
   /** The second audit row (memory and object outcome) could not be written. */
   readonly followup_audit_failed?: true;
 }
@@ -213,7 +217,20 @@ async function writeAuditRow(client: PoolClient, deps: PurgeDeps, req: PurgeRequ
   }
 }
 
-async function runDeletes(client: PoolClient, inv: PluginDataInventory): Promise<void> {
+/** ADR 0426 D2 — the plugin's stored person-data declarations go with its
+ *  data, in the same transaction. Unqualified like the declaration store:
+ *  the table lives where the kernel's search path puts it. */
+async function deleteDeclarations(client: PoolClient, pluginId: string): Promise<number> {
+  const present = await client.query<{ ok: boolean }>(
+    "SELECT to_regclass('plugin_person_data_declarations') IS NOT NULL AS ok",
+  );
+  if (present.rows[0]?.ok !== true) return 0;
+  const res = await client.query('DELETE FROM plugin_person_data_declarations WHERE plugin_id = $1', [pluginId]);
+  return res.rowCount ?? 0;
+}
+
+/** The destructive statements; returns how many declaration rows went. */
+async function runDeletes(client: PoolClient, inv: PluginDataInventory): Promise<number> {
   for (const statement of dropStatements(purgeTargets(inv))) await client.query(statement);
   const truncate = truncateStatement(inv);
   if (truncate) {
@@ -225,6 +242,15 @@ async function runDeletes(client: PoolClient, inv: PluginDataInventory): Promise
     }
   }
   for (const statement of archetypeDropStatements(inv)) await client.query(statement);
+  return deleteDeclarations(client, inv.plugin_id);
+}
+
+/** What the SQL part did, for the after-commit part and the result. */
+interface SqlPart {
+  readonly inv: PluginDataInventory;
+  readonly objects: ObjectKeyPlan;
+  /** Rows of `plugin_person_data_declarations` deleted. */
+  readonly declarations: number;
 }
 
 /** Steps 1–5 on one client. Returns what the after-commit part needs. */
@@ -234,7 +260,7 @@ async function runSqlPart(
   req: PurgeRequest,
   ctx: InventoryContext,
   memory: MemoryReading,
-): Promise<{ inv: PluginDataInventory; objects: ObjectKeyPlan }> {
+): Promise<SqlPart> {
   await takeLocks(client, req.pluginId, ctx);
   if (deps.isInstalled(req.pluginId)) throw new PluginDataPurgeError('plugin_data.installed');
   if (await hasSqlGrantRow(client, req.pluginId)) throw new PluginDataPurgeError('plugin_data.sql_granted');
@@ -251,8 +277,8 @@ async function runSqlPart(
   // The registry is not transactional and not every install path takes the
   // lock: ask again right before anything is dropped (rolls back the audit row).
   if (deps.isInstalled(req.pluginId)) throw new PluginDataPurgeError('plugin_data.installed');
-  await runDeletes(client, inv);
-  return { inv, objects };
+  const declarations = await runDeletes(client, inv);
+  return { inv, objects, declarations };
 }
 
 function asPurgeError(err: unknown, pluginId: string, log: (msg: string) => void): PluginDataPurgeError {
@@ -270,12 +296,12 @@ async function runTransaction(
   req: PurgeRequest,
   ctx: InventoryContext,
   memory: MemoryReading,
-): Promise<{ inv: PluginDataInventory; objects: ObjectKeyPlan }> {
+): Promise<SqlPart> {
   const client = await deps.pool.connect();
   let broken: Error | undefined;
   try {
     await client.query('BEGIN');
-    let part: { inv: PluginDataInventory; objects: ObjectKeyPlan };
+    let part: SqlPart;
     try {
       part = await runSqlPart(client, deps, req, ctx, memory);
     } catch (err) {
@@ -326,7 +352,7 @@ export async function purgePluginData(deps: PurgeDeps, req: PurgeRequest): Promi
     throw new PluginDataPurgeError('plugin_data.known_ids_incomplete');
   }
   const memoryReading = await readPluginMemory(deps.memoryStore(), req.pluginId, deps.log);
-  const { inv, objects: plan } = await runTransaction(deps, req, ctx, memoryReading);
+  const { inv, objects: plan, declarations } = await runTransaction(deps, req, ctx, memoryReading);
 
   const { memory, unavailable } = await deleteMemory(deps, inv);
   const { outcome: objects, keysLeft } = await deleteObjects(deps.objectStore(), plan, deps.log);
@@ -338,12 +364,19 @@ export async function purgePluginData(deps: PurgeDeps, req: PurgeRequest): Promi
     memory,
     ...(unavailable ? { memory_unavailable: true as const } : {}),
     objects,
+    person_data_declarations_deleted: declarations,
   };
   const followup = auditInsertStatement({
     actor: req.actor,
     action: 'plugin.data_purge',
     target: `plugin:${req.pluginId}`,
-    after: { phase: 'after_commit', memory, memory_unavailable: unavailable, objects: { ...objects, keys_left: keysLeft } },
+    after: {
+      phase: 'after_commit',
+      memory,
+      memory_unavailable: unavailable,
+      objects: { ...objects, keys_left: keysLeft },
+      person_data_declarations_deleted: declarations,
+    },
   });
   try {
     await deps.pool.query(followup.text, followup.values);
@@ -354,6 +387,7 @@ export async function purgePluginData(deps: PurgeDeps, req: PurgeRequest): Promi
   deps.log(
     `[plugin-data] purged ${req.pluginId}: ${String(result.dropped.length)} relation(s), ` +
       `${String(result.emptied_kernel_tables.length)} kernel table(s) emptied, archetype ${result.archetype_dropped ? 'dropped' : 'none'}, ` +
+      `${String(declarations)} person-data declaration row(s), ` +
       `memory ${String(memory.deleted.length)} deleted / ${String(memory.failed.length)} failed${unavailable ? ' (store unavailable)' : ''}, ` +
       `objects ${String(objects.deleted)} deleted / ${String(objects.failed)} failed / ${String(objects.not_deleted)} kept / ${String(objects.skipped)} skipped`,
   );

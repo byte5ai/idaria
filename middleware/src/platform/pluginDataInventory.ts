@@ -4,11 +4,16 @@
  *
  *   relations             attributed by evidence, under the prefix (dropped)
  *   named_outside_prefix  own evidence, no `plg_` prefix (kept unless included)
+ *                         — a migration file or the plugin's stored
+ *                         person-data declaration (ADR 0426 D2, evidence e)
  *   unattributed          `plg_<folded>_*` without evidence (kept unless included)
  *   contested             may be another plugin's (kept, never includable)
  *   archetype             schema and roles of the plugin (dropped)
  *   kernel_tables         `PLUGIN_OWNED_KERNEL_RELATIONS[id]` (emptied, kept)
  *   memory                the plugin's memory trees (deleted after the commit)
+ *   person_data_declarations  the plugin's rows of
+ *                         `plugin_person_data_declarations` (ADR 0426 D2;
+ *                         deleted in the purge's transaction)
  *
  * Evidence rule (b) counts only the migration files the plugin's own ledger
  * records as applied, read inside the caller's transaction (S1). The memory
@@ -31,6 +36,7 @@ import {
   type AttributionWarning,
   type ContestedRelation,
   type CountedRelation,
+  type DeclarationIndex,
   type IncludableRelation,
 } from './pluginDataAttribution.js';
 import { counted, readArchetypeObjects, readLedger, relationsOf } from './pluginDataCatalogReads.js';
@@ -103,6 +109,10 @@ export interface PluginDataInventory {
   readonly memory: readonly PluginMemoryTree[];
   /** The memory store could not be read: memory is neither listed nor deleted. */
   readonly memory_unavailable: boolean;
+  /** Rows of `plugin_person_data_declarations` the plugin has (tables and
+   *  memory paths, withdrawn ones included; ADR 0426 D2). A purge deletes
+   *  them with the data. */
+  readonly person_data_declarations: number;
   /** Includable relations the operator selected for deletion. */
   readonly include: readonly string[];
   readonly warnings: readonly InventoryWarning[];
@@ -110,6 +120,11 @@ export interface PluginDataInventory {
 
 export interface InventoryContext {
   readonly evidence: EvidenceIndex;
+  /** ADR 0426 D2, evidence (e): shared-schema tables per plugin's stored
+   *  person-data declaration. Absent: no declaration store (no evidence e). */
+  readonly declarations?: DeclarationIndex;
+  /** Rows of `plugin_person_data_declarations` per plugin id. */
+  readonly declarationRows?: ReadonlyMap<string, number>;
   readonly knownIds: readonly string[];
   /** False when a known-id source could not be read. */
   readonly knownIdsComplete: boolean;
@@ -200,12 +215,14 @@ export async function readPluginDataInventory(
   const ledger = await readLedger(client, ledgerName, archetypeDatabaseNames(pluginId).schema);
   const ownNames = createdBy(evidence, ledger.applied);
   if (ledgerName && ledger.schema === SHARED_SCHEMA) ownNames.add(ledgerName);
-  const publicRows = await relationsOf(client, SHARED_SCHEMA, { names: [...ownNames], prefix });
+  const declared = ctx.declarations?.get(pluginId) ?? new Set<string>();
+  const publicRows = await relationsOf(client, SHARED_SCHEMA, { names: [...ownNames, ...declared], prefix });
   const attribution = attributeRelations({
     pluginId,
     ownNames,
     ledger: ledgerName,
     evidence: ctx.evidence,
+    ...(ctx.declarations ? { declarations: ctx.declarations } : {}),
     knownIds: ctx.knownIds,
     isInstalled: ctx.isInstalled,
     relations: await counted(client, SHARED_SCHEMA, publicRows, {
@@ -236,6 +253,7 @@ export async function readPluginDataInventory(
     kernel_tables: await readKernelTables(client, pluginId, ctx),
     memory: memory.trees,
     memory_unavailable: memory.unavailable,
+    person_data_declarations: ctx.declarationRows?.get(pluginId) ?? 0,
     include: [...new Set(include)].sort(),
     warnings,
   };
@@ -327,7 +345,7 @@ const includableKey = (r: IncludableRelation): unknown[] => [r.name, r.kind, row
  */
 export function canonicalInventory(inv: PluginDataInventory): string {
   return JSON.stringify({
-    v: 2,
+    v: 3,
     id: inv.plugin_id,
     include: inv.include,
     ledger_present: inv.ledger_present,
@@ -343,6 +361,7 @@ export function canonicalInventory(inv: PluginDataInventory): string {
     ],
     kernel_tables: inv.kernel_tables.map((t) => [t.name, rowsKey(t)]),
     memory: inv.memory.map((m) => [m.path, m.claim_record ?? null]),
+    person_data_declarations: inv.person_data_declarations,
   });
 }
 

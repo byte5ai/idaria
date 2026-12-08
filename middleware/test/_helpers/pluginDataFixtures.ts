@@ -33,6 +33,7 @@ export function inventory(overrides: Partial<PluginDataInventory> = {}): PluginD
     kernel_tables: [],
     memory: [],
     memory_unavailable: false,
+    person_data_declarations: 0,
     include: [],
     warnings: [],
     ...overrides,

@@ -31,6 +31,7 @@ import { Pool } from 'pg';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 import { archetypeDatabaseNames, createArchetypeDatabase } from '../src/platform/archetypeDatabase.js';
+import { createPersonDataDeclarationStore } from '../src/platform/personDataDeclarationStore.js';
 import { inventoryDigest } from '../src/platform/pluginDataInventory.js';
 import { PluginDataPurgeError } from '../src/platform/pluginDataPurge.js';
 import { createPluginDataService } from '../src/platform/pluginDataService.js';
@@ -55,6 +56,11 @@ const FREE_TABLE = `notion_like_${RUN}`;
 const GONE = `plg_gone${RUN}_t`;
 const ACTOR = { email: 'op@example.com' };
 const DEV_PLATFORM = '@idaria/dev-platform';
+// ADR 0426 K5 — a removed plugin with no package and no ledger, known only by
+// its stored person-data declaration (a runtime-created table, like notion's).
+const NOTES = `@k5n${RUN}/notes`;
+const NOTES_PAGES = `plg_k5n${RUN}_notes_pages`;
+const NOTES_OUTSIDE = `notes_outside_${RUN}`;
 
 function withUser(url: string, user: string, password: string, database: string): string {
   const u = new URL(url);
@@ -112,6 +118,7 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
       pool: () => admin,
       catalog,
       installedRegistry: installed,
+      personDataDeclarations: createPersonDataDeclarationStore(admin),
       memoryStore: () => memoryStore(memoryDirs),
       objectStore: () => ({
         delete: (key: string) => {
@@ -136,6 +143,7 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
     superuserInDb = new Pool({ connectionString: su.toString(), max: 1 });
     await admin.query(await readFile(join(MIDDLEWARE, 'migrations', '0047_plugin_sql_grants.sql'), 'utf8'));
     await admin.query(await readFile(join(MIDDLEWARE, 'src', 'auth', 'migrations', '0002_admin_audit.sql'), 'utf8'));
+    await admin.query(await readFile(join(MIDDLEWARE, 'migrations', '0149_plugin_person_data_declarations.sql'), 'utf8'));
     // S5 — the real dev-platform DDL, as the kernel's core series creates it.
     for (const file of ['0022_dev_platform.sql', '0023_dev_platform_pipeline.sql', '0024_dev_platform_w3.sql', '0027_dev_platform_triggers.sql']) {
       await admin.query(await readFile(join(MIDDLEWARE, 'migrations', file), 'utf8'));
@@ -403,5 +411,59 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
       assert.equal((await admin.query(`SELECT count(*)::int AS n FROM ${tableName}`)).rows[0]?.n, 0, tableName);
     }
     assert.ok(result.emptied_kernel_tables.includes('dev_job_gates'));
+  });
+  describe('ADR 0426 K5: stored person-data declarations', () => {
+    before(async () => {
+      await admin.query(`CREATE TABLE ${NOTES_PAGES} (id int); INSERT INTO ${NOTES_PAGES} VALUES (1), (2);
+                         CREATE TABLE ${NOTES_OUTSIDE} (id int);`);
+      // Declared by a version that is uninstalled now; one table withdrawn by a later version.
+      await createPersonDataDeclarationStore(admin).record({
+        pluginId: NOTES,
+        pluginVersion: '1.0.0',
+        schemaName: null,
+        ledger: null,
+        tables: [
+          { name: NOTES_PAGES, person: 'none' },
+          { name: NOTES_OUTSIDE, person: 'none' },
+        ],
+        personPaths: ['notes/{email}'],
+      });
+      await createPersonDataDeclarationStore(admin).record({
+        pluginId: NOTES,
+        pluginVersion: '2.0.0',
+        schemaName: null,
+        ledger: null,
+        tables: [{ name: NOTES_PAGES, person: 'none' }],
+        personPaths: ['notes/{email}'],
+      });
+    });
+
+    it('a declared table is evidence (e): under the prefix attributed, outside includable by name, withdrawn alike', async () => {
+      const inv = await service().inventory(NOTES, []);
+      assert.equal(inv.package_missing, true);
+      assert.deepEqual(inv.relations.map((r) => [r.name, r.evidence, r.rows]), [[NOTES_PAGES, 'declaration', 2]]);
+      assert.deepEqual(inv.named_outside_prefix.map((r) => r.name), [NOTES_OUTSIDE], 'withdrawn, but the table exists');
+      assert.equal(inv.person_data_declarations, 3);
+      const listing = await service().listLeftovers();
+      assert.ok(listing.plugins.some((p) => p.plugin_id === NOTES && p.relations === 1), 'a declaring id is a known id');
+      assert.ok(!listing.unknown_namespaces.some((n) => n.name === NOTES_PAGES));
+    });
+
+    it('the purge drops the declared tables and deletes the declaration rows in its transaction', async () => {
+      const svc = service();
+      const include = [NOTES_OUTSIDE];
+      const digest = inventoryDigest(await svc.inventory(NOTES, include));
+      const result = await svc.purge({ pluginId: NOTES, include, digest, actor: ACTOR });
+      assert.deepEqual([...result.dropped], [NOTES_OUTSIDE, NOTES_PAGES].sort());
+      assert.equal(result.person_data_declarations_deleted, 3);
+      const left = await admin.query('SELECT 1 FROM plugin_person_data_declarations WHERE plugin_id = $1', [NOTES]);
+      assert.equal(left.rowCount, 0);
+      const audit = await admin.query<{ before: { person_data_declarations?: number } | null; after: Record<string, unknown> }>(
+        "SELECT before, after FROM admin_audit WHERE action = 'plugin.data_purge' AND target = $1 ORDER BY created_at",
+        [`plugin:${NOTES}`],
+      );
+      assert.equal(audit.rows[0]?.before?.person_data_declarations, 3, 'the audit row names what goes');
+      assert.equal(audit.rows[1]?.after['person_data_declarations_deleted'], 3);
+    });
   });
 });

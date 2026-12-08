@@ -12,6 +12,7 @@ import {
   createPersonDataDeclarationStore,
   type PersonDataDeclarationStore,
 } from '../src/platform/personDataDeclarationStore.js';
+import type { EvidenceIndex } from '../src/platform/pluginDataMigrationScan.js';
 import { PLUGIN_MIGRATION_LOCK_NS } from '../src/platform/pluginMigrations.js';
 import { buildPersonValueSets } from '../src/services/personIdentityValues.js';
 import {
@@ -531,6 +532,71 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
         await holder.query('SELECT pg_advisory_unlock_all()');
         holder.release();
       }
+    });
+  });
+  describe('K5: D6 reads ADR 0425 evidence (b) for tables outside the prefix', () => {
+    const CARDS = '@fixture/cards';
+    const CARDS_LEDGER = 'plg_fixture_cards_migrations';
+    // What ADR 0425's scanner reads from the package: 0001 is applied, 0002 is not.
+    const evidence: EvidenceIndex = new Map([
+      [
+        CARDS,
+        {
+          ledger: CARDS_LEDGER,
+          files: new Map([
+            ['0001_init.sql', { unqualified: new Set(['fixture_question_cards', 'plg_fixture_cards_rows', 'agents']), publicQualified: new Set<string>() }],
+            ['0002_later.sql', { unqualified: new Set(['fixture_later_cards']), publicQualified: new Set<string>() }],
+          ]),
+          ownsDatabase: false,
+          warnings: [],
+        },
+      ],
+    ]);
+    const scoped = (): PersonDataDeclarationStore => ({
+      ...store,
+      list: async () => {
+        const all = await store.list();
+        return { tables: all.tables.filter((t) => t.pluginId === CARDS), paths: [] };
+      },
+    });
+    const layer = () =>
+      createPluginPersonDataLayer({
+        pool,
+        declarations: scoped(),
+        kernelDeclarations: {},
+        evidence: () => Promise.resolve(evidence),
+        objectKeyPrefix: 'teams-attachments',
+        sharedSchema: SCHEMA,
+        log: () => undefined,
+      });
+
+    before(async () => {
+      await pool.query(`
+        CREATE TABLE ${CARDS_LEDGER} (filename text PRIMARY KEY, checksum text);
+        INSERT INTO ${CARDS_LEDGER} (filename, checksum) VALUES ('0001_init.sql', 'x');
+        CREATE TABLE fixture_question_cards (id serial PRIMARY KEY, asked_by text);
+        CREATE TABLE plg_fixture_cards_rows (id serial PRIMARY KEY);
+        CREATE TABLE fixture_later_cards (id serial PRIMARY KEY);
+      `);
+    });
+
+    it('PG: names an undeclared table the applied migrations create outside every prefix; a declared one not', async () => {
+      let plan = await layer().plan(sets);
+      // fixture_question_cards (outside, applied) + plg_fixture_cards_rows (prefix).
+      // Not: the ledger, the unapplied 0002's table, a kernel relation.
+      const mine = (p: PluginDataPlan) => p.undeclared.filter((u) => u.pluginId === CARDS);
+      assert.deepEqual(mine(plan), [{ pluginId: CARDS, tables: 2 }]);
+      await store.record({
+        pluginId: CARDS,
+        pluginVersion: '1.0.0',
+        schemaName: null,
+        ledger: CARDS_LEDGER,
+        tables: [{ name: 'fixture_question_cards', person: { keys: [{ column: 'asked_by', form: 'principal' }], action: 'delete' } }],
+        personPaths: [],
+      });
+      plan = await layer().plan(sets);
+      assert.deepEqual(mine(plan), [{ pluginId: CARDS, tables: 1 }], 'only the prefix table is left');
+      assert.deepEqual(plan.targets.map((t) => t.table), ['fixture_question_cards']);
     });
   });
 });

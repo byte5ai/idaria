@@ -724,7 +724,10 @@ jobs:
           # 978 → 983: ADR 0426 review — +3 pluginPersonDataPurge.pg.test.ts
           # (refused shapes, failed count, busy lock), +2
           # pluginPersonDataArchetype.pg.test.ts (own schema, non-superuser kernel)
-          PG_TEST_FLOOR: '983'
+          # 983 → 986: ADR 0426 K5 — +2 pluginDataPurge.pg.test.ts (a stored
+          # declaration is evidence e; the purge deletes the declaration rows),
+          # +1 pluginPersonDataPurge.pg.test.ts (D6 from ADR 0425 evidence b)
+          PG_TEST_FLOOR: '986'
         run: |
           set -euo pipefail
           shopt -s nullglob
