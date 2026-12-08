@@ -78,14 +78,21 @@ Chosen: **P1** and **S1**.
 
 ### `directoryPeople@1`
 
-The kernel publishes `directoryPeople@1` (`@idaria/plugin-api`, `directoryPeople.ts`) with one
-member, `resolveByEmail(emails)`. It is a frozen facade with exactly that member, bound to the
-calling plugin (ADR-0408); the directory store is not reachable through it.
+The kernel publishes `directoryPeople@1` (`@idaria/plugin-api`, `directoryPeople.ts`) with two
+members, `resolveByEmail(emails)` and `currentTurnPerson()`. It is a frozen facade with exactly
+these members, bound to the calling plugin (ADR-0408); the directory store is not reachable
+through it.
 
 - **Confirm, not browse.** The call takes up to 200 addresses and answers one entry per address
   in the stated order. There is no search by name, no listing, no paging. A plugin learns about
-  a person only what it needs to address them: `personId` (`directory_people.id`), `tenantId`,
-  `objectId` (Entra: the AAD object id) and the display name. Mail and UPN are not echoed.
+  a person only what it needs to address them: `personId` (`directory_people.id`), `tenantId`
+  and `objectId` (Entra: the AAD object id). No display name, mail or UPN is returned: the
+  plugin has the name of the system the address came from, and the directory's spelling of it
+  would be one more attribute to learn by probing.
+- **A daily quota.** A plugin may ask about a bounded number of distinct addresses per day
+  (instance setting `directory_resolve_daily_limit`, default 2000). A call that would exceed it
+  resolves nothing and answers `unavailable: quota_exceeded`. The kernel logs the day's count
+  per plugin.
 - **Matching.** Exact and case-insensitive, after trimming. First on `mail`. Only for an
   address that no person has as mail, on `upn`; the answer says which (`matchedOn`). This is
   the UPN fallback ADR-0300 left open: an account without a mailbox, or one whose sign-in name
@@ -96,16 +103,26 @@ calling plugin (ADR-0408); the directory store is not reachable through it.
   active people; the kernel does not pick), `inactive` (the only match is deprovisioned or
   disabled), `invalid_email`.
 - **The directory may be unable to say.** The whole call answers `unavailable` with a code
-  (`not_declared`, `no_directory`, `never_synced`, `invalid_request`, `failed`) instead of a
+  (`not_declared`, `no_directory`, `never_synced`, `invalid_request`, `quota_exceeded`, `failed`) instead of a
   list of misses. An answer carries `syncedAt`, the last completed sync, because a colleague
   who joined after it is `not_found` until the next one (6 hours, ADR-0300).
 - **Reads the store only.** No Graph call, no call to a channel plugin. A deprovisioning the
   sync has not seen yet is not known here either.
+- **The sender of a turn.** `currentTurnPerson()` answers the active directory person the
+  current turn answers, from the turn's identity as the kernel holds it
+  ([ADR-0409](0409-a-turns-identity-is-the-kernels.md), ADR-0300 "Turns"), or `undefined`
+  outside a turn and for a sender who is no active person. A tool that must know "is this
+  record the sender's" compares `personId`s. It does not compare a channel user id with
+  `objectId` itself: on Teams the sender's channel id is the AAD object id only when the
+  platform states one, and that rule is the kernel's to apply.
 - **Declared.** A plugin asks with `permissions.directory: { resolve: [email] }` in
   `manifest.yaml`; the install step shows it. Without the declaration the service answers
   `not_declared`. There is no separate operator grant: the call confirms membership of an
-  address the plugin already holds and returns ids that are only useful together with a grant
-  that has its own consent
+  address the plugin already holds, returns two ids and no attribute, is bounded per day, and
+  plugins run in the kernel's process today
+  ([ADR-0411](0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md)).
+  **If the Hub opens to third-party publishers, this becomes an operator grant.** Sending to a
+  resolved person has its own consent in any case
   ([ADR-0420](0420-an-operator-process-lets-an-agent-write-to-directory-people-on-an-operator-grant.md)).
   A version that newly declares it needs the update confirmation (reason `adds_directory`).
 - **Logged, not audited per address.** Each call writes one log line (plugin, number of
@@ -165,9 +182,10 @@ with the mapped value in its own JSON type.
 - 🟢 **Good:** The UPN fallback of ADR-0300 exists in one place.
 - 🔴 **Bad:** Four placeholder grammars for a template author to tell apart, and two ways to
   name a person.
-- 🔴 **Bad:** A plugin can test whether an address belongs to an active colleague (200 per
-  call). The declaration makes that visible; nothing limits how often a plugin asks beyond the
-  kernel's general limits.
+- 🔴 **Bad (accepted residual risk):** a plugin can test whether an address belongs to a
+  colleague, 200 per call and up to the daily quota, for example along a naming scheme. From
+  `inactive` it also learns that a person left or was disabled. The declaration makes the
+  access visible, the quota bounds it and the log counts it; it is not prevented.
 - 🔴 **Bad:** People whose business-system address is an alias, or who are guests, do not
   resolve; they end up in the caller's "not found" report.
 - 🔴 **Bad:** The answer is as old as the last sync; a person removed from the tenant an hour
@@ -201,7 +219,8 @@ with the mapped value in its own JSON type.
 
 - 🟢 No id leaves the kernel.
 - 🔴 A plugin also has to recognise the *sender* of a turn as "this employee", and to report
-  unmatched people before it sends anything; both need the answer, not only the send.
+  unmatched people before it sends anything (a dry run, a setup check); both need the answer,
+  not only the send.
 
 ### S1 — Typed value slots
 

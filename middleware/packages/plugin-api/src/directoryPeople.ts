@@ -1,8 +1,8 @@
 /**
  * ADR 0416 — `directoryPeople@1`: a plugin turns mail addresses it already
  * holds (from a system it connects) into people of the kernel's directory
- * (ADR 0300), so it can address them (`operatorDirectSend@1`) or recognise the
- * sender of a turn.
+ * (ADR 0300), so it can address them (`operatorDirectSend@1`), and learns
+ * which directory person the current turn answers.
  *
  * The service confirms addresses; it does not list or search the directory. It
  * reads the kernel's synced `directory_people` only and calls no outside
@@ -20,18 +20,19 @@ export const DIRECTORY_PEOPLE_SERVICE_NAME = 'directoryPeople';
 /** Most addresses one `resolveByEmail` call takes. More is `invalid_request`. */
 export const DIRECTORY_RESOLVE_MAX_EMAILS = 200;
 
-/** A person of the directory, as far as a plugin sees one. */
+/**
+ * A person of the directory, as far as a plugin sees one: two ids and no
+ * attribute. A plugin that needs a name uses the one of the system the
+ * address came from.
+ */
 export interface DirectoryPersonRef {
   /** `directory_people.id`: what `operatorDirectSend@1` takes as recipient.
    *  Stable for the person while the instance keeps the row. */
   readonly personId: string;
   /** The directory's tenant (Entra: the tenant id). */
   readonly tenantId: string;
-  /** The person's id in the source (Entra: the AAD object id). On Teams it is
-   *  the sender's channel user id, so `callerUserRef.id` of a Teams turn can
-   *  be compared with it. */
+  /** The person's id in the source (Entra: the AAD object id). */
   readonly objectId: string;
-  readonly displayName: string;
 }
 
 /** Which stored field an address matched. */
@@ -77,6 +78,9 @@ export type DirectoryUnavailableCode =
   | 'never_synced'
   /** More than {@link DIRECTORY_RESOLVE_MAX_EMAILS} addresses, or no array. */
   | 'invalid_request'
+  /** The plugin asked about more distinct addresses today than the instance
+   *  allows a plugin. Nothing of this call was resolved. */
+  | 'quota_exceeded'
   /** The read failed. */
   | 'failed';
 
@@ -104,4 +108,12 @@ export interface DirectoryPeopleService {
    * {@link DirectoryResolveResult}.
    */
   resolveByEmail(emails: readonly string[]): Promise<DirectoryResolveResult>;
+  /**
+   * The active directory person the current turn answers, as the kernel
+   * holds the turn's identity (ADR 0409); `undefined` outside a turn, for a
+   * sender who is no active directory person, and without the declaration.
+   * A tool compares its `personId` with the person a record belongs to. It
+   * never derives the sender from `callerUserRef` or from model input.
+   */
+  currentTurnPerson(): Promise<DirectoryPersonRef | undefined>;
 }
