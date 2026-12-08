@@ -6,17 +6,22 @@
  * `targetedSend` with `asAgentSlug` stays what it is: a facilitator writes to
  * people of a conversation it moderates. This service is the other ground: the
  * operator granted the calling plugin a policy (which agents, which people,
- * how many messages per person and day, in which hours), and the kernel
- * applies that policy to every send. Nothing in a request widens it.
+ * how many messages, in which hours), and the kernel applies that policy to
+ * every send. Nothing in a request widens it.
  *
  * The kernel publishes the service; no plugin provides it. Declare it as
  * `optional_requires` and ask for the grant with `permissions.direct_messages`
- * in the manifest. A call from inside a model turn is refused
- * (`in_model_turn`): who is written to is decided by deterministic code.
+ * in the manifest.
  *
- * Every outcome is a value; `send` never throws for a refusal, a deferral or
- * an unreachable person. The closed code unions are what a run view or a
- * register view shows, so a new code is a contract change.
+ * The bound is the policy, above all its recipient list. A call from inside a
+ * model turn is refused (`in_model_turn`), but that is a brake against wrong
+ * wiring, not the boundary: code that runs later, or a workflow that feeds a
+ * model's output into an action, is outside a turn. So a caller takes neither
+ * the recipient nor the text from a model's or an agent step's output.
+ *
+ * Every outcome is a value; `send` never throws for one. The closed code
+ * unions are what a run view or a register view shows, so a new code is a
+ * contract change.
  */
 
 /** Service name of the operator direct send (`operatorDirectSend@1`). */
@@ -28,19 +33,8 @@ export const OPERATOR_DIRECT_SEND_MAX_TEXT_LENGTH = 4000;
 /** Longest idempotency key, in characters. */
 export const OPERATOR_DIRECT_SEND_MAX_IDEMPOTENCY_KEY_LENGTH = 200;
 
-/**
- * Where the send came from, as the caller states it. Shown beside the send in
- * the operator's views and stored with it; never read for a decision.
- */
-export interface OperatorDirectSendCorrelation {
-  /** Conductor run the send belongs to. */
-  readonly runId?: string;
-  /** Step of that run. */
-  readonly stepId?: string;
-  /** What the message is about, in the caller's own terms (for example
-   *  `reminder` or `escalation`). At most 64 characters. */
-  readonly purpose?: string;
-}
+/** What a `purpose` may be: 1..64 of `a-z`, `0-9`, `_` and `-`. */
+export const OPERATOR_DIRECT_SEND_PURPOSE_PATTERN = '^[a-z0-9_-]{1,64}$';
 
 export interface OperatorDirectSendRequest {
   /** Slug of the agent that writes. It must be named in the grant and have an
@@ -52,35 +46,56 @@ export interface OperatorDirectSendRequest {
    *  Never a channel user id, a mail address or a principal string. */
   readonly personId: string;
   readonly message: {
-    /** Plain text, 1..{@link OPERATOR_DIRECT_SEND_MAX_TEXT_LENGTH} characters. */
+    /** 1..{@link OPERATOR_DIRECT_SEND_MAX_TEXT_LENGTH} characters. Sent as
+     *  plain text: the channel renders no markup and no mention from it. */
     readonly text: string;
   };
   /**
    * A key the caller derives from what the message is about (for example
-   * `<workflow>:<person>:<day>`). A second request of the same plugin with the
-   * same key sends nothing and answers the first request's outcome with
-   * `replayed: true`, as long as that outcome was `delivered`. Required: a
-   * run that is repeated after a restart must not write twice.
+   * `<workflow>:<person>:<day>`). The kernel reserves it before it sends, so
+   * of two requests of the same plugin with the same key at most one reaches
+   * the channel:
+   *
+   * - the earlier one delivered: `delivered` with `replayed: true`;
+   * - the earlier one is still being sent: `refused: in_flight`;
+   * - the earlier one never finished (the process died while sending):
+   *   `unreachable: outcome_unknown`, for every later request with this key.
+   *   The kernel does not send again; whether the person got the message is
+   *   not known;
+   * - the key was used for another recipient, agent or text:
+   *   `refused: idempotency_conflict`.
+   *
+   * A key whose request ended `deferred`, `refused` or `unreachable` with
+   * another code is free again.
    */
   readonly idempotencyKey: string;
   /**
    * `true` = decide, but send nothing and count nothing: the answer is
    * `would_deliver`, or the refusal or deferral a real send would get from the
    * policy. What only the channel can tell (`app_not_installed`, `blocked`) is
-   * not known to a dry run.
+   * not known to a dry run. A dry run is logged like a send.
    */
   readonly dryRun?: boolean;
-  readonly correlation?: OperatorDirectSendCorrelation;
+  /** What the message is about, in the caller's own terms (`reminder`,
+   *  `escalation`), matching {@link OPERATOR_DIRECT_SEND_PURPOSE_PATTERN}.
+   *  Stored and shown beside the send; never read for a decision. */
+  readonly purpose?: string;
 }
 
-/** Why the kernel sent nothing and a later, unchanged request would not help. */
+/**
+ * Why the kernel sent nothing. `in_flight` and `unavailable` describe the
+ * moment and may differ on a later request; every other code stays until the
+ * request, the grant or the agent's identity changes.
+ */
 export type OperatorDirectSendRefusalCode =
   /** The plugin holds no `direct_messages` grant, or the grant is not in
    *  effect for `channelType`. */
   | 'not_granted'
   /** The grant does not name this agent. */
   | 'agent_not_allowed'
-  /** The grant's recipient list does not contain this person. */
+  /** The grant's recipients do not contain this person. With a recipient
+   *  list this is also the answer for an unknown or inactive person who is
+   *  not on it: the list is checked first. */
   | 'recipient_not_allowed'
   /** The agent has no identity of its own on the channel, or the channel
    *  plugin does not declare that it sends as a named identity. */
@@ -92,17 +107,25 @@ export type OperatorDirectSendRefusalCode =
   /** The same `idempotencyKey` was used with another recipient, agent or
    *  text. */
   | 'idempotency_conflict'
-  /** No directory, no database or no channel plugin for `channelType`. */
+  /** Another request with this `idempotencyKey` is being sent right now. */
+  | 'in_flight'
+  /** No directory, no database, no channel plugin for `channelType`, or the
+   *  policy could not be read. */
   | 'unavailable';
 
-/** Why the kernel sent nothing now; the same request may succeed later. */
+/** Why the kernel sent nothing now; the same request succeeds after
+ *  `notBefore` if nothing else changes. */
 export type OperatorDirectSendDeferralCode =
   /** Outside the hours and days of the grant's delivery window. */
   | 'outside_window'
   /** The person already got as many messages today as the grant allows. */
-  | 'daily_limit';
+  | 'daily_limit'
+  /** The grant's total of messages for today is used up. */
+  | 'daily_limit_total'
+  /** More sends in the last minute than the grant's rate allows. */
+  | 'rate_limit';
 
-/** Why the message could not reach the person. */
+/** Why the message did not reach the person, or why that is not known. */
 export type OperatorDirectSendUnreachableCode =
   /** The person is unknown to the directory under this id. */
   | 'person_not_found'
@@ -116,7 +139,10 @@ export type OperatorDirectSendUnreachableCode =
   /** The person blocked the agent's bot. */
   | 'blocked'
   /** The channel failed or refused for another reason. */
-  | 'channel_error';
+  | 'channel_error'
+  /** A request with this `idempotencyKey` was handed to the channel and its
+   *  result was never recorded. The message may have arrived. */
+  | 'outcome_unknown';
 
 export type OperatorDirectSendOutcome =
   | {
@@ -124,7 +150,9 @@ export type OperatorDirectSendOutcome =
       /** Platform id of the sent message when the channel reports it. A reply
        *  of the person carries it as `replyToMessageId`. */
       readonly messageId?: string;
-      /** The private conversation the message went into, when reported. */
+      /** The private conversation the message went into, when reported. It
+       *  opens no other way to write there: every further message to the
+       *  person is a `send` under the policy. */
       readonly conversationId?: string;
       /** ISO-8601 instant of the delivery. */
       readonly deliveredAt: string;
@@ -188,10 +216,26 @@ export interface OperatorDirectSendPolicy {
   readonly recipients: OperatorDirectSendRecipients;
   /** Delivered messages per recipient, agent and local day of `window`. */
   readonly dailyLimitPerRecipient: number;
+  /** Delivered messages of this grant per local day of `window`, over all
+   *  recipients and agents. Always set when `recipients.mode` is `directory`;
+   *  absent = no total for a recipient list. */
+  readonly dailyLimitTotal?: number;
+  /** Sends this grant hands to the channel per minute. */
+  readonly ratePerMinute: number;
   readonly window: OperatorDirectSendWindow;
 }
 
-/** One stored send, as the operator's views list it. Carries no message text. */
+/** Where a stored send came from. The kernel states `runId` and `stepId`
+ *  from the Conductor action the call ran in; a caller cannot set them. */
+export interface OperatorDirectSendCorrelation {
+  readonly runId?: string;
+  readonly stepId?: string;
+  /** The request's `purpose`. */
+  readonly purpose?: string;
+}
+
+/** One stored request, as the operator's views list it. Carries no message
+ *  text. */
 export interface OperatorDirectSendRecord {
   readonly id: string;
   readonly agentSlug: string;
@@ -199,8 +243,11 @@ export interface OperatorDirectSendRecord {
   readonly personId: string;
   /** ISO-8601 instant the request was decided. */
   readonly at: string;
-  readonly outcome: 'delivered' | 'deferred' | 'refused' | 'unreachable';
-  /** The outcome's code; absent for `delivered`. */
+  readonly dryRun: boolean;
+  /** `sending` = reserved and handed to the channel, result not recorded
+   *  yet; a row that stays so is what `outcome_unknown` answers from. */
+  readonly outcome: 'delivered' | 'would_deliver' | 'deferred' | 'refused' | 'unreachable' | 'sending';
+  /** The outcome's code; absent for `delivered`, `would_deliver`, `sending`. */
   readonly code?:
     | OperatorDirectSendDeferralCode
     | OperatorDirectSendRefusalCode
