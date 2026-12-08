@@ -51,6 +51,8 @@ export interface MemoryPurgeCounts {
    *  those positions (counted by `to` in a preview). */
   workflowPositions?: number;
   workflowMessages?: number;
+  /** ADR 0417 — result rows that changed under every purge pass and were not written. */
+  workflowRowsSkipped?: number;
 }
 
 export interface MemoryPurgeAuditStart {

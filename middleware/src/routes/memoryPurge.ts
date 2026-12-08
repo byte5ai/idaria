@@ -132,6 +132,9 @@ export interface MemoryPurgeDeps {
   workflowResults?: () => WorkflowResultPurge | undefined;
   /** The e-mail addresses of these accounts (`users.email`), for `workflowResults`. */
   accountEmails?: (accountIds: readonly string[]) => Promise<string[]>;
+  /** ADR 0300 — directory mail and UPN of the people with these AAD object ids
+   *  (the ids of the person's Teams identities), for `workflowResults`. */
+  directoryAddresses?: (aadObjectIds: readonly string[]) => Promise<string[]>;
 }
 
 /** A warning the UI translates: `adminDangerZone.warnings.<code>`. */
@@ -148,7 +151,9 @@ export interface PurgeWarning {
     | 'user_unknown'
     | 'user_layers_unsupported'
     | 'generated_files_pending'
-    | 'sessions_not_revoked';
+    | 'sessions_not_revoked'
+    /** ADR 0417 — typed workflow results that kept changing during the purge. */
+    | 'workflow_results_skipped';
   params?: Record<string, string>;
 }
 
@@ -361,13 +366,9 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
 
   /**
    * ADR 0417 — the person's addresses, compared without case: their accounts'
-   * e-mails and every linked channel identity whose id is an address (`email`
-   * identities, a Teams/Entra id that is the UPN). A directory mail that no
-   * identity carries is not known here.
-   *
-   * TODO with K2 (`directoryPeople@1`, ADR 0416): add the person's directory
-   * mail and UPN, so a position keyed by a directory address no identity
-   * carries is reached too.
+   * e-mails, every linked channel identity whose id is an address (`email`
+   * identities), and the directory mail and UPN behind each Teams identity
+   * (`teams:<AAD object id>`, ADR 0300), also of a deprovisioned person.
    */
   async function personEmailsOf(
     identities: readonly UserChannelIdentity[],
@@ -375,6 +376,8 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
   ): Promise<string[]> {
     const emails = identities.map((i) => i.channelUserId).filter((id) => id.includes('@'));
     if (accountIds.length > 0 && deps.accountEmails) emails.push(...(await deps.accountEmails(accountIds)));
+    const objectIds = identities.filter((i) => i.channelKind === 'teams').map((i) => i.channelUserId);
+    if (objectIds.length > 0 && deps.directoryAddresses) emails.push(...(await deps.directoryAddresses(objectIds)));
     return [...new Set(emails.map((e) => e.trim().toLowerCase()).filter((e) => e.includes('@')))];
   }
 
@@ -471,6 +474,7 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
       const removed = await workflowResults.purge(plan.personEmails);
       deleted.workflowPositions = removed.positions;
       deleted.workflowMessages = removed.messages;
+      if (removed.skippedRows) deleted.workflowRowsSkipped = removed.skippedRows;
     }
     if (erasesUserData(plan)) {
       const userData = { datasets: 0, processes: 0, identity: 0 };
@@ -505,6 +509,9 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
     if (user?.via === 'unresolved') warnings.push({ code: 'user_unknown' });
     if ((counts.generatedPending ?? 0) > 0) {
       warnings.push({ code: 'generated_files_pending', params: { count: String(counts.generatedPending) } });
+    }
+    if ((counts.workflowRowsSkipped ?? 0) > 0) {
+      warnings.push({ code: 'workflow_results_skipped', params: { count: String(counts.workflowRowsSkipped) } });
     }
     if (plan && erasesUserData(plan)) {
       const missing = unsupportedUserLayers(userDataDeps());

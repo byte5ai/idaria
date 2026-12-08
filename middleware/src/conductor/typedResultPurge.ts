@@ -19,6 +19,9 @@ export type TypedResultPurgeStore = Pick<
 export interface WorkflowResultCounts {
   positions: number;
   messages: number;
+  /** Purge only: rows that still changed under every pass and were not
+   *  written. Their entries stay until the next purge or the retention. */
+  skippedRows?: number;
 }
 
 /** The purge surface the memory-purge route uses. */
@@ -43,8 +46,9 @@ export function createWorkflowResultPurge(store: TypedResultPurgeStore): Workflo
       const addresses = normalized(emails);
       const set = new Set(addresses);
       const removed: WorkflowResultCounts = { positions: 0, messages: 0 };
+      let lost = 0;
       for (let pass = 0; pass < MAX_PASSES; pass += 1) {
-        let lost = 0;
+        lost = 0;
         for (const row of await store.resultsWithPerson(addresses)) {
           if (row.result.kind !== WORKFLOW_ACTION_RESULT_KIND) continue;
           const next = removePersonFromResult(row.result.data, set);
@@ -58,7 +62,7 @@ export function createWorkflowResultPurge(store: TypedResultPurgeStore): Workflo
         }
         if (lost === 0) break;
       }
-      return removed;
+      return lost > 0 ? { ...removed, skippedRows: lost } : removed;
     },
   };
 }

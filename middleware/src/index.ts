@@ -5291,6 +5291,7 @@ async function main(): Promise<void> {
       // ADR 0186 / 0417 — positions of typed workflow results that name the
       // person by e-mail lose their person fields with the purge.
       workflowResults: () => workflowResultPurgeRef,
+      ...(directoryStore ? { directoryAddresses: (ids) => directoryStore.addressesByObjectIds(ids) } : {}),
       accountEmails: async (accountIds) => {
         const users = purgeSessionUserStore;
         if (!users) return [];

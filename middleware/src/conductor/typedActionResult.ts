@@ -166,12 +166,18 @@ function parseHistory(raw: unknown, where: string): WorkflowResultHistoryEntry {
   });
 }
 
+/** An address as the purge compares it (JS and Postgres alike): trimmed, lower case. */
+function normalizedAddress(value: string): string {
+  return value.trim().toLowerCase();
+}
+
 function parsePerson(raw: unknown, where: string): WorkflowResultItem['person'] {
   if (raw === undefined) return undefined;
   if (!isRecord(raw)) fail(`${where} must be an object`);
+  const email = optionalText(raw.email, `${where}.email`, MAX_ADDRESS);
   return compact({
     name: optionalText(raw.name, `${where}.name`, MAX_ADDRESS),
-    email: optionalText(raw.email, `${where}.email`, MAX_ADDRESS),
+    email: email === undefined ? undefined : normalizedAddress(email),
   });
 }
 
@@ -212,7 +218,8 @@ function parseMessage(raw: unknown, i: number): WorkflowResultMessage {
   if (!isRecord(raw)) fail(`${where} must be an object`);
   return compact({
     id: optionalText(raw.id, `${where}.id`, MAX_ID),
-    to: text(raw.to, `${where}.to`, MAX_ADDRESS),
+    // An address is normalised like `person.email`; a display name keeps its case.
+    to: ((to) => (to.includes('@') ? normalizedAddress(to) : to.trim()))(text(raw.to, `${where}.to`, MAX_ADDRESS)),
     channel: code(raw.channel, `${where}.channel`),
     agent: optionalText(raw.agent, `${where}.agent`, MAX_ID),
     at: instant(raw.at, `${where}.at`),

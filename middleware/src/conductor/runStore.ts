@@ -550,8 +550,8 @@ export class ConductorRunStore {
   }
 
   /** ADR 0186 / 0417 — entries of not-yet-expired results that belong to one of
-   *  `emails` (lower-cased): positions by `person.email`, messages by `to`. A
-   *  message covering such a position is counted by the purge itself. */
+   *  `emails` (lower-cased): positions by `person.email`; messages by `to` or by
+   *  covering such a position (`itemIds`), the same rule the purge applies. */
   async countPersonEntries(emails: readonly string[]): Promise<{ positions: number; messages: number }> {
     if (emails.length === 0) return { positions: 0, messages: 0 };
     const { rows } = await this.pool.query<{ positions: number | string; messages: number | string }>(
@@ -559,7 +559,10 @@ export class ConductorRunStore {
          COALESCE(SUM((SELECT count(*) FROM jsonb_array_elements(${jsonArray("s.result->'data'->'items'")}) it
                         WHERE lower(it->'person'->>'email') = ANY($1::text[]))), 0) AS positions,
          COALESCE(SUM((SELECT count(*) FROM jsonb_array_elements(${jsonArray("s.result->'data'->'messages'")}) m
-                        WHERE lower(m->>'to') = ANY($1::text[]))), 0) AS messages
+                        WHERE m->>'to' <> '' AND (lower(m->>'to') = ANY($1::text[]) OR EXISTS (
+                          SELECT 1 FROM jsonb_array_elements_text(${jsonArray("m->'itemIds'")}) iid
+                            JOIN jsonb_array_elements(${jsonArray("s.result->'data'->'items'")}) it ON it->>'id' = iid
+                           WHERE lower(it->'person'->>'email') = ANY($1::text[]))))), 0) AS messages
          FROM conductor_run_steps s
         WHERE s.result IS NOT NULL AND s.personal_data_removed_at IS NULL`,
       [emails],
