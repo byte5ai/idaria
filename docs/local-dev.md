@@ -342,7 +342,11 @@ nur lesend) bleibt unberührt.
 | Plugins | `@idaria/integration-odoo` fehlt oder ist älter als 0.9.0, `@idaria/agent-odoo-crm` fehlt oder ist nicht vergebbar. Das Skript installiert beides **nicht** |
 
 Nach bestandenem Guard setzt das Skript `odoo_crm_write_hosts` genau auf diesen Host und
-`odoo_crm_writes_enabled` auf `true`; `--crm-read-only` lässt das Schreiben aus.
+`odoo_crm_writes_enabled` auf `true`; `--crm-read-only` lässt das Schreiben aus. Danach wartet es
+bis zu 30 s, bis `@idaria/agent-odoo-crm` `active` ist (vor der CRM-Verbindung steht das Plugin
+erwartungsgemäß auf `errored`, der Katalog listet es trotzdem als vergebbar), und bricht sonst vor
+dem Anlegen der Agenten mit dem Aktivierungsfehler ab. `--check` nennt den aktuellen Status.
+Ein erneuter Lauf schreibt die Konsultations-Freigabe an Ort und Stelle neu, statt sie erst zu löschen.
 `--sales --check` führt nur die Prüfungen aus (ohne Schreibaufruf, nur die Anmeldung am Kernel) und
 meldet das Ergebnis. Tests ohne Kernel und ohne Odoo: `node --test scripts/dev-env/odoo-crm-guard.test.mjs scripts/dev-env/scenario-sales.test.mjs`
 (Mock-Kernel im Test).

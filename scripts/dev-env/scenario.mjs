@@ -195,7 +195,7 @@ const SALES = {
   team: { lead: 'vertrieb', members: ['chancenbert'] },
   // ADR 0421 rule 4: the lead may ask Chancenbert at most once per turn, so a
   // write request cannot fan out into several preview/ask rounds. Written after
-  // removeExplicitConsultation, which would otherwise take it back (same edge).
+  // removeExplicitConsultation, which skips declared grants (same edge).
   consultationGrants: [{ from: 'vertrieb', to: 'chancenbert', body: { maxCallsPerTurn: 1 } }],
 };
 
@@ -268,7 +268,7 @@ async function salesPreflight(raw) {
   }
   if (!agentPlugin) problems.push(`${ODOO_CRM} is not installed`);
   if (problems.length) throw new SalesPreflightError(`plugins missing: ${problems.join('; ')}. Nothing was built`);
-  return { crm, host: guard.host };
+  return { crm, host: guard.host, crmPluginStatus: agentPlugin.status ?? 'unknown' };
 }
 
 // The agent plugin must be grantable (installed and exposing a capability); the
@@ -291,6 +291,27 @@ async function configureCrm(k, { crm, host }, writesEnabled) {
   };
   await reconfigurePlugin(k, ODOO_INTEGRATION, config, { odoo_crm_api_key: crm.apiKey }, log);
   log(`CRM connection → ${host} (database ${crm.db}), writes ${writesEnabled ? 'enabled for this host only' : 'disabled'}; main Odoo connection untouched`);
+}
+
+// The wait is an environment value only so the tests need not sit it out.
+const CRM_ACTIVE_WAIT_MS = Number(process.env.IDARIA_DEV_CRM_ACTIVE_WAIT_MS) || 30_000;
+const CRM_ACTIVE_POLL_MS = 1_500;
+
+// agent-odoo-crm stays `errored` until the connector publishes its CRM toolkit,
+// which needs the CRM connection; the config write above re-activates it as a
+// dependent. The catalog lists the plugin as grantable either way, so the run
+// checks the status itself and stops before building agents on a dead plugin.
+async function awaitCrmPluginActive(raw) {
+  const deadline = Date.now() + CRM_ACTIVE_WAIT_MS;
+  for (;;) {
+    const plugin = await installedPlugin(raw, ODOO_CRM);
+    if (plugin?.status === 'active') return log(`${ODOO_CRM} is active`);
+    if (Date.now() > deadline) {
+      const reason = plugin?.last_activation_error ? `: ${plugin.last_activation_error}` : '';
+      throw new SalesPreflightError(`${ODOO_CRM} is ${plugin?.status ?? 'missing'} after the CRM connection was written${reason}. No agent was built`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, CRM_ACTIVE_POLL_MS));
+  }
 }
 
 async function ensureAgent(k, agent) {
@@ -349,7 +370,8 @@ async function grantPlugins(k, agent, grantable) {
 // older kernel answers 404 on the read route and the scenario says so.
 // Earlier versions of this scenario wrote consultation switches and grants for
 // the team edges. They are taken back, so that what answers is the team edge.
-async function removeExplicitConsultation(k, raw, team) {
+async function removeExplicitConsultation(k, raw, team, keep = []) {
+  const kept = new Set(keep.map(({ from, to }) => `${from}→${to}`));
   for (const slug of [team.lead, ...team.members]) {
     const current = await raw.get(agentPath(slug, '/consultation'));
     if (current.consultable || current.mayConsult) {
@@ -357,6 +379,9 @@ async function removeExplicitConsultation(k, raw, team) {
     }
     for (const grant of current.consults ?? []) {
       if (grant.from !== team.lead || !team.members.includes(grant.to)) continue;
+      // A grant the scenario declares is rewritten below; deleting it first
+      // only adds an audit pair per run.
+      if (kept.has(`${grant.from}→${grant.to}`)) continue;
       await k.delete(agentPath(grant.from, `/consultation/grants/${enc(grant.to)}`));
       log(`explicit consultation grant ${grant.from} → ${grant.to} removed`);
     }
@@ -444,7 +469,7 @@ async function main() {
     log(`preflight ok: CRM host ${sales.host} is local and differs from the main Odoo host; ${ODOO_INTEGRATION} and ${ODOO_CRM} are installed`);
     if (checkOnly) {
       try {
-        log(`preflight: ${ODOO_CRM} ${(await crmGrantable(raw)) ? 'is grantable' : 'is NOT grantable (no capability in the plugin catalog)'}`);
+        log(`preflight: ${ODOO_CRM} ${(await crmGrantable(raw)) ? 'is grantable' : 'is NOT grantable (no capability in the plugin catalog)'}, status ${sales.crmPluginStatus}${sales.crmPluginStatus === 'active' ? '' : ' (expected before the CRM connection is written; a full run waits for active)'}`);
       } catch (err) {
         if (!(err instanceof KernelError) || err.status !== 503) throw err;
         log('preflight: agent runtime unavailable (503), grantability not checked');
@@ -457,6 +482,7 @@ async function main() {
   if (SALES_MODE) {
     if (!(await crmGrantable(raw))) throw new SalesPreflightError(`${ODOO_CRM} is installed but not grantable (no capability in the plugin catalog). Nothing was built`);
     await configureCrm(k, sales, !crmReadOnly);
+    await awaitCrmPluginActive(raw);
   } else if (skipOdoo) log('Odoo skipped (--skip-odoo)');
   else await ensureOdoo(k, raw);
 
@@ -477,7 +503,7 @@ async function main() {
       log(`agent ${agent.slug} is available to ${availability.everyone ? 'everyone, all channels' : `${availability.principals.length} named people in ${availability.channels.join(', ')}`}`);
     }
   }
-  await removeExplicitConsultation(k, raw, SCENARIO.team);
+  await removeExplicitConsultation(k, raw, SCENARIO.team, SCENARIO.consultationGrants);
   await writeConsultationGrants(k, SCENARIO.consultationGrants);
   const hasTeam = await ensureTeam(k, raw, SCENARIO.team);
   if (withTeams) await startTeamsIdentities(k);
