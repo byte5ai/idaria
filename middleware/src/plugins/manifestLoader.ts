@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import { readConductorOnlyDeclarations } from '@idaria/plugin-api';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
@@ -780,6 +781,11 @@ export function adaptManifestV1(
   if (Object.keys(toolSideEffects).length > 0) result = { ...result, tool_side_effects: toolSideEffects };
   if (adminUiPath) result = { ...result, admin_ui_path: adminUiPath };
   if (isReferenceOnly) result = { ...result, is_reference_only: true };
+  // ADR-0423 — tools that run only as a workflow action step: for the
+  // manifest panel, the install step and the update confirmation. An invalid
+  // declaration names nothing here; the activation refuses it.
+  const conductorOnlyTools = readConductorOnlyDeclarations(doc).ids;
+  if (conductorOnlyTools.length > 0) result = { ...result, conductor_only_tools: [...conductorOnlyTools] };
   if (multiInstanceJustification) {
     result = {
       ...result,
