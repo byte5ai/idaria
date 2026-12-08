@@ -307,7 +307,7 @@ löschen und die Azure-Ressourcen (Ressourcengruppe, App-Registrierung) im Porta
 
 ## Sales-Szenario
 
-`idaria-dev scenario --sales` legt das Sales-Funnel-Team an (Plan: Kepler-Task f9a6eedc, ADR 0384–0390,
+`idaria-dev scenario --sales` legt das Sales-Funnel-Team an (ADR 0384–0390,
 0421). Es nutzt dasselbe Skript und dieselben Schalter wie das Management-Szenario
 (`--refresh-avatars`, `--only-for`, `--lead-for-everyone`, `--teams`); die Daten stehen im Objekt
 `SALES` in `scenario.mjs`. Die `[api]`-Ausgabe ist wieder der Bauplan für die Anlage auf Azure.
