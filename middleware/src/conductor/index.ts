@@ -64,6 +64,7 @@ import { ConductorWebhookRetryWorker } from './webhookRetryWorker.js';
 import { assertOutboundUrlAllowed } from './webhookOutbound.js';
 import { projectRunEventPayload } from './webhookPayload.js';
 import { resolveRetentionWindows, startWebhookPayloadRetention } from './webhookRetention.js';
+import { startTypedResultRetention } from './typedResultRetention.js';
 import type { ConductorWebhookInboundDeps } from '../routes/conductorWebhooksInbound.js';
 
 /** Issue #437 — the run-lifecycle (`run.completed`/`run.failed`/`run.cancelled`,
@@ -108,7 +109,8 @@ export { ConductorChannelBindingStore } from './channelBindingStore.js';
 export { ConductorEventRouter } from './eventRouter.js';
 export { StubStepEffects } from './stepEffects.js';
 export { RealStepEffects } from './realStepEffects.js';
-export type { StepEffects, StepExecution, StepMeta } from './stepEffects.js';
+export type { ActionInvocationOutput, StepEffects, StepExecution, StepMeta } from './stepEffects.js';
+import type { ActionInvocationOutput } from './stepEffects.js';
 export { ConductorBuilderAgent, ConductorBuilderUnavailableError } from './builderAgent.js';
 export type { ConductorBuilderTurnInput, ConductorBuilderTurnResult, BuilderChatMessage, TemplateProposal } from './builderAgent.js';
 export { applyGraphPatches, emptyGraph } from './graphPatch.js';
@@ -260,7 +262,9 @@ export async function wireConductor(deps: {
    *  (`channelBotOwnership.ts`). Absent: provisioned bots only. */
   defaultChannelBotKey?: DefaultChannelBotKey;
   /** invokes a deterministic-action / connector tool by id for action steps. */
-  invokeAction?: (toolId: string, input: unknown) => Promise<string | undefined>;
+  invokeAction?: (toolId: string, input: unknown) => Promise<ActionInvocationOutput | undefined>;
+  /** ADR 0417 — the `output_schema` an action's capability declares, if any. */
+  actionOutputSchema?: (toolId: string) => string | undefined;
   /** lists registered deterministic-action / tool ids (incl. `mcp:<serverId>:<tool>`) for the
    *  Designer's action-step picker and the builder's capability check. May be async. */
   listActions?: () => ActionCatalogEntry[] | Promise<ActionCatalogEntry[]>;
@@ -456,6 +460,9 @@ export async function wireConductor(deps: {
     deliveryRetentionDays: deps.webhookDeliveryRetentionDays ?? 180,
   });
   startWebhookPayloadRetention({ store: webhookSubscriptions, ...webhookRetentionDays, log });
+  // ADR 0417 — person fields of typed action results leave a run after the
+  // workflow's retention (default 90 days); the counts stay.
+  startTypedResultRetention({ store: runStore, log });
 
   // #330 — ephemeral lifecycle store, built before the executor so the terminal
   // hook below can dispose of an agent-generated workflow the moment its run ends
@@ -503,6 +510,7 @@ export async function wireConductor(deps: {
       getRegistry: deps.getRegistry,
       ...(deps.defaultChannelBotKey ? { defaultChannelBotKey: deps.defaultChannelBotKey } : {}),
       ...(deps.invokeAction ? { invokeAction: deps.invokeAction } : {}),
+      ...(deps.actionOutputSchema ? { actionOutputSchema: deps.actionOutputSchema } : {}),
       // The agent-dialogue seam: a `say` step's answer reaches the chat through
       // here. Absent providers = silent turns, never a failing run.
       ...(deps.conversationSendProviders
