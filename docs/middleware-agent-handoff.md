@@ -8255,6 +8255,15 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   und Scope-Zuweisung auf der Plugin-Seite, Navigation gefiltert. (3) Plugins mit
   eingeschränkten Daten, Starter-Doku und Builder-Codegen. Eigene ADRs später: Entra-Gruppen
   als Inhaber-Quelle, Konten ohne Administratorrechte, Leser für geplante Läufe.
+- **User-Purge reicht in Plugin-Daten (ADR 0426) — Reste:** (1) K5: nach #2648 (ADR 0425) die
+  Deklaration als Attributions-Evidenz (e) lesen und `ADR 0425` verlinken: deklarierte Tabelle unter
+  dem Präfix = zugeordnet, außerhalb `named_outside_prefix`. (2) Operator-UI (U1 in `idaria-admin`):
+  Abschnitt `pluginData` in der Purge-Vorschau, Zustand je Tabelle auf der Plugin-Seite (deklariert,
+  keine Personendaten, nicht deklariert, umstritten) und Texte der vier Warnungen. (3) Deklarationen
+  in den Plugins (F1–F6): agent-facilitator, integration-pleo, channel-teams, dev-platform (nur
+  Plugin-Tabellen), integration-notion, channel-telegram (Pairings als Per-Person-Dateien); bis dahin
+  nur `plugin_data_undeclared`. (4) Bewusst offen: Purge-Hook für laufende Plugins und externe
+  Systeme, Objekt-Spalten für Plugins (brauchen ein eigenes Key-Präfix), Bedingungen pro Zeile.
 - **Conductor-Störungen (ADR 0419) — Reste:** (1) User-Purge (ADR 0186) für
   `conductor_runs.error_message`, `conductor_run_steps.error_message` und
   `conductor_workflow_incidents.error_message` und `acknowledged_by` (`users.id`): braucht eine KG-Methode „Name, E-Mail,
@@ -10975,6 +10984,50 @@ Person in `operator_direct_sends` (über ihre Teams-Identitäten und das Verzeic
 `directSendCount`, Result `directSendsDeleted`; beide nur, wenn das Protokoll gezählt wurde (Achse
 User, Identitäten auflistbar). Fehlt ein Feld, wurde nicht gezählt (nicht „0“). Kann der Kernel
 die Identitäten nicht auflisten, steht `direct_sends` in der Warnung `user_layers_unsupported`.
+
+Plugin-Daten im User-Purge (ADR 0426, plugin-api 1.133.0): Plugins deklarieren ihre Tabellen unter
+`permissions.sql.tables` (`name`, `person: none` oder `person: { keys: [{ column, json_path?, form }],
+action: delete|anonymize, set?, free_text? }`) und per-Person-Dateien ihrer Memory-Bäume unter
+`permissions.memory.person_paths` (`pairings/dm/{channel_user_id}.json`, ein Platzhalter, nur
+Löschen). Formen: `idaria_user_id`, `account_id`, `channel_identity`, `channel_user_id`,
+`aad_object_id`, `principal`, `routing_principal`, `email`. Der Leser ist
+`parseSqlTablesDeclaration`/`parsePersonPathsDeclaration` in `@idaria/plugin-api` (`personData.ts`);
+der Kernel prüft zusätzlich Kernel-Tabellen, fremde `plg_`-Präfixe, Ledger mit Schlüsseln und
+fremde Bäume (`platform/pluginPersonData.ts`). Jedes Problem bricht die Aktivierung mit
+`plugin.person_data_invalid` ab, vor `activate()`. Beide Runtimes speichern die Deklaration nach den
+Migrationen des Plugins in `plugin_person_data_declarations` (Core-Migration 0149; pro Plugin und
+Ziel eine Zeile, die zuletzt aktivierte Version gewinnt, eine nicht mehr deklarierte Tabelle behält
+ihre letzte Deklaration mit `withdrawn_since`; die Zeilen überleben den Uninstall, nur der
+Plugin-Daten-Purge aus ADR 0425 löscht sie). `platform/kernelPersonData.ts` deklariert die
+plugin-eigenen Kernel-Tabellen selbst: `teams_attachments` (löschen nach AAD-Id des Absenders,
+Dateien über `storage_key`), `teams_conversation_refs` (löschen, `ref.user.aadObjectId`) und die
+Akteur-Spalten der `dev_*`-Tabellen (anonymisieren).
+
+Die **Plugin-Schicht läuft zuerst** (`services/pluginPersonDataPurge.ts`, Route-Teil
+`routes/memoryPurgePluginData.ts`): eine Transaktion über alle Plugins und Tabellen, je Plugin
+unter Namespace- und Ledger-Lock mit den Timeouts des Migrationsrunners, Reihenfolge der Liste
+(Kindtabellen zuerst). Scheitert ein Statement, rollt die Schicht zurück, der Purge endet mit
+`500 plugin_data_purge_failed` (Text: Plugin, Tabelle, SQLSTATE) und **nichts** ist gelöscht,
+auch nicht in den anderen Schichten; die `memory_purge_audit`-Zeile steht vorher. Dateien hinter
+`storage_key` werden nach dem Commit gelöscht (nur unter `TEAMS_ATTACHMENT_KEY_PREFIX`, keine, die
+eine Kernel-Zeile noch referenziert). Die Vorschau liefert den Block `pluginData` (`rowCount`,
+`tables[{pluginId,table,action,rows}]`, `unreachable`, `undeclared`, `freeText`, `fileCount`,
+`memoryPathCount`, `memoryPaths` je Plugin); das Delete-Ergebnis `pluginData` mit `rowsDeleted`,
+`rowsAnonymized`, `tables`, `unreachable`, `undeclared`, `filesDeleted`, `filesLeft`,
+`memoryPathsDeleted`. `anonymize` setzt `null`, `{ value }` oder `pseudonym` (`purged:<zufällig>`,
+einer pro Lauf, in allen Tabellen gleich, nirgends gespeichert). Vier Warnungen:
+
+| Code | Bedeutung |
+|---|---|
+| `plugin_data_undeclared` | Plugin (auch deinstalliert) hat Daten nach ADR-0425-Inventar, aber keine Deklaration; der Purge läuft |
+| `plugin_data_unreachable` | deklarierte Tabelle nicht ausführbar: `contested`, Spalte fehlt, falscher Typ, `invalid_declaration`, `kernel_relation`; übersprungen, im Audit |
+| `plugin_free_text_not_searched` | `free_text`-Spalten (Tabelle und Spalte genannt) werden nicht durchsucht |
+| `plugin_files_left` | Objekt-Keys, die stehen blieben (außerhalb des Präfixes, noch referenziert, Delete fehlgeschlagen) |
+
+Die Audit-Zeile trägt `pluginRows`, `pluginRowsAnonymized`, `pluginTables`, `pluginUnreachable`,
+`pluginUndeclared`, `pluginFiles`, `pluginFilesLeft`, `pluginMemoryPaths` in den bestehenden
+jsonb-Spalten, nie einen Wert oder das Pseudonym. Sicherheitsregeln:
+`docs/security-architecture.md` §10zg.
 
 **Ohne Eigentümer** (`GET|DELETE /api/v1/admin/memory/ownerless[/:id]`, ADR-0185, #1829/#1831,
 gleiches Gate): listet `MemorableKnowledge` mit leerem `acl_owners` (Scratch-Reaper, Regeln) und

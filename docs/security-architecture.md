@@ -9070,6 +9070,60 @@ word, so a plugin that passes foreign text still breaks the rule; review and a m
 plugin are the check. Residual: the role-source aggregation in `@idaria/channel-sdk`
 (`safeRolesFor`) still quotes a throwing source.
 
+## 10zg. The user purge runs SQL from plugin declarations (ADR-0426, 2026-12-08)
+
+The user purge (ADR-0186) reaches plugin data through `permissions.sql.tables` and
+`permissions.memory.person_paths`. The kernel builds `SELECT count`, `DELETE` and `UPDATE`
+statements from text a plugin author wrote, and it does so for plugins that are not even
+installed any more (ADR-0425). The rules that keep that text from becoming code:
+
+- **Identifier grammar.** Table, column, `set` column and object-key column names must match
+  `^[a-z_][a-z0-9_]{0,62}$` (`PERSON_DATA_IDENTIFIER_PATTERN` in `@idaria/plugin-api`).
+  `parseSqlTablesDeclaration` is the one reader for the kernel and for plugin contract tests.
+  A malformed declaration fails the activation with `plugin.person_data_invalid`.
+- **Identifiers are quoted, values are parameters.** `pluginPersonDataSql.ts` quotes every
+  identifier and re-checks it against the grammar before it writes it into a statement
+  (a failing check throws). Person values are bound as `text[]` (`= ANY($n::text[])`), `set`
+  texts and the pseudonym as parameters. A jsonb path is a bound `text[]` operand of `#>>` and
+  `#>`, never spliced in. No plugin string is concatenated into SQL as code.
+- **Re-validation at purge time.** A stored declaration is data, not code. Every purge reads it
+  again through the shape reader; one that no longer passes is skipped and reported as
+  `plugin_data_unreachable` (`invalid_declaration`). The same goes for a stored name that is a
+  kernel relation, a table claimed by more than one plugin (`contested`) and a column that is
+  missing or has the wrong type. Memory paths are re-checked as well: the first segment must be
+  a tree a plugin may own (ADR-0256), and an identity value that is no plain path segment
+  (`/`, `\`, `.`, `..`, control characters) is skipped.
+- **Refusals at activation.** A kernel table (`KERNEL_SQL_RELATIONS`, including the plugin-owned
+  kernel tables the kernel declares itself), a name under another plugin's `plg_` prefix, a
+  migration ledger with person keys and a memory path outside the plugin's own trees. The
+  kernel's own declarations for `teams_*` and `dev_*` live in code
+  (`kernelPersonData.ts`); a manifest that names one is refused.
+- **The pseudonym** of `anonymize` is `purged:<random>`, drawn per purge run and identical in
+  every table of that run. It is written to no result, no audit row and no log.
+- **Error text is bounded.** A failing statement stops the purge with
+  `500 plugin_data_purge_failed`; the text names the plugin, the table and the SQLSTATE and
+  nothing else: no value, no statement, no driver message. The detail stays in the server log
+  without values. The plugin layer runs first in one transaction under the plugin namespace and
+  ledger locks, so a failure leaves every layer untouched.
+- **Files.** Only the kernel's own declaration names an object-key column. Keys are deleted after
+  the commit, only under `TEAMS_ATTACHMENT_KEY_PREFIX`, none that a kernel row still references.
+- **Audit.** The `memory_purge_audit` row carries counts, table names and the unreachable list,
+  never a person value.
+
+**Residual risks (accepted in ADR-0426).**
+
+1. A manifest can name a table outside every `plg_` prefix that is not its own. The purge then
+   deletes or anonymises the purged person's rows there. Kernel relations and tables with other
+   evidence are refused or `contested`; plugin code already holds the pool (ADR-0411), so the
+   declaration adds no power, only a path through the purge.
+2. A table a plugin creates at runtime outside its prefix is unattributed until the plugin
+   declares it. A plugin that declares nothing is only named in the preview
+   (`plugin_data_undeclared`), its data is not reached.
+3. A declaration is the author's statement: a wrong column leaves data the preview reports as
+   reached. Free text that names the person in other people's rows stays
+   (`plugin_free_text_not_searched`), and a running plugin can write the person back from process
+   memory. The starter documents a contract test with `parseSqlTablesDeclaration`.
+
 ## 11. Reviewer checklist
 
 Before merging a PR that touches credentials, prompts, or proxy routes:
