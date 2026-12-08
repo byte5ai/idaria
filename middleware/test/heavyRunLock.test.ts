@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
@@ -78,6 +78,12 @@ describe('scripts/heavy-run.mjs', () => {
     const next = run('0');
     assert.equal(await next.done, 0);
     assert.ok(!next.output().includes('warte'));
+  });
+
+  it('stays out of the image build, which has no scripts/heavy-run.mjs', () => {
+    const dockerfile = readFileSync(new URL('../../Dockerfile', import.meta.url), 'utf8');
+    assert.match(dockerfile, /^RUN npm run build:unlocked /m);
+    assert.doesNotMatch(dockerfile, /^RUN .*npm run build(?![:\w])/m);
   });
 
   it('takes no slot in CI', async () => {

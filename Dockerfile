@@ -7,7 +7,7 @@
 # LAYER ORDER (ADR 0374). The dependency layers (`npm ci` in both stages, the
 # apt packages, the Claude CLI) depend only on the lockfile and the workspace
 # manifests, and the build stamp is the last layer. A commit that changes code
-# therefore rebuilds `npm run build` and the layers after it, and reuses the
+# therefore rebuilds the workspace build and the layers after it, and reuses the
 # rest from the cache. Until 2026-12-03 the full workspace sources sat in front
 # of `npm ci` and the stamp at the top of the runtime stage, so every commit
 # reinstalled every dependency twice and re-uploaded ~1 GB of cache.
@@ -76,7 +76,9 @@ COPY middleware/scripts ./scripts
 # hoist; today that is typescript, a dev dependency of conductor-core. The
 # runtime stage installs its own and then copies these packages over it, so
 # they leave here: the image keeps only production dependencies.
-RUN npm run build && rm -rf packages/*/node_modules
+# `build:unlocked`: `npm run build` goes through the local heavy-run lock, whose
+# script is not in the build context (.dockerignore).
+RUN npm run build:unlocked && rm -rf packages/*/node_modules
 
 # --- runtime ----------------------------------------------------------------
 FROM node:22.23.5-slim AS runtime

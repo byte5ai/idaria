@@ -75,7 +75,8 @@ Worktree `next dev`, stören sie sich am gemeinsamen `.next`; dann einen eigenen
 `npm test`, `npm run test:pg` und `npm run build` in `middleware/` teilen sich zwei Plätze über alle
 Worktrees (`scripts/heavy-run.mjs`, Lock-Dateien in `~/.cache/idaria-heavy-run/`). Ein dritter Lauf
 meldet „warte auf Slot“ und startet, sobald ein Platz frei ist; Plätze toter Prozesse und solche
-älter als zwei Stunden werden übernommen. In der CI (`CI=true`) gibt es keine Sperre.
+älter als zwei Stunden werden übernommen. In der CI (`CI=true`) gibt es keine Sperre, und der
+Docker-Build ruft `npm run build:unlocked` auf (das Sperr-Skript liegt nicht im Build-Kontext).
 
 | Befehl bzw. Variable | Wirkung |
 |---|---|
