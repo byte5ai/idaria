@@ -7,6 +7,7 @@
 //   - 7 agents: a default contact for Teams, specialists, a consult-only researcher, a
 //     facilitator and a disabled agent;
 //   - availability of every kind: everyone / a role / selected channels / no one;
+//   - the role groups that availability names (seed-roles.mjs), with dev members;
 //   - consultation grants with different disclosure levels and limits;
 //   - capability (plugin) grants from what the kernel has installed;
 //   - schedules (each arms a trigger) and one routine.
@@ -16,6 +17,7 @@
 // chat to create it, which needs a working LLM key. `--skip-routine` leaves it out.
 import { connect, KernelError } from './kernel-client.mjs';
 import { ensureLlm } from './kernel-ops.mjs';
+import { ensureRoleGroups } from './seed-roles.mjs';
 
 const ROUTINE_TURN_TIMEOUT_MS = 240_000;
 const SEED_CHAT_SESSION = 'idaria-dev-seed';
@@ -220,6 +222,9 @@ async function main() {
 
   const catalog = await k.get('/api/v1/operator/agents/plugin-catalog');
   const grantable = new Set(catalog.items.filter((i) => i.capability).map((i) => i.id));
+
+  // Before the agents: their availability names these groups.
+  await ensureRoleGroups(k, log, process.env.IDARIA_DEV_ADMIN_EMAIL ?? '');
 
   for (const agent of WORKFORCE.agents) {
     await ensureAgent(k, agent);
