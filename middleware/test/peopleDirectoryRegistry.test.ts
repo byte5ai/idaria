@@ -52,11 +52,11 @@ describe('PeopleDirectoryRegistry', () => {
   it('unions providers, annotates channelType, canonicalizes + de-duplicates per (channel, ref)', async () => {
     const r = new PeopleDirectoryRegistry();
     r.register('plugin-teams', provider('teams', [
-      { principalRef: ' Teresita.Biel@Byte5.de ', displayName: 'Teresita Biel' },
-      { principalRef: 'teresita.biel@byte5.de', displayName: 'Teresita Biel (dup)' },
+      { principalRef: ' Henrike.Quast@Example.com ', displayName: 'Henrike Quast' },
+      { principalRef: 'henrike.quast@example.com', displayName: 'Henrike Quast (dup)' },
     ]));
     r.register('plugin-slack', provider('slack', [
-      { principalRef: 'teresita.biel@byte5.de', displayName: 'Teresita Biel' },
+      { principalRef: 'henrike.quast@example.com', displayName: 'Henrike Quast' },
       { principalRef: 'U123', displayName: 'Tero Bielefeld', email: 'Tero@Byte5.de' },
     ]));
     const res = await r.search('ter', { limit: 10 });
@@ -64,8 +64,8 @@ describe('PeopleDirectoryRegistry', () => {
     assert.deepEqual(
       res.people.map((p) => [p.channelType, p.principalRef, p.email]),
       [
-        ['teams', 'teresita.biel@byte5.de', undefined],
-        ['slack', 'teresita.biel@byte5.de', undefined], // same person, other channel — the operator picks the route
+        ['teams', 'henrike.quast@example.com', undefined],
+        ['slack', 'henrike.quast@example.com', undefined], // same person, other channel — the operator picks the route
         ['slack', 'u123', 'tero@byte5.de'],
       ],
     );
@@ -154,7 +154,7 @@ describe('PeopleDirectoryRegistry', () => {
     const r = new PeopleDirectoryRegistry();
     r.register('plugin-teams', provider('teams', [
       { principalRef: '   ', displayName: 'Blank' },
-      { principalRef: 'Teresita Biel', displayName: 'Name as ref' },
+      { principalRef: 'Henrike Quast', displayName: 'Name as ref' },
       { principalRef: 'ok@x.io', displayName: '   ' },
       { principalRef: 'ok@x.io', displayName: 'Ok' },
     ]));

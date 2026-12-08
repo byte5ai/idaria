@@ -22,6 +22,8 @@ import type { InstallSetupField, PluginActivationResult, SetupOption } from '../
 import { SetupOptionsResolveError, type SetupOptionsResolver } from '../plugins/setupOptionsResolver.js';
 import type { ConnectionProbeOutcome } from '../plugins/connectionProbe.js';
 import { coerceSetupFieldValue, extractSetupSchema } from '../plugins/installService.js';
+import { checkMcpServerSetting, type McpServerSettingSource } from '../plugins/mcpServerSetting.js';
+import type { PluginMcpToolGrantStore } from '../plugins/pluginMcpToolGrants.js';
 import type { InstalledAgent, InstalledRegistry } from '../plugins/installedRegistry.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import { pluginLlmProviderId } from '../platform/llmProviderManifest.js';
@@ -46,6 +48,9 @@ import type { JsonFileFailureCode, JsonFileFieldSpec } from '../plugins/setupJso
 import type { PublicPathGrantRegistry } from '../platform/publicPathGrants.js';
 import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import type { DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
+import type { SendLogStore } from '../channels/operatorDirectSend/sendLog.js';
+import { registerDirectSendLogRoute } from './runtimeDirectSends.js';
 import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import type { SecretVault } from '../secrets/vault.js';
@@ -129,6 +134,14 @@ interface RuntimeDeps {
   sqlGrantStore?: PluginSqlGrantStore;
   /** ADR-0407 — operator grants of kernel capabilities without an agent. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** ADR-0420 — operator grants of direct messages, with their policy. */
+  directMessageGrantStore?: DirectMessageGrantStore;
+  /** ADR-0420 — see `DirectMessageGrantDeps.agentExists`. */
+  agentExists?: (agentSlug: string) => boolean;
+  /** ADR-0420 — see `DirectMessageGrantDeps.knownPersonIds`. */
+  knownPersonIds?: (personIds: readonly string[]) => Promise<ReadonlySet<string>>;
+  /** ADR-0420 — the send log behind `GET /installed/:id/direct-sends`. */
+  operatorDirectSendLog?: SendLogStore;
   /** #2522 — see `GrantRouteDeps.tearDownPluginSandbox`. */
   tearDownPluginSandbox?: PluginSandboxTeardown;
   /** #1347 — consent changes land in the admin audit trail. */
@@ -153,6 +166,11 @@ interface RuntimeDeps {
    *  "auto-approved since your last visit" count. Absent on the in-memory
    *  backend: the posture reports zeros. */
   countOpenFieldClassification?: (visitor?: string) => Promise<OpenFieldClassificationCounts>;
+  /** ADR-0418 — server registry for `mcp_server` setup fields. Absent: an
+   *  edit of such a field is refused (fail closed). */
+  mcpServerSettingSource?: McpServerSettingSource;
+  /** ADR-0418 — plugin MCP grants with a tool list (`mcp_tools` on the grants surface). */
+  mcpToolGrantStore?: PluginMcpToolGrantStore;
 }
 
 /** `status` of an installed entry without a package in `GET /installed`. */
@@ -509,6 +527,8 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
   // identity from the session, and why the plugin is re-activated in-process
   // rather than the operator being told to restart the middleware.
   registerGrantRoutes(router, deps);
+  // ADR-0420 — whom a plugin let an agent write to (no text).
+  registerDirectSendLogRoute(router, deps);
 
   // ── Epic #470 C4 / H1 — public-path consent (ALIAS over the same core) ────
   //
@@ -1176,6 +1196,20 @@ async function applySetupValues(
       });
       return;
     }
+    if (field.type === 'mcp_server' && typeof coerced.value === 'string') {
+      // ADR-0418 — the server must exist and match the field's catalog entry.
+      const refusal = await checkMcpServerSetting(field, coerced.value, deps.mcpServerSettingSource);
+      if (refusal) {
+        res.status(400).json({
+          code: 'runtime.setup_field_invalid',
+          message: refusal.message,
+          field: k,
+          reason: refusal.code,
+          ...(refusal.params ? { params: refusal.params } : {}),
+        });
+        return;
+      }
+    }
     typedValues[k] = coerced.value;
   }
 
@@ -1323,7 +1357,10 @@ function resolveTypedFields(
   const schema = entry ? extractSetupSchema(entry) : null;
   return new Map(
     (schema?.fields ?? [])
-      .filter((f) => f.type === 'boolean' || f.type === 'integer' || f.type === 'enum')
+      .filter(
+        (f) =>
+          f.type === 'boolean' || f.type === 'integer' || f.type === 'enum' || f.type === 'mcp_server',
+      )
       .map((f) => [f.key, f]),
   );
 }
@@ -1331,6 +1368,7 @@ function resolveTypedFields(
 /** English (no request locale) tail of the 400 message for a typed field. */
 function typedValueExpectation(field: InstallSetupField): string {
   if (field.type === 'boolean') return "must be 'true' or 'false'";
+  if (field.type === 'mcp_server') return 'must be the id of a connected MCP server';
   if (field.type === 'enum') {
     return `must be one of: ${(field.enum ?? []).map((o) => o.value).join(', ')}`;
   }

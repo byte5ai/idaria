@@ -2307,6 +2307,29 @@ erreicht die Erinnerung niemanden. Route: `GET /api/v1/operator/conductors/peopl
 serverseitig). Provider: `idaria-channel-teams` (Graph `/users?$search`, braucht
 `User.Read.All`), `idaria-channel-slack` (`users.list`, braucht `users:read`).
 
+**Personenvorschläge des Builders (`builderPeople.ts`, 2026-12-08).** Ein Name, den der
+Operator nennt, wird gesucht, wenn er in einem `human`-Schritt (`principal.kind: user`)
+steht **oder** wenn das Modell ihn in einem Vorlagenvorschlag unter `people` nennt
+(Modellausgabe `templateProposals[].people`: Slot-Schlüssel → Name wie geschrieben; der
+Kernel prüft ihn und gibt ihn als `templateProposals[].personNames` zurück;
+`prefill.people` bleibt leer, ADR 0252). Namen über 120 Zeichen werden nicht gesucht. Findet
+der ganze Name niemanden, sucht der Kernel je Namensteil (höchstens 3 Teile, je bis zu 20
+Treffer; ein einwortiger Name mit seinen ersten 3 Buchstaben) und behält nur Treffer, die
+dem ganzen Namen nahe sind: Ähnlichkeit je Wort, unabhängig von der Reihenfolge, ohne
+Klammerzusätze und Kommas, ≥ 0,7, höchstens 3, nächster zuerst, markiert mit
+`similar: true` („Henrike Quasst“ → „Henrike Quast“). Eine Turn-Suche
+(`turnPeopleSearch`) fragt jede Anfrage einmal pro Turn, auch über den zweiten Versuch, und
+zählt jede echte Anfrage gegen das `/people`-Ratenlimit des Operators; eine abgelehnte
+Anfrage gilt als unbeantwortet. Antwortfelder: `personSuggestions` (je Schritt),
+`templatePersonSuggestions` (`templateId`, `slotKey`, `query`, `candidates`, `partial`) und
+`personQuestions` (`query`, `similar`, `text`) für Namen mit nur ähnlichen oder (bei
+vollständig antwortendem Verzeichnis) keinen Treffern; `text` ist der Satz „Meinst du
+„…“?“ bzw. „… finde ich nicht im Verzeichnis“ in der Sprache aus `body.locale` der
+Turn-Route oder geraten aus der Nachricht. Die Frage steht **nicht** in `reply`: `reply`
+geht mit der Chat-History zurück ans Modell, und Verzeichnisdaten erreichen das Modell nie
+(ADR 0056). Übernommen wird nie automatisch, auch kein ähnlicher Treffer: Die Auswahl ist
+der Klick des Operators. Tests: `test/conductorBuilderPeopleSimilar.test.ts`.
+
 **MCP-Tools als Conductor-Actions.** Action-IDs `mcp:<serverId>:<toolName>`
 (`src/conductor/mcpActionId.ts`) stehen im Action-Katalog (`listActions`, jetzt
 async) und werden in `src/conductor/mcpActionInvoker.ts` an
@@ -3426,6 +3449,47 @@ Config-Schema von http/sse-Servern wird bei jedem Lesen/Speichern mit den Platzh
   Input-Card-Envelopes.
 - **Offen:** #2312 (Per-User-Connect für Kanal-Nutzer ohne Login) — Owner-Entscheidung nötig.
 
+### Kuratierter MCP-Katalog, Plugin-Werkzeuglisten, `plugin_only` (ADR-0418, 2026-12-08)
+
+- **Katalog:** `services/mcpCuratedCatalog.ts` liest `/registry/mcp-catalog.json`
+  (`catalog_version: 1`) aus den eingetragenen Plugin-Registries (`registryConfigStore`), Cache
+  5 min, Fehler 30 s. Vertrauenswürdig nur `https://registry.idaria.ai` und `https://hub.idaria.ai`
+  (`isTrustedCatalogSource`), und nur mit kanonischer Basis-URL (Pfad leer oder `/`, ohne Query,
+  Fragment oder Zugangsdaten). Abruf über `guardedOutboundFetch` (SSRF-Schutz beim Verbinden, gegen
+  DNS-Rebinding); ein Katalog auf einer privaten Adresse ist daher nicht lesbar (`blocked_host`). Treffer exakt nach Id/Name/Alias (`entryMatches`); Prüfung
+  `verifyCatalogEntry` über `McpAuthDiscovery` (RFC 9728/8414). Keine neue ENV, nichts im Core
+  gespeichert. Das Dokument liegt in `byte5ai/idaria-hub` (`catalog/mcp-catalog.json`).
+- **Routen** (`routes/mcpCatalogRoutes.ts`, gemountet im Agent-Builder-Router unter
+  `/api/v1/operator`): `GET /mcp-catalog?q=`, `GET /mcp-catalog/:catalogId/verify`,
+  `POST /mcp-servers/from-catalog`, `PUT /mcp-servers/:id/plugin-only`,
+  `POST /mcp-servers/:id/catalog-test`. `mcpNode` liefert `catalogId`, `pluginOnly`. Die 409
+  `mcp_server_has_other_holders` des Umschalters nennt `agents[]`, `workflows[{slug,name}]` und
+  dazu `helperGrants` (Anzahl Helfer-Freigaben), `skillBindings` (Anzahl Skill-Bindungen) und
+  `serverWidePluginGrants[]` (Plugins mit serverweiter Freigabe, auf `plugin_only` ungültig).
+- **Werkzeuglisten:** `plugin_mcp_grants.tools` (Migration 0141). Zustimmung über
+  `PUT /api/v1/admin/runtime/installed/:id/grants` mit `mcp_tools: [{ server_id, tools }]`
+  (`plugins/pluginMcpToolGrants.ts`; `[]` widerruft eine Liste, eine serverweite Freigabe nicht:
+  409 `runtime.mcp_grant_server_wide`; nicht genannte Server bleiben). Eine serverweite Freigabe auf
+  einem offenen Server deckt in `missing[]` alle Werkzeuge ab, auf `plugin_only` keines. `missing[]`
+  meldet `{ kind: 'mcp_tools', catalog_id, server_id, tools }` (`grantGap.ts`). Ingest-Schritt
+  9a''' in `packageUploadService.ts` kürzt Listen auf das, was beide Versionen deklarieren.
+  `PUT /plugin-mcp-grants` bleibt für serverweite Freigaben auf offenen Servern; auf
+  `plugin_only` 409 `mcp_server_plugin_only`, bei vorhandener Liste 409 `plugin_grant_has_tool_list`.
+- **Sperre `plugin_only`:** Store (`AgentGraphStore.assertServerOpenToAgents` in
+  `createToolGrant`, `applyMcpToolAllowlist`, `upsertSkillToolBinding`), Hydration
+  (`isMcpGrantHiddenFromAgents` als `blockedMcpGrant` in `index.ts`), Laufzeit-Guard (`runtimeMcpCallDenial` in
+  `services/mcpGrantPolicy.ts`, liest `turnContext.mcpCallerKind/Id`; der Admin-Manager der
+  Control-Center-Testaufrufe behält `mcpDispatchDenial`), Conductor (`listMcpActions`,
+  `createMcpActionInvoker`). Plugin-Accessor (`createPluginMcpAccessor`) filtert `listTools` und
+  wirft bei Werkzeugen außerhalb der Liste.
+- **Manifest:** `mcp_dependencies: [{ catalog_id, tools }]` (`plugins/mcpDependencies.ts`,
+  streng; ohne `permissions.mcp` abgelehnt). Setup-Feldart `mcp_server` mit `catalog_id`
+  (`plugins/mcpServerSetting.ts`, Prüfung bei Install und Bearbeitung).
+- **Audit:** `mcp_server.plugin_only_change`; `mcp_server.catalog_test` (Werkzeugname und Status,
+  nie Argumente oder Ergebnis); Werkzeuglisten in `plugin.grants_change`.
+- **Offen:** Wizard/Erkennungskarte und Auswahlfeld in `idaria-admin` (U3c); Hub-PR
+  `byte5ai/idaria-hub#20` (Publish nach Freigabe).
+
 ### MCP Tool-List-Cache via `ttlMs`/`cacheScope` (issue #545)
 
 MCP 2026-07-28 macht `tools/list`-Results cachebar (`CacheableResult`:
@@ -3612,6 +3676,30 @@ für Admins, wird protokolliert"), `?view=legacy` (Alt-Einträge umwandeln),
 Odoo-Plugin-Repo soll Relationen vorab liefern (`odoo_describe` mit
 `relation` oder `odoo.schema@1`), damit Vorschläge vor dem ersten Chat
 entstehen.
+
+**Vom Plugin erklärte Spalten + Übersteuerung (ADR 0430, #2588, plugin-api 1.127.0,
+Migration `0146_privacy_field_decision_basis`).** `ToolRegistrationOptions.nonPersonalFields`
+(Spaltennamen der Ergebniszeilen) landet über `ctx.tools.register`/`registerHandler` auf der
+`NativeToolRegistration`; der Privacy Guard liest es nie. `declared.ts` (Lookup über die
+Registry, nur Plugin-Tools mit `agentId`, ohne `piiFields`-Spalten, max. 200 Einträge à 200
+Zeichen, keine `[ ] , ; : /`, keine Steuer-/Formatzeichen; beim Registrieren kopiert und
+eingefroren) legt die Erklärung über den Live-Status: Grund `plugin_declared`,
+Feld `declaredBy` am Item. `declaredRoutes.ts`: `GET /declared` (je Plugin `openFields` /
+`needsOverride` / `needsReview` / abgedeckt / zurückgezogen / ungesehen),
+`POST /declared/:pluginId/accept {ids}` (nur die gezeigten IDs; Sammelübernahme als Bulk-Batch
+über `applyConfirmBatch` aus `bulk.ts`, nur Live-Status `suggested`/`needs_clarification`,
+Entscheidung `confirm` mit `decision_basis = 'plugin_declared'`, Audit mit `declaredBy`;
+übersprungen mit Grund: `personal`, `detector_hit` (Near-Miss), abgedeckt, `admin_decided`
+(reject/keep/revert/Drift), `auto_revoked`, `not_declared`; Undo wie jeder Batch). Jedes Listen-Item trägt `overridable` (Feld personenbezogen eingestuft, `isRatedPersonal` in
+`live.ts`), damit die UI die Regel nicht nachbaut. `POST /:id/decision` nimmt `override: true` (nur mit
+`confirm`, nur bei `personal` bzw. `auto_revoked` + personal): schreibt den Eintrag, Basis
+`operator_override`, Audit `privacy.field_override` (`before.reasons` = Grund-Codes); ohne Flag
+409 `action_not_allowed` mit `overridable: true`, Flag an anderem Feld 409
+`override_not_applicable`. Fällt eine Spalte aus der Erklärung (Plugin-Update) und wurde sie
+per Übernahme freigegeben → `confirmed_conflict` + `declaration_withdrawn` (auch wenn die neue
+Version gar nichts mehr erklärt), Eintrag bleibt, bis der Admin bestätigt (Basis danach null)
+oder zurücknimmt; nur solange das Tool registriert ist. Live-Overlay: Liste und `/declared`
+zeigen es, Nav-Badge und „neu seit letztem Besuch“ nicht. UI: idaria-admin `src/features/privacy/fields/`.
 
 **Auto-Freigabe + Sammelübernahme (2026-10-31, Privacy Guard 0.16.0,
 Migration `0066_privacy_field_auto_approve`).** Settings am Privacy Guard
@@ -6164,6 +6252,19 @@ Kein Auflisten, keine Namenssuche, kein Graph-Aufruf.
   `adds_directory`) — `idaria-admin`; Wert-Slots der Vorlagen (zweiter Teil von ADR-0416) folgen
   getrennt.
 
+- **Operator-Direktversand (`operatorDirectSend@1`, ADR-0420).** Kernel-Dienst in
+  `src/channels/operatorDirectSend/` (`service.ts` Entscheidung, `policy.ts` Policy-Parser,
+  `deliveryWindow.ts` Zeitfenster mit Sommerzeit, `grantStore.ts`/`sendLog.ts` Postgres-Stores,
+  `wiring.ts` Veröffentlichung pro Aufrufer, `in_model_turn`-Erkennung, 90-Tage-Retention).
+  Freigabe auf der Consent-Fläche: `GET/PUT /api/v1/admin/runtime/installed/:id/grants`, Schlüssel
+  `direct_messages` (`routes/runtimeGrantsDirectMessages.ts`), Sendeprotokoll
+  `GET /api/v1/admin/runtime/installed/:id/direct-sends` (`routes/runtimeDirectSends.ts`, ohne
+  Text, paginiert). Manifest: `permissions.direct_messages` (Kanaltypen); Update-Grund
+  `adds_direct_messages`. Run/Step liest der Dienst aus `conductor/actionScope.ts`, das
+  `realStepEffects.ts` um jede Plugin-Aktion legt. Zustellung über `TargetedSendRegistry` als
+  eigene Identität des Agenten, v1 nur Teams. Migration `0140` (`plugin_direct_message_grants`,
+  `operator_direct_sends`, partieller Unique-Index über `key_held`). Keine neue ENV-Variable.
+
 ## 4. Migration Managed Agents → Lokal
 
 ### Warum migriert
@@ -8077,6 +8178,25 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   `@idaria/transcription-adapter-openai`) umstellen oder kernel-intern versorgen, (3) danach in
   `turnContextWithBridge` die Brückenhälfte streichen; der Dienst ist dann die Fassade allein
   (ADR 0408).
+- **Zugriffsbereiche für Plugin-Routen und Tools (ADR 0424) — Vertrag steht, Umsetzung offen:**
+  `@idaria/plugin-api` 1.126.0 enthält `permissions.access_scopes`, `RouteRegisterOptions.scope`,
+  `ToolRegistrationOptions.accessScope`, `RouteCaller`/`requireRouteScope` und
+  `ctx.accessScopes`. Der Kernel lehnt eine Registrierung mit Scope bis zur Umsetzung ab
+  (`platform/accessScopeRegistration.ts`) und veröffentlicht kein `ctx.accessScopes`. Offen:
+  (1) Kernel: Scope-Katalog aus dem Manifest (`parseAccessScopesDeclaration` im Loader),
+  Bindungen an Personen und Gruppen auf der Consent-Fläche, `req.idariaCaller` für `session`
+  und `teams-sso`, Prüfung im Routen-Stack (`403 access.scope_required`), Tool-Prüfung je Aufruf
+  an **einer** Aufrufstelle der Tool-Registry (deckt Tool-Schleife, `ctx.tools.invoke`,
+  Tool-Server, Workflow-Schritte, Helfer): Leser der Unterhaltung bzw. beim unbeaufsichtigten
+  Lauf der Urheber (Ersteller von Routine/Trigger, Konto hinter Workflow-Version oder API-Key),
+  Audit-Zeile vorab; Leser oder Urheber nicht feststellbar: Ablehnung. Ergebnis eines
+  Scope-Tools trägt den Scope als Diskretions-Label (ADR 0019) und wird bei späterer Ausgabe
+  erneut geprüft. Administrator-Regel über die
+  Entra-Objekt-ID, eine Mitgliedschaftsquelle (Conductor-Rollen) für Verfügbarkeit, Floor und
+  Scopes, Audit `access_scope.grant` / `.revoke` / `.admin_use` / `.unattended_use`. (2) `idaria-admin`: Gruppen
+  und Scope-Zuweisung auf der Plugin-Seite, Navigation gefiltert. (3) Plugins mit
+  eingeschränkten Daten, Starter-Doku und Builder-Codegen. Eigene ADRs später: Entra-Gruppen
+  als Inhaber-Quelle, Konten ohne Administratorrechte, Leser für geplante Läufe.
 - **Conductor-Störungen (ADR 0419) — Reste:** (1) User-Purge (ADR 0186) für
   `conductor_runs.error_message`, `conductor_run_steps.error_message` und
   `conductor_workflow_incidents.error_message` und `acknowledged_by` (`users.id`): braucht eine KG-Methode „Name, E-Mail,
@@ -8084,12 +8204,15 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   Purge-Vorschau (auch idaria-admin). (2) Operator-UI (U2 in `idaria-admin`): Badge, Zähler,
   Quittieren, Link zur MCP-Verbindung bei `auth`. (3) Keine Push-Meldung an einen Menschen;
   eine Benachrichtigung ist eine spätere Entscheidung.
+- **Builder-Personenvorschläge in der UI (2026-12-08, #2591):** `templatePersonSuggestions` in
+  der Vorlagenkarte des Builder-Chats als Auswahl je Personen-Slot zeigen (ähnliche Treffer als
+  „ähnlich“ markiert, nie vorausgewählt), `personQuestions[].text` als Rückfrage unter der
+  Antwort, und `locale` im `POST /builder/turn` mitschicken (idaria-admin).
 
 - **Betreiberprozesse schreiben Kollegen an (ADR 0415, 0416, 0420) — Verträge stehen, Umsetzung
-  offen:** `@idaria/plugin-api` 1.122.0 enthält nur die Typen; kein Kernel veröffentlicht die
-  Dienste. Offen: (1) `operatorDirectSend@1` (ADR 0420): Dienst mit Reservierung vor dem Senden,
-  Freigabe `permissions.direct_messages` mit Policy auf der Consent-Fläche, Tabelle
-  `operator_direct_sends`, Policy-Editor und Sendeliste in `idaria-admin`. (2)
+  teilweise:** Offen: (1) `operatorDirectSend@1` (ADR 0420): Kernel-Dienst, Freigabe und
+  Sendeprotokoll stehen (Migration 0140, §3 „Operator-Direktversand“); offen sind Policy-Editor,
+  Update-Grund `adds_direct_messages` und Sendeliste in `idaria-admin`. (2)
   `directoryPeople@1` (ADR 0416): Fassade gebaut (§3 „Verzeichnis-Fassade für Plugins“). Rest:
   Anzeige im Operator-UI (`idaria-admin`: `permissions.directory` im Store-Block, Text zum
   Update-Grund `adds_directory`) — bis dahin stimmt „der Install-Schritt zeigt es“ aus ADR 0416

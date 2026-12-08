@@ -262,3 +262,9 @@ export * from './turnContext.js';
 
 // ADR 0417 — typed result of a workflow action (`workflowActionResult@1`).
 export * from './workflowActionResult.js';
+
+// ADR 0424 — access scopes: a plugin declares what needs protecting
+// (`permissions.access_scopes`), the operator binds it to people and groups,
+// the kernel checks it at routes and tool calls. Declaration reader, the
+// caller of a route, the fail-closed helpers and `ctx.accessScopes`.
+export * from './accessScopes.js';

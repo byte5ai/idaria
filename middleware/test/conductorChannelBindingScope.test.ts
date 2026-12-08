@@ -23,8 +23,8 @@ describe('ConductorChannelBindingStore scope capture', () => {
   it('writes the canonical key, channel, ref and scope; COALESCE keeps an existing scope when none arrives', async () => {
     const { pool, calls } = fakePool();
     const store = new ConductorChannelBindingStore(pool);
-    await store.upsert(' Teresita.Biel@Byte5.de ', 'teams', { id: 'conv-1' }, ' tenant-a ');
-    assert.deepEqual(calls[0]?.params, ['teresita.biel@byte5.de', 'teams', '{"id":"conv-1"}', 'tenant-a']);
+    await store.upsert(' Henrike.Quast@Example.com ', 'teams', { id: 'conv-1' }, ' tenant-a ');
+    assert.deepEqual(calls[0]?.params, ['henrike.quast@example.com', 'teams', '{"id":"conv-1"}', 'tenant-a']);
     assert.match(calls[0]?.sql ?? '', /channel_scope = COALESCE\(EXCLUDED\.channel_scope, conductor_channel_bindings\.channel_scope\)/);
     await store.upsert('x@y.z', 'teams', {}, '   ');
     assert.equal(calls[1]?.params[3], null, 'blank scope is stored as NULL so COALESCE preserves the old one');
