@@ -2386,7 +2386,7 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   everything else about a person stays behind `hr.records`.
   Known gap: in shadow mode and without a re-entry ledger the pass's turn row is written before
   the verification, so a label the verification adds does not reach that row; the verdict
-  there produces no output. The ADR placement of this kernel call after the turn is pending.
+  there produces no output. The record for this kernel call after the turn is ADR-0439.
 - **Residual limit (ADR-0411).** The turn's label set lives in the turn scope, not in the
   kernel's record of the agent turn. Through the published service, kernel code, bundled
   modules and channel plugins open a turn scope; other installed plugins do not. Moving the

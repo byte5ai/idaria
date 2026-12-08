@@ -1,4 +1,4 @@
-### Changed — the verifier checks HR claims only for people who hold the HR scope (ADR 0424)
+### Changed — the verifier checks HR claims only for people who hold the HR scope (ADR 0424, ADR 0439)
 
 The verifier re-reads HR records (leave, expenses, employees) only through the HR plugin's tool
 `odoo_hr_execute`, which is registered with the access scope `hr.records`, and only through the
