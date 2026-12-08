@@ -8,12 +8,13 @@ Proposed
 - **Deciders:** Owner (byte5), decision of 2026-12-08 on the plan "Pleo receipts follow-up"
   (gaps L3 and L13: a file from the chat cannot reach a plugin tool; chat uploads have no
   retention)
-- **Supersedes:** none. Refines
-  [ADR-0178](0178-attachments-come-only-from-channel-adapters-and-bind-at-upload.md) (who reads
-  a bound upload) and sits beside
+- **Supersedes:** [ADR-0005](0005-two-phase-confirmation-for-writes.md) **in part**: for the
+  one kind of write described under "A handed-over file is its own confirmation", the
+  separate confirm step of ADR-0005 is not required. Every other write stays under ADR-0005.
+  Refines [ADR-0178](0178-attachments-come-only-from-channel-adapters-and-bind-at-upload.md)
+  (who reads a bound upload) and sits beside
   [ADR-0222](0222-channels-read-outgoing-attachment-bytes-in-process.md) (the outgoing
-  direction). Interprets
-  [ADR-0005](0005-two-phase-confirmation-for-writes.md) for one kind of write.
+  direction).
 
 ## Context and Problem Statement
 
@@ -69,38 +70,74 @@ The kernel publishes `turnUploads@1` (`@idaria/plugin-api`, `turnUploads.ts`) as
 to the calling plugin ([ADR-0408](0408-plugin-facing-kernel-services-are-contract-facades.md)):
 `list()`, `read(uploadId)`, `release(uploadId, reason)`.
 
-**What is readable.** An upload is readable by a call when all of these hold; otherwise it is
+**What is readable.** What the person handed over for this plugin, not the history of the
+conversation. An upload is readable by a call when all of these hold; otherwise it is
 `not_found`, with no hint which condition failed (the same silence as ADR-0178):
 
-1. The call runs inside a turn, and the turn's agent holds the calling plugin
-   ([ADR-0393](0393-a-plugin-runs-a-tool-only-inside-a-grant.md)). Outside a turn (a job, a
-   Conductor action, a route) nothing is readable.
-2. The upload was stated by a channel adapter and is bound to the conversation of that turn
-   (ADR-0178, `attachment_bindings`).
-3. The upload was sent by the person the turn answers. The binding records the sender's
-   conversation principal ([ADR-0032](0032-tool-caller-principal-is-the-conversation-form.md))
-   when it is written; the kernel compares it with the turn's identity as the kernel holds it
-   ([ADR-0409](0409-a-turns-identity-is-the-kernels.md)). A binding without a recorded sender
-   (written before this record) is not readable through this service.
-4. The upload is neither released nor past its retention (below).
+1. **An open turn that answers a person.** The call runs inside a turn that answers a message a
+   person sent in a channel, the turn is still open in the kernel's turn register
+   (`currentAgentTurn()`, [ADR-0409](0409-a-turns-identity-is-the-kernels.md)), and the turn's
+   agent holds the calling plugin
+   ([ADR-0393](0393-a-plugin-runs-a-tool-only-inside-a-grant.md)). A consultation, a trigger or
+   routine firing, an agent step of a workflow, a job, a route and a callback that outlives its
+   turn read nothing.
+2. **Bound to this conversation.** The upload was stated by a channel adapter and is bound to
+   the conversation of that turn (ADR-0178, `attachment_bindings`).
+3. **Sent by the person the turn answers.** The binding records, when it is written, the
+   conversation principal
+   ([ADR-0032](0032-tool-caller-principal-is-the-conversation-form.md)) of the author of the
+   message that carried the file; the kernel compares it with the turn's identity as the kernel
+   holds it. A file of a quoted message is not bound again: quoting somebody's file does not
+   make the quoting person its sender. A forwarded file is a new upload of the person who
+   forwarded it. A binding without a recorded sender (written before this record) is not
+   readable through this service.
+4. **Handed over now, or in answer to this plugin.** Either the upload came with the message
+   the current turn answers, or its message replied (`replyToMessageId`) to a message this
+   plugin sent through the turn's agent
+   ([ADR-0420](0420-an-operator-process-lets-an-agent-write-to-directory-people-on-an-operator-grant.md);
+   the kernel knows from its send log which plugin sent a message). Nothing else: not the
+   sender's earlier files in the same chat, not a file sent in answer to another plugin's
+   message.
+5. **Not from before the assignment.** The upload was bound after the plugin was assigned to
+   the turn's agent. Giving an agent a new plugin never opens files people sent it earlier.
+6. The upload is neither released nor past its retention (below).
+
+An operator may widen condition 4 by a time window: `turn_upload_window_minutes` (instance
+setting, default **0**, at most 1440) also makes readable the sender's uploads of the last so
+many minutes in this conversation, for people who send the file first and say what it is for
+afterwards. Conditions 1–3, 5 and 6 hold inside the window too.
 
 **Handles, not keys.** A plugin sees `TurnUpload`: an opaque `uploadId`, file name (no path),
-media type, size, upload time, `inCurrentTurn`, and the `replyToMessageId` of the message it
-came with. No storage key, no URL. The handle is useless outside this conversation and for
-another sender, so it may appear in a tool result and a model may name it back.
+stated media type, size, upload time, `inCurrentTurn`, and the `replyToMessageId` of the message
+it came with. No storage key, no URL. The handle is useless outside this conversation, for
+another sender and for another plugin, so it may appear in a tool result and a model may name
+it back. The file name is the sender's text: the kernel cuts it to 120 characters and removes
+control characters and path parts, and a plugin treats it as data.
 
 **Declared.** A plugin asks with `permissions.turn_uploads` in `manifest.yaml`:
 `{ media_types: [<type>, …], max_bytes: <n> }`. The install step and the plugin's manifest
-panel show it. There is no separate operator grant: the reach is already bounded by "an agent
-the operator gave this plugin, in a conversation with that agent, the sender's own files". A
+panel show it. There is no separate operator grant, and that holds only because the
+reach is this narrow: an agent the operator gave this plugin, a person who writes to that
+agent, the files that person hands over now or in answer to this plugin. Assigning the plugin
+to an agent is the operator's consent, so the assignment dialog says it in words: "reads files
+people send this agent" (a requirement for the operator UI). A plugin without the declaration
+gets `not_declared`. If the Hub opens to third-party publishers
+([ADR-0411](0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md)),
+this becomes an operator grant. A
 version that newly declares it, or widens `media_types`, needs the update confirmation (reason
 `adds_turn_uploads`), so the reach never grows unseen. A read of a type the manifest does not
 declare is `media_type_not_declared`.
 
-**Checked bytes.** `read` returns the bytes, the upload and their SHA-256. The kernel caps the
-size at the manifest's `max_bytes` and at 25 MiB (`too_large`) and compares the leading bytes
-with the stated type for the types it knows a signature for (PDF, JPEG, PNG, GIF, HEIC);
-a contradiction is `media_type_mismatch`. The kernel does not scan content.
+**Checked bytes.** `read` decides `not_found` first, from the conditions above, and looks at
+size and type only for an upload the call may read; a size or type answer therefore never
+reveals that a foreign upload exists. Then: the size against the manifest's `max_bytes` and
+25 MiB (`too_large`); the media type the channel stated against the manifest
+(`media_type_not_declared`); the leading bytes against the signatures the kernel knows (PDF,
+JPEG, PNG, GIF, HEIC). A known type other than the stated one is `media_type_mismatch`; a
+detected type the manifest does not declare is `media_type_not_declared`. A successful read
+returns the bytes, their SHA-256, the upload with the stated type, and `detectedMediaType` when
+the kernel recognised a signature. The kernel does not scan content. `unavailable` (the store
+failed) is the one failure a later read may not repeat.
 
 ### The bytes never reach a model
 
@@ -140,11 +177,14 @@ a contradiction is `media_type_mismatch`. The kernel does not scan content.
 - **Audit.** A read through this service and a release each write an audit row: plugin, agent,
   conversation, sender, upload id, SHA-256, size, media type, and for a release the reason. No
   file name beyond its extension, no bytes.
+- **User purge.** A person's uploads, their bindings and these audit rows are part of the user
+  purge ([ADR-0186](0186-user-purge-erases-one-person.md)).
 
-### A handed-over file is its own confirmation (reading of ADR-0005)
+### A handed-over file is its own confirmation (supersedes ADR-0005 in part)
 
-Attaching a file to a record in an outside system is a write. It needs no second confirmation
-when **all** of these hold; otherwise the tool does not write and returns the choice to the
+Attaching a file to a record in an outside system is a write, and ADR-0005 asks for a confirm
+step before every write. This record removes that step for one kind of write, and only when
+**all** of these hold; otherwise the tool does not write and returns the choice to the
 person:
 
 1. The file is an upload the sender made in a private conversation with the agent, read through
@@ -164,8 +204,8 @@ person:
 With several open records and no reply binding the tool asks. A file in a group conversation is
 never written on this ground.
 
-ADR-0005 stays as it is for every other write: this reading covers the hand-over of one file by
-the person it belongs to and nothing else.
+ADR-0005 stays in force for every other write, and for this one whenever a condition fails:
+the exception covers the hand-over of one file by the person it belongs to and nothing else.
 
 ### Tool calls learn the reply
 
@@ -188,9 +228,9 @@ this record.
 
 ### Consequences
 
-- 🟢 **Good:** A file from the chat reaches the system it is meant for through one bounded path,
-  and nothing new can read uploads: the conversation binding is unchanged and the sender check
-  is added.
+- 🟢 **Good:** A file from the chat reaches the system it is meant for through one bounded path.
+  A plugin reads what a person hands over now or in answer to it, never the chat's history, and
+  a newly assigned plugin reads nothing older than its assignment.
 - 🟢 **Good:** A file a plugin took stays in the instance until it is delivered, and for 14 days
   at most; an operator can bound every other upload with one setting.
 - 🟢 **Good:** The person hands over a receipt in one step when the target is unambiguous.
@@ -200,13 +240,19 @@ this record.
   days too; the person sends it again.
 - 🔴 **Bad (accepted residual risk):** "the bytes go nowhere else" is a rule for plugin code in
   the kernel's process, not something the kernel enforces.
-- 🔴 **Bad (accepted residual risk):** the reading of ADR-0005 allows a write without a second
+- 🔴 **Bad:** A person who sends the file first and explains in a second message is asked to send
+  it again, unless the operator set `turn_upload_window_minutes`.
+- 🔴 **Bad (accepted residual risk):** inside its reach a model can still be steered (by text in
+  a file or a tool result) to name a handle; it can then only pass on a file the same person
+  handed over in this exchange.
+- 🔴 **Bad (accepted residual risk):** the exception to ADR-0005 allows a write without a second
   look. A person who replies to the wrong reminder attaches the wrong file; the confirmation
   message and the take-back are the remedy.
 - 🔴 **Bad:** Uploads bound before this record have no recorded sender and are not readable
   through the service.
-- ⚪ **Neutral:** `attachment_bindings` gains the sender, the released mark, the bound time and
-  the first plugin read (a core migration); the kernel gains a sweep. Without Postgres the service answers
+- ⚪ **Neutral:** `attachment_bindings` gains the sender, the carrying message and its reply id,
+  the released mark, the bound time and the first plugin read (a core migration); the kernel
+  gains a sweep. Without Postgres the service answers
   `unavailable`: an in-memory binding does not survive a restart and carries no retention.
 - ⚪ **Neutral:** Channel adapters must state uploads as `storedAttachments` (ADR-0178) and the
   reply id; an upload a channel could not fetch never becomes a `TurnUpload`.
@@ -215,7 +261,8 @@ this record.
 
 ### A — `turnUploads@1`
 
-- 🟢 Fails closed on conversation, sender, turn and declaration; no key leaves the kernel.
+- 🟢 Fails closed on conversation, sender, open turn, hand-over and assignment; no key leaves
+  the kernel.
 - 🔴 A new service, a migration and a sweep.
 
 ### B — Storage key in the tool context

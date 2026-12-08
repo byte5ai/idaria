@@ -71,7 +71,7 @@ that date.
 | 0002 | [MIT license for the open-source core](0002-mit-license-for-oss-core.md) | Accepted | 2026-06-03 |
 | 0003 | [Capability-based, multi-provider middleware](0003-capability-based-multi-provider-middleware.md) | Accepted; Superseded in part by 0053 | 2026-06-03 |
 | 0004 | [Knowledge graph as the agent memory substrate](0004-knowledge-graph-as-memory-substrate.md) | Accepted | 2026-06-03 |
-| 0005 | [Two-phase confirmation for write-capable connectors](0005-two-phase-confirmation-for-writes.md) | Accepted | 2026-06-03 |
+| 0005 | [Two-phase confirmation for write-capable connectors](0005-two-phase-confirmation-for-writes.md) | Accepted; Superseded in part by 0415 | 2026-06-03 |
 | 0006 | [In-context surfacing for background chat streams (no toasts)](0006-in-context-background-stream-surfacing.md) | Accepted | 2026-07-02 |
 | 0007 | [Client ID Metadata Documents coexist permanently with manual OAuth clients](0007-mcp-client-id-metadata-documents.md) | Accepted | 2026-07-30 |
 | 0008 | [MCP connection lifetime and pooling](0008-mcp-connection-lifetime.md) | Accepted; Superseded in part by 0205 | 2026-08-06 |
