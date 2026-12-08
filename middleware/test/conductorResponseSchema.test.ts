@@ -54,7 +54,7 @@ function makeHarness(graph: WorkflowGraph) {
   const steps: string[] = [];
   const run = {
     id: 'run1', workflowVersionId: 'v1', status: 'waiting', currentStepId: 'h1', context: {},
-    triggerKind: 'manual', triggerSource: null, isDryRun: false, startedAt: new Date(0), endedAt: null,
+    triggerKind: 'manual', triggerSource: null, startedAt: new Date(0), endedAt: null,
     cancelRequestedBy: null, cancelRequestedAt: null,
   };
   const awaitRow = {

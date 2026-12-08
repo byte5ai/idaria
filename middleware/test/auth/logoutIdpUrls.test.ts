@@ -96,6 +96,7 @@ async function start(
   app.use(
     '/api/v1/auth',
     createAuthRouter({
+      whitelist: { isAllowed: () => false },
       registry,
       userStore,
       signingKey: KEY,

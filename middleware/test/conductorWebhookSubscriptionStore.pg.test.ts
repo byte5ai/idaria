@@ -83,7 +83,7 @@ describe('ConductorWebhookSubscriptionStore (pg)', { skip: !pgAvailable }, () =>
 
   /** Creates a real workflow + published version + run driven all the way to a
    *  terminal status — the exact row shape `listMissingRunDeliveries` JOINs against. */
-  async function terminalRun(status: 'completed' | 'failed' | 'cancelled', opts?: { isDryRun?: boolean }): Promise<string> {
+  async function terminalRun(status: 'completed' | 'failed' | 'cancelled'): Promise<string> {
     const slug = `${MARK}-${randomUUID().slice(0, 8)}`;
     const graph = { entryStepId: 's1', steps: [{ id: 's1', kind: 'action', actionId: 'noop' }], transitions: [] };
     const { version } = await workflowStore.createOrPublish({ slug, name: slug, graph: graph as never, enable: true });
@@ -95,9 +95,6 @@ describe('ConductorWebhookSubscriptionStore (pg)', { skip: !pgAvailable }, () =>
       triggerKind: 'manual',
       claimedBy,
     });
-    // #2640 — no code path writes the column any more; a legacy row still may
-    // carry it, and the reconciliation predicate must keep skipping such rows.
-    if (opts?.isDryRun) await pool.query('UPDATE conductor_runs SET is_dry_run = true WHERE id = $1', [run.id]);
     await runStore.recordStepAndAdvance({
       runId: run.id,
       seq: 0,
@@ -242,15 +239,13 @@ describe('ConductorWebhookSubscriptionStore (pg)', { skip: !pgAvailable }, () =>
       );
     });
 
-    it('ignores a disabled subscription and a dry-run', async () => {
+    it('ignores a disabled subscription', async () => {
       const { subscription } = await store.create({ url: 'https://example.com/hook', event: 'run.completed', createdBy: MARK });
       await store.setEnabled(subscription.id, false);
-      const dryRunId = await terminalRun('completed', { isDryRun: true });
       const disabledSubRunId = await terminalRun('completed');
       const sinceIso = new Date(Date.now() - 60_000).toISOString();
 
       const missing = await store.listMissingRunDeliveries(sinceIso);
-      assert.ok(!missing.some((m) => m.runId === dryRunId), 'a dry run must never be reconciled into a real delivery, against ANY subscription');
       assert.ok(
         !missing.some((m) => m.runId === disabledSubRunId && m.subscriptionId === subscription.id),
         'a disabled subscription must not generate a reconciliation entry for its own event',

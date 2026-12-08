@@ -157,6 +157,7 @@ async function start(): Promise<Harness> {
   app.use(
     '/api/v1/auth',
     createAuthRouter({
+      whitelist: { isAllowed: () => false },
       registry,
       userStore,
       signingKey: KEY,

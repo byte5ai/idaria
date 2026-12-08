@@ -25,6 +25,7 @@ import type { ReaderIdentity, RunOriginator, ToolAccessAuthority, UnattendedUse 
 import type { AccessScopeResolver, ScopeAnswer, ScopePerson } from './accessScopeResolver.js';
 import { entraAdministratorAccount, userPrincipalOf, type AccessScopeIdentityDeps } from './callerIdentity.js';
 import { systemAuditActor, type AdminAuditLog, type AuditActor } from '../auth/adminAuditLog.js';
+import { passesAllowList } from '../auth/whitelist.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -53,7 +54,7 @@ export function createToolAccessAuthority(deps: ToolAuthorityDeps): ToolAccessAu
   /** The account, when it is active and passes a session's standing check. */
   async function standingAccount(account: AccountRecord | null): Promise<AuditActor | undefined> {
     if (!account || account.status !== 'active') return undefined;
-    if (account.provider === 'entra' && !deps.identity.isAllowListed(account.email)) return undefined;
+    if (!passesAllowList((email) => deps.identity.isAllowListed(email), account.provider, account.email)) return undefined;
     return { id: account.id, email: account.email };
   }
 

@@ -155,6 +155,7 @@ void describe('ADR 0424 — unreadable bindings', () => {
     app.use(
       '/api/v1/auth',
       createAuthRouter({
+        whitelist: { isAllowed: () => false },
         registry: new ProviderRegistry(),
         userStore: {} as never,
         signingKey: key,

@@ -18,6 +18,9 @@ export interface WorkflowTriggerSource {
   sourceRunId: string;
   sourceWorkflowId: string;
   sourceWorkflowSlug: string;
+  /** #2669 — the workflow this follow-up runs; with `sourceRunId` the unique key of
+   *  conductor migration 0020. Absent on follow-ups written before it. */
+  targetWorkflowId?: string;
   outcome: 'completed' | 'failed';
   triggerId: string;
   /** 1 for the first follow-up of a chain. */
@@ -46,12 +49,13 @@ function readOrigin(value: JsonValue | undefined): WorkflowTriggerOrigin | null 
  */
 export function readWorkflowTriggerSource(value: JsonValue | null): WorkflowTriggerSource | null {
   if (!isObject(value)) return null;
-  const { sourceRunId, sourceWorkflowId, sourceWorkflowSlug, outcome, triggerId, depth, chain } = value;
+  const { sourceRunId, sourceWorkflowId, sourceWorkflowSlug, targetWorkflowId, outcome, triggerId, depth, chain } = value;
   const origin = readOrigin(value.origin);
   if (
     typeof sourceRunId !== 'string' ||
     typeof sourceWorkflowId !== 'string' ||
     typeof sourceWorkflowSlug !== 'string' ||
+    (targetWorkflowId !== undefined && typeof targetWorkflowId !== 'string') ||
     (outcome !== 'completed' && outcome !== 'failed') ||
     typeof triggerId !== 'string' ||
     typeof depth !== 'number' ||
@@ -67,6 +71,7 @@ export function readWorkflowTriggerSource(value: JsonValue | null): WorkflowTrig
     sourceRunId,
     sourceWorkflowId,
     sourceWorkflowSlug,
+    ...(typeof targetWorkflowId === 'string' ? { targetWorkflowId } : {}),
     outcome,
     triggerId,
     depth,
