@@ -2074,7 +2074,10 @@ emittiert** — der Transport ist vollständig.
   (`triggers[].timezone`, IANA, z. B. `Europe/Berlin`): sie wird beim Veröffentlichen
   gespeichert; ohne das Feld bleibt die gespeicherte Zone. Zurück auf UTC nur mit
   `"UTC"`. Fehlercodes: `invalid_cron_timezone`, `conflicting_cron_timezone`
-  (derselbe Ausdruck mit zwei Zonen). Angenommen werden nur IANA-Namen (`Area/City`,
+  (derselbe Ausdruck mit zwei Zonen), `invalid_cron` (#2566: `checkCronSchedule` nach
+  ADR-0240 lehnt das Muster ab; die Meldung nennt Trigger und Grund, z. B.
+  `unsupported_syntax`, `question_mark`, `fires_at_most_once`; nur 5 Felder aus Ziffern,
+  `*`, `,`, `-`, `/`, kein `@daily`, `MON`, `L`/`W`/`#`). Angenommen werden nur IANA-Namen (`Area/City`,
   `Etc/*`, `UTC`), keine Offsets oder Kürzel; gespeichert wird die kanonische Form.
   `timezone` an einem Nicht-Cron-Trigger wird abgelehnt. In Zonen mit Sommerzeit
   02:00–02:59 meiden (die Stunde fällt einmal im Jahr aus und läuft einmal doppelt). Der Poller protokolliert verpasste oder deaktivierte Slots und startet
@@ -9404,6 +9407,23 @@ Connect-Prompt hat deshalb einen eigenen AsyncLocalStorage
 (`McpAuthPromptMint`); für den Sentinel reicht dasselbe oder die Weitergabe des
 Felds in beiden Re-Scopes.
 
+### `query_graph`: Antwortform und deklarierte PII (#2579)
+
+Die Kernel-Kopie von `query_graph` (`harness-verifier/src/graphLookupTool.ts`)
+antwortet wie die Kopie in `idaria-integration-odoo` 0.9.0: Datensätze von
+`res.partner` und `hr.employee` stehen unter `people`, alle anderen unter
+`entities`; die synchronisierten Felder sind Spalten der Zeile (`email`,
+`workPhone`, `managerName` …), kein verschachteltes `extras`. Das Tool deklariert
+`piiFields` (`GRAPH_LOOKUP_PII_FIELDS`: Name, E-Mail, Telefon und USt-ID einer
+Person, `managerName` einer Abteilung). Der Privacy Shield v4 wendet eine
+Deklaration nur auf Spalten des einen Datensatz-Arrays an
+(`v4/declaredPii.ts`); unter `extras.*` griff sie nie. Journal-, Konto- und
+Abteilungsnamen berührt die Deklaration nicht (Klassifikator und Operator-Einträge
+entscheiden wie bisher). Nutzer der Kernel-Kopie sind nur noch Installationen mit
+integration-odoo ≤ 0.8.x (über `@idaria/verifier` vom Host). Der CRM-Scope hat keinen
+Graph-Lookup (ADR 0421 §6). Beide Kopien dürfen bis zum Entfernen des
+Kernel-Exports (#2545) nicht auseinanderlaufen.
+
 ### Graph-Tools: exakte ID-Abfrage auch für Agenten
 
 Seit plugin-api 1.21.0 kann `findEntities` einen Datensatz über `id` exakt
@@ -12349,6 +12369,33 @@ Tests: `test/fastLaneIdentityGuard.test.ts`, `test/dataPlanBoundaries.test.ts`,
 `test/agentFastLane.pg.test.ts`, `test/fastPathAnswerCache.test.ts`,
 `test/fastPathGenericToolSpecs.test.ts`.
 
+## Automatisches Merken: Schalter pro Agent (#2582, ADR-0428)
+
+- **Schalter pro Agent:** `agents.auto_memory` (Migration 0145, Default `true` = bisheriges
+  Verhalten), `GET/PUT /api/v1/operator/agents/:slug/auto-memory` (`{ enabled }`, strikter
+  Body, `expected_revision` unter der Ressource `auto_memory`, Audit
+  `agent.auto_memory_change` und `[security-audit]`-Zeile). Kein Registry-Reload nötig.
+- **Was er sperrt:** jedes automatische Schreiben aus einem Turn ins Langzeitgedächtnis —
+  den Turn-Datensatz (aus → `tailOnly`: bleibt Gesprächs-Tail, kein Embedding, keine
+  Entity-Anker, kein Cross-Session-Recall, nie promotet, auch nicht später per Bulk),
+  Fakten-Extraktion (`TurnRecordWriter.startFactExtraction`), Live-Auto-Promotion
+  (`Orchestrator.maybePromoteTurn`) und MCP → KG-Ingestion. Alle Turn-Pfade (gepufferter Turn
+  für Kanäle/Routinen/Trigger, Web-Chat-Stream, Verifier-Commit, CLI-Record) laufen darüber.
+  Bulk-Promotion fragt den aktuellen Schalter nicht (Operator-Akt; `tailOnly`-Turns sind ohnehin
+  keine Kandidaten).
+- **Live gelesen, fail closed:** `autoMemoryGate.ts` fragt vor jedem Schreiben
+  `ConfigStore.readAutoMemory(slug)`; nur ein explizites `true` lässt schreiben. Kein Reader
+  (kein Postgres), kein Agent-Datensatz (`default`-Bundle ohne Registry), Nicht-Boolean,
+  Lesefehler oder ein werfendes Gate → aus (geloggt). Ein `Orchestrator` ohne
+  `memoryExtractionAllowed` schreibt nichts ins Gedächtnis.
+- **Bleibt:** Transkript unter `/memories/sessions`, Excerpt-Vorschlag und manuelles Speichern,
+  das `memory`-Tool des Agenten, Plugins über ihre begrenzten Dienste.
+- **Auch tail-only bei aus:** Fast-Lane-Antworten, Aufnahme-Transkripte, die Session-Summary
+  des Briefings über tail-only Turns; `query_knowledge_graph` lässt tail-only Turns anderer
+  Gespräche weg. Eine tail-only geschriebene Zeile bekommt keine Fakten-Extraktion.
+- **Offen (Folge-Issues):** Scratch-Reaper (Notizen → MK), Step-Zusammenfassungen des
+  Plan-Runners und der Opt-in-Backfill `BACKFILL_AT_STARTUP` lesen den Schalter noch nicht.
+
 ## Canvas: generische Zeilendetails (`canvas.detail-tool`, 2026-11-03)
 
 „Details anzeigen“ war nur für `odoo_query` LLM-frei. Bei jeder anderen Tabelle
@@ -13572,8 +13619,8 @@ Entscheidung: [ADR 0244](adr/0244-routine-deliveries-are-context-of-their-chat.m
   'agent_deleted'` (Option `agentIdForSlug`). Der Web-Chat zeigt das Recovery-Banner
   (`unavailableReplacedBody`) und setzt Pin und Auswahl beim Neu-Zuordnen zurück.
 - **Revisionen der Agent-Config-Writes (#2315, ADR-0277, Migration 0121):** `PUT /:slug/plugins`,
-  `/bindings`, `/model-policy`, `/context-memory`, `/fast-lane`, `/agent-to-agent`,
-  `/availability` nehmen optional `expected_revision`; ein Zähler pro Ressource in
+  `/bindings`, `/model-policy`, `/context-memory`, `/fast-lane`, `/auto-memory`,
+  `/agent-to-agent`, `/availability` nehmen optional `expected_revision`; ein Zähler pro Ressource in
   `agents.config_revisions`, `ConfigStore.claimConfigRevision` vor dem ersten Write (das
   Hinzufügen eines Team-Mitglieds zieht die `team`-Revision seit #2515 in der Transaktion von
   `AgentTeamStore.addMember`, nach dessen eigener Prüfung: `claimConfigRevisionWith`). Stale →

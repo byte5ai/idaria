@@ -105,6 +105,7 @@ export function createSessionBriefingService(
         userMessage: String(t.turn.props['userMessage'] ?? ''),
         assistantAnswer: String(t.turn.props['assistantAnswer'] ?? ''),
         unprotected: t.turn.props['unprotected'] === true,
+        tailOnly: t.turn.props['tailOnly'] === true,
       }));
       const summaryTurns = turns
         .filter((t) => t.userMessage === SESSION_SUMMARY_MARKER)
@@ -188,6 +189,11 @@ export function createSessionBriefingService(
                 // As an ordinary Turn it would come back through cross-session
                 // recall under a shield, so it inherits the flag.
                 unprotected: summarised.some((t) => t.unprotected),
+                // #2582 / ADR-0428 — a summary of a turn kept for its
+                // conversation only (the agent's automatic memory was off, or
+                // the capture filter dropped it as knowledge) is conversation
+                // only too: no cross-session recall, never promoted.
+                ...(summarised.some((t) => t.tailOnly) ? { tailOnly: true } : {}),
               });
             } catch (err) {
               const msg = err instanceof Error ? err.message : String(err);

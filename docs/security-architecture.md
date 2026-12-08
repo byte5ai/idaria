@@ -7625,11 +7625,14 @@ was tried. It is per episode rather than per request, so a refusal flood cannot
 become a log or database write flood.
 
 A sign-in that fails verification (#1315) is recorded the same way: the first
-failure of an (account, client) pair per minute writes one log line
+failure of an (account, client) pair per minute writes one log line (the
+account is the address as the sign-in looks it up, trimmed and ASCII
+lower-cased, not the limiter's fold, #2622)
 (`[auth] login failed (<code>) provider=<id> client=<key> user=<uuid>`) and one
 `admin_audit` row (`auth.login_failed`, system actor, target
 `login-client:<key>`). The account is recorded only as the `users` row a
-well-formed address resolves to (`account_user_id` plus that row's email);
+well-formed address resolves to, looked up like the sign-in itself
+(`account_user_id` plus that row's email);
 anything else, an address-shaped password such as `Summer@2024` included, is
 recorded as `null`, and the log line names the user id, never the typed text.
 The password never reaches the reporter. The reporter
