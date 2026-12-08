@@ -184,6 +184,8 @@ describe('identity guard — facts are learned only from a kept answer', () => {
             return Promise.resolve();
           },
         } as never,
+        // ADR-0428 — the agent's automatic memory switch is on.
+        memoryExtractionAllowed: () => Promise.resolve(true),
       });
       const emitter = new AgentAnswerEmitter({
         speaker: clippy,

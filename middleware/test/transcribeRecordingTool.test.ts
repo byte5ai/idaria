@@ -72,6 +72,8 @@ function makeTool(opts: {
   service?: TranscriptionService;
   reader?: AttachmentReader;
   providerState?: 'ready' | 'not_configured' | 'not_installed';
+  /** ADR-0428 — the agent's automatic memory switch; absent = not wired. */
+  remember?: boolean;
 }): {
   tool: TranscribeRecordingTool;
   store: InMemoryMemoryStore;
@@ -87,6 +89,7 @@ function makeTool(opts: {
       : {}),
     makeSessionLogger: (agentSlug) =>
       new SessionLogger(store, graph, undefined, agentSlug),
+    ...(opts.remember !== undefined ? { rememberTurns: () => Promise.resolve(opts.remember === true) } : {}),
   });
   return { tool, store, graph };
 }
@@ -135,6 +138,25 @@ describe('transcribe_recording', () => {
     assert.match(md, /\*\*Recording — Ben:\*\*/);
     assert.doesNotMatch(md, /\*\*User:\*\*/);
     assert.match(md, /Guten Morgen\./);
+  });
+
+  it('ADR-0428 — transcript turns are knowledge only while the agent\'s switch reads on', async () => {
+    const tailOnlyFlags = async (remember: boolean | undefined): Promise<unknown[]> => {
+      const { tool, graph } = makeTool({
+        service: fakeTranscription(TWO_SPEAKERS),
+        ...(remember !== undefined ? { remember } : {}),
+      });
+      await turnContext.run(
+        { turnId: 't1', turnDate: '2026-08-21', sessionScope: 'meeting-42', agentSlug: 'facilitator' },
+        () => tool.handle({ storage_key: AUDIO_KEY }),
+      );
+      const view = await graph.getSession('facilitator::meeting-42');
+      assert.equal(view?.turns.length, 2, 'the conversation keeps the transcript either way');
+      return view!.turns.map((t) => (t.turn.props as { tailOnly?: boolean }).tailOnly);
+    };
+    assert.deepEqual(await tailOnlyFlags(true), [false, false]);
+    assert.deepEqual(await tailOnlyFlags(false), [true, true]);
+    assert.deepEqual(await tailOnlyFlags(undefined), [true, true], 'not wired: fail closed');
   });
 
   it('threads the hint seam through to the provider (languages, keywords, context)', async () => {

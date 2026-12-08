@@ -971,6 +971,9 @@ export type { ConductorOnlyLogSink, ConductorOnlyRefusal, ConductorOnlyRoute } f
 // #2507 / ADR-0409 — the identity the kernel established for the work in progress.
 export {
   kernelTurnIdentity,
+  kernelTurnRecord,
+  runAsPluginInvokedHandler,
+  kernelTurnUnattended,
   // #2551 — the graph read boundary of the work in progress, from the kernel's record.
   kernelGraphReadView,
   turnIdentityOf,
@@ -1316,6 +1319,8 @@ export * from './consultation/consultTool.js';
 export * from './discretion/toolFlow.js';
 export * from './discretion/labelledProcessMemory.js';
 export * from './discretion/bulkPromotionGate.js';
+// #2582 / ADR-0428 — the per-agent automatic memory switch.
+export * from './autoMemoryGate.js';
 // #1881 — a deleted agent's memory moves with its discretion labels.
 export { LabelledMemoryStore } from './discretion/labelledMemoryStore.js';
 

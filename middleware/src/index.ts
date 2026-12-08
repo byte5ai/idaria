@@ -469,6 +469,7 @@ import {
   ProviderRegistry,
   parseAuthProvidersEnv,
   resolveActiveProviderIds,
+  storedActiveSubsetIsVoid,
   shouldWarnEmptyAdminAllowlist,
 } from './auth/providerRegistry.js';
 import { createBootPasswordPolicy } from './auth/passwordPolicyBoot.js';
@@ -677,6 +678,7 @@ import { CanvasOutputRegistry } from './platform/canvasOutputRegistry.js';
 import { EventCatalogRegistry } from './platform/eventCatalogRegistry.js';
 import { DeterministicActionRegistry } from './platform/deterministicActionRegistry.js';
 import { ServiceRegistry, KERNEL_SERVICE_CALLER } from './platform/serviceRegistry.js';
+import { provideTurnContextService } from './platform/turnContextService.js';
 import {
   createLateBoundAttachmentBindingStore,
   createLateBoundGrantStore,
@@ -1378,12 +1380,13 @@ async function main(): Promise<void> {
   // via late-resolve below, after `toolPluginRuntime.activateAllInstalled()`.
   // The Pre-S+8.5 bridge that used to live here is gone.
 
-  // Pre-S+8 bridge: publish the kernel-owned `turnContext` AsyncLocalStorage
-  // accessor so the KG plugin's EntityRefBus can read the active turn id
-  // (per-turn EntityRef correlation). Plugin uses a narrow shim — only
-  // currentTurnId() is consumed. Bridge goes away when turnContext itself
-  // moves into a shared platform package.
-  serviceRegistry.provide('turnContext', turnContext);
+  // #2578 / ADR-0427 — `turnContext@1`: plugins get the facade (turn id,
+  // unattended mark, tool call, from the kernel's record of the turn). The
+  // pre-S+8 bridge stays beside it for now: the same object still carries the
+  // members of the kernel's turn scope accessor, which the KG plugins'
+  // EntityRefBus (`currentTurnId`), the transcription adapter and
+  // idaria-integration-odoo 0.9.0 read. It goes once they ask the facade.
+  provideTurnContextService(serviceRegistry, turnContext);
 
   // KG + EntityRefBus + embedding-backfill construction moved into
   // @idaria/knowledge-graph's activate() (S+8 sub-commit 2b). The
@@ -7496,6 +7499,13 @@ async function main(): Promise<void> {
       SETTING_AUTH_ACTIVE_PROVIDERS,
     );
     const activeIds = resolveActiveProviderIds(providerCatalog, storedActive);
+    if (storedActiveSubsetIsVoid(providerCatalog, storedActive)) {
+      console.warn(
+        providerCatalog.size() > 0
+          ? `[auth] none of the stored active sign-in methods is available — all allowed methods are active until one of them is configured again (#2619)`
+          : `[auth] none of the stored active sign-in methods is available, and no allowed method is configured either`,
+      );
+    }
     const providerRegistry = new ProviderRegistry();
     authProviderRegistryRef.current = providerRegistry;
     providerRegistry.replaceActive(

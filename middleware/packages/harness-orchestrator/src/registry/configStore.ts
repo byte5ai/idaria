@@ -127,6 +127,15 @@ export interface AgentRow {
    */
   readonly fastLane?: boolean;
   /**
+   * #2582 / ADR-0428 — the agent's automatic memory switch
+   * (`agents.auto_memory`, migration 0145): may fact extraction and
+   * auto-promotion write what its turns said into long-term memory? Absent on
+   * a DB that predates 0145. Display only: the runtime never reads this
+   * snapshot, it asks {@link ConfigStore.readAutoMemory} before each
+   * extraction and treats anything but `true` as off.
+   */
+  readonly autoMemory?: boolean;
+  /**
    * #1033 — the agent's model policy (`agents.model_policy`, migration 0059),
    * narrowed deny-default by {@link parseModelPolicy}: absent column or an
    * unrecognised shape both read as `{primary: auto, fallback: none}`, which
@@ -306,6 +315,8 @@ export interface AgentPatch {
   readonly agentToAgent?: AgentToAgentMode;
   /** #1876 — same COALESCE contract: absent leaves the fast lane switch. */
   readonly fastLane?: boolean;
+  /** #2582 / ADR-0428 — same COALESCE contract: absent leaves the switch. */
+  readonly autoMemory?: boolean;
   /** #1033 — validated by the caller ({@link validateModelPolicy}); absent leaves it. */
   readonly modelPolicy?: ModelPolicy;
 }
@@ -332,6 +343,8 @@ export const AGENT_CONFIG_RESOURCES = [
   'model_policy',
   'context_memory',
   'fast_lane',
+  // ADR-0428 — `PUT /:slug/auto-memory`.
+  'auto_memory',
   'agent_to_agent',
   'availability',
   // ADR-0377 — `PUT /:slug/area`.
@@ -518,6 +531,8 @@ interface AgentDbRow {
   agent_to_agent?: string | null;
   /** #1876 — `agents.fast_lane`; absent on a DB that predates 0096. */
   fast_lane?: boolean | null;
+  /** #2582 — `agents.auto_memory`; absent on a DB that predates 0145. */
+  auto_memory?: boolean | null;
   /** #1033 — `agents.model_policy`; absent on a DB that predates 0059. */
   model_policy?: unknown;
   /** #1033 — `agent_identities.composed_prompts`, joined by the read queries. */
@@ -638,6 +653,7 @@ function mapAgent(row: AgentDbRow): AgentRow {
       : null,
     agentToAgent: parseAgentToAgentMode(row.agent_to_agent),
     fastLane: row.fast_lane !== false,
+    ...(typeof row.auto_memory === 'boolean' ? { autoMemory: row.auto_memory } : {}),
     modelPolicy: parseModelPolicy(row.model_policy),
     ...(row.identity_composed_prompts && typeof row.identity_composed_prompts === 'object'
       ? {
@@ -757,6 +773,22 @@ export class ConfigStore {
     return rows[0] ? mapAgent(rows[0]) : undefined;
   }
 
+  /**
+   * #2582 / ADR-0428 — the live value of `agents.auto_memory` for one agent,
+   * read before every automatic memory write (fact extraction,
+   * auto-promotion). One column, no join: it runs once per extraction.
+   * `undefined` when there is no live agent row or the column holds no
+   * boolean; a failing query rejects. The caller treats both as "off".
+   */
+  async readAutoMemory(slug: string): Promise<boolean | undefined> {
+    const { rows } = await this.pool.query<{ auto_memory: unknown }>(
+      `SELECT a.auto_memory FROM agents a WHERE ${liveAgentRow('a')} AND a.slug = $1`,
+      [slug],
+    );
+    const value = rows[0]?.auto_memory;
+    return typeof value === 'boolean' ? value : undefined;
+  }
+
   async getAgentById(id: string): Promise<AgentRow | undefined> {
     const { rows } = await this.pool.query<AgentDbRow>(
       `${AGENT_SELECT} AND a.id = $1`,
@@ -823,6 +855,7 @@ export class ConfigStore {
          agent_to_agent  = COALESCE($9, agent_to_agent),
          model_policy    = COALESCE($10::jsonb, model_policy),
          fast_lane       = COALESCE($11, fast_lane),
+         auto_memory     = COALESCE($12, auto_memory),
          updated_at      = now()
        WHERE id = $1
        RETURNING *`,
@@ -838,6 +871,7 @@ export class ConfigStore {
         patch.agentToAgent ?? null,
         patch.modelPolicy ? JSON.stringify(patch.modelPolicy) : null,
         patch.fastLane ?? null,
+        patch.autoMemory ?? null,
       ],
     );
     const row = rows[0];
