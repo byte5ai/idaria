@@ -23,6 +23,9 @@ Additive: the contract of `turnContext@1` (ADR 0427).
 - The kernel publishes the service from this version on and no plugin provides or replaces
   the name. Older kernels publish an untyped object under the same name without these members:
   check `typeof service.turnId === 'function'` and treat its absence as "no turn".
+- `NativeToolCallContext.callerUserRef.displayName`: the comment no longer advises falling back
+  to the id. Without a display name, a plugin that writes into an external system uses a neutral
+  wording, never the id or the principal id (ADR-0429, #2593). Comment only.
 - The other members the resolved object still carries (`current`, `currentTurnId`, `run`, …)
   are the kernel's turn scope accessor, kept for existing readers. They are not part of the
   contract and will be removed; read the three members above instead.
