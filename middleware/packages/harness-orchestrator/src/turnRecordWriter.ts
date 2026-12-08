@@ -106,7 +106,10 @@ export class TurnRecordWriter {
           ? { ...entry, ...receivedContributionsField(received) }
           : entry;
       const kept = this.deps.beforeTurnWritten ? await this.deps.beforeTurnWritten(row, discretion) : row;
-      const { turnExternalId, captureDisclosure } = await logger.log(kept);
+      // ADR 0424 §10 — from the discretion state of THIS turn, passed in.
+      const { turnExternalId, captureDisclosure } = await logger.log(
+        carriesAccessScopeLabel(discretion) ? { ...kept, accessScoped: true } : kept,
+      );
       this.amendOnVerdict(logger, turnExternalId, what);
       if (captureDisclosure) this.noteDisclosure(turnExternalId, captureDisclosure);
       await this.deps.onTurnWritten?.(turnExternalId, discretion).catch((err: unknown) => {
@@ -217,4 +220,9 @@ export class TurnRecordWriter {
     if (gate) gate.whenKept(AsyncResource.bind(extract));
     else extract();
   }
+}
+
+/** ADR 0424 §10 — whether a turn's label set holds a label of an access scope. */
+export function carriesAccessScopeLabel(discretion: DiscretionTurnState | undefined): boolean {
+  return discretion?.labels.labels.some((label) => label.kind === 'access_scope') === true;
 }

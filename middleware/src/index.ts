@@ -3188,7 +3188,12 @@ async function main(): Promise<void> {
         const row = await linkableUsers.current?.findById(id);
         return row ? { id: row.id, email: row.email, provider: row.provider, status: row.status } : null;
       },
-      apiKeyOwner: async (keyId) => (await accessScopeKeyStore.list()).find((key) => key.id === keyId)?.createdBy,
+      // A revoked or expired key originates nothing: a routine it created
+      // holds no scope from then on (ADR 0424 §9, "held now").
+      apiKeyOwner: async (keyId) => {
+        const key = (await accessScopeKeyStore.list()).find((candidate) => candidate.id === keyId);
+        return key && isApiKeyActive(key) ? key.createdBy : undefined;
+      },
       audit: () => pluginAdminAudit.current,
     }),
   );

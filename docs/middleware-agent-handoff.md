@@ -5742,16 +5742,27 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
   (`ACCESS_SCOPE_TOOL_REFUSAL`), Grund ins Server-Log.
 - **Für wen** (`callAudience.ts`, `turnCallAudience.ts`): beim Öffnen des
   Agent-Turns (`openAgentTurn(…, callAudience)`, CLI: `publishAgentTurnAccess`)
-  — Web-Konto; 1:1-Absender; sonst das vollständige Roster (`completeRoster`),
-  je Aufruf neu gelesen; Konsultation erbt; API-Key-Turn = unbeaufsichtigt
-  `api_key`. Einstiegspunkte geben ihren Lauf an (`runWithCallAudience`):
+  — Web-Konto; 1:1-Absender (Direkt-Chat oder persönlicher Scope, nie ein
+  Gespräch vom Typ `group`); sonst das vollständige Roster (`completeRoster`),
+  je Aufruf neu gelesen; Entra-Ids nur in exakter GUID-Form; Konsultation erbt;
+  API-Key-Turn = unbeaufsichtigt `api_key`. Einstiegspunkte geben ihren Lauf an (`runWithCallAudience`):
   Routine `schedule` (Urheber `routines.originator`, Routinen-Migration 0014),
   Trigger `trigger` (`agent_triggers.originator`, Migration 0147; `on_event`
   ohne Urheber), Conductor `workflow` (Urheber `published_by`, gesetzt beim
   Publish) bzw. kanal-ausgelöst = Leser des Gesprächs je Aufruf über das
-  Roster (`accessScopes/conversationReaders.ts`), Public-MCP über
-  `currentDispatchCaller().principalKind === 'api_key'`. Ohne Datensatz:
-  `unattributed`.
+  Roster (`accessScopes/conversationReaders.ts`), Public-MCP gibt den
+  API-Key-Lauf selbst an (`publicMcpServer.ts`, Urheber = der geprüfte Key). Ohne
+  Datensatz: `unattributed`. Authority und angegebener Lauf sind modulprivat
+  (kein globaler Schlüssel). Jeder Trigger-Erzeuger nennt den Urheber
+  (`TriggerEnvelope.originator` ist Pflicht): Trigger-Tool = Person des Turns,
+  Routine-Trigger = Urheber der Routine, Builder-Schedule und Batch-Job = `null`.
+  `originator`-Spalten haben einen CHECK „Objekt oder NULL“. Ein widerrufener
+  oder abgelaufener API-Key ist kein Urheber mehr.
+- **Turn-Scope bleibt beim Kernel:** ein hochgeladenes Plugin, das kein Kanal
+  ist, bekommt den Dienst `turnContext` nur lesend
+  (`platform/readOnlyTurnContext.ts`: `current*()`, `current()` als eingefrorene
+  Kopie ohne `discretion`, kein `run*`/`enter`). Kanal-Plugins (Roster über
+  `runWithChatParticipants`) und gebündelte Module behalten den vollen Dienst.
 - **Kernel-Antworten** (`accessScopes/toolAuthority.ts`, installiert per
   `setToolAccessAuthority`): Konto = Admin, wenn aktiv und Allow-List (Entra);
   Teams-Teilnehmer = Admin per OID nur mit `TurnOrigin.entraTenantId`
@@ -5766,7 +5777,10 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
   demselben Scope; ein verwaistes Label erreicht nur Admins. Turn-Records,
   Memorables, Memory-Dateien und Prozess-Memory tragen das Label über das
   vorhandene Label-Set; ein Turn mit Scope-Label wird im KG nur als
-  Session-Kontinuität gespeichert (`tailOnly`, keine Entitäten). Eine
+  Session-Kontinuität gespeichert (`tailOnly`, keine Entitäten); das entscheidet
+  der Writer aus dem Diskretions-Zustand des Turns, den er schreibt
+  (`SessionLogEntry.accessScoped`, gesetzt von `TurnRecordWriter` bzw. dem
+  Fast-Path), nicht der Scope, in dem der Schreibvorgang läuft. Eine
   Routine-Zustellung mit Scope-Daten (`carriedScopedData`) wird nicht als
   Gesprächskontext (ADR-0279) wiederverwendet: Marker `accessScoped` im
   Web-Chat-Dokument, Spalte `routine_runs.access_scoped` (Routinen-Migration 0014).
@@ -8191,6 +8205,9 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   Route ohne Kernel-Scope schreibt kein `admin_use` (Plugins nutzen dafür
   `routeCallerHolds`). (6) `idaria-admin`: Gruppen und Scope-Zuweisung auf der
   Plugin-Seite. (7) Plugins mit eingeschränkten Daten, Starter-Doku, Builder-Codegen.
+  (8) Diskretions-Labels im Kernel-Datensatz des Agent-Turns statt im Turn-Scope
+  (Restgrenze nach ADR 0411, Aufwand ca. 1–1,5 Tage: ~47 Lesestellen in 9 Dateien,
+  dazu Konsultation, Sub-Agenten, Verifier-Wiederholung und Generator-Turns).
   Eigene ADRs später: Entra-Gruppen als Inhaber-Quelle, Konten ohne Administratorrechte,
   Leser für geplante Läufe.
 - **Conductor-Störungen (ADR 0419) — Reste:** (1) User-Purge (ADR 0186) für

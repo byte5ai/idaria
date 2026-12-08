@@ -116,6 +116,7 @@ describe('#2082 agent triggers (pg, migration 0093)', { skip: !pgAvailable }, ()
   }
 
   const envFor = (slug: string, over: Partial<TriggerEnvelope> = {}): TriggerEnvelope => ({
+    originator: null,
     agentId: (agents.get(slug) as { id: string }).id,
     agentSlug: slug,
     origin: 'agent',

@@ -10,18 +10,18 @@
  * cannot be without it.
  *
  * Whom the call is for comes from the kernel's own record (`callAudience.ts`):
- * the running agent turn's record, else the run a kernel entry point stated,
- * else a public-tool-server call with an API key. The decision itself — who
+ * the running agent turn's record, else the run a kernel entry point stated
+ * (the public tool server states an API-key run the same way). The decision itself — who
  * holds a scope — is the kernel's (`src/accessScopes`), installed here as the
  * {@link ToolAccessAuthority}. Without an authority nothing is held.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import type { AccessScopeHolding, AccessScopeRefusalReason, NativeToolHandler } from '@idaria/plugin-api';
 
-import { processWideStore } from './facilitatorAgent.js';
 import type { CallAudience, ReaderIdentity, RunOriginator, UnattendedRunKind } from './callAudience.js';
 import { currentAgentTurnAccess, turnContext } from './turnContext.js';
-import { currentDispatchCaller } from './toolCallerContext.js';
 import { accessScopeLabelCapability, type LabelSet } from './discretion/labels.js';
 import { addTurnLabels } from './discretion/turnLabels.js';
 import type { AccessScopeAllowance } from './discretion/flowRule.js';
@@ -62,20 +62,24 @@ export interface ToolAccessAuthority {
   labelReachesOriginator(pluginId: string, scopeId: string, originator: RunOriginator | undefined): Promise<boolean>;
 }
 
-const AUTHORITY_KEY = Symbol.for('idaria.accessScopes.toolAuthority');
-type AuthorityHolder = Record<symbol, ToolAccessAuthority | undefined>;
+/**
+ * Held in this module only: nothing outside the kernel's own import of this
+ * package can reach or replace it (no global key a plugin could write).
+ */
+let authorityHolder: ToolAccessAuthority | undefined;
 
 /** Kernel-only: install (or, with `undefined`, remove) the authority. */
 export function setToolAccessAuthority(authority: ToolAccessAuthority | undefined): void {
-  (globalThis as unknown as AuthorityHolder)[AUTHORITY_KEY] = authority;
+  authorityHolder = authority;
 }
 
 function installedAuthority(): ToolAccessAuthority | undefined {
-  return (globalThis as unknown as AuthorityHolder)[AUTHORITY_KEY];
+  return authorityHolder;
 }
 
-/** Runs a kernel entry point stated around work that opens no agent turn. */
-const runAudiences = processWideStore<CallAudience>('idaria.accessScopes.runAudience');
+/** Runs a kernel entry point stated around work that opens no agent turn.
+ *  Module-private, like the agent-turn record: no global key to reach it by. */
+const runAudiences = new AsyncLocalStorage<CallAudience>();
 
 /**
  * Kernel entry points only (routine runner, trigger executor, Conductor,
@@ -95,13 +99,7 @@ export function statedRunAudience(): CallAudience | undefined {
 export function currentCallAudience(): CallAudience | undefined {
   const turn = currentAgentTurnAccess();
   if (turn) return turn;
-  const run = runAudiences.getStore();
-  if (run) return run;
-  const caller = currentDispatchCaller();
-  if (caller?.principalKind === 'api_key' && caller.principal) {
-    return { kind: 'unattended', run: 'api_key', ref: caller.principal, originator: { apiKeyId: caller.principal } };
-  }
-  return undefined;
+  return runAudiences.getStore();
 }
 
 /**

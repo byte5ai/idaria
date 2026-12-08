@@ -17,6 +17,7 @@ import { unionLabels } from '../../packages/harness-orchestrator/src/discretion/
 import type { ChatParticipant, ChatParticipantsProvider } from '../../packages/harness-orchestrator/src/chatParticipants.js';
 import { createToolAccessAuthority, type AccountRecord } from '../../src/accessScopes/toolAuthority.js';
 import { createAccessScopeResolver } from '../../src/accessScopes/accessScopeResolver.js';
+import { setToolAccessAuthority as setPackageAuthority } from '@idaria/orchestrator';
 import { InMemoryAccessScopeGrantStore } from '../../src/accessScopes/accessScopeGrantStore.js';
 import { accessScopesFacadeFor, installAccessScopeAnswers } from '../../src/accessScopes/facade.js';
 import type { AuditEntryInput } from '../../src/auth/adminAuditLog.js';
@@ -40,7 +41,7 @@ function roster(list: Partial<ChatParticipant>[], complete = true): ChatParticip
 void describe('ADR 0424 — whom a turn’s tool calls are for', () => {
   const teamsGroup = {
     userMessage: 'q',
-    userId: 'aad-erika',
+    userId: '1F0E2D3C-4B5A-4968-8776-A5B4C3D2E1F0',
     origin: { channelType: 'teams', scope: { kind: 'channel', channelId: 'c' }, conversationType: 'group', entraTenantId: TENANT },
   } as unknown as ChatTurnInput;
 
@@ -48,14 +49,45 @@ void describe('ADR 0424 — whom a turn’s tool calls are for', () => {
     const audience = callAudienceForTurn({
       input: teamsGroup,
       routedPrincipal: 'user:erika.musterfrau@example.com',
-      participants: roster([{ channelUserId: '29:a', aadObjectId: 'AAD-ERIKA' }, { channelUserId: '29:b', aadObjectId: 'AAD-MAX', email: 'max@example.com' }, { kind: 'agent' }]),
+      participants: roster([{ channelUserId: '29:a', aadObjectId: '1F0E2D3C-4B5A-4968-8776-A5B4C3D2E1F0' }, { channelUserId: '29:b', aadObjectId: '2a1b0c9d-8e7f-4a6b-9c5d-4e3f2a1b0c9d', email: 'max@example.com' }, { channelUserId: '29:c', aadObjectId: 'not-a-guid', email: 'eva@example.com' }, { kind: 'agent' }]),
     });
     assert.equal(audience.kind, 'readers');
     if (audience.kind !== 'readers') return;
     assert.deepEqual(await audience.readers(), [
-      { principal: 'user:erika.musterfrau@example.com', entraObjectId: 'aad-erika', entraTenantId: TENANT },
-      { principal: 'user:max@example.com', entraObjectId: 'aad-max', entraTenantId: TENANT },
+      { principal: 'user:erika.musterfrau@example.com', entraObjectId: '1f0e2d3c-4b5a-4968-8776-a5b4c3d2e1f0', entraTenantId: TENANT },
+      { principal: 'user:max@example.com', entraObjectId: '2a1b0c9d-8e7f-4a6b-9c5d-4e3f2a1b0c9d', entraTenantId: TENANT },
+      // An object id that is no GUID is no Entra identity: the person stays
+      // a reader by principal only.
+      { principal: 'user:eva@example.com' },
     ]);
+  });
+
+  void it('never treats a group conversation as one reader, whatever scope it is filed under', async () => {
+    const filedPersonal = {
+      userMessage: 'q',
+      userId: '1f0e2d3c-4b5a-4968-8776-a5b4c3d2e1f0',
+      origin: { channelType: 'teams', scope: { kind: 'personal', userId: '1f0e2d3c-4b5a-4968-8776-a5b4c3d2e1f0' }, conversationType: 'group', entraTenantId: TENANT },
+    } as unknown as ChatTurnInput;
+    const withoutRoster = callAudienceForTurn({ input: filedPersonal, routedPrincipal: 'user:erika.musterfrau@example.com' });
+    assert.equal(withoutRoster.kind === 'readers' ? await withoutRoster.readers() : 'x', undefined);
+    const direct = callAudienceForTurn({
+      input: { ...filedPersonal, origin: { ...filedPersonal.origin!, conversationType: 'direct' } } as ChatTurnInput,
+      routedPrincipal: 'user:erika.musterfrau@example.com',
+    });
+    assert.deepEqual(direct.kind === 'readers' ? await direct.readers() : undefined, [
+      { principal: 'user:erika.musterfrau@example.com', entraObjectId: '1f0e2d3c-4b5a-4968-8776-a5b4c3d2e1f0', entraTenantId: TENANT },
+    ]);
+  });
+
+  void it('takes a Teams tenant only in its GUID form', async () => {
+    const loose = callAudienceForTurn({
+      input: {
+        userMessage: 'q',
+        userId: '1f0e2d3c-4b5a-4968-8776-a5b4c3d2e1f0',
+        origin: { channelType: 'teams', scope: { kind: 'personal', userId: '1f0e2d3c-4b5a-4968-8776-a5b4c3d2e1f0' }, conversationType: 'direct', entraTenantId: '------------------------------------' },
+      } as unknown as ChatTurnInput,
+    });
+    assert.deepEqual(loose.kind === 'readers' ? await loose.readers() : undefined, [{ entraObjectId: '1f0e2d3c-4b5a-4968-8776-a5b4c3d2e1f0' }]);
   });
 
   void it('has no readers for a roster that does not promise to be complete', async () => {
@@ -180,7 +212,9 @@ void describe('ADR 0424 — the scope label at an egress, and ctx.accessScopes',
     const { resolver, authority } = kernel();
     assert.equal(accessScopesFacadeFor(PLUGIN), undefined);
     installAccessScopeAnswers(resolver);
-    setToolAccessAuthority(authority);
+    // The facade is kernel code and reaches the package build of the check:
+    // the authority is that module's own, so it is installed there.
+    setPackageAuthority(authority);
     const facade = accessScopesFacadeFor(PLUGIN);
     assert.ok(facade);
     assert.deepEqual(Object.keys(facade).sort(), ['routeCallerHolds', 'turnAudienceHolds']);
@@ -192,5 +226,6 @@ void describe('ADR 0424 — the scope label at an egress, and ctx.accessScopes',
     });
     assert.deepEqual(await facade.turnAudienceHolds('hr.absences'), { outcome: 'refused', reason: 'unattributed' });
     assert.deepEqual(await facade.turnAudienceHolds('hr.other'), { outcome: 'refused', reason: 'unknown_scope' });
+    setPackageAuthority(undefined);
   });
 });

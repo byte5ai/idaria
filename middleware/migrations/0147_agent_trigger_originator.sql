@@ -13,4 +13,18 @@
 
 ALTER TABLE agent_triggers ADD COLUMN IF NOT EXISTS originator JSONB;
 
--- rollback: ALTER TABLE agent_triggers DROP COLUMN originator;
+-- Only an object (or NULL) is an originator; anything else would read as
+-- "no originator" anyway, but the column should never hold it.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'agent_triggers'::regclass AND conname = 'agent_triggers_originator_object'
+  ) THEN
+    ALTER TABLE agent_triggers
+      ADD CONSTRAINT agent_triggers_originator_object
+      CHECK (originator IS NULL OR jsonb_typeof(originator) = 'object');
+  END IF;
+END $$;
+
+-- rollback: ALTER TABLE agent_triggers DROP COLUMN originator; (drops the CHECK with it)

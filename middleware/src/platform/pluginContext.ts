@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
+import { readOnlyTurnContext, TURN_CONTEXT_SERVICE } from './readOnlyTurnContext.js';
 import { scopeOperatorAuthToPlugin } from '../auth/operatorAuthAccessor.js';
 
 import {
@@ -439,6 +440,17 @@ export function createPluginContext(
         found !== undefined && catalogEntry?.plugin.kind === 'channel' && isInboundProcessingService(name)
           ? inboundProcessing(name, found, agentId)
           : found;
+      // ADR 0424 — only a channel opens a turn's outer scope; any other
+      // uploaded plugin reads the turn and never runs work in one it made.
+      if (
+        resolved !== undefined &&
+        name === TURN_CONTEXT_SERVICE &&
+        catalogEntry?.plugin.kind !== 'channel' &&
+        catalogEntry?.origin !== 'bundled' &&
+        !catalog.isBundledId(agentId)
+      ) {
+        return readOnlyTurnContext(resolved as unknown as Parameters<typeof readOnlyTurnContext>[0]) as T;
+      }
       // Epic #470 C7 / G4 — a pool-shaped capability is BORROWED, not handed
       // over. Passing the raw `pg.Pool` would mean one `.end()` in one plugin
       // tears down the connection pool core writes user data through. Applied

@@ -18,7 +18,12 @@ import type { Request } from 'express';
 import { InMemoryMemoryStore } from '@idaria/memory';
 // The facade runs against the package build (`@idaria/orchestrator`); its turn
 // scope is that copy's.
-import { createDiscretionTurnState as pkgDiscretionState, turnContext as pkgTurnContext } from '@idaria/orchestrator';
+import {
+  createDiscretionTurnState as pkgDiscretionState,
+  runWithCallAudience as pkgRunWithCallAudience,
+  setToolAccessAuthority as pkgSetAuthority,
+  turnContext as pkgTurnContext,
+} from '@idaria/orchestrator';
 
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import {
@@ -36,6 +41,7 @@ import { checkFlow } from '../../packages/harness-orchestrator/src/discretion/fl
 import { EVERYONE, unionLabels } from '../../packages/harness-orchestrator/src/discretion/labels.js';
 import { ToolDispatchService } from '../../packages/harness-orchestrator/src/toolDispatchService.js';
 import { SessionLogger } from '../../packages/harness-orchestrator/src/sessionLogger.js';
+import { TurnRecordWriter } from '../../packages/harness-orchestrator/src/turnRecordWriter.js';
 import type { CallAudience } from '../../packages/harness-orchestrator/src/callAudience.js';
 import { accessScopesFacadeFor, installAccessScopeAnswers } from '../../src/accessScopes/facade.js';
 import { createAccessScopeResolver } from '../../src/accessScopes/accessScopeResolver.js';
@@ -110,13 +116,16 @@ void describe('ADR 0424 §9 — the destination an originator fixed', () => {
 
 void describe('ADR 0424 §10 — turnAudienceHolds labels the turn', () => {
   void it('adds the scope label when it answers held', async () => {
-    setToolAccessAuthority(authority(['user:a@example.com']));
+    // The facade is kernel code and reaches the package build: the authority
+    // and the stated run are that module's own, so they are set there.
+    pkgSetAuthority(authority(['user:a@example.com']));
     const catalog = { get: (id: string) => (id === PLUGIN ? { plugin: { permissions_summary: { access_scopes: [{ id: SCOPE, label: { en: 'A' }, reason: { en: 'r' } }] } } } : undefined) };
     installAccessScopeAnswers(createAccessScopeResolver({ catalog: () => catalog, store: new InMemoryAccessScopeGrantStore(), log: () => undefined }));
     const discretion = pkgDiscretionState({});
-    const answer = await runWithCallAudience({ kind: 'readers', readers: async () => [{ principal: 'user:a@example.com' }] }, () =>
+    const answer = await pkgRunWithCallAudience({ kind: 'readers', readers: async () => [{ principal: 'user:a@example.com' }] }, () =>
       pkgTurnContext.run({ turnId: 't', turnDate: 'd', discretion }, () => accessScopesFacadeFor(PLUGIN)!.turnAudienceHolds(SCOPE)),
     );
+    pkgSetAuthority(undefined);
     assert.deepEqual(answer, { outcome: 'held', by: 'readers' });
     assert.deepEqual(discretion.labels.labels, [{ kind: 'access_scope', plugin: PLUGIN, scope: SCOPE }]);
   });
@@ -200,13 +209,25 @@ void describe('ADR 0424 §10 — graph capture and the Teams tenant', () => {
     const ingests: Array<{ tailOnly?: boolean; entityRefs: unknown[] }> = [];
     const graph = { ingestTurn: async (t: { tailOnly?: boolean; entityRefs: unknown[] }) => void ingests.push(t) } as never;
     const logger = new SessionLogger(new InMemoryMemoryStore(), graph);
+    const writer = new TurnRecordWriter({ sessionLogger: logger, factExtractor: undefined });
     const ref = [{ system: 'odoo', model: 'hr.leave', id: 1 }];
-    await turnContext.run({ turnId: 't', turnDate: 'd', discretion: createDiscretionTurnState({ initial: label }) }, () =>
-      logger.log({ scope: 's1', userMessage: 'q', assistantAnswer: 'a', entityRefs: ref as never }),
+    const scopedTurn = createDiscretionTurnState({ initial: label });
+    const plainTurn = createDiscretionTurnState({});
+    // The writer decides by the state of the turn it writes, not by the scope
+    // the write runs in: a deferred write (verifier) can run in another one.
+    await turnContext.run({ turnId: 'other', turnDate: 'd', discretion: plainTurn }, () =>
+      writer.writeRow({ scope: 's1', userMessage: 'q', assistantAnswer: 'a', entityRefs: ref as never }, 'test', scopedTurn),
     );
-    await logger.log({ scope: 's2', userMessage: 'q', assistantAnswer: 'a', entityRefs: ref as never });
+    await turnContext.run({ turnId: 'other', turnDate: 'd', discretion: scopedTurn }, () =>
+      writer.writeRow({ scope: 's2', userMessage: 'q', assistantAnswer: 'a', entityRefs: ref as never }, 'test', plainTurn),
+    );
+    // A row nobody marked is knowledge as before, whatever scope it is logged in.
+    await turnContext.run({ turnId: 't', turnDate: 'd', discretion: scopedTurn }, () =>
+      logger.log({ scope: 's3', userMessage: 'q', assistantAnswer: 'a', entityRefs: ref as never }),
+    );
     assert.deepEqual(ingests.map((i) => [i.tailOnly === true, i.entityRefs.length]), [
       [true, 0],
+      [false, 1],
       [false, 1],
     ]);
   });

@@ -12,6 +12,20 @@
 ALTER TABLE routines
   ADD COLUMN IF NOT EXISTS originator JSONB NULL;
 
+-- Only an object (or NULL) is an originator; anything else would read as
+-- "no originator" anyway, but the column should never hold it.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'routines'::regclass AND conname = 'routines_originator_object'
+  ) THEN
+    ALTER TABLE routines
+      ADD CONSTRAINT routines_originator_object
+      CHECK (originator IS NULL OR jsonb_typeof(originator) = 'object');
+  END IF;
+END $$;
+
 -- ADR 0424 §10 — a run whose output carries data of an access scope. Such a
 -- delivery is never read again as conversation context (ADR-0279): it would
 -- reach a later turn without its label.

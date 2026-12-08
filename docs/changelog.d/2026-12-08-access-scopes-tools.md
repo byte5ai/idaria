@@ -30,6 +30,13 @@ returned keeps the scope. `ctx.accessScopes` is published (the one feature test,
   Scoped tools are refused inside workflow runs until a run's state carries labels. A canvas
   refresh re-runs tools through the check; the stored canvas tree is the canvas channel
   plugin's own storage, which the kernel does not label.
+- **Kernel records only:** the audience of a call and the check that decides it have no global
+  handle; the public tool server states an API-key run itself; every trigger creator states the
+  originator (kernel jobs none), the originator columns accept only an object or NULL, and a
+  revoked or expired key originates nothing. A group conversation is never read by one person,
+  and Entra ids count only in their GUID form. Whether a written turn is session continuity only
+  is decided from the state of the turn being written. An uploaded plugin that is not a channel
+  gets the `turnContext` service read-only (no `run*`, no label state).
 
 Migrations: core **0147** (`agent_triggers.originator`), routines **0014**
 (`routines.originator`, `routine_runs.access_scoped`). `@idaria/plugin-api` 1.130.0 (no type change), `@idaria/channel-sdk`

@@ -2114,7 +2114,8 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
 - **Unattended runs.** Work no person's message started (a routine, a trigger firing by time,
   a workflow run, an API key call) runs a scoped tool only when its originator holds the scope
   now: the creator of the routine or trigger, the account that saved the workflow, the owner
-  of the key. No originator on record: refused. Each run is written to the audit trail first
+  of the key (a revoked or expired key originates nothing). Every creator of a trigger states
+  its originator; kernel jobs state none. No originator on record: refused. Each run is written to the audit trail first
   (`access_scope.unattended_use`), and refused when the row cannot be written. The originator
   answers only for the destination they fixed when creating the routine, trigger or workflow;
   a recipient chosen while the run is under way, a message a tool sends and a write to another
@@ -2124,6 +2125,15 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   hold every scope. Delivery to people goes through the kernel's send services; the
   write-back case (a scope label passing into the declaring plugin's tool with the same scope)
   rests on the plugin trust of ADR-0411 and is to be decided again when that trust ends.
+- **Whom a call is for stays the kernel's record.** The audience of a turn or run and the
+  check that decides it are held in kernel modules with no global handle. An uploaded plugin
+  that is not a channel reads the running turn but cannot open one: its `turnContext` service
+  has no way to run work, and its copy of the turn carries no label state. A channel plugin
+  sets its conversation's roster, as it delivers the conversation anyway.
+- **Residual limit (ADR-0411).** The turn's label set lives in the turn scope, not in the
+  kernel's record of the agent turn. Kernel code, bundled modules and channel plugins can open
+  a turn scope; uploaded plugins of other kinds cannot. Moving the label set into the kernel's
+  record is on the roadmap.
 - **Not a boundary against plugin code.** A plugin runs in the kernel process (ADR-0411) and
   can ignore its own declaration.
 

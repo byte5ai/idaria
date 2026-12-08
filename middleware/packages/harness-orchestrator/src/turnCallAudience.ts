@@ -39,20 +39,40 @@ export interface TurnCallAudienceInput {
  *  this package does not depend on the channel. */
 const API_KEY_SCOPE_PREFIX = 'key:';
 
+/** An Entra id: a GUID in its 8-4-4-4-12 form, nothing else. */
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** The Entra tenant the Teams channel verified for the activity (TurnOrigin). */
 function activityTenantOf(input: ChatTurnInput): string | undefined {
   if (input.origin?.channelType.trim().toLowerCase() !== 'teams') return undefined;
   const tenant = input.origin.entraTenantId;
-  return typeof tenant === 'string' && /^[0-9a-f-]{36}$/i.test(tenant) ? tenant.toLowerCase() : undefined;
+  return typeof tenant === 'string' && GUID.test(tenant) ? tenant.toLowerCase() : undefined;
+}
+
+/** A Teams user's object id when it is one, never a channel's other user ids. */
+function entraObjectIdOf(id: string | null | undefined): string | undefined {
+  return typeof id === 'string' && GUID.test(id) ? id.toLowerCase() : undefined;
+}
+
+/**
+ * One reader: a direct chat, or a personal scope in a conversation the channel
+ * does not call a group. A group conversation is never read by one person,
+ * whatever scope the channel filed it under.
+ */
+function isOneReaderTurn(input: ChatTurnInput): boolean {
+  const origin = input.origin;
+  if (!origin) return false;
+  if (origin.conversationType === 'group') return false;
+  return origin.conversationType === 'direct' || origin.scope.kind === 'personal';
 }
 
 function senderOf(input: ChatTurnInput, routedPrincipal: string | undefined): ReaderIdentity {
   const teams = turnChannelKind(input) === 'teams';
-  const objectId = teams ? (input.channelIdentity?.channelUserId ?? input.userId) : undefined;
+  const objectId = teams ? entraObjectIdOf(input.channelIdentity?.channelUserId ?? input.userId) : undefined;
   const tenant = teams ? activityTenantOf(input) : undefined;
   return {
     ...(routedPrincipal ? { principal: routedPrincipal } : {}),
-    ...(objectId ? { entraObjectId: objectId.toLowerCase() } : {}),
+    ...(objectId ? { entraObjectId: objectId } : {}),
     ...(tenant ? { entraTenantId: tenant } : {}),
   };
 }
@@ -86,8 +106,7 @@ export function callAudienceForTurn(opts: TurnCallAudienceInput): CallAudience {
   const viaChannel = input.channelIdentity !== undefined || origin !== undefined;
   if (!viaChannel) return NOBODY;
   const sender = senderOf(input, opts.routedPrincipal);
-  const oneReader = origin?.scope.kind === 'personal' || origin?.conversationType === 'direct';
-  if (oneReader) return { kind: 'readers', readers: () => Promise.resolve([sender]), sender };
+  if (isOneReaderTurn(input)) return { kind: 'readers', readers: () => Promise.resolve([sender]), sender };
 
   // A roster that does not promise to list every member is no audience: a
   // silent member left off the list would read the answer (ADR 0424 §8).
@@ -112,10 +131,10 @@ export function callAudienceForTurn(opts: TurnCallAudienceInput): CallAudience {
       if (humans.length === 0) return undefined;
       return humans.map((participant): ReaderIdentity => {
         const principal = participantRoutingPrincipal(participant, channelKind, routedSender);
-        const objectId = channelKind === 'teams' ? participant.aadObjectId : null;
+        const objectId = channelKind === 'teams' ? entraObjectIdOf(participant.aadObjectId) : undefined;
         return {
           ...(principal ? { principal } : {}),
-          ...(objectId ? { entraObjectId: objectId.toLowerCase() } : {}),
+          ...(objectId ? { entraObjectId: objectId } : {}),
           ...(tenant && objectId ? { entraTenantId: tenant } : {}),
         };
       });

@@ -269,6 +269,8 @@ export function createTriggerToolHandler(name: TriggerToolName, deps: TriggerToo
       deliveryRef: turn.conversationRef,
       discretion: await turn.discretion(),
       createdBy: `agent:${turn.agentSlug} for ${turn.tenant}/${turn.userId}`,
+      // ADR 0424 §9 — the creating turn's person, from the kernel's record.
+      originator: currentOriginatorCandidate() ?? null,
       ...(turn.timezone ? { timezone: turn.timezone } : {}),
     };
     // Criterion 24 — an explicit target is one of the agent's recipient
