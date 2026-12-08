@@ -24,7 +24,7 @@ const RND = 'Research & Development';
 const EMPLOYEES: DatasetRow[] = [
   { name: 'Paul Williams', department_id: [4, RND], active: true },
   { name: 'Beth Evans', department_id: [4, RND], active: true },
-  { name: 'Anna Rüsche', department_id: [2, 'Sales'], active: true },
+  { name: 'Matthias Bärwald', department_id: [2, 'Sales'], active: true },
   { name: 'Thomas Görres', department_id: [3, 'Management'], active: false },
 ];
 
@@ -240,7 +240,7 @@ describe('contract v2 — scoped entries', () => {
   const UPLOAD: DatasetRow[] = [
     { 'Abteilung Name': RND, Name: 'Paul Williams' },
     { 'Abteilung Name': 'Sales', Name: 'Beth Evans' },
-    { 'Abteilung Name': RND, Name: 'Anna Rüsche' },
+    { 'Abteilung Name': RND, Name: 'Matthias Bärwald' },
     { 'Abteilung Name': 'Management', Name: 'Thomas Görres' },
   ];
   const rowsOf = (datasetId: string) => ({ query: 'query_rows', dataset_id: datasetId });
