@@ -60,6 +60,9 @@ import {
   declaredPublicPathsOf,
   registerGrantRoutes,
 } from './runtimeGrants.js';
+import { registerPluginDataRoutes } from './pluginData.js';
+import type { PluginDataService } from '../platform/pluginDataService.js';
+import type { PreviewTokens } from '../platform/pluginDataPreviewToken.js';
 import { activationResultOf } from '../plugins/activationFailure.js';
 import { fieldVisitorKey } from '../privacy/fieldClassification/live.js';
 
@@ -169,6 +172,12 @@ interface RuntimeDeps {
    *  "auto-approved since your last visit" count. Absent on the in-memory
    *  backend: the posture reports zeros. */
   countOpenFieldClassification?: (visitor?: string) => Promise<OpenFieldClassificationCounts>;
+  /** #2574 (ADR 0425) — inventory and purge of what an uninstalled plugin
+   *  left. Absent: the `/plugin-data` routes answer 503, and a SQL grant is
+   *  not checked for leftover data. */
+  pluginData?: PluginDataService;
+  /** #2574 — signs the purge preview token. Absent: no purge. */
+  pluginDataPreviewTokens?: PreviewTokens;
   /** ADR-0418 — server registry for `mcp_server` setup fields. Absent: an
    *  edit of such a field is refused (fail closed). */
   mcpServerSettingSource?: McpServerSettingSource;
@@ -532,6 +541,15 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
   registerGrantRoutes(router, deps);
   // ADR-0420 — whom a plugin let an agent write to (no text).
   registerDirectSendLogRoute(router, deps);
+
+  // ── #2574 (ADR 0425) — data an uninstalled plugin left behind ─────────────
+  // GET /plugin-data, GET|DELETE /plugin-data/:id — see `pluginData.ts`.
+  registerPluginDataRoutes(router, {
+    installedRegistry: deps.installedRegistry,
+    ...(deps.pluginData ? { pluginData: deps.pluginData } : {}),
+    ...(deps.pluginDataPreviewTokens ? { previewTokens: deps.pluginDataPreviewTokens } : {}),
+    ...(deps.sqlGrantStore ? { sqlGrantStore: deps.sqlGrantStore } : {}),
+  });
 
   // ── Epic #470 C4 / H1 — public-path consent (ALIAS over the same core) ────
   //

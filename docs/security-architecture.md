@@ -1535,6 +1535,18 @@ of the turn carries all of it.
 | Memory write | another conversation's knowledge only into a tier whose readers may all know it (members: the owners; context-bound: the room; else the agent's memory, readers unknown, which only the turn's own conversation may enter). Notes keep the union of their writers' labels by canonical physical path, stored before the content (no labels, no write); directory renames and deletes take the labels along; session transcripts keep every turn's labels; memorables (auto-promotion, MCP→KG ingestion, durable rules) keep them too; reading, recalling or replaying them (verifier re-entry) adds them back. The members index is kept out of the label layer (read for every room) | `guardMemoryEgress`, `LabelledMemoryStore`, `maybePromoteTurn` |
 | Write to an integration | its declared readership (`integration_readerships`) covers every label; undeclared integrations get nothing from foreign contexts, restricted sources or classified fields. Effect of a tool: `write` (manifest `capabilities[].side_effects: write`, `writeCapabilities`, MCP without `readOnlyHint`) is checked against every label; `read`/`none` is not checked; a tool that declared nothing is `unknown` and checked like a write, against every label (since the contract step, S3b). A tool whose input and output leave the instance only with the answer (Office `create_xlsx`/`create_docx`) declares `none`: the answer's people egress gates its file (#2338, ADR-0298). Diagrams declares its effect at activation (`ToolRegistrationOptions.sideEffects`, ADR-0299): `none` only while its Kroki endpoint is internal (private address or name, or the setup field `kroki_internal`; never `kroki.io`), else checked like a write, since the source and chart data go to Kroki. A streamed tool output goes out live only while the egress check, with the labels collected so far, would let the answer through; otherwise it is held, and a withheld answer never sends it (#2342, ADR-0316) | `guardIntegrationEgress`, before the call runs |
 
+**Exception for a writing team member (ADR-0431, owner decision).** In a team
+consultation (ADR-0387) a member whose plugin declares a tool with `side_effects: write`
+starts its run with the lead's labels minus the `context` labels of other conversations
+the lead recalled; it is still asked with the lead's wording. The inbound check reads
+the lead's full set first (every reader of the room may know it), `source` and
+`classification` labels stay, and whatever the member's run stores keeps the dropped
+labels (`keptLabels`). The broker audits the dropped label ids with the marker
+`write_member_current_conversation`. Accepted residual risk: knowledge the lead recalled
+from another conversation can be written into an integration whose readers are wider
+than that conversation's; bounded by the inbound check and, for CRM writes, by the
+preview the person confirms (ADR-0421).
+
 A refused flow is never redacted afterwards. The agent gets a structured refusal;
 at disclosure level `none` a consultation is regenerated without memory and without
 tools (so no write runs twice) so the visible answer does not reveal that something

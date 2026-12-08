@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — superseded in part by [ADR-0429](0429-a-crm-write-names-a-person-or-a-neutral-phrase-and-note-texts-reach-the-model-on-an-operator-entry.md) (the caller line without a name: a neutral phrase that names the channel, never the principal)
 
 - **Date:** 2026-12-08
 - **Deciders:** Owner (byte5); the write-target guard was decided by the idaria orchestrator
