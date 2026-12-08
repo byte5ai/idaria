@@ -19,7 +19,7 @@ import { ConductorWorkflowStore } from '../src/conductor/workflowStore.js';
 // Postgres: transaction-scoped advisory locks, the lookup of a follow-up by
 // `trigger_source->>'sourceRunId'`, and the count of the pair's recent starts. #2669 —
 // conductor migration 0020: the evaluation marks, the reconciliation pass, the unique
-// key, the single target query, and the `is_dry_run` drop.
+// key, the single target query, and the indexes rebuilt without `is_dry_run`.
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'conductorWorkflowTrigger',
@@ -272,12 +272,7 @@ describe('workflow trigger (pg)', { skip: !pgAvailable }, () => {
     assert.equal((await followUpsOf(reminder.id)).length, 1);
   });
 
-  it('has no is_dry_run column and rebuilt the partial indexes without it (#2640)', async () => {
-    const { rows: cols } = await pool.query(
-      `SELECT 1 FROM information_schema.columns
-        WHERE table_schema = current_schema() AND table_name = 'conductor_runs' AND column_name = 'is_dry_run'`,
-    );
-    assert.equal(cols.length, 0);
+  it('rebuilt the partial indexes without is_dry_run (#2640)', async () => {
     const { rows } = await pool.query<{ indexname: string; indexdef: string }>(
       `SELECT indexname, indexdef FROM pg_indexes
         WHERE schemaname = current_schema() AND tablename = 'conductor_runs'`,

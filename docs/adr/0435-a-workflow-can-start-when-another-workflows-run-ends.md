@@ -417,7 +417,9 @@ trigger for a disabled or missing workflow starts nothing and is logged) are kep
     process ran for longer than that is not caught up. An evaluation that runs again after
     a lost claim can report a cycle or depth hit a second time on the target's incident.
     A caught-up evaluation can start a target that was enabled after the source run ended
-    (section 1).
+    (section 1). The marks are per source run, not per target: when one target fails
+    unexpectedly, the next evaluation looks at every target again, and a target that was
+    rate-limited or disabled the first time can start then.
   - The rate bound is per pair. Many targets behind one busy source multiply the load; the
     depth bound and each workflow's own step budget are the limit then.
 - ⚪ **Neutral:** Follow-up runs emit the outbound webhooks like every run, with

@@ -1,5 +1,6 @@
 -- #2669 / ADR 0435 — the `workflow` trigger reconciles evaluations lost to a process
--- kill, its lookups get indexes, and the never-set `is_dry_run` column goes (#2640).
+-- kill, its lookups get indexes, and nothing indexes the never-set `is_dry_run` any more
+-- (#2640).
 --
 -- 1. Evaluation marks on the SOURCE run. `notifyRunEnded` evaluates a run's follow-ups
 --    fire-and-forget after the terminal row is committed; a kill in that window lost the
@@ -23,16 +24,14 @@
 --
 -- 3. The rate bound's count reads (sourceWorkflowId, started_at) of `workflow` runs.
 --
--- 4. `is_dry_run` was never set (#2640: previews store no run, ADR 0043). Dropping the
---    column drops the partial indexes of 0004, 0007 and 0014 whose predicate names it;
---    they are recreated without it.
+-- 4. `is_dry_run` was never set (#2640: previews store no run, ADR 0043). The partial
+--    indexes of 0004, 0007 and 0014 are rebuilt without it, and the kernel no longer
+--    names it. The COLUMN stays for one release: the updater's rollback does not undo
+--    migrations (ADR 0156), and the previous image (or an old replica during a rolling
+--    update) still filters on it. A later conductor migration drops it; no file before
+--    this one has to be skipped on re-apply until then.
 --
--- Idempotent, because schema CI double-applies every file in this series. The files
--- that name `is_dry_run` (0001, 0004, 0007, 0014) cannot run a second time after this
--- one; the declaration below makes the re-apply pass skip them
--- (`scripts/migration-reapply-skips.mjs`).
---
--- drops-column: conductor_runs.is_dry_run
+-- Idempotent, because schema CI double-applies every file in this series.
 
 DO $$
 BEGIN
@@ -63,21 +62,21 @@ CREATE INDEX IF NOT EXISTS conductor_runs_workflow_rate_idx
   ON conductor_runs ((trigger_source->>'sourceWorkflowId'), started_at)
   WHERE trigger_kind = 'workflow';
 
--- #2640 — drop `is_dry_run`; its dependent partial indexes go with it.
-ALTER TABLE conductor_runs DROP COLUMN IF EXISTS is_dry_run;
-
--- 0004: the resume worker's claim scan.
-CREATE INDEX IF NOT EXISTS conductor_runs_running_idx
+-- #2640 — the three partial indexes without the `is_dry_run` predicate, same names.
+-- Every run has `is_dry_run = false`, so the rebuilt index holds the same rows and the
+-- previous image's queries (`... AND is_dry_run = false`) still imply its predicate.
+DROP INDEX IF EXISTS conductor_runs_running_idx;
+CREATE INDEX conductor_runs_running_idx
   ON conductor_runs (claimed_at, started_at)
   WHERE status = 'running';
 
--- 0007: the webhook reconciliation over 'completed'/'failed'.
-CREATE INDEX IF NOT EXISTS conductor_runs_terminal_ended_idx
+DROP INDEX IF EXISTS conductor_runs_terminal_ended_idx;
+CREATE INDEX conductor_runs_terminal_ended_idx
   ON conductor_runs (ended_at)
   WHERE status IN ('completed', 'failed');
 
--- 0014: the webhook reconciliation over 'cancelled'.
-CREATE INDEX IF NOT EXISTS conductor_runs_cancelled_ended_idx
+DROP INDEX IF EXISTS conductor_runs_cancelled_ended_idx;
+CREATE INDEX conductor_runs_cancelled_ended_idx
   ON conductor_runs (ended_at)
   WHERE status = 'cancelled';
 
@@ -86,5 +85,4 @@ CREATE INDEX IF NOT EXISTS conductor_runs_cancelled_ended_idx
 -- rollback: DROP INDEX IF EXISTS conductor_runs_workflow_rate_idx;
 -- rollback: ALTER TABLE conductor_runs DROP COLUMN follow_ups_evaluated_at;
 -- rollback: ALTER TABLE conductor_runs DROP COLUMN follow_ups_claimed_at;
--- rollback: ALTER TABLE conductor_runs ADD COLUMN is_dry_run BOOLEAN NOT NULL DEFAULT false;
---           then recreate the three indexes above with `AND is_dry_run = false`.
+-- rollback: recreate the three indexes above with `AND is_dry_run = false` (0004, 0007, 0014).

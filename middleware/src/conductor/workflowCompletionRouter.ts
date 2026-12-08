@@ -168,8 +168,9 @@ export class ConductorWorkflowCompletionRouter {
 
   /**
    * #2669 — evaluate the runs whose evaluation was lost: ended `completed`/`failed` in
-   * the last 24 hours, never marked done, claim missing or stale. Returns how many runs
-   * it evaluated. A no-op without marks.
+   * the last 24 hours, never marked done, claim missing or stale. Returns how many owed
+   * runs it took up (one that another process claimed meanwhile counts too). A no-op
+   * without marks.
    */
   async reconcile(): Promise<number> {
     const { marks, loadRun } = this.deps;
@@ -457,9 +458,10 @@ export function startWorkflowTriggerReconcile(opts: {
       running = false;
     }
   };
+  // No tick at boot: the first one waits an interval, so the channel identities a
+  // chain's origin is resolved against are registered before owed runs are evaluated.
   const timer = setInterval(() => void tick(), opts.intervalMs ?? RECONCILE_INTERVAL_MS);
   if (typeof timer.unref === 'function') timer.unref();
-  void tick();
   return { stop: () => clearInterval(timer) };
 }
 

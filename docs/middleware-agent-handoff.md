@@ -4003,7 +4003,8 @@ Tests: `packages/conductor-core/test/workflowTrigger.test.ts`,
 `test/conductorWorkflowCompletionRouter.test.ts`,
 `test/conductorWorkflowTriggerOrigin.test.ts`, `test/conductorBuilder.test.ts`,
 `test/conductorWorkflowTrigger.pg.test.ts` (Advisory-Lock, Quelllauf-Suche, Rate,
-eindeutiger Schlüssel, Auswertungsmarken, Abgleich, Ziel-Abfrage, `is_dry_run` weg).
+eindeutiger Schlüssel, Auswertungsmarken, Abgleich, Ziel-Abfrage, Indizes ohne
+`is_dry_run`).
 
 ### Conductor-Workflow-Delete (PR #836)
 
@@ -8988,6 +8989,16 @@ geben (zwei neue Keys in allen `web-ui/messages/*.json`).
   Folge-Läufe aus `triggerSource`. Danach Pin in `admin-ui.json`.
 - **Spec 005.** Notiz zu FR-008 (`start_workflow` bewusst nicht, `channel` über
   `event`-Trigger) in `specs/005-idaria-conductor/`.
+
+### Conductor: Spalte `is_dry_run` droppen (#2640, nach #2669)
+
+- Der Kernel liest `conductor_runs.is_dry_run` nicht mehr; Migration 0020 (#2669) hat die
+  Teilindizes aus `0004`, `0007` und `0014` ohne das Prädikat neu gebaut. Die Spalte bleibt
+  ein Release stehen, weil ein zurückgerolltes Image (ADR 0156) oder ein altes Replica sie
+  noch filtert. In der nächsten Conductor-Migration danach droppen; dann scheitert der
+  Re-apply-Lauf der Schema-CI an `0001`/`0004`/`0007`/`0014`, die die Spalte nennen —
+  `scripts/migration-reapply-skips.mjs` kennt dafür bisher nur `-- renames-column:`
+  (um eine Drop-Deklaration erweitern).
 
 ### Ephemere Runs: stiller TTL-Kill + Per-Caller-Service (nach 0012)
 

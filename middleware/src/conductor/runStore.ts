@@ -231,8 +231,9 @@ function toStep(r: StepRow): ConductorRunStep {
   };
 }
 
-// #2640 — there is no `is_dry_run`: no path ever created a dry run (a preview
-// stores nothing, ADR 0043); conductor migration 0020 dropped the column.
+// #2640 — `is_dry_run` is not read: no path ever created a dry run (a preview
+// stores nothing, ADR 0043). Conductor migration 0020 rebuilt its partial indexes
+// without it; a later migration drops the column (kept one release for rollback).
 const RUN_COL_NAMES = [
   'id', 'workflow_version_id', 'status', 'current_step_id', 'context', 'trigger_kind', 'trigger_source',
   'started_at', 'ended_at', 'cancel_requested_by', 'cancel_requested_at', 'error_code', 'error_message',
