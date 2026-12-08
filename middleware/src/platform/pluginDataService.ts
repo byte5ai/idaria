@@ -16,10 +16,13 @@ import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import { archetypeDatabaseNames } from './archetypeDatabase.js';
 import { PLUGIN_OWNED_KERNEL_RELATIONS } from './kernelSqlRelations.js';
 import { pluginTablePrefix } from './pluginDataAttribution.js';
+import { messageOf } from './pluginDataErrors.js';
 import {
   hasLeftoverData,
   readPluginDataInventory,
+  readPluginMemory,
   type InventoryContext,
+  type MemoryReading,
   type PluginDataInventory,
 } from './pluginDataInventory.js';
 import { buildEvidenceIndex, namesOf } from './pluginDataMigrationScan.js';
@@ -35,16 +38,35 @@ export interface PluginDataServiceDeps {
   readonly builtInOptOuts?: Pick<BuiltInOptOutStore, 'list'>;
   readonly memoryStore: () => MemoryStore | undefined;
   readonly objectStore: () => ObjectDeleter | undefined;
+  /** `TEAMS_ATTACHMENT_KEY_PREFIX`; default `teams-attachments`. */
+  readonly objectKeyPrefix?: string;
   readonly log?: (msg: string) => void;
 }
 
+/** The default of `TEAMS_ATTACHMENT_KEY_PREFIX` (`config.ts`). */
+const DEFAULT_OBJECT_KEY_PREFIX = 'teams-attachments';
+
+/** One row of `GET /plugin-data`: counts only, from planner estimates (S16). */
 export interface LeftoverPlugin {
   readonly plugin_id: string;
   readonly package_missing: boolean;
+  /** The plugin's ledger table exists. */
+  readonly ledger: boolean;
+  /** Attributed relations (dropped by a purge). */
   readonly relations: number;
+  /** Unattributed relations under the prefix (kept unless included). */
   readonly unattributed: number;
+  /** Rows of the attributed, unattributed and archetype-schema relations,
+   *  from `reltuples`. */
+  readonly estimated_rows: number;
+  /** Always true: the listing never counts exactly. */
+  readonly rows_estimated: true;
+  /** An archetype schema or role of the plugin exists. */
+  readonly has_archetype: boolean;
   readonly archetype_schema: boolean;
   readonly archetype_roles: number;
+  /** Rows in the plugin-owned kernel tables (estimate). */
+  readonly owned_rows: number;
   readonly kernel_tables_with_rows: number;
   readonly memory_trees: number;
 }
@@ -94,14 +116,22 @@ async function withReadTransaction<T>(pool: Pool, work: (client: PoolClient) => 
   }
 }
 
-function summaryOf(inv: PluginDataInventory): LeftoverPlugin {
+const sumRows = (rows: readonly { rows: number | null }[]): number =>
+  rows.reduce((total, r) => total + Math.max(0, r.rows ?? 0), 0);
+
+export function summaryOf(inv: PluginDataInventory): LeftoverPlugin {
   return {
     plugin_id: inv.plugin_id,
     package_missing: inv.package_missing,
+    ledger: inv.ledger_present,
     relations: inv.relations.length,
     unattributed: inv.unattributed.length,
+    estimated_rows: sumRows([...inv.relations, ...inv.unattributed, ...inv.archetype.relations]),
+    rows_estimated: true,
+    has_archetype: inv.archetype.schema_exists || inv.archetype.roles.length > 0,
     archetype_schema: inv.archetype.schema_exists,
     archetype_roles: inv.archetype.roles.length,
+    owned_rows: sumRows(inv.kernel_tables),
     kernel_tables_with_rows: inv.kernel_tables.filter((t) => t.rows === null || t.rows > 0).length,
     memory_trees: inv.memory.length,
   };
@@ -118,7 +148,11 @@ const NAMESPACE_SQL = `
   SELECT 'role', rolname FROM pg_roles WHERE left(rolname, 11) = 'idaria_plg_'
   ORDER BY 1, 2`;
 
-function unknownNamespaces(rows: readonly UnknownNamespace[], ctx: InventoryContext): UnknownNamespace[] {
+/** The `plg_` names no known id accounts for (by prefix, evidence or archetype names). */
+export function unknownNamespaces(
+  rows: readonly UnknownNamespace[],
+  ctx: Pick<InventoryContext, 'knownIds' | 'evidence'>,
+): UnknownNamespace[] {
   const prefixes = ctx.knownIds.map(pluginTablePrefix);
   const named = new Set([...ctx.evidence.values()].flatMap((ev) => [...namesOf(ev)]));
   const schemas = new Set<string>();
@@ -144,29 +178,39 @@ export function createPluginDataService(deps: PluginDataServiceDeps): PluginData
     return pool;
   };
 
-  const knownIds = async (): Promise<string[]> => {
-    const ids = new Set<string>([
-      ...deps.catalog.list().map((e) => e.plugin.id),
-      ...deps.installedRegistry.list().map((e) => e.id),
-      ...(deps.builtInOptOuts?.list() ?? []),
-      ...Object.keys(PLUGIN_OWNED_KERNEL_RELATIONS),
-    ]);
-    try {
-      for (const row of (await deps.sqlGrantStore?.listAll()) ?? []) ids.add(row.pluginId);
-    } catch (err) {
-      log(`[plugin-data] could not read plugin_sql_grants for the known ids: ${err instanceof Error ? err.message : String(err)}`);
+  /** S9 — every known-id source, and whether all of them could be read. */
+  const knownIds = async (): Promise<{ ids: string[]; complete: boolean }> => {
+    const ids = new Set<string>(Object.keys(PLUGIN_OWNED_KERNEL_RELATIONS));
+    let complete = true;
+    const sources: Array<[string, () => Promise<readonly string[]> | readonly string[]]> = [
+      ['catalog', () => deps.catalog.list().map((e) => e.plugin.id)],
+      ['installed registry', () => deps.installedRegistry.list().map((e) => e.id)],
+      ['built-in opt-outs', () => deps.builtInOptOuts?.list() ?? []],
+      ['plugin_sql_grants', async () => ((await deps.sqlGrantStore?.listAll()) ?? []).map((row) => row.pluginId)],
+    ];
+    for (const [name, read] of sources) {
+      try {
+        for (const id of await read()) ids.add(id);
+      } catch (err) {
+        complete = false;
+        log(`[plugin-data] could not read the known ids from ${name}: ${messageOf(err)}`);
+      }
     }
-    return [...ids].sort();
+    return { ids: [...ids].sort(), complete };
   };
 
-  const context = async (): Promise<InventoryContext> => ({
-    evidence: await buildEvidenceIndex(deps.catalog),
-    knownIds: await knownIds(),
-    isInstalled: (id) => deps.installedRegistry.has(id),
-    catalogKind: (id) => deps.catalog.get(id)?.plugin.kind,
-    memoryStore: deps.memoryStore(),
-    statementTimeoutMs: PLUGIN_MIGRATION_STATEMENT_TIMEOUT_MS,
-  });
+  const context = async (exactCounts = true): Promise<InventoryContext> => {
+    const known = await knownIds();
+    return {
+      evidence: await buildEvidenceIndex(deps.catalog),
+      knownIds: known.ids,
+      knownIdsComplete: known.complete,
+      isInstalled: (id) => deps.installedRegistry.has(id),
+      catalogKind: (id) => deps.catalog.get(id)?.plugin.kind,
+      statementTimeoutMs: PLUGIN_MIGRATION_STATEMENT_TIMEOUT_MS,
+      exactCounts,
+    };
+  };
 
   return {
     available: () => deps.pool() !== undefined,
@@ -174,17 +218,22 @@ export function createPluginDataService(deps: PluginDataServiceDeps): PluginData
     async inventory(pluginId, include) {
       const pool = requirePool();
       const ctx = await context();
-      return withReadTransaction(pool, (client) => readPluginDataInventory(client, pluginId, include, ctx));
+      const memory = await readPluginMemory(deps.memoryStore(), pluginId, log);
+      return withReadTransaction(pool, (client) => readPluginDataInventory(client, pluginId, include, ctx, memory));
     },
 
     async listLeftovers() {
       const pool = requirePool();
-      const ctx = await context();
+      // S16 — estimates only: the listing reads every uninstalled known id.
+      const ctx = await context(false);
+      const ids = ctx.knownIds.filter((id) => !ctx.isInstalled(id));
+      const memories = new Map<string, MemoryReading>();
+      for (const id of ids) memories.set(id, await readPluginMemory(deps.memoryStore(), id, log));
       return withReadTransaction(pool, async (client) => {
         const plugins: LeftoverPlugin[] = [];
-        for (const id of ctx.knownIds) {
-          if (ctx.isInstalled(id)) continue;
-          const inv = await readPluginDataInventory(client, id, [], ctx);
+        for (const id of ids) {
+          const memory = memories.get(id) ?? { trees: [], invalid_claims: [], unavailable: true };
+          const inv = await readPluginDataInventory(client, id, [], ctx, memory);
           if (hasLeftoverData(inv)) plugins.push(summaryOf(inv));
         }
         const rows = await client.query<UnknownNamespace>(NAMESPACE_SQL);
@@ -200,6 +249,7 @@ export function createPluginDataService(deps: PluginDataServiceDeps): PluginData
           isInstalled: (id) => deps.installedRegistry.has(id),
           memoryStore: deps.memoryStore,
           objectStore: deps.objectStore,
+          objectKeyPrefix: deps.objectKeyPrefix ?? DEFAULT_OBJECT_KEY_PREFIX,
           log,
         },
         req,

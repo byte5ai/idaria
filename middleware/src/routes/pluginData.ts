@@ -2,7 +2,8 @@ import type { Request, Response, Router } from 'express';
 
 import { auditActorFromRequest } from '../auth/adminAuditLog.js';
 import { checkIncludes } from '../platform/pluginDataAttribution.js';
-import { inventoryDigest } from '../platform/pluginDataInventory.js';
+import { messageOf } from '../platform/pluginDataErrors.js';
+import { includableOf, inventoryDigest } from '../platform/pluginDataInventory.js';
 import type { PreviewTokens } from '../platform/pluginDataPreviewToken.js';
 import { PluginDataPurgeError } from '../platform/pluginDataPurge.js';
 import { PluginDataUnavailableError, type PluginDataService } from '../platform/pluginDataService.js';
@@ -21,7 +22,8 @@ import { isValidPluginId } from '../plugins/manifestLoader.js';
  *   DELETE /plugin-data/:id          `{ confirm: "<id>", previewToken, include? }`
  *
  * Mounted on the runtime router, behind `requireAuth`. Errors answer
- * `{ code, message }`; a database error never reaches the response.
+ * `{ code, message }`; a database error never reaches the response. The
+ * codes are listed in ADR 0425 D2.
  */
 
 export interface PluginDataRouteDeps {
@@ -81,8 +83,19 @@ function answerReadError(res: Response, err: unknown, log: (msg: string) => void
     fail(res, 503, 'plugin_data.unavailable', 'plugin data needs a database, and none is configured');
     return;
   }
-  log(`[plugin-data] inventory read failed: ${err instanceof Error ? err.message : String(err)}`);
+  log(`[plugin-data] inventory read failed: ${messageOf(err)}`);
   fail(res, 500, 'plugin_data.read_failed', 'the inventory could not be read');
+}
+
+const NOTHING_DELETED = 'the purge did not run; nothing was deleted';
+
+/** `outcome_unknown` is the one failure after which data may be gone. */
+function messageForPurgeError(code: string): string {
+  if (code === 'plugin_data.outcome_unknown') {
+    return 'the database did not confirm the purge; it may or may not have run — reload the inventory';
+  }
+  if (code === 'plugin_data.known_ids_incomplete') return 'not every known plugin id could be read; nothing was deleted, try again';
+  return NOTHING_DELETED;
 }
 
 export function registerPluginDataRoutes(router: Router, deps: PluginDataRouteDeps): void {
@@ -105,7 +118,7 @@ export function registerPluginDataRoutes(router: Router, deps: PluginDataRouteDe
     if (!id) return;
     const include = includeFromQuery(req.query['include']);
     if (!include) {
-      fail(res, 400, 'plugin_data.include_invalid', '`include` is a comma-separated list of relation names');
+      fail(res, 409, 'plugin_data.include_invalid', '`include` is a comma-separated list of relation names');
       return;
     }
     if (!deps.pluginData?.available()) {
@@ -114,14 +127,17 @@ export function registerPluginDataRoutes(router: Router, deps: PluginDataRouteDe
     }
     try {
       const inventory = await deps.pluginData.inventory(id, include);
-      const refusal = checkIncludes(inventory.include, inventory.unattributed, (other) => deps.installedRegistry.has(other));
+      const refusal = checkIncludes(inventory.include, includableOf(inventory), (other) =>
+        deps.installedRegistry.has(other),
+      );
       if (refusal) {
-        fail(res, 400, 'plugin_data.include_invalid', `'${refusal.name}' cannot be included`, { refusal });
+        const code = refusal.code === 'other_plugin_installed' ? 'plugin_data.other_plugin_installed' : 'plugin_data.include_invalid';
+        fail(res, 409, code, `'${refusal.name}' cannot be included`, { refusal });
         return;
       }
       const preview =
         !inventory.installed && deps.previewTokens
-          ? deps.previewTokens.issue(id, inventoryDigest(inventory))
+          ? deps.previewTokens.issue(id, inventoryDigest(inventory), inventory.include)
           : undefined;
       res.json({
         inventory,
@@ -154,14 +170,16 @@ export function registerPluginDataRoutes(router: Router, deps: PluginDataRouteDe
       fail(res, 503, 'plugin_data.audit_unavailable', 'a purge is recorded in the audit log, which needs a database');
       return;
     }
-    const token = deps.previewTokens.verify(body.previewToken, id);
+    // The MAC covers the selection: another `include` than the previewed one
+    // is a bad signature here (S15).
+    const token = deps.previewTokens.verify(body.previewToken, id, body.include);
     if (!token.ok) {
       const expired = token.reason === 'expired';
       fail(
         res,
         expired ? 409 : 400,
         'plugin_data.preview_invalid',
-        expired ? 'the preview expired; preview again' : 'run a preview of this plugin first',
+        expired ? 'the preview expired; preview again' : 'run a preview of this plugin and exactly this selection first',
       );
       return;
     }
@@ -179,11 +197,11 @@ export function registerPluginDataRoutes(router: Router, deps: PluginDataRouteDe
       res.json(result);
     } catch (err) {
       if (err instanceof PluginDataPurgeError) {
-        fail(res, err.status, err.code, 'the purge did not run; nothing was deleted');
+        fail(res, err.status, err.code, messageForPurgeError(err.code));
         return;
       }
-      log(`[plugin-data] purge of ${id} failed: ${err instanceof Error ? err.message : String(err)}`);
-      fail(res, 500, 'plugin_data.purge_failed', 'the purge did not run; nothing was deleted');
+      log(`[plugin-data] purge of ${id} failed: ${messageOf(err)}`);
+      fail(res, 500, 'plugin_data.purge_failed', NOTHING_DELETED);
     }
   });
 }

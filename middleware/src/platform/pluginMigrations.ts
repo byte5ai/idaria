@@ -63,7 +63,8 @@ import { pathToFileURL } from 'node:url';
 import { SqlMigrationError, type MigrationReport } from '@idaria/plugin-api';
 import type { Pool, PoolClient } from 'pg';
 
-import { assertLedgerName, PLUGIN_LEDGER_NAMESPACE, sanitizedPluginPrefix } from './pluginSqlGrants.js';
+import { archetypeDatabaseNames } from './archetypeDatabase.js';
+import { assertLedgerName } from './pluginSqlGrants.js';
 
 /** Advisory-lock namespace reserved for plugin migrations. Distinct from
  *  core's 4410 — see the file header. */
@@ -71,23 +72,24 @@ export const PLUGIN_MIGRATION_LOCK_NS = 4_420;
 
 /**
  * #2574 (ADR 0425, R3) — advisory-lock namespace of a plugin's whole
- * `plg_<folded>` namespace, keyed on `hashtext('plg_' || folded)`. Taken by
- * this runner BEFORE its ledger lock, and by the plugin data purge, so a purge
- * and a migration batch of the same plugin never interleave. The ledger lock
- * above stays as it was (ADR-0050): a replica that does not know this lock yet
- * still serialises with every other replica on the ledger.
+ * namespace. Taken by this runner BEFORE its ledger lock, and by the plugin
+ * data purge, so a purge and a migration batch of the same plugin never
+ * interleave. The ledger lock above stays as it was (ADR-0050): a replica that
+ * does not know this lock yet still serialises with every other replica on
+ * the ledger.
  *
- * Same number as `ARCHETYPE_DATABASE_LOCK_NS`, keyed the same way as that
- * setup lock (`hashtext(<schema>)`, the schema being `plg_<folded>` unless the
- * id is too long): for those ids the purge also waits for a running archetype
- * setup. No path takes two of these locks, so sharing the number cannot
- * deadlock; the order everywhere is namespace lock, then ledger lock.
+ * It IS the archetype setup lock (`ARCHETYPE_DATABASE_LOCK_NS`, keyed on the
+ * plugin's schema name `archetypeDatabaseNames(id).schema`, digest-fitted for
+ * a long id), so a purge also waits for a running archetype setup, for every
+ * id. No path holds this lock and then waits for another plugin's, and the
+ * order everywhere is namespace lock, then ledger lock: no deadlock.
  */
 export const PLUGIN_NAMESPACE_LOCK_NS = 4_421;
 
-/** The text `hashtext()` keys a plugin's namespace lock on: `plg_<folded>`. */
+/** The text `hashtext()` keys a plugin's namespace lock on: its archetype
+ *  schema name, exactly as the archetype setup keys it (S8). */
 export function pluginNamespaceLockKey(pluginId: string): string {
-  return `${PLUGIN_LEDGER_NAMESPACE}${sanitizedPluginPrefix(pluginId)}`;
+  return archetypeDatabaseNames(pluginId).schema;
 }
 
 /**

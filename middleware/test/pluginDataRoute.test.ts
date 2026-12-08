@@ -11,6 +11,7 @@ import { createPluginDataPreviewTokens, PLUGIN_DATA_PREVIEW_TTL_MS } from '../sr
 import { PluginDataPurgeError, type PurgeRequest, type PurgeResult } from '../src/platform/pluginDataPurge.js';
 import type { PluginDataService } from '../src/platform/pluginDataService.js';
 import { registerPluginDataRoutes } from '../src/routes/pluginData.js';
+import { inventory as baseInventory } from './_helpers/pluginDataFixtures.js';
 
 /**
  * #2574 (ADR 0425, D2) — the routes in front of the purge: every refusal
@@ -24,20 +25,14 @@ const PLUGIN = '@acme/old';
 const OPERATOR_UID = '5e4d3c2b-1a09-48f7-a6e5-d4c3b2a19087';
 
 function inventory(id: string, include: readonly string[], installed: boolean): PluginDataInventory {
-  return {
+  return baseInventory({
     plugin_id: id,
     table_prefix: 'plg_acme_old_',
     installed,
-    package_missing: false,
     relations: [{ name: 'plg_acme_old_t', kind: 'table', rows: 2, estimated: false, evidence: 'ledger' }],
-    unattributed: [{ name: 'plg_acme_old_stray', kind: 'table', rows: 1, estimated: false, also_prefix_of: [] }],
-    contested: [],
-    archetype: { schema: 'plg_acme_old', schema_exists: false, relations: [], roles: [], shared_with: [], agents_stay_disabled: false },
-    kernel_tables: [],
-    memory: [],
+    unattributed: [{ name: 'plg_acme_old_stray', kind: 'table', rows: 1, estimated: false, also_prefix_of: ['@acme/old-stray'] }],
     include: [...include].sort(),
-    warnings: [],
-  };
+  });
 }
 
 interface State {
@@ -150,11 +145,19 @@ describe('#2574 GET /plugin-data/:id', () => {
     assert.equal(body.inventory.installed, true);
   });
 
-  it('refuses an include that is not an unattributed relation of the inventory', async () => {
+  it('409 include_invalid for a name that is not includable', async () => {
     reset();
     const res = await fetch(url(PLUGIN, '?include=agents'));
-    assert.equal(res.status, 400);
+    assert.equal(res.status, 409);
     assert.equal(await code(res), 'plugin_data.include_invalid');
+  });
+
+  it('409 other_plugin_installed for a name under an installed plugin\'s prefix', async () => {
+    reset();
+    state.installed.add('@acme/old-stray');
+    const res = await fetch(url(PLUGIN, '?include=plg_acme_old_stray'));
+    assert.equal(res.status, 409);
+    assert.equal(await code(res), 'plugin_data.other_plugin_installed');
   });
 
   it('refuses an id that is not a plugin id', async () => {
@@ -211,6 +214,26 @@ describe('#2574 DELETE /plugin-data/:id refusals', () => {
     assert.equal(expired.status, 409);
     assert.equal(await code(expired), 'plugin_data.preview_invalid');
     assert.equal(state.purges.length, 0);
+  });
+
+  it('400 plugin_data.preview_invalid when the include list differs from the previewed one', async () => {
+    reset();
+    const { previewToken } = await preview('plg_acme_old_stray');
+    const res = await del({ confirm: PLUGIN, previewToken, include: [] });
+    assert.equal(res.status, 400);
+    assert.equal(await code(res), 'plugin_data.preview_invalid');
+    assert.equal(state.purges.length, 0);
+  });
+
+  it('500 plugin_data.outcome_unknown does not claim that nothing was deleted', async () => {
+    reset();
+    const { previewToken } = await preview();
+    state.purgeError = new PluginDataPurgeError('plugin_data.outcome_unknown');
+    const res = await del({ confirm: PLUGIN, previewToken });
+    assert.equal(res.status, 500);
+    const body = (await res.json()) as { code: string; message: string };
+    assert.equal(body.code, 'plugin_data.outcome_unknown');
+    assert.doesNotMatch(body.message, /nothing was deleted/);
   });
 
   it('409 plugin_data.sql_granted', async () => {

@@ -16,7 +16,12 @@
 
 import type { MemoryStore } from '@idaria/plugin-api';
 
-import { LEGACY_MEMORY_TREE_OWNERS_2026_11_26, PLUGIN_TREE_OWNERS_TREE } from './memoryTrees.js';
+import { messageOf } from './pluginDataErrors.js';
+import {
+  isDeclarableMemoryTree,
+  LEGACY_MEMORY_TREE_OWNERS_2026_11_26,
+  PLUGIN_TREE_OWNERS_TREE,
+} from './memoryTrees.js';
 
 const MEMORIES_ROOT = '/memories';
 const ORCHESTRATORS_ROOT = `${MEMORIES_ROOT}/orchestrators`;
@@ -29,6 +34,13 @@ export interface PluginMemoryTree {
   readonly kind: MemoryTreeKind;
   /** The claim record deleted with a claimed tree. */
   readonly claim_record?: string;
+}
+
+/** The trees found, and claim records naming the plugin whose tree name a
+ *  plugin could never declare (skipped, ADR-0256). */
+export interface PluginMemoryScan {
+  readonly trees: readonly PluginMemoryTree[];
+  readonly invalid_claims: readonly string[];
 }
 
 export interface MemoryDeleteOutcome {
@@ -46,8 +58,12 @@ async function childDirectories(store: MemoryStore, dir: string): Promise<string
     .filter((rest) => rest.length > 0 && !rest.includes('/'));
 }
 
-async function claimedTrees(store: MemoryStore, pluginId: string): Promise<PluginMemoryTree[]> {
+async function claimedTrees(
+  store: MemoryStore,
+  pluginId: string,
+): Promise<{ trees: PluginMemoryTree[]; invalid: string[] }> {
   const trees: PluginMemoryTree[] = [];
+  const invalid: string[] = [];
   if (await store.directoryExists(TREE_OWNERS_ROOT)) {
     const entries = await store.list(TREE_OWNERS_ROOT);
     for (const entry of entries) {
@@ -61,6 +77,12 @@ async function claimedTrees(store: MemoryStore, pluginId: string): Promise<Plugi
       }
       if (owner !== pluginId) continue;
       const tree = rest.slice(0, -'.json'.length);
+      // A record for a name no plugin may declare is not a tree to delete:
+      // `/memories/<name>` could be a private or operator tree.
+      if (!isDeclarableMemoryTree(tree)) {
+        invalid.push(entry.virtualPath);
+        continue;
+      }
       trees.push({ path: `${MEMORIES_ROOT}/${tree}`, kind: 'claimed_tree', claim_record: entry.virtualPath });
     }
   }
@@ -70,11 +92,11 @@ async function claimedTrees(store: MemoryStore, pluginId: string): Promise<Plugi
       trees.push({ path: treePath, kind: 'claimed_tree' });
     }
   }
-  return trees;
+  return { trees, invalid };
 }
 
 /** The memory trees of `pluginId` that exist, in a stable order. */
-export async function readPluginMemoryTrees(store: MemoryStore, pluginId: string): Promise<PluginMemoryTree[]> {
+export async function readPluginMemoryTrees(store: MemoryStore, pluginId: string): Promise<PluginMemoryScan> {
   const trees: PluginMemoryTree[] = [];
   const pluginWide = `${MEMORIES_ROOT}/agents/${pluginId}`;
   if (await store.directoryExists(pluginWide)) trees.push({ path: pluginWide, kind: 'plugin_wide' });
@@ -82,8 +104,9 @@ export async function readPluginMemoryTrees(store: MemoryStore, pluginId: string
     const scoped = `${ORCHESTRATORS_ROOT}/${slug}/plugins/${pluginId}`;
     if (await store.directoryExists(scoped)) trees.push({ path: scoped, kind: 'agent_scope' });
   }
-  trees.push(...(await claimedTrees(store, pluginId)));
-  return trees;
+  const claimed = await claimedTrees(store, pluginId);
+  trees.push(...claimed.trees);
+  return { trees, invalid_claims: claimed.invalid };
 }
 
 /** Delete each tree (recursive), then its claim record. Never throws. */
@@ -101,7 +124,7 @@ export async function deletePluginMemoryTrees(
       deleted.push(tree.path);
     } catch (err) {
       failed.push(tree.path);
-      log(`[plugin-data] could not delete memory tree ${tree.path}: ${err instanceof Error ? err.message : String(err)}`);
+      log(`[plugin-data] could not delete memory tree ${tree.path}: ${messageOf(err)}`);
     }
   }
   return { deleted, failed };

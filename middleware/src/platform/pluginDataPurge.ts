@@ -1,59 +1,77 @@
 /**
  * #2574 (ADR 0425, D3) — delete what an uninstalled plugin left behind.
  *
- * ONE transaction for every SQL part, under the plugin's namespace lock
- * (`PLUGIN_NAMESPACE_LOCK_NS`, which the migration runner takes too) and its
- * ledger lock, with the migration runner's lock and statement budgets:
+ * Before the transaction: the known ids must be complete (S9,
+ * `plugin_data.known_ids_incomplete`), and the
+ * memory trees are read (S16). Then ONE transaction for every SQL part,
+ * under the plugin's namespace lock (`PLUGIN_NAMESPACE_LOCK_NS`, which the
+ * migration runner and the archetype setup take too) and its ledger lock,
+ * with the migration runner's lock and statement budgets:
  *
  *   1. locks; "not installed" and "no SQL grant" checked again;
- *   2. the inventory read again, compared with the previewed digest;
- *   3. the `plugin.data_purge` audit row — inside the transaction, so a purge
- *      that cannot be recorded deletes nothing;
- *   4. the object keys of owned kernel rows collected, then DROP / DELETE;
- *   5. COMMIT.
+ *   2. the inventory read again (rule b from the ledger as it is now),
+ *      the selection checked, the digest compared with the preview;
+ *   3. no object outside the archetype schema may depend on it (S10);
+ *   4. the `plugin.data_purge` audit row — inside the transaction, so a
+ *      purge that cannot be recorded deletes nothing;
+ *   5. object keys collected, then DROP / TRUNCATE / archetype drops;
+ *   6. COMMIT. A COMMIT that fails is `outcome_unknown`, never "nothing
+ *      deleted" (S11).
  *
- * After the commit, best effort and reported: the memory trees, the object
- * files, and a second `plugin.data_purge` row with that outcome.
- *
- * Errors roll back and map to a stable code. Database text never reaches the
- * caller; it is logged.
+ * After the commit, best effort and reported: memory trees, object files,
+ * and a second `plugin.data_purge` row with that outcome (the keys left in
+ * place are named there, the admin-only trail, never in a log).
  */
 
 import type { MemoryStore } from '@idaria/plugin-api';
 import type { Pool, PoolClient } from 'pg';
 
 import { auditInsertStatement, type AuditActor } from '../auth/adminAuditLog.js';
-import { checkIncludes, type CountedRelation } from './pluginDataAttribution.js';
+import { checkIncludes } from './pluginDataAttribution.js';
+import { foreignDependentsOfSchema } from './pluginDataCatalogReads.js';
+import { messageOf, sqlstateOf } from './pluginDataErrors.js';
 import {
   dropsArchetype,
+  includableOf,
   inventoryDigest,
-  OBJECT_KEY_COLUMNS,
   readPluginDataInventory,
+  readPluginMemory,
   type InventoryContext,
+  type MemoryReading,
   type PluginDataInventory,
 } from './pluginDataInventory.js';
 import { deletePluginMemoryTrees, type MemoryDeleteOutcome } from './pluginDataMemory.js';
-import { SHARED_SCHEMA } from './pluginDataMigrationScan.js';
+import {
+  collectObjectKeys,
+  deleteObjects,
+  type ObjectDeleteOutcome,
+  type ObjectDeleter,
+  type ObjectKeyPlan,
+} from './pluginDataObjects.js';
+import { archetypeDropStatements, dropStatements, purgeTargets, truncateStatement } from './pluginDataStatements.js';
 import {
   PLUGIN_MIGRATION_LOCK_NS,
   PLUGIN_MIGRATION_LOCK_WAIT_MS,
   PLUGIN_MIGRATION_STATEMENT_TIMEOUT_MS,
   PLUGIN_NAMESPACE_LOCK_NS,
   pluginNamespaceLockKey,
-  quoteIdentifier as q,
 } from './pluginMigrations.js';
-import { archetypeDatabaseNames } from './archetypeDatabase.js';
+
+export type { ObjectDeleter, ObjectDeleteOutcome } from './pluginDataObjects.js';
 
 export type PurgeErrorCode =
   | 'plugin_data.installed'
   | 'plugin_data.sql_granted'
   | 'plugin_data.inventory_changed'
   | 'plugin_data.include_invalid'
+  | 'plugin_data.other_plugin_installed'
   | 'plugin_data.busy'
   | 'plugin_data.timeout'
   | 'plugin_data.database_rights_missing'
   | 'plugin_data.dependent_objects'
   | 'plugin_data.audit_failed'
+  | 'plugin_data.known_ids_incomplete'
+  | 'plugin_data.outcome_unknown'
   | 'plugin_data.purge_failed';
 
 const STATUS_OF: Readonly<Record<PurgeErrorCode, number>> = {
@@ -61,11 +79,14 @@ const STATUS_OF: Readonly<Record<PurgeErrorCode, number>> = {
   'plugin_data.sql_granted': 409,
   'plugin_data.inventory_changed': 409,
   'plugin_data.include_invalid': 409,
+  'plugin_data.other_plugin_installed': 409,
   'plugin_data.busy': 409,
   'plugin_data.timeout': 503,
   'plugin_data.database_rights_missing': 503,
   'plugin_data.dependent_objects': 409,
   'plugin_data.audit_failed': 500,
+  'plugin_data.known_ids_incomplete': 503,
+  'plugin_data.outcome_unknown': 500,
   'plugin_data.purge_failed': 500,
 };
 
@@ -74,7 +95,10 @@ const CODE_OF_SQLSTATE: Readonly<Record<string, PurgeErrorCode>> = {
   '57014': 'plugin_data.timeout',
   '42501': 'plugin_data.database_rights_missing',
   '2BP01': 'plugin_data.dependent_objects',
+  '23503': 'plugin_data.dependent_objects',
 };
+/** TRUNCATE of a table another table still references (no CASCADE). */
+const TRUNCATE_REFERENCED_SQLSTATE = '0A000';
 
 /** A refusal or failure the route answers with `{ code }`. */
 export class PluginDataPurgeError extends Error {
@@ -88,26 +112,17 @@ export class PluginDataPurgeError extends Error {
   }
 }
 
-export interface ObjectDeleteOutcome {
-  readonly deleted: number;
-  readonly failed: number;
-  /** Keys left in place because the kernel has no object store that deletes. */
-  readonly not_deleted: number;
-}
-
 export interface PurgeResult {
   readonly plugin_id: string;
   readonly dropped: readonly string[];
   readonly emptied_kernel_tables: readonly string[];
   readonly archetype_dropped: boolean;
   readonly memory: MemoryDeleteOutcome;
+  /** The memory store could not be read or reached: no tree was deleted. */
+  readonly memory_unavailable?: true;
   readonly objects: ObjectDeleteOutcome;
   /** The second audit row (memory and object outcome) could not be written. */
   readonly followup_audit_failed?: true;
-}
-
-export interface ObjectDeleter {
-  delete?(key: string): Promise<void>;
 }
 
 export interface PurgeDeps {
@@ -117,6 +132,8 @@ export interface PurgeDeps {
   readonly memoryStore: () => MemoryStore | undefined;
   /** The attachment object store (ADR-0115); `delete` is optional on it. */
   readonly objectStore: () => ObjectDeleter | undefined;
+  /** `TEAMS_ATTACHMENT_KEY_PREFIX`: only keys under it are deleted. */
+  readonly objectKeyPrefix: string;
   readonly log: (msg: string) => void;
 }
 
@@ -126,61 +143,6 @@ export interface PurgeRequest {
   /** Digest the preview token carries. */
   readonly digest: string;
   readonly actor: AuditActor;
-}
-
-const DROP_KEYWORD: Readonly<Record<CountedRelation['kind'], string>> = {
-  view: 'VIEW',
-  materialized_view: 'MATERIALIZED VIEW',
-  table: 'TABLE',
-  partitioned_table: 'TABLE',
-  sequence: 'SEQUENCE',
-};
-/** Views before the tables they read, sequences last. */
-const DROP_ORDER = ['VIEW', 'MATERIALIZED VIEW', 'TABLE', 'SEQUENCE'] as const;
-
-/** The DROP statements for the shared-schema relations a purge removes. */
-export function dropStatements(targets: readonly CountedRelation[]): string[] {
-  const statements: string[] = [];
-  for (const keyword of DROP_ORDER) {
-    const names = targets.filter((t) => DROP_KEYWORD[t.kind] === keyword).map((t) => t.name).sort();
-    if (names.length === 0) continue;
-    statements.push(`DROP ${keyword} ${names.map((n) => `${q(SHARED_SCHEMA)}.${q(n)}`).join(', ')}`);
-  }
-  return statements;
-}
-
-/** Relations of the inventory the purge drops: attributed plus included. */
-export function purgeTargets(inv: PluginDataInventory): CountedRelation[] {
-  const included = new Set(inv.include);
-  return [...inv.relations, ...inv.unattributed.filter((r) => included.has(r.name))];
-}
-
-/**
- * The archetype schema and roles. The schema belongs to the migration role,
- * whose membership the kernel holds without INHERIT (`archetypeDatabase.ts`),
- * so it acts as that role to drop it; each role is dropped after its grants
- * (`DROP OWNED BY`, run as the role itself). Without the rights for any of
- * it, Postgres raises 42501 and the whole transaction is rolled back.
- */
-export function archetypeDropStatements(inv: PluginDataInventory): string[] {
-  if (!dropsArchetype(inv)) return [];
-  const { migrationRole } = archetypeDatabaseNames(inv.plugin_id);
-  const actAs = (role: string): string => `GRANT ${q(role)} TO CURRENT_USER WITH SET TRUE, INHERIT FALSE`;
-  const statements: string[] = [];
-  const roles = inv.archetype.roles;
-  if (inv.archetype.schema_exists) {
-    if (roles.includes(migrationRole)) {
-      statements.push(actAs(migrationRole), `SET LOCAL ROLE ${q(migrationRole)}`);
-      statements.push(`DROP SCHEMA ${q(inv.archetype.schema)} CASCADE`, 'RESET ROLE');
-    } else {
-      statements.push(`DROP SCHEMA ${q(inv.archetype.schema)} CASCADE`);
-    }
-  }
-  for (const role of roles) {
-    statements.push(actAs(role), `SET LOCAL ROLE ${q(role)}`, `DROP OWNED BY ${q(role)}`, 'RESET ROLE');
-    statements.push(`DROP ROLE ${q(role)}`);
-  }
-  return statements;
 }
 
 async function hasSqlGrantRow(client: PoolClient, pluginId: string): Promise<boolean> {
@@ -206,38 +168,29 @@ async function takeLocks(client: PoolClient, pluginId: string, ctx: InventoryCon
   }
 }
 
-async function collectObjectKeys(client: PoolClient, inv: PluginDataInventory): Promise<string[]> {
-  const keys: string[] = [];
-  for (const table of inv.kernel_tables) {
-    const column = OBJECT_KEY_COLUMNS[table.name];
-    if (!column) continue;
-    const res = await client.query<{ k: string }>(
-      `SELECT ${q(column)} AS k FROM ${q(SHARED_SCHEMA)}.${q(table.name)} WHERE ${q(column)} IS NOT NULL`,
-    );
-    keys.push(...res.rows.map((r) => r.k));
-  }
-  return keys;
-}
-
-/** Steps 1–5 on one client. Returns what the after-commit part needs. */
-async function runSqlPart(
+async function checkSelection(
   client: PoolClient,
   deps: PurgeDeps,
   req: PurgeRequest,
-  ctx: InventoryContext,
-): Promise<{ inv: PluginDataInventory; objectKeys: string[] }> {
-  await takeLocks(client, req.pluginId, ctx);
-  if (deps.isInstalled(req.pluginId)) throw new PluginDataPurgeError('plugin_data.installed');
-  if (await hasSqlGrantRow(client, req.pluginId)) throw new PluginDataPurgeError('plugin_data.sql_granted');
-  const inv = await readPluginDataInventory(client, req.pluginId, req.include, {
-    ...ctx,
-    statementTimeoutMs: PLUGIN_MIGRATION_STATEMENT_TIMEOUT_MS,
-  });
-  if (checkIncludes(inv.include, inv.unattributed, deps.isInstalled)) {
-    throw new PluginDataPurgeError('plugin_data.include_invalid');
+  inv: PluginDataInventory,
+): Promise<void> {
+  const refusal = checkIncludes(inv.include, includableOf(inv), deps.isInstalled);
+  if (refusal) {
+    throw new PluginDataPurgeError(
+      refusal.code === 'other_plugin_installed' ? 'plugin_data.other_plugin_installed' : 'plugin_data.include_invalid',
+    );
   }
   if (inventoryDigest(inv) !== req.digest) throw new PluginDataPurgeError('plugin_data.inventory_changed');
+  if (dropsArchetype(inv) && inv.archetype.schema_exists) {
+    const dependents = await foreignDependentsOfSchema(client, inv.archetype.schema);
+    if (dependents.length > 0) {
+      deps.log(`[plugin-data] ${req.pluginId}: ${String(dependents.length)} object(s) outside ${inv.archetype.schema} depend on it: ${dependents.join('; ')}`);
+      throw new PluginDataPurgeError('plugin_data.dependent_objects');
+    }
+  }
+}
 
+async function writeAuditRow(client: PoolClient, deps: PurgeDeps, req: PurgeRequest, inv: PluginDataInventory): Promise<void> {
   const audit = auditInsertStatement({
     actor: req.actor,
     action: 'plugin.data_purge',
@@ -251,92 +204,131 @@ async function runSqlPart(
     deps.log(`[plugin-data] audit row for ${req.pluginId} failed, nothing deleted: ${messageOf(err)}`);
     throw new PluginDataPurgeError('plugin_data.audit_failed');
   }
-
-  const objectKeys = await collectObjectKeys(client, inv);
-  for (const statement of dropStatements(purgeTargets(inv))) await client.query(statement);
-  for (const table of inv.kernel_tables) {
-    await client.query(`DELETE FROM ${q(SHARED_SCHEMA)}.${q(table.name)}`);
-  }
-  for (const statement of archetypeDropStatements(inv)) await client.query(statement);
-  return { inv, objectKeys };
 }
 
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+async function runDeletes(client: PoolClient, inv: PluginDataInventory): Promise<void> {
+  for (const statement of dropStatements(purgeTargets(inv))) await client.query(statement);
+  const truncate = truncateStatement(inv);
+  if (truncate) {
+    try {
+      await client.query(truncate);
+    } catch (err) {
+      if (sqlstateOf(err) === TRUNCATE_REFERENCED_SQLSTATE) throw new PluginDataPurgeError('plugin_data.dependent_objects');
+      throw err;
+    }
+  }
+  for (const statement of archetypeDropStatements(inv)) await client.query(statement);
+}
+
+/** Steps 1–5 on one client. Returns what the after-commit part needs. */
+async function runSqlPart(
+  client: PoolClient,
+  deps: PurgeDeps,
+  req: PurgeRequest,
+  ctx: InventoryContext,
+  memory: MemoryReading,
+): Promise<{ inv: PluginDataInventory; objects: ObjectKeyPlan }> {
+  await takeLocks(client, req.pluginId, ctx);
+  if (deps.isInstalled(req.pluginId)) throw new PluginDataPurgeError('plugin_data.installed');
+  if (await hasSqlGrantRow(client, req.pluginId)) throw new PluginDataPurgeError('plugin_data.sql_granted');
+  const inv = await readPluginDataInventory(
+    client,
+    req.pluginId,
+    req.include,
+    { ...ctx, statementTimeoutMs: PLUGIN_MIGRATION_STATEMENT_TIMEOUT_MS, exactCounts: true },
+    memory,
+  );
+  await checkSelection(client, deps, req, inv);
+  await writeAuditRow(client, deps, req, inv);
+  const objects = await collectObjectKeys(client, inv, deps.objectKeyPrefix);
+  await runDeletes(client, inv);
+  return { inv, objects };
 }
 
 function asPurgeError(err: unknown, pluginId: string, log: (msg: string) => void): PluginDataPurgeError {
   if (err instanceof PluginDataPurgeError) return err;
-  const sqlstate = (err as { code?: unknown } | null)?.code;
-  const code = typeof sqlstate === 'string' ? CODE_OF_SQLSTATE[sqlstate] : undefined;
-  log(`[plugin-data] purge of ${pluginId} rolled back (${String(sqlstate ?? 'no sqlstate')}): ${messageOf(err)}`);
+  const sqlstate = sqlstateOf(err);
+  const code = sqlstate ? CODE_OF_SQLSTATE[sqlstate] : undefined;
+  log(`[plugin-data] purge of ${pluginId} rolled back (${sqlstate ?? 'no sqlstate'}): ${messageOf(err)}`);
   return new PluginDataPurgeError(code ?? 'plugin_data.purge_failed');
 }
 
-async function deleteObjects(deps: PurgeDeps, keys: readonly string[]): Promise<ObjectDeleteOutcome> {
-  if (keys.length === 0) return { deleted: 0, failed: 0, not_deleted: 0 };
-  const store = deps.objectStore();
-  if (!store?.delete) {
-    deps.log(`[plugin-data] ${String(keys.length)} object file(s) left in place: no attachment store that deletes`);
-    return { deleted: 0, failed: 0, not_deleted: keys.length };
-  }
-  let deleted = 0;
-  let failed = 0;
-  for (const key of keys) {
+/** The SQL part in its transaction. A client whose ROLLBACK or COMMIT failed
+ *  is destroyed, not returned to the pool. */
+async function runTransaction(
+  deps: PurgeDeps,
+  req: PurgeRequest,
+  ctx: InventoryContext,
+  memory: MemoryReading,
+): Promise<{ inv: PluginDataInventory; objects: ObjectKeyPlan }> {
+  const client = await deps.pool.connect();
+  let broken: Error | undefined;
+  try {
+    await client.query('BEGIN');
+    let part: { inv: PluginDataInventory; objects: ObjectKeyPlan };
     try {
-      await store.delete(key);
-      deleted += 1;
+      part = await runSqlPart(client, deps, req, ctx, memory);
     } catch (err) {
-      failed += 1;
-      deps.log(`[plugin-data] could not delete object ${key}: ${messageOf(err)}`);
+      await client.query('ROLLBACK').catch((rollbackErr: unknown) => {
+        broken = rollbackErr instanceof Error ? rollbackErr : new Error(messageOf(rollbackErr));
+      });
+      throw asPurgeError(err, req.pluginId, deps.log);
     }
+    try {
+      await client.query('COMMIT');
+    } catch (err) {
+      broken = err instanceof Error ? err : new Error(messageOf(err));
+      deps.log(`[plugin-data] COMMIT of the purge of ${req.pluginId} failed, outcome unknown: ${messageOf(err)}`);
+      throw new PluginDataPurgeError('plugin_data.outcome_unknown');
+    }
+    return part;
+  } finally {
+    client.release(broken);
   }
-  return { deleted, failed, not_deleted: 0 };
 }
 
-async function deleteMemory(deps: PurgeDeps, inv: PluginDataInventory): Promise<MemoryDeleteOutcome> {
-  if (inv.memory.length === 0) return { deleted: [], failed: [] };
+async function deleteMemory(
+  deps: PurgeDeps,
+  inv: PluginDataInventory,
+): Promise<{ memory: MemoryDeleteOutcome; unavailable: boolean }> {
+  if (inv.memory_unavailable) return { memory: { deleted: [], failed: [] }, unavailable: true };
+  if (inv.memory.length === 0) return { memory: { deleted: [], failed: [] }, unavailable: false };
   const store = deps.memoryStore();
-  if (!store) return { deleted: [], failed: inv.memory.map((t) => t.path) };
-  return deletePluginMemoryTrees(store, inv.memory, deps.log);
+  if (!store) {
+    deps.log(`[plugin-data] the memory store went away: ${String(inv.memory.length)} tree(s) of ${inv.plugin_id} not deleted`);
+    return { memory: { deleted: [], failed: inv.memory.map((t) => t.path) }, unavailable: true };
+  }
+  return { memory: await deletePluginMemoryTrees(store, inv.memory, deps.log), unavailable: false };
 }
 
 /** Run a purge. Throws {@link PluginDataPurgeError} on refusal or failure. */
 export async function purgePluginData(deps: PurgeDeps, req: PurgeRequest): Promise<PurgeResult> {
-  // Read the packages' migration files before the transaction: no file I/O
-  // while the locks are held.
+  // Read the packages' migration files and the memory trees before the
+  // transaction: no file or memory I/O while the locks are held.
   const ctx = await deps.context();
-  const client = await deps.pool.connect();
-  let sqlPart: { inv: PluginDataInventory; objectKeys: string[] };
-  try {
-    await client.query('BEGIN');
-    try {
-      sqlPart = await runSqlPart(client, deps, req, ctx);
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw asPurgeError(err, req.pluginId, deps.log);
-    }
-  } finally {
-    client.release();
+  if (!ctx.knownIdsComplete) {
+    deps.log(`[plugin-data] purge of ${req.pluginId} refused: a known-id source could not be read`);
+    throw new PluginDataPurgeError('plugin_data.known_ids_incomplete');
   }
+  const memoryReading = await readPluginMemory(deps.memoryStore(), req.pluginId, deps.log);
+  const { inv, objects: plan } = await runTransaction(deps, req, ctx, memoryReading);
 
-  const { inv, objectKeys } = sqlPart;
-  const memory = await deleteMemory(deps, inv);
-  const objects = await deleteObjects(deps, objectKeys);
+  const { memory, unavailable } = await deleteMemory(deps, inv);
+  const { outcome: objects, keysLeft } = await deleteObjects(deps.objectStore(), plan, deps.log);
   const result: PurgeResult = {
     plugin_id: req.pluginId,
     dropped: purgeTargets(inv).map((r) => r.name).sort(),
     emptied_kernel_tables: inv.kernel_tables.map((t) => t.name),
     archetype_dropped: dropsArchetype(inv),
     memory,
+    ...(unavailable ? { memory_unavailable: true as const } : {}),
     objects,
   };
   const followup = auditInsertStatement({
     actor: req.actor,
     action: 'plugin.data_purge',
     target: `plugin:${req.pluginId}`,
-    after: { phase: 'after_commit', memory, objects },
+    after: { phase: 'after_commit', memory, memory_unavailable: unavailable, objects: { ...objects, keys_left: keysLeft } },
   });
   try {
     await deps.pool.query(followup.text, followup.values);
@@ -347,8 +339,8 @@ export async function purgePluginData(deps: PurgeDeps, req: PurgeRequest): Promi
   deps.log(
     `[plugin-data] purged ${req.pluginId}: ${String(result.dropped.length)} relation(s), ` +
       `${String(result.emptied_kernel_tables.length)} kernel table(s) emptied, archetype ${result.archetype_dropped ? 'dropped' : 'none'}, ` +
-      `memory ${String(memory.deleted.length)} deleted / ${String(memory.failed.length)} failed, ` +
-      `objects ${String(objects.deleted)} deleted / ${String(objects.failed)} failed / ${String(objects.not_deleted)} kept`,
+      `memory ${String(memory.deleted.length)} deleted / ${String(memory.failed.length)} failed${unavailable ? ' (store unavailable)' : ''}, ` +
+      `objects ${String(objects.deleted)} deleted / ${String(objects.failed)} failed / ${String(objects.not_deleted)} kept / ${String(objects.skipped)} skipped`,
   );
   return result;
 }

@@ -16,8 +16,8 @@ import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js
 import { MAX_REVISION_LENGTH, grantsRevision } from './runtimeGrantsRevision.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import { LedgerAlreadyOwnedError } from '../platform/pluginSqlGrantStore.js';
-import { hasSqlData, sqlDataSummary } from '../platform/pluginDataInventory.js';
 import type { PluginDataService } from '../platform/pluginDataService.js';
+import { checkExistingSqlData } from './runtimeGrantsExistingData.js';
 import type { PublicPathGrantRegistry } from '../platform/publicPathGrants.js';
 import { validateDeclaredPublicPath } from '../platform/publicPathGrants.js';
 import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
@@ -968,51 +968,6 @@ function assertRevisionCurrent(
     current_revision: current,
   });
   return false;
-}
-
-/**
- * #2574 (ADR 0425, D4) — a FIRST SQL grant (no grant on record) for a plugin
- * whose earlier installation left tables, an archetype schema or roles, or
- * rows in its kernel tables, would attach that data without anyone being
- * asked: the old ledger reads "applied". Refused with a summary (names and
- * counts, never row data) unless the body says `adopt_existing_data: true`.
- * Answers the response itself and returns null when it refuses.
- */
-async function checkExistingSqlData(
-  deps: GrantRouteDeps,
-  id: string,
-  request: GrantRequest,
-  before: GrantSnapshot | undefined,
-  res: Response,
-): Promise<{ adopted: boolean } | null> {
-  if (request.sql !== true || before?.sql || !deps.pluginData?.available()) return { adopted: false };
-  let existing: boolean;
-  let summary: Record<string, unknown>;
-  try {
-    const inventory = await deps.pluginData.inventory(id, []);
-    existing = hasSqlData(inventory);
-    summary = sqlDataSummary(inventory);
-  } catch (err) {
-    console.error(
-      `[grants] could not read leftover data of ${JSON.stringify(id)} before a SQL grant:`,
-      err instanceof Error ? err.message : err,
-    );
-    res.status(503).json({
-      code: 'runtime.sql_existing_data_unreadable',
-      message: 'whether an earlier installation left data could not be checked — try again',
-    });
-    return null;
-  }
-  if (!existing) return { adopted: false };
-  if (request.adoptExistingData === true) return { adopted: true };
-  res.status(409).json({
-    code: 'runtime.sql_existing_data',
-    message:
-      `an earlier installation of '${id}' left data in the database; grant again with ` +
-      '`adopt_existing_data: true` to let the plugin use it, or delete it first under plugin data',
-    existing_data: summary,
-  });
-  return null;
 }
 
 const SANDBOX_GRANT_ID = kernelCapabilityGrantId('sandbox');

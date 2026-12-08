@@ -1,22 +1,27 @@
 /**
- * #2574 (ADR 0425, R1) — evidence that a relation belongs to a plugin.
+ * #2574 (ADR 0425, R1 rule b) — evidence that a relation belongs to a plugin:
+ * the ledger its manifest names and the relations its migration files create.
  *
- * A relation is attributed to a plugin by what the plugin's package says, not
- * by its name: the ledger its manifest names (`permissions.sql.ledger`) and
- * the relations its migration files create. This module reads the second.
- *
- * The reader is deliberately small and tolerant. It strips comments, finds
- * `CREATE [UNLOGGED|TEMP] TABLE | [MATERIALIZED] VIEW | SEQUENCE
+ * The reader is deliberately small and fails closed. Before matching it masks
+ * comments, string literals (`'…'`, `E'…'`) and dollar-quoted bodies, so a
+ * `CREATE TABLE` inside a function body or an `EXECUTE` string is not read.
+ * It then finds `CREATE [UNLOGGED] TABLE | [MATERIALIZED] VIEW | SEQUENCE
  * [IF NOT EXISTS] [schema.]name` and folds the name the way Postgres does.
- * A file it cannot read with confidence (an unterminated comment or quoted
- * identifier, a `CREATE TABLE` followed by something that is not a name, a
- * JS migration) contributes NOTHING and yields a warning: attributing too
+ * `TEMP` relations are ignored. A file it cannot read with confidence (an
+ * unterminated comment, literal or quoted identifier, a name followed by
+ * something that is not a boundary, any mention of `search_path`, a JS
+ * migration) contributes NOTHING and yields a warning: attributing too
  * little keeps data, attributing too much would delete someone else's.
+ *
+ * Whether a file's names count for a purge is decided later, inside the
+ * purge's transaction, from the files the plugin's own ledger records as
+ * applied (`pluginDataInventory.ts`).
  */
 
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
+import { ownsItsDatabase } from './archetypeDatabase.js';
 import { DEFAULT_MIGRATIONS_DIR } from './pluginSqlGrants.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../plugins/manifestLoader.js';
 
@@ -26,6 +31,7 @@ export const SHARED_SCHEMA = 'public';
 /** A migration file larger than this is not read (a warning instead). */
 const MAX_MIGRATION_FILE_BYTES = 1_000_000;
 const MIGRATION_EXTENSIONS = ['.sql', '.js', '.mjs'] as const;
+const MAX_CACHED_FILES = 2_000;
 
 export type MigrationScanWarningCode =
   | 'migrations_unreadable'
@@ -39,12 +45,23 @@ export interface MigrationScanWarning {
   readonly file?: string;
 }
 
+/** What one migration file creates. */
+export interface FileScan {
+  /** Names without a schema: the shared schema, unless the plugin owns its database. */
+  readonly unqualified: ReadonlySet<string>;
+  /** Names written `public.<name>`. */
+  readonly publicQualified: ReadonlySet<string>;
+}
+
 /** What one plugin's package says it owns. */
 export interface PluginEvidence {
   /** `permissions.sql.ledger`, when the manifest declares one. */
   readonly ledger: string | null;
-  /** Relations (shared schema) the migration files create, lower-cased. */
-  readonly created: ReadonlySet<string>;
+  /** Parsed `.sql` files, by file name (the ledger's `filename`). */
+  readonly files: ReadonlyMap<string, FileScan>;
+  /** An archetype plugin with its own schema: its unqualified names live
+   *  there, and the schema is dropped whole. */
+  readonly ownsDatabase: boolean;
   readonly warnings: readonly MigrationScanWarning[];
 }
 
@@ -53,11 +70,15 @@ export type EvidenceIndex = ReadonlyMap<string, PluginEvidence>;
 
 const IDENT = String.raw`(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)`;
 const CREATE_RE = new RegExp(
-  String.raw`\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:GLOBAL|LOCAL)\s+)?(?:(?:TEMPORARY|TEMP|UNLOGGED)\s+)?` +
-    String.raw`(TABLE|MATERIALIZED\s+VIEW|VIEW|SEQUENCE|RECURSIVE\s+VIEW)\s+(?:IF\s+NOT\s+EXISTS\s+)?`,
+  String.raw`\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:GLOBAL|LOCAL)\s+)?(?:(TEMPORARY|TEMP|UNLOGGED)\s+)?(?:RECURSIVE\s+)?` +
+    String.raw`(?:TABLE|MATERIALIZED\s+VIEW|VIEW|SEQUENCE)\s+(?:IF\s+NOT\s+EXISTS\s+)?`,
   'gi',
 );
 const NAME_RE = new RegExp(String.raw`^(${IDENT})(?:\s*\.\s*(${IDENT}))?`);
+/** A character that may not follow a name: it would continue an identifier. */
+const NOT_A_BOUNDARY = /[A-Za-z0-9_$"\u0080-￿]/;
+const IDENT_CHAR = /[A-Za-z0-9_$\u0080-￿]/;
+const DOLLAR_TAG = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/;
 
 /** Postgres' folding: a quoted identifier keeps its case, a bare one is lowered. */
 function foldIdentifier(raw: string): string {
@@ -65,78 +86,117 @@ function foldIdentifier(raw: string): string {
   return raw.toLowerCase();
 }
 
+/** End index (exclusive) of a quoted run opening at `i`, or -1 when it never ends. */
+function quotedEnd(sql: string, i: number, quote: string, backslashEscapes: boolean): number {
+  let j = i + 1;
+  while (j < sql.length) {
+    const c = sql[j];
+    if (backslashEscapes && c === '\\') {
+      j += 2;
+      continue;
+    }
+    if (c === quote) {
+      if (sql[j + 1] === quote) {
+        j += 2;
+        continue;
+      }
+      return j + 1;
+    }
+    j += 1;
+  }
+  return -1;
+}
+
+function blockCommentEnd(sql: string, i: number): number {
+  let depth = 1;
+  let j = i + 2;
+  while (j < sql.length && depth > 0) {
+    if (sql[j] === '/' && sql[j + 1] === '*') {
+      depth += 1;
+      j += 2;
+    } else if (sql[j] === '*' && sql[j + 1] === '/') {
+      depth -= 1;
+      j += 2;
+    } else {
+      j += 1;
+    }
+  }
+  return depth > 0 ? -1 : j;
+}
+
+/** Where the masked run starting at `i` ends; undefined when none starts there. */
+function maskedRunEnd(sql: string, i: number): number | undefined {
+  const ch = sql[i] ?? '';
+  const next = sql[i + 1];
+  const prevIsIdent = i > 0 && IDENT_CHAR.test(sql[i - 1] ?? '');
+  if (ch === '-' && next === '-') {
+    const nl = sql.indexOf('\n', i);
+    return nl === -1 ? sql.length : nl;
+  }
+  if (ch === '/' && next === '*') return blockCommentEnd(sql, i);
+  if ((ch === 'E' || ch === 'e') && next === "'" && !prevIsIdent) return quotedEnd(sql, i + 1, "'", true);
+  if (ch === "'") return quotedEnd(sql, i, "'", false);
+  if (ch === '$' && !prevIsIdent) {
+    const tag = DOLLAR_TAG.exec(sql.slice(i))?.[0];
+    if (!tag) return undefined;
+    const close = sql.indexOf(tag, i + tag.length);
+    return close === -1 ? -1 : close + tag.length;
+  }
+  return undefined;
+}
+
 /**
- * Remove `--` and `/* … *\/` comments, keeping string literals and quoted
- * identifiers intact. Returns null when a comment, literal or quoted
- * identifier never ends — the file is then not read with confidence.
+ * Replace comments, string literals and dollar-quoted bodies with a blank,
+ * keeping quoted identifiers. Null when any of them never ends.
  */
-export function stripSqlComments(sql: string): string | null {
+export function maskSql(sql: string): string | null {
   let out = '';
   let i = 0;
   while (i < sql.length) {
-    const ch = sql[i];
-    const next = sql[i + 1];
-    if (ch === '-' && next === '-') {
-      const end = sql.indexOf('\n', i);
-      i = end === -1 ? sql.length : end;
+    if (sql[i] === '"') {
+      const close = quotedEnd(sql, i, '"', false);
+      if (close === -1) return null;
+      out += sql.slice(i, close);
+      i = close;
       continue;
     }
-    if (ch === '/' && next === '*') {
-      let depth = 1;
-      let j = i + 2;
-      while (j < sql.length && depth > 0) {
-        if (sql[j] === '/' && sql[j + 1] === '*') { depth += 1; j += 2; continue; }
-        if (sql[j] === '*' && sql[j + 1] === '/') { depth -= 1; j += 2; continue; }
-        j += 1;
-      }
-      if (depth > 0) return null;
-      out += ' ';
-      i = j;
+    const end = maskedRunEnd(sql, i);
+    if (end === undefined) {
+      out += sql[i];
+      i += 1;
       continue;
     }
-    if (ch === "'" || ch === '"') {
-      let j = i + 1;
-      for (;;) {
-        if (j >= sql.length) return null;
-        if (sql[j] === ch) {
-          if (sql[j + 1] === ch) { j += 2; continue; }
-          break;
-        }
-        j += 1;
-      }
-      out += sql.slice(i, j + 1);
-      i = j + 1;
-      continue;
-    }
-    out += ch;
-    i += 1;
+    if (end === -1) return null;
+    out += ' ';
+    i = end;
   }
   return out;
 }
 
-/**
- * The shared-schema relations one SQL text creates, or null when the text is
- * not read with confidence. A name qualified with another schema (an
- * archetype plugin's own schema) is not a shared-schema relation and is left
- * out; that schema is attributed as a whole.
- */
-export function createdRelationsOf(sql: string): Set<string> | null {
-  const text = stripSqlComments(sql);
+/** What one SQL text creates, or null when it is not read with confidence. */
+export function scanMigrationSql(sql: string): FileScan | null {
+  // A file that moves the search path can put an unqualified name anywhere.
+  if (/search_path/i.test(sql)) return null;
+  const text = maskSql(sql);
   if (text === null) return null;
-  const names = new Set<string>();
+  const unqualified = new Set<string>();
+  const publicQualified = new Set<string>();
   CREATE_RE.lastIndex = 0;
   for (let match = CREATE_RE.exec(text); match !== null; match = CREATE_RE.exec(text)) {
     const rest = text.slice(match.index + match[0].length);
     const name = NAME_RE.exec(rest);
     if (!name || !name[1]) return null;
+    const after = rest[name[0].length];
+    if (after !== undefined && NOT_A_BOUNDARY.test(after)) return null;
+    if (/^TEMP/i.test(match[1] ?? '')) continue;
     const first = foldIdentifier(name[1]);
     if (name[2] === undefined) {
-      names.add(first);
+      unqualified.add(first);
     } else if (first === SHARED_SCHEMA) {
-      names.add(foldIdentifier(name[2]));
+      publicQualified.add(foldIdentifier(name[2]));
     }
   }
-  return names;
+  return { unqualified, publicQualified };
 }
 
 /** `<package root>` of a catalog entry that came from a package (its
@@ -152,42 +212,61 @@ function migrationsDirOf(root: string, relative: string): string | undefined {
   return dir === resolvedRoot || dir.startsWith(resolvedRoot + path.sep) ? dir : undefined;
 }
 
-async function scanFile(dir: string, file: string): Promise<{ names: Set<string> } | MigrationScanWarning> {
+type FileOutcome = { readonly scan: FileScan } | MigrationScanWarning;
+
+/** Parsed files by absolute path, valid while size and mtime are unchanged. */
+const fileCache = new Map<string, { mtimeMs: number; size: number; outcome: FileOutcome }>();
+
+async function scanFile(dir: string, file: string): Promise<FileOutcome> {
   if (!file.endsWith('.sql')) return { code: 'migration_not_sql', file };
+  const full = path.join(dir, file);
   try {
-    const info = await stat(path.join(dir, file));
-    if (info.size > MAX_MIGRATION_FILE_BYTES) return { code: 'migration_too_large', file };
-    const names = createdRelationsOf(await readFile(path.join(dir, file), 'utf8'));
-    return names === null ? { code: 'migration_unparsed', file } : { names };
+    const info = await stat(full);
+    const cached = fileCache.get(full);
+    if (cached && cached.mtimeMs === info.mtimeMs && cached.size === info.size) return cached.outcome;
+    let outcome: FileOutcome;
+    if (info.size > MAX_MIGRATION_FILE_BYTES) {
+      outcome = { code: 'migration_too_large', file };
+    } else {
+      const scan = scanMigrationSql(await readFile(full, 'utf8'));
+      outcome = scan === null ? { code: 'migration_unparsed', file } : { scan };
+    }
+    if (fileCache.size >= MAX_CACHED_FILES) fileCache.clear();
+    fileCache.set(full, { mtimeMs: info.mtimeMs, size: info.size, outcome });
+    return outcome;
   } catch {
     return { code: 'migration_unparsed', file };
   }
 }
 
-/** Evidence of one catalog entry: its ledger and what its migrations create. */
+/** Evidence of one catalog entry: its ledger and what its migration files create. */
 export async function evidenceOf(entry: PluginCatalogEntry): Promise<PluginEvidence> {
+  const ownsDatabase = ownsItsDatabase(entry.plugin);
   const sql = entry.plugin.permissions_summary.sql;
-  if (!sql) return { ledger: null, created: new Set(), warnings: [] };
+  if (!sql) return { ledger: null, files: new Map(), ownsDatabase, warnings: [] };
+  const unreadable: PluginEvidence = {
+    ledger: sql.ledger,
+    files: new Map(),
+    ownsDatabase,
+    warnings: [{ code: 'migrations_unreadable' }],
+  };
   const root = packageRootOf(entry);
   const dir = root ? migrationsDirOf(root, sql.migrations ?? DEFAULT_MIGRATIONS_DIR) : undefined;
-  if (!dir) return { ledger: sql.ledger, created: new Set(), warnings: [{ code: 'migrations_unreadable' }] };
-  let files: string[];
+  if (!dir) return unreadable;
+  let names: string[];
   try {
-    files = (await readdir(dir)).filter((f) => MIGRATION_EXTENSIONS.some((ext) => f.endsWith(ext))).sort();
+    names = (await readdir(dir)).filter((f) => MIGRATION_EXTENSIONS.some((ext) => f.endsWith(ext))).sort();
   } catch {
-    return { ledger: sql.ledger, created: new Set(), warnings: [{ code: 'migrations_unreadable' }] };
+    return unreadable;
   }
-  const created = new Set<string>();
+  const files = new Map<string, FileScan>();
   const warnings: MigrationScanWarning[] = [];
-  for (const file of files) {
-    const result = await scanFile(dir, file);
-    if ('code' in result) {
-      warnings.push(result);
-      continue;
-    }
-    for (const name of result.names) created.add(name);
+  for (const file of names) {
+    const outcome = await scanFile(dir, file);
+    if ('code' in outcome) warnings.push(outcome);
+    else files.set(file, outcome.scan);
   }
-  return { ledger: sql.ledger, created, warnings };
+  return { ledger: sql.ledger, files, ownsDatabase, warnings };
 }
 
 /** Evidence for every plugin the catalog knows. */
@@ -199,10 +278,32 @@ export async function buildEvidenceIndex(catalog: Pick<PluginCatalog, 'list'>): 
   return index;
 }
 
-/** Every name a plugin's evidence names: its ledger and its created relations. */
-export function namesOf(evidence: PluginEvidence | undefined): ReadonlySet<string> {
-  if (!evidence) return new Set();
-  const names = new Set(evidence.created);
-  if (evidence.ledger) names.add(evidence.ledger);
+/**
+ * The shared-schema relations the given files create (all files when
+ * `onlyFiles` is absent). For a plugin that owns its database only names
+ * written `public.<name>` count: its unqualified names live in its schema.
+ */
+export function createdBy(evidence: PluginEvidence | undefined, onlyFiles?: ReadonlySet<string>): Set<string> {
+  const names = new Set<string>();
+  if (!evidence) return names;
+  for (const [file, scan] of evidence.files) {
+    if (onlyFiles && !onlyFiles.has(file)) continue;
+    if (!evidence.ownsDatabase) for (const n of scan.unqualified) names.add(n);
+    for (const n of scan.publicQualified) names.add(n);
+  }
   return names;
+}
+
+/** Every name a plugin's package names (all files and the ledger): what
+ *  another plugin cannot take. */
+export function namesOf(evidence: PluginEvidence | undefined): ReadonlySet<string> {
+  const names = createdBy(evidence);
+  if (evidence?.ledger) names.add(evidence.ledger);
+  return names;
+}
+
+/** Whether a migration file of the package could not be read (or there is
+ *  no package to read). */
+export function hasUnreadableMigrations(evidence: PluginEvidence | undefined): boolean {
+  return evidence === undefined || evidence.warnings.length > 0;
 }

@@ -7,12 +7,14 @@
  * `createArchetypeDatabase`, so the purge has to drop what the kernel
  * actually creates, with the rights the kernel actually has.
  *
- * Asserted: exactly what is dropped (evidence-attributed relations, the one
- * included unattributed table, the archetype schema and roles) and what is
- * kept (another plugin's table under the colliding prefix, an unattributed
- * table nobody included, a kernel table); nothing dropped when the audit
- * insert fails or the inventory changed; the migration runner waits on the
- * same namespace lock.
+ * Asserted: exactly what is dropped (evidence from APPLIED migration files,
+ * the included unattributed table, the archetype schema and roles) and what
+ * is kept (another plugin's table under the colliding prefix, an unattributed
+ * table nobody included, a table named outside the prefix, a kernel table);
+ * nothing dropped when the audit insert fails, the inventory changed, an
+ * object outside the archetype schema depends on it, or the kernel lacks
+ * CREATEROLE; the migration runner waits on the same namespace lock; the
+ * real dev-platform DDL is emptied by one TRUNCATE.
  */
 
 import { strict as assert } from 'node:assert';
@@ -29,7 +31,6 @@ import { Pool } from 'pg';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 import { archetypeDatabaseNames, createArchetypeDatabase } from '../src/platform/archetypeDatabase.js';
-import { checkIncludes } from '../src/platform/pluginDataAttribution.js';
 import { inventoryDigest } from '../src/platform/pluginDataInventory.js';
 import { PluginDataPurgeError } from '../src/platform/pluginDataPurge.js';
 import { createPluginDataService } from '../src/platform/pluginDataService.js';
@@ -51,7 +52,9 @@ const NAMES = archetypeDatabaseNames(PLUGIN);
 const P = NAMES.tablePrefix; // plg_k5t<run>_x_
 const LEDGER = `${P}migrations`;
 const FREE_TABLE = `notion_like_${RUN}`;
+const GONE = `plg_gone${RUN}_t`;
 const ACTOR = { email: 'op@example.com' };
+const DEV_PLATFORM = '@idaria/dev-platform';
 
 function withUser(url: string, user: string, password: string, database: string): string {
   const u = new URL(url);
@@ -83,6 +86,7 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
   const database = `k5t_db_${RUN}`;
   const password = randomBytes(18).toString('base64url');
   let superuser: Pool;
+  let superuserInDb: Pool;
   let admin: Pool;
   let adminUrl: string;
   let root: string;
@@ -100,6 +104,9 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
       )
     ).rows.map((r) => r.relname);
 
+  const schemaExists = async (): Promise<boolean> =>
+    ((await admin.query('SELECT 1 FROM pg_namespace WHERE nspname = $1', [NAMES.schema])).rowCount ?? 0) > 0;
+
   const service = () =>
     createPluginDataService({
       pool: () => admin,
@@ -112,8 +119,11 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
           return Promise.resolve();
         },
       }),
+      objectKeyPrefix: 'teams-attachments',
       log: () => undefined,
     });
+
+  const isRefused = (code: string) => (err: unknown) => err instanceof PluginDataPurgeError && err.code === code;
 
   before(async () => {
     superuser = new Pool({ connectionString: PG_URL, max: 2 });
@@ -121,13 +131,23 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
     await superuser.query(`CREATE DATABASE ${database} OWNER ${adminRole}`);
     adminUrl = withUser(PG_URL as string, adminRole, password, database);
     admin = new Pool({ connectionString: adminUrl, max: 4 });
+    const su = new URL(PG_URL as string);
+    su.pathname = `/${database}`;
+    superuserInDb = new Pool({ connectionString: su.toString(), max: 1 });
     await admin.query(await readFile(join(MIDDLEWARE, 'migrations', '0047_plugin_sql_grants.sql'), 'utf8'));
     await admin.query(await readFile(join(MIDDLEWARE, 'src', 'auth', 'migrations', '0002_admin_audit.sql'), 'utf8'));
+    // S5 — the real dev-platform DDL, as the kernel's core series creates it.
+    for (const file of ['0022_dev_platform.sql', '0023_dev_platform_pipeline.sql', '0024_dev_platform_w3.sql', '0027_dev_platform_triggers.sql']) {
+      await admin.query(await readFile(join(MIDDLEWARE, 'migrations', file), 'utf8'));
+    }
 
     // The archetype database first, while `public` holds nothing to move.
     const archetype = createArchetypeDatabase({ adminPool: () => admin, connectionString: adminUrl, secret: randomBytes(32) });
     const handle = await archetype.ensure(PLUGIN);
-    await handle.withMigrationPool((pool) => pool.query(`CREATE TABLE ${P}process (id int); INSERT INTO ${P}process VALUES (1), (2)`));
+    await handle.withMigrationPool((pool) =>
+      pool.query(`CREATE TABLE ${P}process (id int PRIMARY KEY); INSERT INTO ${P}process VALUES (1), (2);
+                  CREATE VIEW ${P}process_v AS SELECT id FROM ${P}process;`),
+    );
     await archetype.closeAll();
 
     root = await mkdtemp(join(tmpdir(), 'k5-plugin-data-'));
@@ -136,11 +156,13 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
         CREATE VIEW ${P}items_v AS SELECT id FROM ${P}items;
         CREATE SEQUENCE ${P}ticket;
         CREATE TABLE ${FREE_TABLE} (id int);`,
+      // Shipped, but the ledger does not record it as applied: no evidence (S1).
+      '0002_later.sql': `CREATE TABLE ${P}later (id int);`,
     });
     await packageWith(join(root, 'y'), { '0001.sql': `CREATE TABLE ${P}y_data (id int);` });
     const entry = (id: string, dir: string, ledger: string): PluginCatalogEntry =>
       ({
-        plugin: { id, kind: 'archetype', name: id, permissions_summary: { sql: { ledger, migrations: 'migrations' } } },
+        plugin: { id, kind: 'tool', name: id, permissions_summary: { sql: { ledger, migrations: 'migrations' } } },
         source_path: join(root, dir, 'manifest.yaml'),
       }) as unknown as PluginCatalogEntry;
     const entries = new Map([
@@ -158,18 +180,20 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
       CREATE VIEW ${P}items_v AS SELECT id FROM ${P}items;
       CREATE SEQUENCE ${P}ticket;
       CREATE TABLE ${FREE_TABLE} (id int);
+      CREATE TABLE ${P}later (id int);
       CREATE TABLE ${P}stray (id int);
-      CREATE TABLE ${P}forgotten (id int);
       CREATE TABLE ${P}y_data (id int);
       CREATE TABLE ${P}y_orphan (id int);
+      CREATE TABLE ${GONE} (id int);
       CREATE TABLE teams_attachments (id bigserial PRIMARY KEY, storage_key text NOT NULL);
-      INSERT INTO teams_attachments (storage_key) VALUES ('teams-attachments/a'), ('teams-attachments/b');
+      INSERT INTO teams_attachments (storage_key) VALUES ('teams-attachments/a'), ('teams-attachments/b'), ('other/c');
     `);
     memoryDirs.add(`/memories/agents/${PLUGIN}`);
   });
 
   after(async () => {
     if (admin) await admin.end();
+    if (superuserInDb) await superuserInDb.end();
     if (root) await rm(root, { recursive: true, force: true });
     await superuser.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
     for (const role of [NAMES.runtimeRole, NAMES.migrationRole, adminRole]) {
@@ -178,45 +202,43 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
     await superuser.end();
   });
 
-  it('inventories by evidence: attributed, unattributed with collision flags, archetype, and keeps the sibling\'s table out', async () => {
+  it('inventories by evidence from applied files; groups outside-prefix, unattributed and contested names', async () => {
     const inv = await service().inventory(PLUGIN, []);
     assert.deepEqual(
       inv.relations.map((r) => [r.name, r.evidence]),
-      [
-        [`${P}items`, 'migration'],
-        [`${P}items_v`, 'migration'],
-        [LEDGER, 'ledger'],
-        [`${P}ticket`, 'migration'],
-        [FREE_TABLE, 'migration'],
-      ].sort((a, b) => (a[0] ?? '').localeCompare(b[0] ?? '')),
+      [[`${P}items`, 'migration'], [`${P}items_v`, 'migration'], [LEDGER, 'ledger'], [`${P}ticket`, 'migration']],
     );
-    assert.deepEqual(inv.relations.find((r) => r.name === `${P}items`)?.rows, 2);
+    assert.equal(inv.relations.find((r) => r.name === `${P}items`)?.rows, 2);
+    assert.deepEqual(inv.named_outside_prefix.map((r) => r.name), [FREE_TABLE]);
+    assert.deepEqual(inv.unattributed.map((r) => r.name), [`${P}later`, `${P}stray`], '0002 is not applied: no evidence');
     assert.deepEqual(
-      inv.unattributed.map((r) => [r.name, r.also_prefix_of]),
-      [[`${P}forgotten`, []], [`${P}stray`, []], [`${P}y_orphan`, [SIBLING]]],
+      inv.contested.map((r) => [r.name, r.reason]),
+      [[`${P}y_orphan`, 'installed_prefix']],
+      "a name under the installed sibling's prefix is contested; its created table is not listed",
     );
-    assert.ok(!JSON.stringify(inv).includes(`${P}y_data`), "the sibling's migration-created table is not this plugin's");
+    assert.ok(!JSON.stringify(inv).includes(`${P}y_data`));
+    assert.equal(inv.ledger_present, true);
     assert.equal(inv.archetype.schema_exists, true);
     assert.deepEqual([...inv.archetype.roles].sort(), [NAMES.migrationRole, NAMES.runtimeRole].sort());
     assert.equal(inv.archetype.agents_stay_disabled, true);
     const proc = inv.archetype.relations.find((r) => r.name === `${P}process`);
-    assert.ok(proc, 'the archetype schema relations are listed');
-    assert.equal(proc.estimated, true, "the kernel may not read the migration role's table: estimate");
-    assert.deepEqual(inv.memory, [{ path: `/memories/agents/${PLUGIN}`, kind: 'plugin_wide' }]);
-    assert.deepEqual(
-      checkIncludes([`${P}y_orphan`], inv.unattributed, (id) => installed.has(id)),
-      { code: 'other_plugin_installed', name: `${P}y_orphan`, plugin: SIBLING },
-    );
+    assert.equal(proc?.estimated, true, "the kernel may not read the migration role's table: estimate");
+  });
+
+  it('lists the plugin and the unknown plg_ name; never the installed sibling', async () => {
+    const listing = await service().listLeftovers();
+    const mine = listing.plugins.find((p) => p.plugin_id === PLUGIN);
+    assert.ok(mine?.ledger && mine.has_archetype && mine.rows_estimated);
+    assert.equal(mine.relations, 4);
+    assert.ok(!listing.plugins.some((p) => p.plugin_id === SIBLING));
+    assert.ok(listing.unknown_namespaces.some((n) => n.kind === 'relation' && n.name === GONE));
   });
 
   it('drops nothing when the inventory changed after the preview', async () => {
     const svc = service();
     const digest = inventoryDigest(await svc.inventory(PLUGIN, []));
     await admin.query(`INSERT INTO ${P}items DEFAULT VALUES`);
-    await assert.rejects(
-      svc.purge({ pluginId: PLUGIN, include: [], digest, actor: ACTOR }),
-      (err: unknown) => err instanceof PluginDataPurgeError && err.code === 'plugin_data.inventory_changed',
-    );
+    await assert.rejects(svc.purge({ pluginId: PLUGIN, include: [], digest, actor: ACTOR }), isRefused('plugin_data.inventory_changed'));
     assert.ok((await relationsIn('public')).includes(`${P}items`));
   });
 
@@ -225,16 +247,38 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
     const digest = inventoryDigest(await svc.inventory(PLUGIN, []));
     await admin.query(`ALTER TABLE admin_audit ADD CONSTRAINT k5_no_purge CHECK (action <> 'plugin.data_purge')`);
     try {
-      await assert.rejects(
-        svc.purge({ pluginId: PLUGIN, include: [], digest, actor: ACTOR }),
-        (err: unknown) => err instanceof PluginDataPurgeError && err.code === 'plugin_data.audit_failed',
-      );
+      await assert.rejects(svc.purge({ pluginId: PLUGIN, include: [], digest, actor: ACTOR }), isRefused('plugin_data.audit_failed'));
     } finally {
       await admin.query('ALTER TABLE admin_audit DROP CONSTRAINT k5_no_purge');
     }
     assert.ok((await relationsIn('public')).includes(LEDGER));
-    assert.deepEqual(await relationsIn(NAMES.schema), [`${P}process`]);
+    assert.ok(await schemaExists());
     assert.ok(memoryDirs.has(`/memories/agents/${PLUGIN}`));
+  });
+
+  it('S10: refuses when an object outside the archetype schema depends on it', async () => {
+    await superuserInDb.query(`CREATE VIEW public.k5_outside_v AS SELECT id FROM "${NAMES.schema}"."${P}process"`);
+    try {
+      const svc = service();
+      const digest = inventoryDigest(await svc.inventory(PLUGIN, []));
+      await assert.rejects(svc.purge({ pluginId: PLUGIN, include: [], digest, actor: ACTOR }), isRefused('plugin_data.dependent_objects'));
+      assert.ok(await schemaExists());
+    } finally {
+      await superuserInDb.query('DROP VIEW public.k5_outside_v');
+    }
+  });
+
+  it('without CREATEROLE the whole purge fails closed: database_rights_missing', async () => {
+    await superuser.query(`ALTER ROLE ${adminRole} NOCREATEROLE`);
+    try {
+      const svc = service();
+      const digest = inventoryDigest(await svc.inventory(PLUGIN, []));
+      await assert.rejects(svc.purge({ pluginId: PLUGIN, include: [], digest, actor: ACTOR }), isRefused('plugin_data.database_rights_missing'));
+      assert.ok(await schemaExists(), 'the schema drop before the failing DROP ROLE was rolled back');
+      assert.ok((await relationsIn('public')).includes(LEDGER));
+    } finally {
+      await superuser.query(`ALTER ROLE ${adminRole} CREATEROLE`);
+    }
   });
 
   it('the migration runner waits on the namespace lock the purge holds', async () => {
@@ -248,6 +292,7 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
         PLUGIN_NAMESPACE_LOCK_NS,
         pluginNamespaceLockKey(PLUGIN),
       ]);
+      assert.equal(pluginNamespaceLockKey(PLUGIN), NAMES.schema, 'the archetype setup lock (S8)');
       await assert.rejects(
         runPluginMigrations({ pool: admin, pluginId: PLUGIN, ledger: `${P}lockprobe`, dir }),
         /timed out after \d+ms waiting for the migration lock/,
@@ -259,31 +304,30 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
     assert.ok(!(await relationsIn('public')).includes(`${P}lockprobe`), 'the runner created nothing while locked out');
   });
 
-  it('drops exactly the attributed relations, the included one, the archetype schema and roles; keeps the rest', async () => {
+  it('drops exactly the attributed relations, the included ones, the archetype schema and roles; keeps the rest', async () => {
     const svc = service();
-    const digest = inventoryDigest(await svc.inventory(PLUGIN, [`${P}stray`]));
-    const result = await svc.purge({ pluginId: PLUGIN, include: [`${P}stray`], digest, actor: ACTOR });
+    const include = [`${P}stray`, FREE_TABLE];
+    const digest = inventoryDigest(await svc.inventory(PLUGIN, include));
+    const result = await svc.purge({ pluginId: PLUGIN, include, digest, actor: ACTOR });
 
     const left = await relationsIn('public');
     for (const dropped of [LEDGER, `${P}items`, `${P}items_id_seq`, `${P}items_v`, `${P}ticket`, FREE_TABLE, `${P}stray`]) {
       assert.ok(!left.includes(dropped), `${dropped} is dropped`);
     }
-    for (const kept of [`${P}forgotten`, `${P}y_data`, `${P}y_orphan`, 'teams_attachments', 'admin_audit']) {
+    for (const kept of [`${P}later`, `${P}y_data`, `${P}y_orphan`, GONE, 'teams_attachments', 'admin_audit']) {
       assert.ok(left.includes(kept), `${kept} is kept`);
     }
     assert.deepEqual([...result.dropped], [LEDGER, `${P}items`, `${P}items_v`, `${P}stray`, `${P}ticket`, FREE_TABLE].sort());
-    const schema = await admin.query('SELECT 1 FROM pg_namespace WHERE nspname = $1', [NAMES.schema]);
-    assert.equal(schema.rowCount, 0, 'archetype schema dropped');
+    assert.equal(await schemaExists(), false, 'archetype schema dropped');
     const roles = await admin.query('SELECT rolname FROM pg_roles WHERE rolname = ANY($1::text[])', [
       [NAMES.migrationRole, NAMES.runtimeRole],
     ]);
     assert.equal(roles.rowCount, 0, 'archetype roles dropped');
-    assert.equal((await admin.query('SELECT count(*)::int AS n FROM teams_attachments')).rows[0]?.n, 2, 'another plugin\'s kernel table untouched');
     assert.equal(result.archetype_dropped, true);
     assert.deepEqual(result.memory, { deleted: [`/memories/agents/${PLUGIN}`], failed: [] });
 
-    const audit = await admin.query<{ action: string; target: string; actor_email: string; after: { phase: string } }>(
-      "SELECT action, target, actor_email, after FROM admin_audit WHERE action = 'plugin.data_purge' ORDER BY created_at",
+    const audit = await admin.query<{ target: string; actor_email: string; after: { phase: string } }>(
+      "SELECT target, actor_email, after FROM admin_audit WHERE action = 'plugin.data_purge' ORDER BY created_at",
     );
     assert.deepEqual(
       audit.rows.map((r) => [r.target, r.actor_email, r.after.phase]),
@@ -294,15 +338,43 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
     );
   });
 
-  it('a plugin-owned kernel table loses its rows, not the table; its object files go after the commit', async () => {
+  it('teams_attachments: rows go, the table stays; only prefixed, unreferenced files are deleted', async () => {
+    await admin.query(`CREATE TABLE generated_objects (storage_key text NOT NULL, producer text NOT NULL)`);
+    await admin.query(`INSERT INTO generated_objects VALUES ('teams-attachments/b', 'web-chat')`);
     const svc = service();
     const id = '@idaria/channel-teams';
     const inv = await svc.inventory(id, []);
-    assert.deepEqual(inv.kernel_tables, [{ name: 'teams_attachments', rows: 2, estimated: false, holds_object_files: true }]);
+    assert.deepEqual(inv.kernel_tables, [{ name: 'teams_attachments', rows: 3, estimated: false, holds_object_files: true }]);
     const result = await svc.purge({ pluginId: id, include: [], digest: inventoryDigest(inv), actor: ACTOR });
     assert.equal((await admin.query('SELECT count(*)::int AS n FROM teams_attachments')).rows[0]?.n, 0);
     assert.ok((await relationsIn('public')).includes('teams_attachments'));
-    assert.deepEqual(deletedObjects.sort(), ['teams-attachments/a', 'teams-attachments/b']);
-    assert.deepEqual(result.objects, { deleted: 2, failed: 0, not_deleted: 0 });
+    assert.deepEqual(deletedObjects, ['teams-attachments/a']);
+    assert.deepEqual(result.objects, { deleted: 1, failed: 0, not_deleted: 0, skipped: 2 });
+    const followup = await admin.query<{ after: { objects: { keys_left: string[] } } }>(
+      "SELECT after FROM admin_audit WHERE action = 'plugin.data_purge' AND target = $1 AND after->>'phase' = 'after_commit'",
+      [`plugin:${id}`],
+    );
+    assert.deepEqual(followup.rows[0]?.after.objects.keys_left.sort(), ['other/c', 'teams-attachments/b']);
+  });
+
+  it('S5: the real dev-platform tables are emptied by one TRUNCATE despite the gate → plan-artifact key', async () => {
+    await admin.query(`
+      INSERT INTO dev_repos (id, owner, name, clone_url, credential_kind, credential_ref, created_by)
+        VALUES ('00000000-0000-4000-8000-000000000001', 'o', 'r', 'https://x/r.git', 'pat', 'repo/1', 'op');
+      INSERT INTO dev_jobs (id, repo_id, kind, brief, source, backend, created_by)
+        VALUES ('00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000001', 'analyze', 'b', 'admin', 'local', 'op');
+      INSERT INTO dev_job_artifacts (id, job_id, kind, content)
+        VALUES ('00000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-000000000002', 'plan', 'p');
+      INSERT INTO dev_job_gates (job_id, plan_artifact_id, principal_kind, principal_ref)
+        VALUES ('00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000003', 'user', 'op');
+    `);
+    const svc = service();
+    const inv = await svc.inventory(DEV_PLATFORM, []);
+    assert.ok(inv.kernel_tables.some((t) => t.name === 'dev_job_gates' && t.rows === 1));
+    const result = await svc.purge({ pluginId: DEV_PLATFORM, include: [], digest: inventoryDigest(inv), actor: ACTOR });
+    for (const tableName of ['dev_repos', 'dev_jobs', 'dev_job_artifacts', 'dev_job_gates']) {
+      assert.equal((await admin.query(`SELECT count(*)::int AS n FROM ${tableName}`)).rows[0]?.n, 0, tableName);
+    }
+    assert.ok(result.emptied_kernel_tables.includes('dev_job_gates'));
   });
 });

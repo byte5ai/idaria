@@ -3,7 +3,9 @@
  *
  * Stateless, unlike the in-process token of the memory purge (ADR-0120):
  * `v1.<expiresAtMs>.<inventory digest>.<mac>`, the MAC over the plugin id,
- * the expiry and the digest of the canonical inventory (selection included).
+ * the expiry, the digest of the canonical inventory and the selection (the
+ * included relation names), so a DELETE with another selection is refused as
+ * `plugin_data.preview_invalid` before anything is read (S15).
  * The digest travels in clear so a DELETE can tell a forged or stale token
  * (`plugin_data.preview_invalid`) from an inventory that changed since the
  * preview (`plugin_data.inventory_changed`).
@@ -29,8 +31,13 @@ export type PreviewTokenCheck =
   | { readonly ok: false; readonly reason: 'malformed' | 'bad_signature' | 'expired' };
 
 export interface PreviewTokens {
-  issue(pluginId: string, digest: string): { token: string; expiresAt: number };
-  verify(token: unknown, pluginId: string): PreviewTokenCheck;
+  issue(pluginId: string, digest: string, include: readonly string[]): { token: string; expiresAt: number };
+  verify(token: unknown, pluginId: string, include: readonly string[]): PreviewTokenCheck;
+}
+
+/** The selection as the MAC sees it: sorted, de-duplicated, one per line. */
+function selectionOf(include: readonly string[]): string {
+  return [...new Set(include)].sort().join('\n');
 }
 
 function equal(a: string, b: string): boolean {
@@ -44,16 +51,18 @@ export function createPluginDataPreviewTokens(
   now: () => number = Date.now,
 ): PreviewTokens {
   const key = createHmac('sha256', sessionSigningKey).update(KEY_LABEL).digest();
-  const mac = (pluginId: string, expires: string, digest: string): string =>
-    createHmac('sha256', key).update(`${FORMAT}\n${pluginId}\n${expires}\n${digest}`).digest('base64url');
+  const mac = (pluginId: string, expires: string, digest: string, include: readonly string[]): string =>
+    createHmac('sha256', key)
+      .update(`${FORMAT}\n${pluginId}\n${expires}\n${digest}\n${selectionOf(include)}`)
+      .digest('base64url');
 
   return {
-    issue(pluginId, digest) {
+    issue(pluginId, digest, include) {
       const expiresAt = now() + PLUGIN_DATA_PREVIEW_TTL_MS;
       const expires = String(expiresAt);
-      return { token: `${FORMAT}.${expires}.${digest}.${mac(pluginId, expires, digest)}`, expiresAt };
+      return { token: `${FORMAT}.${expires}.${digest}.${mac(pluginId, expires, digest, include)}`, expiresAt };
     },
-    verify(token, pluginId) {
+    verify(token, pluginId, include) {
       if (typeof token !== 'string' || token.length > MAX_TOKEN_LENGTH) return { ok: false, reason: 'malformed' };
       const parts = token.split('.');
       const [format, expires, digest, signature] = parts;
@@ -68,7 +77,7 @@ export function createPluginDataPreviewTokens(
       ) {
         return { ok: false, reason: 'malformed' };
       }
-      if (!equal(signature, mac(pluginId, expires, digest))) return { ok: false, reason: 'bad_signature' };
+      if (!equal(signature, mac(pluginId, expires, digest, include))) return { ok: false, reason: 'bad_signature' };
       if (Number(expires) <= now()) return { ok: false, reason: 'expired' };
       return { ok: true, digest };
     },

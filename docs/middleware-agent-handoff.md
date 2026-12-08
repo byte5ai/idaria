@@ -1468,45 +1468,51 @@ Die Anfrage gewährt nichts; erst der Operator bestätigt pro Capability.
 Eine Deinstallation behält die Daten eines Plugins. Löschen ist eine eigene Operator-Aktion auf
 dem Runtime-Router (`/api/v1/admin/runtime`, Session nötig, `routes/pluginData.ts`):
 
-- **`GET /plugin-data`:** deinstallierte bekannte Ids mit Restdaten, dazu `plg_`-Namen (Relation,
-  Schema, Rolle), die keiner bekannten Id gehören (nur lesen). Bekannte Ids: Katalog, installiert,
-  `plugin_sql_grants`, Built-in-Opt-outs, Schlüssel von `PLUGIN_OWNED_KERNEL_RELATIONS`.
+- **`GET /plugin-data`:** deinstallierte bekannte Ids mit eigenen Präfix-Relationen, Ledger,
+  Archetyp-Schema/-Rollen, Zeilen in eigenen Kernel-Tabellen oder Memory-Bäumen, je mit einer
+  Zusammenfassung aus Planner-Schätzungen (`relations`, `unattributed`, `estimated_rows`,
+  `rows_estimated`, `has_archetype`, `owned_rows`, `memory_trees`, `ledger`); dazu `plg_`-Namen
+  (Relation, Schema, Rolle), die keiner bekannten Id gehören. Bekannte Ids: Katalog,
+  installiert, `plugin_sql_grants`, Built-in-Opt-outs, Schlüssel von
+  `PLUGIN_OWNED_KERNEL_RELATIONS`.
 - **`GET /plugin-data/:id[?include=a,b]`:** Inventar jeder Id; für ein nicht installiertes Plugin
-  zusätzlich `previewToken` (`v1.<ablauf>.<digest>.<mac>`, 10 Minuten, HMAC mit einem Unterschlüssel
-  des Session-Signing-Keys, `platform/pluginDataPreviewToken.ts`), gebunden an das kanonische
-  Inventar samt Auswahl.
-- **`DELETE /plugin-data/:id`** `{ confirm: "<id>", previewToken, include? }`: 400
-  `plugin_data.invalid_id|invalid_body|confirm_mismatch|preview_invalid`, 409
-  `plugin_data.installed|sql_granted|inventory_changed|include_invalid|busy|dependent_objects`,
-  409 `plugin_data.preview_invalid` (abgelaufen), 503 `plugin_data.audit_unavailable` (keine
-  Datenbank), `plugin_data.database_rights_missing`, `plugin_data.timeout`. Nie DB-Text in der
+  zusätzlich `previewToken` (HMAC mit einem Unterschlüssel des Session-Signing-Keys,
+  `platform/pluginDataPreviewToken.ts`, 10 Minuten), gebunden an Inventar und Auswahl.
+- **`DELETE /plugin-data/:id`** `{ confirm: "<id>", previewToken, include? }`. Alle Codes stehen in
+  ADR 0425 D2 (u. a. `preview_invalid` auch bei anderer `include`-Liste, `include_invalid` 409,
+  `other_plugin_installed`, `known_ids_incomplete`, `outcome_unknown`). Nie DB-Text in der
   Antwort.
 - **Zuordnung nach Beleg** (`platform/pluginDataAttribution.ts`, `pluginDataMigrationScan.ts`):
-  Ledger aus `permissions.sql.ledger` und Relationen, die die Migrationsdateien des Pakets anlegen
-  (tolerant gelesen; unlesbare Datei = Warnung, nichts zugeordnet). Von einem anderen
-  Katalog-Plugin ebenfalls genannt → `contested`, bleibt. `plg_<id>_*` ohne Beleg →
-  `unattributed`, bleibt, außer der Operator nennt sie in `include` (abgelehnt, wenn der Name
-  unter dem Präfix eines installierten Plugins liegt). `KERNEL_SQL_RELATIONS` werden nie gedroppt;
-  `PLUGIN_OWNED_KERNEL_RELATIONS[id]` verlieren nur ihre Zeilen. Archetyp-Schema und beide Rollen
-  gehen mit (`DROP SCHEMA … CASCADE` als Migrationsrolle, `DROP OWNED BY` + `DROP ROLE`; ohne
-  Rechte schlägt alles fehl). Ohne Paket im Katalog: `package_missing`, alles `unattributed`.
-  Notion legt `notion_*` zur Laufzeit an: nicht zuordenbar, offen für ADR 0426.
-- **Ablauf** (`platform/pluginDataPurge.ts`): eine Transaktion mit den Budgets des
-  Migrationsrunners, Namespace-Lock `PLUGIN_NAMESPACE_LOCK_NS` (4421, `hashtext('plg_<id>')`,
-  dieselbe Nummer wie die Archetyp-Einrichtung) und Ledger-Lock; `runPluginMigrations` nimmt den
-  Namespace-Lock jetzt vor seinem Ledger-Lock. Unter dem Lock: nicht installiert, kein SQL-Grant,
-  Inventar neu gelesen und mit dem Digest verglichen, Audit `plugin.data_purge` (vor dem ersten
-  DROP; scheitert es, wird nichts gelöscht), Objekt-Schlüssel aus `teams_attachments.storage_key`
-  gesammelt, DROP/DELETE, COMMIT. Danach best effort: Memory-Bäume (`/memories/agents/<id>`,
-  `/memories/orchestrators/*/plugins/<id>`, beanspruchte Top-Level-Bäume samt
-  `/memories/_plugin-trees/<baum>.json`), Dateien im Attachment-Store (`tigrisStore.delete`),
-  zweite Audit-Zeile mit dem Ergebnis.
-- **Grant über Restdaten (D4):** `PUT /installed/:id/grants` mit `sql: true` ohne Grant auf Record
-  und mit SQL-Restdaten → 409 `runtime.sql_existing_data` (`existing_data`: Namen und Zahlen),
-  außer `adopt_existing_data: true`; dann `after.sql.adopted_existing_data: true` im
-  `plugin.grants_change`. Unlesbar → 503 `runtime.sql_existing_data_unreadable`. Das Install-Job-
+  Ledger aus `permissions.sql.ledger` und Relationen aus den Migrationsdateien, die das eigene
+  Ledger als angewendet führt (in der Transaktion gelesen; ohne Ledger kein Beleg). Ein Plugin
+  mit eigenem Schema zählt nur `public.`-qualifizierte Namen. Der Scanner maskiert Kommentare,
+  Literale und `$$`-Bodies, ignoriert `TEMP`, verlangt eine Namensgrenze; eine Datei mit
+  `search_path`, JS oder Unlesbarem gibt nichts her (Warnung). Gruppen: `relations`
+  (zugeordnet, Präfix), `named_outside_prefix` und `unattributed` (bleiben, außer per `include`),
+  `contested` (andere Katalog-Plugins nennen sie, fremdes `plg_`-Präfix, Präfix eines
+  installierten Plugins, oder ein installiertes Plugin hat unlesbare Migrationen; nie löschbar).
+  `KERNEL_SQL_RELATIONS` werden nie gedroppt; `PLUGIN_OWNED_KERNEL_RELATIONS[id]` werden mit einem
+  `TRUNCATE` ohne CASCADE geleert. Archetyp-Schema und Rollen gehen mit, außer ein Objekt
+  außerhalb hängt davon ab (`pg_depend`); Rollen sind clusterweit.
+- **Ablauf** (`platform/pluginDataPurge.ts`): Katalog-Belege und Memory vor den Locks lesen; dann
+  eine Transaktion mit den Budgets des Migrationsrunners, Namespace-Lock
+  `PLUGIN_NAMESPACE_LOCK_NS` (4421, `hashtext(archetypeDatabaseNames(id).schema)`, derselbe Lock
+  wie die Archetyp-Einrichtung; `runPluginMigrations` nimmt ihn vor dem Ledger-Lock) und
+  Ledger-Lock; nicht installiert, kein SQL-Grant, Inventar neu, Digest-Vergleich, Audit
+  `plugin.data_purge`, DROP/TRUNCATE/Archetyp, COMMIT. Gescheitertes COMMIT →
+  `outcome_unknown`, kaputte Verbindung wird verworfen. Danach best effort: Memory-Bäume
+  (`/memories/agents/<id>`, `/memories/orchestrators/*/plugins/<id>`, beanspruchte Bäume mit
+  deklarierbarem Namen samt Claim-Record), Teams-Anhänge nur unter
+  `TEAMS_ATTACHMENT_KEY_PREFIX` und ohne Kernel-Verweis, zweite Audit-Zeile mit
+  `objects.keys_left` (Logs nur Zahlen).
+- **Grant über Restdaten (D4, `routes/runtimeGrantsExistingData.ts`):** `PUT
+  /installed/:id/grants` mit `sql: true` ohne Grant auf Record und mit SQL-Restdaten → 409
+  `runtime.sql_existing_data`, außer `adopt_existing_data: true`
+  (`after.sql.adopted_existing_data` im Audit). Unlesbar → 503
+  `runtime.sql_existing_data_unreadable`. Nicht gezählt: `contested` und Reste unter dem Präfix
+  eines installierten Plugins; gebündelte Rampen-Plugins werden nie gefragt. Das Install-Job-
   `activation_state.missing` markiert einen fehlenden SQL-Grant über Restdaten mit
-  `existing_data: true`. Die datierte Rampe gebündelter Plugins fragt nie (ADR 0425, Restrisiko).
+  `existing_data: true`.
 - **Manifest:** `lifecycle.uninstall_policy` ist veraltet, wird akzeptiert, nie ausgewertet, eine
   Warnung pro Plugin (`manifestLoader.ts`).
 

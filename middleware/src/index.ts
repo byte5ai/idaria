@@ -2584,6 +2584,8 @@ async function main(): Promise<void> {
     builtInOptOuts,
     memoryStore: () => serviceRegistry.get<MemoryStore>('memoryStore'),
     objectStore: () => serviceRegistry.get<ObjectDeleter>('tigrisStore'),
+    // Only Teams attachment files are deleted with `teams_attachments` rows.
+    objectKeyPrefix: config.TEAMS_ATTACHMENT_KEY_PREFIX,
   });
   // The preview token is signed with a sub-key of the session signing key.
   const pluginDataPreviewTokens = createPluginDataPreviewTokens(sessionSigningKey);
@@ -2594,7 +2596,8 @@ async function main(): Promise<void> {
     vault: secretVault,
     // #2574 — a missing SQL grant over leftover data says so in activation_state.
     hasLeftoverSqlData: async (pluginId) =>
-      pluginData.available() && hasSqlData(await pluginData.inventory(pluginId, [])),
+      pluginData.available() &&
+      hasSqlData(await pluginData.inventory(pluginId, []), (other) => other !== pluginId && installedRegistry.has(other)),
     // #478 — lazily resolved: the conductor's composite template catalog is
     // wired ~1400 LOC below (graphPool block). Undefined until then / on the
     // in-memory backend; the install-time template gate validates regardless.

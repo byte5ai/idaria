@@ -73,13 +73,32 @@ Attribution is by evidence, not by name prefix.
   - (a) it is the ledger named in X's manifest (`permissions.sql.ledger`, read from the
     package in the catalog);
   - (b) it is the target of a `CREATE TABLE`, `CREATE VIEW`, `CREATE MATERIALIZED VIEW` or
-    `CREATE SEQUENCE` in the migration files of X's package;
+    `CREATE SEQUENCE` in a migration file of X's package **that X's own ledger records as
+    applied**. The ledger is read inside the purge's transaction; with no ledger in the
+    database there is no (b) evidence. For a plugin that owns its database
+    ([ADR-0166](0166-archetype-plugin-database-roles-are-opt-in.md)) only names written
+    `public.<name>` count: its unqualified names live in its own schema, which goes whole;
   - (c) it is X's archetype schema or one of its roles;
   - (d) it is listed in `PLUGIN_OWNED_KERNEL_RELATIONS[X]`. Then only its rows are deleted.
 - **Kernel relations are never attributed** to a plugin, and the operator can never include
   one (below). (d) is the only way the purge touches a kernel table.
-- **Contested.** A name that another plugin in the catalog also claims under (a) or (b) is
-  contested. It is kept and listed as such.
+- **How migration files are read.** Comments, string literals (`'…'`, `E'…'`) and
+  dollar-quoted bodies are masked before matching, so a `CREATE TABLE` in a function body or
+  an `EXECUTE` string is not read. `TEMP` relations are ignored. A name must end at an
+  identifier boundary. A file that fails any of this, that mentions `search_path`, that is
+  a JS migration or that is too large contributes nothing and yields a warning in the
+  inventory. Parsed files are cached per path, size and modification time.
+- **Contested.** Kept, listed with its reason, never includable. A name is contested when
+  - another plugin in the catalog also claims it under (a) or (b) (all its files, applied or
+    not);
+  - it starts with `plg_` but lies outside X's own prefix;
+  - it lies under the prefix of an **installed** known id (`plg_foo_bar_*` while
+    `foo-bar` is installed), with evidence or without;
+  - it lies outside any prefix while an installed plugin has migrations the scanner cannot
+    read (JS or unparsed files): such a name may be that plugin's.
+- **Named outside the prefix.** A name X's evidence (b) gives that does not start with
+  `plg_` (channel-teams' `teams_question_cards`) is listed as `named_outside_prefix` and
+  **kept by default**, like an unattributed relation. The operator may include it by name.
 - **Unattributed.** A relation under `plg_<folded X>_` that (a) to (d) do not attribute is
   unattributed. The folding is `sanitizedPluginPrefix`
   (`middleware/src/platform/pluginSqlGrants.ts`). Such relations are listed and **kept by
@@ -88,8 +107,9 @@ Attribution is by evidence, not by name prefix.
   that folds to it, and only the relations the operator includes are deleted.
 - **Tables without the `plg_` prefix** are found through (b), as long as the package is in the
   catalog. Example: channel-teams keeps its own tables without the prefix
-  (`teams_question_cards` and others) and creates them in its migration files. Without the
-  package the inventory says `package_missing`, and such tables cannot be found.
+  (`teams_question_cards` and others) and creates them in its migration files. They are
+  `named_outside_prefix` and need an explicit include. Without the package the inventory says
+  `package_missing`, and such tables cannot be found.
 - **Tables a plugin creates at runtime are not attributed.** `@idaria/integration-notion`
   creates `notion_pages`, `notion_chunks` and `notion_index_meta` with
   `CREATE TABLE IF NOT EXISTS` in its code, and its ledger has no migrations. Rule (b) cannot
@@ -100,18 +120,31 @@ Attribution is by evidence, not by name prefix.
 - **Archetype schema and roles.** The schema `plg_<folded>` and the roles
   `idaria_plg_<folded>_rt` and `idaria_plg_<folded>_mig`: `DROP SCHEMA … CASCADE`, then
   `DROP OWNED BY` and `DROP ROLE`. Without `CREATEROLE` the whole action fails closed and
-  nothing is deleted.
+  nothing is deleted (`database_rights_missing`). Before the `CASCADE` the purge reads
+  `pg_depend`: an object outside the schema that depends on something in it (a view in
+  `public`, a foreign key, a column default) refuses the purge with `dependent_objects`
+  instead of being dropped with it. **Roles are cluster-wide:** a role that owns objects or
+  holds rights in another database of the same server cannot be dropped, and the purge then
+  fails closed (`dependent_objects`) without touching anything.
 - **Archetype plugins are flagged in the preview:** their agents stay disabled
   ([ADR-0015](0015-agent-archetypes-and-archetype-plugins.md)), and after the purge their
   process data is gone.
 - **Plugin-owned kernel tables** (`PLUGIN_OWNED_KERNEL_RELATIONS`: channel-teams `teams_*`,
-  dev-platform `dev_*`). Their rows are deleted. The tables stay, because kernel migrations
-  would not create them again.
+  dev-platform `dev_*`). Their rows are deleted with **one** `TRUNCATE a, b, …` without
+  `CASCADE`, so foreign keys between them (a dev-platform gate pointing at a plan artifact) do
+  not depend on an order. A table outside the set that references one of them refuses the
+  purge (`dependent_objects`). The tables stay, because kernel migrations would not create
+  them again.
 - **Object-store files behind plugin-owned rows.** Rows in a plugin-owned kernel table can
   point at files in the object store: `teams_attachments.storage_key`
   ([ADR-0115](0115-binary-objects-in-an-optional-s3-compatible-store.md)). The purge collects those keys inside the transaction, before it
-  deletes the rows, and deletes the objects **after** the commit. This is best effort, like
-  memory: failures are reported in the result and in the second audit entry.
+  deletes the rows, and deletes the objects **after** the commit. Only keys under the Teams
+  attachment prefix (`TEAMS_ATTACHMENT_KEY_PREFIX`, default `teams-attachments/`) are deleted,
+  and none a kernel row still references (`datasets.source_storage_key`,
+  `generated_objects.storage_key`, `attachment_scope_bindings.storage_key`). This is best
+  effort, like memory: counts are in the result; every key left in place (skipped, failed,
+  no store that deletes) is named in the second audit entry (`after.objects.keys_left`) and
+  nowhere else. Logs carry counts only.
 - **Memory trees.**
   - `/memories/agents/<id>` and `/memories/orchestrators/<every slug>/plugins/<id>`, plus the
     legacy prefix;
@@ -119,7 +152,8 @@ Attribution is by evidence, not by name prefix.
     [ADR-0256](0256-memorystore-plugins-change-only-declared-owned-trees.md): those with a
     claim record `/memories/_plugin-trees/<tree>.json` naming the plugin, and those the legacy
     owner map (`LEGACY_MEMORY_TREE_OWNERS_2026_11_26`) gives it. The tree and its claim record
-    are both deleted.
+    are both deleted. A claim record for a name no plugin may declare
+    (`isDeclarableMemoryTree` fails, e.g. `agents`) is skipped with a warning.
 
   Memory is deleted recursively **after** the SQL commit, because it lives in a different
   store. Partial failures are reported in the result and in a second audit entry.
@@ -134,20 +168,29 @@ Attribution is by evidence, not by name prefix.
     Personal columns in plugin tables are the subject of ADR-0426 ("user purge reaches plugin
     data", reserved).
 - **Row counts** are exact under a short `statement_timeout`. Otherwise they are estimated
-  from `reltuples` and marked "≈".
+  from `reltuples` and marked "≈". The listing (`GET /plugin-data`) uses estimates only.
+- **Known ids** come from the catalog, the installed registry, `plugin_sql_grants`, the
+  built-in opt-outs and the keys of `PLUGIN_OWNED_KERNEL_RELATIONS`. If any source cannot be
+  read, reads mark the inventory `known_ids_incomplete` and a purge is refused with
+  `503 plugin_data.known_ids_incomplete`.
 
 ### D2 — Routes
 
 All three sit on the router `/api/v1/admin/runtime` and need a session.
 
-- **`GET /plugin-data`** lists the uninstalled plugin ids that have leftover data, plus the
-  `plg_` namespaces no known id accounts for.
+- **`GET /plugin-data`** lists the uninstalled known ids that have own-prefix relations, a
+  ledger, an archetype schema or roles, rows in owned kernel tables, or memory trees, plus the
+  `plg_` names (relations, schemas, roles) no known id accounts for. A catalog package whose
+  only link to data is rule (b) outside its prefix is not listed. Each listed plugin carries a
+  summary from planner estimates only: relation counts, an estimated row total
+  (`estimated_rows`, `rows_estimated: true`), `has_archetype`, `owned_rows` and
+  `memory_trees`, so the UI can show "≈ rows" without fetching every inventory.
 - **`GET /plugin-data/:id`** returns the inventory: attributed, contested and unattributed
   relations, memory trees, and `package_missing` where it applies. It answers for installed
   plugins too (read-only), so the uninstall dialog can say what stays. Only when the plugin is
   not installed does it also return a `previewToken`: an HMAC over the id, the selection (the
-  attributed inventory plus exactly the unattributed relations the operator included) and an
-  expiry 10 minutes ahead. The MAC key is HMAC-SHA256 of the session signing key with the
+  attributed inventory plus exactly the unattributed or outside-prefix relations the operator
+  included, `?include=a,b`) and an expiry 10 minutes ahead. The MAC key is HMAC-SHA256 of the session signing key with the
   label `idaria/plugin-data-preview/v1`, domain-separated like the login-device cookie.
 - **`DELETE /plugin-data/:id`** takes `{ confirm: "<plugin id>", previewToken }` and the same
   explicit includes. It checks that
@@ -158,16 +201,43 @@ All three sit on the router `/api/v1/admin/runtime` and need a session.
   - no included relation is a kernel relation or contested, and
   - a recomputed inventory equals the previewed one (`409 plugin_data.inventory_changed`).
   Estimated row counts bind only as "estimated", because `reltuples` moves on its own.
-  Further stable codes: `plugin_data.include_invalid`, `busy` (lock timeout),
-  `dependent_objects`, `database_rights_missing`, `timeout`, `audit_failed`,
-  `purge_failed`.
+- **Stable codes** (`{ code, message }`, never database text), for the UI to rely on:
+
+  | Code | Status | When |
+  |---|---|---|
+  | `plugin_data.invalid_id` | 400 | the `:id` is not a plugin id |
+  | `plugin_data.invalid_body` | 400 | DELETE body is not `{ confirm, previewToken, include? }` |
+  | `plugin_data.confirm_mismatch` | 400 | `confirm` is not the id |
+  | `plugin_data.preview_invalid` | 400 | token malformed, forged, for another id, or for another `include` list |
+  | `plugin_data.preview_invalid` | 409 | token expired |
+  | `plugin_data.include_invalid` | 409 | an included name is not unattributed or outside-prefix (GET and DELETE) |
+  | `plugin_data.other_plugin_installed` | 409 | an included name lies under an installed plugin's prefix |
+  | `plugin_data.installed` | 409 | the plugin is installed |
+  | `plugin_data.sql_granted` | 409 | a SQL grant row exists |
+  | `plugin_data.inventory_changed` | 409 | the recomputed inventory differs from the preview |
+  | `plugin_data.busy` | 409 | lock timeout |
+  | `plugin_data.dependent_objects` | 409 | a foreign object depends on what would be dropped or emptied |
+  | `plugin_data.audit_unavailable` | 503 | no database, so no audit store |
+  | `plugin_data.unavailable` | 503 | no database (reads) |
+  | `plugin_data.known_ids_incomplete` | 503 | a known-id source could not be read; the purge is refused |
+  | `plugin_data.database_rights_missing` | 503 | the kernel's role may not drop schema or roles |
+  | `plugin_data.timeout` | 503 | statement timeout |
+  | `plugin_data.read_failed` | 500 | an inventory could not be read |
+  | `plugin_data.audit_failed` | 500 | the audit row could not be written; nothing deleted |
+  | `plugin_data.purge_failed` | 500 | any other error; rolled back, nothing deleted |
+  | `plugin_data.outcome_unknown` | 500 | `COMMIT` failed: the purge may or may not have run |
+
+  A successful purge answers `200` with what was dropped and emptied, the memory and object
+  outcome, `memory_unavailable` when the memory store could not be read, and
+  `followup_audit_failed` when the second audit entry could not be written.
 
 ### D3 — Procedure
 
 - **Lock.** A second advisory lock per plugin namespace: lock namespace 4421, keyed by
-  `hashtext('plg_' || <folded>)`. This is the namespace of the archetype database setup
-  (ADR-0166), so for an id whose schema name is not truncated it is the same lock: a purge
-  also waits for a running archetype setup. No path takes two of these locks. The plugin migration runner takes it before its existing
+  `hashtext(<archetype schema name>)` (`archetypeDatabaseNames(id).schema`, digest-fitted for a
+  long id). That is exactly the lock of the archetype database setup (ADR-0166), for every id:
+  a purge also waits for a running archetype setup. No path holds this lock and waits for
+  another plugin's. The plugin migration runner takes it before its existing
   ledger lock, which stays as
   [ADR-0050](0050-plugin-database-access-declared-granted-and-kernel-run-migrations.md)
   describes it (namespace 4420, keyed by the ledger name). The purge transaction takes the
@@ -176,7 +246,9 @@ All three sit on the router `/api/v1/admin/runtime` and need a session.
   transaction, but the installed registry is `installed.json`, which is not transactional.
   The recheck narrows the window; it does not close it. The lock does.
 - **One transaction.** All SQL parts run in one transaction, with lock and statement timeouts
-  like the migration runner (ADR-0050).
+  like the migration runner (ADR-0050). The packages' migration files and the memory trees
+  are read **before** the locks are taken; the inventory read under the lock uses that memory
+  reading and the ledger as it is then.
 - **Audit inside the transaction.** A new audit action `plugin.data_purge` is written in the
   same transaction: `before` is the selection that is deleted, the actor comes from the
   session. If the audit write fails, nothing is deleted.
@@ -194,7 +266,11 @@ All three sit on the router `/api/v1/admin/runtime` and need a session.
   (`dependent_objects`). Only the archetype schema, which the plugin owns whole, is dropped
   with `CASCADE`.
 - **Errors.** Any error rolls the transaction back. The response carries a stable code and no
-  foreign error text.
+  foreign error text. A connection whose `ROLLBACK` or `COMMIT` failed is destroyed, not
+  returned to the pool. A failed `COMMIT` answers `500 plugin_data.outcome_unknown`, never
+  "nothing deleted".
+- **Memory store unavailable.** The cause is logged; the inventory, the result and the second
+  audit entry carry `memory_unavailable`, and no tree is deleted.
 
 ### D4 — Reinstall and re-grant with leftover data
 
@@ -203,11 +279,17 @@ All three sit on the router `/api/v1/admin/runtime` and need a session.
   with a summary while the plugin has leftover database data, unless the body says
   `adopt_existing_data: true`. The adoption is recorded in the `plugin.grants_change` audit
   entry (`after.sql.adopted_existing_data`).
-- **What counts as leftover data here:** attributed and unattributed relations (D1), both.
-  Contested relations do not count: they may belong to another installed plugin and would
-  otherwise block every re-grant. Memory and object-store files do not count either.
+- **What counts as leftover data here:** attributed, unattributed and outside-prefix relations
+  (D1), an archetype schema or roles, and rows in owned kernel tables. Contested relations do
+  not count, nor unattributed or outside-prefix ones that also lie under an installed
+  plugin's prefix: they may belong to that plugin and would otherwise block every re-grant.
+  Memory and object-store files do not count either.
+- **"No grant on record"** comes from the grant snapshot the route reads anyway. If that read
+  fails, the grant store is asked directly; if that fails too, the grant answers
+  `503 runtime.sql_existing_data_unreadable`.
 - **Bundled plugins on the dated ramp** (`LEGACY_SQL_GRANTS_2026_08_20`, ADR-0050) have no
-  grant step, so the question is never asked. This is an accepted residual risk.
+  grant step, so the question is never asked, also not when an operator sends a grant for one
+  anyway. This is an accepted residual risk.
 - **Install job.** Its `activation_state` notes "data from an earlier installation exists" when
   the SQL grant is missing and leftover data exists.
 
@@ -259,7 +341,11 @@ All three sit on the router `/api/v1/admin/runtime` and need a session.
   plugin's prefix can still be included by hand, but tables without the `plg_` prefix cannot
   be found at all.
 - 🔴 **Bad:** A contested relation cannot be deleted through this action. It needs manual work
-  on the database.
+  on the database. The contested rules fail closed: an installed plugin with a migration the
+  scanner cannot read makes every name outside a prefix contested.
+- 🔴 **Bad:** Rule (b) needs the plugin's ledger in the database. When the ledger was dropped by
+  hand, the plugin's other tables fall back to unattributed (under the prefix) or are not
+  found (outside it).
 - 🔴 **Bad:** Including unattributed relations by hand rests on the operator's judgement. A
   wrong include deletes another plugin's table; the preview, the typed id and the audit entry
   are the only guards.
