@@ -3673,6 +3673,30 @@ Odoo-Plugin-Repo soll Relationen vorab liefern (`odoo_describe` mit
 `relation` oder `odoo.schema@1`), damit Vorschläge vor dem ersten Chat
 entstehen.
 
+**Vom Plugin erklärte Spalten + Übersteuerung (ADR 0430, #2588, plugin-api 1.127.0,
+Migration `0146_privacy_field_decision_basis`).** `ToolRegistrationOptions.nonPersonalFields`
+(Spaltennamen der Ergebniszeilen) landet über `ctx.tools.register`/`registerHandler` auf der
+`NativeToolRegistration`; der Privacy Guard liest es nie. `declared.ts` (Lookup über die
+Registry, nur Plugin-Tools mit `agentId`, ohne `piiFields`-Spalten, max. 200 Einträge à 200
+Zeichen, keine `[ ] , ; : /`, keine Steuer-/Formatzeichen; beim Registrieren kopiert und
+eingefroren) legt die Erklärung über den Live-Status: Grund `plugin_declared`,
+Feld `declaredBy` am Item. `declaredRoutes.ts`: `GET /declared` (je Plugin `openFields` /
+`needsOverride` / `needsReview` / abgedeckt / zurückgezogen / ungesehen),
+`POST /declared/:pluginId/accept {ids}` (nur die gezeigten IDs; Sammelübernahme als Bulk-Batch
+über `applyConfirmBatch` aus `bulk.ts`, nur Live-Status `suggested`/`needs_clarification`,
+Entscheidung `confirm` mit `decision_basis = 'plugin_declared'`, Audit mit `declaredBy`;
+übersprungen mit Grund: `personal`, `detector_hit` (Near-Miss), abgedeckt, `admin_decided`
+(reject/keep/revert/Drift), `auto_revoked`, `not_declared`; Undo wie jeder Batch). Jedes Listen-Item trägt `overridable` (Feld personenbezogen eingestuft, `isRatedPersonal` in
+`live.ts`), damit die UI die Regel nicht nachbaut. `POST /:id/decision` nimmt `override: true` (nur mit
+`confirm`, nur bei `personal` bzw. `auto_revoked` + personal): schreibt den Eintrag, Basis
+`operator_override`, Audit `privacy.field_override` (`before.reasons` = Grund-Codes); ohne Flag
+409 `action_not_allowed` mit `overridable: true`, Flag an anderem Feld 409
+`override_not_applicable`. Fällt eine Spalte aus der Erklärung (Plugin-Update) und wurde sie
+per Übernahme freigegeben → `confirmed_conflict` + `declaration_withdrawn` (auch wenn die neue
+Version gar nichts mehr erklärt), Eintrag bleibt, bis der Admin bestätigt (Basis danach null)
+oder zurücknimmt; nur solange das Tool registriert ist. Live-Overlay: Liste und `/declared`
+zeigen es, Nav-Badge und „neu seit letztem Besuch“ nicht. UI: idaria-admin `src/features/privacy/fields/`.
+
 **Auto-Freigabe + Sammelübernahme (2026-10-31, Privacy Guard 0.16.0,
 Migration `0066_privacy_field_auto_approve`).** Settings am Privacy Guard
 (liest der KERNEL, nicht das Plugin): `auto_approve_non_personal` (boolean,
