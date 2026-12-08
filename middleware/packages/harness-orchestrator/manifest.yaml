@@ -119,6 +119,9 @@ optional_requires:
   # it for a one-call triage per non-canvas human turn. Optional — resolved
   # per turn; without it every turn runs the agent unchanged.
   - "fastPath@1"
+  # ADR-0178 / ADR-0415 — kernel-published: the URLs of the instance's own
+  # object store, which the attachment reader does not fetch by URL.
+  - "attachmentStoreUrls@1"
   # Spec 2042 §5.4 / §5.11 (#2047, #2079) — kernel-published before plugin
   # activation, late-bound to Postgres: the consultation broker behind the
   # `consult` tool, and the discretion stores (integration declarations,

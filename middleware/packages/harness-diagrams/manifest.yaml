@@ -3,7 +3,7 @@ schema_version: "1"
 identity:
   id: "@idaria/diagrams"
   name: "Diagrams"
-  version: "0.2.6"
+  version: "0.2.7"
   kind: "tool"
   domain: "visualization.diagrams"
   description:
@@ -38,6 +38,8 @@ optional_requires:
   - "turnContext@1"
   # ADR-0187 (#1986) — renders are recorded and deleted with chat and person.
   - "generatedObjects@1"
+  # ADR-0178 — a brand asset is read only when it is an upload of this chat.
+  - "attachmentKeyCheck@1"
   # ADR-0266 (#1964) — expired download links are renewed by the kernel route
   # POST /api/v1/files/renew through this plugin's link renewer.
   - "fileLinkRenewal@1"
