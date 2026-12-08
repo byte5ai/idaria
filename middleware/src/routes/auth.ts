@@ -31,6 +31,7 @@ import { requestIsSecure } from '../http/requestTrust.js';
 import {
   signSession,
   verifySession,
+  type SessionClaims,
   type VerifiedSession,
 } from '../auth/sessionJwt.js';
 import type { SessionRevocation } from '../auth/sessionRevocation.js';
@@ -76,6 +77,12 @@ interface AuthDeps {
    * compiling.
    */
   setupToken?: string;
+  /**
+   * ADR 0424 §13 — the access scopes the signed-in account holds, listed in
+   * `GET /me`. Convenience for the UI; the route check is the boundary.
+   * Absent, or a throw: the field is left out.
+   */
+  accessScopesOf?: (session: SessionClaims) => Promise<readonly { plugin: string; scope: string; via: string }[]>;
   /**
    * Slice 1b-channel-web — optional adapter that resolves the just-
    * authenticated identity into a KG `User`-Cluster + `ChannelIdentity`
@@ -182,6 +189,20 @@ const PKCE_COOKIE_MAX_AGE_S = 600;
  * Provider mechanics live in `auth/providers/*` — the router branches
  * exactly twice (password vs. oidc) and is otherwise provider-agnostic.
  */
+/** ADR 0424 — `{ access_scopes }` for `GET /me`, or nothing when it cannot be read. */
+async function accessScopesField(
+  deps: AuthDeps,
+  claims: SessionClaims,
+): Promise<{ access_scopes?: readonly { plugin: string; scope: string; via: string }[] }> {
+  if (!deps.accessScopesOf) return {};
+  try {
+    return { access_scopes: await deps.accessScopesOf(claims) };
+  } catch (err) {
+    console.warn('[auth] access scopes for /me could not be read:', err instanceof Error ? err.message : String(err));
+    return {};
+  }
+}
+
 export function createAuthRouter(deps: AuthDeps): Router {
   const router = Router();
   const loginGuard = deps.loginLimiter ?? defaultLoginGuard();
@@ -479,6 +500,7 @@ export function createAuthRouter(deps: AuthDeps): Router {
       // offer "sign in again" up front for the final window instead of
       // an "I'm still here" click that is bound to be refused.
       renewable_until: renewableUntil(claims.auth_time, deps.renewal),
+      ...(await accessScopesField(deps, claims)),
     });
   });
 

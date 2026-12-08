@@ -540,6 +540,16 @@ export class PluginRouteRegistry {
     };
   }
 
+  /**
+   * ADR 0424 — the scope the live route of `source` that owns `path` needs,
+   * or `undefined` when none of its routes owns the path or that route has
+   * no scope. For convenience surfaces (navigation); the route's own check
+   * is the boundary.
+   */
+  scopeAt(source: string, path: string): string | undefined {
+    return this.bestLiveEntry(path, (e) => e.source === source)?.scope;
+  }
+
   /** Longest live prefix covering `path` that also satisfies `predicate`.
    *  Longest wins — a plugin registering both `/api/plugins/x` and
    *  `/api/plugins/x/hooks` must get the more specific router. */

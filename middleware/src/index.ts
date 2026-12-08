@@ -639,9 +639,9 @@ import { PromptContributionRegistry } from './platform/promptContributionRegistr
 import { installProcessGuards } from './platform/processGuards.js';
 import { PluginRouteRegistry } from './platform/pluginRouteRegistry.js';
 import { PublicPathGrantRegistry } from './platform/publicPathGrants.js';
-import { createAccessScopeResolver, type RoleMembershipReader } from './accessScopes/accessScopeResolver.js';
+import { createAccessScopeResolver, listHeldScopes, type RoleMembershipReader } from './accessScopes/accessScopeResolver.js';
 import { createAdminUseRecorder } from './accessScopes/adminUseRecorder.js';
-import type { AccessScopeIdentityDeps } from './accessScopes/callerIdentity.js';
+import { sessionCallerPerson, type AccessScopeIdentityDeps } from './accessScopes/callerIdentity.js';
 import { createRouteAccess, type RouteAccess } from './accessScopes/routeAccess.js';
 import { createLazyAccessScopeGrantStore } from './accessScopes/accessScopeGrantStore.js';
 import { createLazyPublicPathGrantStore } from './platform/publicPathGrantStore.js';
@@ -5093,6 +5093,17 @@ async function main(): Promise<void> {
       catalog: uiRouteCatalog,
       supportedLocales: WEB_UI_LOCALES,
       defaultLocale: WEB_UI_DEFAULT_LOCALE,
+      // ADR 0424 §13 — an entry whose plugin route needs a scope the caller
+      // does not hold is left out. The route behind a plugin-UI entry is the
+      // plugin's own route owning `/p/<id>/ui/`; a literal `/p/…` href names
+      // its route directly; any other href names no plugin route.
+      isVisible: async (req, entry) => {
+        const path = entry.pluginUi ? `/p/${entry.pluginId}/ui/` : entry.href.startsWith('/p/') ? entry.href : undefined;
+        const scope = path !== undefined ? pluginRouteRegistry.scopeAt(entry.pluginId, path) : undefined;
+        if (scope === undefined) return true;
+        const answer = await accessScopeResolver.holds(entry.pluginId, scope, sessionCallerPerson(req.session));
+        return answer.outcome === 'held';
+      },
     }),
   );
   console.log('[middleware] ui navigation endpoint ready at /api/v1/ui/navigation');
@@ -7387,6 +7398,13 @@ async function main(): Promise<void> {
         registry: providerRegistry,
         userStore,
         signingKey: sessionSigningKey,
+        // ADR 0424 §13 — the scopes the signed-in account holds.
+        accessScopesOf: (session) =>
+          listHeldScopes(
+            accessScopeResolver,
+            installedRegistry.list().map((entry) => entry.id),
+            sessionCallerPerson(session),
+          ),
         publicBaseUrl: config.PUBLIC_BASE_URL,
         defaultReturnPath: config.AUTH_DEFAULT_RETURN_PATH,
         setupAllowed: bootstrapResult.setupRequired,

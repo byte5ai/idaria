@@ -150,3 +150,26 @@ export function createAccessScopeResolver(deps: AccessScopeResolverDeps): Access
     },
   };
 }
+
+/** One scope a person holds, across plugins, for `GET /api/v1/auth/me`. */
+export interface HeldPluginScope {
+  readonly plugin: string;
+  readonly scope: string;
+  readonly via: AccessScopeHolding;
+}
+
+/** Every declared scope of `pluginIds` the person holds. Records nothing. */
+export async function listHeldScopes(
+  resolver: AccessScopeResolver,
+  pluginIds: readonly string[],
+  person: ScopePerson,
+): Promise<readonly HeldPluginScope[]> {
+  const out: HeldPluginScope[] = [];
+  for (const plugin of [...pluginIds].sort()) {
+    if (resolver.declaredScopeIds(plugin).length === 0) continue;
+    for (const held of await resolver.heldScopes(plugin, person)) {
+      out.push({ plugin, scope: held.id, via: held.via });
+    }
+  }
+  return out;
+}
