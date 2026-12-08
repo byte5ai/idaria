@@ -7882,7 +7882,9 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   publiziert auf den Hub). (2) Mit dem nächsten plugin-api-Major `ctx.tools.register` eines
   System-Moduls ablehnen statt nur protokollieren (`platform/systemModuleTools.ts`).
   (3) Operator-UI: im Install-Flow von `@idaria/canvas-publish` die Agenten anbieten, an die ein
-  Canvas gebunden ist.
+  Canvas gebunden ist. (4) Die Namen `canvas_publish_*` sind nur per Name vertraut (Privacy-Guard-
+  Producer-Liste, Canvas-Output-Allow-Set des Helpers); für `@idaria/canvas-publish` reservieren
+  oder den Besitzer prüfen.
 
 - **Delegierter Teams-Sign-out (ADR 0403) — Rest:** Die Operator-UI (`byte5ai/idaria-admin`,
   `revokeTeamsSignIn`) liest aus `DELETE /api/v1/operator/teams/sign-in` nur `signIn`. Offen:

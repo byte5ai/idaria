@@ -116,6 +116,8 @@ leaves the base set of ADR-0366 as it is.
   same restriction.
 - 🔴 **Bad (accepted):** The rule is a log line, not a refusal, until the next plugin-api major.
   A system module can still register a tool that reaches no agent with a grant set.
+- ⚪ **Neutral:** A granted agent is offered the canvas tools only in canvas turns: the plugin
+  marks them available per turn, so other channels do not carry their specs.
 - ⚪ **Neutral:** Tool names and specs are unchanged; the Privacy Shield's producer list, the
   fast path's learning capture and refresh recipes
   ([ADR-0074](0074-fast-lane-one-triage-deterministic-query-any-miss-falls-back.md)) need no
