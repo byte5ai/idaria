@@ -137,7 +137,7 @@ export class ConductorAwaitStore {
   }): Promise<ConductorAwait> {
     // Idempotent against a crash-and-resume: if an open await already exists for this
     // (run, step), the partial unique index makes the insert a no-op and we return the
-    // existing row — never a duplicate await (and so never a duplicate notification).
+    // existing row — never a duplicate await (and so never a duplicate reminder later).
     const r = await this.pool.query<AwaitRow>(
       `INSERT INTO conductor_awaits
          (run_id, step_id, principal_kind, principal_ref, channel_type, message, quorum,
@@ -232,7 +232,7 @@ export class ConductorAwaitStore {
    *
    * #2563 — nothing notifies the holder when the await opens: `openHumanAwait` only writes this row,
    * so the first channel message is this first reminder, and a step without `reminderInterval` is
-   * visible in the operator inbox only. Spec 005 US5 asks for a notification on open; that is
+   * visible only to operators (inbox and run trace). Spec 005 US5 asks for a notification on open; that is
    * tracked as #2569 and not built yet.
    */
   async listRemindersDue(now: Date): Promise<ConductorAwait[]> {
