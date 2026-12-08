@@ -2019,6 +2019,29 @@ async function holdsNoSurrogate(privacy: PrivacyTurnHandle | undefined, answer: 
   }
 }
 
+/**
+ * #2598 — a consultation run whose answer the shield rendered hands the lead
+ * the render as this run's model may see it (`modelText`: safe cells clear,
+ * masked cells as `[masked]`), not the closing text its model wrote after the
+ * render, which the person never reads. Checked for surrogates like any
+ * wording (ADR-0387 item 13). A rendered failure, or a shield that reports no
+ * model view, keeps the closing text as before.
+ */
+async function keepRenderedModelView(
+  privacy: PrivacyTurnHandle,
+  rendered: PrivacyRenderedAnswer,
+): Promise<boolean> {
+  if (currentConsultation() === undefined) return false;
+  if (rendered.isError === true || rendered.modelText === undefined) return false;
+  const box = turnContext.current()?.wireView;
+  if (!box) return false;
+  box.renderedAnswer = {
+    text: rendered.modelText,
+    surrogateFree: await holdsNoSurrogate(privacy, rendered.modelText),
+  };
+  return true;
+}
+
 /** The wire view this turn recorded — both halves, or nothing to verify. */
 function recordedWireView(): TurnWireView | undefined {
   const box = turnContext.current()?.wireView;
@@ -6719,6 +6742,8 @@ export class Orchestrator {
           const v4Rendered = taken !== undefined ? await renderedAnswerForAudience(taken) : undefined;
           if (v4Rendered !== undefined) {
             rendered = renderedVerifierHandOver(v4Rendered);
+            // The broker's copy was taken before the swap; take it again.
+            if (await keepRenderedModelView(privacyHandle, v4Rendered)) await this.exportConsultationResult();
             result = {
               ...result,
               answer: v4Rendered.text,
@@ -12640,9 +12665,12 @@ export class Orchestrator {
     const ctx = turnContext.current();
     scope.result.labels = await resolvedTurnLabels(ctx?.discretion);
     scope.result.shielded = ctx?.privacyHandle !== undefined;
-    const wire = ctx?.wireView?.answer;
+    // #2598 — a rendered answer is read as rendered, in the model's view.
+    const rendered = ctx?.wireView?.renderedAnswer;
+    const wire = rendered?.text ?? ctx?.wireView?.answer;
     if (wire !== undefined) scope.result.wireAnswer = wire;
-    scope.result.wireSurrogateFree = ctx?.wireView?.answerSurrogateFree === true;
+    scope.result.wireSurrogateFree =
+      rendered !== undefined ? rendered.surrogateFree : ctx?.wireView?.answerSurrogateFree === true;
   }
 
   /**

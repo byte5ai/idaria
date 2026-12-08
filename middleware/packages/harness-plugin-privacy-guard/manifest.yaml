@@ -3,7 +3,7 @@ schema_version: "1"
 identity:
   id: "@idaria/plugin-privacy-guard"
   name: "Privacy Guard"
-  version: "0.16.6"
+  version: "0.17.0"
   kind: "tool"
   domain: "privacy.redact"
   description:

@@ -9,6 +9,8 @@ import type { PrivacyRenderedAnswer } from '@idaria/plugin-api';
  * - `text` and `prose` are joined with a blank line, in call order; an empty
  *   prose adds nothing, so `''` still means "no prose" (system data only).
  * - `maskedValues` is the distinct union, first occurrence first.
+ * - `modelText` is joined like `text`, and only when every render has one:
+ *   a lead must never read a model view that lacks one of the renders.
  * - `isError` only when every render is a rendered failure: one real result
  *   next to an error is not presented as a failure as a whole.
  */
@@ -30,6 +32,9 @@ export function joinRenderedAnswers(
     // still fails closed.
     ...(answers.every((a) => a.prose !== undefined)
       ? { prose: proseParts.join('\n\n') }
+      : {}),
+    ...(answers.every((a) => a.modelText !== undefined)
+      ? { modelText: answers.map((a) => a.modelText).join('\n\n') }
       : {}),
     ...(isError ? { isError: true } : {}),
   };
