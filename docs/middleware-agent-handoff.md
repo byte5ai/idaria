@@ -309,7 +309,12 @@ src/
   Schnittmenge mit der Leitung, kein `agent_lacks_grant` auf dem Rückweg). Das Modell der Leitung
   bekommt die Antwort in der Fassung, die das Modell des Mitglieds schrieb, zusätzlich durch den
   Freitext-Redaktor des eigenen Shields (`consultation/readableContribution.ts`,
-  `[masked:<typ>]`); geht das nicht, wird sie wie bisher ganz interniert. Abschaltbar an einer
+  `[masked:<typ>]`); geht das nicht, wird sie wie bisher ganz interniert. Hat der Shield die
+  Antwort des Mitglieds gerendert (`v4_render_answer`), ist diese Fassung die Modellsicht des
+  Renders (ADR-0432, #2598): `PrivacyRenderedAnswer.modelText`, sichere Spalten klar,
+  `sensitive-masked`-Zellen als `[masked]`, statt des Schlusssatzes, den die Person nie liest
+  (`keepRenderedModelView` in `orchestrator.ts`); ohne `modelText` oder bei `isError` bleibt es
+  beim Schlusssatz. Abschaltbar an einer
   Stelle: `LEAD_READS_MEMBER_ANSWER` in `consultationBroker.ts`. Die Leitung ordnet ein und
   entscheidet in eigener Stimme; wiederholen oder für das Mitglied sprechen blockt die
   Identitäts-Prüfung weiter. Hält der Turn der Leitung eine Quelle, die das Mitglied nicht hält

@@ -31,6 +31,17 @@ No runtime API: nothing a plugin calls changes.
   (`PersonDataDeclarationIssue`), never repaired; the kernel refuses to activate a plugin whose
   declaration has one. A kernel before 1.137.0 ignores both keys.
 
+## 1.136.0 — 2026-12-08
+
+Additive (#2598, ADR 0432): the model view of a server-rendered answer.
+
+- `PrivacyRenderedAnswer.modelText` (optional): the rendered answer as the turn's model may
+  see it, with prose, column labels and `safe-cleartext` cells as in `text` and every cell of
+  a `sensitive-masked` column as `[masked]`. It never holds a value the shield kept from the
+  model. The kernel hands it to the lead of a team consultation as the member's readable
+  wording; the person always gets `text`. A provider that does not set it keeps the old
+  behaviour: the lead reads the model's own closing text.
+
 ## 1.135.0 — 2026-12-08
 
 No type change. The first kernel with this version **enforces access scopes at routes and

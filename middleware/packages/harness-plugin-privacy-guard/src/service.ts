@@ -1224,6 +1224,8 @@ export function createPrivacyGuardServices(deps?: PrivacyGuardServiceDeps): Priv
             // tell "no prose" (system data only) from a provider that predates
             // the field (fails closed).
             prose: directive.prose?.trim() ? directive.prose : '',
+            // #2598 — what the model may see of it, for a team lead.
+            modelText: rendered.modelText,
             ...(renderIsError ? { isError: true } : {}),
           };
           renderedAnswers.set(request.turnId, [

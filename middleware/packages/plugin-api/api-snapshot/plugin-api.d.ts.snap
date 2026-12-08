@@ -3674,6 +3674,7 @@ export interface PrivacyRenderedAnswer {
 readonly text: string;
 readonly maskedValues: readonly string[];
 readonly prose?: string;
+readonly modelText?: string;
 readonly isError?: boolean;
 }
 export interface PrivacyBypassedToolRequest {
