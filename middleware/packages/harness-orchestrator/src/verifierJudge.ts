@@ -1,4 +1,13 @@
 import type { ChatTurnInput, ChatTurnResult } from './orchestrator.js';
+import {
+  HR_RECORDS_TOOL,
+  accessScopeLabels,
+  labelsOf,
+  runInVerificationContext,
+  type ScopedOdooReader,
+  type VerificationContext,
+} from './verifierScope.js';
+import type { LabelSet } from './discretion/labels.js';
 import type { PrivacyEgressContinuation } from './privacyEgress.js';
 import type { RunTracePayload } from './runTraceCollector.js';
 import type {
@@ -38,6 +47,13 @@ export interface VerifierJudgeOptions {
   /** The tools the answering agent holds: a claim about what it cannot reach
    *  is a self-description unless it names one of their systems. */
   readonly offeredToolNames?: () => ReadonlySet<string> | undefined;
+  /** ADR 0424 — the verification context of the pass `input` started. */
+  readonly verificationContextFor?: (input: ChatTurnInput) => VerificationContext | undefined;
+  /** ADR 0424 — HR records through the HR plugin's scoped tool. */
+  readonly scopedHrReader?: () => ScopedOdooReader;
+  /** ADR 0424 — hands the scope labels a verification added to the request's
+   *  later passes (`ToolReplayLedger.addVerificationLabels`). */
+  readonly keepVerificationLabels?: (input: ChatTurnInput, labels: LabelSet) => void;
 }
 
 /** #1571 — what the judge knows about one verified request across its passes. */
@@ -144,10 +160,28 @@ export class VerifierJudge {
       gate.renderedProse === true && gate.privacy !== undefined
         ? await this.restoredProse(gate.privacy)
         : (turn.textWithoutData ?? turn.answer);
+    // ADR 0424 — HR records are read only for the readers of the checked
+    // pass, through the HR plugin's scoped tool, and only when the agent holds
+    // that tool itself (it could have read them in its turn). Outside a known
+    // pass nothing is read; the claim stays unverified.
+    const context = this.opts.verificationContextFor?.(input);
+    const hrReader =
+      context !== undefined && this.offeredTools()?.includes(HR_RECORDS_TOOL) === true
+        ? this.opts.scopedHrReader?.()
+        : undefined;
     // #1571 — the verifier's model calls run after the turn's own context
     // closed; their token-usage rows carry the request's turn id explicitly.
-    const verify = (): Promise<VerifierVerdict> =>
-      this.safeVerify(runId, input, answer, turn.runTrace, gate.privacy, run.records);
+    const checked = (): Promise<VerifierVerdict> =>
+      this.safeVerify(runId, input, answer, turn.runTrace, gate.privacy, run.records, hrReader);
+    const verify = async (): Promise<VerifierVerdict> => {
+      if (context === undefined) return checked();
+      const verdict = await runInVerificationContext(context, checked);
+      // The pass's label state now holds what the verification read; a later
+      // pass of this request starts with those scope labels.
+      const scopes = accessScopeLabels(labelsOf(context));
+      if (scopes.labels.length > 0) this.opts.keepVerificationLabels?.(input, scopes);
+      return verdict;
+    };
     return run.turnId !== undefined
       ? runWithUsageContext(
           {
@@ -190,6 +224,7 @@ export class VerifierJudge {
     runTrace: RunTracePayload | undefined,
     privacy: VerifierPrivacy | undefined,
     turnRecords?: readonly TurnRecord[],
+    hrReader?: ScopedOdooReader,
   ): Promise<VerifierVerdict> {
     const domainToolsCalled = extractToolsCalled(runTrace);
     const toolPostconditionViolations = extractPostconditionViolations(runTrace);
@@ -215,6 +250,7 @@ export class VerifierJudge {
         ...(failedToolsCalled ? { failedToolsCalled } : {}),
         ...(offeredToolNames ? { offeredToolNames } : {}),
         ...(turnRecords && turnRecords.length > 0 ? { turnRecords } : {}),
+        ...(hrReader ? { hrReader } : {}),
         // The pass's privacy view: every model request of the verifier goes
         // through it (absent only when no shield is installed).
         ...(privacy ? { privacy } : {}),

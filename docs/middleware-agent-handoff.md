@@ -6085,6 +6085,17 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
   Vorabprüfung beim Anlegen eines Triggers fragt den Urheber außerhalb des Turns. Ein Workflow-Lauf läuft
   außerhalb des Agent-Turns, aus dem er gestartet oder fortgesetzt wurde
   (`runExecutor.driveFrom` → `outsideAgentTurn`; Aktionsschritte zusätzlich).
+- **Verifier und HR-Daten:** Der Verifier läuft nach dem Agent-Turn. Der
+  Orchestrator hält je Durchgang Publikum und Label-Stand fest
+  (`verificationContextFor`, keyed auf das Input-Objekt des Aufrufers); der
+  `VerifierJudge` verifiziert darunter (`verifierScope.ts`,
+  `runInVerificationContext`). HR-Modelle (`hr.*`, `resource.*`) liest der
+  Verifier nur über `scopedHrReader`, also über den Handler von
+  `odoo_hr_execute`, den die Registry ausgibt (Prüfpunkt `scopedToolHandler`),
+  und nur, wenn der geprüfte Agent das Tool hält. Das Label landet im
+  Label-Stand des Durchgangs und über `ToolReplayLedger.verificationLabels` in
+  jedem weiteren Durchgang der Anfrage. Gescopte Widersprüche speichert
+  `VerifierStore` ohne Werte.
 - **Turn-Scope bleibt beim Kernel:** ein hochgeladenes Plugin, das kein Kanal
   ist, bekommt den Dienst `turnContext` nur lesend
   (`platform/readOnlyTurnContext.ts`: die `turnContext@1`-Fassade `turnId()`,

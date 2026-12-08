@@ -205,6 +205,14 @@ export class VerifierService implements ChatAgent {
       log: this.log,
       agent: opts.orchestrator.agentId,
       offeredToolNames: () => opts.orchestrator.offeredToolNames(),
+      // ADR 0424 — HR records for the readers of the checked pass only.
+      // Feature-detected like `host`: a stand-in orchestrator without them
+      // verifies without HR records.
+      verificationContextFor: (input) => opts.orchestrator.verificationContextFor?.(input),
+      ...(typeof opts.orchestrator.scopedHrReader === 'function'
+        ? { scopedHrReader: () => opts.orchestrator.scopedHrReader() }
+        : {}),
+      keepVerificationLabels: (input, labels) => opts.orchestrator.keepVerificationLabels?.(input, labels),
     });
     this.turnHookRegistry = opts.turnHookRegistry;
     this.locale = opts.locale;

@@ -104,13 +104,15 @@ export class VerifierStore {
             this.tenant,
             input.runId,
             v.claim.id,
-            v.claim.text.slice(0, 500),
+            // ADR 0424 — a verdict on records behind an access scope keeps no
+            // values here: this table carries no scope label.
+            v.scoped === true ? '(access-scoped claim)' : v.claim.text.slice(0, 500),
             v.claim.type,
-            formatValue(v.claim.value),
-            formatValue(v.truth),
+            v.scoped === true ? null : formatValue(v.claim.value),
+            v.scoped === true ? null : formatValue(v.truth),
             v.source,
             input.agent ?? null,
-            v.detail ?? null,
+            v.scoped === true ? null : (v.detail ?? null),
           ],
         );
       } catch (err) {
