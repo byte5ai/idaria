@@ -41,7 +41,12 @@ describe('graph identity email follows the account rule (#2618)', () => {
     assert.doesNotThrow(() => validateNodeProps('ChannelIdentity', { channelKind: 'web', channelUserId: 'account-1', ...SEEN }));
   });
 
-  it('the kernel and the graph use the same function', () => {
+  it('loginEmail re-exports the graph rule (one function, not a copy)', () => {
     assert.equal(isValidLoginEmail, graphRule);
+  });
+
+  it('accepts a mixed-case address as the resolver stores it (trimmed, lower-cased)', () => {
+    const stored = ' X-DL@LOCALHOST '.trim().toLowerCase();
+    assert.doesNotThrow(() => validateNodeProps('ChannelIdentity', identity(stored)));
   });
 });
