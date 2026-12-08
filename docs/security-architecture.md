@@ -9093,7 +9093,7 @@ word, so a plugin that passes foreign text still breaks the rule; review and a m
 plugin are the check. Residual: the role-source aggregation in `@idaria/channel-sdk`
 (`safeRolesFor`) still quotes a throwing source.
 
-## 10zg. An agent can keep uploads from its model (ADR-0433, 2026-12-08)
+## 10zh. An agent can keep uploads from its model (ADR-0433, 2026-12-08)
 
 `agents.upload_ingest` (migration 0143, `on` by default) is read when a turn's message arrives
 (`uploadIngest.ts`, the outermost layer of an agent's chat agent, around fast lane, verifier,
