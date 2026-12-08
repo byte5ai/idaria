@@ -9102,8 +9102,7 @@ installed any more (ADR-0425). The rules that keep that text from becoming code:
   every table of that run. It is written to no result, no audit row and no log.
 - **Error text is bounded.** A failing statement stops the purge with
   `500 plugin_data_purge_failed`; the text names the plugin, the table and the SQLSTATE and
-  nothing else: no value, no statement, no driver message. The detail stays in the server log
-  without values. The plugin layer runs first in one transaction under the plugin namespace and
+  nothing else: no value, no statement, no driver message. The plugin layer runs first in one transaction under the plugin namespace and
   ledger locks, so a failure leaves every layer untouched.
 - **Files.** Only the kernel's own declaration names an object-key column. Keys are deleted after
   the commit, only under `TEAMS_ATTACHMENT_KEY_PREFIX`, none that a kernel row still references.
