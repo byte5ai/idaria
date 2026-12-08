@@ -10,9 +10,8 @@ Accepted
 
 ## Context and Problem Statement
 
-This record is retroactive. The Danger-Zone purge (`/api/v1/admin/memory/purge`; page
-`/admin/danger-zone` when this was recorded, today the memory purge section of the Storage
-page, `/system/storage#memory-purge`) is the operator's tool for erasure requests. Memory lives in two stores
+This record is retroactive. The Danger-Zone purge (`/api/v1/admin/memory/purge`, page
+`/admin/danger-zone`) is the operator's tool for erasure requests. Memory lives in two stores
 (the `/memories` tree and the knowledge graph), and before #1333–#1336 a purge left
 conversation history in the graph, could be sent without a preview, could wipe more than the
 seed on a re-seed, and recorded its actor from the request body. What must a purge delete, how

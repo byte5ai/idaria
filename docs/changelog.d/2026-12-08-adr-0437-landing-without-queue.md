@@ -8,7 +8,8 @@ merges). The accepted risk, two individually green pull requests breaking `main`
 met by watching `main` after each batch and stopping on red. AGENTS.md ("Landen", the REST
 bullet) and CONTRIBUTING.md ("Merge") name the rule. Also corrected: `docs/getting-started.md`
 names `node scripts/admin-ui-checkout.mjs` before the build-from-source line, which failed on a
-fresh clone without `./web-ui` (#2644); `docs/security-architecture.md` and ADR-0120 point to
-the memory purge where it is today, `/system/storage#memory-purge`, instead of
-`/admin/danger-zone` (#2645); `docs/local-dev.md` says that `idaria-dev seed` always needs an
-LLM key and that `--skip-routine` only leaves out the routine's LLM turn (#2646).
+fresh clone without `./web-ui` (#2644); `docs/security-architecture.md` points to the
+memory purge where it is today, `/system/storage#memory-purge`, instead of
+`/admin/danger-zone` (#2645; ADR-0120 keeps the path of its time); `docs/local-dev.md` says
+that `idaria-dev seed` always needs an LLM key and that `--skip-routine` only leaves out the
+routine's LLM turn, and the seed's error message names System → LLM access (#2646).
