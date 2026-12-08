@@ -11354,7 +11354,7 @@ Person in `operator_direct_sends` (über ihre Teams-Identitäten und das Verzeic
 User, Identitäten auflistbar). Fehlt ein Feld, wurde nicht gezählt (nicht „0“). Kann der Kernel
 die Identitäten nicht auflisten, steht `direct_sends` in der Warnung `user_layers_unsupported`.
 
-Plugin-Daten im User-Purge (ADR 0426, plugin-api 1.133.0): Plugins deklarieren ihre Tabellen unter
+Plugin-Daten im User-Purge (ADR 0426, plugin-api 1.137.0): Plugins deklarieren ihre Tabellen unter
 `permissions.sql.tables` (`name`, `person: none` oder `person: { keys: [{ column, json_path?, form }],
 action: delete|anonymize, set?, free_text? }`) und per-Person-Dateien ihrer Memory-Bäume unter
 `permissions.memory.person_paths` (`pairings/dm/{channel_user_id}.json`, ein Platzhalter, nur

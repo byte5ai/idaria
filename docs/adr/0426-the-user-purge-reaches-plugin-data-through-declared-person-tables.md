@@ -66,7 +66,7 @@ Chosen option: **A**. The declaration is the only way that works for an uninstal
 gives preview and delete the same selection, and keeps the transaction and the audit row in
 the kernel. A hook (C) is not excluded for later; this ADR does not add one.
 
-### D1 — The declaration (`permissions.sql.tables`, plugin-api 1.133.0)
+### D1 — The declaration (`permissions.sql.tables`, plugin-api 1.137.0)
 
 ```yaml
 permissions:
