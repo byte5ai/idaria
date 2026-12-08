@@ -117,6 +117,20 @@ src/
 
 ## 3. Die Execution-Layer im Detail
 
+### Workflow-Schritte, die kein Agent-Tool sind (`conductor_only`, ADR-0423)
+
+- Manifest: `capabilities[].conductor_only: true` (nur mit `deterministic_action: true`, nie mit
+  `canvas_output: true`); gelesen mit `readConductorOnlyDeclarations` (`@idaria/plugin-api`
+  1.131.0), ungültig ⇒ Aktivierung scheitert (`toolPluginRuntime.assertConductorOnlyDeclarations`).
+- `pluginContext.ts` stempelt `conductorOnly` auf die Registrierung; `NativeToolRegistry` blendet
+  solche Tools aus allen normalen Lookups aus, nur `getAction` (Conductor-Aufrufer in `index.ts`)
+  findet sie. Der gespeicherte Handler ist `conductorOnlyHandler` (`conductorOnlyGate.ts`) und
+  läuft nur im Aktions-Scope (`conductorActionScope.ts`: `runId`, `stepId`, `actionId`,
+  `declaringPluginId`), den `realStepEffects.ts` öffnet und beim Ende des Schritts schließt.
+- `ctx.tools.invoke` ⇒ `ToolInvokePermissionError` mit `code: 'conductor_only'`; Canvas-Aktion ⇒
+  wie unbekannte ID; Builder-Vorschau bietet das Tool nicht an. `Plugin.conductor_only_tools` im
+  Admin-API; Update-Grund `removes_conductor_only` (nur Paket-Upload).
+
 ### Management-Layer, Speaker und Identity-Guard (Spec 2042, #2045 #2046 #2055 #2056 #1880)
 
 - **Routing** (`harness-orchestrator/src/routing/managementRouter.ts`, rein,
@@ -3842,6 +3856,14 @@ weiter; Designer-Checkbox). Validator liefert jetzt non-blocking `warnings`
 `POST /` und amber im Designer. Rollen-Baton-Änderungen landen im
 `admin_audit` (`conductor.role_holders_change`), verdrahtet über
 `wireConductor.auditRoleChange`. Tests: `test/conductorCancelAndStrictApproval.test.ts`.
+Seit #2639 prüft `resolveAwait` jede Antwort gegen `human.responseSchema` (JSON Schema
+2020-12, `checkHumanResponse` in `@idaria/conductor-core`), nach dem Holder-Gate und vor
+`recordResponse`: passt sie nicht, wirft der Executor `AwaitResponseInvalidError`, nichts
+wird gespeichert, der Await bleibt offen; die Operator-Route antwortet 422
+`conductor.response_invalid` mit `problems` (Pfad + Regel, keine Werte). Der Karten-Resolver
+(`conductorAwaitResolver@1`) reicht den Fehler weiter. Ein Schema, das nicht kompiliert,
+lehnt die Publish-Prüfung ab (`human_response_schema_invalid`). Tests:
+`test/conductorResponseSchema.test.ts`.
 Known limitations: (a) im engen Expire-vs-Cancel-Race kann `notifyRunEnded`
 **zweimal** feuern (Run-Ended-Webhooks sind at-least-once — Subscriber müssen
 das tolerieren) und ein konkurrierender Writer kann auf `UNIQUE(run_id, seq)`
@@ -8730,6 +8752,14 @@ Dokument-Anfragen (`Sec-Fetch-Dest: iframe|document` bzw. `Accept: text/html`)
 einen minimalen HTML-Body statt JSON ausliefern — JSON-Form für API-Aufrufer
 bleibt —, oder `PluginUiFrame` einen lokalisierten „UI nicht verfügbar“-Zustand
 geben (zwei neue Keys in allen `web-ui/messages/*.json`).
+
+### Conductor: Spalte `is_dry_run` droppen (#2640)
+
+- Seit #2640 liest der Kernel `conductor_runs.is_dry_run` nicht mehr (nie gesetzt;
+  Previews speichern keinen Run, ADR 0043). Mit der nächsten Conductor-Migration:
+  Spalte droppen, die Teilindizes aus `0004`, `0007` und `0014` ohne das Prädikat
+  neu anlegen, dann die Prädikate `is_dry_run = false` in `runStore.ts`
+  (`claimResumableRuns`) und `webhookSubscriptionStore.ts` entfernen.
 
 ### Ephemere Runs: stiller TTL-Kill + Per-Caller-Service (nach 0012)
 

@@ -6,9 +6,9 @@ import type { ConductorRun, RunStatus } from '../src/conductor/runStore.js';
 
 // Issue #437 review finding: ConductorRunExecutor's finalizeIfEnded/notifyRunEnded
 // hook (the seam that feeds the outbound webhook dispatcher on run.completed /
-// run.failed) was untested. Asserts it fires exactly on a genuinely terminal,
-// non-dry-run status reached via TWO distinct paths — resolveAwait (completion) and
-// expireAwait's no-fallback branch (failure) — and that a dry run never fires it.
+// run.failed) was untested. Asserts it fires exactly on a genuinely terminal
+// status reached via TWO distinct paths — resolveAwait (completion) and
+// expireAwait's no-fallback branch (failure). (Dry runs never existed, #2640.)
 
 /** Minimal single-human-step graph with no outgoing transition: resolving/expiring
  *  its await terminates the run directly (mirrors conductorQuorumAndTimeout.test.ts's
@@ -24,7 +24,7 @@ interface Harness {
   notified: ConductorRun[];
 }
 
-function makeHarness(opts: { isDryRun: boolean; fallbackTransitionId?: string | null }): Harness {
+function makeHarness(opts: { fallbackTransitionId?: string | null } = {}): Harness {
   const notified: ConductorRun[] = [];
   let run: ConductorRun & { status: RunStatus } = {
     id: 'run1',
@@ -34,7 +34,6 @@ function makeHarness(opts: { isDryRun: boolean; fallbackTransitionId?: string | 
     context: {},
     triggerKind: 'manual',
     triggerSource: null,
-    isDryRun: opts.isDryRun,
     startedAt: new Date(0),
     endedAt: null,
     cancelRequestedBy: null,
@@ -82,7 +81,7 @@ function makeHarness(opts: { isDryRun: boolean; fallbackTransitionId?: string | 
 
 describe('ConductorRunExecutor — notifyRunEnded (issue #437)', () => {
   it('fires with the completed run when resolveAwait drives the run to completion', async () => {
-    const { executor, notified } = makeHarness({ isDryRun: false });
+    const { executor, notified } = makeHarness();
     await executor.resolveAwait('aw1', 'alice', { approved: true });
 
     assert.equal(notified.length, 1);
@@ -91,25 +90,18 @@ describe('ConductorRunExecutor — notifyRunEnded (issue #437)', () => {
   });
 
   it('fires with the failed run when expireAwait times out with no fallback transition', async () => {
-    const { executor, notified } = makeHarness({ isDryRun: false, fallbackTransitionId: null });
+    const { executor, notified } = makeHarness({ fallbackTransitionId: null });
     await executor.expireAwait('aw1');
 
     assert.equal(notified.length, 1);
     assert.equal(notified[0]!.status, 'failed');
   });
 
-  it('never fires for a dry run, even though it reaches the same terminal status', async () => {
-    const { executor, notified } = makeHarness({ isDryRun: true });
-    await executor.resolveAwait('aw1', 'alice', { approved: true });
-
-    assert.equal(notified.length, 0, 'a dry run has no external effects to report — notifyRunEnded must stay silent');
-  });
-
   it('a notifyRunEnded that throws is caught and logged, never propagated to the caller', async () => {
     const logs: string[] = [];
     let run: ConductorRun & { status: RunStatus } = {
       id: 'run1', workflowVersionId: 'v1', status: 'waiting', currentStepId: 'h1', context: {},
-      triggerKind: 'manual', triggerSource: null, isDryRun: false, startedAt: new Date(0), endedAt: null,
+      triggerKind: 'manual', triggerSource: null, startedAt: new Date(0), endedAt: null,
       cancelRequestedBy: null, cancelRequestedAt: null, errorCode: null, errorMessage: null,
     };
     const awaitRow = {

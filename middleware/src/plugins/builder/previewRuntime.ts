@@ -2,6 +2,7 @@ import { promises as fs, type Dirent } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import yaml from 'yaml';
+import { readConductorOnlyDeclarations } from '@idaria/plugin-api';
 
 import { nativeToolResultText, ServiceNotDeclaredError } from '@idaria/plugin-api';
 import type {
@@ -84,8 +85,11 @@ export interface PreviewToolDescriptor {
 }
 
 export interface PreviewToolkit {
-  /** The tools registered and not yet disposed, in registration order. */
+  /** The tools registered and not yet disposed, in registration order;
+   *  never a `conductor_only` one (ADR-0423). */
   readonly tools: ReadonlyArray<PreviewToolDescriptor>;
+  /** ADR-0423 — tool ids the draft's manifest declares `conductor_only`. */
+  readonly conductorOnly?: ReadonlySet<string>;
 }
 
 /** What a capability plugin's `activate()` returns. */
@@ -592,6 +596,10 @@ export class PreviewRuntime {
     // a correct manifest gets a working ephemeral store, a stripped one gets
     // `ctx.memory === undefined` and fails the same way install would.
     const provideMemory = await manifestDeclaresMemory(packageRoot);
+    // ADR-0423 — a `conductor_only` tool is offered to no preview model and
+    // the direct tool run does not find it; an invalid declaration fails the
+    // preview as it would fail the activation.
+    const conductorOnlyTools = await manifestConductorOnlyIds(packageRoot);
 
     // ctx.http is gated on the manifest's outbound allow-list exactly like the
     // kernel's createPluginContext — a self-contained agent that declares
@@ -694,8 +702,11 @@ export class PreviewRuntime {
       ...(opts.templateId ? { templateId: opts.templateId } : {}),
       toolkit: {
         get tools(): ReadonlyArray<PreviewToolDescriptor> {
-          return toolCaptures.filter((c) => !c.disposed).map((c) => c.tool);
+          return toolCaptures
+            .filter((c) => !c.disposed && !conductorOnlyTools.has(c.tool.id))
+            .map((c) => c.tool);
         },
+        conductorOnly: conductorOnlyTools,
       },
       previewDir,
       routeCaptures,
@@ -716,6 +727,33 @@ export class PreviewRuntime {
       },
     };
   }
+}
+
+/**
+ * ADR-0423 — the capability ids the draft's `manifest.yaml` declares
+ * `conductor_only: true`. A missing manifest declares none (test packages);
+ * an unparsable one or an invalid declaration throws, as the kernel refuses
+ * the activation.
+ */
+async function manifestConductorOnlyIds(packageRoot: string): Promise<ReadonlySet<string>> {
+  let raw: string;
+  try {
+    raw = await fs.readFile(path.join(packageRoot, 'manifest.yaml'), 'utf-8');
+  } catch {
+    return new Set();
+  }
+  let parsed: unknown;
+  try {
+    parsed = yaml.parse(raw);
+  } catch (err) {
+    // Fail closed: an unreadable manifest could hide a `conductor_only` flag.
+    throw new Error(`preview: manifest.yaml does not parse (${err instanceof Error ? err.message : String(err)})`, {
+      cause: err,
+    });
+  }
+  const { ids, errors } = readConductorOnlyDeclarations(parsed);
+  if (errors.length > 0) throw new Error(`preview: ${errors.join('; ')} (ADR-0423)`);
+  return new Set(ids);
 }
 
 /**

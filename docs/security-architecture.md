@@ -8254,7 +8254,8 @@ be a `ws://` URL on exactly the deployments that declared HTTPS.
 
 ## 10q. Danger-Zone memory purge: complete, previewed, attributed (#1333–#1336)
 
-The memory purge (`/api/v1/admin/memory/purge`, page `/admin/danger-zone`) is
+The memory purge (`/api/v1/admin/memory/purge`; in the admin UI the section
+"memory purge" on the Storage page, `/system/storage#memory-purge`) is
 the operator's tool for erasure requests, so it has to delete what it says and
 leave a record of who did it.
 
@@ -9104,6 +9105,57 @@ from known fields, and a provider that throws is never quoted; the original goes
 word, so a plugin that passes foreign text still breaks the rule; review and a marker test per
 plugin are the check. Residual: the role-source aggregation in `@idaria/channel-sdk`
 (`safeRolesFor`) still quotes a throwing source.
+
+## 10zg. A workflow step is no agent tool: `conductor_only` (ADR-0423, 2026-12-08)
+
+A capability that declares `conductor_only: true` (with `deterministic_action: true`, never with
+`canvas_output: true`; anything else fails the activation) runs only as the action of a Conductor
+step. The kernel decides it from its own facts, never from what the plugin passes:
+
+- **Registry.** The flag is stamped from the INSTALLED manifest of the registering plugin on
+  `register` and `registerHandler`. `NativeToolRegistry.get`, `has`, `list`, `listEntries`,
+  `listWithHandler`, `getDomain` and `getAgentId` do not return such a tool, so agent hydration,
+  the model's tool loop (unknown tool), helpers (`holdsNativeTool` is false), trigger data
+  actions, tool servers (public MCP, CLI loopback), setup option resolvers and the canvas action
+  path find nothing. Only the run executor's `getAction` finds it.
+- **Handler gate.** The stored handler is `conductorOnlyHandler`: it runs the plugin's code only
+  inside the Conductor action scope of this action id of the declaring plugin (`runId`,
+  `stepId`, `actionId`, `declaringPluginId`, opened by `realStepEffects.ts`). The scope ends when
+  the step settles (timeout included) and every turn entry (`Orchestrator.chat`/`chatStream`,
+  the CLI runtime) clears it. A refusal here is a kernel defect and logged as an error each time.
+- **Explicit refusals.** `ctx.tools.invoke` throws `ToolInvokePermissionError` with `code:
+  'conductor_only'` ahead of every grant (owning plugin and running action step included); the
+  canvas action path answers as for an unknown id; the Builder preview offers such a tool to no
+  model and refuses the direct run. Each refusal writes one `[security-audit] conductor-only`
+  line (tool, owning plugin, route, caller; never the input), folded per tool, route and caller
+  for an hour.
+- **Update.** A version that drops the flag (or the tool) needs the update confirmation
+  (`removes_conductor_only`, with the tools and the agents holding the plugin). Package upload and
+  Hub install/update share the ingest and ask there (inactive and errored installed plugins
+  included). The bundled reconcile at boot asks no one yet (follow-up PR).
+- **The scope has no global key.** The action scope is a module-private `AsyncLocalStorage` of
+  `@idaria/orchestrator` (not a `Symbol.for` store), and opening one is not in the package index
+  (the run executor imports the module itself). This is no hard boundary: an uploaded plugin
+  resolves `@idaria/orchestrator` to the kernel's module instance and can import the module.
+  ADR-0423 holds anyway (no dispatcher gets a `conductor_only` handler), but such code can forge
+  the `runId`/`stepId` ADR-0420 services read, as before this change; a boot-time handle is a
+  follow-up issue. Plugins get the
+  `deterministicActionRegistry` service as a read-only view (`has`, `list`): who declared an
+  action decides which plugin's tool a step runs. An invalid `conductor_only` declaration
+  refuses the plugin context, so every runtime (tool, channel) fails closed.
+- **Refusal lines** are written where a route answers: `tools_invoke`, `canvas_action`,
+  `builder_preview`, `model_loop` (unknown tool in the agent's loop), `tool_server` (public MCP,
+  CLI loopback) and `handler_gate`. Routes that only list tools (hydration, helpers, trigger data
+  actions, setup resolvers) do not see the tool and write no line.
+- **Two plugins declare the same action id:** the step runs nothing (`declaringPlugin` is
+  ambiguous), flagged or not.
+- **Residual risks.** On an older kernel the property is silent: the plugin's `compat` minimum and
+  its own refusal cover that. A person's text can reach an action's input through a workflow the
+  operator built that way. A plugin's other code can call the logic behind its own action
+  directly; that is a review rule (boilerplate checklist). Code in the process that imports the
+  scope module can open an action scope (see above). A plugin that registers the
+  name of a hidden `conductor_only` tool gets "duplicate native-tool name", which reveals that
+  the name is taken (no takeover: the name stays the declaring plugin's).
 
 ## 11. Reviewer checklist
 

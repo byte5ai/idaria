@@ -10,6 +10,16 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 1.131.0 — 2026-12-08
+
+Additive (ADR 0423): `conductor_only: true` on a manifest capability. The kernel runs such a tool
+only as the action of a Conductor step; every other route (agents, `ctx.tools.invoke`, the
+canvas action path, tool servers, the Builder preview) treats it as unknown or refuses it with
+code `conductor_only`. `readConductorOnlyDeclarations(manifest)` reads the declarations and
+names the invalid ones (not a boolean, without `deterministic_action: true`, with
+`canvas_output: true`); the kernel refuses to activate a plugin with any.
+`CONDUCTOR_ONLY_REFUSAL_CODE` is the refusal code. A plugin that declares it sets `compat` to a
+kernel that enforces it.
 ## 1.128.0 — 2026-12-08
 
 Additive: the contract of `turnContext@1` (ADR 0427).

@@ -110,8 +110,10 @@ Zwei Eigenheiten des Kernels, die der Seed berücksichtigt:
   deshalb Standard für den Kanal `teams`, nicht für die ganze Instanz.
 - **Routinen** haben keine Anlege-Route; ein Agent legt sie mit `manage_routine` an. Der Seed
   bittet Karen in einem Web-Chat darum (ein LLM-Turn). Den Chat `idaria-dev-seed`, in den die
-  Routine liefert, legt der Seed vorher an; eine pausierte Routine setzt er wieder aktiv. Ohne
-  LLM-Key: `seed --skip-routine`.
+  Routine liefert, legt der Seed vorher an; eine pausierte Routine setzt er wieder aktiv.
+  `seed --skip-routine` lässt nur diesen einen LLM-Turn aus. Einen LLM-Key braucht der Seed
+  trotzdem: jeder seiner Schritte nutzt die Agenten-Routen, und ohne Provider bricht er sofort
+  ab, bevor er etwas anlegt.
 
 Die Agenten-Routen antworten ohne LLM-Key mit 503. Ein Key, der erst nach dem ersten Start in
 `dev.env` landet, erreicht den Agenten-Laufzeit-Vault nicht von selbst; `seed` speichert ihn

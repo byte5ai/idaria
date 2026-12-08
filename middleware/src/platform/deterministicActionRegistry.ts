@@ -58,6 +58,21 @@ export class DeterministicActionRegistry implements DeterministicActionLookup {
     return undefined;
   }
 
+  /**
+   * ADR-0423 — the plugin whose manifest declares `toolName` as an action, when
+   * exactly one does. An action step runs that plugin's tool and no other
+   * plugin's tool of the same name.
+   */
+  declaringPlugin(toolName: string): string | undefined {
+    let found: string | undefined;
+    for (const [pluginId, ids] of this.byPlugin) {
+      if (!ids.has(toolName)) continue;
+      if (found !== undefined) return undefined;
+      found = pluginId;
+    }
+    return found;
+  }
+
   has(toolName: string): boolean {
     for (const ids of this.byPlugin.values()) {
       if (ids.has(toolName)) return true;

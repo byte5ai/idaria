@@ -67,7 +67,7 @@ describe('ConductorRunExecutor.resolveAwait quorum=all', () => {
     };
     const run = {
       id: 'run1', workflowVersionId: 'v1', status: 'waiting', currentStepId: 'h1', context: {},
-      triggerKind: 'manual', triggerSource: null, isDryRun: false, startedAt: new Date(0), endedAt: null,
+      triggerKind: 'manual', triggerSource: null, startedAt: new Date(0), endedAt: null,
     };
     const awaitStore = {
       async get() { return awaitRow; },
@@ -172,7 +172,7 @@ describe('ConductorRunExecutor.startRun — no-holder fallback fires on resolved
     let awaitCreateCount = 0;
     const run = {
       id: 'run1', workflowVersionId: 'v1', status: 'running', currentStepId: 'h1', context: {},
-      triggerKind: 'manual', triggerSource: null, isDryRun: false, startedAt: new Date(0), endedAt: null,
+      triggerKind: 'manual', triggerSource: null, startedAt: new Date(0), endedAt: null,
     };
     const workflowStore = {
       async getBySlug() { return { id: 'w1', slug: 'wf', status: 'published', activeVersionId: 'v1' }; },

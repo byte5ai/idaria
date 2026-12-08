@@ -93,9 +93,11 @@ describe('ConductorWebhookSubscriptionStore (pg)', { skip: !pgAvailable }, () =>
       entryStepId: 's1',
       context: {},
       triggerKind: 'manual',
-      isDryRun: opts?.isDryRun ?? false,
       claimedBy,
     });
+    // #2640 — no code path writes the column any more; a legacy row still may
+    // carry it, and the reconciliation predicate must keep skipping such rows.
+    if (opts?.isDryRun) await pool.query('UPDATE conductor_runs SET is_dry_run = true WHERE id = $1', [run.id]);
     await runStore.recordStepAndAdvance({
       runId: run.id,
       seq: 0,

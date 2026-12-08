@@ -40,7 +40,7 @@ function makeHarness(graph: WorkflowGraph = LOOP_GRAPH) {
   const created: Array<{ context: JsonObject }> = [];
   const run: Record<string, unknown> = {
     id: 'run1', workflowVersionId: 'v1', status: 'running', currentStepId: graph.entryStepId,
-    context: {}, triggerKind: 'webhook', triggerSource: null, isDryRun: false,
+    context: {}, triggerKind: 'webhook', triggerSource: null,
     startedAt: new Date(0), endedAt: null, cancelRequestedBy: null, cancelRequestedAt: null,
   };
 
