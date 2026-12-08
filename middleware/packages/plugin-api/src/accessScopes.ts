@@ -10,7 +10,9 @@
  *    after authentication and before the plugin's router runs;
  *  - at a tool registered with `{ accessScope }`
  *    (`ToolRegistrationOptions.accessScope`), on every call, for everyone the
- *    answer reaches.
+ *    answer reaches. In an unattended turn (a schedule, a trigger, a workflow
+ *    step, an API key call) nobody reads the answer directly; the tool then
+ *    runs under the agent's grant alone and the kernel records the run.
  *
  * A handler that decides more finely reads the caller the kernel stated
  * ({@link RouteCaller}, {@link requireRouteScope}) or asks
@@ -379,21 +381,43 @@ export type AccessScopeRefusalReason =
   | 'no_caller'
   /** Turn check: the call does not run inside a turn. */
   | 'no_turn'
-  /** Turn check: the kernel can name nobody the turn's answer reaches (a
-   *  schedule, a trigger, a workflow step, an API key). */
-  | 'no_audience'
   /** The caller, or someone the answer reaches, does not hold the scope. */
   | 'not_held'
-  /** Bindings or group membership could not be read in full. A partial answer
-   *  is never a yes. */
+  /** Bindings, group membership or the readers of a turn a person started
+   *  could not be read in full, or the audit row of an unattended use could
+   *  not be written. A partial answer is never a yes. */
   | 'unavailable';
+
+/**
+ * What started an unattended turn: a turn no person's message started, so
+ * nobody reads its answer directly. The kernel states it from the origin of
+ * the turn; a plugin cannot declare a turn unattended.
+ */
+export type UnattendedTurnKind =
+  /** A schedule (routine) outside the web chat. */
+  | 'schedule'
+  /** A trigger firing. */
+  | 'trigger'
+  /** A workflow step. */
+  | 'workflow'
+  /** A call with an API key. A key is not a person and holds no scope. */
+  | 'api_key';
 
 export type RouteScopeCheck =
   | { readonly outcome: 'held'; readonly via: AccessScopeHolding }
   | { readonly outcome: 'refused'; readonly reason: AccessScopeRefusalReason };
 
 export type TurnScopeCheck =
+  /** A person started the turn and everyone its answer reaches holds the scope. */
   | { readonly outcome: 'held' }
+  /**
+   * The turn is unattended: there are no readers to hold the scope. The
+   * kernel runs a tool registered with `accessScope` here under the agent's
+   * grant alone, which is then the whole protection (ADR 0424, point 8), and
+   * has recorded this answer (`access_scope.unattended_use`). The plugin
+   * decides whether its data should flow into such a run.
+   */
+  | { readonly outcome: 'unattended'; readonly kind: UnattendedTurnKind }
   | { readonly outcome: 'refused'; readonly reason: AccessScopeRefusalReason };
 
 /**
@@ -417,8 +441,18 @@ export interface AccessScopesAccessor {
    * Whether everyone the current turn's answer reaches holds the scope: the
    * question the kernel asks before it runs a tool registered with
    * `accessScope`. For a tool that serves data of more than one scope and
-   * decides per call. Outside a turn, and in a turn without an audience, the
-   * answer is a refusal.
+   * decides per call.
+   *
+   *  - `held`: a person started the turn and every reader holds the scope.
+   *  - `unattended`: no person started the turn (see
+   *    {@link UnattendedTurnKind}). Not a yes and not a refusal: the kernel
+   *    would run a scoped tool here on the agent's grant, and the plugin
+   *    decides for its own data. Treat it as a refusal for data that must
+   *    never leave without a reader who holds the scope.
+   *  - `refused`: outside a turn, for a scope this plugin does not declare,
+   *    when a reader does not hold it, and when the readers of a turn a
+   *    person started cannot be established. An unreadable audience is never
+   *    read as `unattended`.
    */
   turnAudienceHolds(scopeId: string): Promise<TurnScopeCheck>;
 }

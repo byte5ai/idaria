@@ -28,7 +28,9 @@ served unchecked.
   hold. The stack becomes deactivation guard → auth → scope → body parser → router; a caller
   without the scope gets `403 access.scope_required` (`ACCESS_SCOPE_REQUIRED_CODE`).
 - `ToolRegistrationOptions.accessScope`: the scope everyone a turn's answer reaches must hold
-  before the kernel runs the tool; a turn without readers does not run it.
+  before the kernel runs the tool. In an unattended turn (a schedule outside the web chat, a
+  trigger, a workflow step, an API key call) the tool runs under the agent's grant alone and
+  the kernel records the run (`access_scope.unattended_use`).
 - `RouteCaller` (`kind`, `principal`, `administrator`, `scopes` with `via: 'binding' |
   'administrator'`): the caller the kernel states as `req.idariaCaller` on `session` and
   `teams-sso` routes. `readRouteCaller`, `requireRouteScope` and the middleware
@@ -36,6 +38,8 @@ served unchecked.
 - `PluginContext.accessScopes?` (`AccessScopesAccessor`: `routeCallerHolds`,
   `turnAudienceHolds`, with `RouteScopeCheck`, `TurnScopeCheck`, `AccessScopeRefusalReason`): a
   facade in the sense of ADR 0408. Its presence is the feature test for scoped registrations.
+  `turnAudienceHolds` answers `held`, `refused`, or `unattended` with the `UnattendedTurnKind`
+  for a turn no person started; there the plugin decides for its own data.
 
 ## 1.122.0 — 2026-12-08
 

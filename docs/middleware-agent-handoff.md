@@ -7918,9 +7918,10 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   (1) Kernel: Scope-Katalog aus dem Manifest (`parseAccessScopesDeclaration` im Loader),
   Bindungen an Personen und Gruppen auf der Consent-Fläche, `req.idariaCaller` für `session`
   und `teams-sso`, Prüfung im Routen-Stack (`403 access.scope_required`), Tool-Prüfung je Aufruf
-  über die Leserschaft des Turns (ohne Leser: Ablehnung), Administrator-Regel über die
+  über die Leserschaft des Turns (unbeaufsichtigter Lauf: nur Agent-Grant, Audit-Zeile vorab;
+  Leser nicht feststellbar: Ablehnung), Administrator-Regel über die
   Entra-Objekt-ID, eine Mitgliedschaftsquelle (Conductor-Rollen) für Verfügbarkeit, Floor und
-  Scopes, Audit `access_scope.grant` / `.revoke` / `.admin_use`. (2) `idaria-admin`: Gruppen
+  Scopes, Audit `access_scope.grant` / `.revoke` / `.admin_use` / `.unattended_use`. (2) `idaria-admin`: Gruppen
   und Scope-Zuweisung auf der Plugin-Seite, Navigation gefiltert. (3) Plugins mit
   eingeschränkten Daten, Starter-Doku und Builder-Codegen. Eigene ADRs später: Entra-Gruppen
   als Inhaber-Quelle, Konten ohne Administratorrechte, Leser für geplante Läufe.

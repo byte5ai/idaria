@@ -5,8 +5,8 @@
 Proposed
 
 - **Date:** 2026-12-08
-- **Deciders:** owner (decisions of 2026-12-08 on direction, administrators, first delivery and
-  the product term), idaria maintainers
+- **Deciders:** owner (decisions of 2026-12-08 on direction, administrators, unattended runs,
+  first delivery and the product term), idaria maintainers
 - **Supersedes:** none. Adds to [ADR-0052](0052-plugin-routes-auth-modes-and-public-path-grants.md)
   and [ADR-0114](0114-teams-sso-route-auth-verified-by-the-kernel.md);
   [ADR-0113](0113-sign-in-providers-behind-one-contract-and-a-single-admin-role.md) stays as it is.
@@ -39,8 +39,11 @@ without each plugin keeping its own list?
   routes.
 - The plugin names what needs protecting; the operator decides who gets it. A plugin never names
   people.
-- Fail closed: an unbound scope, a caller the kernel cannot name, a partial membership lookup, a
-  turn without readers and a kernel that does not know scopes all end in a refusal.
+- Fail closed: an unbound scope, a caller the kernel cannot name, a partial membership lookup,
+  readers the kernel cannot establish and a kernel that does not know scopes all end in a
+  refusal.
+- Work nobody watches keeps working: a schedule or a workflow step that an operator gave an
+  agent must not stop because no person is there to hold a scope.
 - Existing plugins and existing accounts keep working unchanged.
 - It must work without an Entra tenant, and for Teams tabs, where the caller has no account.
 - No permission model that nothing enforces (the driver of ADR-0113), and no claim the model
@@ -70,17 +73,19 @@ Who counts as an administrator outside the browser session:
 - **K4 — A channel account an operator linked to an account**
   ([ADR-0280](0280-channel-account-link-is-an-operator-offer-redeemed-by-the-channel.md)).
 
-A scoped tool in a turn nobody reads directly (a schedule, a trigger, a workflow step):
+A scoped tool in an unattended turn, one that no person's message started (a schedule, a
+trigger, a workflow step, an API key call):
 
 - **U1 — It does not run.**
-- **U2 — It runs under the agent's grant alone.**
+- **U2 — It runs under the agent's grant alone, and each such run is recorded.**
 
 ## Decision Outcome
 
-Chosen: **B**, with **AD1** (owner decision, 2026-12-08), **K2** and **U1**. B is the only model
-that covers the browser page, the Teams tab and the tool call with one rule, and it is built from
-mechanisms the kernel has. K2 and U1 are the closed choices among those that keep AD1 true for
-one person across surfaces.
+Chosen: **B**, with **AD1**, **K2** and **U2** (owner decisions, 2026-12-08). B is the only
+model that covers the browser page, the Teams tab and the tool call with one rule, and it is
+built from mechanisms the kernel has. K2 is the closed choice among those that keep AD1 true for
+one person across surfaces. U2 keeps scheduled and triggered work running and names its price:
+for an unattended run the agent's grant is the boundary, not the scope (point 8).
 
 ### 1. Declaration
 
@@ -156,7 +161,7 @@ else: nothing the kernel verifies ties it to an identity on a channel.
 | A `teams-sso` route with a scope | administrators (point 4) and people the scope is bound to. Every other tenant member is refused. |
 | A scoped tool in a web chat | the account, always. |
 | A scoped tool in a channel conversation | only when every person present is bound or an administrator. |
-| A scoped tool in a turn without readers | never (point 8). |
+| A scoped tool in an unattended turn | always, under the agent's grant. The scope narrows nothing here; the run is recorded (points 8 and 10). |
 
 ### 6. Routes
 
@@ -194,18 +199,33 @@ A tool states the scope it needs where it registers:
 `ctx.tools.register(spec, handler, { accessScope })`. The registration throws for a scope the
 installed manifest does not declare.
 
-The kernel runs such a tool only when every person the turn's answer reaches holds the scope.
-It asks per call, with the audience the floor enumerates (ADR-0019), so someone who joins
+In a turn a person started, the kernel runs such a tool only when every person the turn's
+answer reaches holds the scope. It asks per call, with the audience the floor enumerates (ADR-0019), so someone who joins
 between two calls counts for the second. A reader the kernel cannot resolve, an unreadable
 roster and a partial membership lookup are refusals. The refusal reaches the model as the tool's
 result, in the kernel's words; the handler is not called.
 
-A turn whose readers the kernel cannot name does not run a scoped tool (U1): a schedule outside
-the web chat, a trigger, a workflow step, an API key. The agent's grant still decides whether an
-agent has the tool at all (ADR-0393); the scope is a second condition, never a replacement.
+The agent's grant still decides whether an agent has the tool at all (ADR-0393). In a turn a
+person started, the scope is a second condition, never a replacement.
 
-`ctx.accessScopes.turnAudienceHolds(id)` answers the same question for a tool that serves data
-of more than one scope and decides per call.
+**Unattended turns (U2).** A turn is unattended when no person's message started it: a schedule
+outside the web chat, a trigger, a workflow step, a call with an API key (a key is not a person,
+ADR-0101). The kernel states this from the origin of the turn, which it holds itself (ADR-0409);
+a plugin cannot declare a turn unattended. In such a turn a scoped tool runs under the agent's
+grant alone. **The agent's grant is then the whole protection:** whoever can have that agent
+schedule or trigger work can have the tool's result delivered wherever the agent delivers,
+whether or not the people there hold the scope. An operator therefore grants a scoped tool only
+to agents whose unattended output may reach everyone those agents reach. Each such run is
+recorded before the tool runs (point 10).
+
+Unattended is a kind of turn, not a failure. A turn a person started whose readers the kernel
+cannot establish (an unreadable roster, a participant it cannot resolve, a membership source
+that is down) is not unattended; it is refused, as above.
+
+`ctx.accessScopes.turnAudienceHolds(id)` answers for a tool that serves data of more than one
+scope and decides per call: `held` when every reader holds the scope, `unattended` with the
+kind of turn when no person started it, else `refused` with a reason. On `unattended` the
+plugin decides whether its data should flow; the kernel records the answer like a run.
 
 ### 9. A kernel that does not know scopes
 
@@ -234,6 +254,15 @@ one row per account, scope and UTC day, with the account as actor and the surfac
 write a second row for a day. The write is best-effort and loud, as ADR-0100 has it where the
 row is not the guarantee: the administrator's reach does not depend on it. Use covered by a
 binding writes no row.
+
+`access_scope.unattended_use` records that a scoped tool ran, or `turnAudienceHolds` answered
+`unattended`, in an unattended turn: one row per turn and scope, with the agent, the plugin, the
+scope, the tool, and what started the turn (`schedule`, `trigger`, `workflow` or `api_key`, with
+the id of the routine, trigger, run or key) in `after`, and the kernel as actor
+(`system:access-scope`); no person acted. Here the row is the guarantee in the sense of
+ADR-0100, because nobody is present to notice the run: it is written first, and when it cannot
+be written (no audit store, a failed write) the call is refused. A run every five minutes
+writes a row every five minutes.
 
 Refusals go to the server log with scope and reason, never to a response.
 
@@ -265,9 +294,14 @@ boundary.
   runs in the kernel process
   ([ADR-0411](0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md))
   and can ignore its own declaration.
-- 🔴 **Bad:** A scoped tool does not run in schedules outside the web chat, triggers and
-  workflow steps. A plugin whose scheduled job needs that data keeps a separate, unscoped path
-  in its own code, and says so to the operator, until a later record gives such a run readers.
+- 🔴 **Bad (accepted, owner decision):** In an unattended turn the agent's grant is the only
+  boundary. A scoped tool granted to an agent answers into whatever that agent's schedules,
+  triggers and workflow steps deliver to, and to every API key that may address the agent.
+  Someone who does not hold the scope but can have the agent schedule work can receive its
+  result that way. `access_scope.unattended_use` makes each such run visible afterwards; it
+  prevents none.
+- 🔴 **Bad:** On an instance without an audit store a scoped tool does not run unattended at
+  all, because its row cannot be written.
 - 🔴 **Bad:** A binding follows the address. When an address passes to another person, the
   binding does too until the operator removes it; deprovisioning (ADR-0300) ends the person's
   reach on `teams-sso` routes, not the binding.
@@ -278,7 +312,8 @@ boundary.
 - 🔴 **Bad:** A removed group member keeps access for as long as the membership snapshot lives.
 - ⚪ **Neutral:** Follow-ups with their own records: Entra groups as a holder source for groups;
   accounts without administrator rights (which makes point 5's first row narrow); readers for
-  scheduled and triggered runs; read-access audit beyond `admin_use`.
+  scheduled and triggered runs, so that a scope can bound what they deliver; read-access audit
+  beyond `admin_use` and `unattended_use`.
 
 ## Pros and Cons of the Options
 
@@ -359,18 +394,25 @@ boundary.
   security of a messenger account. Such a person gets a scope by a binding, which is visible
   and revocable on its own.
 
-### U1 — A scoped tool does not run without readers
+### U1 — A scoped tool does not run unattended (rejected)
 
-- 🟢 "Everyone the answer reaches holds the scope" has no exception. Opening it later is
-  additive; closing it later would break plugins.
-- 🔴 Scheduled reports over restricted data need another path until a later record.
+- 🟢 "Everyone the answer reaches holds the scope" would have no exception, and opening it
+  later would be additive.
+- 🔴 Stops work operators already rely on: a scheduled report or a workflow step over
+  restricted data would need a second, unscoped tool beside the scoped one, and plugins would
+  then leave the data unscoped altogether, which protects less than a scope with a stated
+  exception.
+- 🔴 The exception is not hidden from the operator either way: which agents hold a tool is
+  their decision, on a surface they already use (ADR-0393).
 
-### U2 — Unattended runs stay with the agent's grant (rejected)
+### U2 — Unattended runs stay with the agent's grant
 
-- 🟢 Schedules and triggers keep working with scoped tools.
+- 🟢 Schedules, triggers and workflow steps keep working with scoped tools, on the boundary the
+  kernel already enforces for every tool.
+- 🟢 Every such run leaves a row naming agent, scope and what started it.
 - 🔴 The result of such a run is delivered somewhere, often into a conversation, and nothing
-  would check who reads it there. The scope would hold in a chat and not in the routine set up
-  from that chat.
+  checks who reads it there. The scope holds in a chat and not in the routine set up from that
+  chat. Accepted with the grant as the stated boundary.
 
 ## More Information
 

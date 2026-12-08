@@ -1020,12 +1020,19 @@ export interface ToolRegistrationOptions {
   readonly piiFields?: readonly ToolPIIField[];
   /**
    * ADR 0424 (1.123.0) — the access scope this tool needs: the local id of a
-   * scope this plugin declares in `permissions.access_scopes`. The kernel
-   * then runs the tool only when everyone the turn's answer reaches holds the
-   * scope, asked again on every call. A turn whose readers the kernel cannot
-   * name (a schedule, a trigger, a workflow step, an API key) does not run
-   * it. The refusal reaches the model as the tool's result, in the kernel's
-   * words; the handler is not called.
+   * scope this plugin declares in `permissions.access_scopes`. In a turn a
+   * person started, the kernel then runs the tool only when everyone the
+   * turn's answer reaches holds the scope, asked again on every call; readers
+   * it cannot establish are a refusal. The refusal reaches the model as the
+   * tool's result, in the kernel's words; the handler is not called.
+   *
+   * NOT checked in an unattended turn: a schedule outside the web chat, a
+   * trigger, a workflow step, an API key call. No person reads that answer
+   * directly, so the tool runs under the agent's grant alone, and the grant
+   * is then the whole protection. The kernel records each such run
+   * (`access_scope.unattended_use`) and refuses the call when it cannot. A
+   * handler whose data must never leave without a reader who holds the scope
+   * asks `ctx.accessScopes.turnAudienceHolds` and stops on `unattended`.
    *
    * The registration throws for an id the installed manifest does not
    * declare. It rides the options bag for the reason `writeCapabilities`

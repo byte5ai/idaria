@@ -85,9 +85,13 @@ export type AccessScopeRefusalReason =
 'unknown_scope'
 | 'no_caller'
 | 'no_turn'
-| 'no_audience'
 | 'not_held'
 | 'unavailable';
+export type UnattendedTurnKind =
+'schedule'
+| 'trigger'
+| 'workflow'
+| 'api_key';
 export type RouteScopeCheck = {
 readonly outcome: 'held';
 readonly via: AccessScopeHolding;
@@ -95,8 +99,13 @@ readonly via: AccessScopeHolding;
 readonly outcome: 'refused';
 readonly reason: AccessScopeRefusalReason;
 };
-export type TurnScopeCheck = {
+export type TurnScopeCheck =
+{
 readonly outcome: 'held';
+}
+| {
+readonly outcome: 'unattended';
+readonly kind: UnattendedTurnKind;
 } | {
 readonly outcome: 'refused';
 readonly reason: AccessScopeRefusalReason;

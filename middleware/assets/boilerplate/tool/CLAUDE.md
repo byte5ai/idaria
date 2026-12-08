@@ -96,6 +96,9 @@ Grenzen wie für `integration` (dort ausführlicher):
   bzw. `routeScopeGuard(id)`; Tool `ctx.tools.register(spec, handler,
   { accessScope })`. Nur registrieren, wenn `ctx.accessScopes` vorhanden ist.
   Wer Zugriff bekommt, bindet der Betreiber; das Plugin nennt nie Personen.
-  Administratoren halten jeden Scope.
+  Administratoren halten jeden Scope. In einem unbeaufsichtigten Lauf
+  (Zeitplan, Trigger, Workflow-Schritt, API-Key) gilt nur der Agent-Grant;
+  ein Tool, dessen Daten dort nie fließen dürfen, fragt
+  `ctx.accessScopes.turnAudienceHolds(id)` und bricht bei `unattended` ab.
 - **Recall- und Kurationsdienste (ADR-0257)** sind kernel-only;
   `entityRefBus` erlaubt nur `publish`.

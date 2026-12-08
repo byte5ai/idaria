@@ -2032,10 +2032,16 @@ own change.
   `'session'` route with a scope stays open to every account, because every account is an
   administrator (ADR-0113).
 - **Closed directions.** An unbound scope admits administrators only; a partial group lookup
-  confers no membership; a caller without a principal holds no binding; a turn without readers
-  does not run a scoped tool; `requireRouteScope` refuses when the host stated no caller; and
-  until the checks exist the kernel refuses a registration that names a scope
-  (`platform/accessScopeRegistration.ts`).
+  confers no membership; a caller without a principal holds no binding; a turn a person started
+  whose readers cannot be established does not run a scoped tool; `requireRouteScope` refuses
+  when the host stated no caller; and until the checks exist the kernel refuses a registration
+  that names a scope (`platform/accessScopeRegistration.ts`).
+- **Open by decision: unattended turns.** A turn no person started (a schedule outside the web
+  chat, a trigger, a workflow step, an API key call) runs a scoped tool under the agent's grant
+  alone. There the grant is the whole protection: a scoped tool belongs only to agents whose
+  unattended output may reach everyone those agents deliver to. Each such run is written to the
+  audit trail first (`access_scope.unattended_use`: agent, scope, what started it), and the
+  call is refused when the row cannot be written.
 - **Not a boundary against plugin code.** A plugin runs in the kernel process (ADR-0411) and
   can ignore its own declaration.
 

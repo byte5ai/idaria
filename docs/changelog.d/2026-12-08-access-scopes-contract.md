@@ -16,8 +16,12 @@ own pull request.
   recorded once per account, scope and day (`access_scope.admin_use`).
 - **What it narrows today:** Teams tab routes and tool calls in channel conversations. A
   `session` route stays open to every account, because every account is an administrator
-  (ADR 0113), until accounts without administrator rights exist. A scoped tool does not run in
-  a turn without readers (a schedule outside the web chat, a trigger, a workflow step).
+  (ADR 0113), until accounts without administrator rights exist.
+- **Unattended runs stay with the agent's grant** (owner decision). In a turn no person
+  started (a schedule outside the web chat, a trigger, a workflow step, an API key call) a
+  scoped tool runs under the agent's grant alone; the grant is then the whole protection. Each
+  such run is recorded first (`access_scope.unattended_use`: agent, scope, what started it),
+  and the call is refused when the row cannot be written.
 - **Closed until enforced:** this kernel refuses a route or tool registration that names a
   scope (`platform/accessScopeRegistration.ts`) and publishes no `ctx.accessScopes`, so a
   plugin written against the new types is never served unchecked.
