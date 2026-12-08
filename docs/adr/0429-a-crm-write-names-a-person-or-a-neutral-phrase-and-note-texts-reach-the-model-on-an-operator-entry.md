@@ -5,9 +5,10 @@
 Proposed
 
 - **Date:** 2026-12-08
-- **Deciders:** Owner (byte5), decision of 2026-12-08 on note texts. The caller line was set
-  in the fix of end-to-end finding B2 of the sales team test (local test instance,
-  2026-12-08) and is recorded here under the owner's mandate for the sales team.
+- **Deciders:** Owner (byte5), decision of 2026-12-08: note texts may reach the model. The
+  caller line (after end-to-end finding B2) and the narrowing of the read to internal log
+  notes ("as narrow as possible") were decided by the idaria orchestrator on the owner's
+  mandate (2026-12-08).
 - **Supersedes:** [ADR-0421](0421-crm-writes-go-through-a-preview-draft-bound-to-the-asking-person.md)
   **in part**: the caller line without a name (rule 1, "the display name the channel
   stated, else the principal"). Every other rule of ADR-0421 stays as written.
@@ -71,9 +72,14 @@ Note texts:
   ([ADR-0092](0092-privacy-postures-bypass-and-org-clamp.md), mode `per_tool`)
 - **N4 — The plugin declares `body` as not personal**
 
+Which messages of an opportunity the read covers:
+
+- **M1 — The whole chatter:** log notes, messages to followers, filed e-mail
+- **M2 — Internal log notes only**
+
 ## Decision Outcome
 
-Chosen: **R2** and **N2** (owner decision on N2, 2026-12-08). The rules bind
+Chosen: **R2**, and **N2** with **M2** (owner decision on N2, 2026-12-08). The rules bind
 `idaria-integration-odoo` and every plugin that offers its CRM tools to an agent.
 
 ### 1. The caller line: a name or a neutral phrase
@@ -111,10 +117,17 @@ The contract comment on `callerUserRef.displayName` in `plugin-api` advises to "
 to the id" when the name is absent. That fits a key or a view inside idaria. It does not fit
 text stored in another system, and this record decides that case for CRM writes.
 
-### 2. Note texts of opportunities may reach the model, on one scoped operator entry
+### 2. Texts of internal log notes on opportunities may reach the model, on one scoped operator entry
 
 - **What is cleared.** One field: `body` of `mail.message`, read through the CRM toolkit's
   read tool. Nothing else changes its classification.
+- **Internal log notes only (M2).** The read of `mail.message` covers one kind of message:
+  subtype `mail.mt_note` with `message_type = 'comment'`, the kind the agent itself writes
+  (ADR-0421 rule 1, W2). Messages to followers (`mail.mt_comment`), e-mail filed on the
+  opportunity and Odoo's automatic entries are not readable: not their text, not their
+  author, not for the person either. The plugin enforces this on every call, whatever
+  domain the model wrote; it is not a request in the tool description. Reading another
+  kind of message needs a record of its own.
 - **How.** Two parts, and both are needed.
   - The plugin does **not** declare `body` in the tool's `piiFields`. A declared field is
     masked whatever an operator entry says (ADR-0091), so a declaration would take the
@@ -146,6 +159,7 @@ text stored in another system, and this record decides that case for CRM writes.
     `read_group`, no dotted paths;
   - every domain is a plain conjunction that pins `model = 'crm.lead'` and `res_id` to one
     id or a list of ids; rows of another model are dropped;
+  - only internal log notes, as stated above;
   - eight fields: `id`, `date`, `body`, `subtype_id`, `message_type`, `author_id`, `model`,
     `res_id`;
   - `author_id` stays declared as personal and is masked whatever the operator lists; no
@@ -194,21 +208,23 @@ are masked) is open as
   the kernel follow-up of rule 1.
 - 🔴 **Bad:** One note with a phone number or an e-mail address masks the note texts of the
   whole result. The agent then cannot summarise the other notes of that read either, and
-  cannot see why. A signature in a filed e-mail is enough.
+  cannot see why.
+- 🔴 **Bad:** The agent does not see the correspondence of an opportunity. What a customer
+  wrote in an e-mail is known to it only where somebody put it into a note.
 - 🔴 **Bad:** The entry is typed by hand, past the suggestion page. It gets no audit row
   that names the field (the page writes one, a configuration change does not), a typing
   error clears nothing or, as a legacy entry, too much, and the page lists the field as a
   conflict for as long as the entry stands.
 - 🔴 **Accepted residual risk — personal data in note texts reaches the model.** With the
-  entry, everything people wrote into the chatter of an opportunity goes to the model in
-  clear text unless the identity detector hits: names of contacts and colleagues, what a
-  contact said, circumstances of a person, and contact data in a form the detector misses.
-  The pin is on the record (`crm.lead`), not on the kind of message, so this covers
-  internal log notes and also messages and e-mail that Odoo filed on the opportunity. The
-  model provider of the agent receives that text. Bounds: only opportunities the technical
-  user may read, addressed by id; only one agent; only after the operator's entry; the
-  detector bound above; the entry can be removed at any time. The owner accepted this for
-  byte5's instance on 2026-12-08.
+  entry, everything people wrote into the internal log notes of an opportunity goes to the
+  model in clear text unless the identity detector hits: names of contacts and colleagues,
+  what a contact said, circumstances of a person, and contact data in a form the detector
+  misses. A note the agent wrote ends with the caller line of rule 1, so the display name
+  of the person it was recorded for is part of that text. The model provider of the agent
+  receives all of it. Bounds: only internal log notes, no e-mail and no message to
+  followers; only opportunities the technical user may read, addressed by id; only one
+  agent; only after the operator's entry; the detector bound above; the entry can be
+  removed at any time. The owner accepted this for byte5's instance on 2026-12-08.
 - 🔴 **Accepted residual risk — a summary is the model's own text.** Once the model has
   read a note, what it writes about it is prose, not a rendered value. It reaches the
   person and everybody else in that conversation, the conversation history, and in a team
@@ -222,8 +238,6 @@ are masked) is open as
   note content in the test (finding B6). With note texts readable it has more to keep. A
   consulted member writes nothing to its memory (ADR-0018); a direct chat with the CRM
   agent does. Open as a kernel follow-up; this record does not close it.
-- ⚪ **Neutral:** Narrowing the read to internal log notes (a pin on the subtype) is
-  possible in the plugin and would shrink the first residual risk. It is not decided here.
 - ⚪ **Neutral:** Follow-ups: the display name for web-chat turns (kernel, rule 1); #2588
   for structural columns (kernel, rule 3); the memory extractor and rule 8 of ADR-0421
   (kernel, finding B6).
@@ -278,6 +292,19 @@ are masked) is open as
   also the contact data of `crm.lead` and `res.partner` (names, e-mail, phone) and the
   author of a note, which stay masked under N2. The turn is stored as unprotected.
 
+### M1 — The whole chatter
+
+- 🟢 The agent could summarise the whole history of an opportunity, correspondence included.
+- 🔴 Filed e-mail is text of people outside the company, with signatures and quoted
+  threads; the owner's decision was about notes. Signatures would also mask most results
+  through the identity detector.
+
+### M2 — Internal log notes only
+
+- 🟢 The narrowest read that serves the decision: what the staff and the agent logged about
+  an opportunity, the same kind of message the agent writes.
+- 🔴 No view of the correspondence; a second kind of message needs a new decision.
+
 ### N4 — The plugin declares `body` as not personal
 
 - 🟢 Works without an operator step.
@@ -298,7 +325,8 @@ are masked) is open as
   `plugin.config_change` in `middleware/src/routes/runtime.ts`; `operatorClearedFields` in
   `plugin-api/src/privacyReceipt.ts`.
 - Implementation: `byte5ai/idaria-integration-odoo` pull request 24 (`recordedForOf` in
-  `src/crm/crmCallContext.ts`; the `mail.message` pin in `src/odooCore.ts`;
+  `src/crm/crmCallContext.ts`; the `mail.message` pin in `src/odooCore.ts`, to which the
+  restriction to internal log notes is added in the same pull request;
   `PII_FIELDS_BY_SCOPE.crm` in `src/odooToolkit.ts`; the entry and its bounds in
   `INTEGRATION.md`), and the instructions in `byte5ai/idaria-agent-odoo-crm`.
 - Findings B2, B3, B4 and B6 come from the end-to-end test of the sales team on the local
