@@ -117,7 +117,7 @@ One position (`WorkflowResultItem`); **P** marks a person field:
 | `subject` | string | P | what the position is, in one line |
 | `status` | closed list, below | | |
 | `statusAt` | ISO-8601, optional | | |
-| `reason` | lower snake case, optional | | required for `nicht_erreichbar` (`user_not_found`, `app_not_installed`, `blocked`, `no_email`, …) |
+| `reason` | lower snake case, optional | | required for `unreachable` (`user_not_found`, `app_not_installed`, `blocked`, `no_email`, …) |
 | `person` | `{ name?, email? }`, optional | P | |
 | `fields` | `{ key, label, value: string, kind? }[]`, at most 20 | P | `kind` one of `date`, `money`, `text` |
 | `history` | `{ at, status?, text? }[]`, at most 50 | `text` | the course of the position, supplied by the plugin from its own register |
@@ -129,8 +129,8 @@ One message (`WorkflowResultMessage`): `id?` (P), `to` (P), `channel`, `agent?`,
 vocabulary of ADR-0420's direct send. The message text is carried here because ADR-0420's
 send log stores no text.
 
-`status` is one of `offen`, `erinnert`, `zweite_erinnerung`, `eskaliert`, `erledigt`,
-`nicht_erreichbar`, `kein_beleg`. The values are identifiers, not display text; the UI owns
+`status` is one of `open`, `reminded`, `second_reminder`, `escalated`, `resolved`,
+`unreachable`, `no_receipt`. The values are identifiers, not display text; the UI owns
 their wording in every language, following the precedent of
 [ADR-0230](0230-builder-build-status-one-emitter-stable-codes.md). Both lists are closed: an
 unknown `status` or `outcome` makes the result invalid, and a further value needs a record
@@ -145,7 +145,7 @@ of [ADR-0043](0043-draft-previews-run-agent-steps-as-tool-less-turns.md).
 
 | Place | Holds |
 |---|---|
-| `run.context.steps.<id>` | `{ text, data }` as today, plus `mode` and `counts: { <summary.key>: value }`. Guards and tokens read the numbers there (`ctx.steps.read.counts.offen`). Never `items` or `messages` |
+| `run.context.steps.<id>` | `{ text, data }` as today, plus `mode` and `counts: { <summary.key>: value }`. Guards and tokens read the numbers there (`ctx.steps.read.counts.open`). Never `items` or `messages` |
 | `conductor_run_steps.result` (Conductor migration 0018) | the whole `WorkflowActionResult` of each execution of the step (per `seq` in a loop), with `personal_data_until` and `personal_data_removed_at` |
 | `GET /api/v1/conductors/:slug/runs/:runId` | per step an optional `result` with `kind`, `mode`, `summary`, `itemCount`, `messageCount`, `personalDataUntil`, `personalDataRemovedAt`; no positions |
 | `GET /api/v1/conductors/:slug/runs/:runId/items` | per step and `seq` the summary, positions and messages; filters `stepId` and `status`; 404 for an unknown run or a run of another workflow |
@@ -170,7 +170,7 @@ were computed from.
 
 ### Person fields leave a run after 90 days
 
-- **Period.** `graph.retention.personalDataDays`, an integer from 1 to 3650; absent means 90
+- **Period.** `graph.retention.personalDataDays`, an integer from 1 to 365; absent means 90
   (owner decision; it matches the retention of the plugin's own register). It is the second
   graph field of this record the engine never reads; the kernel does.
 - **Start.** The end of the step: `personal_data_until = ended_at + personalDataDays` of the
@@ -209,9 +209,9 @@ step it enters at.
 - 🔴 **Bad:** The cut into phases is the plugin author's work, and the hand-over between
   steps (an id such as `batchId` in the plugin's store) is a convention the kernel cannot
   check.
-- 🔴 **Bad:** The status list is closed, came from one process and uses German identifiers in
-  an otherwise English contract. A process whose states do not fit maps them or waits for an
-  amending record; renaming the values later is a breaking change of `workflowActionResult`.
+- 🔴 **Bad:** The status list is closed and came from one process; `no_receipt` names that
+  process's business case. A process whose states do not fit maps them or waits for an
+  amending record.
 - 🔴 **Bad:** "No personal data in `output`" is a rule for the plugin the kernel cannot
   check. Results of agent steps, human steps, MCP actions and `webhook.post` in the run
   context are not reduced at all.
@@ -219,7 +219,7 @@ step it enters at.
   gone), and `summary[].label`, `fields[].label` and `reason` stay as the plugin wrote them.
 - 🔴 **Bad:** Until the period ends names, merchants, amounts and message texts lie in the
   step log, readable by every operator (one operator tier). A workflow may set the period
-  up to ten years.
+  up to one year.
 - 🔴 **Bad:** "The register is the latest run" holds only while the reading step lists every
   open position. A failed or partial run shows an older or incomplete state; the view names
   the run it shows.

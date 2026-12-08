@@ -142,15 +142,23 @@ a hit from an operator's registry ("not from the vendor"), and an address typed 
 |---|---|---|
 | 1 | Service | the endpoint, prefilled from the entry, and the result of the metadata check |
 | 2 | Sign in | the delegation, prefilled from `recommendedDelegation`. Choosing the shared sign-in ("service") states what it affects and sends `confirm: true` ([ADR-0208](0208-mcp-service-delegation-is-confirmed-audited-and-status-reads-register-nothing.md)). OAuth runs by link and only its starter completes it ([ADR-0175](0175-mcp-oauth-callback-completes-only-for-the-starter.md)); the token state is shown ([ADR-0168](0168-mcp-oauth-token-lifecycle-invalidation-marks-and-revoke-on-disconnect.md)) |
-| 3 | Test | `tools/list`, then the entry's test tools and no other; a server without an entry gets `tools/list` only. The outcome is read from the typed status, never from the text ([ADR-0206](0206-unattended-mcp-callers-get-typed-outcomes-and-start-no-interaction.md)) |
+| 3 | Test | `tools/list`, then the entry's test tools, through the wizard's own test route (below). The outcome is read from the typed status, never from the text ([ADR-0206](0206-unattended-mcp-callers-get-typed-outcomes-and-start-no-interaction.md)) |
 | 4 | Grant | the plugin and the list of tools it gets (below). No agent, no direct workflow action |
 | 5 | Continue to the workflow | the server is written into the plugin's setting (below) and the workflow template opens |
 
-The wizard is a surface over kernel routes. The checks, the creation from an entry and the
-grant rules below are enforced by those routes, so an API client gets the same refusals. The
-test uses the operator's existing test call (its own MCP manager, operator trust class),
-which also works on a server closed to agents; that call can run any tool, so "the test only
-reads" is the wizard's conduct, bounded by the entry's test tools. The wizard is also the target of "reconnect" from a workflow
+The wizard is a surface over kernel routes. The checks, the creation from an entry, the test
+and the grant rules below are enforced by those routes, so an API client gets the same
+refusals.
+
+**The test route only reads.** The wizard tests through a route of its own. It lists the
+server's tools and calls a tool only when the server's catalog entry, from
+`registry.idaria.ai`, names it as a reading test tool. Every other tool is refused before
+anything is sent, and so is every tool call on a server without such an entry, or when the
+entry cannot be read at the time of the call: such a server gets `tools/list` only. The
+route fails closed and works on a `plugin_only` server. The operator's general test call in
+the Control Center is a separate surface and keeps its rule (operator trust class).
+
+The wizard is also the target of "reconnect" from a workflow
 incident with an authorization cause (ADR-0419), entering at step 2. A run nobody watches
 still starts no sign-in (ADR-0206).
 
@@ -172,7 +180,8 @@ still starts no sign-in (ADR-0206).
 | workflow action `mcp:<serverId>:<toolName>` | as before (`service` only) | absent from the action catalog and refused by the invoker, also under `service` |
 | plugin with a tool list | the listed tools | the listed tools |
 | plugin with a server-wide grant | every tool, as before | refused |
-| operator test call | as before | allowed |
+| wizard test route | reading test tools of the entry only | the same |
+| operator test call (Control Center) | as before | allowed |
 
   Catalog and runtime agree, as ADR-0125 requires. Switching a server to `plugin_only` is
   refused with 409 while agents hold grants on it, and the answer names them. Every switch
@@ -203,6 +212,8 @@ nothing: a plugin reaches the server only with the grant above.
 - 🟢 **Good:** A shared sign-in made for one plugin serves that plugin's declared tools only.
   Agents and hand-wired workflow steps cannot use it, by refusal and by absence from every
   catalog.
+- 🟢 **Good:** The connection test cannot write: the kernel's test route refuses every tool
+  the catalog entry does not name as a reading test tool.
 - 🟢 **Good:** The catalog changes without a kernel release, and the core carries no vendor
   list.
 - 🔴 **Bad:** The Hub becomes a trust source for more than plugin packages. Whoever can
@@ -212,9 +223,8 @@ nothing: a plugin reaches the server only with the grant above.
 - 🔴 **Bad:** The catalog is curated by hand and goes stale when a vendor changes its
   server. A stale test tool fails in the test; a tool the vendor adds counts as writing and
   is not grantable until the plugin declares it.
-- 🔴 **Bad:** The operator's test call can run any tool of a server, a `plugin_only` one
-  included. That the wizard's test only reads rests on the entry's list and the UI, not on a
-  refusal by the kernel.
+- 🔴 **Bad:** "Reading" is the catalog's statement about a tool. A test tool the entry
+  wrongly lists as reading would be called by the test.
 - 🔴 **Bad:** Without the Hub there is no recognition and no "checked" mark, only the manual
   path. An air-gapped instance has exactly that.
 - 🔴 **Bad:** A `plugin_only` server cannot serve an agent directly. An operator who wants
@@ -223,7 +233,7 @@ nothing: a plugin reaches the server only with the grant above.
   tool for declared dependencies).
 - ⚪ **Neutral:** Follow-up work: the catalog document and its first entry in the Hub
   repository (`idaria-hub`), the catalog and check routes (`GET /mcp-catalog`,
-  `GET /mcp-catalog/:catalogId/verify`, `POST /mcp-servers/from-catalog`,
+  `GET /mcp-catalog/:catalogId/verify`, `POST /mcp-servers/from-catalog`, the test route,
   `PUT /mcp-servers/:id/plugin-only`), core migration 0141, `mcp_dependencies` and
   `mcp_server` in the manifest contract, and the card, the wizard and the setting's picker
   in `idaria-admin`.
