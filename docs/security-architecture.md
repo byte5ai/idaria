@@ -1598,6 +1598,34 @@ operator grants each capability for that plugin on its consent surface
 - A granted sandbox call runs in a sandbox of the plugin's own: the kernel states the scope
   `plugin:<id>` itself, whatever turn the call runs in, and the prefix is reserved.
 
+### Directory people for plugins: confirm, never browse (ADR-0416)
+
+`directoryPeople@1` lets a plugin turn mail addresses it already holds into directory people
+(`personId`, `tenantId`, `objectId` — no name, mail or UPN) and learn which person the current
+turn answers. It is an oracle by nature: whoever may ask can
+test guessed addresses (`first.last@`) for an active colleague, and `inactive` tells who has
+left. The bounds:
+
+- Declared, not granted: `permissions.directory: { resolve: [email] }` plus
+  `optional_requires: [directoryPeople@^1]`; the install step and the update confirmation
+  (`adds_directory`) show it. Without the declaration the facade answers `not_declared`. This holds
+  while plugins run in the kernel process (ADR-0411); a Hub open to third parties needs an
+  operator grant here.
+- At most 200 addresses per call and the instance setting `directory_resolve_daily_limit`
+  (`platform_settings`, default 2000) **distinct** addresses per plugin and UTC day, counted in
+  Postgres (`directory_resolve_quota`, migration 0142) under a per-plugin transaction advisory
+  lock, so neither a restart nor concurrent calls lift it. Rows hold SHA-256 over plugin, day and
+  address, never the address, and a plugin's earlier days are deleted on its next call. A call
+  that would pass the bound is refused whole (`quota_exceeded`) and reads nothing.
+- The sender of a turn comes from the kernel's record of the turn (`directoryPersonKey`, ADR-0409),
+  which is not a turn-scope field: a plugin running code under a scope of its own making cannot
+  name another person as the sender.
+- No search, no listing, no mail or UPN in the answer; the store only, never Graph.
+- One log line per call with counts per outcome and the day's distinct count, never an address; a
+  read error logs its class and code only (a database message may quote values).
+- Only the kernel provides the name (`decorateOnProvide` with no plugin providers): a plugin
+  cannot provide or wrap it, which would let it read every other plugin's addresses.
+
 ## 4a. Third-party npm dependencies: audit gate, Dependabot scope, the desktop runtime
 
 Plugins are operator-curated (§4); the npm dependencies of the kernel, the
@@ -2014,7 +2042,7 @@ on the bot's app registration.
 
 ## 5b-1a. Access scopes for plugin routes and tools (ADR-0424; contract only)
 
-Decided, with the types in `@idaria/plugin-api` 1.123.0; the kernel's checks follow in their
+Decided, with the types in `@idaria/plugin-api` 1.124.0; the kernel's checks follow in their
 own change.
 
 - **Model.** A plugin declares scopes in `permissions.access_scopes`; the operator binds each

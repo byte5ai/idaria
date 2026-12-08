@@ -520,6 +520,20 @@ export type UnretireOutcome = 'unretired' | 'not_found' | 'no_person_owner';
 export declare const BULK_PROMOTION_SERVICE_NAME = "bulkPromotion";
 export declare const BULK_PROMOTION_CAPABILITY = "bulkPromotion@1";
 
+// ===== conductorActionError.d.ts =====
+export type ConductorActionErrorCode =
+'auth_required'
+| 'unreachable'
+| 'refused'
+| 'tool_error';
+export declare const CONDUCTOR_ACTION_ERROR_CODES: readonly ConductorActionErrorCode[];
+export declare const CONDUCTOR_ACTION_ERROR_NAME = "ConductorActionError";
+export declare class ConductorActionError extends Error {
+readonly code: ConductorActionErrorCode;
+constructor(code: ConductorActionErrorCode, message: string);
+}
+export declare function conductorActionErrorCode(err: unknown): ConductorActionErrorCode | undefined;
+
 // ===== conductorApproval.d.ts =====
 export interface ApprovalReminder {
 awaitId: string;
@@ -1495,6 +1509,7 @@ export * from './agentDirectory.js';
 export * from './batchJobs.js';
 export * from './recallQuery.js';
 export * from './objectStore.js';
+export * from './conductorActionError.js';
 export * from './operatorDirectSend.js';
 export * from './turnUploads.js';
 export * from './directoryPeople.js';

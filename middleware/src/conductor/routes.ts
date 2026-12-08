@@ -47,6 +47,7 @@ import { registerWebhookRoutes } from './webhookRoutes.js';
 import { requireUuidParam } from '../http/uuidParam.js';
 import { lockPublishedRoles, PublishRoleUnavailableError, validatePublishGraph, type PublishKnownRefs } from './publishValidation.js';
 import { actionCatalogId, type ActionCatalogEntry } from './mcpActionInvoker.js';
+import type { ConductorIncidentStore } from './incidentStore.js';
 import { recordGovernanceAudit } from './governanceAudit.js';
 
 function errMsg(err: unknown): string {
@@ -110,6 +111,9 @@ export interface ConductorRouterDeps {
   isOperatorAccountId?: (id: string) => Promise<boolean>;
   hasOtherActiveOperator?: (actor: AuditEntryInput['actor'], subject: string) => Promise<boolean>;
   auditGovernanceChange?: (entry: AuditEntryInput) => Promise<void>;
+  /** ADR 0419 — open workflow incidents (unattended runs that failed). Optional:
+   *  absent on hosts without Postgres; the list then carries no `incident`. */
+  incidentStore?: ConductorIncidentStore;
   /** Issue #437 — inbound webhook endpoints (`/api/hooks/:endpointId` reads these) and
    *  outbound subscriptions (the run-lifecycle dispatcher reads these). Optional: absent
    *  on hosts without a Postgres pool (conductor inert), same as the other stores. */
@@ -222,12 +226,64 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
 
   // List workflows. Rows with template provenance carry the additive
   // `template` update hint (#478) — viewer-scoped, one catalog read per request.
+  // ADR 0419 — every row also carries `incident`: the workflow's open incident
+  // (an unattended run failed and no clean run followed), or null.
   router.get('/', async (req: Request, res: Response): Promise<void> => {
     try {
       const workflows = await deps.workflowStore.list();
-      res.json({ workflows: await attachTemplateHints(workflows, deps, req.session?.sub ?? 'operator') });
+      const hinted = await attachTemplateHints(workflows, deps, req.session?.sub ?? 'operator');
+      // Best-effort (ADR 0419): a failing incident read must not take the
+      // workflow list down with it; the rows then carry `incident: null`.
+      const incidents = deps.incidentStore
+        ? await deps.incidentStore.listOpen().catch((err: unknown) => {
+            console.error('[conductor] listing open incidents failed:', err);
+            return [];
+          })
+        : [];
+      const byWorkflow = new Map(incidents.map((i) => [i.workflowId, i]));
+      res.json({ workflows: hinted.map((w) => ({ ...w, incident: byWorkflow.get(w.id) ?? null })) });
     } catch (err) {
       res.status(500).json({ code: 'conductor.list_failed', message: errMsg(err) });
+    }
+  });
+
+  // ADR 0419 — all open incidents, newest failure first (the navigation badge).
+  // Registered before `/:slug`; `incidents` is a reserved slug.
+  router.get('/incidents', async (_req: Request, res: Response): Promise<void> => {
+    try {
+      res.json({ incidents: deps.incidentStore ? await deps.incidentStore.listOpen() : [] });
+    } catch (err) {
+      res.status(500).json({ code: 'conductor.list_incidents_failed', message: errMsg(err) });
+    }
+  });
+
+  // ADR 0419 — the operator has seen the incident. It stays open (and listed)
+  // until a clean run closes it; a new failure clears the acknowledgement.
+  router.post('/:slug/incident/acknowledge', async (req: Request, res: Response): Promise<void> => {
+    if (!deps.incidentStore) {
+      res.status(404).json({ code: 'conductor.incident_not_found', message: 'no open incident' });
+      return;
+    }
+    try {
+      const wf = await deps.workflowStore.getBySlug(paramStr(req.params.slug));
+      if (!wf || (wf.origin ?? 'manual') !== 'manual' || wf.reapedAt) {
+        res.status(404).json({ code: 'conductor.not_found', message: 'workflow not found' });
+        return;
+      }
+      // users.id, as the audit actor (ADR 0100), never the session's display subject.
+      const incident = await deps.incidentStore.acknowledge(wf.id, auditActorFromRequest(req).id ?? null);
+      if (!incident) {
+        res.status(404).json({ code: 'conductor.incident_not_found', message: 'no open incident' });
+        return;
+      }
+      await recordGovernanceAudit(deps, req, {
+        action: 'conductor.incident_acknowledged',
+        target: `conductor-workflow:${wf.slug}`,
+        after: { incidentId: incident.id, errorCode: incident.error.code, failureCount: incident.failureCount },
+      });
+      res.json({ incident });
+    } catch (err) {
+      res.status(500).json({ code: 'conductor.incident_ack_failed', message: errMsg(err) });
     }
   });
 

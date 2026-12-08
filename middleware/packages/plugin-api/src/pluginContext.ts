@@ -1019,7 +1019,7 @@ export interface ToolRegistrationOptions {
    */
   readonly piiFields?: readonly ToolPIIField[];
   /**
-   * ADR 0424 (1.123.0) — the access scope this tool needs: the local id of a
+   * ADR 0424 (1.124.0) — the access scope this tool needs: the local id of a
    * scope this plugin declares in `permissions.access_scopes`. The kernel
    * then calls the handler from one place only, whichever way the tool was
    * reached (the model's tool loop, `ctx.tools.invoke`, the tool servers, a
@@ -1184,7 +1184,7 @@ export interface RouteRegisterOptions {
    * A kernel that does not know the option ignores it. Register a scoped
    * route only when `ctx.accessScopes` is present, and raise the floor of
    * `compat.core` to the plugin-api version of the first kernel that
-   * enforces scopes (a later minor than 1.123.0).
+   * enforces scopes (a later minor than 1.124.0).
    */
   readonly scope?: string;
 }

@@ -2,7 +2,7 @@
  * ADR 0424 — a registration that names an access scope is refused while the
  * kernel does not enforce scopes.
  *
- * plugin-api 1.123.0 added `RouteRegisterOptions.scope` and
+ * plugin-api 1.124.0 added `RouteRegisterOptions.scope` and
  * `ToolRegistrationOptions.accessScope`. A kernel that took the options and
  * did nothing with them would serve the route, or run the tool, for everyone
  * the auth mode or the agent's grant admits. This suite pins the closed

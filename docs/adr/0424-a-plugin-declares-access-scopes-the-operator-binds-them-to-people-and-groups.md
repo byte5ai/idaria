@@ -307,12 +307,12 @@ restricted. Three things prevent that:
   ([ADR-0049](0049-plugin-api-semver-snapshot-and-compat-core.md),
   [ADR-0405](0405-sdk-packages-are-published-to-npm-plugins-run-against-the-hosts-copy.md)). A
   plugin that uses scopes raises its floor to the plugin-api version of the first kernel that
-  enforces them, a later minor than 1.123.0.
+  enforces them, a later minor than 1.124.0.
 
-The contract (plugin-api 1.123.0) lands before the enforcement. A kernel that has the types and
+The contract (plugin-api 1.124.0) lands before the enforcement. A kernel that has the types and
 not the check refuses a registration that names a scope, so the activation fails where an
 operator sees it (`platform/accessScopeRegistration.ts`), and publishes no `ctx.accessScopes`.
-A floor of `>=1.123.0` is therefore safe as well: such a plugin does not activate there.
+A floor of `>=1.124.0` is therefore safe as well: such a plugin does not activate there.
 
 ### 12. Audit and logs
 
@@ -530,7 +530,7 @@ boundary.
   grants consume them.
 - Contract: `middleware/packages/plugin-api/src/accessScopes.ts`,
   `RouteRegisterOptions.scope`, `ToolRegistrationOptions.accessScope`,
-  `PluginContext.accessScopes` (plugin-api 1.123.0). Tests:
+  `PluginContext.accessScopes` (plugin-api 1.124.0). Tests:
   `middleware/packages/plugin-api/test/accessScopes.test.ts`,
   `middleware/test/pluginContextAccessScopeRegistration.test.ts`.
 - This change lands the record and the contract. The scope catalogue, bindings, the caller on

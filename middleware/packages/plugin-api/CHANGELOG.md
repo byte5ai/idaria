@@ -10,7 +10,7 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
-## 1.123.0 — 2026-12-08
+## 1.124.0 — 2026-12-08
 
 Additive: the contract of access scopes (ADR 0424), ahead of the kernel's enforcement. A plugin
 declares what needs protecting, the operator binds it to people and groups, the kernel checks
@@ -43,6 +43,19 @@ served unchecked.
   `turnAudienceHolds` answers `held` with `by: 'readers'`, `held` with `by: 'originator'` and
   the `UnattendedRunKind` for an unattended run, or `refused` with a reason (`unattributed`,
   `no_originator`, `not_held`, `unavailable`, …).
+
+## 1.123.0 — 2026-12-08
+
+Additive (ADR 0419): a plugin's Conductor action names why it failed.
+
+- `ConductorActionError` (`code`: `auth_required`, `unreachable`, `refused`, `tool_error`, and a
+  sentence the plugin wrote for operators), `ConductorActionErrorCode`,
+  `CONDUCTOR_ACTION_ERROR_CODES`, `CONDUCTOR_ACTION_ERROR_NAME`.
+- `conductorActionErrorCode(err)` reads the code by `name` and `code` (not `instanceof`), inside a
+  `try`, so another copy of this package is recognised and a throwing getter names no code.
+- The kernel maps the codes to `action_auth_required`, `action_unreachable`, `action_refused`,
+  `action_tool_error`; any other throw of a plugin action is `action_plugin_error`. It bounds the
+  sentence like a channel plugin's (ADR 0406) and never puts it into the run context.
 
 ## 1.122.0 — 2026-12-08
 

@@ -24,7 +24,7 @@
  * {@link requireRouteScope} throws and a plugin that guards on
  * `ctx.accessScopes` registers nothing. A plugin that uses scopes also raises
  * the floor of `compat.core` to the plugin-api version of the first kernel
- * that enforces them (a later minor than 1.123.0, whose kernel refuses every
+ * that enforces them (a later minor than 1.124.0, whose kernel refuses every
  * scoped registration).
  *
  * A scope protects against callers, not against plugin code: a plugin runs in

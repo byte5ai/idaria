@@ -79,6 +79,9 @@ Grenzen wie für `integration` (dort ausführlicher):
 - **`memoryStore@1` (ADR-0256):** liest `core` und `_*`, ändert nur Bäume aus
   `permissions.memory.trees` (im Manifest standardmäßig `[]`). Das erste Plugin,
   das einen Baum benutzt, besitzt ihn.
+- **`directoryPeople@1` (ADR-0416):** `optional_requires: [directoryPeople@^1]`
+  plus `permissions.directory: { resolve: [email] }`; bestätigt Adressen, listet
+  nichts, Antwort nur Ids. Absender des Turns über `currentTurnPerson()`.
 - **`graphPool` (ADR-0255):** nur mit `permissions.sql` und Operator-Grant,
   und nur für die eigenen Tabellen; Kernel-Tabellen wirft `SqlTableRefusedError`.
 - **Kernel-Capabilities ohne Agent (ADR-0407):** `permissions.kernel_capabilities`
@@ -87,7 +90,7 @@ Grenzen wie für `integration` (dort ausführlicher):
   der Operator die neue Version bestätigt hat, und ein Kernel-Tool wird dort
   abgelehnt.
 - **Zugriffsbereiche (ADR-0424), noch nicht verwenden:** der Vertrag steht in
-  `@idaria/plugin-api` 1.123.0, der Kernel prüft Scopes aber noch nicht und
+  `@idaria/plugin-api` 1.124.0, der Kernel prüft Scopes aber noch nicht und
   lehnt eine Registrierung mit `scope` bzw. `accessScope` ab (die Aktivierung
   scheitert). Sobald der Kernel sie prüft: Daten nur für einen Teil der
   Organisation bekommen einen Scope in `permissions.access_scopes` (`id`,
