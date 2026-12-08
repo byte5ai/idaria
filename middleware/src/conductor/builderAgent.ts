@@ -564,6 +564,7 @@ function buildPrompt(
     "    - kind 'timer': set timer = { duration: 'PT3M' } (positive ISO-8601) and fallbackTransitionId to the edge taken on expiry.",
     '  Transition = { id: string, source: stepId, target: stepId, guard? }',
     "  Trigger = { id: string, kind: 'manual'|'event'|'cron', eventId?, cron?, timezone? }",
+    "    - kind 'cron': cron is exactly 5 numeric fields (minute hour day-of-month month day-of-week) using digits, '*', ',', '-', '/' only: no @daily, no MON/JAN names, no '?', no L/W/#. Write Monday to Friday as 1-5. It must fire at least twice.",
     "    - kind 'cron': when the operator means local wall-clock time, set timezone to an IANA name (e.g. 'Europe/Berlin'); without it a new schedule runs in UTC. In a zone with daylight saving time avoid times from 02:00 to 02:59: that hour is skipped once a year and runs twice once a year.",
     '  Predicate (for guard/postcondition) is a JSON AST, e.g. {"op":"eq","path":"stepResult.approved","value":true}. NEVER write code; only this AST.',
     '',
