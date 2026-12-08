@@ -45,6 +45,14 @@ served unchecked.
   the `UnattendedRunKind` for an unattended run, or `refused` with a reason (`unattributed`,
   `no_originator`, `not_held`, `unavailable`, …).
 
+## 1.125.1 — 2026-12-08
+
+Documentation only. ADR 0418: `McpAccessor` states the grant with a tool list (only listed
+tools are listed and callable; another tool throws before anything is sent), servers reserved for
+plugins (`plugin_only`), the manifest block `mcp_dependencies: [{ catalog_id, tools }]` that bounds
+consent, and the setup field type `mcp_server` (with optional `catalog_id`), which grants nothing.
+No type changes.
+
 ## 1.125.0 — 2026-12-08
 
 Additive types (ADR 0417): the typed result of a workflow action.

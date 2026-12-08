@@ -22,6 +22,8 @@ import type { InstallSetupField, PluginActivationResult, SetupOption } from '../
 import { SetupOptionsResolveError, type SetupOptionsResolver } from '../plugins/setupOptionsResolver.js';
 import type { ConnectionProbeOutcome } from '../plugins/connectionProbe.js';
 import { coerceSetupFieldValue, extractSetupSchema } from '../plugins/installService.js';
+import { checkMcpServerSetting, type McpServerSettingSource } from '../plugins/mcpServerSetting.js';
+import type { PluginMcpToolGrantStore } from '../plugins/pluginMcpToolGrants.js';
 import type { InstalledAgent, InstalledRegistry } from '../plugins/installedRegistry.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import { pluginLlmProviderId } from '../platform/llmProviderManifest.js';
@@ -164,6 +166,11 @@ interface RuntimeDeps {
    *  "auto-approved since your last visit" count. Absent on the in-memory
    *  backend: the posture reports zeros. */
   countOpenFieldClassification?: (visitor?: string) => Promise<OpenFieldClassificationCounts>;
+  /** ADR-0418 — server registry for `mcp_server` setup fields. Absent: an
+   *  edit of such a field is refused (fail closed). */
+  mcpServerSettingSource?: McpServerSettingSource;
+  /** ADR-0418 — plugin MCP grants with a tool list (`mcp_tools` on the grants surface). */
+  mcpToolGrantStore?: PluginMcpToolGrantStore;
 }
 
 /** `status` of an installed entry without a package in `GET /installed`. */
@@ -1189,6 +1196,20 @@ async function applySetupValues(
       });
       return;
     }
+    if (field.type === 'mcp_server' && typeof coerced.value === 'string') {
+      // ADR-0418 — the server must exist and match the field's catalog entry.
+      const refusal = await checkMcpServerSetting(field, coerced.value, deps.mcpServerSettingSource);
+      if (refusal) {
+        res.status(400).json({
+          code: 'runtime.setup_field_invalid',
+          message: refusal.message,
+          field: k,
+          reason: refusal.code,
+          ...(refusal.params ? { params: refusal.params } : {}),
+        });
+        return;
+      }
+    }
     typedValues[k] = coerced.value;
   }
 
@@ -1336,7 +1357,10 @@ function resolveTypedFields(
   const schema = entry ? extractSetupSchema(entry) : null;
   return new Map(
     (schema?.fields ?? [])
-      .filter((f) => f.type === 'boolean' || f.type === 'integer' || f.type === 'enum')
+      .filter(
+        (f) =>
+          f.type === 'boolean' || f.type === 'integer' || f.type === 'enum' || f.type === 'mcp_server',
+      )
       .map((f) => [f.key, f]),
   );
 }
@@ -1344,6 +1368,7 @@ function resolveTypedFields(
 /** English (no request locale) tail of the 400 message for a typed field. */
 function typedValueExpectation(field: InstallSetupField): string {
   if (field.type === 'boolean') return "must be 'true' or 'false'";
+  if (field.type === 'mcp_server') return 'must be the id of a connected MCP server';
   if (field.type === 'enum') {
     return `must be one of: ${(field.enum ?? []).map((o) => o.value).join(', ')}`;
   }
