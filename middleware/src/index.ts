@@ -7083,13 +7083,13 @@ async function main(): Promise<void> {
     };
     const conductorWiring = await wireConductor({
       pool: graphPool,
+      mutualGrant: discussionMutualGrant,
       // ADR 0424 §8 — the readers of the conversation a channel-triggered run
       // came from, read again at every scoped tool call.
       conversationReaders: createScopeConversationReaders({
         getRoster: (channel, conversationId, opts) => conversationRosterRegistry.getRoster(channel, conversationId, opts),
         log: (m) => console.warn(m),
       }),
-      mutualGrant: discussionMutualGrant,
       // #2090 — one reservation per conversation, shared by agent discussions
       // and native facilitations. A reservation left by a discussion whose
       // attachment is gone is stale and is taken over.

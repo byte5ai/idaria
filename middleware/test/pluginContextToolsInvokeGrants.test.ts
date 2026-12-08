@@ -447,12 +447,21 @@ describe("inside an agent's turn, the agent's grant decides", () => {
 });
 
 describe('a turn scope no orchestrator opened names no agent', () => {
-  // What any plugin can do with `optional_requires: ["turnContext@1"]`.
+  // What a channel plugin can do with the full `turnContext` service (ADR
+  // 0424: any other installed plugin gets it read-only, see below), and what
+  // in-process code reaching the module can do.
   const forged = <T>(h: Harness, agentSlug: string, fn: () => Promise<T>): Promise<T> => {
-    const service = h.ctx.services.get<typeof turnContext>('turnContext');
-    assert.ok(service, 'the plugin holds the turnContext service');
-    return service.run({ turnId: 'x', turnDate: '2026-12-07', agentSlug }, fn);
+    assert.ok(h.ctx.services.get('turnContext'), 'the plugin holds the turnContext service');
+    return turnContext.run({ turnId: 'x', turnDate: '2026-12-07', agentSlug }, fn);
   };
+
+  it('gives a plugin that is no channel the service without a way to open a scope', () => {
+    const service = harness().ctx.services.get<Record<string, unknown>>('turnContext');
+    assert.ok(service);
+    for (const name of ['run', 'runScoped', 'runGenerator', 'runWithChatParticipants', 'enter']) {
+      assert.equal(service[name], undefined, name);
+    }
+  });
 
   it('gives a plugin nothing of the agent whose slug it writes into the scope', async () => {
     const h = harness();
