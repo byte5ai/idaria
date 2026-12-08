@@ -1,10 +1,13 @@
-### Changed — `main` lands through the merge queue (ADR-0381) (2026-12-08)
+### Changed — `main` lands without "up to date" and without the merge queue (2026-12-08)
 
-Merge queue enabled 2026-12-08 (owner decision, measurement week ended early): 21 finished
-pull requests waited, 13 of them behind `main`, and landing them one update round at a time
-would have taken three to four hours. The ruleset "Protect Main" now requires the five checks
-(`middleware`, `schema`, `desktop`, both `audit` legs) without `strict` and a merge queue
-(squash, groups of 1 to 3, three groups built at a time, all-green groups only, 30-minute check
-timeout); `strict` is off in the classic branch protection, `enforce_admins` stays on. A green
-pull request is enqueued with `gh pr merge <n> --auto` instead of being updated onto `main`;
-REST `PUT …/merge` no longer applies. ADR-0381 is Accepted; AGENTS.md "Landen" follows.
+Owner decision 2026-12-08. The merge queue of ADR-0381 was switched on in the morning and off
+again in the afternoon: enqueuing works only through GraphQL, and with many parallel sessions
+every enqueue failed on GitHub's secondary GraphQL limit (no pull request entered the queue in
+two hours, while 21 finished pull requests waited, 13 of them behind `main`). The ruleset
+"Protect Main" now requires the five checks (`middleware`, `schema`, `desktop`, both `audit`
+legs) without `strict`, and `strict` is off in the classic branch protection as well;
+`enforce_admins` and the pull request requirement stay. A green, reviewed pull request is
+squash-merged over REST (`PUT …/pulls/<n>/merge` with `sha`) without updating it onto `main`.
+Accepted risk: two individually green pull requests can break `main` together (ADR-0381,
+option B); a red `push` run on `main` is fixed first. ADR-0381 stays `Proposed`; a record for
+this decision follows. AGENTS.md "Landen" follows.
