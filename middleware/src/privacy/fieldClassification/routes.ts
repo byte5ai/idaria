@@ -31,6 +31,19 @@
  *                        sample of field names, never a value)
  * GET  /bulk/preview, POST /bulk/confirm, GET /bulk/latest,
  * POST /bulk/:batchId/undo   bulk accept of the open suggestions (`bulk.ts`)
+ * GET  /declared, POST /declared/:pluginId/accept
+ *                        columns plugins declare not personal and taking a
+ *                        plugin's declaration over (ADR 0430,
+ *                        `declaredRoutes.ts`)
+ *
+ * Override (ADR 0430): a field the classifier rates `personal` takes
+ * `confirm` only with `override: true` in the body — the admin's explicit
+ * "release anyway". It writes the scoped entry like any confirm, records the
+ * decision with basis `operator_override` and an audit row
+ * `privacy.field_override` carrying the reason codes it overrode. Without
+ * the flag the confirm stays 409 `action_not_allowed` (`overridable: true`).
+ * The identity booster (C0) and a tool's `piiFields` still mask whatever the
+ * setting says.
  *
  * Only `confirm`, `revert`, `legacy/convert` and the bulk routes write
  * config (the recompute's auto-approval writes too, `autoApprovePass.ts`),
@@ -70,6 +83,14 @@ import type { PluginCatalog } from '../../plugins/manifestLoader.js';
 import { autoApproveDryRun } from './autoApprovePass.js';
 import { registerBulkRoutes } from './bulk.js';
 import {
+  declarationLookupFrom,
+  declaringPluginOf,
+  withDeclaration,
+  type DeclarationLookup,
+  type DeclaringToolSource,
+} from './declared.js';
+import { registerDeclaredRoutes } from './declaredRoutes.js';
+import {
   ConfigEditConflict,
   createNonPersonalFieldsEditor,
   type ConfigChange,
@@ -96,7 +117,7 @@ import {
   type ModelVerdictSummary,
 } from './engine.js';
 import { NON_PERSONAL_FIELDS_KEY, readNonPersonalFieldsConfig } from './guardConfig.js';
-import { baseOf, cachedVerdicts, fieldVisitorKey, liveStatus, subjectOf } from './live.js';
+import { baseOf, cachedVerdicts, fieldVisitorKey, isRatedPersonal, liveStatus, subjectOf } from './live.js';
 import { PREVIEW_LIMIT, fieldKeyOf, type RecomputeResult } from './recompute.js';
 import type { CandidateDecision, FieldCandidate, FieldClassificationStore } from './store.js';
 
@@ -104,6 +125,8 @@ export { fieldAuditTarget, liveStatus };
 
 export const FIELD_CLASSIFICATION_AUDIT_ACTION = 'privacy.field_classification';
 export const FIELD_PREVIEW_AUDIT_ACTION = 'privacy.field_preview';
+/** ADR 0430 — an admin released a field the classifier rates personal. */
+export const FIELD_OVERRIDE_AUDIT_ACTION = 'privacy.field_override';
 /** Real values shown per preview open. */
 export const ADMIN_SAMPLE_LIMIT = 10;
 /** How long `POST /recompute` waits for the pass before answering. */
@@ -122,6 +145,9 @@ export interface FieldClassificationRouteDeps {
    *  recompute's auto-approval uses, so their writes share the plugin lock).
    *  Absent → one of its own. */
   readonly editor?: NonPersonalFieldsEditor;
+  /** ADR 0430 — the kernel's tool registry, read for the columns plugins
+   *  declare not personal. Absent → no declaration is shown. */
+  readonly declaringTools?: DeclaringToolSource;
   readonly now?: () => Date;
 }
 
@@ -133,6 +159,8 @@ const listQuerySchema = z.object({
 const decisionSchema = z.object({
   action: z.enum(DECISION_ACTIONS),
   fingerprint: z.string().min(1).max(200),
+  /** ADR 0430 — release a field rated personal; only with `confirm`. */
+  override: z.literal(true).optional(),
 });
 
 const convertSchema = z.object({
@@ -157,6 +185,14 @@ const ALLOWED_ACTIONS: Readonly<Record<FieldStatus, readonly AdminDecisionAction
   auto_revoked: ['confirm', 'reject', 'keep_masked'],
 };
 
+/** Reason codes the declaration overlay adds (ADR 0430): not why a field
+ *  is rated personal, so never listed as overridden. */
+const OVERLAY_REASON_CODES: ReadonlySet<FieldReason['code']> = new Set([
+  'plugin_declared',
+  'declaration_withdrawn',
+  'operator_override',
+]);
+
 /** Statuses whose field the setting already covers. */
 const COVERED_STATUSES: ReadonlySet<FieldStatus> = new Set([
   'confirmed',
@@ -179,6 +215,11 @@ export interface FieldClassificationItem {
   /** The scoped entry a confirm writes. */
   readonly configEntry: string;
   readonly fingerprint: string;
+  /** ADR 0430 — the plugin whose tool declares this column not personal. */
+  readonly declaredBy: string | null;
+  /** ADR 0430 — the field is rated personal: `confirm` only with
+   *  `override: true` ("release anyway"). */
+  readonly overridable: boolean;
   /** `by` is the admin's e-mail (or users.id), or `system:auto-classifier`;
    *  `batchId` the bulk accept the decision belongs to. */
   readonly decision: {
@@ -218,6 +259,8 @@ function coveredField(
 export function toItem(
   candidate: FieldCandidate,
   shown: { status: FieldStatus; reasons: readonly FieldReason[] },
+  declarations?: DeclarationLookup,
+  overridable = false,
 ): FieldClassificationItem {
   return {
     id: candidate.id,
@@ -231,6 +274,8 @@ export function toItem(
     reasons: shown.reasons,
     configEntry: configEntryOf(candidate),
     fingerprint: candidate.fingerprint,
+    declaredBy: declaringPluginOf(candidate, declarations),
+    overridable,
     decision:
       candidate.decision !== null
         ? {
@@ -273,6 +318,16 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
       ...(deps.catalog !== undefined ? { catalog: deps.catalog } : {}),
     });
   const now = deps.now ?? (() => new Date());
+  const declarations: DeclarationLookup | undefined =
+    deps.declaringTools !== undefined ? declarationLookupFrom(deps.declaringTools) : undefined;
+  /** The live status with the plugin's declaration laid over (ADR 0430). */
+  const shownOf = (
+    candidate: FieldCandidate,
+    config: string | undefined,
+    verdicts: ReadonlyMap<string, ModelVerdictSummary>,
+    decision: CandidateDecision | null = candidate.decision,
+  ): { status: FieldStatus; reasons: readonly FieldReason[] } =>
+    withDeclaration(liveStatus(candidate, config, verdicts, decision), candidate, declarations, decision);
   const rawConfig = (): string | undefined =>
     readNonPersonalFieldsConfig(deps.installedRegistry, deps.catalog);
   const guard = (): PrivacyGuardService | undefined =>
@@ -330,13 +385,13 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
       let newSinceLastVisit = 0;
       const items: FieldClassificationItem[] = [];
       for (const candidate of candidates) {
-        const shown = liveStatus(candidate, config, verdicts);
+        const shown = shownOf(candidate, config, verdicts);
         counts[shown.status] += 1;
         if (isOpenStatus(shown.status) && (lastVisit === null || candidate.lastStatusChangeAt > lastVisit)) {
           newSinceLastVisit += 1;
         }
         if (parsed.data.status === undefined || parsed.data.status === shown.status) {
-          items.push(toItem(candidate, shown));
+          items.push(toItem(candidate, shown, declarations, isRatedPersonal(shown.status, candidate, verdicts)));
         }
       }
       await deps.store.markVisit(actor, now());
@@ -501,14 +556,11 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
   });
 
   // Before the `/:id/…` routes: `/bulk/preview` would match `/:id/preview`.
-  registerBulkRoutes(router, {
-    store: deps.store,
-    editor,
-    rawConfig,
-    listable,
-    recordAudit,
-    now,
-  });
+  const bulkContext = { store: deps.store, editor, rawConfig, listable, recordAudit, now };
+  registerBulkRoutes(router, bulkContext);
+  if (deps.declaringTools !== undefined && declarations !== undefined) {
+    registerDeclaredRoutes(router, { ...bulkContext, declarations, declaringTools: deps.declaringTools });
+  }
 
   router.get('/:id/preview', async (req: Request, res: Response) => {
     const id = String(req.params['id'] ?? '');
@@ -577,6 +629,11 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
       return;
     }
     const { action, fingerprint } = parsed.data;
+    const override = parsed.data.override === true;
+    if (override && action !== 'confirm') {
+      res.status(400).json({ error: 'invalid_input', detail: 'override only with confirm' });
+      return;
+    }
     try {
       const candidate = await deps.store.get(id);
       if (candidate === undefined) {
@@ -592,16 +649,23 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
         return;
       }
       const verdicts = await cachedVerdicts(deps.store, [candidate], now());
-      const shownBefore = liveStatus(candidate, rawConfig(), verdicts);
-      if (
-        !ALLOWED_ACTIONS[shownBefore.status].includes(action) ||
-        // A revoked auto-approval of a field that is personal now: only
-        // reject / keep masked, like any personal field.
-        (shownBefore.status === 'auto_revoked' &&
-          action === 'confirm' &&
-          baseOf(candidate, verdicts).status === 'personal')
-      ) {
-        res.status(409).json({ error: 'action_not_allowed', status: shownBefore.status });
+      const shownBefore = shownOf(candidate, rawConfig(), verdicts);
+      // A field rated personal: `personal`, or a revoked auto-approval of a
+      // field that is personal now. Confirm only with the override.
+      const ratedPersonal = isRatedPersonal(shownBefore.status, candidate, verdicts);
+      if (override && !ratedPersonal) {
+        res.status(409).json({ error: 'override_not_applicable', status: shownBefore.status });
+        return;
+      }
+      const allowed =
+        (override && ratedPersonal) ||
+        (ALLOWED_ACTIONS[shownBefore.status].includes(action) && !(action === 'confirm' && ratedPersonal));
+      if (!allowed) {
+        res.status(409).json({
+          error: 'action_not_allowed',
+          status: shownBefore.status,
+          ...(action === 'confirm' && ratedPersonal ? { overridable: true } : {}),
+        });
         return;
       }
 
@@ -639,8 +703,9 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
         byId: actor.id ?? null,
         byEmail: actor.email ?? null,
         at: now().toISOString(),
+        ...(override ? { basis: 'operator_override' as const } : {}),
       };
-      const shownAfter = liveStatus(candidate, rawConfig(), verdicts, decision);
+      const shownAfter = shownOf(candidate, rawConfig(), verdicts, decision);
       let saved: boolean;
       try {
         // Compare-and-set: only over the decision this request was made on —
@@ -668,14 +733,19 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
 
       await recordAudit({
         actor,
-        action: FIELD_CLASSIFICATION_AUDIT_ACTION,
+        action: override ? FIELD_OVERRIDE_AUDIT_ACTION : FIELD_CLASSIFICATION_AUDIT_ACTION,
         target: fieldAuditTarget(candidate),
         before: {
           status: shownBefore.status,
+          // The override names what it overrode: reason codes only.
+          ...(override
+            ? { reasons: shownBefore.reasons.map((r) => r.code).filter((code) => !OVERLAY_REASON_CODES.has(code)) }
+            : {}),
           ...(configChange !== undefined ? { [NON_PERSONAL_FIELDS_KEY]: configChange.before } : {}),
         },
         after: {
           decision: action,
+          ...(override ? { basis: 'operator_override' } : {}),
           status: shownAfter.status,
           fingerprint: candidate.fingerprint,
           ...(configChange !== undefined
@@ -685,7 +755,9 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
       });
 
       const updated = (await deps.store.get(id)) ?? candidate;
-      res.json({ item: toItem(updated, shownAfter) });
+      res.json({
+        item: toItem(updated, shownAfter, declarations, isRatedPersonal(shownAfter.status, updated, verdicts)),
+      });
     } catch (err) {
       if (err instanceof ConfigEditConflict) {
         res.status(409).json(err.body);

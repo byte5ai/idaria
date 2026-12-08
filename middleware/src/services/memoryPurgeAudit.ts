@@ -39,6 +39,8 @@ export interface MemoryPurgeCounts {
   datasets?: number;
   processes?: number;
   identity?: number;
+  /** ADR-0420 — rows of the operator direct-send log. */
+  directSends?: number;
   /** #1986 — generated Office/Diagram files deleted from their bucket, and
    *  the ones that should go but could not (producer inactive, delete failed). */
   generatedFiles?: number;

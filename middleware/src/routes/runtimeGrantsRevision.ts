@@ -9,7 +9,8 @@
  * is applied unchecked, as in ADR-0216, so older admin UIs keep working.
  *
  * The revision is a digest of what is on record (`GrantSnapshot`: public
- * paths, SQL ledger, TLS trust, kernel capabilities), not a stored counter.
+ * paths, SQL ledger, TLS trust, kernel capabilities, direct-message policy),
+ * not a stored counter.
  * ADR-0277 turned a content hash down for agent config because of its
  * read-then-write window; here that window is closed by the one-consent-
  * change-per-plugin lock (`consentInFlight` in runtimeGrants.ts), which holds
@@ -27,6 +28,10 @@ export interface RevisionedGrants {
   readonly sql: { readonly ledger: string } | null;
   readonly tls_trust?: readonly { readonly host: string; readonly fingerprints: readonly string[] }[];
   readonly kernel_capabilities?: readonly string[];
+  /** ADR-0420 — the direct-message policy on record (snake_case view). */
+  readonly direct_messages?: unknown;
+  /** ADR-0418 — MCP grants with a tool list. */
+  readonly mcp_tools?: readonly { readonly server_id: string; readonly tools: readonly string[] }[];
 }
 
 const REVISION_LENGTH = 16;
@@ -41,6 +46,18 @@ export function grantsRevision(snapshot: RevisionedGrants): string {
       .map((entry) => ({ host: entry.host, fingerprints: [...entry.fingerprints].sort() }))
       .sort((a, b) => a.host.localeCompare(b.host)),
     kernel_capabilities: [...(snapshot.kernel_capabilities ?? [])].sort(),
+    // Absent keeps the canonical form (and so the revision) of plugins
+    // without a direct-message grant as it was.
+    ...(snapshot.direct_messages !== undefined ? { direct_messages: snapshot.direct_messages } : {}),
+    // Only when present, so the revision of a plugin without MCP grants is
+    // the one it had before ADR-0418.
+    ...((snapshot.mcp_tools ?? []).length > 0
+      ? {
+          mcp_tools: [...(snapshot.mcp_tools ?? [])]
+            .map((g) => ({ server_id: g.server_id, tools: [...g.tools].sort() }))
+            .sort((a, b) => a.server_id.localeCompare(b.server_id)),
+        }
+      : {}),
   });
   return createHash('sha256').update(canonical, 'utf8').digest('hex').slice(0, REVISION_LENGTH);
 }
