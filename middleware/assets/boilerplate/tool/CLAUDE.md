@@ -95,12 +95,10 @@ Grenzen wie für `integration` (dort ausführlicher):
   (`session`, `teams-sso`, nie mit `body: 'raw'`), feiner im Handler mit
   `requireRouteScope(req, id)` bzw. `routeScopeGuard(id)`; Tool
   `ctx.tools.register(spec, handler, { accessScope })`. **Ein Feature-Test:**
-  beides nur registrieren, wenn `ctx.accessScopes` vorhanden ist. Der Kernel
-  prüft Routen-Scopes schon, Tool-Scopes lehnt er noch ab und veröffentlicht
-  `ctx.accessScopes` erst, wenn er beide prüft; bis dahin registriert ein
-  Plugin, das dem Test folgt, keins von beiden. `compat.core` auf
-  `>=1.126.0` (ein Kernel ohne die jeweilige Prüfung lehnt die Registrierung
-  ab, die Aktivierung scheitert sichtbar).
+  beides nur registrieren, wenn `ctx.accessScopes` vorhanden ist (ein Kernel,
+  der Routen und Tools prüft, plugin-api ab 1.127.0). `compat.core` auf
+  `>=1.127.0`; ein älterer Kernel ab 1.126.0 lehnt die Registrierung ab, die
+  Aktivierung scheitert sichtbar.
   Wer Zugriff bekommt, bindet der Betreiber; das Plugin nennt nie Personen.
   Administratoren halten jeden Scope. In einem unbeaufsichtigten Lauf
   (Routine, Trigger, Workflow, API-Key) muss der Urheber des Laufs den Scope

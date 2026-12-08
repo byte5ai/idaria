@@ -429,12 +429,10 @@ ohne Scope `403 access.scope_required`; der Handler liest den Aufrufer aus
 Administratoren halten jeden Scope; auf einer `'session'`-Route schränkt ein
 Scope deshalb heute nichts ein, auf einem Teams-Tab schon. **Ein
 Feature-Test:** eine Route mit Scope nur registrieren, wenn `ctx.accessScopes`
-vorhanden ist. Dieser Kernel prüft Routen-Scopes schon, veröffentlicht
-`ctx.accessScopes` aber erst mit der Prüfung der Tool-Scopes; bis dahin
-registriert ein Plugin, das dem Test folgt, keine Scope-Route und liefert eine
-Seite mit Daten, die nicht jedes Tenant-Mitglied sehen darf, nicht als
-Teams-Tab aus. `compat.core` auf `>=1.126.0`: ein Kernel ohne die Prüfung
-lehnt die Registrierung ab, die Aktivierung scheitert sichtbar.
+vorhanden ist (Kernel mit plugin-api ab 1.127.0); sonst keine Seite mit Daten,
+die nicht jedes Tenant-Mitglied sehen darf, als Teams-Tab ausliefern.
+`compat.core` auf `>=1.127.0`: ein älterer Kernel ab 1.126.0 lehnt die
+Registrierung ab, die Aktivierung scheitert sichtbar.
 
 > **Richtung der Prüfung:** Das **registrierte Prefix** muss **innerhalb** eines
 > deklarierten Pfads liegen — nicht umgekehrt. `public_paths:

@@ -2040,12 +2040,28 @@ Not part of this change: channel-teams still uses its own copy of the verifier
 "Expose an API" setup (`access_as_user` scope, Teams client pre-authorization)
 on the bot's app registration.
 
-## 5b-1a. Access scopes for plugin routes and tools (ADR-0424; routes enforced, tools follow)
+## 5b-1a. Access scopes for plugin routes and tools (ADR-0424; enforced)
 
-Decided, with the types in `@idaria/plugin-api` 1.126.0. The kernel enforces route scopes
-(declaration, bindings, the caller on the request, the check in the route stack); tool scopes
-and `ctx.accessScopes` follow in a second kernel change, and until then a tool registration
-that names a scope is refused.
+Decided, with the types in `@idaria/plugin-api` 1.126.0. The kernel enforces route scopes and
+tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin-api
+1.127.0.
+
+- **Tools, one call site.** The tool registry stores only a checking wrapper for a tool
+  registered with a scope (`harness-orchestrator/src/toolAccessScope.ts`); every path that
+  takes a handler from the registry runs the check. Whom a call is for comes from the kernel's
+  agent-turn record or from a run a kernel entry point stated (routine, trigger, workflow,
+  channel-triggered run, API key), never from the plugin. An unattended run needs an originator
+  who holds the scope now, recorded at creation (`routines.originator`,
+  `agent_triggers.originator`, `conductor_workflow_versions.published_by`, the key's account
+  id), and writes `access_scope.unattended_use` before the handler; a trigger fired by an
+  event carries no originator. A Teams participant is an administrator only with the tenant
+  the Teams channel verified for the activity (`TurnOrigin.entraTenantId`).
+- **Results keep the scope.** The wrapper adds an `access_scope` discretion label to the turn.
+  People and other agents get it only when every recipient holds the scope (an unattended
+  run's fixed destination excepted); every plugin and MCP tool call with such a label in the
+  turn is an egress and passes only into a tool of the declaring plugin registered with the
+  same scope; an orphaned label reaches administrators only; a scoped turn is stored in the
+  knowledge graph as session continuity only.
 
 - **Where it is enforced today.** `accessScopes/routeAccess.ts` states the caller and checks a
   route's scope after authentication and before the route's body parser and handler (the
@@ -2081,10 +2097,9 @@ that names a scope is refused.
   token, and without a directory source for the tenant there is none); readers the kernel cannot
   establish do not run a scoped tool, also when the operator switched the audience floor off;
   `requireRouteScope` refuses when the host stated no caller; a scope the installed manifest
-  does not declare fails the registration; and until tool checks exist the kernel refuses a
-  tool registration that names a scope (`platform/accessScopeRegistration.ts`).
-- **Known gap (fail closed).** The tenant of the Teams activity is not yet part of a turn's
-  input, so a Teams participant is never an administrator in a turn check until it is.
+  does not declare fails the registration (`platform/accessScopeRegistration.ts`).
+- **Known gap (fail closed).** Until the Teams channel states `TurnOrigin.entraTenantId`, a
+  Teams participant is never an administrator in a turn check.
 - **One call site for a scoped tool.** The kernel calls the handler from one function at the
   tool registry, which checks first, so the model's tool loop, `ctx.tools.invoke`, the tool
   servers, workflow steps and helpers cannot differ. A call with nobody on record (a plugin

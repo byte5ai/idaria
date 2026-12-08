@@ -5730,9 +5730,46 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
   Plugin-Route (`/p/<id>/ui/` bzw. ein `/p/…`-Href) einen Scope braucht, den der
   Aufrufer nicht hält; `GET /api/v1/auth/me` liefert `access_scopes`
   (`plugin`, `scope`, `via`).
-- **Noch nicht:** Tool-Scopes (`accessScope`) lehnt der Kernel weiter ab, und
-  `ctx.accessScopes` wird nicht veröffentlicht; beides kommt mit Kernel-Teil 2
-  (§13).
+- **Tools:** siehe „Zugriffsbereiche an Tool-Aufrufen“.
+
+### Zugriffsbereiche an Tool-Aufrufen (ADR 0424, Kernel-Teil 2)
+
+- **Ein Prüfpunkt:** `NativeToolRegistry` speichert für ein Tool mit `accessScope`
+  nur den Wrapper `scopedToolHandler` (`harness-orchestrator/src/toolAccessScope.ts`);
+  jeder Weg, der den Handler aus der Registry holt (Modell-Schleife, CLI-Loopback,
+  Public-MCP, `ctx.tools.invoke`, Conductor-Aktion, Trigger-Datenaktion), läuft
+  durch `checkToolAccessScope`. Ablehnung = fester Satz als Tool-Ergebnis
+  (`ACCESS_SCOPE_TOOL_REFUSAL`), Grund ins Server-Log.
+- **Für wen** (`callAudience.ts`, `turnCallAudience.ts`): beim Öffnen des
+  Agent-Turns (`openAgentTurn(…, callAudience)`, CLI: `publishAgentTurnAccess`)
+  — Web-Konto; 1:1-Absender; sonst das vollständige Roster (`completeRoster`),
+  je Aufruf neu gelesen; Konsultation erbt; API-Key-Turn = unbeaufsichtigt
+  `api_key`. Einstiegspunkte geben ihren Lauf an (`runWithCallAudience`):
+  Routine `schedule` (Urheber `routines.originator`, Routinen-Migration 0014),
+  Trigger `trigger` (`agent_triggers.originator`, Migration 0147; `on_event`
+  ohne Urheber), Conductor `workflow` (Urheber `published_by`, gesetzt beim
+  Publish) bzw. kanal-ausgelöst = Leser des Gesprächs je Aufruf über das
+  Roster (`accessScopes/conversationReaders.ts`), Public-MCP über
+  `currentDispatchCaller().principalKind === 'api_key'`. Ohne Datensatz:
+  `unattributed`.
+- **Kernel-Antworten** (`accessScopes/toolAuthority.ts`, installiert per
+  `setToolAccessAuthority`): Konto = Admin, wenn aktiv und Allow-List (Entra);
+  Teams-Teilnehmer = Admin per OID nur mit `TurnOrigin.entraTenantId`
+  (channel-sdk 0.3.30, nur von `teams`-Origins); API-Key-Urheber über die
+  Konto-Id im Key-Record. `access_scope.unattended_use` vor dem Handler, je Lauf
+  und Scope, Akteur `system:access-scope`; ohne Audit-Speicher Ablehnung.
+- **Ergebnis-Label (P1):** der Wrapper hängt `access_scope` an das Turn-Label-Set.
+  Flow-Regel (`discretion/flowRule.ts`): an Personen/Agenten nur, wenn alle
+  Empfänger den Scope halten (`scopeEgressFor`); im unbeaufsichtigten Lauf ist
+  das vom Urheber festgelegte Ziel frei; jeder Plugin-/MCP-Tool-Aufruf (auch
+  CLI-Loopback und `ctx.tools.invoke`) passiert nur zurück in ein Tool mit
+  demselben Scope; ein verwaistes Label erreicht nur Admins. Turn-Records,
+  Memorables, Memory-Dateien und Prozess-Memory tragen das Label über das
+  vorhandene Label-Set; ein Turn mit Scope-Label wird im KG nur als
+  Session-Kontinuität gespeichert (`tailOnly`, keine Entitäten).
+- **Fassade:** `ctx.accessScopes` (`accessScopes/facade.ts`) mit genau
+  `routeCallerHolds` (liest den kernel-eigenen Request-Datensatz) und
+  `turnAudienceHolds`; nur für Plugins mit deklariertem Scope.
 
 ### Plugin-Grenze, Modell-Gateway, Netz-Sandbox — Routen (Epic #2042 S3a)
 
@@ -8129,7 +8166,7 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 
 ## 13. Offene Roadmap
 
-- **Zugriffsbereiche für Plugin-Routen und Tools (ADR 0424) — Routen geprüft, Tools offen:**
+- **Zugriffsbereiche für Plugin-Routen und Tools (ADR 0424) — Routen und Tools geprüft, Reste offen:**
   `@idaria/plugin-api` 1.126.0 enthält den Vertrag. Der Kernel liest die Deklaration, bindet
   auf der Consent-Fläche, setzt `req.idariaCaller` und prüft Routen-Scopes (Abschnitt
   „Zugriffsbereiche an Plugin-Routen“). Tool-Registrierungen mit `accessScope` lehnt er weiter
