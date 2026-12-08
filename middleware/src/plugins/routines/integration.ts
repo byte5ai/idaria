@@ -4,6 +4,7 @@ import {
   type RoutinesIntegration,
 } from '@idaria/plugin-api';
 
+import { thrownChannelErrorText } from '../../channels/channelErrorText.js';
 import type { RoutinesHandle } from './initRoutines.js';
 import { createProactiveSender } from './genericProactiveSender.js';
 import type { ManageRoutineContext } from './manageRoutineTool.js';
@@ -96,16 +97,27 @@ export function createRoutinesIntegration(
     publishProactiveSend(channel, send) {
       return handle.senderRegistry.register(
         createProactiveSender(channel, async (ref, msg, routine) => {
-          await send(
-            ref,
-            {
-              text: msg.text,
-              ...(msg.speaker !== undefined ? { speaker: msg.speaker } : {}),
-              ...(msg.cardBody !== undefined ? { cardBody: msg.cardBody } : {}),
-              ...(msg.approval !== undefined ? { approval: msg.approval } : {}),
-            },
-            routine,
-          );
+          try {
+            await send(
+              ref,
+              {
+                text: msg.text,
+                ...(msg.speaker !== undefined ? { speaker: msg.speaker } : {}),
+                ...(msg.cardBody !== undefined ? { cardBody: msg.cardBody } : {}),
+                ...(msg.approval !== undefined ? { approval: msg.approval } : {}),
+              },
+              routine,
+            );
+          } catch (err) {
+            // ADR-0406 — a channel plugin's throw becomes a routine's
+            // `last_run_error`, a trigger's error and a model's tool result;
+            // only the kernel's sentence goes there, the original to the log.
+            // `cause` keeps the original for server-side diagnosis; every reader of a
+            // run error takes `message` only (`errMsg`, the trigger chain).
+            throw new Error(thrownChannelErrorText(err, { channelType: channel, operation: 'proactive send' }, (line) => console.warn(line)), {
+              cause: err,
+            });
+          }
         }),
       );
     },

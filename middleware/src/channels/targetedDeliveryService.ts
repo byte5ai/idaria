@@ -17,6 +17,7 @@ import type {
 import { parsePrincipal } from '@idaria/channel-sdk';
 import { SYSTEM_SPEAKER } from '@idaria/plugin-api';
 
+import { boundUnreachableOutcome, thrownChannelErrorText } from './channelErrorText.js';
 import { sendDirectAsOwnIdentity } from './ownIdentityDirectSend.js';
 import type { OwnIdentityDeps } from './ownIdentitySend.js';
 import type { TargetedSendRegistry } from './targetedSendRegistry.js';
@@ -95,17 +96,21 @@ export function createTargetedDeliveryService(deps: {
       try {
         // Spec 2042 INV-4: the channel's shared bot is no agent; what it
         // posts for a plugin is from `system`.
-        outcome = await provider.sendToUser(
-          { principalId, ...(conversationRef !== undefined ? { conversationRef } : {}) },
-          { ...message, speaker: SYSTEM_SPEAKER },
+        outcome = boundUnreachableOutcome(
+          await provider.sendToUser(
+            { principalId, ...(conversationRef !== undefined ? { conversationRef } : {}) },
+            { ...message, speaker: SYSTEM_SPEAKER },
+          ),
+          { channelType, operation: 'targeted send' },
+          log,
         );
       } catch (err) {
         // Providers should RETURN unreachability; a throw is still confined to
-        // this holder so the remaining fan-out continues.
+        // this holder so the remaining fan-out continues. ADR-0406: never quoted.
         outcome = {
           outcome: 'unreachable',
           code: 'channel_error',
-          message: err instanceof Error ? err.message : String(err),
+          message: thrownChannelErrorText(err, { channelType, operation: `targeted send to '${principalId}'` }, log),
         };
       }
       deliveries.push({ principalId, outcome });
@@ -182,6 +187,8 @@ export function createTargetedDeliveryService(deps: {
       try {
         lookup = await deps.resolveRoleHolders(principal.roleKey);
       } catch (err) {
+        // ADR-0406 — a role source is a plugin; its error goes to the log only.
+        log(`[channels] role '${principal.roleKey}' resolution failed: ${err instanceof Error ? err.message : String(err)}`);
         return {
           principal,
           resolution: { kind: 'role', holders: [], partial: true },
@@ -189,7 +196,7 @@ export function createTargetedDeliveryService(deps: {
           diagnostics: [
             {
               code: 'role_resolution_unavailable',
-              message: `role '${principal.roleKey}' resolution failed: ${err instanceof Error ? err.message : String(err)}`,
+              message: `role '${principal.roleKey}' resolution failed; the server log has the details`,
             },
           ],
         };

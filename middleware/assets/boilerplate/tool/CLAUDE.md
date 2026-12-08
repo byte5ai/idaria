@@ -64,6 +64,13 @@ Namen, E-Mail, Telefon o. Ä. deklarieren. Was
 ein Agent über das Plugin weiß, steht in den Tool-Beschreibungen und im
 `playbook:` (wann nutzen, wofür nicht).
 
+**Fehlertext:** Ein Tool, das scheitert, wirft oder gibt `Error: …` zurück; der
+Kernel hält geworfenen Text zurück und schwärzt zurückgegebenen (ADR 0078). In
+ein strukturiertes Ergebnis (`message`, `detail`) gehört ein stabiler `code`
+und ein fester, selbst geschriebener Satz, nie `err.message` oder ein
+Antwort-Body einer Fremd-API; das Original geht ins Log (`ctx.log`). Für
+Kanal-Plugins ist das Vertrag (ADR 0406).
+
 ## Kernel-Services und Speicher
 
 Ein Tool-Plugin braucht selten Kernel-Services. Wenn doch, gelten dieselben

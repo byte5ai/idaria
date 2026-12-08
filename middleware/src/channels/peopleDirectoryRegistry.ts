@@ -11,6 +11,8 @@
 import { canonicalizePrincipalRef } from '@idaria/channel-sdk';
 import type { PeopleDirectoryEntry, PeopleDirectoryLookup, PeopleDirectoryProvider } from '@idaria/channel-sdk';
 
+import { boundChannelErrorText } from './channelErrorText.js';
+
 /** A directory hit annotated with the channel it came from. */
 export interface PeopleSearchHit extends PeopleDirectoryEntry {
   readonly channelType: string;
@@ -124,16 +126,24 @@ export class PeopleDirectoryRegistry {
       const answer: unknown = await Promise.race([provider.search(query, { limit }), deadline]);
       // A malformed answer (not an object, unknown outcome, non-array people) is a broken
       // source — reported as unavailable so it marks the result partial, never as "nobody".
-      return isWellFormedLookup(answer)
-        ? answer
-        : { outcome: 'unavailable', code: 'source_error', message: 'provider returned a malformed lookup' };
+      if (!isWellFormedLookup(answer)) {
+        return { outcome: 'unavailable', code: 'source_error', message: 'provider returned a malformed lookup' };
+      }
+      if (answer.outcome !== 'unavailable') return answer;
+      // ADR-0406 — the source's sentence is bounded before a caller reads it.
+      return {
+        ...answer,
+        message: boundChannelErrorText(answer.message, answer.code, { channelType: provider.channelType, operation: 'people search' }, (line) =>
+          this.log(line),
+        ),
+      };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.log(`peopleDirectoryRegistry: ${provider.channelType} search FAILED — treating as unavailable`, {
         channelType: provider.channelType,
         error: message,
       });
-      return { outcome: 'unavailable', code: 'source_error', message };
+      return { outcome: 'unavailable', code: 'source_error', message: `the '${provider.channelType}' people search failed; the server log has the details` };
     } finally {
       if (timer) clearTimeout(timer);
     }

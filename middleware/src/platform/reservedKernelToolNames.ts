@@ -11,6 +11,14 @@
  * Only the bundled module that provides such a tool by design registers its
  * name ({@link BUNDLED_KERNEL_TOOL_PROVIDERS}). "Bundled" is the catalogue
  * origin, as for the services the kernel decides by (`isBundledOnlyServiceName`).
+ *
+ * #2554 — the kernel also builds tool names at runtime and registers them
+ * under the same rule (a taken name is skipped): the helper tools `ask_<slug>`
+ * with their deferred `ask_<slug>_start` / `_status` / `_list`
+ * (`helperToolName`, `createLongRunningSubAgentTool`) and the MCP tools
+ * `mcp__<server>__<tool>` (`mcpNativeToolName`). Which names exist depends on
+ * the agents and MCP servers of the moment, so these are reserved by shape
+ * ({@link RESERVED_KERNEL_TOOL_NAME_PREFIXES}), for every plugin.
  */
 
 import {
@@ -40,8 +48,19 @@ export const BUNDLED_KERNEL_TOOL_PROVIDERS: ReadonlyMap<string, ReadonlySet<stri
   ...[...PLUGIN_PROVIDED_EXEMPT_TOOLS].map(([name, provider]): [string, ReadonlySet<string>] => [name, new Set([provider])]),
 ]);
 
+/**
+ * #2554 — prefixes of the tool names the kernel builds at runtime: helper
+ * tools (`ask_`) and MCP tools (`mcp__`). No bundled module provides one, so
+ * no plugin may register a name of this shape.
+ */
+export const RESERVED_KERNEL_TOOL_NAME_PREFIXES: readonly string[] = ['ask_', 'mcp__'];
+
 export function isReservedKernelToolName(name: string): boolean {
-  return RESERVED_KERNEL_TOOL_NAMES.has(name);
+  return (
+    RESERVED_KERNEL_TOOL_NAMES.has(name) ||
+    // a name that is not a string is the registry's to refuse, not a crash here
+    (typeof name === 'string' && RESERVED_KERNEL_TOOL_NAME_PREFIXES.some((prefix) => name.startsWith(prefix)))
+  );
 }
 
 export type ToolRegistrationMethod = 'register' | 'registerHandler';

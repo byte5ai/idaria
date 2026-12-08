@@ -59,7 +59,9 @@ export type CoInviteOutcome =
    * operator-readable and carries no secret.
    */
   | { readonly status: 'needs_human'; readonly detail?: string; readonly inviteUrl?: string }
-  /** The attempt failed (missing permission, platform error). No secret in `detail`. */
+  /** The attempt failed (missing permission, platform error). No secret in
+   *  `detail`: a fixed sentence of the plugin, never the text of a platform
+   *  error or a response body (ADR-0406). */
   | { readonly status: 'failed'; readonly detail: string };
 
 /** What the platform did with a request to take a bot out again. Returned, never thrown. */

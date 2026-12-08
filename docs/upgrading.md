@@ -384,6 +384,19 @@ the call ([ADR-0393](adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md)).
   (`ServiceNotDeclaredError`). Register tools with `ctx.tools.register`.
 - No migration, no new environment variable.
 
+## Next release — helper and MCP tool names are reserved (#2554)
+
+- **Plugin authors.** `ctx.tools.register` and `ctx.tools.registerHandler` also refuse every name
+  that starts with `ask_` (the kernel's helper tools) or `mcp__` (MCP tools), for bundled modules
+  too; the activation fails with `ReservedKernelToolNameError`, and the Builder refuses such an
+  id in a spec. Rename the tool; no plugin in the idaria repositories is affected.
+- **Channel plugins (ADR 0406).** The kernel bounds the failure text a channel plugin returns
+  (one line, 300 characters, withheld when it looks like a raw error or carries a URL), keeps
+  only lower-snake-case codes and never quotes a provider that throws. Return a stable `code`
+  and a fixed sentence; log the original. `@idaria/channel-sdk` 0.3.29 adds the optional
+  `ConversationRoster.statusCode`.
+- No migration, no new environment variable.
+
 ## Next release — kernel tool names are reserved (#2511)
 
 - **Plugin authors.** `ctx.tools.register` and `ctx.tools.registerHandler` refuse a name the

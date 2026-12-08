@@ -148,9 +148,12 @@ function nameOf(ref: ChannelUserRef): string | null {
   return ref.displayName?.trim() || null;
 }
 
+/** The kernel's own timeout on a roster read; its text may be shown. */
+class RosterTimeout extends Error {}
+
 function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`no answer within ${String(ms)} ms`)), ms);
+    const timer = setTimeout(() => reject(new RosterTimeout(`no answer within ${String(ms)} ms`)), ms);
     work.then(
       (value) => {
         clearTimeout(timer);
@@ -497,13 +500,18 @@ export class RoomAccess {
       // through the channel's default identity.
       if (roster === undefined && options.orDefaultIdentity) roster = await read({ fresh: true });
     } catch (err) {
-      return { ok: false, detail: `the roster could not be read: ${err instanceof Error ? err.message : String(err)}` };
+      // ADR-0406 — a provider's error is logged, never quoted (a timeout is the kernel's own).
+      this.deps.log?.(`[room-access] roster read for ${place.channelType}/${place.conversationId} failed: ${err instanceof Error ? err.message : String(err)}`);
+      if (err instanceof RosterTimeout) return { ok: false, detail: `the roster could not be read: ${err.message}` };
+      return { ok: false, detail: 'the roster could not be read; the server log has the details' };
     }
     if (!roster) return { ok: false, detail: 'the channel gave no roster for this room' };
     const status = rosterStatusOf(roster);
     if (status !== 'complete') {
+      // The registry bounded `statusDetail` already (ADR-0406); the code names the class.
       const why = roster.statusDetail?.trim();
-      return { ok: false, detail: `the roster is ${status}${why ? `: ${why.slice(0, 200)}` : ''}` };
+      const code = roster.statusCode !== undefined ? ` (${roster.statusCode})` : '';
+      return { ok: false, detail: `the roster is ${status}${code}${why ? `: ${why}` : ''}` };
     }
     const people: RosterPerson[] = [];
     for (const participant of roster.participants) {

@@ -465,7 +465,9 @@ describe('team co-invitation', () => {
     });
     await t.coInvite.onBotAdded(botAdded('bot:mgmt'));
     assert.equal(t.statusOf('management', 'accounting'), 'failed');
-    assert.equal(t.records.get('management>accounting')?.detail, 'platform said no');
+    // ADR-0406 — a throw is never quoted; the kernel's own timeout text is.
+    assert.doesNotMatch(t.records.get('management>accounting')?.detail ?? '', /platform said no/);
+    assert.match(t.records.get('management>accounting')?.detail ?? '', /the 'testchat' channel plugin failed/);
     assert.equal(t.statusOf('management', 'hr'), 'failed');
     assert.match(t.records.get('management>hr')?.detail ?? '', /no answer within/);
   });

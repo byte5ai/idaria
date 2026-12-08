@@ -29,6 +29,12 @@ import type {
   SessionEventRecord,
 } from '@idaria/plugin-api';
 
+import {
+  boundChannelErrorCode,
+  boundChannelErrorText,
+  boundReadinessReport,
+  thrownChannelErrorText,
+} from '../channelErrorText.js';
 import type { MessageSubscription } from '../conversationMessages/store.js';
 import type { ChannelProviderRegistry } from './providerRegistry.js';
 
@@ -105,14 +111,16 @@ export class SessionCapabilityHub {
   ): Promise<ChannelReadinessReport | undefined> {
     const provider = this.deps.readiness.get(channelType);
     if (!provider) return undefined;
+    const source = { channelType, operation: 'readiness check' };
     try {
-      const report = await provider.check(conversationId, { asChannelKey: channelKey });
+      const raw: unknown = await provider.check(conversationId, { asChannelKey: channelKey });
+      // ADR-0406 — bounded once here, for every reader (sessionCapabilities@1,
+      // the scoped readiness check, the conversation-message hub).
+      const report = boundReadinessReport(raw, source, this.log);
       this.logRefusal(channelType, conversationId, channelKey, report);
       return report;
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      this.log(`[readiness] ${channelType} check for ${conversationId} threw: ${message}`);
-      return notReady('graph_error', `the readiness check failed: ${message}`);
+      return notReady('graph_error', thrownChannelErrorText(err, source, this.log));
     }
   }
 
@@ -184,12 +192,15 @@ export class SessionCapabilityHub {
         message: `channel '${request.channelType}' offers no consent repair`,
       };
     }
+    const source = { channelType: request.channelType, operation: 'consent repair' };
     try {
-      return await provider.repairConsent(request.conversationId, { asChannelKey: identity.channelKey });
+      const outcome = await provider.repairConsent(request.conversationId, { asChannelKey: identity.channelKey });
+      if (outcome?.outcome !== 'failed') return outcome;
+      // ADR-0406 — the plugin's failure text is bounded before anyone reads it.
+      const code = boundChannelErrorCode(outcome.code);
+      return { outcome: 'failed', code, message: boundChannelErrorText(outcome.message, code, source, this.log) };
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      this.log(`[readiness] ${request.channelType} consent repair for ${request.conversationId} threw: ${message}`);
-      return { outcome: 'failed', code: 'graph_error', message };
+      return { outcome: 'failed', code: 'graph_error', message: thrownChannelErrorText(err, source, this.log) };
     }
   }
 

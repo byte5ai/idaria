@@ -29,6 +29,7 @@ import type {
 } from '@idaria/plugin-api';
 
 import type { ConversationMessageHub } from './conversationMessages/hub.js';
+import { thrownChannelErrorText } from './channelErrorText.js';
 import type { ConversationSendInput, ConversationSendService } from './conversationSendService.js';
 
 type Unreachable = Extract<ScopedSendOutcome, { outcome: 'unreachable' }>;
@@ -301,9 +302,9 @@ export function createScopedSendService(deps: ScopedSendServiceDeps): ScopedConv
         });
         return { outcome: 'checked', report, authorizationId: granted.authorizationId };
       } catch (err) {
-        return refusal('channel_error', err instanceof Error ? err.message : String(err), {
-          authorizationId: granted.authorizationId,
-        });
+        // ADR-0406 — a readiness check that throws is logged, never quoted.
+        const message = thrownChannelErrorText(err, { channelType: request.channelType, operation: 'readiness check' }, log);
+        return refusal('channel_error', message, { authorizationId: granted.authorizationId });
       }
     },
   };

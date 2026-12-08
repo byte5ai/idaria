@@ -10,6 +10,15 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 1.121.1 — 2026-12-08
+
+Documentation only. ADR 0406: `CardUpdateOutcome` states what a channel plugin puts into an
+`unreachable` answer (a stable lower-snake-case `code`, a fixed sentence it wrote, never text of
+the platform's error); `ConversationSendOutcome` and `TargetedSendDeliveryOutcome` state what the
+kernel hands back (bounded plugin sentence or the kernel's own, a throw never quoted). #2511 and
+#2554: `ToolsAccessor.register` names the tool names the kernel refuses (its own tools, every
+`ask_` and `mcp__` name, the tools bundled modules provide). No type changes.
+
 ## 1.121.0 — 2026-12-07
 
 Additive (ADR 0405 decision 2): two symbols move here from `@idaria/diagrams`, a kernel

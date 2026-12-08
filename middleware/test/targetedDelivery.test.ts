@@ -162,6 +162,8 @@ describe('targeted delivery — role principal (late-bound fan-out, no quorum)',
     const { service } = harness({ resolverError: new Error('graph down') });
     const report = await service.sendToPrincipal({ channelType: 'teams', principal: 'role:management', message: { text: 'x' } });
     assert.equal(report.diagnostics[0]?.code, 'role_resolution_unavailable');
-    assert.ok(report.diagnostics[0]?.message.includes('graph down'));
+    // ADR-0406 — the source's error text goes to the log, not into the report.
+    assert.ok(!report.diagnostics[0]?.message.includes('graph down'));
+    assert.match(report.diagnostics[0]?.message ?? '', /the server log has the details/);
   });
 });
