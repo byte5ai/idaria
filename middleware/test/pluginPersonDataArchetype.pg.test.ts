@@ -11,7 +11,7 @@ import { archetypeDatabaseNames, createArchetypeDatabase } from '../src/platform
 import { createPersonDataDeclarationStore } from '../src/platform/personDataDeclarationStore.js';
 import { buildPersonValueSets } from '../src/services/personIdentityValues.js';
 import { createPluginPersonDataLayer } from '../src/services/pluginPersonDataPurge.js';
-import { probePgTest } from './_helpers/pgTestDb.js';
+import { endAndDisconnect, probePgTest } from './_helpers/pgTestDb.js';
 
 /**
  * ADR 0426 × ADR 0166 on real Postgres: a plugin that owns its database keeps
@@ -114,8 +114,11 @@ describe('plugin person data in an own database (ADR 0426, ADR 0166) with a non-
   });
 
   after(async () => {
-    await admin?.end();
-    await owner?.end();
+    // Wait until the sessions are gone: the forced drop below would otherwise
+    // terminate one still closing, and its FATAL reaches the pool as an
+    // unhandled 'error' (an uncaught exception after the last test).
+    if (admin) await endAndDisconnect(admin);
+    if (owner) await endAndDisconnect(owner);
     await superuser.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
     for (const role of [NAMES.runtimeRole, NAMES.migrationRole, adminRole]) {
       await superuser.query(`DROP ROLE IF EXISTS ${role}`).catch(() => undefined);
