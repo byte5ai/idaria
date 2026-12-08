@@ -9304,7 +9304,39 @@ A `workflow` trigger lets the end of one run start another workflow
   commit and the hook starts nothing (version 1). A cycle or depth hit evaluated twice in the
   double `notifyRunEnded` race counts twice on the incident.
 
-## 10zi. The user purge runs SQL from plugin declarations (ADR-0426, 2026-12-08)
+## 10zi. An agent can keep uploads from its model (ADR-0433, 2026-12-08)
+
+`agents.upload_ingest` (migration 0143, `on` by default) is read when a turn's message arrives
+(`uploadIngest.ts`, the outermost layer of an agent's chat agent, around fast lane, verifier,
+identity guard and the CLI runtime) and recorded for the turn in a module-private store. No
+database means no setting (`on`); a failing read means `off`. With `off`:
+
+- The message the turn runs on has no `[attachments-info]` block (cut by the builder's shape, in
+  the message and in earlier turns, also when the channel stated no file), no inline or URL-only
+  attachments, and one `[file received: #n, type, size]` line per file: no name, key or link.
+- The ingest binds stored uploads to the conversation (plugins read them through
+  `turnUploads@1`), marks the binding `withheld_from_models` and reads, extracts, transcribes and
+  imports nothing. The guarded attachment reader refuses every key and URL on such a turn and a
+  marked binding on every turn of every agent (a second agent of the room included).
+- `read_attachment` and `transcribe_recording` are not offered and answer a fixed sentence in
+  their handlers (every dispatcher that runs inside the turn: loop, helper, CLI).
+- The turn's system hint tells the model it cannot see files; the two standing rules about the
+  block and about storage keys in memory are left out. The run trace counts the withheld files
+  (`uploadsWithheldFromModel`).
+- Operator route `GET/PUT /api/v1/operator/agents/:slug/upload-ingest` (own revision resource
+  `upload_ingest`, audit `agent.upload_ingest_change`, `[security-audit]` line).
+- The instruction travels as `fixedSystemHint`, so the CLI runtime gets it too. A member's turn
+  inside a lead's `off` turn stays `off`. A turn with stored uploads is never answered by the fast
+  lane (it would skip the binding and the mark). The mark is written with the binding row.
+- **Not yet (follow-up of the same ADR):** tool servers outside a turn (public MCP), routine turns
+  that call `runTurn` directly (they carry no uploads), `render_diagram` reading
+  `teams-attachments/` keys straight from the store (output goes to Kroki and the person, not to a
+  model), the verifier's correction prompt still naming the block (static prose), the name net for
+  tool results, the setting in the channel adapter's agent resolution, template export, the
+  channel-teams copy of the block builder, `requires_upload_ingest_off`/`model_ingest_on` in
+  `turnUploads@1` (after #2649).
+
+## 10zj. The user purge runs SQL from plugin declarations (ADR-0426, 2026-12-08)
 
 The user purge (ADR-0186) reaches plugin data through `permissions.sql.tables` and
 `permissions.memory.person_paths`. The kernel builds `SELECT count`, `DELETE` and `UPDATE`

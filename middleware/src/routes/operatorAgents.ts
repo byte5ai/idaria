@@ -25,6 +25,7 @@ import {
   mcpToolNameFromRef,
   type AgentGraphStore,
   AGENT_TO_AGENT_MODES,
+  UPLOAD_INGEST_VALUES,
   archetypeOmits,
   assertArchetypeAllows,
   FACILITATOR_ARCHETYPE,
@@ -323,6 +324,9 @@ const FastLaneSchema = z.object({ enabled: z.boolean() }).strict();
 
 // #2582 / ADR-0428 — the automatic memory switch, same shape as the fast lane.
 const AutoMemorySchema = z.object({ enabled: z.boolean() }).strict();
+
+// ADR-0433 — may the agent's model read files people send.
+const UploadIngestSchema = z.object({ upload_ingest: z.enum(UPLOAD_INGEST_VALUES) }).strict();
 
 const AgentToAgentSchema = z.object({
   mode: z.enum(AGENT_TO_AGENT_MODES),
@@ -3481,6 +3485,66 @@ export function createOperatorAgentsRouter(
         console.warn(`[security-audit] fast_lane ${String(previous)} -> ${String(body.enabled)} for agent ${agent.slug}`);
       }
       res.json({ ok: true, enabled: body.enabled, revision });
+    } catch (err) {
+      badRequest(res, err);
+    }
+  });
+
+  // ── upload ingest (ADR-0433) ──────────────────────────────────────────
+  // `off`: no model request of the agent's turns carries the content, name,
+  // key or link of a file a person sent; plugins still read it through
+  // `turnUploads@1`. A turn reads the value when its message arrives, so the
+  // next turn already goes by it; no registry reload is needed.
+  router.get('/:slug/upload-ingest', async (req: Request, res: Response) => {
+    const live = svc();
+    if (!live) return unavailable(res);
+    try {
+      const slug = slugParam(req, res);
+      if (!slug) return;
+      const agent = await live.store.getAgentBySlug(slug);
+      if (!agent) {
+        res.status(404).json({ error: 'not_found' });
+        return;
+      }
+      res.json({
+        slug: agent.slug,
+        // As a turn reads it: anything but an explicit 'on' is off.
+        upload_ingest: agent.uploadIngest === 'on' ? 'on' : 'off',
+        revision: await revisionOf(live.store, agent.id, 'upload_ingest'),
+      });
+    } catch (err) {
+      badRequest(res, err);
+    }
+  });
+
+  router.put('/:slug/upload-ingest', async (req: Request, res: Response) => {
+    const live = svc();
+    if (!live) return unavailable(res);
+    try {
+      const { expected, rest } = splitExpectedRevision(req.body);
+      const body = UploadIngestSchema.parse(rest);
+      const slug = slugParam(req, res);
+      if (!slug) return;
+      const agent = await live.store.getAgentBySlug(slug);
+      if (!agent) {
+        res.status(404).json({ error: 'not_found' });
+        return;
+      }
+      const previous = agent.uploadIngest === 'on' ? 'on' : 'off';
+      const revision = await claimRevision(live.store, agent.id, 'upload_ingest', expected);
+      await live.store.updateAgent(agent.id, { uploadIngest: body.upload_ingest });
+      if (previous !== body.upload_ingest) {
+        await auditAgent(
+          req,
+          agent.slug,
+          'agent.upload_ingest_change',
+          { upload_ingest: previous },
+          { upload_ingest: body.upload_ingest },
+        );
+        // Whether files reach a model is a privacy decision an incident review wants to find.
+        console.warn(`[security-audit] upload_ingest ${previous} -> ${body.upload_ingest} for agent ${agent.slug}`);
+      }
+      res.json({ ok: true, upload_ingest: body.upload_ingest, revision });
     } catch (err) {
       badRequest(res, err);
     }

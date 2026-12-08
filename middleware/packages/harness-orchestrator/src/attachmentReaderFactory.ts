@@ -13,6 +13,7 @@
  * bucket env is unconfigured.
  */
 
+import { uploadsWithheldFromModel } from './uploadIngest.js';
 import type { Readable } from 'node:stream';
 
 import type { AttachmentReader } from './tools/readAttachmentTool.js';
@@ -124,6 +125,12 @@ export function audienceGuardedAttachmentReader(
 ): AttachmentReader {
   return {
     async readByStorageKey(storageKey) {
+      // ADR-0433 — a turn that keeps uploads from its model reads none, by
+      // any key; the refusal is the reader's ordinary "unavailable".
+      if (uploadsWithheldFromModel()) {
+        console.warn('[harness-orchestrator] attachment read refused: this turn keeps uploads from its model (ADR-0433)');
+        return undefined;
+      }
       const refusal = await guardAttachmentRead();
       if (refusal !== undefined) {
         console.warn(`[harness-orchestrator] attachment read refused by audience floor: ${refusal}`);
@@ -139,6 +146,11 @@ export function audienceGuardedAttachmentReader(
       return inner.readByStorageKey(storageKey);
     },
     async readByUrl(url) {
+      // ADR-0433 — likewise for a link: on such a turn the reader fetches nothing.
+      if (uploadsWithheldFromModel()) {
+        console.warn('[harness-orchestrator] attachment fetch refused: this turn keeps uploads from its model (ADR-0433)');
+        return undefined;
+      }
       const refusal = await guardAttachmentRead();
       if (refusal !== undefined) {
         console.warn(`[harness-orchestrator] attachment fetch refused by audience floor: ${refusal}`);
@@ -164,7 +176,12 @@ export function audienceGuardedAttachmentReader(
             // unreadable, which is the safe side (#1960).
             if (!current) return;
             const upload = stated !== undefined ? uploadFactsForCurrentTurn(current, stated) : undefined;
-            await bindings.bindIfAbsent(storageKey, current, upload);
+            // ADR-0433 — the binding stays (plugins read the file through
+            // `turnUploads@1`), marked so no model reader takes it: written
+            // with the row (no window), and set on a row that existed.
+            const withheld = uploadsWithheldFromModel();
+            await bindings.bindIfAbsent(storageKey, withheld ? { ...current, withheldFromModels: true } : current, upload);
+            if (withheld) await bindings.markWithheldFromModels?.(storageKey);
           },
         }
       : {}),
@@ -237,6 +254,9 @@ async function enforceScopeBinding(
     if (!minted) return 'handle was never bound to a conversation (not an upload stated by a channel adapter)';
     // ADR-0415 — a released upload (delivered, discarded, past its retention) is gone for every reader.
     if (minted.released === true) return 'upload was released (delivered, discarded or past its retention)';
+    // ADR-0433 — sent on a turn of an agent that keeps uploads from its
+    // model: no model reader takes it, whichever agent asks.
+    if (minted.withheldFromModels === true) return 'upload is withheld from models (ADR-0433)';
     if (bindingsEqual(minted, current)) return undefined;
     // The reason names both rooms for the operator log. The caller turns this
     // into the reader's ordinary "unavailable", so the model learns nothing

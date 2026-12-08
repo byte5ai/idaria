@@ -1,4 +1,5 @@
 import type { AskObserver } from './tools/domainQueryTool.js';
+import { currentUploadIngest, uploadsWithheldFromModel } from './uploadIngest.js';
 import type {
   EntityRef,
   EntityRefCollection,
@@ -268,6 +269,8 @@ export class RunTraceCollector {
       ...(this.model ? { model: this.model } : {}),
       ...(this.provider ? { provider: this.provider } : {}),
       ...(this.workingMode ? { workingMode: this.workingMode } : {}),
+      // ADR-0433 — "no model saw these files", per turn.
+      ...(uploadsWithheldFromModel() ? { uploadsWithheldFromModel: currentUploadIngest()?.withheld ?? 0 } : {}),
       ...(opts.error ? { error: opts.error } : {}),
     };
     if (this.knowledgeGraphOutputSeen) {

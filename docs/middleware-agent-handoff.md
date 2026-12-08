@@ -117,6 +117,19 @@ src/
 
 ## 3. Die Execution-Layer im Detail
 
+### Uploads nicht ans Modell (`upload_ingest`, ADR-0433)
+
+- Spalte `agents.upload_ingest` (`on`/`off`, Migration 0143), Route
+  `GET/PUT /api/v1/operator/agents/:slug/upload-ingest` (Ressource `upload_ingest`, Audit).
+- `harness-orchestrator/src/uploadIngest.ts`: Hülle in `buildOrchestrator.finalize` (direkt in
+  `withAgentTurnExecution`); entscheidet einmal pro Turn (`readUploadIngest` live, ohne DB `on`,
+  Lesefehler `off`), baut bei `off` die Eingabe um (Block weg, Platzhalter, keine Inline-Dateien)
+  und hält die Entscheidung modulprivat (`uploadsWithheldFromModel()`).
+- Leser: `attachmentReaderFactory` lehnt auf solchen Turns jeden Key/Link ab und markierte
+  Bindungen (`attachment_scope_bindings.withheld_from_models`) immer; `read_attachment` und
+  `transcribe_recording` antworten mit festem Satz. Block-Builder, Entfernen und Platzhalter in
+  `@idaria/channel-sdk` (`attachmentsInfo.ts`).
+
 ### Workflow-Schritte, die kein Agent-Tool sind (`conductor_only`, ADR-0423)
 
 - Manifest: `capabilities[].conductor_only: true` (nur mit `deterministic_action: true`, nie mit
@@ -136,6 +149,7 @@ src/
   `update_confirmation_required` gesperrt, bevor Plugin-Code geladen wird. Bestätigung:
   `POST /api/v1/admin/runtime/installed/:id/confirm-update` mit `{ to_version }` (409
   `runtime.version_mismatch` / `runtime.nothing_to_confirm`, Audit `plugin.conductor_only_removed`).
+
 
 ### Management-Layer, Speaker und Identity-Guard (Spec 2042, #2045 #2046 #2055 #2056 #1880)
 
@@ -11410,7 +11424,7 @@ Die Audit-Zeile trägt `pluginRows`, `pluginRowsAnonymized`, `pluginTables`, `pl
 `pluginUndeclared`, `pluginCountFailed`, `pluginDeclarationsPending`, `pluginFiles`, `pluginFilesLeft` (Anzahl),
 `pluginMemoryPaths` (erst nach dem Löschen der Scratch-Ziele) in den bestehenden jsonb-Spalten,
 nie einen Wert, das Pseudonym oder einen Objekt-Key. Sicherheitsregeln:
-`docs/security-architecture.md` §10zi.
+`docs/security-architecture.md` §10zj.
 
 **Ohne Eigentümer** (`GET|DELETE /api/v1/admin/memory/ownerless[/:id]`, ADR-0185, #1829/#1831,
 gleiches Gate): listet `MemorableKnowledge` mit leerem `acl_owners` (Scratch-Reaper, Regeln) und
