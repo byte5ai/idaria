@@ -2055,7 +2055,9 @@ that names a scope is refused.
   request, and every plugin route clears it first. Bindings live in
   `plugin_access_scope_grants` (migration 0144), written only by the consent surface; group
   membership comes from the Conductor's role snapshot, the same one availability and the
-  audience floor read. `scope` with `body: 'raw'` is refused at registration: a raw body is
+  audience floor read. A Teams caller's person and administrator status are cached for 30 s
+  per `oid`: a disabled account or a removed allow-list entry takes effect there up to 30 s
+  later, like the group snapshot. `scope` with `body: 'raw'` is refused at registration: a raw body is
   buffered before authentication.
 
 - **Model.** A plugin declares scopes in `permissions.access_scopes`; the operator binds each

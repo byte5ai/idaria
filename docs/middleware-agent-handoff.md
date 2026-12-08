@@ -5696,6 +5696,9 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
   Administrator nur, wenn Token-Tenant = Tenant der Entra-Anmeldung der Instanz,
   aktives `users`-Konto `provider='entra'` mit `provider_user_id = oid` und
   dessen gespeicherte Adresse auf der Allow-List (`accessScopes/callerIdentity.ts`).
+  Person und Admin-Status eines Teams-Aufrufers werden 30 s je `oid` gecacht: ein
+  deaktiviertes Konto oder eine entzogene Allow-List-Zeile wirkt dort bis zu 30 s
+  später (wie der Gruppen-Snapshot).
 - **Prüfung:** `ctx.routes.register(prefix, router, { auth, scope })`; Stapel
   Guard → Auth → Aufrufer + Scope → Body → Router (`pluginRouteRegistry.ts`); der
   globale `express.json` hat einen JSON-Body davor schon gelesen, der Handler sieht ihn

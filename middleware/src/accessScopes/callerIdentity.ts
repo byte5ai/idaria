@@ -116,8 +116,8 @@ export async function teamsPrincipal(
   tenantId: string,
   oid: string,
 ): Promise<string | undefined> {
-  if (!deps.directoryHasSource?.(tenantId)) return undefined;
   try {
+    if (!deps.directoryHasSource?.(tenantId)) return undefined;
     const person = await deps.findDirectoryPerson?.(tenantId, oid);
     if (!person || person.status !== 'active') return undefined;
     return userPrincipalOf(person.mail) ?? userPrincipalOf(person.upn);
