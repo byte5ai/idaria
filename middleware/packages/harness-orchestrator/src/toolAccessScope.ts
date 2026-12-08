@@ -98,33 +98,43 @@ export function statedRunAudience(): CallAudience | undefined {
 }
 
 /**
- * ADR 0424 §4 — the account (`users.id`, session claim `uid`) a web session
- * was minted for, stated by the kernel's web chat routes around the turn they
- * start. A web chat turn's reader is this account: an administrator when it is
- * active and stands. The turn's own user id is the session's User-Cluster id
- * (`idaria_user_id`), another namespace that names no account. Module-private,
- * like {@link runAudiences}: not part of the turn scope plugins read.
+ * ADR 0424 §4 — the account a web session was minted for (`users.id`, session
+ * claim `uid`), bound to the session's User-Cluster id (`idaria_user_id`).
+ * The kernel's web chat routes state it around the turn they start. A web
+ * chat turn's reader is this account, an administrator when it is active and
+ * stands; the turn's own user id is the cluster id, another namespace that
+ * names no account. The account counts only for the turn whose user id is
+ * this cluster id, so asynchronous work that starts later under the same
+ * context inherits nothing. Module-private, like {@link runAudiences}: not
+ * part of the turn scope plugins read.
  */
-const webSessionAccounts = new AsyncLocalStorage<string>();
-
-/** Kernel web chat routes only: run `fn` for the session's account. A
- *  session that names no account states none (an empty value), so nothing
- *  from an enclosing scope carries over. */
-export function runAsWebSessionAccount<T>(accountId: string | undefined, fn: () => T): T {
-  return webSessionAccounts.run(accountId ?? '', fn);
+export interface WebSessionAccount {
+  /** `users.id` of the session's account. */
+  readonly accountId: string;
+  /** The session's User-Cluster id, the web turn's `userId`. */
+  readonly clusterId: string;
 }
 
-/** {@link runAsWebSessionAccount} for a stream: every step runs with it. */
+const webSessionAccounts = new AsyncLocalStorage<WebSessionAccount | null>();
+
+/** Kernel only (the web chat routes): run `fn` for the session's account. A
+ *  session that names none states none, so nothing from an enclosing scope
+ *  carries over. */
+export function runAsWebSessionAccount<T>(account: WebSessionAccount | undefined, fn: () => T): T {
+  return webSessionAccounts.run(account ?? null, fn);
+}
+
+/** Kernel only: {@link runAsWebSessionAccount} for a stream, every step. */
 export function runGeneratorAsWebSessionAccount<T>(
-  accountId: string | undefined,
+  account: WebSessionAccount | undefined,
   make: () => AsyncIterable<T>,
 ): AsyncGenerator<T> {
-  return runGeneratorInStore(webSessionAccounts, accountId ?? '', make);
+  return runGeneratorInStore<WebSessionAccount | null, T>(webSessionAccounts, account ?? null, make);
 }
 
-/** The web session's account stated around the current turn, if any. */
-export function currentWebSessionAccount(): string | undefined {
-  return webSessionAccounts.getStore() || undefined;
+/** Kernel only: the web session's account stated around the current call. */
+export function currentWebSessionAccount(): WebSessionAccount | undefined {
+  return webSessionAccounts.getStore() ?? undefined;
 }
 
 /** Whom the current call is for, by the kernel's records; `undefined`: nobody. */

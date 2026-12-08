@@ -101,7 +101,7 @@ void describe('ADR 0424 — whom a turn’s tool calls are for', () => {
     const web = callAudienceForTurn({
       input: { userMessage: 'q', userId: 'kg-1', origin: { channelType: 'http', scope: { kind: 'personal', userId: 'kg-1' } } } as unknown as ChatTurnInput,
       accountUserId: 'kg-1',
-      sessionAccountId: ACCOUNT,
+      sessionAccount: { accountId: ACCOUNT, clusterId: 'kg-1' },
       routedPrincipal: 'user:a@example.com',
     });
     assert.deepEqual(web.kind === 'readers' ? await web.readers() : undefined, [{ accountUserId: ACCOUNT, principal: 'user:a@example.com' }]);

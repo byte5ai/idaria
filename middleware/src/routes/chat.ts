@@ -36,9 +36,11 @@ import type {
   ChatAgent,
   ChatSessionStore,
   TurnContextValue,
+  WebSessionAccount,
 } from '@idaria/orchestrator';
 
 import type { AgentResolver } from '../agents/resolveAgentForTool.js';
+import { sessionAccountIdOf } from '../auth/sessionAccount.js';
 import {
   chatSessionRefusal,
   chatSessionUse,
@@ -238,17 +240,18 @@ function webTurnOrigin(req: Request): { origin?: ReturnType<typeof webAccountOri
   return { origin: webAccountOrigin(id) };
 }
 
-const ACCOUNT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /**
- * ADR 0424 §4 — the account (`users.id`, claim `uid`) the session was minted
- * for. The turn's reader for access scopes: an administrator when it is active
- * and stands. Not `idaria_user_id` (the User-Cluster id `webTurnOrigin` uses),
- * which names no account. Absent without such a claim: no administrator.
+ * ADR 0424 §4 — the session's account (`users.id`, claim `uid`) bound to its
+ * User-Cluster id, the one `webTurnOrigin` names the turn's room by. The
+ * turn's reader for access scopes: an administrator when it is active and
+ * stands. Absent when the session names no account or no cluster: then no
+ * administrator.
  */
-function webSessionAccountOf(req: Request): string | undefined {
-  const uid = req.session?.uid;
-  return typeof uid === 'string' && ACCOUNT_ID_RE.test(uid) ? uid : undefined;
+function webSessionAccountOf(req: Request): WebSessionAccount | undefined {
+  const accountId = sessionAccountIdOf(req);
+  const clusterId = req.session?.idaria_user_id;
+  if (!accountId || !clusterId || !USER_ID_RE.test(clusterId)) return undefined;
+  return { accountId, clusterId };
 }
 
 /**

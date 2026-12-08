@@ -1356,6 +1356,7 @@ export {
   statedRunAudience,
   type ScopeDecision,
   type ToolAccessAuthority,
+  type WebSessionAccount,
   type ToolScopeCheck,
   type UnattendedUse,
 } from './toolAccessScope.js';

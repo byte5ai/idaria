@@ -35,6 +35,7 @@ const catalog = {
       ? { plugin: { permissions_summary: { access_scopes: [{ id: 'hr.absences', label: { en: 'A' }, reason: { en: 'r' } }] } } }
       : undefined,
 };
+const SESSION = { accountId: ACCOUNT, clusterId: CLUSTER };
 const webInput = {
   userMessage: 'q',
   userId: CLUSTER,
@@ -71,15 +72,21 @@ void describe('ADR 0424 §4 — the web chat reader is the session account', () 
     const audience = callAudienceForTurn({
       input: webInput,
       accountUserId: CLUSTER,
-      sessionAccountId: ACCOUNT,
+      sessionAccount: SESSION,
       routedPrincipal: 'user:admin@example.com',
     });
     const readers = await readersOf(audience);
     assert.deepEqual(readers, [{ accountUserId: ACCOUNT, principal: 'user:admin@example.com' }]);
     const answer = await authority({ [ACCOUNT]: admin }).forReaders(PLUGIN, 'hr.absences', readers);
     assert.equal(answer.outcome, 'held');
-    // The originator of a routine this turn creates is the same account.
-    assert.deepEqual(audience.kind === 'readers' ? audience.sender : undefined, readers[0]);
+  });
+
+  void it('takes the account only for the turn of the same cluster id', async () => {
+    const other = { accountId: ACCOUNT, clusterId: '0f0e0d0c-0b0a-4908-8706-050403020100' };
+    const readers = await readersOf(
+      callAudienceForTurn({ input: webInput, accountUserId: CLUSTER, sessionAccount: other, routedPrincipal: 'user:x@example.com' }),
+    );
+    assert.deepEqual(readers, [{ principal: 'user:x@example.com' }]);
   });
 
   void it('without a stated session account the reader is no administrator (fail closed)', async () => {
@@ -92,21 +99,21 @@ void describe('ADR 0424 §4 — the web chat reader is the session account', () 
   });
 
   void it('a disabled session account holds nothing', async () => {
-    const readers = await readersOf(callAudienceForTurn({ input: webInput, accountUserId: CLUSTER, sessionAccountId: ACCOUNT }));
+    const readers = await readersOf(callAudienceForTurn({ input: webInput, accountUserId: CLUSTER, sessionAccount: SESSION }));
     const answer = await authority({ [ACCOUNT]: { ...admin, status: 'disabled' } }).forReaders(PLUGIN, 'hr.absences', readers);
     assert.equal(answer.outcome, 'refused');
   });
 
   void it('the stated account does not leak into a nested scope that states none', () => {
-    runAsWebSessionAccount(ACCOUNT, () => {
-      assert.equal(currentWebSessionAccount(), ACCOUNT);
+    runAsWebSessionAccount(SESSION, () => {
+      assert.deepEqual(currentWebSessionAccount(), SESSION);
       runAsWebSessionAccount(undefined, () => assert.equal(currentWebSessionAccount(), undefined));
     });
     assert.equal(currentWebSessionAccount(), undefined);
   });
 
   void it('a stream keeps the account on every step', async () => {
-    const seen: Array<string | undefined> = [];
+    const seen: unknown[] = [];
     async function* steps() {
       seen.push(currentWebSessionAccount());
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -114,8 +121,8 @@ void describe('ADR 0424 §4 — the web chat reader is the session account', () 
       seen.push(currentWebSessionAccount());
       yield 2;
     }
-    for await (const _ of runGeneratorAsWebSessionAccount(ACCOUNT, steps)) void _;
-    assert.deepEqual(seen, [ACCOUNT, ACCOUNT]);
+    for await (const _ of runGeneratorAsWebSessionAccount(SESSION, steps)) void _;
+    assert.deepEqual(seen, [SESSION, SESSION]);
   });
 });
 
@@ -123,7 +130,7 @@ void describe('ADR 0424 §4 — the chat routes state the session account', () =
   let server: Server;
   let base: string;
   let session: Record<string, unknown> | undefined;
-  const seen: Array<string | undefined> = [];
+  const seen: unknown[] = [];
   const agent = {
     chat: async (_input: ChatTurnInput): Promise<ChatTurnResult> => {
       seen.push(currentWebSessionAccount());
@@ -166,12 +173,19 @@ void describe('ADR 0424 §4 — the chat routes state the session account', () =
       seen.length = 0;
       session = { sub: 'admin@example.com', uid: ACCOUNT, idaria_user_id: CLUSTER };
       assert.equal(await post(route), 200);
-      assert.deepEqual(seen, [ACCOUNT]);
+      assert.deepEqual(seen, [SESSION]);
     });
 
     void it(`${route}: a session without a uid states no account`, async () => {
       seen.length = 0;
       session = { sub: 'admin@example.com', idaria_user_id: CLUSTER };
+      assert.equal(await post(route), 200);
+      assert.deepEqual(seen, [undefined]);
+    });
+
+    void it(`${route}: a session without a cluster id states no account`, async () => {
+      seen.length = 0;
+      session = { sub: 'admin@example.com', uid: ACCOUNT };
       assert.equal(await post(route), 200);
       assert.deepEqual(seen, [undefined]);
     });

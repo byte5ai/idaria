@@ -6176,11 +6176,11 @@ export class Orchestrator {
     const stated = statedRunAudience();
     const routed = currentRoutedSender();
     // ADR 0424 §4 — the web reader's account, from the kernel's chat route.
-    const sessionAccountId = currentWebSessionAccount();
+    const sessionAccount = currentWebSessionAccount();
     return callAudienceForTurn({
       input,
       ...(accountUserId ? { accountUserId } : {}),
-      ...(sessionAccountId ? { sessionAccountId } : {}),
+      ...(sessionAccount ? { sessionAccount } : {}),
       ...(routed?.principal ? { routedPrincipal: routed.principal } : {}),
       ...(parent?.chatParticipants ? { participants: parent.chatParticipants } : {}),
       ...(stated ? { stated } : {}),

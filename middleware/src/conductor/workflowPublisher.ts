@@ -6,9 +6,8 @@
 
 import type { Request } from 'express';
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { sessionAccountIdOf } from '../auth/sessionAccount.js';
 
 export function publisherOf(req: Request): string | null {
-  const uid = req.session?.uid;
-  return typeof uid === 'string' && UUID.test(uid) ? uid : null;
+  return sessionAccountIdOf(req) ?? null;
 }
