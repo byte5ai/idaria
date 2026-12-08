@@ -2070,7 +2070,14 @@ emittiert** — der Transport ist vollständig.
 
 - **Zeitpläne:** `GET /:slug` liefert die gespeicherten Zonen als `schedules`.
   Derselbe Cron-Ausdruck behält seine Zeile und Zone, neue Ausdrücke starten in UTC
-  (ADR-0250). Der Poller protokolliert verpasste oder deaktivierte Slots und startet
+  (ADR-0250). Ein Cron-Trigger kann die Zone im Graphen nennen
+  (`triggers[].timezone`, IANA, z. B. `Europe/Berlin`): sie wird beim Veröffentlichen
+  gespeichert; ohne das Feld bleibt die gespeicherte Zone. Zurück auf UTC nur mit
+  `"UTC"`. Fehlercodes: `invalid_cron_timezone`, `conflicting_cron_timezone`
+  (derselbe Ausdruck mit zwei Zonen). Angenommen werden nur IANA-Namen (`Area/City`,
+  `Etc/*`, `UTC`), keine Offsets oder Kürzel; gespeichert wird die kanonische Form.
+  `timezone` an einem Nicht-Cron-Trigger wird abgelehnt. In Zonen mit Sommerzeit
+  02:00–02:59 meiden (die Stunde fällt einmal im Jahr aus und läuft einmal doppelt). Der Poller protokolliert verpasste oder deaktivierte Slots und startet
   nur im aktuellen Zeitfenster. `POST /emit` liefert deaktivierte Event-Abonnenten
   unter `suppressed` (ADR-0251).
 

@@ -1194,3 +1194,43 @@ describe('event slots against an empty event catalog (#1713)', () => {
     assert.deepEqual(body.missing, [{ kind: 'events', key: 'incident', label: 'Incident event' }]);
   });
 });
+
+describe('cron trigger time zones on the publish routes (ADR 0250)', () => {
+  const cronManifest = (timezone: string): TemplateManifest => {
+    const manifest = fixtureManifest();
+    return {
+      ...manifest,
+      graph: { ...manifest.graph, triggers: [{ id: 'poll', kind: 'cron', cron: '30 9 * * 1-5', timezone }] },
+    };
+  };
+
+  it('POST / answers 400 conductor.invalid_graph for an unknown zone', async () => {
+    const h = await makeHarness();
+    const res = await post(h.baseUrl, {
+      slug: 'zoned',
+      name: 'Zoned',
+      graph: {
+        entryStepId: 's',
+        steps: [{ id: 's', kind: 'agent', agentId: KNOWN_AGENT }],
+        transitions: [],
+        triggers: [{ id: 'poll', kind: 'cron', cron: '30 9 * * 1-5', timezone: '+01:00' }],
+      },
+    });
+    assert.equal(res.status, 400);
+    const body = (await res.json()) as { code: string; errors: Array<{ code: string }> };
+    assert.equal(body.code, 'conductor.invalid_graph');
+    assert.deepEqual(body.errors.map((e) => e.code), ['invalid_cron_timezone']);
+    assert.equal(h.publishCalls.length, 0);
+  });
+
+  it('instantiate carries the template trigger zone into the schedule reconcile', async () => {
+    const h = await makeHarness({ manifest: cronManifest('Europe/Berlin') });
+    const res = await post(`${h.baseUrl}/templates/fixture-approval/instantiate`, {
+      slug: 'zoned-template',
+      mapping: completeMapping(),
+    });
+    assert.equal(res.status, 201);
+    await h.publishCalls[0]!.onPublished!({ query: async () => ({ rows: [{ key: KNOWN_ROLE }] }) } as unknown as PoolClient, 'wf-1');
+    assert.equal(h.reconcileCalls[0]!.graph.triggers?.[0]?.timezone, 'Europe/Berlin');
+  });
+});
