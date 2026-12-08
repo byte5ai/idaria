@@ -213,7 +213,7 @@ void describe('ADR 0424 §8/§9 — workflow steps and event triggers', () => {
     const meta = { runId: 'run-1', triggerKind: 'manual' as const, publishedBy: ACCOUNT };
     // A turn whose readers all hold the scope: the step must not borrow them.
     const grants = { isToolGranted: () => true, holdsPlugin: () => true };
-    const turn = pkgOpenAgentTurn(grants, undefined, {
+    const turn = pkgOpenAgentTurn(grants, undefined, undefined, {
       kind: 'readers',
       readers: async () => [{ principal: 'user:a@example.com' }],
     });
@@ -256,7 +256,7 @@ void describe('ADR 0424 §8/§9 — workflow steps and event triggers', () => {
       },
       resolveRoleHolders: async () => ({ holders: [], partial: false, bySource: [] }),
     } as never);
-    const turn = pkgOpenAgentTurn({ isToolGranted: () => true, holdsPlugin: () => true }, undefined, {
+    const turn = pkgOpenAgentTurn({ isToolGranted: () => true, holdsPlugin: () => true }, undefined, undefined, {
       kind: 'readers',
       readers: async () => [{ principal: 'user:a@example.com' }],
     });

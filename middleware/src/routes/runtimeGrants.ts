@@ -37,6 +37,8 @@ import {
 import type { DeclaredAccessScope } from '@idaria/plugin-api';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import { LedgerAlreadyOwnedError } from '../platform/pluginSqlGrantStore.js';
+import type { PluginDataService } from '../platform/pluginDataService.js';
+import { checkExistingSqlData } from './runtimeGrantsExistingData.js';
 import type { PublicPathGrantRegistry } from '../platform/publicPathGrants.js';
 import { validateDeclaredPublicPath } from '../platform/publicPathGrants.js';
 import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
@@ -185,6 +187,10 @@ export interface GrantRouteDeps extends DirectMessageGrantDeps {
    *  the granted set before and after, so the record of who opened an
    *  unauthenticated path survives the revoke that DELETEs its grant row. */
   audit?: Pick<AdminAuditLog, 'record'>;
+  /** #2574 (ADR 0425, D4) — a first SQL grant over data an earlier
+   *  installation left is refused unless the operator adopts it. Absent (no
+   *  database): not checked. */
+  pluginData?: Pick<PluginDataService, 'available' | 'inventory'>;
   log?: (msg: string) => void;
 }
 
@@ -297,6 +303,9 @@ export interface GrantRequest {
   /** idaria-admin#51 — the `revision` of the view the change was made on
    *  (`expected_revision`, as in ADR-0216/0277). Absent: applied unchecked. */
   readonly expectedRevision?: string;
+  /** #2574 (ADR 0425, D4) — `adopt_existing_data`: grant SQL over the data an
+   *  earlier installation left, knowingly. */
+  readonly adoptExistingData?: boolean;
 }
 
 /** #825 — re-exported from `plugins/grantGap.ts`, which owns the manifest reads
@@ -637,7 +646,9 @@ export async function resyncPublicPathGrants(
 /** What one plugin has been granted, as `plugin.grants_change` records it. */
 export interface GrantSnapshot {
   readonly public_paths: readonly string[];
-  readonly sql: { readonly ledger: string } | null;
+  /** `adopted_existing_data` only in the audit row of a grant that adopted
+   *  an earlier installation's data (#2574, D4). */
+  readonly sql: { readonly ledger: string; readonly adopted_existing_data?: true } | null;
   /** ADR-0395 — hosts with operator-set TLS trust and the SHA-256
    *  fingerprints of their certificates. Present only when there are any, so
    *  rows of plugins without TLS trust read as they always did. */
@@ -698,11 +709,13 @@ async function auditGrantChange(
   req: Request,
   pluginId: string,
   before: GrantSnapshot | undefined,
+  adoptedExistingData = false,
 ): Promise<void> {
   const log = deps.log ?? ((m: string) => console.log(m));
   let after: GrantSnapshot;
   try {
-    after = await readGrantSnapshot(deps, pluginId);
+    const read = await readGrantSnapshot(deps, pluginId);
+    after = adoptedExistingData && read.sql ? { ...read, sql: { ...read.sql, adopted_existing_data: true } } : read;
   } catch (err) {
     console.error(
       `[grants] could not re-read consent for ${JSON.stringify(pluginId)} to audit it:`,
@@ -744,7 +757,7 @@ async function auditGrantChange(
     ...(sqlChanged
       ? [
           after.sql
-            ? `granted SQL ledger ${JSON.stringify(after.sql.ledger)}`
+            ? `granted SQL ledger ${JSON.stringify(after.sql.ledger)}${after.sql.adopted_existing_data ? ' (adopting existing data)' : ''}`
             : `revoked SQL ledger ${JSON.stringify(prior.sql?.ledger)}`,
         ]
       : []),
@@ -825,6 +838,7 @@ export function parseGrantBody(raw: unknown): GrantRequest | GrantError {
     direct_messages?: unknown;
     mcp_tools?: unknown;
     expected_revision?: unknown;
+    adopt_existing_data?: unknown;
   };
   const request: {
     sql?: boolean;
@@ -835,7 +849,19 @@ export function parseGrantBody(raw: unknown): GrantRequest | GrantError {
     directMessages?: DirectMessagesRequest;
     mcpTools?: readonly McpToolGrantRequest[];
     expectedRevision?: string;
+    adoptExistingData?: boolean;
   } = {};
+
+  if (body.adopt_existing_data !== undefined) {
+    if (typeof body.adopt_existing_data !== 'boolean') {
+      return {
+        status: 400,
+        code: 'runtime.invalid_grants',
+        message: 'body.adopt_existing_data must be a boolean',
+      };
+    }
+    request.adoptExistingData = body.adopt_existing_data;
+  }
 
   if (body.expected_revision !== undefined) {
     const expected = body.expected_revision;
@@ -1031,6 +1057,8 @@ async function commitGrantsExclusively(
     );
   }
   if (!assertRevisionCurrent(request, before, res)) return null;
+  const existing = await checkExistingSqlData(deps, id, request, before, res);
+  if (existing === null) return null;
 
   try {
     await applyGrants(deps, id, request, actorOf(req));
@@ -1038,7 +1066,7 @@ async function commitGrantsExclusively(
     await resyncPublicPathGrants(deps, id);
     // A failed write can still have changed something (the two tables are not
     // one transaction) — whatever did change is recorded like any other change.
-    await auditGrantChange(deps, req, id, before);
+    await auditGrantChange(deps, req, id, before, existing.adopted);
     await auditBindingChange(deps, req, id, before === undefined ? undefined : (before.access_scopes ?? {}));
     if (err instanceof LedgerAlreadyOwnedError) {
       res.status(409).json({
@@ -1054,7 +1082,7 @@ async function commitGrantsExclusively(
     return null;
   }
 
-  await auditGrantChange(deps, req, id, before);
+  await auditGrantChange(deps, req, id, before, existing.adopted);
   await auditBindingChange(deps, req, id, before === undefined ? undefined : (before.access_scopes ?? {}));
   await tearDownRevokedPluginSandbox(deps, id, request);
 

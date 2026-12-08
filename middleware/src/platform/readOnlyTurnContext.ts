@@ -20,23 +20,44 @@
  */
 
 import type { turnContext as TurnContextModule } from '@idaria/orchestrator';
+import type { TurnContextService } from '@idaria/plugin-api';
 
-type TurnContextService = typeof TurnContextModule;
-type TurnValue = NonNullable<ReturnType<TurnContextService['current']>>;
+type TurnScopeAccessor = typeof TurnContextModule;
+type TurnValue = NonNullable<ReturnType<TurnScopeAccessor['current']>>;
 
-/** What a non-channel plugin reads of the turn. */
-export type ReadOnlyTurnContext = Readonly<
-  Pick<
-    TurnContextService,
-    | 'currentTurnId'
-    | 'currentAgentSlug'
-    | 'currentTurnDate'
-    | 'currentTurnStartedAt'
-    | 'currentTurnTimeZone'
-    | 'currentDateHeader'
-    | 'currentSubAgentMemoryHandler'
-  > & { current(): Readonly<Omit<TurnValue, 'discretion'>> | undefined }
+/** The members of the kernel's turn scope accessor a plugin may still read
+ *  (the bridge of ADR-0427, until its readers moved to the facade). */
+type BridgeReaders = Pick<
+  TurnScopeAccessor,
+  | 'currentTurnId'
+  | 'currentAgentSlug'
+  | 'currentTurnDate'
+  | 'currentTurnStartedAt'
+  | 'currentTurnTimeZone'
+  | 'currentDateHeader'
+  | 'currentSubAgentMemoryHandler'
 >;
+
+/** What a non-channel plugin reads of the turn: the `turnContext@1` facade
+ *  (ADR-0427) and the bridge's readers, never a way to run work. */
+export type ReadOnlyTurnContext = Readonly<
+  Partial<TurnContextService> &
+    Partial<BridgeReaders> & { current(): Readonly<Omit<TurnValue, 'discretion'>> | undefined }
+>;
+
+/** The `turnContext@1` contract's members (`TurnContextService`), passed on. */
+const CONTRACT_MEMBERS = ['turnId', 'isUnattended', 'toolCall'] as const;
+
+/** The bridge's reading members, passed on. */
+const BRIDGE_READERS = [
+  'currentTurnId',
+  'currentAgentSlug',
+  'currentTurnDate',
+  'currentTurnStartedAt',
+  'currentTurnTimeZone',
+  'currentDateHeader',
+  'currentSubAgentMemoryHandler',
+] as const;
 
 /** The kernel's state of the turn a plugin may read but never hold. */
 const KERNEL_HELD_FIELDS: ReadonlySet<string> = new Set(['discretion']);
@@ -50,18 +71,22 @@ function snapshotOf(value: TurnValue | undefined): Readonly<Omit<TurnValue, 'dis
   return Object.freeze(copy) as Readonly<Omit<TurnValue, 'discretion'>>;
 }
 
-/** The read-only form of the kernel's `turnContext` service. */
-export function readOnlyTurnContext(service: TurnContextService): ReadOnlyTurnContext {
-  return Object.freeze({
-    current: () => snapshotOf(service.current()),
-    currentTurnId: () => service.currentTurnId(),
-    currentAgentSlug: () => service.currentAgentSlug(),
-    currentTurnDate: () => service.currentTurnDate(),
-    currentTurnStartedAt: () => service.currentTurnStartedAt(),
-    currentTurnTimeZone: () => service.currentTurnTimeZone(),
-    currentDateHeader: () => service.currentDateHeader(),
-    currentSubAgentMemoryHandler: () => service.currentSubAgentMemoryHandler(),
-  });
+/**
+ * The read-only form of what the kernel publishes as `turnContext`: the
+ * members named above where the service has them, called on the service; no
+ * other member (no `run*`, no `enter`) is reachable through it.
+ */
+export function readOnlyTurnContext(service: object): ReadOnlyTurnContext {
+  const source = service as Record<string, unknown>;
+  const view: Record<string, unknown> = {};
+  for (const name of [...CONTRACT_MEMBERS, ...BRIDGE_READERS]) {
+    const member = source[name];
+    if (typeof member === 'function') view[name] = (...args: unknown[]) => (member as (...a: unknown[]) => unknown).apply(service, args);
+  }
+  const current = source['current'];
+  view['current'] = () =>
+    typeof current === 'function' ? snapshotOf((current as () => TurnValue | undefined).call(service)) : undefined;
+  return Object.freeze(view) as ReadOnlyTurnContext;
 }
 
 /** The service key the kernel publishes `turnContext` under. */

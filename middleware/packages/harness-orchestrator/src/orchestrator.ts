@@ -6552,6 +6552,9 @@ export class Orchestrator {
     const callAudience = this.callAudienceFor(input, parent, accountUserId);
     // ADR-0393 — this agent's turn, as the kernel knows it; ends with it.
     // #2507 / ADR-0409 — with the identity established above, frozen.
+    // #2578 / ADR-0427 — the turn's id and tool call context on the kernel's
+    // record of the turn; the scope below carries the same values as its copy.
+    const toolCall = buildToolCallContext(this.agentId, input);
     const agentTurn = openAgentTurn(this, {
       agentSlug: this.agentId,
       ...(input.userId ? { userId: input.userId } : {}),
@@ -6561,7 +6564,7 @@ export class Orchestrator {
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
       // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
-    }, callAudience);
+    }, { turnId, toolCall }, callAudience);
     const core = await agentTurn.run(async () => turnContext.run(
       {
         turnId,
@@ -6570,7 +6573,7 @@ export class Orchestrator {
         ...turnClock(new Date(), input.userTimeZone),
         mcpConnectRequests: new Map(),
         // #2043 — what this turn's tool handlers are told about their caller.
-        toolCall: buildToolCallContext(this.agentId, input),
+        toolCall,
         dataSideChannel,
         // Per-orchestrator isolation: expose THIS Agent's identity to the
         // per-call MemoryAccessor (plugin/sub-agent memory namespacing).
@@ -8758,6 +8761,9 @@ export class Orchestrator {
     const callAudience = this.callAudienceFor(input, parent, accountUserId);
     // ADR-0393 — this agent's turn, as the kernel knows it; ends with it.
     // #2507 / ADR-0409 — with the identity established above, frozen.
+    // #2578 / ADR-0427 — the turn's id and tool call context on the kernel's
+    // record of the turn; the scope below carries the same values as its copy.
+    const toolCall = buildToolCallContext(this.agentId, input);
     const agentTurn = openAgentTurn(this, {
       agentSlug: this.agentId,
       ...(input.userId ? { userId: input.userId } : {}),
@@ -8767,13 +8773,13 @@ export class Orchestrator {
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
       // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
-    }, callAudience);
+    }, { turnId, toolCall }, callAudience);
     const context: TurnContextValue = {
       turnId,
       // #2376 / #2379 (ADR-0350) — one reading, in the speaker's zone if known.
       ...turnClock(new Date(), input.userTimeZone),
       mcpConnectRequests: new Map(),
-      toolCall: buildToolCallContext(this.agentId, input),
+      toolCall,
       // #2085 — read back by `attachSideChannelData` on the `done` event.
       dataSideChannel: this.dataCollectorFor(boundLedger),
       // Per-orchestrator isolation: see the matching `turnContext.run` above.

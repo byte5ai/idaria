@@ -460,7 +460,7 @@ export function createPluginContext(
         catalogEntry?.plugin.kind !== 'channel' &&
         catalogEntry?.origin !== 'bundled'
       ) {
-        return readOnlyTurnContext(resolved as unknown as Parameters<typeof readOnlyTurnContext>[0]) as T;
+        return readOnlyTurnContext(resolved as object) as T;
       }
       // Epic #470 C7 / G4 — a pool-shaped capability is BORROWED, not handed
       // over. Passing the raw `pg.Pool` would mean one `.end()` in one plugin

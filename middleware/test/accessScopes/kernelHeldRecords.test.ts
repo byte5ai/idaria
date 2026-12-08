@@ -13,6 +13,7 @@ import type { PluginCatalog, PluginCatalogEntry } from '../../src/plugins/manife
 import { ServiceRegistry } from '../../src/platform/serviceRegistry.js';
 import { createPluginContext } from '../../src/platform/pluginContext.js';
 import { readOnlyTurnContext } from '../../src/platform/readOnlyTurnContext.js';
+import { provideTurnContextService } from '../../src/platform/turnContextService.js';
 import {
   currentCallAudience,
   runWithCallAudience,
@@ -59,7 +60,8 @@ function turnContextFor(
   bundledId = origin === 'bundled',
 ): Record<string, unknown> {
   const serviceRegistry = new ServiceRegistry();
-  serviceRegistry.provide('turnContext', turnContext, 'kernel');
+  // As production publishes it: the `turnContext@1` facade with the bridge (ADR-0427).
+  provideTurnContextService(serviceRegistry, turnContext);
   const ctx = createPluginContext({
     agentId: id,
     vault: { get: async () => undefined, listKeys: async () => [] },
@@ -86,6 +88,10 @@ void describe('ADR 0424 — the turn scope stays the kernel’s', () => {
       (service['current'] as () => Record<string, unknown> | undefined)(),
     );
     assert.equal(seen?.['turnId'], 't-1');
+    // The `turnContext@1` contract stays readable (ADR-0427).
+    for (const name of ['turnId', 'isUnattended', 'toolCall', 'currentTurnId']) {
+      assert.equal(typeof service[name], 'function', name);
+    }
     assert.equal('discretion' in (seen ?? {}), false, 'the label state is not handed out');
     assert.ok(Object.isFrozen(seen));
   });
@@ -100,7 +106,7 @@ void describe('ADR 0424 — the turn scope stays the kernel’s', () => {
   });
 
   void it('reads nothing outside a turn', () => {
-    assert.equal(readOnlyTurnContext(turnContext as never).current(), undefined);
+    assert.equal(readOnlyTurnContext(turnContext).current(), undefined);
   });
 });
 
