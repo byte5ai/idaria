@@ -298,7 +298,7 @@ describe('ConductorRunExecutor — typed result reaches the step row with the re
     const recorded: Array<Record<string, unknown>> = [];
     const run: Record<string, unknown> = {
       id: 'run1', workflowVersionId: 'v1', status: 'running', currentStepId: 'read', context: {},
-      triggerKind: 'manual', triggerSource: null, isDryRun: false, startedAt: new Date(0), endedAt: null,
+      triggerKind: 'manual', triggerSource: null, startedAt: new Date(0), endedAt: null,
       cancelRequestedBy: null, cancelRequestedAt: null,
     };
     const executor = new ConductorRunExecutor({

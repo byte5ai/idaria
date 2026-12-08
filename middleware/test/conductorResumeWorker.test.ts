@@ -18,7 +18,7 @@ function fakeRun(id: string, currentStepId: string | null = 's1'): Record<string
     context: {},
     triggerKind: 'manual',
     triggerSource: null,
-    isDryRun: false,
+   
     startedAt: new Date(0),
     endedAt: null,
   };

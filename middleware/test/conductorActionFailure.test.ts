@@ -208,7 +208,7 @@ function harness(graph: WorkflowGraph, actionThrows: () => never) {
   const recorded: Recorded[] = [];
   const run: Record<string, unknown> = {
     id: 'run1', workflowVersionId: 'v1', status: 'running', currentStepId: graph.entryStepId,
-    context: {}, triggerKind: 'cron', triggerSource: null, isDryRun: false,
+    context: {}, triggerKind: 'cron', triggerSource: null,
     startedAt: new Date(0), endedAt: null, cancelRequestedBy: null, cancelRequestedAt: null,
     errorCode: null, errorMessage: null,
   };
@@ -362,7 +362,7 @@ function fakeIncidentStore(
 function endedRun(over: Partial<ConductorRun>): ConductorRun {
   return {
     id: 'r1', workflowVersionId: 'v1', status: 'failed', currentStepId: null, context: {},
-    triggerKind: 'cron', triggerSource: null, isDryRun: false, startedAt: new Date(1_000), endedAt: new Date(2_000),
+    triggerKind: 'cron', triggerSource: null, startedAt: new Date(1_000), endedAt: new Date(2_000),
     cancelRequestedBy: null, cancelRequestedAt: null, errorCode: 'action_auth_required', errorMessage: 'sign in again',
     ...over,
   } as ConductorRun;
@@ -391,10 +391,9 @@ describe('ConductorIncidentRecorder (ADR 0419)', () => {
     });
   });
 
-  it('ignores manual failures, dry runs, cancels and agent-generated workflows', async () => {
+  it('ignores manual failures, cancels and agent-generated workflows', async () => {
     const { store, calls } = fakeIncidentStore();
     await recorder(store).onRunEnded(endedRun({ triggerKind: 'manual' }));
-    await recorder(store).onRunEnded(endedRun({ isDryRun: true }));
     await recorder(store).onRunEnded(endedRun({ status: 'cancelled' }));
     await recorder(store, 'ephemeral').onRunEnded(endedRun({}));
     assert.equal(calls.failures.length, 0);

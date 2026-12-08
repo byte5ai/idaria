@@ -24,9 +24,12 @@
  *  - a renamed or deleted directory takes its files' labels along.
  *
  * Outside a labelled turn (background jobs, durable-rule hooks) writes record
- * nothing and reads add nothing. Kernel-internal trees that are read across
- * rooms (the members index) must not go through this store: the binder gets
- * the undecorated store for them.
+ * nothing and reads add nothing. Plugins reach the same layer below their
+ * bounded `memoryStore@1` and `ctx.memory` (#2637), with the turn's agent
+ * named per write (the plugin's id where no agent turn runs); there a read
+ * outside a turn is refused for a labelled file. Kernel-internal trees that
+ * are read across rooms (the members index) must not go through this store:
+ * the binder gets the undecorated store for them.
  */
 
 import { appendToMemoryFile, type MemoryEntry, type MemoryStore } from '@idaria/plugin-api';
@@ -57,14 +60,21 @@ export function canonicalMemoryPath(virtualPath: string): string {
 
 export class LabelledMemoryStore implements MemoryStore {
   private readonly labelReads: boolean;
+  private readonly agentSlugOf: () => string;
 
+  /**
+   * `agentSlug` is the agent the stored labels name: fixed for an agent's own
+   * store, resolved per write where one store serves every agent (a plugin's
+   * `memoryStore@1`, #2637).
+   */
   constructor(
     private readonly inner: MemoryStore,
     private readonly port: DiscretionPort,
-    private readonly agentSlug: string,
+    agentSlug: string | (() => string),
     options: LabelledMemoryStoreOptions = {},
   ) {
     this.labelReads = options.labelReads ?? true;
+    this.agentSlugOf = typeof agentSlug === 'function' ? agentSlug : () => agentSlug;
   }
 
   list(virtualPath: string): Promise<MemoryEntry[]> {
@@ -143,7 +153,7 @@ export class LabelledMemoryStore implements MemoryStore {
     // The labels go to the new paths before the move: a moved note is never
     // readable there without them.
     for (const [file, labels] of found) {
-      await mergeSubjectLabels(this.port, SUBJECT, `${to}${file.slice(from.length)}`, this.agentSlug, labels);
+      await mergeSubjectLabels(this.port, SUBJECT, `${to}${file.slice(from.length)}`, this.agentSlugOf(), labels);
     }
     await this.inner.rename(fromVirtualPath, toVirtualPath);
     if (!this.port.dropLabels) return;
@@ -161,7 +171,7 @@ export class LabelledMemoryStore implements MemoryStore {
     const turn = await labelsToKeep(state);
     if (turn.labels.length === 0) return;
     // #2198 — atomic where the port can: a concurrent write keeps its labels.
-    await mergeSubjectLabels(this.port, SUBJECT, canonicalMemoryPath(virtualPath), this.agentSlug, turn);
+    await mergeSubjectLabels(this.port, SUBJECT, canonicalMemoryPath(virtualPath), this.agentSlugOf(), turn);
   }
 
   /** The canonical paths of a file, or of every file below a directory. */

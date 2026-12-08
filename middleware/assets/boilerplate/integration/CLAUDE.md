@@ -693,7 +693,13 @@ fine — `ctx.services.get(...)` mehrfach pro `activate()` ist OK.
 > die darf es lesen und ändern. Das erste Plugin, das einen deklarierten Baum
 > benutzt, besitzt ihn; jedes andere bekommt `MemoryPathError`. Private
 > Bäume (`orchestrators`, `agents`, `contexts`, `sessions`, `chat-sessions`,
-> `ui-prefs`), `core` und `_*`-Namen sind nicht deklarierbar.
+> `ui-prefs`), `core` und `_*`-Namen sind nicht deklarierbar. Eine Datei,
+> die das Plugin in einem Turn schreibt (auch über `ctx.memory`), behält die
+> Diskretions-Labels des Turns; ein Turn, der sie liest, trägt sie (#2637).
+> Außerhalb eines Turns (Job, `/p/`-Route, `activate`) wirft das Lesen einer
+> gelabelten Datei `MemoryPathError` (Code `memory.labelled_outside_turn`,
+> ADR 0436): Zustand, den das Plugin außerhalb von Turns braucht, nicht in
+> Turns schreiben, oder den Fehler abfangen.
 >
 > **`directoryPeople@1` (ADR-0416)**: Mail-Adressen aus dem angebundenen
 > System gegen das Entra-Verzeichnis bestätigen. Manifest:
