@@ -136,10 +136,12 @@ export function audienceGuardedAttachmentReader(
             // No addressable room ⇒ nothing to bind to; the key then stays
             // unreadable, which is the safe side (#1960).
             if (!current) return;
-            await bindings.bindIfAbsent(storageKey, current);
             // ADR-0433 — the binding stays (plugins read the file through
-            // `turnUploads@1`), marked so no model reader takes it later.
-            if (uploadsWithheldFromModel()) await bindings.markWithheldFromModels?.(storageKey);
+            // `turnUploads@1`), marked so no model reader takes it: written
+            // with the row (no window), and set on a row that existed.
+            const withheld = uploadsWithheldFromModel();
+            await bindings.bindIfAbsent(storageKey, withheld ? { ...current, withheldFromModels: true } : current);
+            if (withheld) await bindings.markWithheldFromModels?.(storageKey);
           },
         }
       : {}),

@@ -58,10 +58,10 @@ export class PostgresAttachmentBindingStore implements AttachmentBindingStore {
 
   async bindIfAbsent(storageKey: string, binding: AttachmentScopeBinding): Promise<void> {
     await this.pool.query(
-      `INSERT INTO attachment_scope_bindings (storage_key, scope_kind, scope_ref)
-       VALUES ($1, $2, $3)
+      `INSERT INTO attachment_scope_bindings (storage_key, scope_kind, scope_ref, withheld_from_models)
+       VALUES ($1, $2, $3, $4)
        ON CONFLICT (storage_key) DO NOTHING`,
-      [storageKey, binding.scopeKind, binding.scopeRef],
+      [storageKey, binding.scopeKind, binding.scopeRef, binding.withheldFromModels === true],
     );
   }
 }

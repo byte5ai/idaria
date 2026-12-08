@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { uploadsWithheldFromModel, UPLOADS_WITHHELD_INSTRUCTION, withoutUploadBlockRules } from './uploadIngest.js';
+import { uploadsWithheldFromModel, withoutUploadBlockRules } from './uploadIngest.js';
 import { DEFAULT_AGENT_IDENTITY, withIdentityRules } from './management/agentIdentityPrompt.js';
 import type { Contribution } from '@idaria/plugin-api';
 import type { Pool } from 'pg';
@@ -2298,12 +2298,9 @@ async function wireExtraSystemHint(
   // `fixedSystemHint` is NOT masked: it is a compile-time constant from a
   // trusted in-process wrapper (see its doc on `ChatTurnInput`) — kernel-grade
   // prose with no user data, so it joins the static blocks, not the caller's.
-  // ADR-0433 — kernel prose like `fixedSystemHint`: the agent cannot see the
-  // files of this turn and must not describe or guess them.
-  const fixedHint =
-    [input.fixedSystemHint?.trim(), uploadsWithheldFromModel() ? UPLOADS_WITHHELD_INSTRUCTION : undefined]
-      .filter((h): h is string => h !== undefined && h.length > 0)
-      .join('\n\n') || undefined;
+  // ADR-0433 — the upload instruction arrives in `fixedSystemHint` (set by
+  // the agent's upload-ingest layer, so the CLI runtime gets it too).
+  const fixedHint = input.fixedSystemHint?.trim() || undefined;
   const hint = composeExtraSystemHint(
     input.freshCheck,
     wireHint,

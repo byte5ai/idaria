@@ -16,7 +16,22 @@ import type { StoredTurnAttachment } from './chatAgent.js';
 export const ATTACHMENTS_INFO_MARKER = '[attachments-info]';
 
 const BLOCK_START = `\n---\n${ATTACHMENTS_INFO_MARKER} `;
-const STORAGE_KEY_RE = /storage_key=(\S+)/g;
+const KEY_MARK = '· storage_key=';
+
+/**
+ * The storage key of one list line of the block. The builders write it after
+ * the file name, so the LAST `· storage_key=` of the line is the key, also
+ * when a sender put that text into the file name. `undefined` for other lines.
+ */
+function keyOfLine(line: string): string | undefined {
+  if (!line.startsWith('- ')) return undefined;
+  const at = line.lastIndexOf(KEY_MARK);
+  if (at < 0) return undefined;
+  const rest = line.slice(at + KEY_MARK.length);
+  const end = rest.indexOf(' ·');
+  const key = (end < 0 ? rest : rest.slice(0, end)).trim();
+  return key === '' ? undefined : key;
+}
 
 /**
  * The block for `stored` (empty string without files). Channels and the
@@ -42,16 +57,26 @@ export function attachmentsInfoBlock(stored: readonly StoredTurnAttachment[]): s
  * stated for this message). `statedKeys === 'builder-shape'` (earlier turns,
  * whose stated files the kernel no longer has) cuts a block that names at
  * least one storage key. Otherwise `text` is returned unchanged.
+ *
+ * Both builders append the block as the last part of the message (the Teams
+ * copy with a paragraph after the list), so the cut runs from the block's
+ * start to the end of the message. Only the last block is cut; line breaks
+ * are `\n` as the builders write them.
  */
 export function stripAttachmentsInfoBlock(text: string, statedKeys: ReadonlySet<string> | 'builder-shape'): string {
   const at = text.lastIndexOf(BLOCK_START);
   if (at < 0) return text;
-  const tail = text.slice(at);
-  const keys = [...tail.matchAll(STORAGE_KEY_RE)].map((m) => m[1] ?? '');
+  const keys = text
+    .slice(at)
+    .split('\n')
+    .map(keyOfLine)
+    .filter((key): key is string => key !== undefined);
   if (keys.length === 0) return text;
   if (statedKeys !== 'builder-shape' && !keys.every((key) => statedKeys.has(key))) return text;
   return text.slice(0, at).replace(/\s+$/, '');
 }
+
+const MEDIA_TYPE_RE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$/;
 
 /** One file of a message, as the placeholder describes it. */
 export interface UploadPlaceholderFile {
@@ -66,7 +91,9 @@ export interface UploadPlaceholderFile {
  */
 export function uploadPlaceholderLines(files: readonly UploadPlaceholderFile[]): string[] {
   return files.map((file, index) => {
-    const type = typeof file.mediaType === 'string' && file.mediaType.trim() !== '' ? file.mediaType.trim() : 'unknown type';
+    // Only a real media type is quoted: the field is the channel's text.
+    const stated = typeof file.mediaType === 'string' ? file.mediaType.trim().toLowerCase() : '';
+    const type = MEDIA_TYPE_RE.test(stated) ? stated : 'unknown type';
     const size =
       typeof file.sizeBytes === 'number' && Number.isFinite(file.sizeBytes) && file.sizeBytes >= 0
         ? `${String(Math.max(1, Math.round(file.sizeBytes / 1024)))} KB`

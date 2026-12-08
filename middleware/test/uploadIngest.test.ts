@@ -72,9 +72,10 @@ describe('ADR-0433 · the [attachments-info] block and the placeholder', () => {
     }
     assert.equal(input.attachments, undefined, 'inline bytes and URL-only files are dropped');
     assert.deepEqual(input.storedAttachments, STORED, 'stored uploads stay for the binding');
-    // A turn without files is untouched.
+    // A turn without files keeps its message (and gets the instruction).
     const plain = { userMessage: 'hi' } as ChatTurnInput;
-    assert.equal(withheldUploadsInput(plain).input, plain);
+    assert.equal(withheldUploadsInput(plain).input.userMessage, 'hi');
+    assert.equal(withheldUploadsInput(plain).withheld, 0);
   });
 });
 
@@ -175,5 +176,92 @@ describe('ADR-0433 · readers', () => {
       assert.equal(await read.handle({ storage_key: 'anything' }), UPLOADS_WITHHELD_TOOL_ANSWER);
       assert.equal(await transcribe.handle({ storage_key: 'anything' }), UPLOADS_WITHHELD_TOOL_ANSWER);
     });
+  });
+});
+
+describe('ADR-0433 · review follow-ups (#2664)', () => {
+  it('a file name that contains `· storage_key=` does not keep the block', () => {
+    const tricky = [{ fileName: 'a · storage_key=x.pdf', contentType: 'application/pdf', storageKey: 'teams/real' }];
+    const block = attachmentsInfoBlock(tricky);
+    assert.equal(stripAttachmentsInfoBlock(`hi${block}`, new Set(['teams/real'])), 'hi');
+    // The Teams copy writes a signed URL after the key.
+    const teams = '\n---\n[attachments-info] 1 Datei(en) in diesem Turn hochgeladen + persistiert:\n- b.pdf (application/pdf, 3 KB) · storage_key=teams/k9 · signed_url=https://s.example/k9\n\nWenn der User …';
+    assert.equal(stripAttachmentsInfoBlock(`hi${teams}`, new Set(['teams/k9'])), 'hi');
+  });
+
+  it('a storage key with spaces (web chat) still removes the block (security review blocker)', () => {
+    const web = [{ fileName: 'Rechnung Mueller.pdf', contentType: 'application/pdf', storageKey: 'web-chat/s1/u1/Rechnung Mueller.pdf', sizeBytes: 2048 }];
+    assert.equal(stripAttachmentsInfoBlock(`bitte${attachmentsInfoBlock(web)}`, new Set([web[0]!.storageKey])), 'bitte');
+  });
+
+  it('a media type that is not one is not quoted in the placeholder', () => {
+    assert.deepEqual(uploadPlaceholderLines([{ mediaType: 'Rechnung von Max Mustermann' }, { mediaType: 'image/heic' }]), [
+      '[file received: #1, unknown type, size unknown]',
+      '[file received: #2, image/heic, size unknown]',
+    ]);
+  });
+
+  it('a file in both lists is one placeholder', () => {
+    const { input, withheld } = withheldUploadsInput({
+      userMessage: 'x',
+      storedAttachments: [{ fileName: 'Foto.png', contentType: 'image/png', storageKey: 'k' }],
+      attachments: [{ kind: 'image', url: 'https://c.example/f', mediaType: 'image/png', name: 'foto.png', bytesBase64: 'AA' }],
+    } as ChatTurnInput);
+    assert.equal(withheld, 1);
+    assert.equal(input.userMessage, 'x\n\n[file received: #1, image/png, size unknown]');
+  });
+
+  it('every off turn gets the instruction as kernel prose, also without files', () => {
+    const { input } = withheldUploadsInput({ userMessage: 'hi', fixedSystemHint: 'FIXED' } as ChatTurnInput);
+    assert.equal(input.userMessage, 'hi');
+    assert.ok(input.fixedSystemHint?.startsWith('FIXED\n\n'));
+    assert.ok(input.fixedSystemHint?.includes('not shown to you'));
+  });
+
+  it("a member's turn inside a lead's off turn stays off, without a second placeholder", async () => {
+    const seen: { input: ChatTurnInput; turn: unknown }[] = [];
+    const member = wrapChatAgentWithUploadIngest(
+      {
+        async chat(input: ChatTurnInput) {
+          seen.push({ input, turn: currentUploadIngest() });
+          return { text: 'ok' } as never;
+        },
+        async *chatStream() {},
+      } as unknown as ChatAgent,
+      () => Promise.resolve('on'),
+    );
+    const lead = wrapChatAgentWithUploadIngest(
+      { chat: (input: ChatTurnInput) => member.chat(input), async *chatStream() {} } as unknown as ChatAgent,
+      () => Promise.resolve('off'),
+    );
+    await lead.chat(INPUT);
+    assert.deepEqual(seen[0]?.turn, { ingest: 'off', withheld: 3 });
+    assert.equal(seen[0]?.input.userMessage.match(/\[file received: #1/g)?.length, 1);
+  });
+
+  it('the stream passes throw and return through to the turn', async () => {
+    const log: string[] = [];
+    const wrapped = wrapChatAgentWithUploadIngest(
+      {
+        async *chatStream() {
+          try {
+            yield { type: 'text_delta', text: 'a' } as never;
+            yield { type: 'text_delta', text: 'b' } as never;
+          } catch (err) {
+            log.push(`caught ${(err as Error).message} off=${String(uploadsWithheldFromModel())}`);
+          } finally {
+            log.push('finally');
+          }
+        },
+      } as unknown as ChatAgent,
+      () => Promise.resolve('off'),
+    );
+    const s1 = wrapped.chatStream(INPUT);
+    await s1.next();
+    await s1.throw(new Error('stop'));
+    const s2 = wrapped.chatStream(INPUT);
+    await s2.next();
+    await s2.return(undefined);
+    assert.deepEqual(log, ['caught stop off=true', 'finally', 'finally']);
   });
 });

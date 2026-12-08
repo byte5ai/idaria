@@ -87,23 +87,28 @@ export function withoutUploadBlockRules(text: string): string {
   return kept.join('\n').split(FRESH_CHECK_BLOCK_MENTION).join('');
 }
 
-/** The files of `input` the placeholder stands for: stored uploads and channel attachments. */
+/** The files of `input` the placeholder stands for: stored uploads and
+ *  channel attachments, a file in both lists once (by name, as the ingest
+ *  de-duplicates inline images). */
 function filesOf(input: ChatTurnInput): UploadPlaceholderFile[] {
+  const storedNames = new Set((input.storedAttachments ?? []).map((a) => a.fileName.trim().toLowerCase()));
   const stored = (input.storedAttachments ?? []).map((a) => ({
     mediaType: a.contentType,
     ...(typeof a.sizeBytes === 'number' ? { sizeBytes: a.sizeBytes } : {}),
   }));
-  const attached = (input.attachments ?? []).map((a) => ({
-    mediaType: a.mediaType,
-    ...(typeof a.sizeBytes === 'number' ? { sizeBytes: a.sizeBytes } : {}),
-  }));
+  const attached = (input.attachments ?? [])
+    .filter((a) => typeof a.name !== 'string' || !storedNames.has(a.name.trim().toLowerCase()))
+    .map((a) => ({
+      mediaType: a.mediaType,
+      ...(typeof a.sizeBytes === 'number' ? { sizeBytes: a.sizeBytes } : {}),
+    }));
   return [...stored, ...attached];
 }
 
 /**
  * The input a turn with `upload_ingest: off` runs on. Pure; exported for tests.
- * Returns the input unchanged (same object) when it carries no file and no
- * block, so a turn without uploads is untouched.
+ * A turn without files and block keeps its message; it still gets the
+ * instruction.
  */
 export function withheldUploadsInput(input: ChatTurnInput): { input: ChatTurnInput; withheld: number } {
   const files = filesOf(input);
@@ -114,10 +119,18 @@ export function withheldUploadsInput(input: ChatTurnInput): { input: ChatTurnInp
     return userMessage === turn.userMessage ? turn : { ...turn, userMessage };
   });
   const priorChanged = priorTurns?.some((turn, i) => turn !== input.priorTurns?.[i]) === true;
-  if (files.length === 0 && stripped === input.userMessage && !priorChanged) return { input, withheld: 0 };
+  // ADR-0433 §5 — every turn of such an agent is told, on every runtime:
+  // kernel prose like `fixedSystemHint` (the in-process orchestrator and the
+  // CLI runtime both read it).
+  const fixedSystemHint = [input.fixedSystemHint?.trim(), UPLOADS_WITHHELD_INSTRUCTION]
+    .filter((h): h is string => h !== undefined && h.length > 0)
+    .join('\n\n');
+  if (files.length === 0 && stripped === input.userMessage && !priorChanged) {
+    return { input: { ...input, fixedSystemHint }, withheld: 0 };
+  }
   const placeholders = uploadPlaceholderLines(files);
   const userMessage = placeholders.length > 0 ? `${stripped}\n\n${placeholders.join('\n')}` : stripped;
-  const next: ChatTurnInput = { ...input, userMessage };
+  const next: ChatTurnInput = { ...input, userMessage, fixedSystemHint };
   if (priorTurns !== undefined) next.priorTurns = priorTurns;
   // Inline bytes and URL-only files never reach the model and get no binding.
   delete next.attachments;
@@ -135,6 +148,10 @@ export type UploadIngestDecider = () => Promise<UploadIngestValue>;
  */
 export function wrapChatAgentWithUploadIngest(inner: ChatAgent, decide: UploadIngestDecider): ChatAgent {
   const prepare = async (input: ChatTurnInput): Promise<{ input: ChatTurnInput; turn: UploadIngestTurn }> => {
+    // A team lead's turn handed to a member: `off` holds when either has it.
+    // The lead's layer already built the withheld input; keep it as it is.
+    const outer = store.getStore();
+    if (outer?.ingest === 'off') return { input, turn: outer };
     const ingest = await decide();
     if (ingest === 'on') return { input, turn: Object.freeze({ ingest, withheld: 0 }) };
     const withheld = withheldUploadsInput(input);
@@ -144,23 +161,36 @@ export function wrapChatAgentWithUploadIngest(inner: ChatAgent, decide: UploadIn
     const prepared = await prepare(input);
     return store.run(prepared.turn, () => inner.chat(prepared.input));
   };
-  async function* chatStream(input: ChatTurnInput, observer?: ChatStreamObserver): AsyncGenerator<ChatStreamEvent> {
-    const prepared = await prepare(input);
-    const stream = store.run(prepared.turn, () => inner.chatStream(prepared.input, observer));
-    let done = false;
-    try {
-      for (;;) {
-        const step = await store.run(prepared.turn, () => stream.next());
-        if (step.done === true) {
-          done = true;
-          return;
-        }
-        yield step.value;
-      }
-    } finally {
-      if (!done) await store.run(prepared.turn, () => stream.return(undefined));
-    }
-  }
+  const chatStream = (input: ChatTurnInput, observer?: ChatStreamObserver): AsyncGenerator<ChatStreamEvent> => {
+    // Decided at the first advance (like the other layers); every `next`,
+    // `return` and `throw` reaches the inner stream under the decision.
+    let started: Promise<{ stream: AsyncGenerator<ChatStreamEvent>; turn: UploadIngestTurn }> | undefined;
+    const start = () =>
+      (started ??= prepare(input).then((prepared) => ({
+        turn: prepared.turn,
+        stream: store.run(prepared.turn, () => inner.chatStream(prepared.input, observer)),
+      })));
+    const outer: AsyncGenerator<ChatStreamEvent> = {
+      next: async (...args: [] | [unknown]) => {
+        const { stream, turn } = await start();
+        return store.run(turn, () => stream.next(...args));
+      },
+      return: async (value) => {
+        if (started === undefined) return { done: true, value: value as never };
+        const { stream, turn } = await started;
+        return store.run(turn, () => stream.return(value));
+      },
+      throw: async (err: unknown) => {
+        const { stream, turn } = await start();
+        return store.run(turn, () => stream.throw(err));
+      },
+      [Symbol.asyncIterator]: () => outer,
+      [Symbol.asyncDispose]: async () => {
+        await outer.return(undefined as never);
+      },
+    };
+    return outer;
+  };
   return new Proxy(inner, {
     get(target, prop, receiver) {
       if (prop === 'chat') return chat;

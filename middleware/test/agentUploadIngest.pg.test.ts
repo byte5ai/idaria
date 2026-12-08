@@ -72,5 +72,8 @@ describe('ADR-0433 agents.upload_ingest (pg)', { skip: !pgAvailable }, () => {
     await bindings.markWithheldFromModels('teams/k1');
     await bindings.markWithheldFromModels('teams/k1');
     assert.deepEqual(await bindings.get('teams/k1'), { ...room, withheldFromModels: true });
+    // Bound on an off turn: the mark is written with the row (no window).
+    await bindings.bindIfAbsent('teams/k2', { ...room, withheldFromModels: true });
+    assert.deepEqual(await bindings.get('teams/k2'), { ...room, withheldFromModels: true });
   });
 });

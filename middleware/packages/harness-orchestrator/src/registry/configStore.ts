@@ -341,16 +341,16 @@ export interface ChannelBindingInput {
   readonly channelKey: string;
 }
 
-/**
- * #2315 (ADR-0277) — the replace-style agent config writes that carry an
- * `expected_revision`, each with its own counter (`agents.config_revisions`,
- * migration 0121). `identity` keeps its own revision (ADR-0216).
- */
 /** ADR-0433 — may the agent's model read files people send? */
 export const UPLOAD_INGEST_VALUES = ['on', 'off'] as const;
 export type UploadIngest = (typeof UPLOAD_INGEST_VALUES)[number];
 export const isUploadIngest = (value: unknown): value is UploadIngest => value === 'on' || value === 'off';
 
+/**
+ * #2315 (ADR-0277) — the replace-style agent config writes that carry an
+ * `expected_revision`, each with its own counter (`agents.config_revisions`,
+ * migration 0121). `identity` keeps its own revision (ADR-0216).
+ */
 export const AGENT_CONFIG_RESOURCES = [
   'plugins',
   'bindings',
@@ -793,13 +793,6 @@ export class ConfigStore {
   }
 
   /**
-   * #2582 / ADR-0428 — the live value of `agents.auto_memory` for one agent,
-   * read before every automatic memory write (fact extraction,
-   * auto-promotion). One column, no join: it runs once per extraction.
-   * `undefined` when there is no live agent row or the column holds no
-   * boolean; a failing query rejects. The caller treats both as "off".
-   */
-  /**
    * ADR-0433 — the live value of `agents.upload_ingest` for one agent, read
    * when a turn's message arrives. `undefined` when there is no live agent
    * row or the column holds no known value; a failing query rejects. The
@@ -814,6 +807,13 @@ export class ConfigStore {
     return isUploadIngest(value) ? value : undefined;
   }
 
+  /**
+   * #2582 / ADR-0428 — the live value of `agents.auto_memory` for one agent,
+   * read before every automatic memory write (fact extraction,
+   * auto-promotion). One column, no join: it runs once per extraction.
+   * `undefined` when there is no live agent row or the column holds no
+   * boolean; a failing query rejects. The caller treats both as "off".
+   */
   async readAutoMemory(slug: string): Promise<boolean | undefined> {
     const { rows } = await this.pool.query<{ auto_memory: unknown }>(
       `SELECT a.auto_memory FROM agents a WHERE ${liveAgentRow('a')} AND a.slug = $1`,

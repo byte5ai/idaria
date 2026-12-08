@@ -9114,8 +9114,14 @@ database means no setting (`on`); a failing read means `off`. With `off`:
   (`uploadsWithheldFromModel`).
 - Operator route `GET/PUT /api/v1/operator/agents/:slug/upload-ingest` (own revision resource
   `upload_ingest`, audit `agent.upload_ingest_change`, `[security-audit]` line).
-- **Not yet (follow-up of the same ADR):** tool servers outside a turn (public MCP), the name net
-  for tool results, the setting in the channel adapter's agent resolution, template export, the
+- The instruction travels as `fixedSystemHint`, so the CLI runtime gets it too. A member's turn
+  inside a lead's `off` turn stays `off`. A turn with stored uploads is never answered by the fast
+  lane (it would skip the binding and the mark). The mark is written with the binding row.
+- **Not yet (follow-up of the same ADR):** tool servers outside a turn (public MCP), routine turns
+  that call `runTurn` directly (they carry no uploads), `render_diagram` reading
+  `teams-attachments/` keys straight from the store (output goes to Kroki and the person, not to a
+  model), the verifier's correction prompt still naming the block (static prose), the name net for
+  tool results, the setting in the channel adapter's agent resolution, template export, the
   channel-teams copy of the block builder, `requires_upload_ingest_off`/`model_ingest_on` in
   `turnUploads@1` (after #2649).
 
