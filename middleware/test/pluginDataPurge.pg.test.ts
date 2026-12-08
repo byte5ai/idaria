@@ -225,6 +225,18 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
     assert.equal(proc?.estimated, true, "the kernel may not read the migration role's table: estimate");
   });
 
+  it('an unpopulated materialized view does not break the inventory: its rows are estimated', async () => {
+    await admin.query(`CREATE MATERIALIZED VIEW ${P}stats AS SELECT 1 AS n WITH NO DATA`);
+    try {
+      const inv = await service().inventory(PLUGIN, []);
+      const stats = inv.unattributed.find((r) => r.name === `${P}stats`);
+      assert.ok(stats, 'listed (no evidence: unattributed)');
+      assert.equal(stats.estimated, true, 'count(*) fails on an unpopulated view: estimate instead of read_failed');
+    } finally {
+      await admin.query(`DROP MATERIALIZED VIEW IF EXISTS ${P}stats`);
+    }
+  });
+
   it('lists the plugin and the unknown plg_ name; never the installed sibling', async () => {
     const listing = await service().listLeftovers();
     const mine = listing.plugins.find((p) => p.plugin_id === PLUGIN);
@@ -265,6 +277,21 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
       assert.ok(await schemaExists());
     } finally {
       await superuserInDb.query('DROP VIEW public.k5_outside_v');
+    }
+  });
+
+  it('refuses when an archetype role owns an object outside its schema (no DROP OWNED BY beyond the preview)', async () => {
+    const outside = `k5_owned_${RUN}`;
+    await superuserInDb.query(`CREATE TABLE public.${outside} (id int); ALTER TABLE public.${outside} OWNER TO ${NAMES.runtimeRole}`);
+    try {
+      const svc = service();
+      const digest = inventoryDigest(await svc.inventory(PLUGIN, []));
+      await assert.rejects(svc.purge({ pluginId: PLUGIN, include: [], digest, actor: ACTOR }), isRefused('plugin_data.dependent_objects'));
+      assert.ok(await schemaExists());
+      const still = await admin.query('SELECT 1 FROM pg_class WHERE relname = $1', [outside]);
+      assert.equal(still.rowCount, 1, 'the outside table is untouched');
+    } finally {
+      await superuserInDb.query(`DROP TABLE IF EXISTS public.${outside}`);
     }
   });
 

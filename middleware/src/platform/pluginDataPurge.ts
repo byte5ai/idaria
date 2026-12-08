@@ -28,7 +28,7 @@ import type { Pool, PoolClient } from 'pg';
 
 import { auditInsertStatement, type AuditActor } from '../auth/adminAuditLog.js';
 import { checkIncludes } from './pluginDataAttribution.js';
-import { foreignDependentsOfSchema } from './pluginDataCatalogReads.js';
+import { foreignDependentsOfSchema, ownedOutsideSchema } from './pluginDataCatalogReads.js';
 import { messageOf, sqlstateOf } from './pluginDataErrors.js';
 import {
   dropsArchetype,
@@ -185,6 +185,13 @@ async function checkSelection(
     const dependents = await foreignDependentsOfSchema(client, inv.archetype.schema);
     if (dependents.length > 0) {
       deps.log(`[plugin-data] ${req.pluginId}: ${String(dependents.length)} object(s) outside ${inv.archetype.schema} depend on it: ${dependents.join('; ')}`);
+      throw new PluginDataPurgeError('plugin_data.dependent_objects');
+    }
+  }
+  if (dropsArchetype(inv)) {
+    const owned = await ownedOutsideSchema(client, inv.archetype.roles, inv.archetype.schema);
+    if (owned.length > 0) {
+      deps.log(`[plugin-data] ${req.pluginId}: the archetype roles own ${String(owned.length)} object(s) outside ${inv.archetype.schema}: ${owned.join('; ')}`);
       throw new PluginDataPurgeError('plugin_data.dependent_objects');
     }
   }

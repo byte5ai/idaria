@@ -24,6 +24,8 @@ import { PLUGIN_NAMESPACE_LOCK_NS } from '../src/platform/pluginMigrations.js';
  */
 
 interface FakeDb {
+  /** Runs when the purge takes an advisory lock (to change state "under the lock"). */
+  onLock?: () => void;
   /** Public relations: name → [relkind, rows]. */
   relations: Map<string, [string, number]>;
   ledgerFiles: string[];
@@ -43,6 +45,7 @@ const result = (rows: unknown[] = [], rowCount = rows.length): { rows: unknown[]
 const sqlError = (code: string): Error => Object.assign(new Error(`database said ${code}`), { code });
 
 function respond(db: FakeDb, sql: string, values: unknown[] = []): { rows: unknown[]; rowCount: number } {
+  if (sql.startsWith('SELECT pg_advisory_xact_lock')) db.onLock?.();
   if (sql.includes('FROM pg_class c JOIN pg_namespace n') && sql.includes('$4')) {
     const [schema, , names, prefix] = values as [string, boolean, string[], string];
     if (schema !== 'public') return result();
@@ -292,11 +295,15 @@ describe('#2574 plugin data purge procedure', () => {
   it('rechecks "not installed" and "no SQL grant" under the lock', async () => {
     const installed = setup();
     const d1 = await installed.digest();
-    installed.setInstalled(true);
+    // Installed only once the purge holds the lock: a check before the lock
+    // would miss it, the recheck under the lock must refuse.
+    installed.db.onLock = () => installed.setInstalled(true);
     assert.equal(await codeOf(purgePluginData(installed.deps, { pluginId: 'x', include: [], digest: d1, actor: ACTOR })), 'plugin_data.installed');
     const granted = setup();
     const d2 = await granted.digest();
-    granted.db.grantRow = true;
+    granted.db.onLock = () => {
+      granted.db.grantRow = true;
+    };
     assert.equal(await codeOf(purgePluginData(granted.deps, { pluginId: 'x', include: [], digest: d2, actor: ACTOR })), 'plugin_data.sql_granted');
     for (const t of [installed, granted]) assert.equal(t.db.log.filter(isDestructive).length, 0);
   });

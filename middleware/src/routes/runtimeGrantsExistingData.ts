@@ -54,7 +54,7 @@ export async function checkExistingSqlData(
   let summary: Record<string, unknown>;
   let any: boolean;
   try {
-    const inventory = await deps.pluginData.inventory(id, []);
+    const inventory = await deps.pluginData.inventory(id, [], { sqlOnly: true });
     any = existingSqlData(inventory, isInstalled).any;
     summary = sqlDataSummary(inventory, isInstalled);
   } catch (err) {

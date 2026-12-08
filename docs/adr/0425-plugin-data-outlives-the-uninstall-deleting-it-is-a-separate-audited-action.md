@@ -89,8 +89,9 @@ Attribution is by evidence, not by name prefix.
   a JS migration or that is too large contributes nothing and yields a warning in the
   inventory. Parsed files are cached per path, size and modification time.
 - **Contested.** Kept, listed with its reason, never includable. A name is contested when
-  - another plugin in the catalog also claims it under (a) or (b) (all its files, applied or
-    not);
+  - X has its own evidence for it and another plugin in the catalog also claims it under
+    (a) or (b) (all its files, applied or not). A name only another plugin claims, without
+    evidence of X's own, is not part of X's inventory at all;
   - it starts with `plg_` but lies outside X's own prefix;
   - it lies under the prefix of an **installed** known id (`plg_foo_bar_*` while
     `foo-bar` is installed), with evidence or without;
@@ -123,7 +124,9 @@ Attribution is by evidence, not by name prefix.
   nothing is deleted (`database_rights_missing`). Before the `CASCADE` the purge reads
   `pg_depend`: an object outside the schema that depends on something in it (a view in
   `public`, a foreign key, a column default) refuses the purge with `dependent_objects`
-  instead of being dropped with it. **Roles are cluster-wide:** a role that owns objects or
+  instead of being dropped with it. So does an object the archetype roles **own** outside
+  their schema in this database (`DROP OWNED BY` would take it although the preview never
+  listed it; setup does not allow it, a later manual grant could). **Roles are cluster-wide:** a role that owns objects or
   holds rights in another database of the same server cannot be dropped, and the purge then
   fails closed (`dependent_objects`) without touching anything.
 - **Archetype plugins are flagged in the preview:** their agents stay disabled
@@ -167,8 +170,10 @@ Attribution is by evidence, not by name prefix.
     [ADR-0262](0262-user-purge-covers-linked-identities-and-ends-account-sessions.md)).
     Personal columns in plugin tables are the subject of ADR-0426 ("user purge reaches plugin
     data", reserved).
-- **Row counts** are exact under a short `statement_timeout`. Otherwise they are estimated
-  from `reltuples` and marked "≈". The listing (`GET /plugin-data`) uses estimates only.
+- **Row counts** are exact under a short `statement_timeout`. Otherwise (timeout, no read
+  right, a materialized view not yet populated) they are estimated from `reltuples` and
+  marked "≈". The listing (`GET /plugin-data`), the install hint and the grant check of D4 use
+  estimates only and skip the memory scan.
 - **Known ids** come from the catalog, the installed registry, `plugin_sql_grants`, the
   built-in opt-outs and the keys of `PLUGIN_OWNED_KERNEL_RELATIONS`. If any source cannot be
   read, reads mark the inventory `known_ids_incomplete` and a purge is refused with
@@ -241,7 +246,9 @@ All three sit on the router `/api/v1/admin/runtime` and need a session.
   ledger lock, which stays as
   [ADR-0050](0050-plugin-database-access-declared-granted-and-kernel-run-migrations.md)
   describes it (namespace 4420, keyed by the ledger name). The purge transaction takes the
-  new lock too. This lock is the guard against a concurrent install or activation.
+  new lock too. This lock guards against a concurrent activation that runs migrations or the
+  archetype setup; rows in plugin-owned kernel tables and memory trees are guarded only by
+  the registry recheck below.
 - **The registry recheck is best effort.** "Not installed" is checked again inside the
   transaction, but the installed registry is `installed.json`, which is not transactional.
   The recheck narrows the window; it does not close it. The lock does.
@@ -348,7 +355,10 @@ All three sit on the router `/api/v1/admin/runtime` and need a session.
   found (outside it).
 - 🔴 **Bad:** Including unattributed relations by hand rests on the operator's judgement. A
   wrong include deletes another plugin's table; the preview, the typed id and the audit entry
-  are the only guards.
+  are the only guards. This holds for **installed** plugins too: a table an installed plugin
+  creates at runtime outside any prefix (no migration names it) is not protected, and if an
+  uninstalled package's migration names it, it shows as `named_outside_prefix` and can be
+  included. Accepted until plugins declare their tables (ADR 0426).
 - 🔴 **Bad:** An instance without Postgres cannot purge plugin memory trees through this
   action (D3).
 - 🔴 **Bad:** After the purge of an archetype plugin its agents remain, disabled, without

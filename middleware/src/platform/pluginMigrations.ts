@@ -63,7 +63,7 @@ import { pathToFileURL } from 'node:url';
 import { SqlMigrationError, type MigrationReport } from '@idaria/plugin-api';
 import type { Pool, PoolClient } from 'pg';
 
-import { archetypeDatabaseNames } from './archetypeDatabase.js';
+import { ARCHETYPE_DATABASE_LOCK_NS, archetypeDatabaseNames } from './archetypeDatabase.js';
 import { assertLedgerName } from './pluginSqlGrants.js';
 
 /** Advisory-lock namespace reserved for plugin migrations. Distinct from
@@ -84,7 +84,7 @@ export const PLUGIN_MIGRATION_LOCK_NS = 4_420;
  * id. No path holds this lock and then waits for another plugin's, and the
  * order everywhere is namespace lock, then ledger lock: no deadlock.
  */
-export const PLUGIN_NAMESPACE_LOCK_NS = 4_421;
+export const PLUGIN_NAMESPACE_LOCK_NS = ARCHETYPE_DATABASE_LOCK_NS;
 
 /** The text `hashtext()` keys a plugin's namespace lock on: its archetype
  *  schema name, exactly as the archetype setup keys it (S8). */

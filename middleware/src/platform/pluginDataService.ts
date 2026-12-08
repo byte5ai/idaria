@@ -85,7 +85,10 @@ export interface LeftoverListing {
 export interface PluginDataService {
   /** False without a database: nothing to read, nothing to audit. */
   available(): boolean;
-  inventory(pluginId: string, include: readonly string[]): Promise<PluginDataInventory>;
+  /** `sqlOnly` (#2574 review): row estimates instead of exact counts and no
+   *  memory scan — for the install hint and the grant check, which only ask
+   *  whether SQL data is left, inside the grant section. */
+  inventory(pluginId: string, include: readonly string[], opts?: { sqlOnly?: boolean }): Promise<PluginDataInventory>;
   listLeftovers(): Promise<LeftoverListing>;
   purge(req: PurgeRequest): Promise<PurgeResult>;
 }
@@ -215,10 +218,13 @@ export function createPluginDataService(deps: PluginDataServiceDeps): PluginData
   return {
     available: () => deps.pool() !== undefined,
 
-    async inventory(pluginId, include) {
+    async inventory(pluginId, include, opts) {
       const pool = requirePool();
-      const ctx = await context();
-      const memory = await readPluginMemory(deps.memoryStore(), pluginId, log);
+      const sqlOnly = opts?.sqlOnly === true;
+      const ctx = await context(!sqlOnly);
+      const memory = sqlOnly
+        ? { trees: [], invalid_claims: [], unavailable: false }
+        : await readPluginMemory(deps.memoryStore(), pluginId, log);
       return withReadTransaction(pool, (client) => readPluginDataInventory(client, pluginId, include, ctx, memory));
     },
 

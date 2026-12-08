@@ -2667,7 +2667,7 @@ async function main(): Promise<void> {
     // #2574 — a missing SQL grant over leftover data says so in activation_state.
     hasLeftoverSqlData: async (pluginId) =>
       pluginData.available() &&
-      hasSqlData(await pluginData.inventory(pluginId, []), (other) => other !== pluginId && installedRegistry.has(other)),
+      hasSqlData(await pluginData.inventory(pluginId, [], { sqlOnly: true }), (other) => other !== pluginId && installedRegistry.has(other)),
     // #478 — lazily resolved: the conductor's composite template catalog is
     // wired ~1400 LOC below (graphPool block). Undefined until then / on the
     // in-memory backend; the install-time template gate validates regardless.

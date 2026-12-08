@@ -16,6 +16,8 @@ import { quoteIdentifier } from './pluginMigrations.js';
 export const PLUGIN_DATA_COUNT_TIMEOUT_MS = 2_000;
 const QUERY_CANCELED = '57014';
 const INSUFFICIENT_PRIVILEGE = '42501';
+/** A materialized view created `WITH NO DATA` cannot be scanned until refreshed. */
+const OBJECT_NOT_IN_PREREQUISITE_STATE = '55000';
 const COUNTABLE: ReadonlySet<string> = new Set(['table', 'partitioned_table', 'materialized_view']);
 
 export interface CountOptions {
@@ -76,7 +78,7 @@ async function countRows(
       await client.query(`SET LOCAL statement_timeout = '${String(opts.statementTimeoutMs)}ms'`);
       return { rows: Number(res.rows[0]?.n ?? 0), estimated: false };
     },
-    [QUERY_CANCELED, INSUFFICIENT_PRIVILEGE],
+    [QUERY_CANCELED, INSUFFICIENT_PRIVILEGE, OBJECT_NOT_IN_PREREQUISITE_STATE],
     estimate,
   );
 }
@@ -191,6 +193,43 @@ export async function readArchetypeObjects(
  * default). `DROP SCHEMA … CASCADE` would drop them too, so the purge
  * refuses instead. Returns their descriptions.
  */
+/**
+ * #2574 review — objects the archetype roles own OUTSIDE their schema. The
+ * purge drops the roles with `DROP OWNED BY`, which takes everything a role
+ * owns in this database; setup never lets them create elsewhere, but a later
+ * grant could. Anything found makes the purge refuse instead of dropping
+ * objects the preview never showed.
+ */
+export async function ownedOutsideSchema(
+  client: PoolClient,
+  roles: readonly string[],
+  schema: string,
+): Promise<string[]> {
+  if (roles.length === 0) return [];
+  const res = await client.query<{ what: string }>(
+    `WITH r AS (SELECT oid FROM pg_roles WHERE rolname = ANY($1::text[])),
+          ns AS (SELECT oid FROM pg_namespace WHERE nspname = $2)
+     SELECT 'relation ' || n.nspname || '.' || c.relname AS what
+       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE c.relowner IN (SELECT oid FROM r) AND c.relnamespace NOT IN (SELECT oid FROM ns)
+     UNION ALL
+     SELECT 'function ' || n.nspname || '.' || p.proname
+       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE p.proowner IN (SELECT oid FROM r) AND p.pronamespace NOT IN (SELECT oid FROM ns)
+     UNION ALL
+     SELECT 'type ' || n.nspname || '.' || t.typname
+       FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+      WHERE t.typowner IN (SELECT oid FROM r) AND t.typnamespace NOT IN (SELECT oid FROM ns)
+     UNION ALL
+     SELECT 'schema ' || n.nspname
+       FROM pg_namespace n
+      WHERE n.nspowner IN (SELECT oid FROM r) AND n.oid NOT IN (SELECT oid FROM ns)
+     ORDER BY 1 LIMIT 20`,
+    [roles, schema],
+  );
+  return res.rows.map((row) => row.what);
+}
+
 export async function foreignDependentsOfSchema(client: PoolClient, schema: string): Promise<string[]> {
   // pg_identify_object has no schema for rules, defaults and triggers, so the
   // namespace of a dependent is read from its own catalog row (its table's
