@@ -147,6 +147,13 @@ export interface HumanStepConfig {
    * irreversible action.
    */
   strictApproval?: boolean;
+  /**
+   * #2569 (ADR 0422) — send the holders the step's message on its channel as soon
+   * as the await opens, instead of waiting for the first reminder. Default (absent
+   * or true): notify. `false` keeps the step quiet until its first reminder, or
+   * inbox-only when it has no `reminderInterval`.
+   */
+  notifyOnOpen?: boolean;
 }
 
 /**

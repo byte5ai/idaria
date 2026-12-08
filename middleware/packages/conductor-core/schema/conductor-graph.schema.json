@@ -70,7 +70,8 @@
         "deadline": { "type": ["string", "null"] },
         "quorum": { "enum": ["any", "all"] },
         "responseSchema": { "type": "object" },
-        "strictApproval": { "type": "boolean" }
+        "strictApproval": { "type": "boolean" },
+        "notifyOnOpen": { "type": "boolean" }
       }
     },
     "transition": {
