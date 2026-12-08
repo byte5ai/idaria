@@ -20,8 +20,12 @@
 
 CREATE TABLE IF NOT EXISTS plugin_access_scope_grants (
   plugin_id  TEXT        NOT NULL,
-  scope_id   TEXT        NOT NULL,
-  principal  TEXT        NOT NULL CHECK (principal ~ '^(user|role):.+'),
+  -- The id grammar of plugin-api's ACCESS_SCOPE_ID_PATTERN, at most 64.
+  scope_id   TEXT        NOT NULL
+    CHECK (scope_id ~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$' AND length(scope_id) <= 64),
+  -- A person or a group, canonical (no surrounding blanks), at most 320.
+  principal  TEXT        NOT NULL
+    CHECK (principal ~ '^(user|role):\S(.*\S)?$' AND length(principal) <= 320),
   granted_by TEXT        NOT NULL,
   granted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (plugin_id, scope_id, principal)

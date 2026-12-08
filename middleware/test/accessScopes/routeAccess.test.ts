@@ -255,9 +255,35 @@ void describe('ADR 0424 — registration rules of a scope', () => {
     );
   });
 
-  void it('refuses a scoped route on a registry with no access check wired', () => {
-    const registry = new PluginRouteRegistry({ sessionAuth: () => (_req, _res, next) => next() });
-    assert.throws(() => registry.register('/p/hr/x', Router(), PLUGIN, { scope: 'hr.absences' }), /no access-scope check wired/);
+  void it('an entry registered before the access step is wired refuses (503) until it is, then checks', async () => {
+    const wired = setup();
+    let ready = false;
+    const sessionAuth: RequestHandler = (req, _res, next) => {
+      Object.assign(req, { session: { email: 'admin@example.com', uid: 'acc-session' } });
+      next();
+    };
+    const resolvers: { access?: ReturnType<typeof createRouteAccess> } = {};
+    const registry = new PluginRouteRegistry({
+      sessionAuth: () => sessionAuth,
+      routeAccess: () => (ready ? resolvers.access : undefined),
+    });
+    // Boot order: plugins register first ...
+    registry.register('/p/hr/x', echoCaller(), PLUGIN, { scope: 'hr.absences' });
+    registry.register('/p/hr/open', echoCaller(), PLUGIN);
+    const app = express();
+    registry.mountAll(app);
+    assert.equal((await get(app, '/p/hr/x', {})).status, 503);
+    assert.equal((await get(app, '/p/hr/open', { 'x-forge': '1' })).body.caller, null);
+    // ... the kernel wires the step afterwards.
+    resolvers.access = createRouteAccess({
+      resolver: createAccessScopeResolver({ catalog: () => catalog, store: wired.store, log: () => undefined }),
+      identity: identity(),
+      log: () => undefined,
+    });
+    ready = true;
+    const { status, body } = await get(app, '/p/hr/x', {});
+    assert.equal(status, 200);
+    assert.equal(body.caller?.principal, 'user:admin@example.com');
   });
 
   void it('removes a forged caller on a public route, so requireRouteScope refuses', async () => {
@@ -290,10 +316,16 @@ void describe('ADR 0424 — registration rules of a scope', () => {
     assert.equal(res.status, 500);
   });
 
+  void it('refuses a scoped prefix beneath a broader one mounted earlier without the scope', () => {
+    const { registry } = setup();
+    registry.register('/p/hr', Router(), PLUGIN, { auth: 'session' });
+    assert.throws(() => registry.register('/p/hr/abs', Router(), PLUGIN, { scope: 'hr.absences' }), /mounted earlier without that scope/);
+  });
+
   void it('a request that falls through to a second entry of the plugin gets that entry\'s caller', async () => {
     const { registry, app } = setup();
-    registry.register('/p/hr', Router(), PLUGIN, { auth: 'session' });
     registry.register('/p/hr/abs', echoCaller(), PLUGIN, { scope: 'hr.absences' });
+    registry.register('/p/hr', Router(), PLUGIN, { auth: 'session' });
     registry.mountAll(app);
     const { status, body } = await get(app, '/p/hr/abs', { 'x-test-session': 'admin@example.com' });
     assert.equal(status, 200);

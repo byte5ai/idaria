@@ -66,8 +66,11 @@ describe('plugin access-scope bindings (pg, migration 0144)', { skip: !pgAvailab
     );
   });
 
-  it('refuses a principal that is neither a person nor a group', async () => {
+  it('refuses a principal that is neither a person nor a group, and a scope id off the grammar', async () => {
     await assert.rejects(store.bind('@t/a', 'hr.absences', 'agent:assistent', 'op@example.test'));
+    await assert.rejects(store.bind('@t/a', 'hr.absences', ' user:padded@example.test', 'op@example.test'));
+    await assert.rejects(store.bind('@t/a', 'HR Absences', 'role:hr', 'op@example.test'));
+    await assert.rejects(store.bind('@t/a', 'x'.repeat(65), 'role:hr', 'op@example.test'));
   });
 
   it('unbinds one binding, prunes undeclared scopes and purges a plugin without touching another', async () => {

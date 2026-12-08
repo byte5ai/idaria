@@ -78,6 +78,15 @@ function claimCallerSlot(req: Request): boolean {
   return true;
 }
 
+/**
+ * ADR 0424 §7 — for a plugin route that is not a `session`/`teams-sso` entry
+ * of the plugin route registry (a channel plugin's own routes): remove any
+ * stated caller. False when it cannot be removed; refuse the request then.
+ */
+export function clearStatedCaller(req: Request): boolean {
+  return claimCallerSlot(req);
+}
+
 function slotTaken(source: string): Error {
   return new Error(`[access-scopes] req.idariaCaller was defined non-configurably before the ${source} route — refused`);
 }
@@ -100,6 +109,8 @@ export interface RouteAccessDeps {
   readonly resolver: AccessScopeResolver;
   readonly identity: AccessScopeIdentityDeps;
   readonly log?: (line: string) => void;
+  /** Injected for tests. */
+  readonly now?: () => number;
 }
 
 export interface RouteAccess {
@@ -117,15 +128,34 @@ function freezeCaller(kind: RouteCallerKind, person: ScopePerson, scopes: RouteC
   });
 }
 
+/** How long a Teams caller's person (directory + account lookups) is reused. */
+const TEAMS_PERSON_TTL_MS = 30_000;
+const TEAMS_PERSON_CACHE_MAX = 1_000;
+
 export function createRouteAccess(deps: RouteAccessDeps): RouteAccess {
   const log = deps.log ?? ((line: string) => console.warn(line));
+  const now = deps.now ?? Date.now;
+  // A Teams tab fires several requests per page; the person behind one oid is
+  // looked up once per TTL, as availability's group snapshot is (30 s).
+  const teamsPeople = new Map<string, { readonly at: number; readonly person: Promise<ScopePerson> }>();
+
+  function teamsPersonOf(user: NonNullable<Request['teamsSsoUser']>): Promise<ScopePerson> {
+    const key = `${user.tenantId}\u0000${user.oid}`;
+    const cached = teamsPeople.get(key);
+    if (cached && now() - cached.at < TEAMS_PERSON_TTL_MS) return cached.person;
+    if (teamsPeople.size >= TEAMS_PERSON_CACHE_MAX) teamsPeople.clear();
+    const person = teamsCallerPerson(deps.identity, user);
+    teamsPeople.set(key, { at: now(), person });
+    person.catch(() => teamsPeople.delete(key));
+    return person;
+  }
 
   async function personOf(req: Request, kind: RouteCallerKind): Promise<ScopePerson> {
     if (kind === 'session') {
       // The session gate ran first; without its claims there is nobody.
-      return req.session ? sessionCallerPerson(req.session) : { administrator: false };
+      return sessionCallerPerson(req.session);
     }
-    return req.teamsSsoUser ? teamsCallerPerson(deps.identity, req.teamsSsoUser) : { administrator: false };
+    return req.teamsSsoUser ? teamsPersonOf(req.teamsSsoUser) : { administrator: false };
   }
 
   return {
@@ -137,8 +167,12 @@ export function createRouteAccess(deps: RouteAccessDeps): RouteAccess {
         }
         void (async () => {
           const person = await personOf(req, kind);
-          if (scope !== undefined) {
-            const answer = await deps.resolver.holds(source, scope, person, 'route');
+          const { held, answer } = await deps.resolver.evaluate(
+            source,
+            person,
+            scope !== undefined ? { scopeId: scope, use: 'route' } : undefined,
+          );
+          if (scope !== undefined && answer !== undefined) {
             if (answer.outcome === 'refused') {
               log(
                 `[access-scopes] refused: plugin=${source} scope=${scope} reason=${answer.reason} caller=${kind}:${
@@ -150,7 +184,7 @@ export function createRouteAccess(deps: RouteAccessDeps): RouteAccess {
               return;
             }
           }
-          const caller = freezeCaller(kind, person, await deps.resolver.heldScopes(source, person));
+          const caller = freezeCaller(kind, person, held);
           records.set(req, Object.freeze({ pluginId: source, kind, person, caller }));
           next();
         })().catch((err: unknown) => {

@@ -2048,7 +2048,9 @@ and `ctx.accessScopes` follow in a second kernel change, and until then a tool r
 that names a scope is refused.
 
 - **Where it is enforced today.** `accessScopes/routeAccess.ts` states the caller and checks a
-  route's scope after authentication and before the body parser; the caller property is a
+  route's scope after authentication and before the route's body parser and handler (the
+  global JSON parser has read a JSON body by then; the handler sees it only after the check);
+  the caller property is a
   kernel accessor (not writable, not configurable) that reads the kernel's own record of the
   request, and every plugin route clears it first. Bindings live in
   `plugin_access_scope_grants` (migration 0144), written only by the consent surface; group

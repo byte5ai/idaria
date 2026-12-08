@@ -5681,8 +5681,9 @@ als vollständige Menge, revisionsgeprüft, `granted_by` aus der Sitzung, Audit
 `granted.access_scopes`, `orphaned_access_scopes`, `access_scopes_unreadable`.
 Eine reine Bindungsänderung aktiviert das Plugin nicht neu. Speicher:
 `plugin_access_scope_grants` (Migration 0144, `accessScopes/accessScopeGrantStore.ts`),
-Purge bei Uninstall/Neuinstallation, Prune beim Update (nur Scopes, die beide
-Versionen deklarieren).
+Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
+`onMigrate` (nur Scopes, die beide Versionen deklarieren); beides schreibt
+`access_scope.revoke` mit `system:access-scope` (`cleanUpBindings`).
 
 - **Aufrufer:** Auf jeder Plugin-Route entfernt der Kernel zuerst einen
   angegebenen Aufrufer; auf `session`- und `teams-sso`-Routen setzt er
@@ -5696,7 +5697,13 @@ Versionen deklarieren).
   aktives `users`-Konto `provider='entra'` mit `provider_user_id = oid` und
   dessen gespeicherte Adresse auf der Allow-List (`accessScopes/callerIdentity.ts`).
 - **Prüfung:** `ctx.routes.register(prefix, router, { auth, scope })`; Stapel
-  Guard → Auth → Aufrufer + Scope → Body → Router (`pluginRouteRegistry.ts`).
+  Guard → Auth → Aufrufer + Scope → Body → Router (`pluginRouteRegistry.ts`); der
+  globale `express.json` hat einen JSON-Body davor schon gelesen, der Handler sieht ihn
+  erst nach der Prüfung. Der Schritt wird beim Boot vor `activateAllInstalled()`
+  verdrahtet und sonst je Request aufgelöst (Scope-Route bis dahin 503). Ein
+  gescopter Präfix unter einem früher montierten, breiteren ohne diesen Scope wird
+  abgelehnt. `requireRouteScope` auf einer Route ohne Kernel-Scope schreibt kein
+  `admin_use` (Lücke; mit `routeCallerHolds` in Teil 2).
   Ohne Scope: `403 access.scope_required` (Body nennt keinen Scope), Grund ins
   Server-Log. `scope` nur mit `session`/`teams-sso`, nie mit `body: 'raw'` (der
   Raw-Body wird vor der Authentifizierung gepuffert); sonst wirft die
@@ -5714,7 +5721,8 @@ Versionen deklarieren).
   Rollenquelle des Audience-Floors (`setPrincipalRoles`, `rolesOf`). Der Floor
   sucht jede anwesende Person unter ihrem Routing-Principal
   (`participantRoutingPrincipal`, `turnReaders.ts`: Absender = `RoutedSender`,
-  sonst Roster-Mail, sonst `user:<kind>:<id>`); eine Teilantwort schließt den Floor.
+  sonst Roster-Mail, sonst `user:<kind>:<id>`); eine unvollständige Gruppe schließt den
+  Floor nur, wenn der Floor für sie Grants oder Verbote hat.
 - **Oberfläche:** `GET /api/v1/ui/navigation` lässt Einträge weg, deren
   Plugin-Route (`/p/<id>/ui/` bzw. ein `/p/…`-Href) einen Scope braucht, den der
   Aufrufer nicht hält; `GET /api/v1/auth/me` liefert `access_scopes`

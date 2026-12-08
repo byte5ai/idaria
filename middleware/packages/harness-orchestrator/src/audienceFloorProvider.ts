@@ -1,5 +1,6 @@
 import {
   audienceFloor,
+  canonicalizePrincipalRef,
   makePrincipal,
   resolveAudience,
   resolveCapabilities,
@@ -83,12 +84,31 @@ export interface AudienceFloorProviderDeps {
   readonly ownerRoleSubject?: string;
 }
 
+/**
+ * Whether an incomplete role matters to the floor: only a role the floor has
+ * grants or denials for can change what a person may do. A store that cannot
+ * answer counts as mattering (closed).
+ */
+async function incompleteRoleMatters(grants: GrantStore, incomplete: readonly string[]): Promise<boolean> {
+  for (const role of incomplete) {
+    try {
+      const key = canonicalizePrincipalRef('role', role);
+      if ((await grants.roleGrants(key)).length > 0) return true;
+      if (((await grants.roleDenials?.(key)) ?? []).length > 0) return true;
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** A role registry that answers for `subject` from the Conductor's groups,
  *  beside the sources of `base`. */
 function rolesUnder(
   base: RoleSourceRegistry,
   principalRoles: PrincipalRoles | undefined,
   subject: string | undefined,
+  grants: GrantStore,
 ): RoleSourceRegistry {
   if (!principalRoles) return base;
   const registry = new RoleSourceRegistry();
@@ -96,16 +116,18 @@ function rolesUnder(
   registry.register({
     id: 'conductor-groups',
     displayName: 'Conductor groups',
-    rolesFor: () => {
+    rolesFor: async () => {
       // Nobody can name a person without a routing principal as a group's
       // holder, so they hold no group: a complete answer, not an outage.
-      if (subject === undefined) return Promise.resolve({ outcome: 'resolved', roles: [] });
+      if (subject === undefined) return { outcome: 'resolved', roles: [] };
       const answer = principalRoles(subject);
-      return Promise.resolve(
-        answer.partial
-          ? { outcome: 'unavailable', code: 'source_error', message: 'group membership incomplete' }
-          : { outcome: 'resolved', roles: [...answer.roles] },
-      );
+      // An incomplete role closes the floor only when the floor has grants or
+      // denials for it: one unreadable group elsewhere must not close every
+      // room of the instance.
+      if (answer.partial || (await incompleteRoleMatters(grants, answer.incomplete ?? []))) {
+        return { outcome: 'unavailable', code: 'source_error', message: 'group membership incomplete' };
+      }
+      return { outcome: 'resolved', roles: [...answer.roles] };
     },
   });
   return registry;
@@ -121,7 +143,7 @@ export function createAudienceFloorProvider(deps: AudienceFloorProviderDeps): Au
     if (deps.room?.kind === 'personal') {
       const owner = deps.room.owner;
       if (!owner) return audienceFloor({ kind: 'unknown', reason: 'no_provider' });
-      const roles = rolesUnder(deps.roles, deps.principalRoles, deps.ownerRoleSubject);
+      const roles = rolesUnder(deps.roles, deps.principalRoles, deps.ownerRoleSubject, deps.grants);
       return audienceFloor(
         await resolveAudience([owner], (principal) =>
           resolveCapabilities(principal, roles, deps.grants),
@@ -148,7 +170,7 @@ export function createAudienceFloorProvider(deps: AudienceFloorProviderDeps): Au
     const audience = await resolveAudience(humans, async (participant) => {
       const principal = await deps.resolvePrincipal(participant);
       if (!principal) return undefined;
-      const roles = rolesUnder(deps.roles, deps.principalRoles, deps.roleSubjectOf?.(participant));
+      const roles = rolesUnder(deps.roles, deps.principalRoles, deps.roleSubjectOf?.(participant), deps.grants);
       return resolveCapabilities(principal, roles, deps.grants);
     });
 

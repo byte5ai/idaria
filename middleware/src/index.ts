@@ -1039,8 +1039,10 @@ async function main(): Promise<void> {
     current?: (source: string) => RequestHandler;
   } = {};
   // ADR 0424 — the caller and scope step of `'session'`/`'teams-sso'`
-  // routes. Built once the identity sources below exist, before plugins
-  // activate (a scoped registration without it throws).
+  // routes, assigned right before `toolPluginRuntime.activateAllInstalled()`.
+  // The registry also resolves it per request, so an entry registered before
+  // the assignment still states its caller (and a scoped one refuses with 503
+  // until then) instead of running without the step.
   const routeAccessRef: { current?: RouteAccess } = {};
   const pluginRouteRegistry = new PluginRouteRegistry({
     sessionAuth: () => kernelRequireAuthRef.current,
@@ -2611,6 +2613,7 @@ async function main(): Promise<void> {
     sqlGrantStore,
     kernelCapabilityGrantStore,
     accessScopeGrantStore,
+    audit: () => pluginAdminAudit.current,
     tearDownPluginSandbox,
     agentPluginBindingStore,
     builtInOptOuts,
@@ -3131,6 +3134,41 @@ async function main(): Promise<void> {
       humanNames: () => humanNameDirectory.snapshot(),
     }),
   );
+  // ADR 0424 — access scopes: who holds a plugin's scope (bindings, the
+  // Conductor's groups, administrators) and who the caller of a route is.
+  // Every source is read per call through a late-bound getter, so this is
+  // built here, BEFORE plugins activate (their route registrations bind the
+  // caller step), although the user store, the directory and the Conductor
+  // come further down.
+  const accessScopeIdentity: AccessScopeIdentityDeps = {
+    // ADR 0424 §4 — only an instance whose Entra sign-in is active has a
+    // tenant whose members can be administrators outside the browser.
+    entraSignInTenant: () =>
+      authProviderRegistryRef.current?.get('entra') ? config.MICROSOFT_APP_TENANT_ID : undefined,
+    findEntraAccount: async (oid) => {
+      const users = linkableUsers.current;
+      if (!users) return null;
+      const row = await users.findByProviderUserId('entra', oid);
+      return row ? { id: row.id, email: row.email, status: row.status } : null;
+    },
+    isAllowListed: (email) => emailWhitelist.isAllowed(email),
+    directoryHasSource: (tenantId) =>
+      directoryService
+        .registeredSources()
+        .some((source) => source.source === 'entra' && source.tenantId.toLowerCase() === tenantId.toLowerCase()),
+    findDirectoryPerson: async (tenantId, oid) => {
+      const person = await directoryStore?.findByExternalId('entra', tenantId, oid);
+      return person ? { mail: person.mail, upn: person.upn, status: person.status } : null;
+    },
+  };
+  const accessScopeResolver = createAccessScopeResolver({
+    catalog: () => pluginCatalog,
+    store: accessScopeGrantStore,
+    membership: () => accessScopeMembershipRef.current,
+    adminUse: createAdminUseRecorder({ audit: () => pluginAdminAudit.current }),
+  });
+  routeAccessRef.current = createRouteAccess({ resolver: accessScopeResolver, identity: accessScopeIdentity });
+
   await toolPluginRuntime.activateAllInstalled();
   console.log(
     `[middleware] tool plugin runtime: ${toolPluginRuntime.activeIds().length} tool/extension/integration package(s) active`,
@@ -3622,38 +3660,6 @@ async function main(): Promise<void> {
       dailyLimit: () => readDailyLimit(directoryResolveSettings, (m) => console.warn(m)),
     }),
   );
-  // ADR 0424 — access scopes: who holds a plugin's scope (bindings, the
-  // Conductor's groups, administrators) and who the caller of a route is.
-  // Every source is read per call through a late-bound getter, so this can be
-  // built before the user store and the Conductor exist.
-  const accessScopeIdentity: AccessScopeIdentityDeps = {
-    // ADR 0424 §4 — only an instance whose Entra sign-in is active has a
-    // tenant whose members can be administrators outside the browser.
-    entraSignInTenant: () =>
-      authProviderRegistryRef.current?.get('entra') ? config.MICROSOFT_APP_TENANT_ID : undefined,
-    findEntraAccount: async (oid) => {
-      const users = linkableUsers.current;
-      if (!users) return null;
-      const row = await users.findByProviderUserId('entra', oid);
-      return row ? { id: row.id, email: row.email, status: row.status } : null;
-    },
-    isAllowListed: (email) => emailWhitelist.isAllowed(email),
-    directoryHasSource: (tenantId) =>
-      directoryService
-        .registeredSources()
-        .some((source) => source.source === 'entra' && source.tenantId.toLowerCase() === tenantId.toLowerCase()),
-    findDirectoryPerson: async (tenantId, oid) => {
-      const person = await directoryStore?.findByExternalId('entra', tenantId, oid);
-      return person ? { mail: person.mail, upn: person.upn, status: person.status } : null;
-    },
-  };
-  const accessScopeResolver = createAccessScopeResolver({
-    catalog: () => pluginCatalog,
-    store: accessScopeGrantStore,
-    membership: () => accessScopeMembershipRef.current,
-    adminUse: createAdminUseRecorder({ audit: () => pluginAdminAudit.current }),
-  });
-  routeAccessRef.current = createRouteAccess({ resolver: accessScopeResolver, identity: accessScopeIdentity });
 
   // #2324 — account status and directory people for the turn owner, read per
   // turn by the orchestrator (`optional_requires`).
@@ -7873,6 +7879,7 @@ async function main(): Promise<void> {
       kernelCapabilityGrantStore,
       // ADR 0424 — and the access-scope bindings of scopes it does not keep.
       accessScopeGrantStore,
+      audit: () => pluginAdminAudit.current,
       tearDownPluginSandbox,
       catalog: pluginCatalog,
       packagesDir: uploadedPackagesDir,

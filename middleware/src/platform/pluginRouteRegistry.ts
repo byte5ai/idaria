@@ -218,9 +218,10 @@ export interface PluginRouteRegistryOptions {
   readonly teamsSsoAuth?: TeamsSsoAuthResolver;
   /**
    * ADR 0424 — states the caller on `'session'`/`'teams-sso'` entries and
-   * checks a route's `scope`. Late-bound like the two above. Without it an
-   * entry states no caller (a plugin's `requireRouteScope` then refuses), and
-   * a registration WITH `scope` throws: it never degrades to an unchecked
+   * checks a route's `scope`. Late-bound like the two above, and resolved per
+   * request while it is missing: an entry registered before the kernel wired
+   * it states no caller until then (a plugin's `requireRouteScope` refuses),
+   * and a route WITH `scope` answers 503: it never degrades to an unchecked
    * route.
    */
   readonly routeAccess?: () => RouteAccess | undefined;
@@ -351,19 +352,25 @@ export class PluginRouteRegistry {
             'a raw body is buffered before authentication, so it would be read before the scope is checked (ADR 0424)',
         );
       }
-    }
-    // ADR 0424 — bound once per entry, like the auth handler.
-    let accessHandler: RequestHandler | null = null;
-    if (auth === 'session' || auth === 'teams-sso') {
-      const access = this.routeAccess?.();
-      if (access) {
-        accessHandler = access.caller(source, auth, scope);
-      } else if (scope !== undefined) {
+      // Express runs mounts in registration order: a live, broader prefix
+      // mounted earlier would answer the scoped path first, unchecked.
+      const shadow = this.entries.find(
+        (e) => !e.disposed && e.prefix !== prefix && isUnderPrefix(prefix, e.prefix) && e.scope !== scope,
+      );
+      if (shadow) {
         throw new Error(
-          `PluginRouteRegistry: '${source}' registered '${prefix}' with scope ${JSON.stringify(scope)} but this kernel has no access-scope check wired — ` +
-            'refusing instead of serving it unchecked (ADR 0424)',
+          `PluginRouteRegistry: '${source}' registered '${prefix}' with scope ${JSON.stringify(scope)} beneath '${shadow.prefix}', ` +
+            'which is mounted earlier without that scope and would answer the path first — register the scoped prefix first (ADR 0424)',
         );
       }
+    }
+    // ADR 0424 — bound once per entry when the access step is wired; else
+    // resolved per request, so an entry registered before the kernel wired
+    // it never runs without the step.
+    let accessHandler: RequestHandler;
+    if (auth === 'session' || auth === 'teams-sso') {
+      const access = this.routeAccess?.();
+      accessHandler = access ? access.caller(source, auth, scope) : this.lateAccessStep(source, auth, scope);
     } else {
       accessHandler = clearRouteCaller(source);
     }
@@ -399,7 +406,7 @@ export class PluginRouteRegistry {
 
     const stack = createRouter();
     if (authHandler) stack.use(authHandler);
-    if (accessHandler) stack.use(accessHandler);
+    stack.use(accessHandler);
     if (bodyHandler) stack.use(bodyHandler);
     stack.use(router);
 
@@ -420,6 +427,32 @@ export class PluginRouteRegistry {
     }
     return () => {
       entry.disposed = true;
+    };
+  }
+
+  /**
+   * ADR 0424 — the access step of an entry registered before the kernel wired
+   * it: resolved on each request and bound once found. Until it exists, the
+   * caller stated so far is removed, and a route with a scope answers 503
+   * rather than serving unchecked.
+   */
+  private lateAccessStep(source: string, kind: 'session' | 'teams-sso', scope: string | undefined): RequestHandler {
+    let bound: RequestHandler | undefined;
+    const clear = clearRouteCaller(source);
+    return (req, res, next) => {
+      if (!bound) {
+        const access = this.routeAccess?.();
+        if (access) bound = access.caller(source, kind, scope);
+      }
+      if (bound) {
+        bound(req, res, next);
+        return;
+      }
+      if (scope === undefined) {
+        clear(req, res, next);
+        return;
+      }
+      res.status(503).json({ code: 'access.unavailable', message: 'access check not ready' });
     };
   }
 

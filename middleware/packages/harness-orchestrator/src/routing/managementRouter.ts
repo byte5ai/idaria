@@ -207,7 +207,13 @@ function installedRoleMembership(principal: string, roleKey: string): boolean {
  * complete (`partial` when a holder source did not answer or the snapshot is
  * not loaded yet). The audience floor reads it as its role source.
  */
-export type PrincipalRoles = (principal: string) => { readonly roles: readonly string[]; readonly partial: boolean };
+export type PrincipalRoles = (principal: string) => {
+  readonly roles: readonly string[];
+  /** Roles whose holders were not read in full: the person may hold them. */
+  readonly incomplete?: readonly string[];
+  /** Nothing is known yet (the snapshot has not loaded). */
+  readonly partial: boolean;
+};
 
 const PRINCIPAL_ROLES_KEY = Symbol.for('idaria.routing.principalRoles');
 

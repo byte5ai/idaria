@@ -1,5 +1,5 @@
 /**
- * ADR 0424 §10 — `access_scope.admin_use`: an administrator's access to a
+ * ADR 0424 §12 — `access_scope.admin_use`: an administrator's access to a
  * scope rested on their status alone (no binding covered them). One row per
  * account, scope and UTC day; the "already written today" set is kept in
  * memory, so a restart may write a second row for a day. Best-effort and loud
@@ -25,6 +25,10 @@ export interface AdminUseRecorder {
 /** Keys kept per day before the set is cleared anyway (a bound on memory). */
 const MAX_KEYS_PER_DAY = 50_000;
 
+/** Writes tried per account, scope and day: a failing store is not asked on
+ *  every request. */
+const MAX_ATTEMPTS_PER_DAY = 3;
+
 export function createAdminUseRecorder(deps: {
   readonly audit: () => Pick<AdminAuditLog, 'record'> | undefined;
   readonly now?: () => Date;
@@ -32,6 +36,7 @@ export function createAdminUseRecorder(deps: {
 }): AdminUseRecorder {
   let day = '';
   let written = new Set<string>();
+  let attempts = new Map<string, number>();
   const log = deps.log ?? ((line: string) => console.error(line));
   return {
     record(use) {
@@ -39,11 +44,15 @@ export function createAdminUseRecorder(deps: {
       if (today !== day || written.size >= MAX_KEYS_PER_DAY) {
         day = today;
         written = new Set();
+        attempts = new Map();
       }
       const who = use.account.id ?? use.account.email ?? '';
       if (who === '') return;
       const key = `${who}\u0000${use.pluginId}\u0000${use.scopeId}`;
       if (written.has(key)) return;
+      const attempt = (attempts.get(key) ?? 0) + 1;
+      if (attempt > MAX_ATTEMPTS_PER_DAY) return;
+      attempts.set(key, attempt);
       written.add(key);
       const audit = deps.audit();
       if (!audit) return;
@@ -55,7 +64,7 @@ export function createAdminUseRecorder(deps: {
           after: { plugin: use.pluginId, scope: use.scopeId, surface: use.surface, day: today },
         })
         .catch((err: unknown) => {
-          // Not written: let a later use of the day try again.
+          // Not written: a later use of the day tries again, a few times.
           written.delete(key);
           log(
             `[access-scopes] admin_use audit write failed for ${use.pluginId}:${use.scopeId}: ${

@@ -29,6 +29,7 @@ import type { AuditActor } from '../auth/adminAuditLog.js';
 import type { ScopePerson } from './accessScopeResolver.js';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface EntraAccount {
   readonly id: string;
@@ -96,10 +97,14 @@ export async function entraAdministratorAccount(
 
 /** The caller of a `session` route (ADR 0424 §7). */
 export function sessionCallerPerson(session: { readonly email?: string; readonly uid?: string } | undefined): ScopePerson {
-  const principal = userPrincipalOf(session?.email);
+  // No session: nobody, and no administrator.
+  if (!session) return { administrator: false };
+  const principal = userPrincipalOf(session.email);
+  // The actor rule of `auditActorFromRequest` (ADR-0100): `uid` only when it
+  // is the account's uuid, else the address alone.
   const account: AuditActor = {
-    ...(session?.uid ? { id: session.uid } : {}),
-    ...(session?.email ? { email: session.email.toLowerCase() } : {}),
+    ...(typeof session.uid === 'string' && UUID.test(session.uid) ? { id: session.uid } : {}),
+    ...(session.email ? { email: session.email.toLowerCase() } : {}),
   };
   return { ...(principal ? { principal } : {}), administrator: true, account };
 }

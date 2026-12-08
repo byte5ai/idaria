@@ -1,5 +1,7 @@
 import type { Pool } from 'pg';
 
+import { systemAuditActor, type AdminAuditLog } from '../auth/adminAuditLog.js';
+
 /**
  * ADR 0424 §2 — durable operator bindings of a plugin's access scopes.
  *
@@ -37,6 +39,9 @@ export interface AccessScopeGrantStore {
   /** Update: drop every row whose scope is not in `keepScopeIds`, in one
    *  statement. THROWS on failure. Returns how many went. */
   revokeAllExceptScopes(pluginId: string, keepScopeIds: readonly string[]): Promise<number>;
+  /** Whether bindings can be written (a database is configured). Absent:
+   *  assumed. The consent surface answers 503 when not. */
+  hasDatabase?(): boolean;
 }
 
 /** Used without a database: nothing is bound, and nothing can be. */
@@ -46,6 +51,7 @@ export const NULL_ACCESS_SCOPE_GRANT_STORE: AccessScopeGrantStore = {
   unbind: () => Promise.resolve(false),
   revokeAllForPlugin: () => Promise.resolve(0),
   revokeAllExceptScopes: () => Promise.resolve(0),
+  hasDatabase: () => false,
 };
 
 interface BindingRow {
@@ -123,6 +129,7 @@ export function createLazyAccessScopeGrantStore(getPool: () => Pool | undefined)
     unbind: (pluginId, scopeId, principal) => resolve().unbind(pluginId, scopeId, principal),
     revokeAllForPlugin: (pluginId) => resolve().revokeAllForPlugin(pluginId),
     revokeAllExceptScopes: (pluginId, keep) => resolve().revokeAllExceptScopes(pluginId, keep),
+    hasDatabase: () => getPool() !== undefined,
   };
 }
 
@@ -164,4 +171,47 @@ export class InMemoryAccessScopeGrantStore implements AccessScopeGrantStore {
     this.byPlugin.set(pluginId, next);
     return Promise.resolve(current.length - next.length);
   }
+}
+
+/** Where the kernel removes bindings without an operator. */
+export type BindingCleanupReason = 'uninstall' | 'install' | 'update';
+
+/**
+ * ADR 0424 §12 — remove the bindings of `pluginId` whose scope is not in
+ * `keepScopeIds` (all of them for `[]`), and record what went as one
+ * `access_scope.revoke` row with the kernel as actor: an update or an
+ * uninstall ends access no operator revoked. THROWS when the removal fails;
+ * the audit write is best-effort and loud.
+ */
+export async function cleanUpBindings(
+  store: AccessScopeGrantStore,
+  pluginId: string,
+  keepScopeIds: readonly string[],
+  reason: BindingCleanupReason,
+  audit: Pick<AdminAuditLog, 'record'> | undefined,
+): Promise<number> {
+  // The removal below decides; an unreadable prior state makes the row say
+  // `unknown`.
+  const before: readonly AccessScopeBinding[] = await store.listForPlugin(pluginId).catch(() => []);
+  const removedCount =
+    keepScopeIds.length === 0 ? await store.revokeAllForPlugin(pluginId) : await store.revokeAllExceptScopes(pluginId, keepScopeIds);
+  if (removedCount === 0) return 0;
+  const removed = before
+    .filter((binding) => !keepScopeIds.includes(binding.scopeId))
+    .map((binding) => ({ scope: binding.scopeId, principal: binding.principal }));
+  try {
+    await audit?.record({
+      actor: systemAuditActor('system:access-scope'),
+      action: 'access_scope.revoke',
+      target: `plugin:${pluginId}`,
+      before: removed.length > 0 ? { plugin: pluginId, bindings: removed } : 'unknown',
+      after: { plugin: pluginId, reason, removed: removedCount },
+    });
+  } catch (err) {
+    console.error(
+      `[access-scopes] audit of the ${reason} clean-up of ${JSON.stringify(pluginId)} failed:`,
+      err instanceof Error ? err.message : String(err),
+    );
+  }
+  return removedCount;
 }

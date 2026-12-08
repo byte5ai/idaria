@@ -25,7 +25,8 @@ import type {
 import { isInstallableKind } from '../api/admin-v1.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
-import type { AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
+import { cleanUpBindings, type AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
+import type { AdminAuditLog } from '../auth/adminAuditLog.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
 import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
 import type { SecretVault } from '../secrets/vault.js';
@@ -169,6 +170,8 @@ export interface InstallServiceDeps {
   /** ADR 0424 — access-scope bindings; purged on uninstall and dropped before
    *  a fresh install, so a reinstall is bound again. */
   accessScopeGrantStore?: AccessScopeGrantStore;
+  /** ADR 0424 — where a removed binding is recorded (late-bound). */
+  audit?: () => Pick<AdminAuditLog, 'record'> | undefined;
   /** #2522 — removes the plugin's own sandbox (`plugin:<id>`, ADR-0407) on a
    *  real uninstall. Best effort; never throws. */
   tearDownPluginSandbox?: PluginSandboxTeardown;
@@ -560,7 +563,9 @@ export class InstallService {
       // uninstall is best effort). Strict: a failure fails the install.
       await this.deps.kernelCapabilityGrantStore?.revokeAllExcept(job.plugin_id, []);
       // ADR 0424 — nor with bindings of an earlier install under this id.
-      await this.deps.accessScopeGrantStore?.revokeAllForPlugin(job.plugin_id);
+      if (this.deps.accessScopeGrantStore) {
+        await cleanUpBindings(this.deps.accessScopeGrantStore, job.plugin_id, [], 'install', this.deps.audit?.());
+      }
       // #2522 — and with no sandbox of an earlier install under this id.
       await this.deps.tearDownPluginSandbox?.(job.plugin_id, 'install');
       if (Object.keys(secrets).length > 0) {
@@ -1129,7 +1134,9 @@ export class InstallService {
       );
     }
     try {
-      const removed = await this.deps.accessScopeGrantStore?.revokeAllForPlugin(agentId);
+      const removed = this.deps.accessScopeGrantStore
+        ? await cleanUpBindings(this.deps.accessScopeGrantStore, agentId, [], 'uninstall', this.deps.audit?.())
+        : 0;
       if (removed) {
         console.log(`[install] removed ${String(removed)} access-scope binding(s) for ${agentId}`);
       }

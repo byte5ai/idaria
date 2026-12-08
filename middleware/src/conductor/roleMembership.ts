@@ -88,19 +88,24 @@ export class RoleMembershipSnapshot {
   };
 
   /**
-   * ADR 0424 — every role `principal` holds, and whether the answer is
-   * complete. Partial when the snapshot has not loaded or any role's lookup
-   * was partial: then a role the person may hold could be missing.
+   * ADR 0424 — every role `principal` holds, the roles whose holders were not
+   * read in full (the person may hold one of them), and `partial` when the
+   * snapshot has not loaded at all. A caller decides whether an incomplete
+   * role matters to it: the audience floor only for a role it has grants or
+   * denials for.
    */
-  readonly rolesOf = (principal: string): { readonly roles: readonly string[]; readonly partial: boolean } => {
+  readonly rolesOf = (
+    principal: string,
+  ): { readonly roles: readonly string[]; readonly incomplete: readonly string[]; readonly partial: boolean } => {
     const parsed = parsePrincipal(principal);
-    const partial = !this.loaded || this.incomplete.size > 0;
-    if (parsed?.kind !== 'user') return { roles: [], partial };
+    const partial = !this.loaded;
+    const incomplete = [...this.incomplete].sort();
+    if (parsed?.kind !== 'user') return { roles: [], incomplete, partial };
     const roles: string[] = [];
     for (const [key, holders] of this.members) {
       if (holders.has(parsed.userId)) roles.push(key);
     }
-    return { roles: roles.sort(), partial };
+    return { roles: roles.sort(), incomplete, partial };
   };
 
   /**

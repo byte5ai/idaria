@@ -53,10 +53,10 @@ void describe('the Conductor role snapshot keeps "unknown" apart from "no"', () 
     assert.equal(snapshot.membership('user:max@example.com', 'hr'), 'not_member');
     assert.equal(snapshot.membership('user:erika.musterfrau@example.com', 'finance'), 'unknown');
     assert.equal(snapshot.hasRole('user:erika.musterfrau@example.com', 'finance'), false);
-    assert.deepEqual(snapshot.rolesOf('user:erika.musterfrau@example.com'), { roles: ['hr'], partial: true });
+    assert.deepEqual(snapshot.rolesOf('user:erika.musterfrau@example.com'), { roles: ['hr'], incomplete: ['finance'], partial: false });
     holders.finance = { holders: [], partial: false };
     await snapshot.refresh();
-    assert.deepEqual(snapshot.rolesOf('user:erika.musterfrau@example.com'), { roles: ['hr'], partial: false });
+    assert.deepEqual(snapshot.rolesOf('user:erika.musterfrau@example.com'), { roles: ['hr'], incomplete: [], partial: false });
   });
 });
 
@@ -75,6 +75,30 @@ void describe('the audience floor reads the Conductor groups under the routing p
       roleSubjectOf: (p) => participantRoutingPrincipal(p, 'teams'),
     })();
     assert.equal(floorPermits(floor, 'tool:hr_report'), true);
+  });
+
+  void it('stays open when an incomplete group has no floor grants or denials', async () => {
+    const floor = await createAudienceFloorProvider({
+      participants: async () => [person({ channelUserId: 'a', email: 'erika.musterfrau@example.com' })],
+      resolvePrincipal: byCluster,
+      roles: new RoleSourceRegistry(),
+      grants,
+      principalRoles: () => ({ roles: ['hr'], incomplete: ['finance'], partial: false }),
+      roleSubjectOf: (p) => participantRoutingPrincipal(p, 'teams'),
+    })();
+    assert.equal(floorPermits(floor, 'tool:hr_report'), true);
+  });
+
+  void it('closes when an incomplete group has floor grants', async () => {
+    const floor = await createAudienceFloorProvider({
+      participants: async () => [person({ channelUserId: 'a', email: 'erika.musterfrau@example.com' })],
+      resolvePrincipal: byCluster,
+      roles: new RoleSourceRegistry(),
+      grants,
+      principalRoles: () => ({ roles: [], incomplete: ['hr'], partial: false }),
+      roleSubjectOf: (p) => participantRoutingPrincipal(p, 'teams'),
+    })();
+    assert.equal(floor.outcome, 'closed');
   });
 
   void it('closes when the group lookup is partial', async () => {

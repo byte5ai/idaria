@@ -66,13 +66,17 @@ export interface AccessScopeConsentDeps {
   readonly accessScopeGrantStore?: AccessScopeGrantStore;
 }
 
-/** `{ scope → sorted principals }`, for snapshots and diffs. */
+/**
+ * `{ scope → sorted principals }`, for snapshots and diffs. A prototype-free
+ * object: a scope id is the plugin's text, and `constructor` is a valid one.
+ */
 export function bindingsByScope(bindings: readonly AccessScopeBinding[]): Record<string, string[]> {
-  const out: Record<string, string[]> = {};
+  const grouped = new Map<string, string[]>();
   for (const binding of bindings) {
-    (out[binding.scopeId] ??= []).push(binding.principal);
+    grouped.set(binding.scopeId, [...(grouped.get(binding.scopeId) ?? []), binding.principal]);
   }
-  for (const key of Object.keys(out)) out[key]!.sort();
+  const out = Object.create(null) as Record<string, string[]>;
+  for (const [scope, principals] of grouped) out[scope] = [...principals].sort();
   return out;
 }
 
@@ -92,15 +96,15 @@ export async function readAccessScopeConsent(
     );
     return { declared: [...declared], granted: [], orphaned: [], unreadable: true };
   }
-  const byScope = bindingsByScope(bindings);
+  const byScope = new Map(Object.entries(bindingsByScope(bindings)));
   const declaredIds = new Set(declared.map((scope) => scope.id));
   return {
     declared: [...declared],
-    granted: declared.map((scope) => ({ scope: scope.id, principals: byScope[scope.id] ?? [] })),
-    orphaned: Object.keys(byScope)
+    granted: declared.map((scope) => ({ scope: scope.id, principals: byScope.get(scope.id) ?? [] })),
+    orphaned: [...byScope.keys()]
       .filter((scope) => !declaredIds.has(scope))
       .sort()
-      .map((scope) => ({ scope, principals: byScope[scope]! })),
+      .map((scope) => ({ scope, principals: byScope.get(scope) ?? [] })),
     unreadable: false,
   };
 }
@@ -163,7 +167,7 @@ export function checkAccessScopeRequest(
   pluginId: string,
   request: AccessScopeBindingRequest,
 ): ConsentError | null {
-  if (!deps.accessScopeGrantStore) {
+  if (!deps.accessScopeGrantStore || deps.accessScopeGrantStore.hasDatabase?.() === false) {
     return {
       status: 503,
       code: 'runtime.access_scopes_unavailable',
@@ -222,11 +226,14 @@ export function diffBindings(
 ): { readonly added: readonly BindingChange[]; readonly removed: readonly BindingChange[] } {
   const pairs = (map: Readonly<Record<string, readonly string[]>>): BindingChange[] =>
     Object.entries(map).flatMap(([scope, principals]) => principals.map((principal) => ({ scope, principal })));
-  const has = (map: Readonly<Record<string, readonly string[]>>, change: BindingChange): boolean =>
-    map[change.scope]?.includes(change.principal) === true;
+  const keys = (map: Readonly<Record<string, readonly string[]>>): Set<string> =>
+    new Set(pairs(map).map((change) => `${change.scope}\u0000${change.principal}`));
+  const beforeKeys = keys(before);
+  const afterKeys = keys(after);
+  const has = (set: Set<string>, change: BindingChange): boolean => set.has(`${change.scope}\u0000${change.principal}`);
   return {
-    added: pairs(after).filter((change) => !has(before, change)),
-    removed: pairs(before).filter((change) => !has(after, change)),
+    added: pairs(after).filter((change) => !has(beforeKeys, change)),
+    removed: pairs(before).filter((change) => !has(afterKeys, change)),
   };
 }
 
@@ -246,12 +253,9 @@ export async function auditAccessScopeChanges(
   const { added, removed } = diffBindings(before, after);
   if (added.length === 0 && removed.length === 0) return;
   const actor = auditActorFromRequest(req);
+  // Who and to whom stays in the audit trail, not in the server log.
   log(
-    `[access-scopes] ${actor.email ?? 'unknown actor'} changed bindings of ${JSON.stringify(pluginId)}: ` +
-      [
-        ...added.map((c) => `bound ${c.scope} to ${c.principal}`),
-        ...removed.map((c) => `unbound ${c.scope} from ${c.principal}`),
-      ].join('; '),
+    `[access-scopes] bindings of ${JSON.stringify(pluginId)} changed: ${String(added.length)} bound, ${String(removed.length)} unbound`,
   );
   if (!audit) return;
   const rows = [
@@ -275,5 +279,57 @@ export async function auditAccessScopeChanges(
         err instanceof Error ? err.message : String(err),
       );
     }
+  }
+}
+
+/** The parts of the consent surface's dependencies the bindings audit reads. */
+export interface BindingAuditDeps {
+  readonly accessScopeGrantStore?: AccessScopeGrantStore;
+  readonly audit?: Pick<AdminAuditLog, 'record'>;
+  readonly log?: (line: string) => void;
+}
+
+/**
+ * `access_scope.grant` / `.revoke` rows for what changed, from the record
+ * before (`undefined`: it could not be read) and a re-read after. With an
+ * unknown before no change can be shown, so ONE row records the bindings
+ * after the change with `before: 'unknown'`.
+ */
+export async function auditBindingChange(
+  deps: BindingAuditDeps,
+  req: Request,
+  pluginId: string,
+  before: Readonly<Record<string, readonly string[]>> | undefined,
+): Promise<void> {
+  if (!deps.accessScopeGrantStore) return;
+  const log = deps.log ?? ((m: string) => console.log(m));
+  let after: Record<string, string[]>;
+  try {
+    after = bindingsByScope(await deps.accessScopeGrantStore.listForPlugin(pluginId));
+  } catch (err) {
+    console.error(
+      `[access-scopes] could not re-read the bindings of ${JSON.stringify(pluginId)} to audit them:`,
+      err instanceof Error ? err.message : String(err),
+    );
+    return;
+  }
+  if (before !== undefined) {
+    await auditAccessScopeChanges(deps.audit, req, pluginId, before, after, log);
+    return;
+  }
+  log(`[access-scopes] bindings of ${JSON.stringify(pluginId)} changed from an unknown prior state`);
+  try {
+    await deps.audit?.record({
+      actor: auditActorFromRequest(req),
+      action: 'access_scope.grant',
+      target: `plugin:${pluginId}`,
+      before: 'unknown',
+      after: { plugin: pluginId, bindings: after },
+    });
+  } catch (err) {
+    console.error(
+      `[access-scopes] audit write failed for ${JSON.stringify(pluginId)}:`,
+      err instanceof Error ? err.message : String(err),
+    );
   }
 }

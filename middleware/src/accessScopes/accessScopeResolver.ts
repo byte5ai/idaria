@@ -64,6 +64,15 @@ export interface AccessScopeResolver {
   /** Every declared scope of `pluginId` the person holds, with how. Records
    *  nothing: listing is not using. */
   heldScopes(pluginId: string, person: ScopePerson): Promise<readonly HeldAccessScope[]>;
+  /**
+   * {@link heldScopes} and, with `check`, {@link holds} for that one scope,
+   * from ONE read of the bindings: what a route request needs.
+   */
+  evaluate(
+    pluginId: string,
+    person: ScopePerson,
+    check?: { readonly scopeId: string; readonly use: AccessScopeSurface },
+  ): Promise<{ readonly held: readonly HeldAccessScope[]; readonly answer?: ScopeAnswer }>;
   /** Whether the plugin's installed manifest declares `scopeId`. */
   declares(pluginId: string, scopeId: string): boolean;
   /** The scope ids the plugin's installed manifest declares. */
@@ -136,6 +145,23 @@ export function createAccessScopeResolver(deps: AccessScopeResolverDeps): Access
     async holds(pluginId, scopeId, person, use) {
       if (!declaredScopeIds(pluginId).includes(scopeId)) return { outcome: 'refused', reason: 'unknown_scope' };
       return decide(pluginId, scopeId, person, await readBindings(pluginId), use);
+    },
+    async evaluate(pluginId, person, check) {
+      const declared = declaredScopeIds(pluginId);
+      if (declared.length === 0) {
+        return check ? { held: [], answer: { outcome: 'refused', reason: 'unknown_scope' } } : { held: [] };
+      }
+      const read = await readBindings(pluginId);
+      const held: HeldAccessScope[] = [];
+      for (const scopeId of declared) {
+        const answer = decide(pluginId, scopeId, person, read, undefined);
+        if (answer.outcome === 'held') held.push(Object.freeze({ id: scopeId, via: answer.via }));
+      }
+      if (!check) return { held };
+      const answer: ScopeAnswer = declared.includes(check.scopeId)
+        ? decide(pluginId, check.scopeId, person, read, check.use)
+        : { outcome: 'refused', reason: 'unknown_scope' };
+      return { held, answer };
     },
     async heldScopes(pluginId, person) {
       const declared = declaredScopeIds(pluginId);

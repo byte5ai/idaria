@@ -17,7 +17,7 @@ import { MAX_REVISION_LENGTH, grantsRevision } from './runtimeGrantsRevision.js'
 import type { AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
 import {
   applyAccessScopeBindings,
-  auditAccessScopeChanges,
+  auditBindingChange,
   bindingsByScope,
   checkAccessScopeRequest,
   parseAccessScopesBody,
@@ -697,36 +697,6 @@ function onlyAccessScopes(request: GrantRequest): boolean {
   );
 }
 
-/**
- * ADR 0424 — `access_scope.grant` / `.revoke` rows for what changed in the
- * bindings, from the record before and a re-read after. With an unknown
- * before (the read failed) nothing can be shown as changed, and the
- * re-read's bindings are logged instead.
- */
-async function auditBindingChange(
-  deps: GrantRouteDeps,
-  req: Request,
-  pluginId: string,
-  before: GrantSnapshot | undefined,
-): Promise<void> {
-  if (!deps.accessScopeGrantStore) return;
-  const log = deps.log ?? ((m: string) => console.log(m));
-  let after: Record<string, string[]>;
-  try {
-    after = bindingsByScope(await deps.accessScopeGrantStore.listForPlugin(pluginId));
-  } catch (err) {
-    console.error(
-      `[access-scopes] could not re-read the bindings of ${JSON.stringify(pluginId)} to audit them:`,
-      err instanceof Error ? err.message : String(err),
-    );
-    return;
-  }
-  if (before === undefined) {
-    log(`[access-scopes] bindings of ${JSON.stringify(pluginId)} after a change with an unknown prior state: ${JSON.stringify(after)}`);
-  }
-  await auditAccessScopeChanges(deps.audit, req, pluginId, before?.access_scopes ?? {}, after, log);
-}
-
 /** Session identity of whoever is consenting. Never read from the body — see
  *  the module header. */
 export function actorOf(req: Request): string {
@@ -944,7 +914,7 @@ async function commitGrantsExclusively(
     // A failed write can still have changed something (the two tables are not
     // one transaction) — whatever did change is recorded like any other change.
     await auditGrantChange(deps, req, id, before);
-    await auditBindingChange(deps, req, id, before);
+    await auditBindingChange(deps, req, id, before === undefined ? undefined : (before.access_scopes ?? {}));
     if (err instanceof LedgerAlreadyOwnedError) {
       res.status(409).json({
         code: 'runtime.ledger_already_owned',
@@ -960,7 +930,7 @@ async function commitGrantsExclusively(
   }
 
   await auditGrantChange(deps, req, id, before);
-  await auditBindingChange(deps, req, id, before);
+  await auditBindingChange(deps, req, id, before === undefined ? undefined : (before.access_scopes ?? {}));
   await tearDownRevokedPluginSandbox(deps, id, request);
 
   // ADR 0424 — bindings are read per check; nothing the running plugin was
