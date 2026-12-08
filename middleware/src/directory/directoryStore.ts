@@ -239,6 +239,22 @@ export class DirectoryStore {
     return res.rows.map(toPerson);
   }
 
+  /**
+   * ADR 0186 / ADR 0417 — mail and UPN of the people with these object ids, in
+   * any tenant and any status (a deprovisioned person is purged too). Lower-cased,
+   * without duplicates; for the user purge, which matches typed workflow results
+   * by address.
+   */
+  async addressesByObjectIds(externalIds: readonly string[]): Promise<string[]> {
+    if (externalIds.length === 0) return [];
+    const res = await this.pool.query<{ upn: string | null; mail: string | null }>(
+      `SELECT upn, mail FROM directory_people WHERE source = 'entra' AND external_id = ANY($1::text[])`,
+      [externalIds.map((id) => id.toLowerCase())],
+    );
+    const addresses = res.rows.flatMap((r) => [r.upn, r.mail]).filter((a): a is string => typeof a === 'string' && a.includes('@'));
+    return [...new Set(addresses.map((a) => a.trim().toLowerCase()))];
+  }
+
   /** Active people of a tenant that the full read `runId` did not contain. */
   async listUnseenActive(source: DirectorySourceKind, tenantId: string, runId: string): Promise<DirectoryPerson[]> {
     const res = await this.pool.query<PersonRow>(

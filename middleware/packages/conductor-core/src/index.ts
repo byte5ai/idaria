@@ -5,6 +5,11 @@ export * from './types.js';
 export { evaluatePredicate, resolvePath } from './predicate.js';
 export { conductorGraphSchema, validateGraphShape, type ShapeResult } from './schema.js';
 export { canonicalTimeZone, validate } from './validate.js';
+export {
+  DEFAULT_PERSONAL_DATA_RETENTION_DAYS,
+  MAX_PERSONAL_DATA_RETENTION_DAYS,
+  personalDataRetentionDays,
+} from './display.js';
 export { nextStep, type NextStepOptions } from './engine.js';
 export { parseIsoDurationMs } from './duration.js';
 export {

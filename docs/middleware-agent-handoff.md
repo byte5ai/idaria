@@ -3776,6 +3776,68 @@ kompletten Ausweg 409 → Status-Route 204 → 202;
 `WorkflowStatusToggle.test.tsx` und `conductorRunStartError.test.ts` im
 Web-UI.
 
+### Conductor — Schritt-Darstellung und typisierte Aktionsergebnisse (ADR 0417, 2026-12-08)
+
+**Darstellungsfelder (U2a).** `@idaria/conductor-core` kennt am Schritt `label`,
+`description` (je `LocalizedText`, Label ≤ 120, Beschreibung ≤ 500 Zeichen je Sprache)
+und `phase` (ID ≤ 64), am Übergang `label` (≤ 120, Bedeutung der Kante statt des
+Guards), am Graphen `phases` (≤ 20, Reihenfolge = Anzeige) und
+`retention.personalDataDays` (1–365, Standard 90, `personalDataRetentionDays()` in
+`src/display.ts`). Engine und Executor lesen die Darstellungsfelder nie (ADR 0131).
+`validate()` meldet `duplicate_phase_id`, `unknown_phase_ref` und
+`invalid_display_text`; zu lange Texte sind `shape`-Fehler, gekürzt wird nie. Der
+Builder bekommt die Patches `set_phases` und `update_transition` (`graphPatch.ts`) und die Anweisung, jedem
+Schritt einen Titel in der Sprache des Operators zu geben. Alle Routen, die einen
+Graphen liefern, geben die Felder unverändert zurück.
+
+**Typisierte Ergebnisse (U2b).** Eine Capability mit `deterministic_action: true` und
+`output_schema: "workflowActionResult@1"` (Manifest; `deterministicActionOutputSchemas`,
+`DeterministicActionRegistry.outputSchema`) liefert `structured: { kind, data }` nach
+`@idaria/plugin-api` `WorkflowActionResult` (`summary`, `items`, `messages`, `mode`).
+`invokePluginToolResult` (`platform/pluginToolInvoker.ts`) reicht `structured` an
+`RealStepEffects.runActionStep` durch; `typedActionResult.ts` prüft es (geschlossene
+Statuslisten, Längen- und Anzahlgrenzen, nur http(s)-Links, ≤ 256 KiB) und baut ein
+neues Objekt nur aus den benannten Feldern. Ein fehlendes oder ungültiges Ergebnis
+wirft `ActionResultInvalidError` → Schrittfehler `action_result_invalid` (Kategorie
+`plugin`, `actionRunError`); mit Ersatzpfad nimmt der Lauf ihn (ADR 0419), sonst endet er
+`failed`. In `ctx.steps.<id>` landen nur `text`,
+`data`, `mode` und `counts` (`summary` als Map, für Guards); Positionen und
+Nachrichten stehen in `conductor_run_steps.result` (Conductor-Migration
+`0018_run_step_typed_result.sql`, dazu `personal_data_until`,
+`personal_data_removed_at`). `GET /:slug/runs/:runId` zeigt je Schritt nur die
+Übersicht (`result`: `kind`, `mode`, `summary`, `itemCount`, `messageCount`, Fristen);
+`GET /:slug/runs/:runId/items?stepId&status&limit&cursor` liefert die Positionen
+(Standard 200, höchstens 500, `nextCursor`, Reihenfolge `seq` → Positionen →
+Nachrichten; `status` nimmt mehrere Werte kommagetrennt und wirkt nur auf Positionen, und
+zwar auf den Eintrag eines Schritts mit dem Status in diesem Schritt, nicht auf den letzten
+Status einer Position über den Lauf (das gruppiert die UI selbst); ein
+Cursor gilt nur für dieselben Filter und hat begrenzte Positionswerte; `typedResultPage.ts`),
+400 für einen unbekannten Status oder Cursor, 404 für einen Lauf eines anderen Workflows.
+Auch `GET /:slug/runs/:runId` liefert einen Lauf nur unter dem Slug seines Workflows.
+`GET /conductors/actions` meldet `outputSchemas`.
+
+**Frist und Purge.** `typedResultRetention.ts` läuft alle 6 h (plus beim Start) und
+entfernt nach `personal_data_until` die Personenfelder (`removePersonalData`: Zahlen
+und Status bleiben, `items[].id` wird zur laufenden Nummer). Der User-Purge (ADR 0186,
+`routes/memoryPurge.ts`) entfernt sofort die Positionen einer Person, deren
+`person.email` einer ihrer Adressen entspricht (Konto-Mails, Kanal-Identitäten mit
+Adress-ID; ohne Groß-/Kleinschreibung), samt der Nachrichten an sie (`to`) bzw. zu ihren
+Positionen (`typedResultPurge.ts`); Zähler `workflowPositions` und `workflowMessages` in
+Vorschau und Audit (Vorschau und Purge zählen nach derselben Regel). Adressen der Person:
+Konto-Mails, Kanal-Identitäten mit Adress-ID und Verzeichnis-Mail/UPN hinter ihren
+Teams-Identitäten (`DirectoryStore.addressesByObjectIds`, auch deprovisioniert); Adressen
+werden beim Prüfen eines Ergebnisses getrimmt und klein geschrieben. Zeilen, die sich in drei
+Durchgängen immer wieder ändern, meldet die Warnung `workflow_results_skipped`. Das Zurückschreiben gilt nur für eine unveränderte, noch nicht
+bereinigte Zeile, damit ein Purge nie überschreibt, was die Frist schon entfernt hat. Der
+Lauf-Trace liest die Übersicht nur in `GET /:slug/runs/:runId`
+(`stepsForRun(runId, { withResult: true })`), nicht bei den internen Zählungen des
+Executors.
+Eine Verzeichnis-Mail, die keine Identität trägt, kennt der Purge noch nicht (folgt mit
+der Verzeichnis-Fassade, ADR 0416).
+
+Tests: `test/conductorTypedActionResult.test.ts`, `test/conductorTypedResultStore.pg.test.ts`,
+`packages/conductor-core/test/display.test.ts`.
+
 ### Turn-Receipts (#757) — persistierte Per-Turn-Privacy-Receipts
 
 S3-C (#1541, #1549, #1557, #1562, #1573): Die Receipt-Card sagt nur, was

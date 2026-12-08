@@ -5,7 +5,10 @@ import { promises as fs } from 'node:fs';
 import { createPluginContext } from '../platform/pluginContext.js';
 import { MIGRATION_TIMEOUT_MS, readSqlGrant, runDeclaredSqlBoot, withTimeout } from './pluginSqlBoot.js';
 import { canvasOutputToolIds } from '../platform/canvasOutputRegistry.js';
-import { deterministicActionToolIds } from '../platform/deterministicActionRegistry.js';
+import {
+  deterministicActionOutputSchemas,
+  deterministicActionToolIds,
+} from '../platform/deterministicActionRegistry.js';
 import { eventEmitIds } from '../platform/eventCatalogRegistry.js';
 import type { PluginRouteRegistry } from '../platform/pluginRouteRegistry.js';
 import { claimDeclaredPublicPaths } from '../platform/publicPathClaim.js';
@@ -174,7 +177,7 @@ export interface ToolPluginRuntimeDeps {
    *  (de)activation so the ui-orchestrator can dispatch them without a model
    *  turn (`agentToolInvoker@1`). Optional — absent in narrow test contexts. */
   deterministicActionRegistry?: {
-    register(pluginId: string, toolIds: readonly string[]): void;
+    register(pluginId: string, toolIds: readonly string[], outputSchemas?: Readonly<Record<string, string>>): void;
     unregister(pluginId: string): void;
   };
   /** Event-catalog autodiscovery (US4 Conductor Surface): capability entries declaring
@@ -675,7 +678,11 @@ export class ToolPluginRuntime {
     }
     const deterministicActionIds = deterministicActionToolIds(catalogEntry.manifest);
     if (deterministicActionIds.length > 0) {
-      this.deps.deterministicActionRegistry?.register(agentId, deterministicActionIds);
+      this.deps.deterministicActionRegistry?.register(
+        agentId,
+        deterministicActionIds,
+        deterministicActionOutputSchemas(catalogEntry.manifest),
+      );
       log(
         `[tool-runtime] deterministic-action capabilities registered for ${agentId}: ${deterministicActionIds.join(', ')}`,
       );

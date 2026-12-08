@@ -13,6 +13,7 @@ import type {
 import { validateGraphShape } from './schema.js';
 import { isTemplateExpression } from './runTokens.js';
 import { unguardedHappyTransitions } from './transitions.js';
+import { displayErrors } from './display.js';
 
 function unique(xs: string[]): string[] {
   return [...new Set(xs)];
@@ -362,6 +363,9 @@ export function validate(graph: WorkflowGraph, knownRefs?: KnownRefs): Validatio
   if (cycle) {
     errors.push({ code: 'unguarded_cycle', message: `unguarded cycle: ${cycle.join(' -> ')}`, nodeIds: unique(cycle) });
   }
+
+  // 8. ADR 0417 — display metadata stays coherent (the engine never reads it).
+  errors.push(...displayErrors(graph));
 
   return {
     ok: errors.length === 0,
