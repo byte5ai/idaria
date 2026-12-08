@@ -11,4 +11,4 @@ no MCP ingestion, and the turn is written tail-only (kept for the conversation, 
 cross-session recall, never promoted later) — fast-lane answers, recording transcripts and
 the briefing's session summary included. Anything but an explicit `true` — no agent row, a
 failing read, no database — counts as off (fail closed). Session transcripts under
-`/memories/sessions`, manual saves and the agent's `memory` tool are not affected. No new environment variable.
+`/memories/sessions`, manual saves and the agent's `memory` tool are not affected. No new environment variable. The operator UI shows the switch in the agent's memory tab (idaria-admin#69, already in the admin UI pin).
