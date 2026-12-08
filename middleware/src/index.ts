@@ -2003,6 +2003,8 @@ async function main(): Promise<void> {
       ),
     getRegistry: () => serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
     audit: (entry) => discretionStore.audit(entry),
+    // ADR-0431 — a member that can write starts with this conversation's labels.
+    pluginMayWrite: (pluginId) => discretionStore.pluginMayWrite(pluginId),
     log: (m) => console.log(m),
   });
   serviceRegistry.provide('discretion', discretionStore);

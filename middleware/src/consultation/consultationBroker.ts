@@ -61,6 +61,7 @@ import {
   type ConsultationPort,
   type ConsultationRunScope,
   type DiscretionAuditEntry,
+  type DiscretionLabel,
   type LabelSet,
   type RoutedSender,
   today,
@@ -145,6 +146,13 @@ export interface ConsultationBrokerDeps {
    * label of such a system is covered for every agent a consultation reaches.
    */
   readonly baseModuleSystems?: () => ReadonlySet<string>;
+  /**
+   * ADR-0431 — does this plugin's manifest declare a tool with
+   * `side_effects: write`? Read per call. A plugin that declares nothing does
+   * not count. Absent = no plugin writes: a member keeps every label its lead
+   * carried (the stricter rule).
+   */
+  readonly pluginMayWrite?: (pluginId: string) => boolean;
   /** Overrides {@link LEAD_READS_MEMBER_ANSWER} (tests). */
   readonly leadReadsMemberAnswer?: boolean;
   readonly audit?: (entry: DiscretionAuditEntry) => void;
@@ -222,6 +230,27 @@ function isNotColleaguesAnswer(answer: SemanticAnswer): boolean {
 /** Plugin ids an agent holds an enabled grant for. */
 function grantedSystems(entry: ConsultRegistryEntry): Set<string> {
   return new Set(entry.plugins.filter((p) => p.enabled).map((p) => p.pluginId));
+}
+
+/** ADR-0431 — the audit marker of the context labels a writing member did not get. */
+export const WRITE_MEMBER_CURRENT_CONVERSATION = 'write_member_current_conversation';
+
+/**
+ * ADR-0431 — what a member that can write through an integration starts with
+ * in a team consultation: the lead's labels without the context labels of
+ * other conversations (what reached the lead through recall). Source and
+ * classification labels stay. Without a conversation key nothing is dropped.
+ */
+export function currentConversationOnly(
+  labels: LabelSet,
+  contextKey: string | undefined,
+): { readonly kept: LabelSet; readonly dropped: LabelSet } {
+  if (contextKey === undefined) return { kept: labels, dropped: { labels: [] } };
+  const foreign = (label: DiscretionLabel): boolean => label.kind === 'context' && label.key !== contextKey;
+  return {
+    kept: { ...labels, labels: labels.labels.filter((label) => !foreign(label)) },
+    dropped: { labels: labels.labels.filter(foreign) },
+  };
 }
 
 /**
@@ -639,6 +668,44 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
     }
   }
 
+  /**
+   * ADR-0431 — a team member that can write through an integration starts
+   * with this conversation's labels, not with those the lead recalled from
+   * other conversations; the inbound check has already read them against
+   * this room. What is dropped is audited, label ids only, and kept by
+   * whatever the member's run stores (`keptLabels`). Any other consultation
+   * starts with everything the lead's turn read.
+   */
+  function writingMemberLabels(
+    from: ConsultRegistryEntry,
+    to: ConsultRegistryEntry,
+    request: ConsultRequest,
+    inTeam: boolean,
+  ): { readonly kept: LabelSet; readonly dropped: LabelSet } {
+    if (!inTeam || !memberMayWrite(to)) return { kept: request.labels, dropped: { labels: [] } };
+    const { kept, dropped } = currentConversationOnly(request.labels, request.contextKey);
+    if (dropped.labels.length > 0) {
+      deps.audit?.({
+        turnId: request.fromTurnId,
+        agentSlug: from.agent.slug,
+        egress: 'agent',
+        target: to.agent.slug,
+        allowed: true,
+        labels: labelSummary(dropped),
+        violations: [WRITE_MEMBER_CURRENT_CONVERSATION],
+      });
+    }
+    return { kept, dropped };
+  }
+
+  /** ADR-0431 — does the member hold a plugin (not a base module) that may write? */
+  function memberMayWrite(entry: ConsultRegistryEntry): boolean {
+    const mayWrite = deps.pluginMayWrite;
+    if (!mayWrite) return false;
+    const base = deps.baseModuleSystems?.() ?? new Set<string>();
+    return [...grantedSystems(entry)].some((system) => !base.has(system) && mayWrite(system));
+  }
+
   /** What an agent holds for the flow rule: its grants and the base modules. */
   function heldSystems(entry: ConsultRegistryEntry): Set<string> {
     return new Set([...grantedSystems(entry), ...(deps.baseModuleSystems?.() ?? [])]);
@@ -769,9 +836,10 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
       const fromSystems = inTeam ? new Set([...heldSystems(from), ...grantedSystems(to)]) : heldSystems(from);
       // Asked with the person's message, B starts with what the conversation
       // itself holds, not with what A's turn read.
+      const writing = personMessage === undefined ? writingMemberLabels(from, to, request, inTeam) : undefined;
       const initialLabels: LabelSet =
-        personMessage === undefined
-          ? request.labels
+        writing !== undefined
+          ? writing.kept
           : { ...request.labels, labels: request.labels.labels.filter((l) => l.kind === 'context' && l.key === request.contextKey) };
       const leadReads = deps.leadReadsMemberAnswer ?? LEAD_READS_MEMBER_ANSWER;
       const attempt = async (allowed: ReadonlySet<string>, memoryAccess: 'none' | 'discreet') => {
@@ -784,6 +852,7 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
           allowedPluginIds: allowed,
           memoryAccess,
           initialLabels,
+          ...(writing !== undefined && writing.dropped.labels.length > 0 ? { keptLabels: writing.dropped } : {}),
           readers: request.readers,
           result: {},
         };

@@ -9,7 +9,7 @@ import {
   currentDispatchCaller,
   kernelTurnIdentity,
   fieldClassList,
-  resolvedTurnLabels,
+  labelsToKeep,
   turnContext,
   UNKNOWN_READERS,
   type FieldRightSources,
@@ -143,7 +143,7 @@ function currentTurn(deps: TriggerWiringDeps): TriggerToolTurn | undefined {
       // No labelled turn (the claude-cli runtime): nothing was labelled.
       if (!state) return null;
       // A labelled turn without a room: what it read can go nowhere.
-      if (state.contextKey === undefined) return { contextKey: 'unknown', readers: UNKNOWN_READERS, labels: state.labels };
+      if (state.contextKey === undefined) return { contextKey: 'unknown', readers: UNKNOWN_READERS, labels: await labelsToKeep(state) };
       // A turn without origin is its owner's private context; its readers
       // are the owner's only where the trigger delivers into the owner's
       // own web chat. Anywhere else the room is not known: fail closed.
@@ -152,7 +152,8 @@ function currentTurn(deps: TriggerWiringDeps): TriggerToolTurn | undefined {
       // The room's field rights travel with the trigger: its firings post
       // into this conversation and have no audience floor of their own.
       const fieldClasses = fieldClassList(await state.resolveFieldClasses());
-      return { contextKey: state.contextKey, readers, labels: await resolvedTurnLabels(state), fieldClasses };
+      // ADR-0431 — the seed keeps what the turn was spared at its egress.
+      return { contextKey: state.contextKey, readers, labels: await labelsToKeep(state), fieldClasses };
     },
   };
 }

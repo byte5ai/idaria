@@ -346,6 +346,7 @@ import {
   createDiscretionTurnState,
   currentDiscretion,
   currentTurnLabels,
+  labelsToKeep,
   resolvedTurnLabels,
   type DiscretionTurnState,
 } from './discretion/turnLabels.js';
@@ -3625,7 +3626,7 @@ export class Orchestrator {
                 'turn',
                 turnId,
                 this.agentId,
-                await resolvedTurnLabels(discretion),
+                await labelsToKeep(discretion),
               );
             },
           }
@@ -12449,6 +12450,8 @@ export class Orchestrator {
     const consultation = currentConsultation();
     const consulted = consultation?.agentSlug === this.agentId ? consultation.initialLabels : undefined;
     const initial = seed ? unionLabels(seed.labels, consulted ?? []) : consulted;
+    // ADR-0431 — what a writing member's run was spared, kept by what it stores.
+    const kept = consultation?.agentSlug === this.agentId ? consultation.keptLabels : undefined;
     const resolveReaders = once(async (): Promise<Readers> => {
       if (seed) return seed.readers;
       // A consultation run answers into the consulting turn's room.
@@ -12464,6 +12467,7 @@ export class Orchestrator {
       discretion: createDiscretionTurnState({
         ...(contextKey !== undefined ? { contextKey } : {}),
         ...(initial !== undefined ? { initial } : {}),
+        ...(kept !== undefined ? { kept } : {}),
         resolveReaders,
         resolveFieldClasses: () => fieldClassesForTurn(audienceFloor, seed),
         // ADR-0387 item 9 — asked only when something read through the team
