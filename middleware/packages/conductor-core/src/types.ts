@@ -136,6 +136,8 @@ export interface HumanStepConfig {
   deadline?: string | null;
   /** default 'any'. */
   quorum?: Quorum;
+  /** #2639 — JSON Schema (draft 2020-12) every response must match; the
+   *  kernel refuses a response that does not (`conductor.response_invalid`). */
   responseSchema?: JsonObject;
   /**
    * #759 — strict approval semantics. Default (false, the historical
@@ -298,6 +300,8 @@ export type ValidationCode =
   | 'unguarded_cycle'
   | 'deadline_without_fallback'
   | 'human_step_invalid_duration'
+  // #2639 — `human.responseSchema` does not compile as a JSON Schema.
+  | 'human_response_schema_invalid'
   | 'timer_step_invalid_duration'
   | 'timer_requires_fallback'
   | 'quorum_all_requires_deadline_fallback'
