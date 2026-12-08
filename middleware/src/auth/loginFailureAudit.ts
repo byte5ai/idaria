@@ -1,5 +1,5 @@
 import type { AdminAuditLog } from './adminAuditLog.js';
-import { foldLoginAccountId } from './loginAccount.js';
+import { foldLoginAccountId, isSameLoginAccount } from './loginAccount.js';
 import { isValidLoginEmail } from './loginEmail.js';
 
 /** One audit row per (account, client) per this window. */
@@ -90,11 +90,11 @@ export function createLoginFailureReporter(opts: {
       }
       if (!opensWindow(key, t)) return;
 
-      void record(key === OVERFLOW_KEY ? undefined : failure, folded);
+      void record(key === OVERFLOW_KEY ? undefined : failure);
     },
   };
 
-  async function record(failure: LoginFailure | undefined, folded: string | undefined): Promise<void> {
+  async function record(failure: LoginFailure | undefined): Promise<void> {
     try {
       if (!failure) {
         opts.log(
@@ -108,7 +108,7 @@ export function createLoginFailureReporter(opts: {
         });
         return;
       }
-      const user = await resolveUser(failure.providerId, folded);
+      const user = await resolveUser(failure.providerId, failure.accountId);
       opts.log(
         `[auth] login failed (${failure.code}) provider=${failure.providerId} client=${failure.clientKey} user=${user?.id ?? '(no such user)'}`,
       );
@@ -132,12 +132,21 @@ export function createLoginFailureReporter(opts: {
     }
   }
 
-  /** The user a submitted account names — looked up only for a well-formed address. */
+  /**
+   * The user a submitted account names — looked up only for a well-formed
+   * address, and the way the sign-in itself looks it up (#2622): the trimmed
+   * address as sent, then only a row in the same limiter bucket
+   * (`isSameLoginAccount`, as `LocalPasswordProvider`). The folded bucket key
+   * strips diacritics (`x-ö` → `x-o`), so looking up by it named no account or
+   * another person's. The fold stays the dedup key above.
+   */
   async function resolveUser(
     providerId: string,
-    folded: string | undefined,
+    submitted: string | undefined,
   ): Promise<{ id: string; email: string } | undefined> {
-    if (!opts.resolveAccount || folded === undefined || !isValidLoginEmail(folded)) return undefined;
-    return opts.resolveAccount(providerId, folded);
+    const address = submitted?.trim();
+    if (!opts.resolveAccount || address === undefined || !isValidLoginEmail(address)) return undefined;
+    const user = await opts.resolveAccount(providerId, address);
+    return user && isSameLoginAccount(providerId, user.email, address) ? user : undefined;
   }
 }
