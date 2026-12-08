@@ -8353,12 +8353,9 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   und Scope-Zuweisung auf der Plugin-Seite, Navigation gefiltert. (3) Plugins mit
   eingeschränkten Daten, Starter-Doku und Builder-Codegen. Eigene ADRs später: Entra-Gruppen
   als Inhaber-Quelle, Konten ohne Administratorrechte, Leser für geplante Läufe.
-- **User-Purge reicht in Plugin-Daten (ADR 0426) — Reste:** (1) K5: nach #2648 (ADR 0425) die
-  Deklaration als Attributions-Evidenz (e) lesen und `ADR 0425` verlinken: deklarierte Tabelle unter
-  dem Präfix = zugeordnet, außerhalb `named_outside_prefix`; der Plugin-Daten-Purge von ADR 0425
-  löscht die Zeilen des Plugins in `plugin_person_data_declarations`; D6 für Migrations-Tabellen
-  außerhalb des Präfixes (`teams_question_cards`) aus Evidenz (b) in `plugin_data_undeclared`;
-  Nachtrag zu ADR 0425 D3 (die Plugin-Schicht hält Locks mehrerer Plugins, in Id-Reihenfolge). (2) Operator-UI (U1 in `idaria-admin`):
+- **User-Purge reicht in Plugin-Daten (ADR 0426) — Reste:** (1) K5 (Verknüpfung mit ADR 0425) ist
+  erledigt, siehe Feature-Abschnitt; offen bleibt die Anzeige von Evidenz `declaration` und
+  `person_data_declarations` im Plugin-Daten-View von `idaria-admin`. (2) Operator-UI (U1 in `idaria-admin`):
   Abschnitt `pluginData` in der Purge-Vorschau, Zustand je Tabelle auf der Plugin-Seite (deklariert,
   keine Personendaten, nicht deklariert, umstritten), Texte der fünf Warnungen, von
   `plugin_data_busy` und des Aktivierungscodes `person_data_invalid`. (3) Deklarationen
@@ -11124,6 +11121,22 @@ Plugin-Daten-Purge aus ADR 0425 löscht sie). `platform/kernelPersonData.ts` dek
 plugin-eigenen Kernel-Tabellen selbst: `teams_attachments` (löschen nach AAD-Id des Absenders,
 Dateien über `storage_key`), `teams_conversation_refs` (löschen, `ref.user.aadObjectId`) und die
 Akteur-Spalten der `dev_*`-Tabellen (anonymisieren).
+
+Verknüpfung mit ADR 0425 (K5): Eine gespeicherte Deklaration ist Evidenz (e) der Zuordnung
+(`platform/pluginDataAttribution.ts`, Kontext in `platform/pluginDataService.ts` aus dem
+Deklarations-Store, zurückgezogene Zeilen eingeschlossen): unter dem eigenen Präfix zugeordnet
+(`evidence: 'declaration'`), außerhalb `named_outside_prefix` (nur per Include), umstritten, wenn
+ein anderes Plugin den Namen per Migration oder Deklaration beansprucht, er unter dem Präfix eines
+installierten Plugins liegt oder nur die Deklaration ihn nennt und er unter einem längeren fremden
+Präfix liegt (`foreign_prefix`). Plugins mit Deklaration zählen als bekannte Ids; scheitert das
+Lesen der Deklarationen, ist das Inventar `known_ids_incomplete` und der Purge wird abgelehnt.
+`DELETE /plugin-data/:id` löscht die Zeilen des Plugins in `plugin_person_data_declarations` in
+seiner Transaktion nach der Audit-Zeile; Inventar/Vorschau tragen `person_data_declarations`,
+Ergebnis und Folge-Audit `person_data_declarations_deleted`. Der User-Purge nennt in
+`plugin_data_undeclared` auch Tabellen außerhalb jedes Präfixes, die die angewendeten Migrationen
+eines Plugins anlegen (ADR-0425-Evidenz (b), `buildEvidenceIndex` mit Datei-Cache, Ledger-Lesen
+aus `pluginDataCatalogReads.ts`), und nutzt die Lock-Schlüssel (`pluginNamespaceLockKey`) und
+Objekt-Regeln (`pluginDataObjects.ts`) von ADR 0425 statt eigener Kopien.
 
 Die **Plugin-Schicht läuft zuerst** (`services/pluginPersonDataPurge.ts`, Route-Teil
 `routes/memoryPurgePluginData.ts`): eine Transaktion über alle Plugins und Tabellen, je Plugin

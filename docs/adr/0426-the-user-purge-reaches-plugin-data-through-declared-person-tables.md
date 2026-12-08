@@ -172,9 +172,20 @@ plugin version that declared it and `withdrawn_since`.
 - **Versions.** The version activated last wins, per target. A target a newer version no
   longer declares keeps its last declaration, marked withdrawn, and the purge keeps using it
   while the relation exists. A downgrade is an activation like any other.
-- **ADR-0425 reads it too:** a declared table is evidence (e) for attribution. Under the
-  plugin's prefix it is attributed; outside the prefix it is `named_outside_prefix`, kept by
-  default and includable by name, like a name from a migration file.
+- **ADR-0425 reads it too:** a declared table is evidence (e) for attribution, withdrawn rows
+  alike while the relation exists. Under the plugin's prefix it is attributed (evidence
+  `declaration`); outside the prefix it is `named_outside_prefix`, kept by default and
+  includable by name, like a name from a migration file — never attributed automatically. It
+  is contested when another plugin's evidence or declaration names it too, when it lies under
+  an installed plugin's prefix, or when only the declaration names it and it lies under the
+  longer prefix of another known id (`foreign_prefix`, D1). A plugin with a stored declaration
+  is a known id of ADR-0425; a failed read of the declarations marks the known ids incomplete,
+  and that purge is refused. Tables in a plugin's own schema are not evidence there: the schema
+  goes whole.
+- **ADR-0425's purge deletes them:** `DELETE /plugin-data/:id` deletes the plugin's rows of
+  `plugin_person_data_declarations` in its transaction, after its audit row. The inventory
+  (preview, the audit row's `before`) carries the count as `person_data_declarations`; the
+  result and the follow-up audit row carry `person_data_declarations_deleted`.
 - **Without Postgres** there are no plugin tables. Memory path declarations are then read
   from the manifests of the installed plugins.
 
@@ -229,10 +240,15 @@ form; a key matches by equality against its set (`= ANY($n)`), e-mail without ca
   value, no pseudonym, no object key (files left are a count: keys carry conversation ids).
   The memory paths count as deleted only after the scratch step deleted them.
 - **The plugin layer runs first and in one transaction** over all plugins and tables, with
-  the lock of ADR-0425 D3 per plugin and the timeouts of the migration runner. The
-  transaction holds the locks of several plugins, always taken in plugin-id order, so two
-  purges wait for each other but never in a cycle. (ADR-0425 D3 says no path waits for
-  another plugin's lock; this one holds several — K5 adds the note there.) If a statement
+  the lock of ADR-0425 D3 per plugin (`PLUGIN_NAMESPACE_LOCK_NS`, keyed by
+  `pluginNamespaceLockKey`, then the ledger lock) and the timeouts of the migration runner.
+  **Several plugins' locks in one transaction.** ADR-0425 D3 says no path holds a plugin's
+  namespace lock and waits for another plugin's. The user purge's plugin layer is the one path
+  that does: it takes the namespace and ledger locks of every plugin it touches, always in
+  plugin-id order (namespace before ledger per plugin). Every other path (migration runner,
+  archetype setup, ADR-0425's purge) holds one plugin's locks only, and two user purges take
+  theirs in the same order, so they wait for each other but never in a cycle. ADR-0425 stays
+  as it is; this note is its exception. If a statement
   fails (a foreign key, a timeout), the transaction rolls back, the purge stops with nothing
   deleted in any layer — HTTP 500 `plugin_data_purge_failed` — and the audit row says
   `failed` with the plugin, the table or step (lock, role, object references) and the
@@ -262,7 +278,9 @@ form; a key matches by equality against its set (`= ANY($n)`), e-mail without ca
   key column (`storage_key`). The keys of the matching rows are collected inside the
   transaction and deleted after the commit, with the rules of ADR-0425 D1: only keys under
   `TEAMS_ATTACHMENT_KEY_PREFIX`, none a remaining row or a kernel row still references;
-  keys left in place are named in the audit row. Plugins cannot declare object columns
+  keys left in place are named in the audit row. One implementation for both purges
+  (`pluginDataObjects.ts`); the user purge adds the remaining `teams_attachments` rows as a
+  reference, because other people's rows stay. Plugins cannot declare object columns
   until a plugin has a declared key prefix of its own.
 
 ### D6 — Plugins that declare nothing
@@ -277,12 +295,14 @@ form; a key matches by equality against its set (`= ANY($n)`), e-mail without ca
   declares once, or by deleting its data (ADR-0425).
 - Declarations for the Hub plugins are follow-up work in their repositories, not part of
   this ADR.
-- **Until K5, only the prefix is evidence here.** This ADR's code knows a plugin's tables by
-  its `plg_` prefix or schema. Tables its migrations create outside the prefix (channel-teams'
-  `teams_question_cards`) need ADR-0425's evidence (b), which reads the applied migration
-  files; it is not on `main` yet. Until K5 reads it, such a table is neither reached nor named
-  in `plugin_data_undeclared`. Re-implementing the migration-file reading here would
-  duplicate ADR-0425's inventory.
+- **Which tables are the plugin's here.** Its `plg_` prefix (the longest matching one), its
+  own schema, and — ADR-0425's evidence (b) — every table outside all known prefixes that the
+  migration files its ledger records as applied create (channel-teams' `teams_question_cards`),
+  installed or not, as long as the package is in the catalog. Such a table its declaration
+  does not cover counts in `plugin_data_undeclared`. The plan reuses ADR-0425's scanner
+  (`buildEvidenceIndex`, cached per file path, size and modification time) and ledger read;
+  the files are read before the plan's read-only transaction. A table a plugin creates at
+  runtime outside its prefix without declaring it stays invisible (no evidence).
 
 ### Consequences
 
@@ -353,8 +373,9 @@ form; a key matches by equality against its set (`= ANY($n)`), e-mail without ca
   `middleware/src/services/memoryPurgeAudit.ts` (counts in the existing jsonb columns),
   `middleware/src/plugins/pluginSqlBoot.ts` (store the declaration),
   `middleware/src/platform/kernelSqlRelations.ts` (kernel declarations),
-  `middleware/src/platform/pluginDataAttribution.ts` and `pluginDataObjects.ts` (ADR-0425,
-  once merged), `middleware/packages/plugin-api/src/pluginContext.ts` (`SqlPermission.tables`).
+  `middleware/src/platform/pluginDataAttribution.ts`, `pluginDataService.ts`,
+  `pluginDataPurge.ts` and `pluginDataObjects.ts` (ADR-0425, K5),
+  `middleware/packages/plugin-api/src/pluginContext.ts` (`SqlPermission.tables`).
 - Settled in the implementation (`middleware/src/platform/kernelPersonData.ts`):
   `teams_attachments.user_id` holds the sender's AAD object id (channel-teams
   `teamsBot.ts` → `persistTurn`), form `aad_object_id`; `teams_conversation_refs.ref` names
@@ -368,12 +389,13 @@ form; a key matches by equality against its set (`= ANY($n)`), e-mail without ca
   `dev_job_events.payload` and `dev_job_artifacts.content` are prose without a person key and
   are named in `plugin_free_text_not_searched`. A malformed declaration fails the activation
   with `person_data_invalid`.
-- **K5 — integration with ADR-0425 (once #2648 lands; the ADR-0425 links here are valid
-  from then on):** (a) a declared table becomes evidence (e) of the ADR-0425 inventory;
+- **K5 — integration with ADR-0425 (#2648) — done:** (a) a declared table is evidence (e)
+  of the ADR-0425 inventory (`pluginDataAttribution.ts`, `pluginDataService.ts`, D2);
   (b) ADR-0425's plugin data purge deletes the plugin's rows of
-  `plugin_person_data_declarations` in its transaction (D2); (c) D6 for tables outside the
-  prefix, from evidence (b), so `plugin_data_undeclared` names them; (d) a note on ADR-0425
-  D3: the user purge's plugin layer holds the locks of several plugins, in id order (D4).
+  `plugin_person_data_declarations` in its transaction (`pluginDataPurge.ts`, D2); (c) D6
+  for tables outside the prefix, from evidence (b) (`pluginPersonDataCatalog.ts`, D6);
+  (d) the note on several plugins' locks is in D4, not in ADR-0425 D3. The user purge uses
+  ADR-0425's lock keys and object-store rules instead of its own copies.
 - Follow-ups outside this ADR: declarations in agent-facilitator, integration-pleo,
   channel-teams, dev-platform (plugin tables only), integration-notion; channel-telegram's
   pairings as per-person files; the token finding in idaria-x; the admin UI's copy for the

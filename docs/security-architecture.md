@@ -9140,8 +9140,18 @@ installed any more (ADR-0425). The rules that keep that text from becoming code:
   A failed count of the preview is named as `plugin_count_failed` with the SQLSTATE class only.
   The plugin layer runs first in one transaction under the plugin namespace and
   ledger locks (several plugins, always in id order), so a failure leaves every layer untouched.
+  It is the only path that holds several plugins' namespace locks; the id order rules out a
+  cycle (ADR-0426 D4; the keys are ADR-0425's `pluginNamespaceLockKey`).
 - **Files.** Only the kernel's own declaration names an object-key column. Keys are deleted after
-  the commit, only under `TEAMS_ATTACHMENT_KEY_PREFIX`, none that a kernel row still references.
+  the commit, only under `TEAMS_ATTACHMENT_KEY_PREFIX`, none that a kernel row or a remaining
+  `teams_attachments` row still references — ADR-0425's rules in `pluginDataObjects.ts`, one
+  implementation for both purges.
+- **Declarations and ADR-0425.** A stored declaration is evidence (e) of ADR-0425's attribution:
+  attributed under the plugin's own prefix, `named_outside_prefix` (include by name only)
+  outside it, contested when another plugin claims the name or it lies under a longer prefix.
+  The plugin data purge of ADR-0425 deletes the plugin's declaration rows in its transaction,
+  after its audit row; a failed read of the declarations marks the known ids incomplete, so
+  that purge is refused rather than run on a partial claim map.
 - **Audit.** The `memory_purge_audit` row carries counts, table names and the unreachable list,
   never a person value, never an object key (the files left are a count: keys carry
   conversation ids).
@@ -9154,9 +9164,9 @@ installed any more (ADR-0425). The rules that keep that text from becoming code:
    declaration adds no power, only a path through the purge.
 2. A table a plugin creates at runtime outside its prefix is unattributed until the plugin
    declares it. A plugin that declares nothing is only named in the preview
-   (`plugin_data_undeclared`), its data is not reached. Until K5 reads ADR-0425's migration
-   evidence, a migration-created table outside the prefix (`teams_question_cards`) is not even
-   named.
+   (`plugin_data_undeclared`), its data is not reached. A table its applied migrations create
+   outside the prefix (`teams_question_cards`) is named there too (ADR-0425 evidence b); a
+   runtime-created one without a declaration and without a migration is not.
 3. A declaration is the author's statement: a wrong column leaves data the preview reports as
    reached. Free text that names the person in other people's rows stays
    (`plugin_free_text_not_searched`), and a running plugin can write the person back from process
