@@ -6268,7 +6268,11 @@ Kein Auflisten, keine Namenssuche, kein Graph-Aufruf.
   Die Reichweite kommt aus dem Kernel-Register des offenen Turns
   (`AgentTurnIdentity.uploadTurn`, gesetzt in `openAgentTurn` über
   `harness-orchestrator/src/uploadTurnFacts.ts`, nur für Turns mit Kanal-Identität, nicht
-  unbeaufsichtigt, keine Konsultation, keine Engine-Runde), nie aus dem Plugin-Scope. Die Bindung
+  unbeaufsichtigt, keine Konsultation, keine Engine-Runde), nie aus dem Plugin-Scope. Zusätzlich
+  braucht der Turn die Kernel-Attestierung (`attestedChannelTurn.ts`): Der Dispatcher attestiert
+  seine Turns, die `chatAgent@1`-Fassade nur Turns, die ein Kanal-Plugin für seinen eigenen Kanal
+  angibt (`turnOriginGuard.ts`); jeder andere Plugin-Turn läuft mit gelöschter Attestierung, auch
+  innerhalb eines echten Personen-Turns. Die Bindung
   (`attachment_scope_bindings`, Migration `0148`) hält beim ersten Sehen Upload-Handle, Absender
   (`user:<Kanal-User-Id>`), Turn-Schlüssel, Nachricht, Antwort-Id, Kanal-Unterhaltung, Datei;
   dazu erste Plugin-Lesung und Freigabe. Lesbar: Upload dieses Turns (Turn-Schlüssel oder
@@ -6285,8 +6289,11 @@ Kein Auflisten, keine Namenssuche, kein Graph-Aufruf.
   wenn der Kernel-Dienst `attachmentKeyCheck` ihn als Upload dieser Unterhaltung bestätigt
   (`@idaria/diagrams` 0.2.7; ohne Dienst kein Logo). `readByUrl` des Anhang-Lesers ruft keine
   URLs des eigenen Objektspeichers (Host von `AWS_ENDPOINT_URL_S3` und Subdomains) und keine
-  Nicht-HTTP-URLs mehr ab (Dienst `attachmentStoreUrls`). Eine freigegebene Bindung liest auch
-  `read_attachment` nicht mehr.
+  Nicht-HTTP-URLs mehr ab (Dienst `attachmentStoreUrls`). Beide Dienstnamen sind für den Kernel
+  reserviert; der Key-Check nimmt den Raum aus dem Kernel-Register des offenen Turns. Eine
+  freigegebene oder abgelaufene Bindung liest auch `read_attachment` nicht mehr (beide Fristen
+  werden bei jedem Lesen geprüft, nicht erst beim Sweep). Folge: Ein Logo aus `/memories/_brand/`
+  lässt sich nur im Chat einsetzen, in dem es hochgeladen wurde (Prompt-Regel 13).
 
 ## 4. Migration Managed Agents → Lokal
 

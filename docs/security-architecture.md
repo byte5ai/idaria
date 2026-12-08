@@ -1685,7 +1685,11 @@ an agent that holds the plugin, so the plugin can pass it to the system it conne
 - **Reach from the kernel's record.** Readable only inside an OPEN agent turn the kernel opened
   for a person in a channel (`AgentTurnIdentity.uploadTurn`: channel identity minted by the
   dispatcher, not unattended, no consultation, no engine turn), whose agent holds the plugin, with
-  no kernel code acting for another agent; never from the plugin-visible turn scope.
+  no kernel code acting for another agent; never from the plugin-visible turn scope. The facts are
+  recorded only for a turn the kernel attested for its room and channel user
+  (`attestedChannelTurn.ts`): the dispatcher's, or one a channel plugin states for its own channel
+  through `chatAgent@1`. Every other plugin-stated turn runs with the attestation cleared, so a
+  plugin cannot start a "person turn" of its own, also not from inside a real one.
 - **What is readable.** The sender's live uploads of the same conversation that came with this
   turn's message, answered a message this plugin delivered through this agent in the same
   channel conversation (send log of ADR-0420; message ids repeat across conversations), or fall
@@ -1705,8 +1709,14 @@ an agent that holds the plugin, so the plugin can pass it to the system it conne
   and audit rows go with the person in the user purge (`turnUploads`).
 - **Kernel-held name.** Reserved before any plugin activates, like `operatorDirectSend@1`.
 - **Related hardening (ADR-0178).** `render_diagram` reads a brand-asset key only when the kernel's
-  `attachmentKeyCheck` confirms it as an upload of the current conversation; the attachment
-  reader's `readByUrl` refuses URLs of the instance's own object store and non-HTTP URLs.
+  `attachmentKeyCheck` confirms it as an upload of the conversation the kernel recorded for the
+  open turn (a plugin-made scope naming another room reads nothing); the attachment reader's
+  `readByUrl` refuses URLs of the instance's own object store and non-HTTP URLs. Both service
+  names are reserved for the kernel. A released or expired binding is refused on every read.
+- **Accepted residual risks.** The conversation principal carries no channel kind (ADR-0032), so
+  two channels with the same raw user id share it; channel adapters are first-party. A channel
+  that re-stores a quoted file under a new key makes the quoting person its sender (adapters must
+  reuse the key). The bytes rule for plugin code is a review rule (ADR-0411).
 
 ### A plugin's MCP grant names tools; a server can be reserved for plugins (ADR-0418)
 
