@@ -202,6 +202,13 @@ export type AuditAction =
   | 'agent.channel_identity.set'
   | 'agent.channel_identity.delete'
   | 'plugin.uninstall'
+  // #2574 (ADR 0425) — an operator deleted what an uninstalled plugin left
+  // (tables, archetype schema and roles, rows of its kernel tables, memory
+  // trees, object files). Two rows, `target` `plugin:<id>`: the first in the
+  // purge's own transaction (`before` the inventory: names and counts, never
+  // row data), so a purge that cannot be recorded deletes nothing; the second
+  // after the commit with the outcome of memory and object deletion.
+  | 'plugin.data_purge'
   // #1510/#1508 — a plugin's Privacy Shield setting (`_privacy_mode`,
   // `_privacy_bypass_scopes`) changed. A switch to `bypass` sends that
   // plugin's raw results to the LLM, so who flipped it belongs in the trail.

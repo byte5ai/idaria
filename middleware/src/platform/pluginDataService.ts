@@ -1,0 +1,209 @@
+/**
+ * #2574 (ADR 0425) — the plugin data surface the routes and the grant flow
+ * use: known ids, read-only inventories, the leftover listing and the purge.
+ *
+ * Known ids (for prefix flags, contested names and the listing): the catalog,
+ * the installed registry, `plugin_sql_grants`, the built-in opt-outs and the
+ * keys of `PLUGIN_OWNED_KERNEL_RELATIONS`.
+ */
+
+import type { MemoryStore } from '@idaria/plugin-api';
+import type { Pool, PoolClient } from 'pg';
+
+import type { BuiltInOptOutStore } from '../plugins/builtInOptOuts.js';
+import type { InstalledRegistry } from '../plugins/installedRegistry.js';
+import type { PluginCatalog } from '../plugins/manifestLoader.js';
+import { archetypeDatabaseNames } from './archetypeDatabase.js';
+import { PLUGIN_OWNED_KERNEL_RELATIONS } from './kernelSqlRelations.js';
+import { pluginTablePrefix } from './pluginDataAttribution.js';
+import {
+  hasLeftoverData,
+  readPluginDataInventory,
+  type InventoryContext,
+  type PluginDataInventory,
+} from './pluginDataInventory.js';
+import { buildEvidenceIndex, namesOf } from './pluginDataMigrationScan.js';
+import { purgePluginData, type ObjectDeleter, type PurgeRequest, type PurgeResult } from './pluginDataPurge.js';
+import { PLUGIN_MIGRATION_STATEMENT_TIMEOUT_MS } from './pluginMigrations.js';
+import type { PluginSqlGrantStore } from './pluginSqlGrantStore.js';
+
+export interface PluginDataServiceDeps {
+  readonly pool: () => Pool | undefined;
+  readonly catalog: Pick<PluginCatalog, 'list' | 'get'>;
+  readonly installedRegistry: Pick<InstalledRegistry, 'has' | 'list'>;
+  readonly sqlGrantStore?: Pick<PluginSqlGrantStore, 'listAll'>;
+  readonly builtInOptOuts?: Pick<BuiltInOptOutStore, 'list'>;
+  readonly memoryStore: () => MemoryStore | undefined;
+  readonly objectStore: () => ObjectDeleter | undefined;
+  readonly log?: (msg: string) => void;
+}
+
+export interface LeftoverPlugin {
+  readonly plugin_id: string;
+  readonly package_missing: boolean;
+  readonly relations: number;
+  readonly unattributed: number;
+  readonly archetype_schema: boolean;
+  readonly archetype_roles: number;
+  readonly kernel_tables_with_rows: number;
+  readonly memory_trees: number;
+}
+
+export interface UnknownNamespace {
+  readonly kind: 'relation' | 'schema' | 'role';
+  readonly name: string;
+}
+
+export interface LeftoverListing {
+  readonly plugins: readonly LeftoverPlugin[];
+  /** `plg_` names no known id accounts for. Read-only here. */
+  readonly unknown_namespaces: readonly UnknownNamespace[];
+}
+
+export interface PluginDataService {
+  /** False without a database: nothing to read, nothing to audit. */
+  available(): boolean;
+  inventory(pluginId: string, include: readonly string[]): Promise<PluginDataInventory>;
+  listLeftovers(): Promise<LeftoverListing>;
+  purge(req: PurgeRequest): Promise<PurgeResult>;
+}
+
+/** Thrown by the read paths when no database is configured. */
+export class PluginDataUnavailableError extends Error {
+  constructor() {
+    super('plugin data needs a database');
+    this.name = 'PluginDataUnavailableError';
+  }
+}
+
+async function withReadTransaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN READ ONLY');
+    try {
+      await client.query(`SET LOCAL statement_timeout = '${String(PLUGIN_MIGRATION_STATEMENT_TIMEOUT_MS)}ms'`);
+      const value = await work(client);
+      await client.query('COMMIT');
+      return value;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    }
+  } finally {
+    client.release();
+  }
+}
+
+function summaryOf(inv: PluginDataInventory): LeftoverPlugin {
+  return {
+    plugin_id: inv.plugin_id,
+    package_missing: inv.package_missing,
+    relations: inv.relations.length,
+    unattributed: inv.unattributed.length,
+    archetype_schema: inv.archetype.schema_exists,
+    archetype_roles: inv.archetype.roles.length,
+    kernel_tables_with_rows: inv.kernel_tables.filter((t) => t.rows === null || t.rows > 0).length,
+    memory_trees: inv.memory.length,
+  };
+}
+
+const NAMESPACE_SQL = `
+  SELECT 'relation' AS kind, c.relname AS name
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = 'public' AND left(c.relname, 4) = 'plg_'
+     AND c.relkind IN ('r', 'p', 'v', 'm', 'S') AND NOT c.relispartition
+  UNION ALL
+  SELECT 'schema', nspname FROM pg_namespace WHERE left(nspname, 4) = 'plg_'
+  UNION ALL
+  SELECT 'role', rolname FROM pg_roles WHERE left(rolname, 11) = 'idaria_plg_'
+  ORDER BY 1, 2`;
+
+function unknownNamespaces(rows: readonly UnknownNamespace[], ctx: InventoryContext): UnknownNamespace[] {
+  const prefixes = ctx.knownIds.map(pluginTablePrefix);
+  const named = new Set([...ctx.evidence.values()].flatMap((ev) => [...namesOf(ev)]));
+  const schemas = new Set<string>();
+  const roles = new Set<string>();
+  for (const id of ctx.knownIds) {
+    const names = archetypeDatabaseNames(id);
+    schemas.add(names.schema);
+    roles.add(names.runtimeRole);
+    roles.add(names.migrationRole);
+  }
+  return rows.filter((row) => {
+    if (row.kind === 'schema') return !schemas.has(row.name);
+    if (row.kind === 'role') return !roles.has(row.name);
+    return !named.has(row.name) && !prefixes.some((p) => row.name.startsWith(p));
+  });
+}
+
+export function createPluginDataService(deps: PluginDataServiceDeps): PluginDataService {
+  const log = deps.log ?? ((msg: string) => console.log(msg));
+  const requirePool = (): Pool => {
+    const pool = deps.pool();
+    if (!pool) throw new PluginDataUnavailableError();
+    return pool;
+  };
+
+  const knownIds = async (): Promise<string[]> => {
+    const ids = new Set<string>([
+      ...deps.catalog.list().map((e) => e.plugin.id),
+      ...deps.installedRegistry.list().map((e) => e.id),
+      ...(deps.builtInOptOuts?.list() ?? []),
+      ...Object.keys(PLUGIN_OWNED_KERNEL_RELATIONS),
+    ]);
+    try {
+      for (const row of (await deps.sqlGrantStore?.listAll()) ?? []) ids.add(row.pluginId);
+    } catch (err) {
+      log(`[plugin-data] could not read plugin_sql_grants for the known ids: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    return [...ids].sort();
+  };
+
+  const context = async (): Promise<InventoryContext> => ({
+    evidence: await buildEvidenceIndex(deps.catalog),
+    knownIds: await knownIds(),
+    isInstalled: (id) => deps.installedRegistry.has(id),
+    catalogKind: (id) => deps.catalog.get(id)?.plugin.kind,
+    memoryStore: deps.memoryStore(),
+    statementTimeoutMs: PLUGIN_MIGRATION_STATEMENT_TIMEOUT_MS,
+  });
+
+  return {
+    available: () => deps.pool() !== undefined,
+
+    async inventory(pluginId, include) {
+      const pool = requirePool();
+      const ctx = await context();
+      return withReadTransaction(pool, (client) => readPluginDataInventory(client, pluginId, include, ctx));
+    },
+
+    async listLeftovers() {
+      const pool = requirePool();
+      const ctx = await context();
+      return withReadTransaction(pool, async (client) => {
+        const plugins: LeftoverPlugin[] = [];
+        for (const id of ctx.knownIds) {
+          if (ctx.isInstalled(id)) continue;
+          const inv = await readPluginDataInventory(client, id, [], ctx);
+          if (hasLeftoverData(inv)) plugins.push(summaryOf(inv));
+        }
+        const rows = await client.query<UnknownNamespace>(NAMESPACE_SQL);
+        return { plugins, unknown_namespaces: unknownNamespaces(rows.rows, ctx) };
+      });
+    },
+
+    async purge(req) {
+      return purgePluginData(
+        {
+          pool: requirePool(),
+          context,
+          isInstalled: (id) => deps.installedRegistry.has(id),
+          memoryStore: deps.memoryStore,
+          objectStore: deps.objectStore,
+          log,
+        },
+        req,
+      );
+    },
+  };
+}

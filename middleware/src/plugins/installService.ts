@@ -168,6 +168,10 @@ export interface InstallServiceDeps {
   /** #2522 — removes the plugin's own sandbox (`plugin:<id>`, ADR-0407) on a
    *  real uninstall. Best effort; never throws. */
   tearDownPluginSandbox?: PluginSandboxTeardown;
+  /** #2574 (ADR 0425, D4) — whether an earlier installation of the plugin
+   *  left SQL data. Marks a missing SQL grant in `activation_state` with
+   *  `existing_data: true`, so the grant is known to need `adopt_existing_data`. */
+  hasLeftoverSqlData?: (pluginId: string) => Promise<boolean>;
   /** OM-95 — late-resolved orchestrator config store. Bindings are purged only
    *  on real uninstall; `onUninstall` also runs during `reactivate()`. */
   agentPluginBindingStore?: () => AgentPluginBindingStore | undefined;
@@ -744,6 +748,7 @@ export class InstallService {
         err instanceof Error ? err.message : err,
       );
     }
+    missing = await this.markExistingSqlData(pluginId, missing);
 
     return {
       state,
@@ -761,6 +766,26 @@ export class InstallService {
             : (hookError?.code ?? 'unknown'),
       missing,
     };
+  }
+
+  /** #2574 — a missing SQL grant over data an earlier installation left says
+   *  so. A failed read leaves `missing` as it is: this is a hint, never a
+   *  reason to fail an install. */
+  private async markExistingSqlData(
+    pluginId: string,
+    missing: InstallActivationState['missing'],
+  ): Promise<InstallActivationState['missing']> {
+    if (!this.deps.hasLeftoverSqlData || !missing.some((m) => m.kind === 'sql')) return missing;
+    try {
+      if (!(await this.deps.hasLeftoverSqlData(pluginId))) return missing;
+    } catch (err) {
+      console.error(
+        `[install] leftover-data read failed for ${pluginId}:`,
+        err instanceof Error ? err.message : err,
+      );
+      return missing;
+    }
+    return missing.map((m) => (m.kind === 'sql' ? { ...m, existing_data: true as const } : m));
   }
 
   // -------------------------------------------------------------------------

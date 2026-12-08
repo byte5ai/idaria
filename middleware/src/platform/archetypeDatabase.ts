@@ -107,7 +107,9 @@ export function ownDatabaseEdges(
 }
 
 /** Advisory-lock namespace of the setup transaction (core migrators: 4410,
- *  plugin migrations: 4420). */
+ *  plugin migrations: 4420). #2574: shared with `PLUGIN_NAMESPACE_LOCK_NS`
+ *  (migration runner and data purge), keyed the same way for ids short
+ *  enough that the schema is `plg_<folded>`. */
 export const ARCHETYPE_DATABASE_LOCK_NS = 4_421;
 const SETUP_LOCK_WAIT_MS = 5_000;
 /** `CREATE ROLE` semantics this module relies on (the creator may grant the

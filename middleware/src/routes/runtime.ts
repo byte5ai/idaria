@@ -54,6 +54,9 @@ import {
   declaredPublicPathsOf,
   registerGrantRoutes,
 } from './runtimeGrants.js';
+import { registerPluginDataRoutes } from './pluginData.js';
+import type { PluginDataService } from '../platform/pluginDataService.js';
+import type { PreviewTokens } from '../platform/pluginDataPreviewToken.js';
 import { activationResultOf } from '../plugins/activationFailure.js';
 import { fieldVisitorKey } from '../privacy/fieldClassification/live.js';
 
@@ -153,6 +156,12 @@ interface RuntimeDeps {
    *  "auto-approved since your last visit" count. Absent on the in-memory
    *  backend: the posture reports zeros. */
   countOpenFieldClassification?: (visitor?: string) => Promise<OpenFieldClassificationCounts>;
+  /** #2574 (ADR 0425) — inventory and purge of what an uninstalled plugin
+   *  left. Absent: the `/plugin-data` routes answer 503, and a SQL grant is
+   *  not checked for leftover data. */
+  pluginData?: PluginDataService;
+  /** #2574 — signs the purge preview token. Absent: no purge. */
+  pluginDataPreviewTokens?: PreviewTokens;
 }
 
 /** `status` of an installed entry without a package in `GET /installed`. */
@@ -509,6 +518,15 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
   // identity from the session, and why the plugin is re-activated in-process
   // rather than the operator being told to restart the middleware.
   registerGrantRoutes(router, deps);
+
+  // ── #2574 (ADR 0425) — data an uninstalled plugin left behind ─────────────
+  // GET /plugin-data, GET|DELETE /plugin-data/:id — see `pluginData.ts`.
+  registerPluginDataRoutes(router, {
+    installedRegistry: deps.installedRegistry,
+    ...(deps.pluginData ? { pluginData: deps.pluginData } : {}),
+    ...(deps.pluginDataPreviewTokens ? { previewTokens: deps.pluginDataPreviewTokens } : {}),
+    ...(deps.sqlGrantStore ? { sqlGrantStore: deps.sqlGrantStore } : {}),
+  });
 
   // ── Epic #470 C4 / H1 — public-path consent (ALIAS over the same core) ────
   //

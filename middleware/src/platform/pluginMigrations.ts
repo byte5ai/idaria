@@ -63,11 +63,32 @@ import { pathToFileURL } from 'node:url';
 import { SqlMigrationError, type MigrationReport } from '@idaria/plugin-api';
 import type { Pool, PoolClient } from 'pg';
 
-import { assertLedgerName } from './pluginSqlGrants.js';
+import { assertLedgerName, PLUGIN_LEDGER_NAMESPACE, sanitizedPluginPrefix } from './pluginSqlGrants.js';
 
 /** Advisory-lock namespace reserved for plugin migrations. Distinct from
  *  core's 4410 — see the file header. */
 export const PLUGIN_MIGRATION_LOCK_NS = 4_420;
+
+/**
+ * #2574 (ADR 0425, R3) — advisory-lock namespace of a plugin's whole
+ * `plg_<folded>` namespace, keyed on `hashtext('plg_' || folded)`. Taken by
+ * this runner BEFORE its ledger lock, and by the plugin data purge, so a purge
+ * and a migration batch of the same plugin never interleave. The ledger lock
+ * above stays as it was (ADR-0050): a replica that does not know this lock yet
+ * still serialises with every other replica on the ledger.
+ *
+ * Same number as `ARCHETYPE_DATABASE_LOCK_NS`, keyed the same way as that
+ * setup lock (`hashtext(<schema>)`, the schema being `plg_<folded>` unless the
+ * id is too long): for those ids the purge also waits for a running archetype
+ * setup. No path takes two of these locks, so sharing the number cannot
+ * deadlock; the order everywhere is namespace lock, then ledger lock.
+ */
+export const PLUGIN_NAMESPACE_LOCK_NS = 4_421;
+
+/** The text `hashtext()` keys a plugin's namespace lock on: `plg_<folded>`. */
+export function pluginNamespaceLockKey(pluginId: string): string {
+  return `${PLUGIN_LEDGER_NAMESPACE}${sanitizedPluginPrefix(pluginId)}`;
+}
 
 /**
  * How long a replica waits for another replica's plugin migration before
@@ -215,6 +236,12 @@ export async function runPluginMigrations(
       if (opts.searchPath !== undefined) {
         await client.query(`SET LOCAL search_path = ${quoteIdentifier(opts.searchPath)}`);
       }
+      // #2574 — the plugin's namespace first, then its ledger: the same
+      // order the data purge uses, so the two serialise without deadlock.
+      await client.query(
+        'SELECT pg_advisory_xact_lock($1::int, hashtext($2)::int)',
+        [PLUGIN_NAMESPACE_LOCK_NS, pluginNamespaceLockKey(pluginId)],
+      );
       await client.query(
         'SELECT pg_advisory_xact_lock($1::int, hashtext($2)::int)',
         [PLUGIN_MIGRATION_LOCK_NS, ledger],
