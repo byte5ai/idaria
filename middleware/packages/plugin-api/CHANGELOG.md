@@ -10,23 +10,24 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
-## 1.136.0 — 2026-12-08
+## 1.137.0 — 2026-12-08
 
 ADR 0433: `permissions.turn_uploads.requires_upload_ingest_off: true` lets a plugin read uploads
 only in turns of an agent that keeps them from its model (`upload_ingest: off`). Otherwise
 `turnUploads@1` answers `read` and `release` with the new reason `model_ingest_on` (decided before
 `not_found`, with the value the turn recorded) and `list` is empty. A plugin that switches over
 every `TurnUploadReadFailure` or release reason adds the case.
-## 1.132.0 — 2026-12-08
 
-Additive (ADR 0434, amends ADR 0417): every label in a `workflowActionResult@1` result —
-`WorkflowResultSummaryEntry.label`, `WorkflowResultItemField.label`, `WorkflowResultItem.link.label`
-— is `WorkflowResultText`: a plain string (read as English, still valid) or a locale map
-`WorkflowResultTextMap` with a required `en`, e.g. `{ en: 'would remind', de: 'würde erinnern' }`.
-Keys are language tags of language, optional script and optional region (`de`, `pt-BR`, `zh-Hant-TW`, `es-419`), at most 16 locales, at most 120 characters per locale. The kernel stores
-the map as it is and the operator UI shows the reader's locale, falling back to `en`; a map
-without `en`, with a key that is no language tag or an empty or too long entry fails the step
-like any invalid result. A plugin that reads its own labels back as `string` narrows first.
+## 1.136.0 — 2026-12-08
+
+Additive (#2598, ADR 0432): the model view of a server-rendered answer.
+
+- `PrivacyRenderedAnswer.modelText` (optional): the rendered answer as the turn's model may
+  see it, with prose, column labels and `safe-cleartext` cells as in `text` and every cell of
+  a `sensitive-masked` column as `[masked]`. It never holds a value the shield kept from the
+  model. The kernel hands it to the lead of a team consultation as the member's readable
+  wording; the person always gets `text`. A provider that does not set it keeps the old
+  behaviour: the lead reads the model's own closing text.
 
 ## 1.135.0 — 2026-12-08
 

@@ -422,6 +422,14 @@ export interface TurnContextValue {
      * or false: unknown, or it does.
      */
     answerSurrogateFree?: boolean;
+    /**
+     * #2598 — set in a consultation run only, when the shield rendered the
+     * answer (`v4_render_answer`): the render as the model may see it
+     * (`PrivacyRenderedAnswer.modelText`) and whether it holds no surrogate
+     * of this turn's shield. The person gets the rendered answer, not the
+     * model's closing text, so a lead reads this instead of `answer`.
+     */
+    renderedAnswer?: { readonly text: string; readonly surrogateFree: boolean };
   };
   /**
    * ADR-0198 — storage keys of the files the user uploaded in THIS turn (the
