@@ -5,6 +5,8 @@ export * from './types.js';
 export { evaluatePredicate, resolvePath } from './predicate.js';
 export { conductorGraphSchema, validateGraphShape, type ShapeResult } from './schema.js';
 export { canonicalTimeZone, validate } from './validate.js';
+// #2639 — a human response is checked against the step's responseSchema.
+export { checkHumanResponse, responseSchemaProblem, type HumanResponseCheck } from './responseSchema.js';
 export {
   DEFAULT_PERSONAL_DATA_RETENTION_DAYS,
   MAX_PERSONAL_DATA_RETENTION_DAYS,
