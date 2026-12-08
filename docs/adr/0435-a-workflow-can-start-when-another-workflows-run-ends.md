@@ -269,7 +269,10 @@ letting labelled data cross:
   the paths `transcript` and `transcriptText`, are refused: at publish against the source
   workflow's active version (`invalid_workflow_trigger`), and at run time against the graph
   version the ending run ran on (the key is left out and logged). An agent's answer was
-  produced under a turn label set that the run context does not record.
+  produced under a turn label set that the run context does not record. The kernel does not
+  check action output that echoes agent output (a webhook or plugin action returning
+  `{{steps.<agent>.output}}`): `pass` refuses only agent-step and transcript paths, so
+  `steps.<action>.output.x` can carry it. Only an operator can build such a graph.
 - **What may cross** is what a run context holds without labels today: the first run's own
   start payload, action step `output` and human step results. A mapped value is
   operator-chosen configuration, like a transition inside one workflow, and the contract of
@@ -379,6 +382,10 @@ trigger for a disabled or missing workflow starts nothing and is logged) are kep
     not content. Personal data mapped against the contract stays in a context without a
     retention period; only the user purge
     ([ADR-0186](0186-user-purge-erases-one-person.md)) with its known limits reaches it.
+  - The kernel does not check action output that echoes agent output (a webhook or plugin
+    action returning `{{steps.<agent>.output}}`); `pass` refuses only agent-step and
+    transcript paths, so `steps.<action>.output.x` can carry it. Only an operator can build
+    such a graph.
   - The publish-time cycle check sees active versions only. Two publishes at the same time
     can close a cycle; the run-time chain check then stops it at the first repeat.
   - Version 1 is at most once: an evaluation lost to a process kill between the commit and
