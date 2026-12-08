@@ -32,6 +32,13 @@ export function registerToolkit(
   toolkit: Toolkit,
   accessScopes: Readonly<Record<string, string>> = TOOL_ACCESS_SCOPES,
 ): () => void {
+  // A scope for a tool id the toolkit does not have means the toolkit and the
+  // spec disagree: refuse the activation rather than run a tool unscoped.
+  const known = new Set(toolkit.tools.map((tool) => tool.id));
+  const stray = Object.keys(accessScopes).filter((id) => !known.has(id));
+  if (stray.length > 0) {
+    throw new Error(`access scopes name tools the toolkit does not have: ${stray.join(', ')}`);
+  }
   const disposers: Array<() => void> = [];
   const disposeAll = (): void => {
     for (const dispose of disposers.splice(0)) dispose();

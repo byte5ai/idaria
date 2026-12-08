@@ -159,7 +159,7 @@ describe('ADR 0424 — the generated page guard, executed', () => {
     const end = init.indexOf('\n};', start) + 3;
     assert.ok(start >= 0 && end > start, 'the guard is in the generated init');
     const source = [
-      "import { Router } from 'express';",
+      "import { Router, Router as __ScopedRouter } from 'express';",
       'export function make(accessScopes: unknown) {',
       '  const ctx = { accessScopes } as { accessScopes?: { routeCallerHolds(req: unknown, scope: string): Promise<{ outcome: string }> } };',
       init.slice(start, end),
@@ -208,6 +208,64 @@ describe('ADR 0424 — the generated page guard, executed', () => {
     } finally {
       server.close();
       cleanup();
+    }
+  });
+});
+
+describe('ADR 0424 — review follow-ups', () => {
+  it('an external read can carry a scope: declared, in the map', async () => {
+    const withRead = spec({
+      external_reads: [
+        { id: 'list_partners', description: 'Partners', service: 'odoo.client', method: 'execute', args: [], kwargs: {}, access_scope: 'people.list' },
+      ],
+    });
+    assert.deepEqual(validateSpecForCodegen(withRead).filter((i) => i.code.startsWith('access_scope')), []);
+    const undeclared = validateSpecForCodegen(
+      spec({
+        external_reads: [
+          { id: 'list_partners', description: 'Partners', service: 'odoo.client', method: 'execute', args: [], kwargs: {}, access_scope: 'partners.list' },
+        ],
+      }),
+    ).map((i) => i.code);
+    assert.ok(undeclared.includes('access_scope_undeclared'));
+  });
+
+  it('a declaration the kernel would not read is refused (access_scope_invalid)', () => {
+    const tooManyLocales = Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`l${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`, 'x']));
+    const issues = validateSpecForCodegen(
+      spec({ permissions: { access_scopes: [{ ...SCOPE, label: tooManyLocales }] } }),
+    ).map((i) => i.code);
+    assert.ok(issues.includes('access_scope_invalid'), JSON.stringify(issues));
+  });
+
+  it('the generated page runner refuses a tool of another scope', async () => {
+    const init = buildUiRouteArtifacts(spec({ ui_routes: [scopedRoute, openRoute] }), {}).init;
+    const start = init.indexOf('const __runTool = async');
+    const end = init.indexOf('\n};', init.indexOf('const __runToolFor')) + 3;
+    const source = [
+      'const toolkit = { tools: [',
+      "  { id: 'list_people', run: async () => 'people' },",
+      "  { id: 'count_items', run: async () => 'items' },",
+      '] };',
+      "const TOOL_ACCESS_SCOPES: Readonly<Record<string, string>> = { list_people: 'people.list' };",
+      init.slice(start, end),
+      'export { __runToolFor };',
+    ].join('\n');
+    const dir = mkdtempSync(path.join(tmpdir(), 'run-tool-'));
+    try {
+      writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
+      const file = path.join(dir, 'runner.ts');
+      writeFileSync(file, source);
+      const { __runToolFor } = (await import(pathToFileURL(file).href)) as {
+        __runToolFor: (scope: string | undefined) => (id: string) => Promise<unknown>;
+      };
+      assert.equal(await __runToolFor('people.list')('list_people'), 'people');
+      assert.equal(await __runToolFor('people.list')('count_items'), 'items', 'an unscoped tool is fine on a scoped page');
+      assert.equal(await __runToolFor(undefined)('count_items'), 'items');
+      await assert.rejects(__runToolFor(undefined)('list_people'), /another access scope/);
+      await assert.rejects(__runToolFor('other.scope')('list_people'), /another access scope/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

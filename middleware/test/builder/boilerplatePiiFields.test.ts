@@ -79,3 +79,19 @@ describe('Builder boilerplate registerTools — access scopes (ADR 0424)', () =>
     });
   }
 });
+
+describe('Builder boilerplate registerTools — a scope for an unknown tool (ADR 0424)', () => {
+  for (const [kind, register] of [
+    ['tool', registerToolToolkit],
+    ['integration', registerIntegrationToolkit],
+  ] as const) {
+    it(`${kind}: refuses the activation instead of running a tool unscoped`, () => {
+      const { ctx, registered } = fakeCtx();
+      assert.throws(
+        () => register({ ...ctx, accessScopes: {}, log: () => undefined } as never, toolkit() as never, { list_persons: 'people.list' }),
+        /list_persons/,
+      );
+      assert.deepEqual(registered, []);
+    });
+  }
+});

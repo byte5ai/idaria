@@ -484,6 +484,16 @@ die nicht jedes Tenant-Mitglied sehen darf, als Teams-Tab ausliefern.
 `compat.core` auf `>=1.135.0`: ein Kernel von 1.126.0 bis 1.134.x lehnt die
 Registrierung ab, die Aktivierung scheitert sichtbar.
 
+**Im Builder** nennt die Spec den Scope, nicht der Code:
+`permissions.access_scopes` deklariert, `tools[].access_scope`,
+`external_reads[].access_scope` und `ui_routes[].access_scope` nennen ihn.
+Codegen schreibt `accessScopes.ts` (`TOOL_ACCESS_SCOPES`, nicht von Hand
+ändern) und hebt `compat.core` auf `>=1.135.0`; `registerToolkit` registriert
+damit und lehnt die Aktivierung ab, wenn die Map ein Tool nennt, das das
+Toolkit nicht hat. Seiten mit Scope prüft der generierte Wächter je Aufruf
+über `ctx.accessScopes.routeCallerHolds`; eine Seite liest nur Tools ihres
+Scopes oder ohne Scope.
+
 > **Richtung der Prüfung:** Das **registrierte Prefix** muss **innerhalb** eines
 > deklarierten Pfads liegen — nicht umgekehrt. `public_paths:
 > ['/api/plugins/acme/hooks']` erlaubt `register('/api/plugins/acme/hooks', …,

@@ -521,11 +521,16 @@ patch_spec({
 
 Codegen erledigt den Rest: Manifest-Eintrag, `compat.core >=1.135.0`, das Tool
 wird mit `accessScope` registriert, die Seite (Browser und Teams-Tab) fragt den
-Kernel bei jedem Aufruf. Auf einem Host ohne Zugriffsbereiche werden Tool und
-Seite **gar nicht** registriert. Ein Tool mit Scope läuft nur, wenn alle, die
-die Antwort erreicht, den Scope halten; danach laufen im selben Turn nur Tools
-mit demselben Scope (andere Daten vorher holen). Ein Tool mit Scope verschickt
-nichts selbst (Mail, Webhook).
+Kernel bei jedem Aufruf und liest nur Tools mit ihrem Scope oder ohne Scope.
+Auf einem Host ohne Zugriffsbereiche werden Tool und Seite **gar nicht**
+registriert. Ein Tool mit Scope läuft nur, wenn alle, die die Antwort erreicht,
+den Scope halten (in einer Routine, einem Trigger oder Workflow: wer ihn
+eingerichtet hat). Danach geht im selben Turn ein Aufruf aus dem Kernel heraus
+nur noch an ein Tool mit **demselben** Scope oder an ein System, dessen
+Leserschaft der Betreiber deklariert hat und das den Scope hält; jedes andere
+Tool, auch eines dieses Plugins ohne oder mit anderem Scope, wird abgelehnt.
+Also andere Daten vorher holen. `external_reads[].access_scope` gibt es ebenso.
+Ein Tool mit Scope verschickt nichts selbst (Mail, Webhook).
 
 Ohne Session erreichbar sein müssen nur Routen, die sich **selbst**
 authentifizieren — Webhooks (HMAC über `req.rawBody`), OAuth-Callbacks

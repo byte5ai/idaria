@@ -7,6 +7,7 @@ import {
   ACCESS_SCOPE_REASON_MAX_LENGTH,
   ACCESS_SCOPES_MAX_DECLARED,
   PLUGIN_DOMAIN_REGEX,
+  parseAccessScopesDeclaration,
 } from '@idaria/plugin-api';
 
 import {
@@ -381,6 +382,9 @@ export const ExternalReadSchema = z
     args: z.array(z.unknown()).default([]),
     kwargs: z.record(z.string(), z.unknown()).default({}),
     result_mapping: z.record(z.string(), z.string()).optional(),
+    /** ADR 0424 — as `tools[].access_scope`: the read's data needs this
+     *  scope; codegen registers the read's tool with it. */
+    access_scope: AccessScopeIdSchema.optional(),
   })
   .strict();
 
@@ -1007,6 +1011,7 @@ export type SpecValidationIssue = {
     | 'ui_route_interactive_not_supported'
     | 'ui_route_public_paths_full'
     | 'access_scope_duplicate'
+    | 'access_scope_invalid'
     | 'access_scope_undeclared'
     | 'ui_route_access_scope_mismatch';
   toolId?: string;
@@ -1131,8 +1136,18 @@ export function validateSpecForCodegen(
     }
     declaredScopes.add(scope.id);
   }
+  // The kernel's own reader of the declaration: what it would leave out
+  // (locale keys, lengths, empty texts) is refused here already.
+  for (const rejected of parseAccessScopesDeclaration(spec.permissions?.access_scopes).rejected) {
+    issues.push({
+      code: 'access_scope_invalid',
+      reason:
+        `permissions.access_scopes[${String(rejected.index)}]${rejected.id ? ` ('${rejected.id}')` : ''}: ` +
+        `${rejected.problem} — the kernel would not read this entry.`,
+    });
+  }
   const scopeOfTool = new Map<string, string>();
-  for (const tool of spec.tools) {
+  for (const tool of [...spec.tools, ...spec.external_reads]) {
     if (tool.access_scope === undefined) continue;
     scopeOfTool.set(tool.id, tool.access_scope);
     if (!declaredScopes.has(tool.access_scope)) {

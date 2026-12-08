@@ -147,5 +147,13 @@ Grenzen wie für `integration` (dort ausführlicher):
   deklarierter Leserschaft zu. Ein Scope-Tool arbeitet im eigenen Backend und
   versendet nichts auf eigenem Weg (Mail, Webhook): Versand an Personen läuft
   über die Sende-Dienste des Kernels.
+  **Im Builder:** Die Spec nennt den Scope, nicht der Code. `permissions.access_scopes`
+  deklariert, `tools[].access_scope`, `external_reads[].access_scope` und
+  `ui_routes[].access_scope` nennen ihn. Codegen schreibt die Datei
+  `accessScopes.ts` (`TOOL_ACCESS_SCOPES`, nicht von Hand ändern);
+  `registerToolkit` registriert damit und lehnt die Aktivierung ab, wenn die
+  Map ein Tool nennt, das das Toolkit nicht hat. Seiten mit Scope prüft der
+  generierte Wächter je Aufruf über `ctx.accessScopes.routeCallerHolds`; eine
+  Seite liest nur Tools ihres Scopes oder ohne Scope (`__runToolFor`).
 - **Recall- und Kurationsdienste (ADR-0257)** sind kernel-only;
   `entityRefBus` erlaubt nur `publish`.

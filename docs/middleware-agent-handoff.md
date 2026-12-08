@@ -6384,6 +6384,26 @@ dem `v`-Flag der Browser (`web-ui/app/_lib/agentSlug.ts`).
   `builderPreviewPrompt.ts`) und die Builder-Tools `set_persona_config` /
   `set_quality_config`.
 
+### Plugin Builder: Zugriffsbereiche in der Spec (ADR 0424)
+
+- **Spec:** `permissions.access_scopes` (`id`, `label`, `reason`; geprüft mit
+  `parseAccessScopesDeclaration`, Fehler `access_scope_invalid`), `tools[].access_scope`,
+  `external_reads[].access_scope`, `ui_routes[].access_scope`. `validateSpecForCodegen`
+  (auch über `lint_spec`): `access_scope_undeclared`, `access_scope_duplicate`,
+  `ui_route_access_scope_mismatch` (Seite mit `data_binding` auf ein Tool mit Scope trägt
+  denselben).
+- **Codegen:** Manifest `permissions.access_scopes`, `compat.core` `>=1.135.0 <2.0`
+  (fehlen `permissions`/`compat` im Boilerplate-Manifest: `CodegenError`); die
+  codegen-verwaltete Boilerplate-Datei `accessScopes.ts` (`TOOL_ACCESS_SCOPES`, aus der Spec,
+  nie aus Slot-Code). `registerToolkit` registriert damit `accessScope`, ohne
+  `ctx.accessScopes` gar nicht, und wirft bei einem Map-Schlüssel ohne Tool. Seiten mit Scope:
+  `__scopedPage` fragt `ctx.accessScopes.routeCallerHolds` je Aufruf (Browser und
+  Teams-Datenroute teilen den Router), `__runToolFor(scope)` liest nur Tools desselben Scopes
+  oder ohne Scope; ohne `ctx.accessScopes` werden Seite, Deskriptor und Teams-Seite nicht
+  registriert.
+- **Offen:** die Builder-Vorschau (`previewRuntime.ts`) registriert keine Routen und
+  ignoriert Tool-Optionen, ein Scope wirkt dort nicht (§13).
+
 ### Plugin Builder: nur Capability-Plugins, Preview als Draft-Agent (#2049, Spec 2042 §5.10)
 
 **Output.** Der Plugin Builder (`/store/builder`, `plugins/builder/`) erzeugt
@@ -8578,7 +8598,9 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   (`fieldRightSources` in `index.ts`) ist weiter leer. (5) `requireRouteScope` auf einer
   Route ohne Kernel-Scope schreibt kein `admin_use` (Plugins nutzen dafür
   `routeCallerHolds`). (6) `idaria-admin`: Gruppen und Scope-Zuweisung auf der
-  Plugin-Seite. (7) Plugins mit eingeschränkten Daten, Starter-Doku, Builder-Codegen.
+  Plugin-Seite. (7) Plugins mit eingeschränkten Daten, Starter-Doku, Builder-Codegen
+  (Builder: Spec-Felder und Codegen erledigt; offen ist die Builder-Vorschau, die keine
+  Routen registriert und Tool-Optionen ignoriert, Scopes wirken dort nicht).
   (8) Diskretions-Labels im Kernel-Datensatz des Agent-Turns statt im Turn-Scope
   (Restgrenze nach ADR 0411, Aufwand ca. 1–1,5 Tage: ~47 Lesestellen in 9 Dateien,
   dazu Konsultation, Sub-Agenten, Verifier-Wiederholung und Generator-Turns).

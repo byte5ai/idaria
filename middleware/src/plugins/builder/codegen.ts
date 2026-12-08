@@ -521,14 +521,17 @@ function reproduceManifestCapabilities(
   // After the Teams-SSO floor above, so the higher one wins.
   const accessScopes = spec.permissions?.access_scopes ?? [];
   if (accessScopes.length > 0) {
+    // Fail loud: a manifest without the declaration or the floor would ship
+    // scoped tools and pages to hosts that ignore the scope.
     const permsNode = doc.get('permissions', true);
-    if (yaml.isMap(permsNode)) {
-      permsNode.set('access_scopes', doc.createNode(accessScopes));
-    }
     const compatNode = doc.get('compat', true);
-    if (yaml.isMap(compatNode)) {
-      compatNode.set('core', ACCESS_SCOPES_MIN_CORE);
+    if (!yaml.isMap(permsNode) || !yaml.isMap(compatNode)) {
+      throw new CodegenError([
+        { code: 'spec_validation', detail: 'manifest.yaml: access scopes need the `permissions` and `compat` maps of the boilerplate' },
+      ]);
     }
+    permsNode.set('access_scopes', doc.createNode(accessScopes));
+    compatNode.set('core', ACCESS_SCOPES_MIN_CORE);
   }
 
   // network.outbound overwrite — write spec.network.outbound into
@@ -760,7 +763,7 @@ function renderToolAccessScopes(text: string, spec: AgentSpec): string {
       { code: 'spec_validation', detail: `${TOOL_ACCESS_SCOPES_FILE}: the boilerplate map line is missing` },
     ]);
   }
-  const entries = spec.tools
+  const entries = [...spec.tools, ...spec.external_reads]
     .filter((tool) => tool.access_scope !== undefined)
     .map((tool) => `  ${JSON.stringify(tool.id)}: ${JSON.stringify(tool.access_scope)},`);
   if (entries.length === 0) return text;
