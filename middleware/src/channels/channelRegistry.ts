@@ -4,6 +4,8 @@ import { pruneUndeclaredDirectMessageGrant, type DirectMessageGrantStore } from 
 import { pruneUndeclaredKernelCapabilityGrants } from '../platform/pluginKernelCapabilityGrants.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import { readSqlGrant, runDeclaredSqlBoot } from '../plugins/pluginSqlBoot.js';
+import { recordPersonDataDeclarations } from '../platform/pluginPersonData.js';
+import type { PersonDataDeclarationStore } from '../platform/personDataDeclarationStore.js';
 import { ChannelTypeClaims, scopeCoreApiToChannel } from './scopedCoreApi.js';
 import { eventEmitIds } from '../platform/eventCatalogRegistry.js';
 import type { EventCatalogRegistry } from '../platform/eventCatalogRegistry.js';
@@ -93,6 +95,8 @@ export interface ChannelRegistryDeps {
    * ungranted and no migration runs.
    */
   sqlGrantStore?: PluginSqlGrantStore;
+  /** ADR 0426 — where a channel's person-data declaration is stored. */
+  personDataDeclarationStore?: PersonDataDeclarationStore;
   /** ADR-0407 — operator grants of kernel capabilities without an agent:
    *  handed to the plugin's context (read per call) and cleaned up at
    *  activation for capabilities the installed manifest no longer declares. */
@@ -264,6 +268,14 @@ export class DefaultChannelRegistry implements ChannelRegistry {
         tag: 'channels',
       });
     }
+    // ADR 0426 — the person-data declaration, as in the tool runtime.
+    await recordPersonDataDeclarations({
+      agentId,
+      plugin: catalogEntry.plugin,
+      store: this.deps.personDataDeclarationStore,
+      log: (m) => console.log(m),
+      tag: 'channels',
+    });
     const handle = await impl.activate(ctx, coreApi);
     // S3-G — claim the declared public paths AFTER activate(), exactly like the
     // tool runtime; without the claim a granted `auth:'custom'` route is never

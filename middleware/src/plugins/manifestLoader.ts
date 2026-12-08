@@ -40,6 +40,7 @@ import { readAccessScopesDeclaration } from '../accessScopes/declaration.js';
 import { parseDirectMessagesDeclaration } from '../channels/operatorDirectSend/policy.js';
 import { isDeclarableMemoryTree } from '../platform/memoryTrees.js';
 import { parseSqlPermission } from '../platform/pluginSqlGrants.js';
+import { readPersonDataSummary } from '../platform/pluginPersonData.js';
 import { readArchetypeManifest, type ArchetypeManifestDescriptor } from './archetypeManifest.js';
 import { readMcpDependencies, readSetupCatalogId } from './mcpDependencies.js';
 import { readAgentTemplates, type AgentTemplate } from './agentTemplateManifest.js';
@@ -1168,6 +1169,12 @@ export function extractPermissions(
     // A request only: the operator answers with a policy on the consent
     // surface. Malformed = dropped with a warning (the safe direction).
     direct_messages: parseDirectMessagesDeclaration(permissions?.['direct_messages'], pluginId),
+    // ADR 0426 — the tables and memory files a user purge reaches. Read for
+    // shape here and kept with its issues: unlike the blocks above, a
+    // malformed declaration is not dropped but fails the activation
+    // (`pluginPersonData.ts`), because a dropped one would leave the person's
+    // data behind with nobody told.
+    ...readPersonDataSummary(permissions),
   };
 }
 

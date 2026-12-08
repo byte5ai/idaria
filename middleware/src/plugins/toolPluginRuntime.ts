@@ -4,6 +4,8 @@ import { promises as fs } from 'node:fs';
 
 import { createPluginContext } from '../platform/pluginContext.js';
 import { MIGRATION_TIMEOUT_MS, readSqlGrant, runDeclaredSqlBoot, withTimeout } from './pluginSqlBoot.js';
+import { recordPersonDataDeclarations } from '../platform/pluginPersonData.js';
+import type { PersonDataDeclarationStore } from '../platform/personDataDeclarationStore.js';
 import { canvasOutputToolIds } from '../platform/canvasOutputRegistry.js';
 import {
   deterministicActionOutputSchemas,
@@ -154,6 +156,10 @@ export interface ToolPluginRuntimeDeps {
    *  once per activate. Optional so narrow test contexts can omit it; absent
    *  means ungranted, so a context built without it gets no database access. */
   sqlGrantStore?: PluginSqlGrantStore;
+  /** ADR 0426 — where a plugin's person-data declaration is stored at
+   *  activation. Absent without Postgres; a malformed declaration still fails
+   *  the activation. */
+  personDataDeclarationStore?: PersonDataDeclarationStore;
   /** ADR-0407 — operator grants of kernel capabilities without an agent:
    *  handed to the plugin's context (read per call) and cleaned up at
    *  activation for capabilities the installed manifest no longer declares. */
@@ -533,6 +539,15 @@ export class ToolPluginRuntime {
         tag: 'tool-runtime',
       });
     }
+    // ADR 0426 — the person-data declaration: refused when malformed, stored
+    // after the migrations (the tables exist) and before `activate()`.
+    await recordPersonDataDeclarations({
+      agentId,
+      plugin: catalogEntry.plugin,
+      store: this.deps.personDataDeclarationStore,
+      log,
+      tag: 'tool-runtime',
+    });
 
     let handle: ToolPluginHandle;
     try {

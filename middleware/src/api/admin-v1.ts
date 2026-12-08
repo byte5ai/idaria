@@ -11,7 +11,7 @@
 // shape is defined once on the plugin-api surface and re-exported here rather
 // than restated. A second declaration would drift from the one plugin authors
 // actually compile against.
-import type { DeclaredAccessScope, SqlPermission } from '@idaria/plugin-api';
+import type { DeclaredAccessScope, PersonDataDeclarationIssue, SqlPermission, SqlTableDeclaration } from '@idaria/plugin-api';
 import type { ArchetypeAgentSetting } from '@idaria/orchestrator';
 
 export type { SqlPermission };
@@ -386,6 +386,21 @@ export interface PluginPermissionsSummary {
    * absent) = the plugin does not ask.
    */
   direct_messages?: { readonly channels: readonly string[]; readonly reason: string } | null;
+  /**
+   * ADR 0426 — what a user purge does to the plugin's data: its tables with
+   * their person keys (`permissions.sql.tables`) and its per-person memory
+   * files (`permissions.memory.person_paths`). `issues` lists what the shape
+   * reader refused; a plugin with any issue does not activate. Absent when the
+   * manifest declares neither key.
+   */
+  person_data?: PluginPersonDataSummary;
+}
+
+/** ADR 0426 — the person-data declaration as the loader read it. */
+export interface PluginPersonDataSummary {
+  readonly tables: readonly SqlTableDeclaration[];
+  readonly person_paths: readonly string[];
+  readonly issues: readonly PersonDataDeclarationIssue[];
 }
 
 /** ADR-0416 — what `permissions.directory.resolve` may name. */

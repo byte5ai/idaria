@@ -647,6 +647,7 @@ import { createRouteAccess, type RouteAccess } from './accessScopes/routeAccess.
 import { createLazyAccessScopeGrantStore } from './accessScopes/accessScopeGrantStore.js';
 import { createLazyPublicPathGrantStore } from './platform/publicPathGrantStore.js';
 import { createLazyKernelCapabilityGrantStore } from './platform/pluginKernelCapabilityGrantStore.js';
+import { createLazyPersonDataDeclarationStore } from './platform/personDataDeclarationStore.js';
 import { createLazyDirectMessageGrantStore } from './channels/operatorDirectSend/grantStore.js';
 import { createLazySendLogStore } from './channels/operatorDirectSend/sendLog.js';
 import type { DirectSendsPurge } from './services/memoryPurgeUser.js';
@@ -1104,6 +1105,11 @@ async function main(): Promise<void> {
   // (write), the install service (purge on uninstall) and the ingest (prune
   // on update). Late-bound like the two above.
   const kernelCapabilityGrantStore = createLazyKernelCapabilityGrantStore(() =>
+    serviceRegistry.get<Pool>('graphPool'),
+  );
+  // ADR 0426 — plugins' person-data declarations: written by both runtimes at
+  // activation, read by the user purge. Late-bound like the stores above.
+  const personDataDeclarationStore = createLazyPersonDataDeclarationStore(() =>
     serviceRegistry.get<Pool>('graphPool'),
   );
   // ADR 0424 — operator bindings of plugins' access scopes. One store for the
@@ -2458,6 +2464,8 @@ async function main(): Promise<void> {
     // published by a plugin THIS runtime activates, ~600 lines below where the
     // runtime is built, so a store bound here would be permanently null.
     sqlGrantStore,
+    // ADR 0426 — the person-data declaration, stored before `activate()`.
+    personDataDeclarationStore,
     // ADR-0407 — kernel capabilities a plugin runs without an agent.
     kernelCapabilityGrantStore,
     // ADR-0420 — narrowed to the declaration at activation.
@@ -9529,6 +9537,7 @@ async function main(): Promise<void> {
     // idaria#838 — channels that declare `permissions.sql` get the grant
     // check and kernel-run migrations of ADR-0050, like the tool runtime.
     sqlGrantStore,
+    personDataDeclarationStore,
     // ADR-0407 — and the operator grants of kernel capabilities.
     kernelCapabilityGrantStore,
     directMessageGrantStore,

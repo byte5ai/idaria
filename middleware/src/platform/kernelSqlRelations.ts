@@ -161,6 +161,8 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'plugin_access_scope_grants',
   'plugin_direct_message_grants',
   'plugin_mcp_grants',
+  // ADR 0426 — plugins' person-data declarations (migration 0149).
+  'plugin_person_data_declarations',
   'plugin_kernel_capability_grants',
   'plugin_public_path_grants',
   'plugin_sql_grants',
