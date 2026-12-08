@@ -6,6 +6,7 @@ import type { AuditEntryInput, WebhookAuditEntryInput } from '../auth/adminAudit
 import type { ConductorWebhookPosture } from './webhookRoutes.js';
 
 import type { JsonObject, WorkflowGraph } from '@idaria/conductor-core';
+import { WORKFLOW_ITEM_STATUSES, type WorkflowItemStatus } from '@idaria/plugin-api';
 
 import { ConductorBuilderUnavailableError } from './builderAgent.js';
 import type { BuilderChatMessage, ConductorBuilderAgent } from './builderAgent.js';
@@ -49,6 +50,11 @@ import { lockPublishedRoles, PublishRoleUnavailableError, validatePublishGraph, 
 import { actionCatalogId, type ActionCatalogEntry } from './mcpActionInvoker.js';
 import type { ConductorIncidentStore } from './incidentStore.js';
 import { recordGovernanceAudit } from './governanceAudit.js';
+import { itemsPage, MAX_ITEMS_PAGE, pageTypedResults } from './typedResultPage.js';
+
+function isWorkflowItemStatus(value: string): value is WorkflowItemStatus {
+  return (WORKFLOW_ITEM_STATUSES as readonly string[]).includes(value);
+}
 
 function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -412,7 +418,15 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
       const serverNames = Object.fromEntries(entries.flatMap((entry) =>
         typeof entry === 'string' || !entry.serverName ? [] : [[entry.id, entry.serverName]],
       ));
-      res.json({ actions: entries.map(actionCatalogId), ...(Object.keys(serverNames).length > 0 ? { serverNames } : {}) });
+      // ADR 0417 — which actions report typed results, so the designer can say so.
+      const outputSchemas = Object.fromEntries(entries.flatMap((entry) =>
+        typeof entry === 'string' || !entry.outputSchema ? [] : [[entry.id, entry.outputSchema]],
+      ));
+      res.json({
+        actions: entries.map(actionCatalogId),
+        ...(Object.keys(serverNames).length > 0 ? { serverNames } : {}),
+        ...(Object.keys(outputSchemas).length > 0 ? { outputSchemas } : {}),
+      });
     } catch (err) {
       res.status(500).json({ code: 'conductor.action_catalog_failed', message: errMsg(err) });
     }
@@ -930,10 +944,47 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         res.status(404).json({ code: 'conductor.not_found', message: 'run not found' });
         return;
       }
-      const steps = await deps.runStore.stepsForRun(run.id);
+      const steps = await deps.runStore.stepsForRun(run.id, { withResult: true });
       res.json({ run, steps });
     } catch (err) {
       res.status(500).json({ code: 'conductor.get_run_failed', message: errMsg(err) });
+    }
+  });
+
+  // ADR 0417 — the positions and messages of a run's typed action results, per
+  // step execution. Behind the same admin gate as the run itself; the trace above
+  // carries only their counts. `status` filters positions, `stepId` the steps.
+  router.get('/:slug/runs/:runId/items', async (req: Request, res: Response): Promise<void> => {
+    try {
+      const wf = await deps.workflowStore.getBySlug(paramStr(req.params.slug));
+      if (!wf) {
+        res.status(404).json({ code: 'conductor.not_found', message: 'workflow not found' });
+        return;
+      }
+      const runId = paramStr(req.params.runId);
+      const stepId = typeof req.query.stepId === 'string' && req.query.stepId ? req.query.stepId : undefined;
+      const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : undefined;
+      if (status !== undefined && !isWorkflowItemStatus(status)) {
+        res.status(400).json({ code: 'conductor.invalid_status', message: `status must be one of ${WORKFLOW_ITEM_STATUSES.join(', ')}` });
+        return;
+      }
+      const page = itemsPage(req.query.cursor, req.query.limit, { stepId, status });
+      if (!page) {
+        res.status(400).json({ code: 'conductor.invalid_page', message: `cursor must come from nextCursor of the same filters, limit 1..${String(MAX_ITEMS_PAGE)}` });
+        return;
+      }
+      const results = await deps.runStore.typedResultsForRun(runId, wf.id, {
+        ...(stepId ? { stepId } : {}),
+        fromSeq: page.seq,
+        maxRows: page.limit + 1,
+      });
+      if (!results) {
+        res.status(404).json({ code: 'conductor.not_found', message: 'run not found' });
+        return;
+      }
+      res.json({ runId, ...pageTypedResults(results, page, status) });
+    } catch (err) {
+      res.status(500).json({ code: 'conductor.get_run_items_failed', message: errMsg(err) });
     }
   });
 

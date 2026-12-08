@@ -46,6 +46,11 @@ export interface MemoryPurgeCounts {
   /** #2292 — accounts (`users.id`) of the person whose open web sessions the
    *  purge ends; planned = accounts found, deleted = sessions versions bumped. */
   sessionsRevoked?: number;
+  /** ADR 0417 — positions of typed workflow results that named the person by
+   *  e-mail and lost their person fields, and the messages to them or about
+   *  those positions (counted by `to` in a preview). */
+  workflowPositions?: number;
+  workflowMessages?: number;
 }
 
 export interface MemoryPurgeAuditStart {

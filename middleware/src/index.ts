@@ -513,7 +513,8 @@ import {
   PendingFlowStore,
 } from './plugins/oauth/index.js';
 import { blockRetiredAgentPlugins, noRuntimeError } from './plugins/retiredAgentPlugins.js';
-import { invokePluginTool, pluginToolOwner } from './platform/pluginToolInvoker.js';
+import { invokePluginTool, invokePluginToolResult, pluginToolOwner } from './platform/pluginToolInvoker.js';
+import { createWorkflowResultPurge, type WorkflowResultPurge } from './conductor/typedResultPurge.js';
 import { JobScheduler } from './plugins/jobScheduler.js';
 import { MigrationRunner } from './plugins/migrationRunner.js';
 import { PackageUploadService } from './plugins/packageUploadService.js';
@@ -2503,6 +2504,9 @@ async function main(): Promise<void> {
   // undefined on the in-memory backend (conductor inert); the install-time
   // template VALIDATION gate runs regardless.
   let conductorTemplateRegistrarRef: PluginTemplateRegistrar | undefined;
+  // ADR 0417 — the user purge reaches typed workflow results; the Conductor is
+  // wired after the purge router, so it is bound late.
+  let workflowResultPurgeRef: WorkflowResultPurge | undefined;
 
   // Forward reference for the Conductor inbound-webhook router deps (issue #437) —
   // same pattern as the template registrar above. The router itself is mounted
@@ -5284,6 +5288,15 @@ async function main(): Promise<void> {
         }
         return revoked;
       },
+      // ADR 0186 / 0417 — positions of typed workflow results that name the
+      // person by e-mail lose their person fields with the purge.
+      workflowResults: () => workflowResultPurgeRef,
+      accountEmails: async (accountIds) => {
+        const users = purgeSessionUserStore;
+        if (!users) return [];
+        const records = await Promise.all(accountIds.map((id) => users.findById(id)));
+        return records.flatMap((user) => (user?.email ? [user.email] : []));
+      },
       store: memoryStore,
       ...(knowledgeGraph ? { knowledgeGraph } : {}),
       ...(graphPool ? { graphPool } : {}),
@@ -6920,14 +6933,19 @@ async function main(): Promise<void> {
             ? invokeMcpAction(toolId, input)
             : // S3c — only what `listActions` offers: a plugin tool that declares
               // `deterministic_action: true`. Any other id runs nothing.
+              // ADR 0417 — the handler's `structured` result travels with its text.
               deterministicActionRegistry.has(toolId)
-              ? invokePluginTool(nativeToolRegistry, toolId, input)
+              ? invokePluginToolResult(nativeToolRegistry, toolId, input)
               : Promise.resolve(undefined),
+      actionOutputSchema: (toolId) => deterministicActionRegistry.outputSchema(toolId),
       listActions: async () => [
         WEBHOOK_POST_ACTION_ID,
         ...deterministicActionRegistry.list().map((id) => {
           const requiredInputs = nativeToolRegistry.get(id)?.spec?.input_schema.required;
-          return requiredInputs?.length ? { id, requiredInputs } : id;
+          const outputSchema = deterministicActionRegistry.outputSchema(id);
+          return requiredInputs?.length || outputSchema
+            ? { id, ...(requiredInputs?.length ? { requiredInputs } : {}), ...(outputSchema ? { outputSchema } : {}) }
+            : id;
         }),
         ...listMcpActions(await conductorMcpServerStore.listMcpServers(), mcpDispatchDenial),
       ],
@@ -6985,6 +7003,7 @@ async function main(): Promise<void> {
     // Issue #437 — resolve the inbound-webhook forward reference mounted earlier
     // (before express.json()); requests arriving from here on reach the real deps.
     conductorWebhookInboundDepsRef = conductorWiring.webhookInboundDeps;
+    workflowResultPurgeRef = createWorkflowResultPurge(conductorWiring.runStore);
     discussionAdminRef.current = conductorWiring.discussionAdmin;
     // Expose the event router so plugin contexts (ctx.events.emit) resolve it lazily — US4.
     serviceRegistry.provide('conductorEventRouter', conductorWiring.eventRouter);

@@ -8033,6 +8033,22 @@ knowledge promoted from the conversation stays.
   selected) and their `User` / `ChannelIdentity` nodes (name, e-mail) — last,
   so the earlier layers still resolve them. Preview and audit row carry the
   extra counts (`deleted_detail`).
+- **Typed workflow results (ADR-0417).** Positions and messages of a typed workflow action
+  result (`conductor_run_steps.result`, Conductor migration 0018) carry person data: name,
+  e-mail, merchant, amount, message text. They never enter the run context (only counts and
+  the mode do), are readable only through the admin-gated run routes, and lose every person
+  field after the workflow's retention (`graph.retention.personalDataDays`, 1–365, default
+  90; sweep every 6 hours and at boot, `typedResultRetention.ts`); the counts and statuses
+  stay. With the user axis the purge strips them at once: positions whose `person.email` is
+  one of the person's addresses, and messages whose `to` is one of them or that cover such a
+  position (preview and audit count `workflowPositions` and `workflowMessages`). The write
+  back is conditional on the row being unchanged and not yet swept, so a purge can never
+  restore data the sweep removed. Addresses known today: the e-mails of the person's
+  accounts and every linked channel identity whose id is an address. Residual risks: a
+  directory mail or UPN that no identity carries is not matched (follows with the directory
+  facade, ADR-0416); a position without an e-mail, or free text in other positions that names
+  the person, stays until the period ends; a plugin can break the rule that its `output`
+  (which does go into the run context) carries no person data, and the kernel cannot check it.
 - **Generated files (ADR-0187, #1986).** Office exports and diagrams are recorded with the
   producing turn's person and chat (`generated_objects`, migration 0119). Chat deletion, the user
   axis and axis "All" release the matching records; a file no record keeps is deleted from the

@@ -35,6 +35,7 @@ import {
   type ResolvedPurgeUser,
 } from '../services/memoryPurgeUser.js';
 import type { GeneratedObjectFilter, GeneratedObjectsRegistry } from '../services/generatedObjects.js';
+import type { WorkflowResultPurge } from '../conductor/typedResultPurge.js';
 
 /**
  * Danger-Zone memory purge — operator-facing admin endpoints.
@@ -123,6 +124,14 @@ export interface MemoryPurgeDeps {
    * `sessions_not_revoked`.
    */
   revokeAccountSessions?: (accountIds: readonly string[]) => Promise<number>;
+  /**
+   * ADR 0186 / ADR 0417 — positions of typed workflow results that name the
+   * person by e-mail lose their person fields with a user purge. Resolved per
+   * call (the Conductor is wired after this router). Absent ⇒ not reached.
+   */
+  workflowResults?: () => WorkflowResultPurge | undefined;
+  /** The e-mail addresses of these accounts (`users.email`), for `workflowResults`. */
+  accountEmails?: (accountIds: readonly string[]) => Promise<string[]>;
 }
 
 /** A warning the UI translates: `adminDangerZone.warnings.<code>`. */
@@ -155,6 +164,9 @@ interface PurgePlan {
   /** #2292 — the person's accounts (`users.id` of their `web` identities),
    *  read before the identity step deletes the links. */
   accountIds: readonly string[];
+  /** ADR 0417 — the person's e-mail addresses (`email` identities, account
+   *  e-mails), read before the identity step; they find workflow positions. */
+  personEmails: readonly string[];
 }
 
 /**
@@ -327,11 +339,13 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
         if (!scratchTargets.includes(target)) scratchTargets.push(target);
       }
     }
+    const accountIds = accountIdsOf(user, selector, identities);
     const base = {
       scratchTargets,
       reseedEntries,
       user,
-      accountIds: accountIdsOf(user, selector, identities),
+      accountIds,
+      personEmails: user ? await personEmailsOf(identities, accountIds) : [],
       generated: null,
       ...kgFilters(axis, user?.idariaUserId ?? selector, tenantId, actorIdariaUserId),
     };
@@ -343,6 +357,35 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
     if (axis === 'all') return { all: true };
     if (axis === 'user' && plan.user) return { ownerIdariaUserId: plan.user.idariaUserId };
     return null;
+  }
+
+  /**
+   * ADR 0417 — the person's addresses, compared without case: their accounts'
+   * e-mails and every linked channel identity whose id is an address (`email`
+   * identities, a Teams/Entra id that is the UPN). A directory mail that no
+   * identity carries is not known here.
+   *
+   * TODO with K2 (`directoryPeople@1`, ADR 0416): add the person's directory
+   * mail and UPN, so a position keyed by a directory address no identity
+   * carries is reached too.
+   */
+  async function personEmailsOf(
+    identities: readonly UserChannelIdentity[],
+    accountIds: readonly string[],
+  ): Promise<string[]> {
+    const emails = identities.map((i) => i.channelUserId).filter((id) => id.includes('@'));
+    if (accountIds.length > 0 && deps.accountEmails) emails.push(...(await deps.accountEmails(accountIds)));
+    return [...new Set(emails.map((e) => e.trim().toLowerCase()).filter((e) => e.includes('@')))];
+  }
+
+  /** ADR 0417 — what the purge would strip from typed workflow results. */
+  async function workflowResultCounts(
+    plan: PurgePlan,
+  ): Promise<Pick<MemoryPurgeCounts, 'workflowPositions' | 'workflowMessages'>> {
+    const workflowResults = deps.workflowResults?.();
+    if (!workflowResults || plan.personEmails.length === 0) return {};
+    const counts = await workflowResults.count(plan.personEmails);
+    return { workflowPositions: counts.positions, workflowMessages: counts.messages };
   }
 
   function userDataDeps(): Parameters<typeof countUserData>[0] {
@@ -393,6 +436,7 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
         deps.generatedObjects && plan.generated
           ? (await deps.generatedObjects.count(plan.generated)).objects
           : 0,
+      ...(await workflowResultCounts(plan)),
       ...(plan.accountIds.length > 0 ? { sessionsRevoked: plan.accountIds.length } : {}),
     };
   }
@@ -419,6 +463,14 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
       const released = await deps.generatedObjects.release(plan.generated);
       deleted.generatedFiles = released.deleted;
       deleted.generatedPending = released.pending;
+    }
+    // ADR 0417 — before the identity step, like the files: keyed by the e-mails
+    // the plan read while the identities still existed.
+    const workflowResults = deps.workflowResults?.();
+    if (workflowResults && plan.personEmails.length > 0) {
+      const removed = await workflowResults.purge(plan.personEmails);
+      deleted.workflowPositions = removed.positions;
+      deleted.workflowMessages = removed.messages;
     }
     if (erasesUserData(plan)) {
       const userData = { datasets: 0, processes: 0, identity: 0 };
@@ -508,6 +560,8 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
         identityCount: counts.identity ?? 0,
         generatedFileCount: counts.generatedFiles ?? 0,
         sessionAccountCount: counts.sessionsRevoked ?? 0,
+        workflowPositionCount: counts.workflowPositions ?? 0,
+        workflowMessageCount: counts.workflowMessages ?? 0,
         ...(plan.user ? { resolvedUser: plan.user } : {}),
         reseedEntries: plan.reseedEntries,
         warnings: planWarnings(axis, counts, plan),
@@ -663,6 +717,8 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
       identityDeleted: deleted.identity ?? 0,
       generatedFilesDeleted: deleted.generatedFiles ?? 0,
       sessionsRevoked: deleted.sessionsRevoked ?? 0,
+      workflowPositionsCleared: deleted.workflowPositions ?? 0,
+      workflowMessagesCleared: deleted.workflowMessages ?? 0,
       ...(reseededFiles !== undefined ? { reseededFiles } : {}),
       ...(auditId ? { auditId } : {}),
       warnings,

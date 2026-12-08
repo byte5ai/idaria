@@ -1,7 +1,9 @@
 import type { Pool } from 'pg';
-import type { JsonObject, JsonValue } from '@idaria/conductor-core';
+import { DEFAULT_PERSONAL_DATA_RETENTION_DAYS, type JsonObject, type JsonValue } from '@idaria/conductor-core';
+import type { WorkflowActionResult } from '@idaria/plugin-api';
 
 import { asRunErrorCode, type ConductorRunError, type ConductorRunErrorCode } from './runError.js';
+import type { StoredActionResult } from './typedActionResult.js';
 
 export type RunStatus = 'running' | 'waiting' | 'completed' | 'failed' | 'cancelled';
 export type TriggerKind = 'manual' | 'cron' | 'channel' | 'agent' | 'webhook' | 'workflow' | 'event';
@@ -79,6 +81,32 @@ export interface ConductorRunStep {
   errorCode: ConductorRunErrorCode | null;
   errorMessage: string | null;
   errorDetail: JsonValue | null;
+  /** ADR 0417 — overview of the step's typed action result (no positions); null
+   *  for every other step. Positions are read with `typedResultsForRun`. */
+  result?: RunStepResultOverview | null;
+}
+
+/** ADR 0417 — what the run trace shows of a typed action result. */
+export interface RunStepResultOverview {
+  kind: string;
+  mode: 'report' | 'live' | null;
+  summary: JsonValue;
+  itemCount: number;
+  messageCount: number;
+  personalDataUntil: Date | null;
+  personalDataRemovedAt: Date | null;
+}
+
+/** ADR 0417 — one stored typed action result of a run, positions included. */
+export interface RunStepTypedResult {
+  /** `conductor_run_steps.id`. */
+  id: string;
+  stepId: string;
+  seq: number;
+  kind: string;
+  data: WorkflowActionResult;
+  personalDataUntil: Date | null;
+  personalDataRemovedAt: Date | null;
 }
 
 interface RunRow {
@@ -111,6 +139,16 @@ interface StepRow {
   error_code: string | null;
   error_message: string | null;
   error_detail: JsonValue | null;
+  /** Present only when read with `STEP_COLS_WITH_RESULT`. */
+  result_overview?: {
+    kind: string;
+    mode: 'report' | 'live' | null;
+    summary: JsonValue;
+    itemCount: number;
+    messageCount: number;
+  } | null;
+  personal_data_until?: Date | null;
+  personal_data_removed_at?: Date | null;
 }
 
 function toRun(r: RunRow): ConductorRun {
@@ -157,6 +195,17 @@ function toStep(r: StepRow): ConductorRunStep {
     errorCode: asRunErrorCode(r.error_code),
     errorMessage: r.error_message,
     errorDetail: r.error_detail,
+    ...(r.result_overview === undefined
+      ? {}
+      : {
+          result: r.result_overview
+            ? {
+                ...r.result_overview,
+                personalDataUntil: r.personal_data_until ?? null,
+                personalDataRemovedAt: r.personal_data_removed_at ?? null,
+              }
+            : null,
+        }),
   };
 }
 
@@ -171,7 +220,26 @@ const RUN_COLS_JOINED = RUN_COL_NAMES.map((c) => `r.${c}`).join(', ');
 /** Page size of the workflow-wide history. Active runs sort first, so the window
  *  can never hide a run that still needs an operator (#1710). */
 const RUN_HISTORY_LIMIT = 50;
+/** A jsonb array expression, `[]` for SQL NULL, JSON null or any non-array value
+ *  (`jsonb_array_length` / `jsonb_array_elements` raise on those). */
+function jsonArray(expr: string): string {
+  return `(CASE WHEN jsonb_typeof(${expr}) = 'array' THEN ${expr} ELSE '[]'::jsonb END)`;
+}
+
+/** ADR 0417 — the run trace carries the counts of a typed result, never its
+ *  positions: built in SQL so a 2000-position step is not shipped to read a number. */
+const RESULT_OVERVIEW_SQL = `CASE WHEN result IS NULL THEN NULL ELSE jsonb_build_object(
+    'kind', result->>'kind',
+    'mode', result->'data'->'mode',
+    'summary', COALESCE(result->'data'->'summary', '[]'::jsonb),
+    'itemCount', jsonb_array_length(${jsonArray("result->'data'->'items'")}),
+    'messageCount', jsonb_array_length(${jsonArray("result->'data'->'messages'")})
+  ) END`;
 const STEP_COLS = `id, run_id, step_id, seq, actor, postcondition_outcome, transition_taken, started_at, ended_at, error_code, error_message, error_detail`;
+/** ADR 0417 — the trace's columns plus the typed-result overview. Opt-in: the
+ *  executor reads `stepsForRun` to count steps and must not detoast every result. */
+const STEP_COLS_WITH_RESULT = `${STEP_COLS}, personal_data_until, personal_data_removed_at,
+  ${RESULT_OVERVIEW_SQL} AS result_overview`;
 
 /** Persistence for runs + their durable per-step record (resume checkpoint + audit trace). */
 export class ConductorRunStore {
@@ -280,6 +348,10 @@ export class ConductorRunStore {
     startedAt?: Date | null;
     /** #1699 — why the step did not complete normally (see `runError.ts`). */
     error?: ConductorRunError | null;
+    /** ADR 0417 — an action's typed result, stored with this row. */
+    result?: StoredActionResult;
+    /** ADR 0417 — days after the step's end until the result's person fields go. */
+    personalDataDays?: number;
   }): Promise<void> {
     const client = await this.pool.connect();
     try {
@@ -287,8 +359,10 @@ export class ConductorRunStore {
       await client.query(
         `INSERT INTO conductor_run_steps
            (run_id, step_id, seq, actor, postcondition_outcome, transition_taken, started_at, ended_at,
-            error_code, error_message, error_detail)
-         VALUES ($1, $2, $3, $4::jsonb, $5, $6, COALESCE($7::timestamptz, now()), now(), $8, $9, $10::jsonb)`,
+            error_code, error_message, error_detail, result, personal_data_until)
+         VALUES ($1, $2, $3, $4::jsonb, $5, $6, COALESCE($7::timestamptz, now()), now(), $8, $9, $10::jsonb,
+                 $11::jsonb,
+                 CASE WHEN $11::jsonb IS NULL THEN NULL ELSE now() + make_interval(days => $12::int) END)`,
         [
           input.runId,
           input.stepId,
@@ -300,6 +374,8 @@ export class ConductorRunStore {
           input.error?.code ?? null,
           input.error?.message ?? null,
           input.error?.detail == null ? null : JSON.stringify(input.error.detail),
+          input.result === undefined ? null : JSON.stringify(input.result),
+          input.personalDataDays ?? DEFAULT_PERSONAL_DATA_RETENTION_DAYS,
         ],
       );
       const ended =
@@ -407,11 +483,127 @@ export class ConductorRunStore {
     return r.rows[0]?.cancel_requested_at != null;
   }
 
-  async stepsForRun(runId: string): Promise<ConductorRunStep[]> {
+  /** The run's step trace. `withResult` (ADR 0417) adds each step's typed-result
+   *  overview (`result`), for the run route; positions are never included. */
+  async stepsForRun(runId: string, opts: { withResult?: boolean } = {}): Promise<ConductorRunStep[]> {
     const r = await this.pool.query<StepRow>(
-      `SELECT ${STEP_COLS} FROM conductor_run_steps WHERE run_id = $1 ORDER BY seq ASC`,
+      `SELECT ${opts.withResult ? STEP_COLS_WITH_RESULT : STEP_COLS} FROM conductor_run_steps WHERE run_id = $1 ORDER BY seq ASC`,
       [runId],
     );
     return r.rows.map(toStep);
+  }
+
+  /**
+   * ADR 0417 — the typed action results of a run, positions included, in step
+   * order, from `fromSeq` on and at most `maxRows` rows (a page never needs more
+   * rows than its limit plus one). Scoped to `workflowId`: a run of another workflow reads as `null`
+   * (the route answers 404), never as an empty list.
+   */
+  async typedResultsForRun(
+    runId: string,
+    workflowId: string,
+    opts: { stepId?: string; fromSeq?: number; maxRows?: number } = {},
+  ): Promise<RunStepTypedResult[] | null> {
+    const owner = await this.pool.query<{ workflow_id: string }>(
+      `SELECT v.workflow_id FROM conductor_runs r
+         JOIN conductor_workflow_versions v ON v.id = r.workflow_version_id
+        WHERE r.id = $1`,
+      [runId],
+    );
+    if (owner.rows[0]?.workflow_id !== workflowId) return null;
+    const { rows } = await this.pool.query<{
+      id: string;
+      step_id: string;
+      seq: number;
+      result: StoredActionResult;
+      personal_data_until: Date | null;
+      personal_data_removed_at: Date | null;
+    }>(
+      `SELECT id, step_id, seq, result, personal_data_until, personal_data_removed_at
+         FROM conductor_run_steps
+        WHERE run_id = $1 AND result IS NOT NULL AND ($2::text IS NULL OR step_id = $2) AND seq >= $3
+        ORDER BY seq ASC
+        LIMIT $4`,
+      [runId, opts.stepId ?? null, opts.fromSeq ?? 0, opts.maxRows ?? null],
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      stepId: r.step_id,
+      seq: r.seq,
+      kind: r.result.kind,
+      data: r.result.data,
+      personalDataUntil: r.personal_data_until,
+      personalDataRemovedAt: r.personal_data_removed_at,
+    }));
+  }
+
+  /** ADR 0417 — step rows whose person-field retention has passed, oldest first. */
+  async personalDataDue(limit: number): Promise<Array<{ id: string; result: StoredActionResult }>> {
+    const { rows } = await this.pool.query<{ id: string; result: StoredActionResult }>(
+      `SELECT id, result FROM conductor_run_steps
+        WHERE personal_data_until <= now() AND personal_data_removed_at IS NULL AND result IS NOT NULL
+        ORDER BY personal_data_until ASC
+        LIMIT $1`,
+      [limit],
+    );
+    return rows;
+  }
+
+  /** ADR 0186 / 0417 — entries of not-yet-expired results that belong to one of
+   *  `emails` (lower-cased): positions by `person.email`, messages by `to`. A
+   *  message covering such a position is counted by the purge itself. */
+  async countPersonEntries(emails: readonly string[]): Promise<{ positions: number; messages: number }> {
+    if (emails.length === 0) return { positions: 0, messages: 0 };
+    const { rows } = await this.pool.query<{ positions: number | string; messages: number | string }>(
+      `SELECT
+         COALESCE(SUM((SELECT count(*) FROM jsonb_array_elements(${jsonArray("s.result->'data'->'items'")}) it
+                        WHERE lower(it->'person'->>'email') = ANY($1::text[]))), 0) AS positions,
+         COALESCE(SUM((SELECT count(*) FROM jsonb_array_elements(${jsonArray("s.result->'data'->'messages'")}) m
+                        WHERE lower(m->>'to') = ANY($1::text[]))), 0) AS messages
+         FROM conductor_run_steps s
+        WHERE s.result IS NOT NULL AND s.personal_data_removed_at IS NULL`,
+      [emails],
+    );
+    return { positions: Number(rows[0]?.positions ?? 0), messages: Number(rows[0]?.messages ?? 0) };
+  }
+
+  /** ADR 0186 / 0417 — the step rows holding an entry of one of `emails`. */
+  async resultsWithPerson(emails: readonly string[]): Promise<Array<{ id: string; result: StoredActionResult }>> {
+    if (emails.length === 0) return [];
+    const { rows } = await this.pool.query<{ id: string; result: StoredActionResult }>(
+      `SELECT s.id, s.result FROM conductor_run_steps s
+        WHERE s.result IS NOT NULL AND s.personal_data_removed_at IS NULL
+          AND (EXISTS (SELECT 1 FROM jsonb_array_elements(${jsonArray("s.result->'data'->'items'")}) it
+                        WHERE lower(it->'person'->>'email') = ANY($1::text[]))
+            OR EXISTS (SELECT 1 FROM jsonb_array_elements(${jsonArray("s.result->'data'->'messages'")}) m
+                        WHERE lower(m->>'to') = ANY($1::text[])))`,
+      [emails],
+    );
+    return rows;
+  }
+
+  /**
+   * ADR 0186 / 0417 — write back a result one person was removed from. Only if the
+   * row still holds exactly what the purge read and the retention has not run: a
+   * write over a row the sweep stripped meanwhile would put everyone else's person
+   * fields back under a "removed" stamp. `false` = the row changed; read it again.
+   */
+  async storePersonRemoved(id: string, read: StoredActionResult, next: StoredActionResult): Promise<boolean> {
+    const upd = await this.pool.query(
+      `UPDATE conductor_run_steps SET result = $3::jsonb
+        WHERE id = $1 AND personal_data_removed_at IS NULL AND result = $2::jsonb`,
+      [id, JSON.stringify(read), JSON.stringify(next)],
+    );
+    return (upd.rowCount ?? 0) > 0;
+  }
+
+  /** ADR 0417 — write a result without person fields back; a row already done is left as is. */
+  async storePersonalDataRemoved(id: string, result: StoredActionResult): Promise<boolean> {
+    const upd = await this.pool.query(
+      `UPDATE conductor_run_steps SET result = $2::jsonb, personal_data_removed_at = now()
+        WHERE id = $1 AND personal_data_removed_at IS NULL`,
+      [id, JSON.stringify(result)],
+    );
+    return (upd.rowCount ?? 0) > 0;
   }
 }

@@ -134,3 +134,67 @@ describe('#2292 — a user purge ends the person’s open web sessions', () => {
     }
   });
 });
+
+describe('ADR 0417 — a user purge clears the person’s entries in typed workflow results', () => {
+  it('passes the account e-mail and every address-shaped identity, and reports both counters', async () => {
+    const asked: string[][] = [];
+    const h = await makeHarness({
+      accountEmails: (ids) => Promise.resolve(ids.includes(ACCOUNT) ? ['Carla.Work@Example.com'] : []),
+      workflowResults: () => ({
+        count: (emails) => {
+          asked.push([...emails]);
+          return Promise.resolve({ positions: 2, messages: 1 });
+        },
+        purge: (emails) => {
+          asked.push([...emails]);
+          return Promise.resolve({ positions: 2, messages: 3 });
+        },
+      }),
+    });
+    try {
+      const idariaUserId = await linkCarla(h);
+      await h.kg.resolveOrCreateChannelIdentity({
+        channelKind: 'email',
+        channelUserId: EMAIL,
+        email: EMAIL,
+        emailVerified: true,
+      });
+      const r = await previewAndPurge(h, { axis: 'user', selector: idariaUserId });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.equal(r.preview['workflowPositionCount'], 2);
+      assert.equal(r.preview['workflowMessageCount'], 1);
+      assert.equal(r.body['workflowPositionsCleared'], 2);
+      assert.equal(r.body['workflowMessagesCleared'], 3);
+      for (const emails of asked) {
+        assert.ok(emails.includes('carla.work@example.com'), `account e-mail missing in ${JSON.stringify(emails)}`);
+        assert.ok(emails.includes(EMAIL), `e-mail identity missing in ${JSON.stringify(emails)}`);
+        assert.equal(emails.some((e) => !e.includes('@')), false, 'only addresses are passed');
+      }
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('reports zero and asks nothing for another axis', async () => {
+    let called = false;
+    const h = await makeHarness({
+      workflowResults: () => ({
+        count: () => {
+          called = true;
+          return Promise.resolve({ positions: 9, messages: 9 });
+        },
+        purge: () => {
+          called = true;
+          return Promise.resolve({ positions: 9, messages: 9 });
+        },
+      }),
+    });
+    try {
+      const p = await preview(h, { axis: 'agent', selector: 'a' });
+      assert.equal(p.body['workflowPositionCount'], 0);
+      assert.equal(called, false);
+    } finally {
+      await h.close();
+    }
+  });
+});
