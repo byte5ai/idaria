@@ -108,6 +108,7 @@ import { memoryIndexHint, prefetchMemoryIndex } from './memoryIndexPrefetch.js';
 import { buildToolCallContext, currentToolCallContext } from './toolCallContext.js';
 import type { CallAudience } from './callAudience.js';
 import { currentWebSessionAccount, statedRunAudience } from './toolAccessScope.js';
+import { scopedHrReader, type ScopedOdooReader, type VerificationContext } from './verifierScope.js';
 import { callAudienceForTurn } from './turnCallAudience.js';
 import type { ChatParticipant } from './chatParticipants.js';
 import { currentRoutedSender } from './routing/routedSender.js';
@@ -3560,6 +3561,13 @@ export class Orchestrator {
    * and GC'd with it.
    */
   private readonly toolReplayLedgers = new WeakMap<ChatTurnInput, ToolReplayLedger>();
+  /**
+   * ADR 0424 — per pass, whom its tool calls were for and its label state,
+   * keyed on the caller's input object like {@link toolReplayLedgers}. The
+   * verifier runs after the agent turn ended; it reads its scoped data under
+   * this (`VerifierService`, `verifierScope.ts`). Kernel only.
+   */
+  private readonly verificationContexts = new WeakMap<ChatTurnInput, VerificationContext>();
   private readonly nativeTools: NativeToolRegistry;
   /**
    * Per-turn scratchpad for the routine list smart-card emitted in-band by
@@ -5902,6 +5910,25 @@ export class Orchestrator {
 
   /** The continuation a held turn handed over, once. See
    *  {@link markPrivacyFinalizeHeld}. */
+  /** ADR 0424 — the verification context of the pass `input` started, handed
+   *  out once: a later pass of the same input records its own (kernel only). */
+  takeVerificationContext(input: ChatTurnInput): VerificationContext | undefined {
+    const context = this.verificationContexts.get(input);
+    this.verificationContexts.delete(input);
+    return context;
+  }
+
+  /** ADR 0424 — HR records through the HR plugin's scoped tool, for the verifier (kernel only). */
+  scopedHrReader(): ScopedOdooReader {
+    return scopedHrReader(this.nativeTools);
+  }
+
+  /** ADR 0424 — scope labels a verification of `input`'s pass added, for the
+   *  request's later passes (kernel only). */
+  keepVerificationLabels(input: ChatTurnInput, labels: LabelSet): void {
+    this.toolReplayLedgers.get(input)?.addVerificationLabels(labels);
+  }
+
   takePrivacyEgress(input: ChatTurnInput): PrivacyEgressContinuation | undefined {
     return this.privacyEgress.take(input);
   }
@@ -6613,12 +6640,23 @@ export class Orchestrator {
       // ADR-0415 — conversation, sender and message of a turn that answers a person.
       ...uploadTurnFieldOf(input, parent?.mcpUnattended === true),
     }, { turnId, toolCall }, callAudience);
+    const discretionFields = await this.withTeamRoom(
+      this.discretionTurnFields(input, parent, resolvedIdariaUserId, floorFields.audienceFloor, boundLedger),
+      input,
+    );
+    const passClock = turnClock(new Date(), input.userTimeZone);
+    // ADR 0424 — what a verification of this pass runs under (`verifierScope.ts`).
+    this.verificationContexts.set(callerInput, {
+      audience: callAudience,
+      discretion: discretionFields.discretion,
+      turn: { turnId, agentSlug: this.agentId, ...passClock },
+    });
     const core = await agentTurn.run(async () => turnContext.run(
       {
         turnId,
         // #2376 — date and start instant frozen from one reading; #2379 /
         // ADR-0350 — in the speaker's zone when the channel reported one.
-        ...turnClock(new Date(), input.userTimeZone),
+        ...passClock,
         mcpConnectRequests: new Map(),
         // #2043 — what this turn's tool handlers are told about their caller.
         toolCall,
@@ -6675,7 +6713,7 @@ export class Orchestrator {
           ? { canvasSentinelSink: parent.canvasSentinelSink }
           : {}),
         toolReplayLedger,
-        ...(await this.withTeamRoom(this.discretionTurnFields(input, parent, resolvedIdariaUserId, floorFields.audienceFloor, boundLedger), input)),
+        ...discretionFields,
       },
       () => this.closePassOnThrow(undeliveredPass, async () => {
         // W2-1 (#544) — forced replay of the parked MCP tool call, before the
@@ -8831,10 +8869,15 @@ export class Orchestrator {
       // ADR-0415 — conversation, sender and message of a turn that answers a person.
       ...uploadTurnFieldOf(input, parent?.mcpUnattended === true),
     }, { turnId, toolCall }, callAudience);
+    const streamClock = turnClock(new Date(), input.userTimeZone);
+    const streamDiscretionFields = await this.withTeamRoom(
+      this.discretionTurnFields(input, parent, resolvedIdariaUserId, streamFloorFields.audienceFloor, boundLedger),
+      input,
+    );
     const context: TurnContextValue = {
       turnId,
       // #2376 / #2379 (ADR-0350) — one reading, in the speaker's zone if known.
-      ...turnClock(new Date(), input.userTimeZone),
+      ...streamClock,
       mcpConnectRequests: new Map(),
       toolCall,
       // #2085 — read back by `attachSideChannelData` on the `done` event.
@@ -8881,8 +8924,14 @@ export class Orchestrator {
         ? { canvasSentinelSink: parent.canvasSentinelSink }
         : {}),
       toolReplayLedger,
-      ...(await this.withTeamRoom(this.discretionTurnFields(input, parent, resolvedIdariaUserId, streamFloorFields.audienceFloor, boundLedger), input)),
+      ...streamDiscretionFields,
     };
+    // ADR 0424 — what a verification of this pass runs under (`verifierScope.ts`).
+    this.verificationContexts.set(callerInput, {
+      audience: callAudience,
+      discretion: streamDiscretionFields.discretion,
+      turn: { turnId, agentSlug: this.agentId, ...streamClock },
+    });
     // `input` is re-bound above (envelope normalisation); capture the final
     // value so the body cannot observe the pre-normalisation message.
     const turnInput = input;
@@ -12604,7 +12653,12 @@ export class Orchestrator {
     // A consultation run starts with what the consulting turn had read.
     const consultation = currentConsultation();
     const consulted = consultation?.agentSlug === this.agentId ? consultation.initialLabels : undefined;
-    const initial = seed ? unionLabels(seed.labels, consulted ?? []) : consulted;
+    const fromSeed = seed ? unionLabels(seed.labels, consulted ?? []) : consulted;
+    // ADR 0424 — a pass after a verification that read scoped data starts
+    // with that scope (`ToolReplayLedger.verificationLabels`).
+    const verified = boundLedger?.verificationLabels;
+    const initial =
+      verified !== undefined && verified.labels.length > 0 ? unionLabels(fromSeed ?? [], verified) : fromSeed;
     // ADR-0431 — what a writing member's run was spared, kept by what it stores.
     const kept = consultation?.agentSlug === this.agentId ? consultation.keptLabels : undefined;
     const resolveReaders = once(async (): Promise<Readers> => {

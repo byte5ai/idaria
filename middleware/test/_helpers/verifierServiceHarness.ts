@@ -45,6 +45,9 @@ export interface VerifierHarnessOptions {
    *  a consumer outside the harness (a wrapping agent) to snapshot what it
    *  holds at that moment. */
   onVerify?: () => void;
+  /** ADR 0424 — the orchestrator hands out a verification context per pass
+   *  input (recorded in `takenContexts`). */
+  verificationContexts?: boolean;
 }
 
 export interface PersistedRow {
@@ -67,6 +70,8 @@ export interface VerifierHarness {
   readonly receivedAtVerify: string[][];
   readonly streamCalls: { input: ChatTurnInput; observer: ChatStreamObserver | undefined }[];
   readonly runTurnInputs: ChatTurnInput[];
+  /** ADR 0424 — the pass inputs a verification context was taken for. */
+  readonly takenContexts: ChatTurnInput[];
   /** Inputs passed to `markScreeningReentry`, by identity. */
   readonly reentries: ChatTurnInput[];
   readonly persisted: PersistedRow[];
@@ -96,6 +101,7 @@ export function createVerifierHarness(opts: VerifierHarnessOptions): VerifierHar
   const receivedAtVerify: string[][] = [];
   const streamCalls: VerifierHarness['streamCalls'] = [];
   const runTurnInputs: ChatTurnInput[] = [];
+  const takenContexts: ChatTurnInput[] = [];
   const reentries: ChatTurnInput[] = [];
   const persisted: PersistedRow[] = [];
   const persistedIds: PersistedIds[] = [];
@@ -106,6 +112,18 @@ export function createVerifierHarness(opts: VerifierHarnessOptions): VerifierHar
 
   const orchestrator = {
     agentId: 'default',
+    ...(opts.verificationContexts
+      ? {
+          takeVerificationContext(input: ChatTurnInput) {
+            takenContexts.push(input);
+            return {
+              audience: { kind: 'readers', readers: async () => [] },
+              discretion: undefined,
+              turn: { turnId: `t${String(takenContexts.length)}`, agentSlug: 'default', turnDate: '2026-12-08' },
+            };
+          },
+        }
+      : {}),
     markScreeningReentry(input: ChatTurnInput): void {
       reentries.push(input);
     },
@@ -191,6 +209,7 @@ export function createVerifierHarness(opts: VerifierHarnessOptions): VerifierHar
     receivedAtVerify,
     streamCalls,
     runTurnInputs,
+    takenContexts,
     reentries,
     persisted,
     persistedIds,

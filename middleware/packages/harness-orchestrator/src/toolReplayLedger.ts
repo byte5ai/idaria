@@ -86,7 +86,7 @@ import { REENTRY_ABANDONED } from './reentryAbandonment.js';
 import { RequestReceipts } from './requestReceipts.js';
 import { RequestTurnRecord } from './requestTurnRecord.js';
 import { turnContext } from './turnContext.js';
-import type { LabelSet } from './discretion/labels.js';
+import { EMPTY_LABEL_SET, unionLabels, type LabelSet } from './discretion/labels.js';
 
 export {
   REENTRY_ABANDONED,
@@ -193,6 +193,20 @@ export class ToolReplayLedger {
   /** The request's recorded turn: the row of the pass the verifier delivers
    *  (`requestTurnRecord.ts`). Used only while {@link defersTurnRecord}. */
   readonly turnRecord = new RequestTurnRecord();
+  /**
+   * ADR 0424 — scope labels a verification of this request's answer added
+   * (an HR read through the scoped tool). Every later pass starts with them,
+   * so a retry built on that verdict carries the scope like the first pass.
+   */
+  #verificationLabels: LabelSet = EMPTY_LABEL_SET;
+
+  addVerificationLabels(labels: LabelSet): void {
+    this.#verificationLabels = unionLabels(this.#verificationLabels, labels);
+  }
+
+  get verificationLabels(): LabelSet {
+    return this.#verificationLabels;
+  }
   /**
    * #1578 — true once a pass of this request folded the AI disclosure line
    * (the conversation's first turn). The fold marks the conversation seen, so

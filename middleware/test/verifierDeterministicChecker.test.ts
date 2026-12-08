@@ -1,4 +1,5 @@
 import { describe, it } from 'node:test';
+import { withHrRecords } from './_helpers/hrRecordsChecker.js';
 import { strict as assert } from 'node:assert';
 import {
   DeterministicChecker,
@@ -133,7 +134,7 @@ describe('verifier/deterministicChecker - aggregate (HR re-compute)', () => {
       ],
       calls,
     );
-    const checker = new DeterministicChecker({ odoo });
+    const checker = withHrRecords(new DeterministicChecker({ odoo }), odoo);
     const claim: HardClaim = {
       id: 'c_001',
       text: '12 Urlaubstage',
@@ -157,7 +158,7 @@ describe('verifier/deterministicChecker - aggregate (HR re-compute)', () => {
       { number_of_days: 5 },
       { number_of_days: 3 },
     ]);
-    const checker = new DeterministicChecker({ odoo });
+    const checker = withHrRecords(new DeterministicChecker({ odoo }), odoo);
     const claim: HardClaim = {
       id: 'c_001',
       text: '12 Urlaubstage',
@@ -178,7 +179,7 @@ describe('verifier/deterministicChecker - aggregate (HR re-compute)', () => {
   it('supports count aggregation over one partner\'s records', async () => {
     const calls: OdooCall[] = [];
     const odoo = stubOdoo(() => [{}, {}, {}], calls);
-    const checker = new DeterministicChecker({ odoo });
+    const checker = withHrRecords(new DeterministicChecker({ odoo }), odoo);
     const claim: HardClaim = {
       id: 'c_001',
       text: '3 offene Rechnungen',
@@ -196,7 +197,8 @@ describe('verifier/deterministicChecker - aggregate (HR re-compute)', () => {
 
   it('#1575 — leaves a count over no named partner unverified instead of counting every record', async () => {
     const calls: OdooCall[] = [];
-    const checker = new DeterministicChecker({ odoo: stubOdoo(() => [{}, {}, {}], calls) });
+    const hrOdoo = stubOdoo(() => [{}, {}, {}], calls);
+    const checker = withHrRecords(new DeterministicChecker({ odoo: hrOdoo }), hrOdoo);
     const verdict = await checker.check({
       id: 'c_001',
       text: '3 offene Rechnungen',
