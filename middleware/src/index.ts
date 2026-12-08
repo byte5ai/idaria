@@ -7665,6 +7665,7 @@ async function main(): Promise<void> {
         registry: providerRegistry,
         userStore,
         signingKey: sessionSigningKey,
+        whitelist: emailWhitelist,
         // ADR 0424 §13 — the scopes the signed-in account holds.
         accessScopesOf: (session) =>
           listHeldScopes(

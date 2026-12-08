@@ -142,6 +142,7 @@ describe('sign-in account identities against a real Postgres', { skip: !pgAvaila
     app.use(
       '/api/v1/auth',
       createAuthRouter({
+        whitelist: { isAllowed: () => false },
         registry,
         userStore: store,
         signingKey: SIGNING_KEY,

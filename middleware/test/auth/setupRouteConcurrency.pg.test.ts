@@ -103,6 +103,7 @@ describe('POST /api/v1/auth/setup under concurrency (real Postgres)', { skip: !p
     app.use(
       '/api/v1/auth',
       createAuthRouter({
+        whitelist: { isAllowed: () => false },
         registry,
         userStore,
         signingKey: new Uint8Array(32).fill(7),

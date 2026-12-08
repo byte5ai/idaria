@@ -7206,7 +7206,12 @@ the id of the row that renewal verified, and from then on the id decides.
 provider is not `local`: `passesAllowList` (`auth/whitelist.ts`) exempts
 `local` by name and gates everything else, `entra` and any provider added
 later, so a new sign-in provider fails closed (403 `auth.not_whitelisted`)
-until its people are on the list. Before #2653 the gate named `entra` alone,
+until its people are on the list. The OIDC callback (`routes/auth.ts`)
+applies the same helper before it writes a `users` row or mints a session,
+whatever the provider checked itself: an address off the list gets 401
+`auth.unknown_user` and nothing is stored. A refused callback answers with
+the code only; the provider's message, which can name the address, goes to
+the server log. Before #2653 the gate named `entra` alone,
 and a further provider would have reached admin and operator routes without
 it. The tool-access authority (`accessScopes/toolAuthority.ts`, ADR 0424)
 judges an account's standing with the same helper, so the two cannot
