@@ -21,7 +21,7 @@ Two unfixable consequences:
    the wrong row. Restoration then guesses positionally and is silently wrong.
 
 The failure of record is the HR-Urlaubsranking screenshot (2026-05-18): partial
-names (`«PERSON_53» Rüsche`), invented labels ("Goerres (2. Person)", "Platz N"),
+names (`«PERSON_53» Bärwald`), invented labels ("Goerres (2. Person)", "Platz N"),
 wrong ranks. The entire `selfAnonymization` machinery exists only to paper over
 token fragility — and still does not work. **Privacy and answer-quality have the
 same root cause: the LLM processes identity-bearing rows.** The fix is not a

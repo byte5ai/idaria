@@ -21,7 +21,7 @@ import type { DatasetRow } from '@idaria/plugin-privacy-guard/dist/v4/types.js';
 
 const EMPLOYEES = [
   { employee: 'Marvin Vomberg', employee_id: '4471', department: 'Engineering' },
-  { employee: 'Anna Rüsche', employee_id: '5582', department: 'Sales' },
+  { employee: 'Matthias Bärwald', employee_id: '5582', department: 'Sales' },
   { employee: 'Thomas Görres', employee_id: '6693', department: 'Engineering' },
   { employee: 'Lena Bauer', employee_id: '7704', department: 'Sales' },
 ];
