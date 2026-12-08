@@ -42,10 +42,6 @@ lifecycle:
   hooks:
     onActivate: true
     onDeactivate: true
-  uninstall_policy:
-    entities: keep
-    memory: delete
-    secrets: delete
 
 setup:
   fields:

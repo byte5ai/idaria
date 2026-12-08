@@ -23,6 +23,7 @@
  */
 
 import { createServer } from 'node:http';
+import { ACCESS_SCOPE_REQUIRED_CODE, ACCESS_SCOPE_REQUIRED_STATUS } from '@idaria/plugin-api';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 
 /** body-parser / raw-body error `type`s and the code each one answers with. */
@@ -108,6 +109,19 @@ export function createTerminalHandler(
       return;
     }
 
+    // ADR 0424 §6 — an access-scope refusal a plugin handler let escape gets
+    // the answer the kernel gives at a scoped route, never a generic
+    // `forbidden`; scope and reason stay out of it (they are not enumerable
+    // on the error and are not read here).
+    if (isAccessScopeRefusal(err)) {
+      warn(`[http] ${method} ${path} → 403 ${ACCESS_SCOPE_REQUIRED_CODE}`);
+      send(res, ACCESS_SCOPE_REQUIRED_STATUS, {
+        code: ACCESS_SCOPE_REQUIRED_CODE,
+        message: ACCESS_SCOPE_REQUIRED_MESSAGE,
+      });
+      return;
+    }
+
     const status = clientErrorStatus(err);
     if (status !== null) {
       const type = (err as ErrorFields).type;
@@ -166,6 +180,18 @@ function clientErrorStatus(err: unknown): number | null {
   const value = typeof status === 'number' ? status : statusCode;
   if (typeof value !== 'number' || !Number.isInteger(value)) return null;
   return value >= 400 && value < 500 ? value : null;
+}
+
+/** The message of `AccessScopeRequiredError`, restated: nothing the error
+ *  carries is echoed. */
+const ACCESS_SCOPE_REQUIRED_MESSAGE = 'You do not have access to this.';
+
+/** An `AccessScopeRequiredError`, recognised by its `code` (a plugin may
+ *  bundle its own copy of plugin-api, so `instanceof` is not enough). */
+function isAccessScopeRefusal(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const fields = err as { readonly code?: unknown; readonly status?: unknown };
+  return fields.code === ACCESS_SCOPE_REQUIRED_CODE && fields.status === ACCESS_SCOPE_REQUIRED_STATUS;
 }
 
 function pathOf(req: IncomingMessage): string {

@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-08
 - **Deciders:** Owner (byte5), on the plan "Pleo receipts follow-up", stage 2 (an agent is

@@ -8,6 +8,7 @@ import type {
 } from 'express';
 
 import type { HttpMethod } from '@idaria/channel-sdk';
+import { clearStatedCaller } from '../accessScopes/routeAccess.js';
 
 /**
  * Per-channel Express route mount. Express itself has no clean way to
@@ -80,6 +81,11 @@ export class ExpressRouteRegistry {
         this.sendChannelInactive(res, mount.channelId);
         return;
       }
+      // ADR 0424 §7 — a channel route states no caller.
+      if (!clearStatedCaller(req)) {
+        next(new Error(`[access-scopes] req.idariaCaller could not be cleared on ${mount.channelId}`));
+        return;
+      }
       void Promise.resolve(mount.handler(req, res, next)).catch((err: unknown) => {
         const message = err instanceof Error ? err.message : String(err);
         console.error(
@@ -145,6 +151,11 @@ export class ExpressRouteRegistry {
       (req: Request, res: Response, next: NextFunction) => {
         if (!this.activeByChannel.get(mount.channelId)) {
           this.sendChannelInactive(res, mount.channelId);
+          return;
+        }
+        // ADR 0424 §7 — a channel route states no caller.
+        if (!clearStatedCaller(req)) {
+          next(new Error(`[access-scopes] req.idariaCaller could not be cleared on ${mount.channelId}`));
           return;
         }
         mount.router(req, res, next);

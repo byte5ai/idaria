@@ -105,6 +105,10 @@ import type { MemoryToolHandler } from '@idaria/memory';
 import type { BoundTurnMemory, MemoryBinder } from './memoryBinder.js';
 import { memoryIndexHint, prefetchMemoryIndex } from './memoryIndexPrefetch.js';
 import { buildToolCallContext, currentToolCallContext } from './toolCallContext.js';
+import type { ChatParticipant } from './chatParticipants.js';
+import { currentRoutedSender } from './routing/routedSender.js';
+import { installedPrincipalRoles } from './routing/managementRouter.js';
+import { participantRoutingPrincipal, type RoutedTurnSender } from './turnReaders.js';
 import type { ChatParticipantsTool } from './tools/chatParticipantsTool.js';
 import {
   CHAT_PARTICIPANTS_TOOL_NAME,
@@ -284,6 +288,7 @@ import type {
   CliRecalledContext,
   CliTurnRecord,
 } from './cliTurnRecord.js';
+import { settledGate, type MemoryExtractionAllowed } from './autoMemoryGate.js';
 import {
   fieldExemptModelCopy,
   internFailedNotice,
@@ -986,6 +991,13 @@ export interface OrchestratorOptions {
    * still persists cleanly, just without facts.
    */
   factExtractor?: FactExtractor;
+  /**
+   * #2582 / ADR-0428 — the agent's automatic memory switch, asked live before
+   * every automatic memory write: the turn row (off → tail-only), fact
+   * extraction, auto-promotion and MCP → graph ingestion. Absent → all as off
+   * (fail closed); `buildOrchestratorForAgent` always sets it.
+   */
+  memoryExtractionAllowed?: MemoryExtractionAllowed;
   /**
    * Optional. When set, exposes the `get_chat_participants` tool so Claude
    * can fetch the active Teams chat's roster (display names + Teams user
@@ -3389,6 +3401,8 @@ export class Orchestrator {
   private readonly discretion: DiscretionPort | undefined;
   private readonly sessionBriefing: SessionBriefingService | undefined;
   private readonly factExtractor: FactExtractor | undefined;
+  /** #2582 / ADR-0428 — see `OrchestratorOptions.memoryExtractionAllowed`. */
+  private readonly memoryExtractionAllowed: MemoryExtractionAllowed;
   /** Writes a turn's session-log row and fact extraction — now, or offered to
    *  the request's record while a verifier may re-enter it (commit-on-delivery). */
   private readonly turnRecords: TurnRecordWriter;
@@ -3562,6 +3576,7 @@ export class Orchestrator {
       ? new QueryDatasetTool(options.knowledgeGraph)
       : undefined;
     this.factExtractor = options.factExtractor;
+    this.memoryExtractionAllowed = settledGate(options.memoryExtractionAllowed);
     this.chatParticipantsTool = options.chatParticipantsTool;
     this.askUserChoiceTool = options.askUserChoiceTool;
     this.pendingMcpInput = options.pendingMcpInput;
@@ -3608,6 +3623,7 @@ export class Orchestrator {
     this.turnRecords = new TurnRecordWriter({
       sessionLogger: options.sessionLogger,
       factExtractor: options.factExtractor,
+      memoryExtractionAllowed: this.memoryExtractionAllowed,
       // Spec 2042 §5.11 — a written turn keeps its label set (transitively).
       ...(options.discretion
         ? {
@@ -3740,6 +3756,9 @@ export class Orchestrator {
     if (!this.graphPool || !this.graphTenantId) return undefined;
     if (!opts.turnId || !opts.userId) return undefined;
     if (!this.knowledgeGraph) return undefined;
+    // #2582 / ADR-0428 — the operator's per-agent switch, read live; a
+    // switch that cannot be read is off.
+    if (!(await this.memoryExtractionAllowed())) return undefined;
     // Spec 2042 §5.11 — a promoted memorable is a memory write: only into a
     // tier whose readers may know what the turn read (members: the owners;
     // otherwise the agent's own memory, whose readers are not known, so only
@@ -6144,16 +6163,32 @@ export class Orchestrator {
     if (!this.audienceGrants) return {};
     const room = audienceRoomFor(input, turnOwnerId);
     if (!room) return {};
+    // ADR 0424 — the Conductor's groups are the floor's role source, looked
+    // up under each person's routing principal (the form group holders use).
+    const principalRoles = installedPrincipalRoles();
+    const channelKind = turnChannelKind(input);
+    const routed = currentRoutedSender();
+    const sender: RoutedTurnSender = {
+      ...((input.channelIdentity?.channelUserId ?? input.userId)
+        ? { channelUserId: input.channelIdentity?.channelUserId ?? input.userId }
+        : {}),
+      ...(routed?.principal ? { principal: routed.principal } : {}),
+    };
     return {
       audienceFloor: createAudienceFloorProvider({
         participants: parent?.chatParticipants,
-        resolvePrincipal: knowledgeGraphPrincipalResolver(
-          this.identityGraph,
-          turnChannelKind(input),
-        ),
+        resolvePrincipal: knowledgeGraphPrincipalResolver(this.identityGraph, channelKind),
         roles: this.audienceRoleSources,
         grants: this.audienceGrants,
         room,
+        ...(principalRoles
+          ? {
+              principalRoles,
+              roleSubjectOf: (participant: ChatParticipant) =>
+                participantRoutingPrincipal(participant, channelKind, sender),
+              ...(routed?.principal ? { ownerRoleSubject: routed.principal } : {}),
+            }
+          : {}),
       }),
     };
   }
@@ -6483,6 +6518,9 @@ export class Orchestrator {
     const floorFields = this.audienceFloorFor(input, parent, runTraceUserId);
     // ADR-0393 — this agent's turn, as the kernel knows it; ends with it.
     // #2507 / ADR-0409 — with the identity established above, frozen.
+    // #2578 / ADR-0427 — the turn's id and tool call context on the kernel's
+    // record of the turn; the scope below carries the same values as its copy.
+    const toolCall = buildToolCallContext(this.agentId, input);
     const agentTurn = openAgentTurn(this, {
       agentSlug: this.agentId,
       ...(input.userId ? { userId: input.userId } : {}),
@@ -6492,7 +6530,7 @@ export class Orchestrator {
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
       // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
-    });
+    }, { turnId, toolCall });
     const core = await agentTurn.run(async () => turnContext.run(
       {
         turnId,
@@ -6501,7 +6539,7 @@ export class Orchestrator {
         ...turnClock(new Date(), input.userTimeZone),
         mcpConnectRequests: new Map(),
         // #2043 — what this turn's tool handlers are told about their caller.
-        toolCall: buildToolCallContext(this.agentId, input),
+        toolCall,
         dataSideChannel,
         // Per-orchestrator isolation: expose THIS Agent's identity to the
         // per-call MemoryAccessor (plugin/sub-agent memory namespacing).
@@ -8687,6 +8725,9 @@ export class Orchestrator {
     const streamFloorFields = this.audienceFloorFor(input, parent, runTraceUserId);
     // ADR-0393 — this agent's turn, as the kernel knows it; ends with it.
     // #2507 / ADR-0409 — with the identity established above, frozen.
+    // #2578 / ADR-0427 — the turn's id and tool call context on the kernel's
+    // record of the turn; the scope below carries the same values as its copy.
+    const toolCall = buildToolCallContext(this.agentId, input);
     const agentTurn = openAgentTurn(this, {
       agentSlug: this.agentId,
       ...(input.userId ? { userId: input.userId } : {}),
@@ -8696,13 +8737,13 @@ export class Orchestrator {
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
       // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
-    });
+    }, { turnId, toolCall });
     const context: TurnContextValue = {
       turnId,
       // #2376 / #2379 (ADR-0350) — one reading, in the speaker's zone if known.
       ...turnClock(new Date(), input.userTimeZone),
       mcpConnectRequests: new Map(),
-      toolCall: buildToolCallContext(this.agentId, input),
+      toolCall,
       // #2085 — read back by `attachSideChannelData` on the `done` event.
       dataSideChannel: this.dataCollectorFor(boundLedger),
       // Per-orchestrator isolation: see the matching `turnContext.run` above.
@@ -11040,7 +11081,9 @@ export class Orchestrator {
             members ? readersOf(members) : UNKNOWN_READERS,
             `mcp-kg:${kgTool.mcpServerId}`,
           )) === undefined;
-        if (userId && owners.length > 0 && mayStore) {
+        // #2582 / ADR-0428 — a tool result stored as knowledge is automatic
+        // memory: only while the agent's switch reads on.
+        if (userId && owners.length > 0 && mayStore && (await this.memoryExtractionAllowed())) {
           const bypassed = isMcpServerBypassInForce(kgTool.mcpServerId, name);
           const detail = bypassed
             ? result.slice(0, 8000)
