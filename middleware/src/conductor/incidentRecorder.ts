@@ -1,6 +1,6 @@
 import type { ConductorIncidentStore } from './incidentStore.js';
 import { startFailedError, type ConductorRunError } from './runError.js';
-import type { ConductorRun } from './runStore.js';
+import type { ConductorRun, RunTriggerKind } from './runStore.js';
 import type { ConductorSchedule } from './scheduleStore.js';
 import type { ConductorWorkflowStore } from './workflowStore.js';
 
@@ -73,13 +73,22 @@ export class ConductorIncidentRecorder {
   /** A scheduled start failed before any run row existed (`startRun` threw). */
   async onScheduledStartFailed(schedule: ConductorSchedule, err: unknown): Promise<void> {
     const error = startFailedError(err, { scheduleId: schedule.id, slotAt: schedule.pollMinute.toISOString() });
-    await this.deps.incidentStore.recordFailure({
-      workflowId: schedule.workflowId,
-      runId: null,
-      triggerKind: 'cron',
-      error,
-    });
-    this.deps.log?.(`[conductor] incident on workflow '${schedule.workflowSlug}': ${error.code}`);
+    await this.onStartWithoutRun({ id: schedule.workflowId, slug: schedule.workflowSlug }, 'cron', error);
+  }
+
+  /**
+   * An unattended start that ended before any run row existed: a failed scheduled start
+   * (ADR 0419), or a follow-up a `workflow` trigger's bound held back (ADR 0435 —
+   * `trigger_cycle`, `trigger_chain_too_deep`, `trigger_rate_limited`). The incident
+   * sits on the workflow that did not start.
+   */
+  async onStartWithoutRun(
+    workflow: { id: string; slug: string },
+    triggerKind: RunTriggerKind,
+    error: ConductorRunError,
+  ): Promise<void> {
+    await this.deps.incidentStore.recordFailure({ workflowId: workflow.id, runId: null, triggerKind, error });
+    this.deps.log?.(`[conductor] incident on workflow '${workflow.slug}': ${error.code}`);
   }
 
   private async libraryWorkflowOf(run: ConductorRun): Promise<{ id: string; slug: string } | null> {

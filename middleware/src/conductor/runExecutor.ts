@@ -4,7 +4,7 @@ import { checkHumanResponse, nextStep, parseIsoDurationMs, personalDataRetention
 import type { JsonObject, JsonValue, Step, WorkflowGraph } from '@idaria/conductor-core';
 
 import type { ConductorWorkflowStore } from './workflowStore.js';
-import type { ConductorRun, ConductorRunStore, TriggerKind } from './runStore.js';
+import type { ConductorRun, ConductorRunStore, RunAdmission, RunTriggerKind } from './runStore.js';
 import { RunLeaseLostError } from './runStore.js';
 import { isTimerAwait } from './awaitStore.js';
 import type { ConductorAwaitStore } from './awaitStore.js';
@@ -26,6 +26,7 @@ import { MCP_ACTION_PREFIX } from './mcpActionId.js';
 import { WEBHOOK_POST_ACTION_ID } from './webhookPostActionId.js';
 import { appendTranscript } from './transcript.js';
 import { sanitizeRunContext } from './runContext.js';
+import { workflowRunOrigin, type WorkflowTriggerOrigin } from './workflowTriggerSource.js';
 import { renderAwaitMessage } from './runInterpolation.js';
 import type { RoleHolderResolver } from './roleHolderResolver.js';
 import type { AggregateHolderLookup } from '@idaria/channel-sdk';
@@ -189,9 +190,12 @@ export class ConductorRunExecutor {
   async startRun(input: {
     slug: string;
     payload: JsonObject;
-    triggerKind?: TriggerKind;
+    triggerKind?: RunTriggerKind;
     triggerSource?: JsonValue | null;
     awaitCompletion?: boolean;
+    /** ADR 0435 — checked in the run INSERT's transaction (a follow-up's at-most-once and
+     *  rate bound). A refusal throws `RunAdmissionRefusedError`; no run is written. */
+    admit?: RunAdmission;
   }): Promise<ConductorRun> {
     // #1702 — the initial context is caller-supplied, but the executor-owned keys
     // inside it are not up for grabs: a trigger payload that seeded
@@ -217,6 +221,7 @@ export class ConductorRunExecutor {
       triggerKind: input.triggerKind ?? 'manual',
       triggerSource: input.triggerSource ?? null,
       claimedBy: lease,
+      ...(input.admit ? { admit: input.admit } : {}),
     });
 
     if (input.awaitCompletion) {
@@ -240,7 +245,12 @@ export class ConductorRunExecutor {
    */
   private async triggerMetaFor(
     runId: string,
-  ): Promise<{ triggerKind?: TriggerKind; triggerEventId?: string; workflowId?: string | null }> {
+  ): Promise<{
+    triggerKind?: RunTriggerKind;
+    triggerEventId?: string;
+    triggerOrigin?: WorkflowTriggerOrigin | null;
+    workflowId?: string | null;
+  }> {
     const run = await this.runStore.get(runId);
     if (!run) return {};
     const source = run.triggerSource;
@@ -262,6 +272,8 @@ export class ConductorRunExecutor {
       ...(typeof eventId === 'string' && eventId !== ''
         ? { triggerEventId: eventId }
         : {}),
+      // ADR 0435 — a follow-up carries its chain's channel origin to the step rule.
+      ...(run.triggerKind === 'workflow' ? { triggerOrigin: workflowRunOrigin(source) } : {}),
       workflowId,
     };
   }
