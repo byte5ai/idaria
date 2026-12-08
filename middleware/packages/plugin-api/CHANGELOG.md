@@ -10,11 +10,11 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
-## PLUGIN_API_NEXT — 2026-12-08
+## 1.130.0 — 2026-12-08
 
 No type change. The first kernel with this version **enforces access scopes at routes and
 tools** (ADR 0424) and publishes `ctx.accessScopes` to a plugin that declares a scope: the one
-feature test. A plugin that uses scopes sets `compat.core` to `>=PLUGIN_API_NEXT`; a 1.126.0 kernel
+feature test. A plugin that uses scopes sets `compat.core` to `>=1.130.0`; a kernel from 1.126.0 up to 1.129.x
 refuses its scoped registrations, so it never runs unchecked there.
 
 ## 1.126.0 — 2026-12-08

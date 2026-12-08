@@ -429,9 +429,9 @@ ohne Scope `403 access.scope_required`; der Handler liest den Aufrufer aus
 Administratoren halten jeden Scope; auf einer `'session'`-Route schränkt ein
 Scope deshalb heute nichts ein, auf einem Teams-Tab schon. **Ein
 Feature-Test:** eine Route mit Scope nur registrieren, wenn `ctx.accessScopes`
-vorhanden ist (Kernel mit plugin-api ab PLUGIN_API_NEXT); sonst keine Seite mit Daten,
+vorhanden ist (Kernel mit plugin-api ab 1.130.0); sonst keine Seite mit Daten,
 die nicht jedes Tenant-Mitglied sehen darf, als Teams-Tab ausliefern.
-`compat.core` auf `>=PLUGIN_API_NEXT`: ein älterer Kernel ab 1.126.0 lehnt die
+`compat.core` auf `>=1.130.0`: ein Kernel von 1.126.0 bis 1.129.x lehnt die
 Registrierung ab, die Aktivierung scheitert sichtbar.
 
 > **Richtung der Prüfung:** Das **registrierte Prefix** muss **innerhalb** eines

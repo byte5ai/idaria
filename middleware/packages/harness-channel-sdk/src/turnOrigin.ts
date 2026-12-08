@@ -124,7 +124,7 @@ export interface TurnOrigin {
    * belongs to an active administrator account of the instance's sign-in
    * tenant counts as an administrator in access-scope checks. Lower-case
    * GUID. The kernel accepts it from a `teams` origin only; absent = no
-   * participant of the turn is an administrator. Since channel-sdk CHANNEL_SDK_NEXT.
+   * participant of the turn is an administrator. Since channel-sdk 0.3.31.
    */
   readonly entraTenantId?: string;
 }

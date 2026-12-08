@@ -2044,7 +2044,7 @@ on the bot's app registration.
 
 Decided, with the types in `@idaria/plugin-api` 1.126.0. The kernel enforces route scopes and
 tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin-api
-PLUGIN_API_NEXT.
+1.130.0.
 
 - **Tools, one call site.** The tool registry stores only a checking wrapper for a tool
   registered with a scope (`harness-orchestrator/src/toolAccessScope.ts`); every path that

@@ -2,7 +2,7 @@
 
 A tool registered with `accessScope` now runs only for people who hold the scope, and what it
 returned keeps the scope. `ctx.accessScopes` is published (the one feature test, plugin-api
-PLUGIN_API_NEXT).
+1.130.0).
 
 - **One call site:** the tool registry stores only a checking wrapper for a scoped tool, so the
   model's tool loop, the subscription-CLI loopback, the public tool server, `ctx.tools.invoke`,
@@ -17,7 +17,7 @@ PLUGIN_API_NEXT).
   `published_by`, the key's account id). A trigger fired by an event has no originator yet and
   runs no scoped tool. Each unattended use writes `access_scope.unattended_use` first; without
   an audit store the call is refused.
-- **Teams administrators in turns:** `TurnOrigin.entraTenantId` (`@idaria/channel-sdk` CHANNEL_SDK_NEXT),
+- **Teams administrators in turns:** `TurnOrigin.entraTenantId` (`@idaria/channel-sdk` 0.3.31),
   accepted from `teams` origins only. Until the Teams channel states it, a participant is never
   an administrator in a turn.
 - **Results keep the scope:** an `access_scope` discretion label joins the turn. Answers and
@@ -32,5 +32,5 @@ PLUGIN_API_NEXT).
   plugin's own storage, which the kernel does not label.
 
 Migrations: core **0147** (`agent_triggers.originator`), routines **0014**
-(`routines.originator`, `routine_runs.access_scoped`). `@idaria/plugin-api` PLUGIN_API_NEXT (no type change), `@idaria/channel-sdk`
-CHANNEL_SDK_NEXT (additive). No new environment variable.
+(`routines.originator`, `routine_runs.access_scoped`). `@idaria/plugin-api` 1.130.0 (no type change), `@idaria/channel-sdk`
+0.3.31 (additive). No new environment variable.
