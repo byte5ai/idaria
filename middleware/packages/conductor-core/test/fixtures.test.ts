@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { validate } from '../src/validate.js';
 import { nextStep } from '../src/engine.js';
-import { conductorGraphSchema } from '../src/schema.js';
+import { conductorGraphSchema, validateGraphShape } from '../src/schema.js';
 import type { Decision, JsonObject, JsonValue, WorkflowGraph } from '../src/types.js';
 
 function loadJson(relative: string): unknown {
@@ -78,5 +78,25 @@ describe('schema parity', () => {
   it('published schema/conductor-graph.schema.json equals the exported conductorGraphSchema', () => {
     const published = loadJson('../schema/conductor-graph.schema.json');
     expect(published).toEqual(conductorGraphSchema);
+  });
+});
+
+// #2569 (ADR 0422) — `human.notifyOnOpen` is an optional boolean; anything else is a shape error.
+describe('schema — human.notifyOnOpen', () => {
+  const withNotify = (value: unknown): unknown => ({
+    entryStepId: 'h',
+    steps: [
+      { id: 'h', kind: 'human', human: { principal: { kind: 'user', ref: 'alice' }, channel: 'teams', message: 'ok?', notifyOnOpen: value } },
+    ],
+    transitions: [],
+  });
+
+  it('accepts true and false', () => {
+    expect(validateGraphShape(withNotify(true)).ok).toBe(true);
+    expect(validateGraphShape(withNotify(false)).ok).toBe(true);
+  });
+
+  it('refuses a non-boolean', () => {
+    expect(validateGraphShape(withNotify('yes')).ok).toBe(false);
   });
 });

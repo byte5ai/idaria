@@ -32,6 +32,7 @@ function makeWorker(opts: {
   const unreachableCalls: Array<{ id: string; unreachable: boolean }> = [];
   const awaitStore = {
     async listDue() { return []; },
+    async listOpenNoticesDue() { return []; }, // #2569 — covered in conductorOpenNotice.test.ts
     async listRemindersDue() { return opts.reminders ?? [reminderAwait()]; },
     async claimReminderDue(id: string) { claims.push(id); return opts.claimWins ?? true; },
     async setReminderUnreachable(id: string, unreachable: boolean) { unreachableCalls.push({ id, unreachable }); },

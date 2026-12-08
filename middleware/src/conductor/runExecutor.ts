@@ -354,6 +354,7 @@ export class ConductorRunExecutor {
             reminderIntervalMs: null,
             deadlineAt: new Date(Date.now() + durationMs),
             fallbackTransitionId: step.fallbackTransitionId,
+            notifyOnOpen: false, // a timer has nobody to tell (#2569)
           });
           await this.runStore.park(runId, step.id, context, lease);
           // Same cancel-vs-park race close as the human park (#759).
@@ -952,6 +953,8 @@ export class ConductorRunExecutor {
       reminderIntervalMs: reminderMs,
       deadlineAt: deadlineMs ? new Date(Date.now() + deadlineMs) : null,
       fallbackTransitionId: step.fallbackTransitionId ?? null,
+      // #2569 (ADR 0422) — the await worker tells the holders on its next tick; a step can opt out.
+      notifyOnOpen: h?.notifyOnOpen !== false,
     });
     await this.runStore.park(runId, step.id, context, lease);
     this.log(`[conductor] run ${runId} awaiting human at step '${step.id}' (${h?.principal.kind}:${h?.principal.ref})`);
