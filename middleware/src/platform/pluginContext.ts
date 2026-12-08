@@ -135,6 +135,8 @@ import {
   boundedTurnReads,
   holdsRawGraphServices,
   labelledPluginMemory,
+  refusesLabelledReadsOutsideTurn,
+  type PluginMemoryLabels,
 } from './boundedGraphServices.js';
 import type { ServiceRegistry } from './serviceRegistry.js';
 import {
@@ -345,6 +347,12 @@ export function createPluginContext(
   // Mirror the manifestLoader's regex-valid fallback so PLUGIN_DOMAIN_REGEX
   // holds for every PluginContext we hand out.
   const catalogEntry = catalog.get(agentId);
+  // #2637 — how this plugin's memory files are labelled: the kernel's label
+  // store (bundled-only in the registry) and the outside-a-turn policy.
+  const memoryLabels = (): PluginMemoryLabels | undefined => {
+    const port = serviceRegistry.get<DiscretionPort>('discretion');
+    return port ? { port, refuseOutsideTurn: refusesLabelledReadsOutsideTurn(catalogEntry?.origin) } : undefined;
+  };
   let domain: string;
   if (catalogEntry?.plugin.domain) {
     domain = catalogEntry.plugin.domain;
@@ -466,7 +474,8 @@ export function createPluginContext(
       // modules that implement the boundary hold the raw services.
       // A provider reading back its own registration holds the object anyway.
       // #2637 — `memoryStore@1` files keep the turn's discretion labels; the
-      // kernel's label store comes from the registry, as the kernel's own.
+      // kernel's label store comes from the registry, where only a bundled
+      // module may read or wrap it (`BUNDLED_ONLY_SERVICE_NAMES`).
       const holdsRaw = rawGraphServices || serviceRegistry.providedBy(agentId, name);
       return resolved !== undefined && !holdsRaw
         ? boundGraphService(
@@ -475,7 +484,7 @@ export function createPluginContext(
             agentId,
             extractEntitySystems(agentId, catalog),
             catalogEntry?.plugin.permissions_summary.memory_trees ?? [],
-            name === 'memoryStore' ? serviceRegistry.get<DiscretionPort>('discretion') : undefined,
+            name === 'memoryStore' ? memoryLabels() : undefined,
           )
         : resolved;
     },
@@ -566,7 +575,7 @@ export function createPluginContext(
     serviceCaller,
   );
   const memoryStoreService = rawMemoryStore
-    ? labelledPluginMemory(rawMemoryStore, agentId, serviceRegistry.get<DiscretionPort>('discretion'))
+    ? labelledPluginMemory(rawMemoryStore, agentId, memoryLabels())
     : undefined;
   const memory: MemoryAccessor | undefined =
     memoryStoreService && memoryDeclared(agentId, catalog)

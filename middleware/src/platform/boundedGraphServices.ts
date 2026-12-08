@@ -18,9 +18,10 @@
  *  - `memoryStore@1`: the private trees (agents, contexts, transcripts, web
  *    chat copies) are never reachable; `core` and the `_*` trees are
  *    read-only; a plugin changes only the top-level trees it declares and
- *    owns (`pairings`, ADR-0256), in and outside a turn. Inside a labelled
- *    turn a file keeps the turn's discretion labels and a read adds the
- *    file's labels to the turn, like the kernel's own memory notes (#2637).
+ *    owns (`pairings`, ADR-0256), in and outside a turn. Inside a turn with
+ *    discretion state a file keeps the turn's labels and a read adds the
+ *    file's labels to the turn, like the kernel's own memory notes; outside
+ *    one a file with labels is not read (#2637).
  *  - `topicClustering@1`: kernel-only. Its reads take the viewer as an
  *    argument and its re-cluster rebuilds every account's topics.
  *  - `entityRefBus@1`: `publish` only (ADR-0257). A ref lands in the turn
@@ -78,6 +79,7 @@ import {
   currentDiscretion,
   kernelTurnIdentity,
   LabelledMemoryStore,
+  canonicalMemoryPath,
   type DiscretionPort,
   type GraphReadScope,
 } from '@idaria/orchestrator';
@@ -123,7 +125,7 @@ export const BOUNDED_GRAPH_SERVICE_NAMES: ReadonlySet<string> = new Set([
  * `entitySystems` is the plugin's `permissions.graph.entity_systems`
  * (ADR-0167: what its `knowledgeGraph@1` entity and fact writes may name),
  * `memoryTrees` its `permissions.memory.trees` (ADR-0256: the top-level
- * `/memories` trees its `memoryStore@1` may change). `discretion` is the
+ * `/memories` trees its `memoryStore@1` may change). `labels` carries the
  * kernel's label store: a `memoryStore@1` file keeps the labels of the turn
  * that wrote it (#2637).
  */
@@ -133,7 +135,7 @@ export function boundGraphService<T>(
   pluginId: string,
   entitySystems: readonly string[] = [],
   memoryTrees: readonly string[] = [],
-  discretion?: DiscretionPort,
+  labels?: PluginMemoryLabels,
 ): T {
   if (!BOUNDED_GRAPH_SERVICE_NAMES.has(name) || typeof service !== 'object' || service === null) {
     return service;
@@ -145,7 +147,7 @@ export function boundGraphService<T>(
     name,
     [...entitySystems].sort().join(','),
     [...memoryTrees].sort().join(','),
-    discretion ? 'labelled' : 'unlabelled',
+    labels ? `labelled:${portKey(labels.port)}:${labels.refuseOutsideTurn ? 'refuse' : 'read'}` : 'unlabelled',
   ].join('\u0000');
   let perService = wrapperCache.get(service);
   if (!perService) {
@@ -163,12 +165,24 @@ export function boundGraphService<T>(
           ? boundTopicClustering(pluginId)
           : name === ENTITY_REF_BUS_SERVICE_NAME
             ? boundEntityRefBus(service as unknown as EntityRefBus, pluginId)
-            : boundMemoryStore(service as unknown as MemoryStore, pluginId, memoryTrees, discretion);
+            : boundMemoryStore(service as unknown as MemoryStore, pluginId, memoryTrees, labels);
   perService.set(key, wrapped);
   return wrapped as T;
 }
 
 const wrapperCache = new WeakMap<object, Map<string, unknown>>();
+
+/** One number per label store: a wrapper never outlives the store it labels with. */
+const portKeys = new WeakMap<DiscretionPort, number>();
+let nextPortKey = 0;
+function portKey(port: DiscretionPort): number {
+  let key = portKeys.get(port);
+  if (key === undefined) {
+    key = ++nextPortKey;
+    portKeys.set(port, key);
+  }
+  return key;
+}
 
 // ---------------------------------------------------------------------------
 // Entity writes: the plugin's own entity systems (ADR-0167)
@@ -862,23 +876,67 @@ async function claimTree(store: MemoryStore, tree: string, pluginId: string): Pr
 }
 
 /**
+ * #2637 / ADR-0436 — a plugin that is not bundled read a memory file that
+ * keeps discretion labels while no turn carries discretion state (a job, a
+ * `/p/` route, `activate`): nothing could carry the labels on, so the read is
+ * refused (fail closed).
+ */
+export class LabelledMemoryOutsideTurnError extends MemoryPathError {
+  readonly code = 'memory.labelled_outside_turn';
+  constructor(pluginId: string) {
+    super(
+      `plugin '${pluginId}' may not read this memory file outside a turn: it keeps discretion labels ` +
+        'that only a turn can carry (#2637)',
+    );
+    this.name = 'LabelledMemoryOutsideTurnError';
+  }
+}
+
+/**
+ * #2637 — how a plugin's memory files are labelled: the kernel's label store,
+ * and whether a read of a labelled file outside a turn is refused
+ * ({@link refusesLabelledReadsOutsideTurn}).
+ */
+export interface PluginMemoryLabels {
+  readonly port: DiscretionPort;
+  readonly refuseOutsideTurn: boolean;
+}
+
+/**
+ * #2637 / ADR-0436 — the plugins whose read of a labelled memory file outside
+ * a turn (a job, a `/p/` route, `activate`) is refused: every plugin that is
+ * not a bundled module. A bundled module (`@idaria/fast-path` loads its
+ * shared files in `activate`) is the kernel's own code; its read is logged,
+ * labels no turn and answers nobody by itself.
+ */
+export function refusesLabelledReadsOutsideTurn(origin: 'bundled' | 'installed' | undefined): boolean {
+  return origin !== 'bundled';
+}
+
+/**
  * #2637 — what a plugin's files go through below the path check of
- * `memoryStore@1` and below the scoping of `ctx.memory`. With the
- * kernel's label store: the layer the agents' memory notes use, keyed by the
- * same physical path, so a note keeps the labels of the turn that wrote it
- * whichever side wrote or reads it. The labels name the turn's agent.
- * Without one (a context built without the discretion service): no file is
- * read or changed inside a labelled turn, because its labels could be
- * neither kept nor restored. Outside a labelled turn nothing changes.
+ * `memoryStore@1` and below the scoping of `ctx.memory`. With the kernel's
+ * label store: the layer the agents' memory notes use, keyed by the same
+ * physical path, so a note keeps the labels of the turn that wrote it
+ * whichever side wrote or reads it. The labels name the turn's agent, or the
+ * plugin where no agent turn runs. A read outside any turn with discretion
+ * state of a file that keeps labels is refused with `refuseOutsideTurn`
+ * ({@link LabelledMemoryOutsideTurnError}) and logged without (ADR-0436).
+ *
+ * Without a label store (a context built without the discretion service): no
+ * file is read or changed in a turn with discretion state, because its labels
+ * could be neither kept nor restored. Outside such a turn nothing is checked,
+ * since there is nothing to check against.
+ *
+ * Listings and existence checks are not labelled, as in the kernel's layer:
+ * they answer with paths, not contents (accepted, ADR-0019 scope).
  */
 export function labelledPluginMemory(
   store: MemoryStore,
   pluginId: string,
-  discretion: DiscretionPort | undefined,
+  labels: PluginMemoryLabels | undefined,
 ): MemoryStore {
-  if (discretion) {
-    return new LabelledMemoryStore(store, discretion, () => kernelTurnIdentity()?.agentSlug ?? pluginId);
-  }
+  if (labels) return labelledWithPort(store, pluginId, labels);
   const unlabelled = <A extends unknown[], R>(fn: (...args: A) => Promise<R>) =>
     (...args: A): Promise<R> => {
       if (currentDiscretion()) {
@@ -903,21 +961,81 @@ export function labelledPluginMemory(
   };
 }
 
+function labelledWithPort(store: MemoryStore, pluginId: string, labels: PluginMemoryLabels): MemoryStore {
+  const { port } = labels;
+  const labelled = new LabelledMemoryStore(store, port, () => kernelTurnIdentity()?.agentSlug ?? pluginId);
+  /** ADR-0436 — a read outside any turn with discretion state: refused for a
+   *  labelled file where the policy says so, logged where it does not. */
+  const outsideTurn = async (virtualPath: string): Promise<void> => {
+    if (currentDiscretion()) return;
+    const path = canonicalMemoryPath(virtualPath);
+    let labelCount: number;
+    try {
+      labelCount = (await port.labelsOf('memory_file', [path])).get(path)?.labels.length ?? 0;
+    } catch (err) {
+      if (!labels.refuseOutsideTurn) {
+        console.warn(`[discretion] plugin '${pluginId}' memory read outside a turn: label lookup failed — read (ADR-0436):`, err);
+        return;
+      }
+      console.error(`[discretion] plugin '${pluginId}' memory read outside a turn: label lookup failed — refused:`, err);
+      throw new LabelledMemoryOutsideTurnError(pluginId);
+    }
+    if (labelCount === 0) return;
+    if (!labels.refuseOutsideTurn) {
+      console.warn(`[discretion] bundled plugin '${pluginId}' read a labelled memory file outside a turn (ADR-0436)`);
+      return;
+    }
+    console.warn(`[discretion] plugin '${pluginId}' read a labelled memory file outside a turn — refused (ADR-0436)`);
+    throw new LabelledMemoryOutsideTurnError(pluginId);
+  };
+  return {
+    list: (p) => labelled.list(p),
+    fileExists: (p) => labelled.fileExists(p),
+    directoryExists: (p) => labelled.directoryExists(p),
+    readFile: async (p: string) => {
+      await outsideTurn(p);
+      return labelled.readFile(p);
+    },
+    createFile: (p, c) => labelled.createFile(p, c),
+    writeFile: (p, c) => labelled.writeFile(p, c),
+    delete: (p) => labelled.delete(p),
+    rename: (from, to) => labelled.rename(from, to),
+  };
+}
+
+/**
+ * #2637 — plugin trees that hold a channel's own routing state (Telegram's
+ * `pairings`: chat bindings, group members, speaker history, poll ids), not
+ * what a turn learned. A turn writes them (a poll it posts) and the channel
+ * reads them back outside any turn (the vote webhook), so they keep no
+ * discretion labels: labels there would only grow and refuse the channel its
+ * own state. Only the tree's single owner (ADR-0256) writes them; no file
+ * moves between such a tree and a labelled one.
+ */
+export const UNLABELLED_PLUGIN_TREES: ReadonlySet<string> = new Set(['pairings']);
+
 /**
  * The bounded `memoryStore@1`: `core` and the `_*` trees to read, the
  * plugin's own declared trees to read and change, nothing else. `trees` are
  * the plugin's `permissions.memory.trees`. A listing drops what it may not
  * show. Files carry discretion labels ({@link labelledPluginMemory}); the tree
- * owner records are the kernel's and stay unlabelled.
+ * owner records (the kernel's) and the channel state trees
+ * ({@link UNLABELLED_PLUGIN_TREES}) stay unlabelled.
  */
 export function boundMemoryStore(
   store: MemoryStore,
   pluginId: string,
   trees: readonly string[] = [],
-  discretion?: DiscretionPort,
+  labels?: PluginMemoryLabels,
 ): MemoryStore {
   const ownTrees = memoryTreesFor(pluginId, trees);
-  const files = labelledPluginMemory(store, pluginId, discretion);
+  const labelledFiles = labelledPluginMemory(store, pluginId, labels);
+  const unlabelledTree = (path: string): boolean => {
+    const top = segments(path)[0]?.toLowerCase();
+    return top !== undefined && UNLABELLED_PLUGIN_TREES.has(top);
+  };
+  /** The layer a checked path goes through (#2637). */
+  const files = (path: string): MemoryStore => (unlabelledTree(path) ? store : labelledFiles);
   const confirmed = new Set<string>();
   type Access = 'read' | 'read-tree' | 'write';
   const refuse = (path: string, access: Access): never => {
@@ -961,17 +1079,39 @@ export function boundMemoryStore(
   };
   return Object.freeze({
     async list(virtualPath: string): Promise<MemoryEntry[]> {
-      const entries = await files.list(await check(virtualPath, 'read'));
+      const entries = await store.list(await check(virtualPath, 'read'));
       return entries.filter(listable);
     },
-    fileExists: async (p: string) => files.fileExists(await check(p, 'read-tree')),
-    directoryExists: async (p: string) => files.directoryExists(await check(p, 'read')),
-    readFile: async (p: string) => files.readFile(await check(p, 'read-tree')),
-    createFile: async (p: string, content: string) => files.createFile(await check(p, 'write'), content),
-    writeFile: async (p: string, content: string) => files.writeFile(await check(p, 'write'), content),
-    delete: async (p: string) => files.delete(await check(p, 'write')),
-    rename: async (from: string, to: string) =>
-      files.rename(await check(from, 'write'), await check(to, 'write')),
+    fileExists: async (p: string) => store.fileExists(await check(p, 'read-tree')),
+    directoryExists: async (p: string) => store.directoryExists(await check(p, 'read')),
+    readFile: async (p: string) => {
+      const path = await check(p, 'read-tree');
+      return files(path).readFile(path);
+    },
+    createFile: async (p: string, content: string) => {
+      const path = await check(p, 'write');
+      return files(path).createFile(path, content);
+    },
+    writeFile: async (p: string, content: string) => {
+      const path = await check(p, 'write');
+      return files(path).writeFile(path, content);
+    },
+    delete: async (p: string) => {
+      const path = await check(p, 'write');
+      return files(path).delete(path);
+    },
+    async rename(from: string, to: string): Promise<void> {
+      const source = await check(from, 'write');
+      const target = await check(to, 'write');
+      // A file never leaves an unlabelled tree for a labelled one or back:
+      // it would arrive without the labels of what it holds.
+      if (unlabelledTree(source) !== unlabelledTree(target)) {
+        throw new MemoryPathError(
+          `plugin '${pluginId}' may not move files between a channel state tree and another tree (#2637)`,
+        );
+      }
+      return files(source).rename(source, target);
+    },
   } satisfies MemoryStore);
 }
 

@@ -114,7 +114,9 @@ Grenzen wie für `integration` (dort ausführlicher):
 - **`memoryStore@1` (ADR-0256):** liest `core` und `_*`, ändert nur Bäume aus
   `permissions.memory.trees` (im Manifest standardmäßig `[]`). Das erste Plugin,
   das einen Baum benutzt, besitzt ihn. Eine Datei behält die Diskretions-Labels
-  des Turns, der sie schrieb; wer sie liest, trägt sie (#2637).
+  des Turns, der sie schrieb; wer sie liest, trägt sie (#2637). Außerhalb eines
+  Turns wirft das Lesen einer gelabelten Datei `MemoryPathError`
+  (`memory.labelled_outside_turn`, ADR 0436).
 - **`directoryPeople@1` (ADR-0416):** `optional_requires: [directoryPeople@^1]`
   plus `permissions.directory: { resolve: [email] }`; bestätigt Adressen, listet
   nichts, Antwort nur Ids. Absender des Turns über `currentTurnPerson()`.

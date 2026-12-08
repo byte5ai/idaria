@@ -25,9 +25,11 @@
  *
  * Outside a labelled turn (background jobs, durable-rule hooks) writes record
  * nothing and reads add nothing. Plugins reach the same layer below their
- * bounded `memoryStore@1` (#2637), with the turn's agent named per write. Kernel-internal trees that are read across
- * rooms (the members index) must not go through this store: the binder gets
- * the undecorated store for them.
+ * bounded `memoryStore@1` and `ctx.memory` (#2637), with the turn's agent
+ * named per write (the plugin's id where no agent turn runs); there a read
+ * outside a turn is refused for a labelled file. Kernel-internal trees that
+ * are read across rooms (the members index) must not go through this store:
+ * the binder gets the undecorated store for them.
  */
 
 import { appendToMemoryFile, type MemoryEntry, type MemoryStore } from '@idaria/plugin-api';

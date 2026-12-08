@@ -1295,7 +1295,7 @@ export * from './discretion/toolFlow.js';
 export * from './discretion/labelledProcessMemory.js';
 export * from './discretion/bulkPromotionGate.js';
 // #1881 — a deleted agent's memory moves with its discretion labels.
-export { LabelledMemoryStore } from './discretion/labelledMemoryStore.js';
+export { LabelledMemoryStore, canonicalMemoryPath } from './discretion/labelledMemoryStore.js';
 
 // #1983 / #1987 — stored form of transcript entries (marker + chunking).
 export {

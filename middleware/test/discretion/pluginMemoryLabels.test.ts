@@ -7,8 +7,12 @@
  *    the agent's own memory layer, carries them and may not answer the room;
  *  - the same for `ctx.memory`, the plugin's scoped memory over the same store;
  *  - a refused path records nothing, the tree owner record stays unlabelled;
- *  - without the kernel's label store no file is read or changed in a
- *    labelled turn (fail closed); outside a labelled turn nothing changes.
+ *  - without the kernel's label store no file is read or changed in a turn
+ *    with discretion state (fail closed); outside one nothing changes;
+ *  - outside a turn a labelled file is not read by a plugin the policy
+ *    refuses (every non-bundled one); an unlabelled file still is;
+ *  - the channel state tree `pairings` keeps no labels, and no file moves
+ *    between it and a labelled tree.
  */
 
 import assert from 'node:assert/strict';
@@ -32,7 +36,12 @@ import {
   type LabelSet,
   type LabelSubjectKind,
 } from '@idaria/orchestrator';
-import { boundGraphService, labelledPluginMemory } from '../../src/platform/boundedGraphServices.js';
+import {
+  LabelledMemoryOutsideTurnError,
+  boundGraphService,
+  labelledPluginMemory,
+  refusesLabelledReadsOutsideTurn,
+} from '../../src/platform/boundedGraphServices.js';
 import { createMemoryAccessor } from '../../src/platform/memoryAccessor.js';
 import { inKernelAgentTurn } from '../_helpers/kernelAgentTurn.js';
 
@@ -74,8 +83,8 @@ function inTurn<T>(contextKey: string, readers: ReturnType<typeof readersOf>, in
 const hasHrContext = (labels: LabelSet | undefined): boolean =>
   labels?.labels.some((l) => l.kind === 'context' && l.key === HR_DM) ?? false;
 
-function pluginStore(raw: MemoryStore, port: DiscretionPort | undefined): MemoryStore {
-  return boundGraphService('memoryStore', raw, PLUGIN, [], ['notes'], port);
+function pluginStore(raw: MemoryStore, port: DiscretionPort | undefined, refuseOutsideTurn = false): MemoryStore {
+  return boundGraphService('memoryStore', raw, PLUGIN, [], ['notes'], port ? { port, refuseOutsideTurn } : undefined);
 }
 
 describe('#2637 · plugin writes through memoryStore@1 keep the turn\'s labels', () => {
@@ -172,13 +181,97 @@ describe('#2637 · plugin writes through memoryStore@1 keep the turn\'s labels',
   });
 });
 
+describe('#2637 · labelled files outside a turn', () => {
+  it('a refusing plugin may not read a labelled file outside a turn; an unlabelled one it may', async () => {
+    const { port } = fakePort();
+    const raw = new InMemoryMemoryStore();
+    const store = pluginStore(raw, port, true);
+    await inTurn(HR_DM, hrReaders, unionLabels([hrSource]), () => store.writeFile('/memories/notes/hr.md', 'HR'));
+    await store.writeFile('/memories/notes/free.md', 'free');
+    await assert.rejects(store.readFile('/memories/notes/hr.md'), (err: unknown) => {
+      assert.ok(err instanceof LabelledMemoryOutsideTurnError);
+      assert.ok(err instanceof MemoryPathError, 'plugins catching MemoryPathError keep working');
+      assert.equal(err.code, 'memory.labelled_outside_turn');
+      assert.doesNotMatch(err.message, /hr\.md/, 'the error names no path');
+      return true;
+    });
+    assert.equal(await store.readFile('/memories/notes/free.md'), 'free');
+    // Inside a turn the same file is read and labels the turn.
+    await inTurn(SALES, salesReaders, undefined, async () => {
+      assert.equal(await store.readFile('/memories/notes/hr.md'), 'HR');
+      assert.ok(hasHrContext(currentTurnLabels()));
+    });
+  });
+
+  it('a failed label lookup outside a turn refuses the read', async () => {
+    const { port } = fakePort();
+    const raw = new InMemoryMemoryStore();
+    await raw.createFile('/memories/notes/x.md', 'x');
+    const broken: DiscretionPort = { ...port, labelsOf: async () => Promise.reject(new Error('db down')) };
+    await assert.rejects(pluginStore(raw, broken, true).readFile('/memories/notes/x.md'), LabelledMemoryOutsideTurnError);
+  });
+
+  it('a plugin the policy does not refuse reads a labelled file outside a turn, logged', async (t) => {
+    const { port } = fakePort();
+    const raw = new InMemoryMemoryStore();
+    const store = pluginStore(raw, port, false);
+    await inTurn(HR_DM, hrReaders, undefined, () => store.writeFile('/memories/notes/hr.md', 'HR'));
+    const warn = t.mock.method(console, 'warn', () => undefined);
+    assert.equal(await store.readFile('/memories/notes/hr.md'), 'HR');
+    assert.ok(
+      warn.mock.calls.some((c) => String(c.arguments[0]).includes('ADR-0436')),
+      'the bundled read is logged',
+    );
+  });
+
+  it('the policy refuses every plugin that is not bundled', () => {
+    assert.equal(refusesLabelledReadsOutsideTurn('installed'), true);
+    assert.equal(refusesLabelledReadsOutsideTurn(undefined), true);
+    assert.equal(refusesLabelledReadsOutsideTurn('bundled'), false);
+  });
+});
+
+describe('#2637 · the channel state tree keeps no labels', () => {
+  const TELEGRAM = '@idaria/channel-telegram';
+  const telegramStore = (raw: MemoryStore, port: DiscretionPort) =>
+    boundGraphService('memoryStore', raw, TELEGRAM, [], ['pairings', 'notes'], { port, refuseOutsideTurn: true });
+
+  it('a poll id written in a turn is read back by the vote webhook outside a turn', async () => {
+    const { port, stored } = fakePort();
+    const raw = new InMemoryMemoryStore();
+    const store = telegramStore(raw, port);
+    await inTurn(HR_DM, hrReaders, unionLabels([hrSource]), () =>
+      store.writeFile('/memories/pairings/polls/p1.json', '{"pollId":"p1"}'),
+    );
+    assert.equal(stored.size, 0, 'no labels on channel state');
+    assert.equal(await store.readFile('/memories/pairings/polls/p1.json'), '{"pollId":"p1"}');
+    await inTurn(SALES, salesReaders, undefined, async () => {
+      await store.readFile('/memories/pairings/polls/p1.json');
+      assert.equal(currentTurnLabels().labels.length, 0, 'reading channel state labels no turn');
+    });
+  });
+
+  it('no file moves between the channel state tree and a labelled tree', async () => {
+    const { port } = fakePort();
+    const raw = new InMemoryMemoryStore();
+    const store = telegramStore(raw, port);
+    await inTurn(HR_DM, hrReaders, unionLabels([hrSource]), () => store.writeFile('/memories/notes/hr.md', 'HR'));
+    await store.writeFile('/memories/pairings/dm/1.json', '{}');
+    await assert.rejects(store.rename('/memories/notes/hr.md', '/memories/pairings/dm/hr.json'), MemoryPathError);
+    await assert.rejects(store.rename('/memories/pairings/dm/1.json', '/memories/notes/1.json'), MemoryPathError);
+    await store.rename('/memories/pairings/dm/1.json', '/memories/pairings/dm/2.json');
+    assert.equal(await raw.fileExists('/memories/pairings/dm/2.json'), true);
+    assert.equal(await raw.fileExists('/memories/pairings/dm/hr.json'), false);
+  });
+});
+
 describe('#2637 · ctx.memory keeps the turn\'s labels', () => {
   it('a plugin note written in the HR 1:1 is not readable by the sales room', async () => {
     const { port, stored } = fakePort();
     const raw = new InMemoryMemoryStore();
     const memory = createMemoryAccessor({
       pluginId: PLUGIN,
-      store: labelledPluginMemory(raw, PLUGIN, port),
+      store: labelledPluginMemory(raw, PLUGIN, { port, refuseOutsideTurn: true }),
       resolveAgentSlug: () => 'mira',
     });
     await inTurn(HR_DM, hrReaders, undefined, () => memory.writeFile('leave.md', 'P leaves'));
