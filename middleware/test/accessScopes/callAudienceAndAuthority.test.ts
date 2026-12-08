@@ -96,9 +96,12 @@ void describe('ADR 0424 — whom a turn’s tool calls are for', () => {
   });
 
   void it('names the web account, the 1:1 sender and an API key run', async () => {
+    // The turn's user id is the session's User-Cluster id; the account is the
+    // `users.id` the chat route stated (`sessionAccountId`).
     const web = callAudienceForTurn({
       input: { userMessage: 'q', userId: 'kg-1', origin: { channelType: 'http', scope: { kind: 'personal', userId: 'kg-1' } } } as unknown as ChatTurnInput,
-      accountUserId: ACCOUNT,
+      accountUserId: 'kg-1',
+      sessionAccountId: ACCOUNT,
       routedPrincipal: 'user:a@example.com',
     });
     assert.deepEqual(web.kind === 'readers' ? await web.readers() : undefined, [{ accountUserId: ACCOUNT, principal: 'user:a@example.com' }]);

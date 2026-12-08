@@ -21,6 +21,8 @@ import { SYSTEM_SPEAKER, type AgentSpeaker, type SystemNotice } from '@idaria/pl
 import {
   MAX_STEER_LENGTH,
   isTurnTimeZone,
+  runAsWebSessionAccount,
+  runGeneratorAsWebSessionAccount,
   steeringBus,
   today,
   turnContext,
@@ -234,6 +236,19 @@ function webTurnOrigin(req: Request): { origin?: ReturnType<typeof webAccountOri
   const id = req.session?.idaria_user_id;
   if (!id || !USER_ID_RE.test(id)) return {};
   return { origin: webAccountOrigin(id) };
+}
+
+const ACCOUNT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * ADR 0424 §4 — the account (`users.id`, claim `uid`) the session was minted
+ * for. The turn's reader for access scopes: an administrator when it is active
+ * and stands. Not `idaria_user_id` (the User-Cluster id `webTurnOrigin` uses),
+ * which names no account. Absent without such a claim: no administrator.
+ */
+function webSessionAccountOf(req: Request): string | undefined {
+  const uid = req.session?.uid;
+  return typeof uid === 'string' && ACCOUNT_ID_RE.test(uid) ? uid : undefined;
 }
 
 /**
@@ -701,7 +716,7 @@ export function createChatRouter(
         httpRoutineContext(req, parsed.data, effectiveSlug),
         () =>
           turnContext.run(chatTurnContext(req, sessionScope, uploads.stored), () =>
-            chat.chat({
+            runAsWebSessionAccount(webSessionAccountOf(req), () => chat.chat({
               userMessage: uploads.userMessage,
               ...uploadTurnFields(uploads.stored),
               sessionScope,
@@ -712,7 +727,7 @@ export function createChatRouter(
               ...(parsed.data.answerVerbosity
                 ? { answerVerbosity: parsed.data.answerVerbosity }
                 : {}),
-            }),
+            })),
           ),
       );
       // OM-100b: a turn that came back is the only proof the runtime works.
@@ -993,7 +1008,7 @@ export function createChatRouter(
       const iterator = turnContext.runGenerator(
         chatTurnContext(req, resolveScope(parsed.data, req), uploads.stored),
         () =>
-          chat.chatStream(
+          runGeneratorAsWebSessionAccount(webSessionAccountOf(req), () => chat.chatStream(
             {
               userMessage: uploads.userMessage,
               ...uploadTurnFields(uploads.stored),
@@ -1007,7 +1022,7 @@ export function createChatRouter(
                 : {}),
             },
             observer,
-          ),
+          )),
       );
       // Keep draining the generator even after the client disconnects so the
       // orchestrator's 'done' path fires — that's where sessionLogger.log()

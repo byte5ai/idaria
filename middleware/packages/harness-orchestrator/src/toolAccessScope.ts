@@ -22,6 +22,7 @@ import type { AccessScopeHolding, AccessScopeRefusalReason, NativeToolHandler } 
 
 import type { CallAudience, ReaderIdentity, RunOriginator, UnattendedRunKind } from './callAudience.js';
 import { currentAgentTurnAccess, turnContext } from './turnContext.js';
+import { runGeneratorInStore } from './generatorInStore.js';
 import { accessScopeLabelCapability, type LabelSet } from './discretion/labels.js';
 import { addTurnLabels } from './discretion/turnLabels.js';
 import type { AccessScopeAllowance } from './discretion/flowRule.js';
@@ -94,6 +95,36 @@ export function runWithCallAudience<T>(audience: CallAudience, fn: () => T): T {
 /** The audience a run entry point stated around the current call, if any. */
 export function statedRunAudience(): CallAudience | undefined {
   return runAudiences.getStore();
+}
+
+/**
+ * ADR 0424 §4 — the account (`users.id`, session claim `uid`) a web session
+ * was minted for, stated by the kernel's web chat routes around the turn they
+ * start. A web chat turn's reader is this account: an administrator when it is
+ * active and stands. The turn's own user id is the session's User-Cluster id
+ * (`idaria_user_id`), another namespace that names no account. Module-private,
+ * like {@link runAudiences}: not part of the turn scope plugins read.
+ */
+const webSessionAccounts = new AsyncLocalStorage<string>();
+
+/** Kernel web chat routes only: run `fn` for the session's account. A
+ *  session that names no account states none (an empty value), so nothing
+ *  from an enclosing scope carries over. */
+export function runAsWebSessionAccount<T>(accountId: string | undefined, fn: () => T): T {
+  return webSessionAccounts.run(accountId ?? '', fn);
+}
+
+/** {@link runAsWebSessionAccount} for a stream: every step runs with it. */
+export function runGeneratorAsWebSessionAccount<T>(
+  accountId: string | undefined,
+  make: () => AsyncIterable<T>,
+): AsyncGenerator<T> {
+  return runGeneratorInStore(webSessionAccounts, accountId ?? '', make);
+}
+
+/** The web session's account stated around the current turn, if any. */
+export function currentWebSessionAccount(): string | undefined {
+  return webSessionAccounts.getStore() || undefined;
 }
 
 /** Whom the current call is for, by the kernel's records; `undefined`: nobody. */

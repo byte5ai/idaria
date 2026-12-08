@@ -106,7 +106,7 @@ import type { BoundTurnMemory, MemoryBinder } from './memoryBinder.js';
 import { memoryIndexHint, prefetchMemoryIndex } from './memoryIndexPrefetch.js';
 import { buildToolCallContext, currentToolCallContext } from './toolCallContext.js';
 import type { CallAudience } from './callAudience.js';
-import { statedRunAudience } from './toolAccessScope.js';
+import { currentWebSessionAccount, statedRunAudience } from './toolAccessScope.js';
 import { callAudienceForTurn } from './turnCallAudience.js';
 import type { ChatParticipant } from './chatParticipants.js';
 import { currentRoutedSender } from './routing/routedSender.js';
@@ -6175,9 +6175,12 @@ export class Orchestrator {
     // consultation broker, from the kernel's record (never the turn scope).
     const stated = statedRunAudience();
     const routed = currentRoutedSender();
+    // ADR 0424 §4 — the web reader's account, from the kernel's chat route.
+    const sessionAccountId = currentWebSessionAccount();
     return callAudienceForTurn({
       input,
       ...(accountUserId ? { accountUserId } : {}),
+      ...(sessionAccountId ? { sessionAccountId } : {}),
       ...(routed?.principal ? { routedPrincipal: routed.principal } : {}),
       ...(parent?.chatParticipants ? { participants: parent.chatParticipants } : {}),
       ...(stated ? { stated } : {}),
