@@ -6043,7 +6043,10 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
   (`ACCESS_SCOPE_TOOL_REFUSAL`), Grund ins Server-Log.
 - **Für wen** (`callAudience.ts`, `turnCallAudience.ts`): beim Öffnen des
   Agent-Turns (`openAgentTurn(…, callAudience)`, CLI: `publishAgentTurnAccess`)
-  — Web-Konto; 1:1-Absender (Direkt-Chat oder persönlicher Scope, nie ein
+  — Web-Konto = `users.id` aus dem Session-Claim `uid`, von `/api/chat` und
+  `/api/chat/stream` modulprivat angegeben (`runAsWebSessionAccount`, gebunden an
+  die Cluster-Id `idaria_user_id` des Turns; nie die Cluster-Id selbst, sie nennt
+  kein Konto); 1:1-Absender (Direkt-Chat oder persönlicher Scope, nie ein
   Gespräch vom Typ `group`); sonst das vollständige Roster (`completeRoster`),
   je Aufruf neu gelesen; Entra-Ids nur in exakter GUID-Form; Konsultation erbt;
   API-Key-Turn = unbeaufsichtigt `api_key`. Einstiegspunkte geben ihren Lauf an (`runWithCallAudience`):
@@ -8585,6 +8588,9 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   wird: Turn-Scope (Labels) beim Workflow-Drive festlegen, heute läuft er nur
   außerhalb des Agent-Turns. (11) `rawModelServiceAccess` in `pluginContext.ts`
   entscheidet „gebündelt“ noch per `isBundledId` statt per `origin`.
+  (12) Altbestand v0.302.0 bis v0.304.1: Routinen und Trigger, die in dieser Zeit im
+  Web-Chat angelegt wurden, tragen als Urheber die Cluster-Id statt `users.id`
+  (`originator.accountUserId`) und halten keinen Scope, bis sie neu angelegt werden.
   Eigene ADRs später: Entra-Gruppen als Inhaber-Quelle, Konten ohne Administratorrechte,
   Leser für geplante Läufe.
 - **User-Purge reicht in Plugin-Daten (ADR 0426) — Reste:** (1) K5 (Verknüpfung mit ADR 0425) ist

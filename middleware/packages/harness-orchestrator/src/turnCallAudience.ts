@@ -8,7 +8,9 @@
  *     consultation broker from the kernel's record of that turn.
  *  3. A call with an API key (the public API channel): an unattended run
  *     whose originator is the key's owner.
- *  4. A web chat turn: its account.
+ *  4. A web chat turn: its account, the `users.id` the session was minted for
+ *     (`sessionAccount`, bound to the turn's User-Cluster id), never the
+ *     cluster id itself.
  *  5. A channel turn: the sender in a one-to-one chat, else everyone the
  *     conversation's roster lists, read again at every call.
  *  6. Anything else: readers that cannot be established, so nothing is held.
@@ -17,6 +19,7 @@
 import type { ChatTurnInput } from '@idaria/channel-sdk';
 
 import type { CallAudience, ReaderIdentity } from './callAudience.js';
+import type { WebSessionAccount } from './toolAccessScope.js';
 import type { ChatParticipantsProvider } from './chatParticipants.js';
 import { turnChannelKind } from './resolveTurnOwnerIdentity.js';
 import { participantRoutingPrincipal } from './turnReaders.js';
@@ -24,8 +27,15 @@ import { isWebAccountTurn } from './webAccountOrigin.js';
 
 export interface TurnCallAudienceInput {
   readonly input: ChatTurnInput;
-  /** The account the turn speaks for (`turnAccountUserId`). */
+  /** The account the turn speaks for (`turnAccountUserId`). On a web turn
+   *  this is the session's User-Cluster id (`idaria_user_id`), which names
+   *  no `users` row; only its presence counts here. */
   readonly accountUserId?: string;
+  /** ADR 0424 §4 — the web session's account as the kernel's chat route
+   *  stated it (`currentWebSessionAccount`). Used only when its cluster id is
+   *  the turn's user id. Absent or another turn's: the web reader is named by
+   *  their principal only and is no administrator. */
+  readonly sessionAccount?: WebSessionAccount;
   /** The routing principal the management layer routed the turn by. */
   readonly routedPrincipal?: string;
   /** The conversation's roster, when the channel installed one. */
@@ -96,8 +106,9 @@ export function callAudienceForTurn(opts: TurnCallAudienceInput): CallAudience {
 
   if (isWebAccountTurn(input)) {
     if (!opts.accountUserId) return NOBODY;
+    const account = opts.sessionAccount?.clusterId === input.userId ? opts.sessionAccount.accountId : undefined;
     const reader: ReaderIdentity = {
-      accountUserId: opts.accountUserId,
+      ...(account ? { accountUserId: account } : {}),
       ...(opts.routedPrincipal ? { principal: opts.routedPrincipal } : {}),
     };
     return { kind: 'readers', readers: () => Promise.resolve([reader]), sender: reader };
