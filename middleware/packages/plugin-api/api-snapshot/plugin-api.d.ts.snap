@@ -1,6 +1,122 @@
 // Golden API snapshot for @idaria/plugin-api — generated, do not hand-edit.
 // Regenerate deliberately: npm run api:update -w packages/plugin-api
 
+// ===== accessScopes.d.ts =====
+export declare const ACCESS_SCOPE_ID_PATTERN: RegExp;
+export declare const ACCESS_SCOPE_ID_MAX_LENGTH = 64;
+export declare const ACCESS_SCOPES_MAX_DECLARED = 16;
+export declare const ACCESS_SCOPE_LABEL_MAX_LENGTH = 80;
+export declare const ACCESS_SCOPE_REASON_MAX_LENGTH = 400;
+export declare const ACCESS_SCOPE_CAPABILITY_PREFIX = "scope:";
+export declare const ACCESS_SCOPE_REQUIRED_CODE = "access.scope_required";
+export declare const ACCESS_SCOPE_REQUIRED_STATUS = 403;
+export declare const ROUTE_CALLER_REQUEST_KEY = "idariaCaller";
+export type AccessScopeText = string | Readonly<Record<string, string>>;
+export interface AccessScopeDeclaration {
+readonly id: string;
+readonly label: AccessScopeText;
+readonly reason: AccessScopeText;
+}
+export interface DeclaredAccessScope {
+readonly id: string;
+readonly label: Readonly<Record<string, string>>;
+readonly reason: Readonly<Record<string, string>>;
+}
+export type AccessScopeDeclarationProblem =
+'not_a_list'
+| 'not_an_entry'
+| 'invalid_id'
+| 'duplicate_id'
+| 'invalid_label'
+| 'invalid_reason'
+| 'too_many';
+export interface RejectedAccessScope {
+readonly index: number;
+readonly id?: string;
+readonly problem: AccessScopeDeclarationProblem;
+}
+export interface ParsedAccessScopes {
+readonly scopes: readonly DeclaredAccessScope[];
+readonly rejected: readonly RejectedAccessScope[];
+}
+export declare function isAccessScopeId(id: unknown): id is string;
+export declare function parseAccessScopesDeclaration(raw: unknown): ParsedAccessScopes;
+export declare function accessScopeCapability(pluginId: string, scopeId: string): string;
+export declare function parseAccessScopeCapability(capability: string): {
+readonly pluginId: string;
+readonly scopeId: string;
+} | undefined;
+export type RouteCallerKind = 'session' | 'teams-sso';
+export type AccessScopeHolding = 'binding' | 'administrator';
+export interface HeldAccessScope {
+readonly id: string;
+readonly via: AccessScopeHolding;
+}
+export interface RouteCaller {
+readonly kind: RouteCallerKind;
+readonly principal?: string;
+readonly administrator: boolean;
+readonly scopes: readonly HeldAccessScope[];
+}
+export declare function readRouteCaller(req: unknown): RouteCaller | undefined;
+export type RouteScopeRefusal =
+'no_caller'
+| 'not_held';
+export declare class AccessScopeRequiredError extends Error {
+readonly status = 403;
+readonly code = "access.scope_required";
+readonly refusal: RouteScopeRefusal;
+readonly scopeId: string;
+constructor(scopeId: string, refusal: RouteScopeRefusal);
+toResponseBody(): {
+readonly code: string;
+readonly message: string;
+};
+}
+export declare function requireRouteScope(req: unknown, scopeId: string): RouteCaller;
+export interface RouteScopeGuardResponse {
+status(code: number): {
+json(body: unknown): unknown;
+};
+}
+export declare function routeScopeGuard(scopeId: string): (req: unknown, res: RouteScopeGuardResponse, next: (err?: unknown) => void) => void;
+export type AccessScopeRefusalReason =
+'unknown_scope'
+| 'no_caller'
+| 'unattributed'
+| 'no_originator'
+| 'not_held'
+| 'unavailable';
+export type UnattendedRunKind =
+'schedule'
+| 'trigger'
+| 'workflow'
+| 'api_key';
+export type RouteScopeCheck = {
+readonly outcome: 'held';
+readonly via: AccessScopeHolding;
+} | {
+readonly outcome: 'refused';
+readonly reason: AccessScopeRefusalReason;
+};
+export type TurnScopeCheck =
+{
+readonly outcome: 'held';
+readonly by: 'readers';
+}
+| {
+readonly outcome: 'held';
+readonly by: 'originator';
+readonly run: UnattendedRunKind;
+} | {
+readonly outcome: 'refused';
+readonly reason: AccessScopeRefusalReason;
+};
+export interface AccessScopesAccessor {
+routeCallerHolds(req: unknown, scopeId: string): Promise<RouteScopeCheck>;
+turnAudienceHolds(scopeId: string): Promise<TurnScopeCheck>;
+}
+
 // ===== agentDirectory.d.ts =====
 export declare const AGENT_DIRECTORY_SERVICE_NAME = "agentDirectory";
 export interface AgentDirectoryRequest {
@@ -1398,6 +1514,7 @@ export * from './operatorDirectSend.js';
 export * from './turnUploads.js';
 export * from './directoryPeople.js';
 export * from './workflowActionResult.js';
+export * from './accessScopes.js';
 
 // ===== knowledgeGraph.d.ts =====
 import type { EntityRef } from './entityRef.js';
@@ -2715,6 +2832,7 @@ import type { Socket } from 'node:net';
 import type { ToolPIIField } from './piiAnnotation.js';
 import type { WriteCapability } from './writeCapabilities.js';
 import type { NativeToolOutput } from './nativeToolResult.js';
+import type { AccessScopesAccessor } from './accessScopes.js';
 import type { EntityCapturedTurnsHit, EntityCapturedTurnsOptions, EntityIngest, EntityIngestResult, FactIngest, FactIngestResult, GraphNode, GraphStats, SearchTurnsOptions, TurnSearchHit } from './knowledgeGraph.js';
 export interface PluginContext {
 readonly agentId: string;
@@ -2741,6 +2859,7 @@ readonly mcp?: McpAccessor;
 readonly flows?: FlowsAccessor;
 readonly oauthTokens?: OAuthTokensAccessor;
 readonly operatorAuth?: OperatorAuthAccessor;
+readonly accessScopes?: AccessScopesAccessor;
 readonly status: StatusAccessor;
 log(...args: unknown[]): void;
 }
@@ -2871,6 +2990,7 @@ readonly promptDoc?: string;
 readonly attachmentSink?: NativeToolAttachmentSink;
 readonly writeCapabilities?: readonly WriteCapability[];
 readonly piiFields?: readonly ToolPIIField[];
+readonly accessScope?: string;
 readonly sideEffects?: 'read' | 'write' | 'none';
 readonly isAvailable?: () => boolean;
 }
@@ -2886,6 +3006,7 @@ export interface RouteRegisterOptions {
 readonly auth?: RouteAuthMode;
 readonly body?: RouteBodyMode;
 readonly bodyLimit?: string;
+readonly scope?: string;
 }
 export interface RoutesAccessor {
 register(prefix: string, router: unknown, options?: RouteRegisterOptions): () => void;
