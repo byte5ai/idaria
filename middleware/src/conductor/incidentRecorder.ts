@@ -1,14 +1,14 @@
 import type { ConductorIncidentStore } from './incidentStore.js';
 import { startFailedError, type ConductorRunError } from './runError.js';
+import type { ConductorRun } from './runStore.js';
+import type { ConductorSchedule } from './scheduleStore.js';
+import type { ConductorWorkflowStore } from './workflowStore.js';
 
 interface StepFailureLike {
   stepId: string | null;
   actionId: string | null;
   error: ConductorRunError;
 }
-import type { ConductorRun } from './runStore.js';
-import type { ConductorSchedule } from './scheduleStore.js';
-import type { ConductorWorkflowStore } from './workflowStore.js';
 
 /**
  * ADR 0419 — turns run outcomes into workflow incidents.

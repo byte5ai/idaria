@@ -6,6 +6,7 @@ import { turnFailureDetail } from '@idaria/orchestrator';
 import { redactSecrets } from '../services/secretRedaction.js';
 import { redactProviderInternals } from '../services/providerInternalsRedaction.js';
 import { looksLikeForeignFailureText } from '../channels/channelErrorText.js';
+import type { McpActionFailureStatus } from './mcpActionInvoker.js';
 
 /**
  * #1699 — why a run (or a recovered step) did not complete normally.
@@ -44,8 +45,11 @@ export type ConductorRunErrorCode =
   // status, ADR 0206; the action's kind), never parsed out of its text.
   /** The service wants a (new) sign-in: an MCP `auth_required` (expired or revoked token). */
   | 'action_auth_required'
-  /** The service could not be reached or did not answer (MCP `failed`, `outcome_unknown`). */
+  /** The service could not be reached (MCP `failed`, a client throw without a status). */
   | 'action_unreachable'
+  /** The request reached the service but no answer came back (MCP `outcome_unknown`):
+   *  it may have taken effect. Retrying it is safe only for an idempotent action. */
+  | 'action_outcome_unknown'
   /** The call was refused before it reached the service: server disabled, missing, not
    *  service-delegated, blocked by policy, or it asked for input a run cannot give. */
   | 'action_refused'
@@ -84,6 +88,7 @@ const RUN_ERROR_CODES: Record<ConductorRunErrorCode, true> = {
   // actions (ADR 0419)
   action_auth_required: true,
   action_unreachable: true,
+  action_outcome_unknown: true,
   action_refused: true,
   action_tool_error: true,
   action_plugin_error: true,
@@ -137,6 +142,7 @@ const RUN_ERROR_CATEGORIES: Record<ConductorRunErrorCode, ConductorRunErrorCateg
   max_steps_exceeded: 'workflow',
   action_auth_required: 'auth',
   action_unreachable: 'unreachable',
+  action_outcome_unknown: 'unreachable',
   action_refused: 'refused',
   action_tool_error: 'service',
   action_plugin_error: 'plugin',
@@ -241,29 +247,35 @@ export function runError(
 
 /** A scheduled start that failed before any run row existed (ADR 0419). */
 export function startFailedError(err: unknown, detail?: JsonObject): ConductorRunError {
-  const raw = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-  return runError('start_failed', `scheduled start failed: ${raw}`, detail);
+  return {
+    code: 'start_failed',
+    message: boundActionMessage(thrownMessage(err), 'start_failed'),
+    ...(detail ? { detail } : {}),
+  };
 }
 
 /**
  * The status an MCP action's failure carries (ADR 0206), read structurally from
  * the thrown value: `McpActionError` lives in `mcpActionInvoker.ts`, which the
  * executor must not import (same reason `StepTimeoutError` is told apart by name).
+ * Only a status this build maps counts; anything else is no status.
  */
-function mcpActionStatus(err: unknown): string | null {
+function mcpActionStatus(err: unknown): McpActionFailureStatus | null {
   try {
     if (!(err instanceof Error) || err.name !== 'McpActionError') return null;
     const status = (err as Error & { mcpStatus?: unknown }).mcpStatus;
-    return typeof status === 'string' ? status : null;
+    return typeof status === 'string' && Object.hasOwn(MCP_STATUS_CODES, status)
+      ? (status as McpActionFailureStatus)
+      : null;
   } catch {
     return null;
   }
 }
 
-const MCP_STATUS_CODES: Readonly<Record<string, ConductorRunErrorCode>> = {
+const MCP_STATUS_CODES: Readonly<Record<McpActionFailureStatus, ConductorRunErrorCode>> = {
   auth_required: 'action_auth_required',
   failed: 'action_unreachable',
-  outcome_unknown: 'action_unreachable',
+  outcome_unknown: 'action_outcome_unknown',
   tool_error: 'action_tool_error',
   blocked: 'action_refused',
   input_required: 'action_refused',
@@ -277,26 +289,31 @@ const PLUGIN_ACTION_CODES: Readonly<Record<ConductorActionErrorCode, ConductorRu
   tool_error: 'action_tool_error',
 };
 
-/** Longest `ConductorActionError` sentence the kernel stores (ADR 0406's bound). */
-export const PLUGIN_ACTION_MESSAGE_MAX = 300;
+/** Longest action failure message the kernel stores (ADR 0406's bound). */
+export const ACTION_MESSAGE_MAX = 300;
+
+/** The message of a thrown value, without the MCP invoker's `action '<id>': ` prefix
+ *  (the action id is stored on its own). Reading never throws. */
+function thrownMessage(err: unknown): string {
+  try {
+    const raw = err instanceof Error ? err.message : String(err);
+    return raw.replace(/^action '[^']*': /, '');
+  } catch {
+    return '';
+  }
+}
 
 /**
- * ADR 0419 / ADR 0406 — a plugin's `ConductorActionError` sentence as the
- * kernel stores it on the step row and the incident: one line, cut, and
- * replaced by the kernel's sentence for the code when it looks like foreign
- * text (an exception, a URL, a credential, an HTML page). Credentials are
- * redacted first in any case.
+ * ADR 0419 / ADR 0406 — every action failure message as the kernel stores it on
+ * the step row and the incident: credentials redacted, one line, at most
+ * {@link ACTION_MESSAGE_MAX} characters, and replaced by the kernel's sentence
+ * for the code when it looks like foreign text (an exception or record dump, a
+ * URL, a bearer credential, an HTML page). The original is in the server log.
  */
-function boundPluginActionMessage(err: unknown, code: ConductorRunErrorCode): string {
-  let raw: string;
-  try {
-    raw = err instanceof Error ? err.message : '';
-  } catch {
-    raw = '';
-  }
-  const line = redactRunErrorMessage(raw);
-  if (line === '' || looksLikeForeignFailureText(raw)) return runErrorSentence(code);
-  return line.length <= PLUGIN_ACTION_MESSAGE_MAX ? line : `${line.slice(0, PLUGIN_ACTION_MESSAGE_MAX - 1)}…`;
+export function boundActionMessage(text: string, code: ConductorRunErrorCode): string {
+  const line = redactRunErrorMessage(text);
+  if (line === '' || looksLikeForeignFailureText(text)) return runErrorSentence(code);
+  return line.length <= ACTION_MESSAGE_MAX ? line : `${line.slice(0, ACTION_MESSAGE_MAX - 1)}…`;
 }
 
 /** Where an action id points; decides the code of a throw that carries no type. */
@@ -326,29 +343,28 @@ export function actionRunError(err: unknown, kind: ActionKind, detail?: JsonObje
 
 function classifyActionThrow(err: unknown, kind: ActionKind, detail?: JsonObject): ConductorRunError {
   const base = runErrorFromThrow(err, detail);
-  if (base.code === 'step_timeout') return base;
-  const status = mcpActionStatus(err);
-  const mcpCode = status !== null ? MCP_STATUS_CODES[status] : undefined;
-  const unavailable = err instanceof Error && err.name === 'ActionUnavailableError';
   // ADR 0417 — a result that fails its declared shape keeps its own code.
-  if (err instanceof Error && err.name === 'ActionResultInvalidError') {
-    return { ...base, code: 'action_result_invalid' };
-  }
+  const resultInvalid = err instanceof Error && err.name === 'ActionResultInvalidError';
+  const unavailable = err instanceof Error && err.name === 'ActionUnavailableError';
+  // The MCP status only for an MCP action, and only a status this build maps.
+  const status = kind === 'mcp' ? mcpActionStatus(err) : null;
   // Read by `name`/`code` inside a `try` (plugin-api): the thrown value is the
   // plugin's object, and reading it must never fail this error path.
   const pluginActionCode = kind === 'plugin' ? conductorActionErrorCode(err) : undefined;
-  const pluginCode = pluginActionCode ? PLUGIN_ACTION_CODES[pluginActionCode] : undefined;
-  const code: ConductorRunErrorCode | undefined = mcpCode
-    ?? pluginCode
-    ?? (unavailable ? 'action_refused' : undefined)
-    ?? (kind === 'plugin' ? 'action_plugin_error' : kind === 'mcp' ? 'action_unreachable' : undefined);
-  if (!code) return base;
+  const code: ConductorRunErrorCode =
+    base.code === 'step_timeout' ? 'step_timeout'
+    : resultInvalid ? 'action_result_invalid'
+    : status !== null ? MCP_STATUS_CODES[status]
+    : pluginActionCode ? PLUGIN_ACTION_CODES[pluginActionCode]
+    : unavailable ? 'action_refused'
+    : kind === 'plugin' ? 'action_plugin_error'
+    : kind === 'mcp' ? 'action_unreachable'
+    : base.code;
   return {
-    ...base,
     code,
-    // A plugin's own sentence is bounded like a channel plugin's (ADR 0406);
-    // every other message stays redacted and truncated by `runError`.
-    ...(pluginCode ? { message: boundPluginActionMessage(err, code) } : {}),
+    // ADR 0406's bound on every action message (MCP `result.text`, a plugin's
+    // sentence or exception, the webhook transport error).
+    message: boundActionMessage(thrownMessage(err), code),
     detail: {
       ...(base.detail ?? {}),
       ...(status !== null ? { mcpStatus: status } : {}),
@@ -381,6 +397,7 @@ const RUN_ERROR_SENTENCES: Record<ConductorRunErrorCode, string> = {
   max_steps_exceeded: 'The run exceeded its step budget.',
   action_auth_required: 'The service needs a new sign-in.',
   action_unreachable: 'The service did not answer.',
+  action_outcome_unknown: 'The service did not confirm whether the call took effect.',
   action_refused: 'The call was refused before it reached the service.',
   action_tool_error: 'The service answered with an error.',
   action_plugin_error: 'The plugin action failed.',

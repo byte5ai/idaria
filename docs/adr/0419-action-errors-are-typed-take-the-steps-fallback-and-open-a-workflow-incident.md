@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-08
 - **Deciders:** Owner (byte5), decision of 2026-12-08 on the plan "Pleo receipts follow-up"
@@ -82,7 +82,8 @@ Chosen: **E1a**, **E2a**, **E3a**.
 | Code | When | Category |
 |---|---|---|
 | `action_auth_required` | the service wants a new sign-in or credential (MCP `auth_required`) | `auth` |
-| `action_unreachable` | the service did not answer or the outcome is unknown (MCP `failed`, `outcome_unknown`; an MCP call that threw without a status) | `unreachable` |
+| `action_unreachable` | the service could not be reached (MCP `failed`; an MCP call that threw without a status) | `unreachable` |
+| `action_outcome_unknown` | the request reached the service and no answer came back (MCP `outcome_unknown`): it may have taken effect | `unreachable` |
 | `action_refused` | the call did not go out or was not allowed (MCP `blocked`, `input_required`; server missing, disabled, not service-delegated, denied by the scan policy; no action registered under the id) | `refused` |
 | `action_tool_error` | the service answered with an error (MCP `tool_error`) | `service` |
 | `action_plugin_error` | a plugin's action threw without naming a cause | `plugin` |
@@ -116,20 +117,24 @@ Chosen: **E1a**, **E2a**, **E3a**.
     and so models included, and through templates by people; the error text of an outside
     system (names, addresses, tokens in URLs) must not travel there. An error path branches on
     `code` and `category`.
-  - The **step row and the incident** carry the message for the operator's detail view:
-    redacted and truncated by `runError` as before, and for a plugin's `ConductorActionError`
-    additionally bounded like a channel plugin's failure text
+  - The **step row and the incident** carry the message for the operator's detail view. Every
+    action failure message (an MCP call's `result.text`, a plugin's `ConductorActionError`
+    sentence or plain exception, a `webhook.post` transport error, a failed scheduled start)
+    is bounded like a channel plugin's failure text
     ([ADR-0406](0406-a-channel-plugin-reports-a-failure-as-a-code-and-a-fixed-sentence.md)):
-    one line, cut, and replaced by the kernel's sentence when it is exception-shaped or carries
-    a URL or a credential.
+    credentials redacted, one line, at most 300 characters, and replaced by the kernel's
+    sentence when it is exception-shaped or carries a URL, a credential or an HTML page.
+  - The MCP status is read only from an MCP action's error and only when this build maps it;
+    it is stored in the step's detail (`mcpStatus`) only then.
   - The original goes to the server log only.
   - The redaction recognises secrets, not personal data, so an operator-facing message can
     still name a person. A resolved incident is deleted 90 days after it was resolved.
     **Follow-up:** run error messages and incident messages join the user purge
     ([ADR-0186](0186-user-purge-erases-one-person.md)) through a knowledge-graph method that
     names a person's name, e-mail and channel ids, so the purge can find them in free text.
-    Until then the kernel's sentence in the run context, the ADR-0406 bound on a plugin's
-    sentence and the 90 days limit the risk.
+    Until then the kernel's sentence in the run context, the ADR-0406 bound on every action
+    message and the 90 days limit the risk. The acknowledging operator's `users.id`
+    (`acknowledged_by`) joins the same follow-up.
 
 ### A throwing action takes the step's fallback
 
@@ -145,6 +150,15 @@ that transition, exactly as for an unmet postcondition:
 - The executor converts the throw into this result and records the step with postcondition
   `unmet`; the engine is not changed (ADR-0131).
 - Without a fallback the run ends `failed` with the typed cause.
+- **A loop is bounded.** The executor counts the throws of each action step in the run
+  (`ctx.stepFailures`, executor-owned like `stepAttempts`, stripped from every start payload).
+  The third throw ends the run `failed` with the typed cause, even when the step has a
+  fallback, so a fallback that leads back to the same action does not call a service that
+  fails on sign-in up to the run's step budget.
+- **Retrying is safe only for an idempotent action.** A fallback that calls the action again
+  repeats a call whose outcome may be unknown (`action_outcome_unknown`): it may already have
+  taken effect. Such a retry path belongs only behind an action that is idempotent; an error
+  path for any other action reports instead of retrying.
 - **This holds for existing workflows.** A published workflow whose action step has a fallback
   takes it from the release that carries this record. That is what the field has meant since
   ADR-0131; until now a throw simply never reached it. The changelog names the change.
@@ -177,7 +191,8 @@ error), and `mcpServerId` is derived when read from an action id of the form
 - **What closes it.** The next clean completion of the workflow by a run that *started* after
   the last failure; a manual run counts, because that is how an operator checks a fix. A
   resolved incident stays as history; the next failure opens a new one.
-- **Acknowledging** marks it as seen and leaves it open. It is an operator act and is audited
+- **Acknowledging** marks it as seen and leaves it open. It records the operator's `users.id`
+  (the audit actor, not the session's display subject). It is an operator act and is audited
   (`conductor.incident_acknowledged`,
   [ADR-0100](0100-admin-audit-trail-one-actor-rule.md)).
 - **Best effort.** The incident is written after the run's terminal row is committed. A crash
@@ -225,7 +240,7 @@ error), and `mcpServerId` is derived when read from an action id of the form
 ### E1a — New codes and a derived category
 
 - 🟢 The cause is in the closed vocabulary every reader already switches on.
-- 🔴 The vocabulary grows by six codes.
+- 🔴 The vocabulary grows by eight codes.
 
 ### E1b — `effect_threw` with a status in `detail`
 

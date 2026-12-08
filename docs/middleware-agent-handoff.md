@@ -3708,8 +3708,9 @@ strukturell über `name`/`code` gelesen); `runErrorCategory()` die grobe Klasse 
 Hat der Schritt einen `fallbackTransitionId`, nimmt der Lauf ihn (Ergebnis
 `{ ok:false, error:{ code, category, message } }` mit dem festen Kernel-Satz
 `runErrorSentence(code)`, nie Fremdtext; die geschwärzte Ursache bleibt am
-Schritt, ein `ConductorActionError`-Satz zusätzlich nach ADR 0406 begrenzt);
-sonst `failed`. Agent-Schritte unverändert.
+Schritt, jede Aktionsmeldung nach ADR 0406 begrenzt); sonst `failed`. Der dritte
+Wurf eines Schritts beendet den Lauf auch mit Ersatzpfad (`ctx.stepFailures`,
+`MAX_ACTION_FAILURES_PER_STEP`). Agent-Schritte unverändert.
 `ConductorIncidentRecorder` (`incidentRecorder.ts`, im `notifyRunEnded`-Hook und
 als `onStartFailed` des Schedule-Workers) öffnet/aktualisiert pro
 Bibliotheks-Workflow eine Zeile in `conductor_workflow_incidents`
@@ -7943,7 +7944,7 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 
 - **Conductor-Störungen (ADR 0419) — Reste:** (1) User-Purge (ADR 0186) für
   `conductor_runs.error_message`, `conductor_run_steps.error_message` und
-  `conductor_workflow_incidents.error_message`: braucht eine KG-Methode „Name, E-Mail,
+  `conductor_workflow_incidents.error_message` und `acknowledged_by` (`users.id`): braucht eine KG-Methode „Name, E-Mail,
   Kanal-IDs einer Person“, ersetzt Treffer durch `runErrorSentence(code)` und zählt sie in der
   Purge-Vorschau (auch idaria-admin). (2) Operator-UI (U2 in `idaria-admin`): Badge, Zähler,
   Quittieren, Link zur MCP-Verbindung bei `auth`. (3) Keine Push-Meldung an einen Menschen;

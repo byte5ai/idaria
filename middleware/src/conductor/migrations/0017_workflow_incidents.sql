@@ -42,7 +42,9 @@ CREATE TABLE IF NOT EXISTS conductor_workflow_incidents (
   error_code         TEXT NOT NULL,
   error_message      TEXT,
   acknowledged_at    TIMESTAMPTZ,
-  acknowledged_by    TEXT,
+  -- users.id of the operator, like the admin audit's actor (ADR 0100); NULL
+  -- when the session carries no user id (the acknowledgement still counts).
+  acknowledged_by    UUID,
   resolved_at        TIMESTAMPTZ,
   resolved_by_run_id UUID
 );
@@ -52,3 +54,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS conductor_workflow_incidents_open_uq
 
 CREATE INDEX IF NOT EXISTS conductor_workflow_incidents_workflow_idx
   ON conductor_workflow_incidents(workflow_id, opened_at DESC);
+
+-- The 90-day retention sweep reads only resolved rows.
+CREATE INDEX IF NOT EXISTS conductor_workflow_incidents_resolved_idx
+  ON conductor_workflow_incidents(resolved_at) WHERE resolved_at IS NOT NULL;

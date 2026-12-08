@@ -270,8 +270,8 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         res.status(404).json({ code: 'conductor.not_found', message: 'workflow not found' });
         return;
       }
-      const by = req.session?.sub ?? 'operator';
-      const incident = await deps.incidentStore.acknowledge(wf.id, by);
+      // users.id, as the audit actor (ADR 0100), never the session's display subject.
+      const incident = await deps.incidentStore.acknowledge(wf.id, auditActorFromRequest(req).id ?? null);
       if (!incident) {
         res.status(404).json({ code: 'conductor.incident_not_found', message: 'no open incident' });
         return;

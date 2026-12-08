@@ -372,17 +372,21 @@ bump: it holds the data volume, exactly as with the compose stack.
   error path can branch on `steps.<id>.error.category` (for example `auth`); `message` is the
   kernel's fixed sentence for the code, the service's own text is only on the step row (run
   trace) and in the server log. Agent steps are
-  unchanged: a failed turn still fails the run. A fallback that leads back to the same failing
-  action now loops until the run's step budget; bound such a retry with a guard on
-  `ctx.stepAttempts.<stepId>`, as for any other loop.
+  unchanged: a failed turn still fails the run. A fallback that leads back to the same action is
+  bounded: the third throw of a step ends the run `failed`. Retrying over the fallback is safe
+  only for an idempotent action; after `action_outcome_unknown` the call may already have
+  taken effect.
 - **Plugin authors.** A deterministic action can name its cause by throwing plugin-api's
   `ConductorActionError` with `code` `auth_required`, `unreachable`, `refused` or `tool_error`
   (`@idaria/plugin-api`, from this release); the kernel reads it by `name` and `code` and keeps
   its sentence only when it is one plain line (ADR 0406). Any other throw is recorded as
   `action_plugin_error`.
 - **New run error codes.** `error_code` of runs and steps can now be `action_auth_required`,
-  `action_unreachable`, `action_refused`, `action_tool_error`, `action_plugin_error` (instead of
-  `effect_threw` for these actions) and `start_failed`. `webhook.post` throws keep
+  `action_unreachable`, `action_outcome_unknown`, `action_refused`, `action_tool_error`,
+  `action_plugin_error`, `action_result_invalid` (ADR 0417; all instead of `effect_threw` for
+  these actions) and `start_failed`. Their messages on the step row and the incident are bounded
+  like a channel plugin's failure text (ADR 0406: one line, 300 characters, the kernel's
+  sentence in place of anything exception-shaped or carrying a URL or credential). `webhook.post` throws keep
   `effect_threw`. A reader that switches on `error_code` should add them; an unknown code is
   still read as "cause not recorded".
 - **Incidents.** Conductor migration `0017_workflow_incidents.sql` (applied at boot) adds

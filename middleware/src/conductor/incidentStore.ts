@@ -42,6 +42,7 @@ export interface ConductorWorkflowIncident {
     message: string | null;
   };
   acknowledgedAt: Date | null;
+  /** `users.id` of the operator who acknowledged it. */
   acknowledgedBy: string | null;
 }
 
@@ -178,11 +179,15 @@ export class ConductorIncidentStore {
     return (r.rowCount ?? 0) > 0;
   }
 
-  /** Mark the open incident as seen. Returns it, or null when the workflow has none. */
-  async acknowledge(workflowId: string, by: string): Promise<ConductorWorkflowIncident | null> {
+  /**
+   * Mark the open incident as seen. `by` is the operator's `users.id` (the
+   * admin audit's actor, ADR 0100), null when the session has none. Returns
+   * the incident, or null when the workflow has none.
+   */
+  async acknowledge(workflowId: string, by: string | null): Promise<ConductorWorkflowIncident | null> {
     const r = await this.pool.query<{ id: string }>(
       `UPDATE conductor_workflow_incidents
-          SET acknowledged_at = now(), acknowledged_by = $2
+          SET acknowledged_at = now(), acknowledged_by = $2::uuid
         WHERE workflow_id = $1 AND resolved_at IS NULL
         RETURNING id`,
       [workflowId, by],

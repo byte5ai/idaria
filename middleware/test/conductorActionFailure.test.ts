@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import express from 'express';
 import type { JsonObject, WorkflowGraph } from '@idaria/conductor-core';
 
-import { ConductorRunExecutor } from '../src/conductor/runExecutor.js';
+import { ConductorRunExecutor, MAX_ACTION_FAILURES_PER_STEP } from '../src/conductor/runExecutor.js';
 import {
   actionRunError,
   asRunErrorCode,
@@ -42,7 +42,7 @@ describe('actionRunError — the cause of a failed action is typed (ADR 0419)', 
   const cases: Array<[string, ConductorRunErrorCode]> = [
     ['auth_required', 'action_auth_required'],
     ['failed', 'action_unreachable'],
-    ['outcome_unknown', 'action_unreachable'],
+    ['outcome_unknown', 'action_outcome_unknown'],
     ['tool_error', 'action_tool_error'],
     ['blocked', 'action_refused'],
     ['input_required', 'action_refused'],
@@ -56,6 +56,29 @@ describe('actionRunError — the cause of a failed action is typed (ADR 0419)', 
       assert.equal(cause.detail?.ref, MCP_ID);
     });
   }
+
+  it('reads the MCP status only for an MCP action, and only a known one', () => {
+    const forged = Object.assign(new Error('x'), { name: 'McpActionError', mcpStatus: 'auth_required' });
+    const plugin = actionRunError(forged, 'plugin');
+    assert.equal(plugin.code, 'action_plugin_error');
+    assert.equal(plugin.detail?.mcpStatus, undefined);
+    const unknown = actionRunError(Object.assign(new Error('x'), { name: 'McpActionError', mcpStatus: '<script>' }), 'mcp');
+    assert.equal(unknown.code, 'action_unreachable');
+    assert.equal(unknown.detail?.mcpStatus, undefined);
+    assert.equal(runErrorCategory('action_outcome_unknown'), 'unreachable');
+  });
+
+  it('bounds every action message (ADR 0406), not only a plugin sentence', () => {
+    const body = actionRunError(mcpError('x'), 'mcp');
+    assert.equal(body.message, 'x', "the invoker's action-id prefix is dropped");
+    const html = actionRunError(new McpActionError("action 'm': <html><body>502</body></html>", 'failed'), 'mcp');
+    assert.equal(html.message, runErrorSentence('action_unreachable'));
+    const dump = actionRunError(new Error('{"email":"anna@example.com","token":"abc"}'), 'plugin');
+    assert.equal(dump.message, runErrorSentence('action_plugin_error'));
+    const long = actionRunError(new McpActionError('y'.repeat(900), 'tool_error'), 'mcp');
+    assert.equal(long.message?.length, 300);
+    assert.equal(startFailedError(new Error('GET https://db.internal/x failed')).message, runErrorSentence('start_failed'));
+  });
 
   it('reads the status by name, not by class (a second copy of the class still counts)', () => {
     const foreign = Object.assign(new Error('x'), { name: 'McpActionError', mcpStatus: 'auth_required' });
@@ -267,6 +290,23 @@ describe('ConductorRunExecutor — a failed action takes its fallback (ADR 0419)
     assert.equal(run.errorCode, null);
   });
 
+  it('ends the run on the third throw when the fallback loops back to the action', async () => {
+    const graph: WorkflowGraph = {
+      entryStepId: 'fetch',
+      steps: [{ id: 'fetch', kind: 'action', actionId: MCP_ID, fallbackTransitionId: 't-retry' }],
+      transitions: [{ id: 't-retry', source: 'fetch', target: 'fetch' }],
+    };
+    const { executor, recorded, run, ranActions } = harness(graph, () => {
+      throw mcpError('auth_required');
+    });
+    await executor.startRun({ slug: 'wf', payload: { stepFailures: { fetch: -50 } }, awaitCompletion: true });
+    assert.deepEqual(ranActions, ['fetch', 'fetch', 'fetch'], 'a seeded counter does not stretch the budget');
+    assert.deepEqual(recorded.map((r) => r.status), ['running', 'running', 'failed']);
+    assert.equal(run.errorCode, 'action_auth_required');
+    assert.equal(recorded.at(-1)?.error?.detail?.failures, 3);
+    assert.equal(recorded.at(-1)?.error?.detail?.maxFailures, MAX_ACTION_FAILURES_PER_STEP);
+  });
+
   it('fails the run with the typed cause when the step has no fallback', async () => {
     const graph: WorkflowGraph = { entryStepId: 'fetch', steps: [{ id: 'fetch', kind: 'action', actionId: MCP_ID }], transitions: [] };
     const { executor, recorded, run } = harness(graph, () => {
@@ -442,10 +482,10 @@ describe('incident routes (ADR 0419)', () => {
 
   it('acknowledges the open incident and audits it', async () => {
     const audited: unknown[] = [];
-    const acked: Array<[string, string]> = [];
+    const acked: Array<[string, string | null]> = [];
     const base = await startApp({
       incidentStore: {
-        acknowledge: async (workflowId: string, by: string) => {
+        acknowledge: async (workflowId: string, by: string | null) => {
           acked.push([workflowId, by]);
           return { ...incident, acknowledgedAt: new Date(3_000), acknowledgedBy: by };
         },
@@ -456,7 +496,7 @@ describe('incident routes (ADR 0419)', () => {
     });
     const res = await fetch(`${base}/pleo-belege/incident/acknowledge`, { method: 'POST' });
     assert.equal(res.status, 200);
-    assert.deepEqual(acked, [['w1', 'operator']]);
+    assert.deepEqual(acked, [['w1', null]], 'no session user id → null, never a display subject');
     assert.equal((audited[0] as { action: string }).action, 'conductor.incident_acknowledged');
   });
 

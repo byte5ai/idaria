@@ -24,6 +24,7 @@ const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
 });
 
 const MARK = 'incident-pg-test';
+const OPERATOR = '6f1d0c3e-1111-4222-8333-944455556666';
 
 async function migrateWithRetry(pool: Pool): Promise<void> {
   for (let attempt = 1; ; attempt += 1) {
@@ -84,8 +85,8 @@ describe('ConductorIncidentStore (pg)', { skip: !pgAvailable }, () => {
     assert.equal(open?.error.category, 'auth');
     assert.equal(open?.workflowSlug, wf.slug);
 
-    await store.acknowledge(wf.id, 'operator-1');
-    assert.equal((await store.getOpen(wf.id))?.acknowledgedBy, 'operator-1');
+    await store.acknowledge(wf.id, OPERATOR);
+    assert.equal((await store.getOpen(wf.id))?.acknowledgedBy, OPERATOR);
 
     const r2 = randomUUID();
     await store.recordFailure({
@@ -112,14 +113,14 @@ describe('ConductorIncidentStore (pg)', { skip: !pgAvailable }, () => {
       workflowId: wf.id, runId: runB, triggerKind: 'cron',
       error: runError('action_unreachable', 'b'), failedAt: new Date('2026-01-08T12:30:00Z'),
     });
-    await store.acknowledge(wf.id, 'operator-1');
+    await store.acknowledge(wf.id, OPERATOR);
     // A's report again, after B: no second count, ack kept, B's cause kept.
     await store.recordFailure({ workflowId: wf.id, runId: runA, triggerKind: 'cron', error: auth, failedAt: aAt });
     let open = await store.getOpen(wf.id);
     assert.equal(open?.failureCount, 2);
     assert.equal(open?.lastRunId, runB);
     assert.equal(open?.error.code, 'action_unreachable');
-    assert.equal(open?.acknowledgedBy, 'operator-1');
+    assert.equal(open?.acknowledgedBy, OPERATOR);
 
     // Resolved; then A's (or B's) report again opens nothing new.
     assert.equal(await store.resolve(wf.id, randomUUID(), new Date('2026-01-08T13:00:00Z')), true);
@@ -159,7 +160,7 @@ describe('ConductorIncidentStore (pg)', { skip: !pgAvailable }, () => {
     const ids = (await store.listOpen()).map((i) => i.workflowId);
     assert.ok(ids.includes(live.id));
     assert.ok(!ids.includes(removed.id));
-    assert.equal(await store.acknowledge(randomUUID(), 'x'), null);
+    assert.equal(await store.acknowledge(randomUUID(), null), null);
   });
 
   it('finds the step a run failed at, ignoring human recoveries for a completed run', async () => {

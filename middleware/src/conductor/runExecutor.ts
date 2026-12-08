@@ -62,6 +62,9 @@ export type PreviewResult =
   | { status: 'failed'; steps: PreviewStep[]; context: JsonObject; error: ConductorRunError };
 
 const MAX_STEPS = 1000;
+/** ADR 0419 — the throw of an action step that ends the run even when the
+ *  step has a fallback (the first ones take it). */
+export const MAX_ACTION_FAILURES_PER_STEP = 3;
 /**
  * #2217 — a preview runs agent steps as real (tool-less) model turns inside one
  * HTTP request. A loop guarded on agent output used to end instantly on
@@ -403,7 +406,7 @@ export class ConductorRunExecutor {
             ? await this.effects.runAgentStep(step, context, { runId, ...triggerMeta })
             : await this.effects.runActionStep(step, context, { runId, ...triggerMeta });
         } catch (err) {
-          this.log(`[conductor] run ${runId} step '${stepId}' threw: ${err instanceof Error ? err.message : String(err)}`);
+          this.log(`[conductor] run ${runId} step '${stepId}' threw: ${thrownText(err)}`);
           const ref = step.agentId ?? step.actionId ?? null;
           // The message is redacted and truncated by `runError` — a provider
           // error (the reported 429) carries both credentials and correlation
@@ -419,28 +422,45 @@ export class ConductorRunExecutor {
           // `steps.<id>.error.category`. The cause is recorded on the step even
           // though the run goes on (as for `no_role_holder`). Agent steps keep
           // failing the run: their turn reports its own failure (ADR 0404).
-          const fb = step.kind === 'action' && step.fallbackTransitionId
+          // A fallback that leads back to the same action is bounded: the
+          // MAX_ACTION_FAILURES_PER_STEP-th throw of a step ends the run, so a
+          // service failing on sign-in is not called up to MAX_STEPS times.
+          let failures = 0;
+          if (step.kind === 'action') {
+            context = this.bumpStepFailure(context, stepId);
+            failures = asObject(context.stepFailures)[stepId] as number;
+          }
+          const budgetLeft = failures < MAX_ACTION_FAILURES_PER_STEP;
+          const fb = step.kind === 'action' && step.fallbackTransitionId && budgetLeft
             ? graph.transitions.find((tr) => tr.id === step.fallbackTransitionId)
             : undefined;
           if (fb) {
-            context = this.accumulate(context, stepId, actionFailureResult(cause));
+            const result = actionFailureResult(cause);
+            context = this.accumulate(context, stepId, result);
+            context = appendTranscript(context, step, result);
             await this.runStore.recordStepAndAdvance({
               runId, seq, stepId, actor: { kind: step.kind, ref, failed: true },
               postconditionOutcome: 'unmet', transitionTaken: fb.id, nextStepId: fb.target, context, status: 'running',
               claimedBy: lease, startedAt: stepStartedAt,
-              error: { ...cause, detail: { ...(cause.detail ?? {}), fallbackTransitionId: fb.id } },
+              error: { ...cause, detail: { ...(cause.detail ?? {}), fallbackTransitionId: fb.id, failures } },
             });
             this.log(`[conductor] run ${runId} action '${stepId}' failed (${cause.code}) → fallback '${fb.id}'`);
             currentStepId = fb.target;
             seq += 1;
             continue;
           }
+          const exhausted = step.kind === 'action' && Boolean(step.fallbackTransitionId) && !budgetLeft;
           await this.runStore.recordStepAndAdvance({
             runId, seq, stepId, actor: { kind: step.kind, ref },
             postconditionOutcome: 'n/a', transitionTaken: null, nextStepId: null, context, status: 'failed', claimedBy: lease,
             startedAt: stepStartedAt,
-            error: cause,
+            error: exhausted
+              ? { ...cause, detail: { ...(cause.detail ?? {}), failures, maxFailures: MAX_ACTION_FAILURES_PER_STEP } }
+              : cause,
           });
+          if (exhausted) {
+            this.log(`[conductor] run ${runId} action '${stepId}' failed ${String(failures)} times — run ends (${cause.code})`);
+          }
           break;
         }
 
@@ -950,6 +970,15 @@ export class ConductorRunExecutor {
     return { ...context, stepAttempts: { ...prev, [stepId]: before + 1 } };
   }
 
+  /** ADR 0419 — `ctx.stepFailures[stepId]`: how often an action step threw in
+   *  this run; bounds a fallback that loops back to the same action. */
+  private bumpStepFailure(context: JsonObject, stepId: string): JsonObject {
+    const prev = asObject(context.stepFailures);
+    const raw = prev[stepId];
+    const before = typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 ? raw : 0;
+    return { ...context, stepFailures: { ...prev, [stepId]: before + 1 } };
+  }
+
   /** Persist a step's decision; returns the next step id to drive, or null if the run ended/parked. */
   private async applyDecision(
     runId: string,
@@ -1022,4 +1051,13 @@ function actionFailureResult(cause: ConductorRunError): JsonObject {
     ok: false,
     error: { code: cause.code, category: runErrorCategory(cause.code), message: runErrorSentence(cause.code) },
   };
+}
+
+/** A thrown value for the server log; reading it never throws (ADR 0419). */
+function thrownText(err: unknown): string {
+  try {
+    return err instanceof Error ? err.message : String(err);
+  } catch {
+    return '(unreadable thrown value)';
+  }
 }

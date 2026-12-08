@@ -403,7 +403,7 @@ that date.
 | 0416 | [Plugins resolve directory people through a facade; workflow templates gain value slots](0416-plugins-resolve-directory-people-through-a-facade-and-templates-gain-value-slots.md) | Accepted | 2026-12-08 |
 | 0417 | [A workflow shows its steps by title and phase, and an action step returns typed results the run view reads](0417-a-workflow-shows-its-steps-phases-and-typed-action-results.md) | Accepted | 2026-12-08 |
 | 0418 | [Remote MCP servers are offered from a curated catalog on the Hub, and a plugin is granted named tools of a server closed to agents](0418-remote-mcp-servers-come-from-a-curated-hub-catalog-and-a-plugin-is-granted-named-tools.md) | Accepted | 2026-12-08 |
-| 0419 | [Action errors are typed, take the step's fallback, and open a workflow incident](0419-action-errors-are-typed-take-the-steps-fallback-and-open-a-workflow-incident.md) | Proposed | 2026-12-08 |
+| 0419 | [Action errors are typed, take the step's fallback, and open a workflow incident](0419-action-errors-are-typed-take-the-steps-fallback-and-open-a-workflow-incident.md) | Accepted | 2026-12-08 |
 | 0420 | [An operator process lets an agent write to directory people only on an operator grant](0420-an-operator-process-lets-an-agent-write-to-directory-people-on-an-operator-grant.md) | Accepted | 2026-12-08 |
 | 0421 | [CRM writes go through a preview draft bound to the asking person: create and internal notes only, no delete, off by default](0421-crm-writes-go-through-a-preview-draft-bound-to-the-asking-person.md) | Accepted | 2026-12-08 |
 
