@@ -406,11 +406,11 @@ that date.
 | 0419 | [Action errors are typed, take the step's fallback, and open a workflow incident](0419-action-errors-are-typed-take-the-steps-fallback-and-open-a-workflow-incident.md) | Accepted | 2026-12-08 |
 | 0420 | [An operator process lets an agent write to directory people only on an operator grant](0420-an-operator-process-lets-an-agent-write-to-directory-people-on-an-operator-grant.md) | Accepted | 2026-12-08 |
 | 0421 | [CRM writes go through a preview draft bound to the asking person: create and internal notes only, no delete, off by default](0421-crm-writes-go-through-a-preview-draft-bound-to-the-asking-person.md) | Accepted | 2026-12-08 |
-| 0423 | [A plugin capability can be `conductor_only`: the kernel runs it as a workflow action step and through nothing else](0423-a-plugin-capability-can-be-conductor-only.md) | Proposed | 2026-12-08 |
+| 0423 | [A plugin capability can be `conductor_only`: the kernel runs it as a workflow action step and through nothing else](0423-a-plugin-capability-can-be-conductor-only.md) | Accepted | 2026-12-08 |
 | 0424 | [A plugin declares access scopes; the operator binds them to people and groups, and the kernel checks them at routes and tool calls](0424-a-plugin-declares-access-scopes-the-operator-binds-them-to-people-and-groups.md) | Accepted | 2026-12-08 |
 | 0428 | [Automatic memory is a per-agent switch, read live before every write, fail closed](0428-automatic-memory-is-a-per-agent-switch-read-live-before-every-write.md) | Accepted | 2026-12-08 |
 | 0430 | [Plugins propose non-personal result columns; the operator takes them over or overrides a personal rating, audited](0430-plugins-propose-non-personal-columns-the-operator-decides.md) | Accepted | 2026-12-08 |
-| 0433 | [An agent can keep uploads from its model: with upload ingest off, a file reaches the model as a placeholder only](0433-an-agent-can-keep-uploads-from-its-model.md) | Proposed | 2026-12-08 |
+| 0433 | [An agent can keep uploads from its model: with upload ingest off, a file reaches the model as a placeholder only](0433-an-agent-can-keep-uploads-from-its-model.md) | Accepted | 2026-12-08 |
 | 0437 | [`main` lands without "up to date" via REST squash merge; the merge queue is off](0437-main-lands-without-up-to-date-via-rest-squash-merge.md) | Proposed | 2026-12-08 |
 
 ### The agent model (0012–0022)

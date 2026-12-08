@@ -58,7 +58,7 @@ docker compose logs middleware | grep "setup token"   # one-time token for the f
 ```
 
 Open `http://localhost:3333`, create the first admin with that token, and
-connect your LLM under **Admin → LLM access**.
+connect your LLM under **System → LLM access** (`/system/llm`).
 
 - **Without Docker:** let your AI assistant install the desktop app with
   [one prompt](docs/getting-started.md#no-docker-let-your-ai-assistant-install-it).
