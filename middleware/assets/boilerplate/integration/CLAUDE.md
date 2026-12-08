@@ -418,17 +418,23 @@ Prefix pro Router: der Kernel löst einen freigegebenen Pfad auf **einen**
 Routen-Eintrag auf, mehrere Router unter demselben Prefix also zu einem
 zusammenfassen.
 
-**Zugriffsbereiche (ADR-0424), noch nicht verwenden.** `'teams-sso'` lässt
-jedes Mitglied des Tenants durch, `'session'` jedes Konto. Eine Route nur für
-einen Teil der Organisation bekommt künftig einen Scope: deklariert in
-`permissions.access_scopes` (`id`, `label`, `reason`), registriert mit
-`{ auth, scope }`, gebunden an Personen und Gruppen durch den Betreiber. Der
-Vertrag steht in `@idaria/plugin-api` 1.126.0 (`RouteCaller`,
-`requireRouteScope`, `routeScopeGuard`, `ctx.accessScopes`); der Kernel prüft
-Scopes aber noch nicht und **lehnt eine Registrierung mit `scope` ab** (die
-Aktivierung scheitert). Bis dahin: keinen `scope` setzen, und eine Seite mit
-Daten, die nicht jedes Tenant-Mitglied sehen darf, nicht als Teams-Tab
-ausliefern.
+**Zugriffsbereiche (ADR-0424) an Routen.** `'teams-sso'` lässt jedes Mitglied
+des Tenants durch, `'session'` jedes Konto. Eine Route nur für einen Teil der
+Organisation bekommt einen Scope: deklariert in `permissions.access_scopes`
+(`id`, `label`, `reason`), registriert mit `{ auth, scope }` (nur `'session'`
+und `'teams-sso'`, nie mit `body: 'raw'`), gebunden an Personen und Gruppen
+durch den Betreiber. Der Kernel prüft nach der Authentifizierung und antwortet
+ohne Scope `403 access.scope_required`; der Handler liest den Aufrufer aus
+`req.idariaCaller` (`readRouteCaller`, `requireRouteScope`, `routeScopeGuard`).
+Administratoren halten jeden Scope; auf einer `'session'`-Route schränkt ein
+Scope deshalb heute nichts ein, auf einem Teams-Tab schon. **Ein
+Feature-Test:** eine Route mit Scope nur registrieren, wenn `ctx.accessScopes`
+vorhanden ist. Dieser Kernel prüft Routen-Scopes schon, veröffentlicht
+`ctx.accessScopes` aber erst mit der Prüfung der Tool-Scopes; bis dahin
+registriert ein Plugin, das dem Test folgt, keine Scope-Route und liefert eine
+Seite mit Daten, die nicht jedes Tenant-Mitglied sehen darf, nicht als
+Teams-Tab aus. `compat.core` auf `>=1.126.0`: ein Kernel ohne die Prüfung
+lehnt die Registrierung ab, die Aktivierung scheitert sichtbar.
 
 > **Richtung der Prüfung:** Das **registrierte Prefix** muss **innerhalb** eines
 > deklarierten Pfads liegen — nicht umgekehrt. `public_paths:

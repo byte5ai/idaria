@@ -5668,6 +5668,61 @@ Session-Cookie öffnet sie nicht. Dateien: `auth/teamsSsoVerifier.ts`,
 der `ui_routes` (`/p/<slug>/teams`, siehe `docs/security-architecture.md`
 §5b-1).
 
+### Zugriffsbereiche an Plugin-Routen (ADR 0424, Kernel-Teil 1)
+
+Ein Plugin deklariert Scopes in `permissions.access_scopes` (Leser:
+`parseAccessScopesDeclaration`, Kernel: `accessScopes/declaration.ts`,
+`permissions_summary.access_scopes`). Der Betreiber bindet sie auf der
+Consent-Fläche `GET|PUT /api/v1/admin/runtime/installed/:id/grants` an Personen
+(`user:<e-mail>`, `user:<kind>:<id>`, die Form der Verfügbarkeit) und Gruppen
+(`role:<key>`, Conductor-Rollen): Body `access_scopes: { "<scope>": [principals] }`
+als vollständige Menge, revisionsgeprüft, `granted_by` aus der Sitzung, Audit
+`access_scope.grant`/`.revoke` je Bindung; die Ansicht zeigt `declared`,
+`granted.access_scopes`, `orphaned_access_scopes`, `access_scopes_unreadable`.
+Eine reine Bindungsänderung aktiviert das Plugin nicht neu. Speicher:
+`plugin_access_scope_grants` (Migration 0144, `accessScopes/accessScopeGrantStore.ts`),
+Purge bei Uninstall/Neuinstallation, Prune beim Update (nur Scopes, die beide
+Versionen deklarieren).
+
+- **Aufrufer:** Auf jeder Plugin-Route entfernt der Kernel zuerst einen
+  angegebenen Aufrufer; auf `session`- und `teams-sso`-Routen setzt er
+  `req.idariaCaller` (`RouteCaller`, eingefroren, Property weder beschreibbar
+  noch konfigurierbar, liest den kernel-eigenen Datensatz je Request,
+  `accessScopes/routeAccess.ts`). `session`: `user:<e-mail>`, Administrator.
+  `teams-sso`: Principal = Mail (sonst Anmeldename) der aktiven
+  Verzeichnis-Person zum Token-`oid` im Token-Tenant; ohne Verzeichnisquelle
+  für den Tenant kein Principal (nie der Anmeldename aus dem Token).
+  Administrator nur, wenn Token-Tenant = Tenant der Entra-Anmeldung der Instanz,
+  aktives `users`-Konto `provider='entra'` mit `provider_user_id = oid` und
+  dessen gespeicherte Adresse auf der Allow-List (`accessScopes/callerIdentity.ts`).
+- **Prüfung:** `ctx.routes.register(prefix, router, { auth, scope })`; Stapel
+  Guard → Auth → Aufrufer + Scope → Body → Router (`pluginRouteRegistry.ts`).
+  Ohne Scope: `403 access.scope_required` (Body nennt keinen Scope), Grund ins
+  Server-Log. `scope` nur mit `session`/`teams-sso`, nie mit `body: 'raw'` (der
+  Raw-Body wird vor der Authentifizierung gepuffert); sonst wirft die
+  Registrierung, ebenso für einen nicht deklarierten Scope
+  (`platform/accessScopeRegistration.ts`). Ein entkommener
+  `AccessScopeRequiredError` wird im Terminal-Handler zu derselben Antwort.
+- **Wer hält einen Scope** (`accessScopes/accessScopeResolver.ts`): Bindung an
+  den Principal oder an eine Gruppe, in der er Mitglied ist (Conductor-Snapshot,
+  `RoleMembershipSnapshot.membership`, `unknown` bei Teilantwort), sonst ein
+  Administrator (`access_scope.admin_use`, einmal je Konto, Scope und UTC-Tag,
+  `accessScopes/adminUseRecorder.ts`). Unlesbare Bindungen oder Gruppen:
+  Ablehnung `unavailable`, Administratoren bleiben durch.
+- **Eine Mitgliedschaftsquelle:** derselbe Conductor-Snapshot beantwortet
+  Verfügbarkeit (`hasRole`), Scope-Gruppen (`membership`) und ist jetzt die
+  Rollenquelle des Audience-Floors (`setPrincipalRoles`, `rolesOf`). Der Floor
+  sucht jede anwesende Person unter ihrem Routing-Principal
+  (`participantRoutingPrincipal`, `turnReaders.ts`: Absender = `RoutedSender`,
+  sonst Roster-Mail, sonst `user:<kind>:<id>`); eine Teilantwort schließt den Floor.
+- **Oberfläche:** `GET /api/v1/ui/navigation` lässt Einträge weg, deren
+  Plugin-Route (`/p/<id>/ui/` bzw. ein `/p/…`-Href) einen Scope braucht, den der
+  Aufrufer nicht hält; `GET /api/v1/auth/me` liefert `access_scopes`
+  (`plugin`, `scope`, `via`).
+- **Noch nicht:** Tool-Scopes (`accessScope`) lehnt der Kernel weiter ab, und
+  `ctx.accessScopes` wird nicht veröffentlicht; beides kommt mit Kernel-Teil 2
+  (§13).
+
 ### Plugin-Grenze, Modell-Gateway, Netz-Sandbox — Routen (Epic #2042 S3a)
 
 Details im gleichnamigen Abschnitt am Ende dieses Dokuments. Neue Routen
@@ -8063,22 +8118,25 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 
 ## 13. Offene Roadmap
 
-- **Zugriffsbereiche für Plugin-Routen und Tools (ADR 0424) — Vertrag steht, Umsetzung offen:**
-  `@idaria/plugin-api` 1.126.0 enthält `permissions.access_scopes`, `RouteRegisterOptions.scope`,
-  `ToolRegistrationOptions.accessScope`, `RouteCaller`/`requireRouteScope` und
-  `ctx.accessScopes`. Der Kernel lehnt eine Registrierung mit Scope bis zur Umsetzung ab
-  (`platform/accessScopeRegistration.ts`) und veröffentlicht kein `ctx.accessScopes`. Offen:
-  (1) Kernel: Scope-Katalog aus dem Manifest (`parseAccessScopesDeclaration` im Loader),
-  Bindungen an Personen und Gruppen auf der Consent-Fläche, `req.idariaCaller` für `session`
-  und `teams-sso`, Prüfung im Routen-Stack (`403 access.scope_required`), Tool-Prüfung je Aufruf
+- **Zugriffsbereiche für Plugin-Routen und Tools (ADR 0424) — Routen geprüft, Tools offen:**
+  `@idaria/plugin-api` 1.126.0 enthält den Vertrag. Der Kernel liest die Deklaration, bindet
+  auf der Consent-Fläche, setzt `req.idariaCaller` und prüft Routen-Scopes (Abschnitt
+  „Zugriffsbereiche an Plugin-Routen“). Tool-Registrierungen mit `accessScope` lehnt er weiter
+  ab und veröffentlicht kein `ctx.accessScopes`. Offen:
+  (1) Kernel-Teil 2: Tool-Prüfung je Aufruf
   an **einer** Aufrufstelle der Tool-Registry (deckt Tool-Schleife, `ctx.tools.invoke`,
   Tool-Server, Workflow-Schritte, Helfer): Leser der Unterhaltung bzw. beim unbeaufsichtigten
   Lauf der Urheber (Ersteller von Routine/Trigger, Konto hinter Workflow-Version oder API-Key),
   Audit-Zeile vorab; Leser oder Urheber nicht feststellbar: Ablehnung. Ergebnis eines
   Scope-Tools trägt den Scope als Diskretions-Label (ADR 0019) und wird bei späterer Ausgabe
-  erneut geprüft. Administrator-Regel über die
-  Entra-Objekt-ID, eine Mitgliedschaftsquelle (Conductor-Rollen) für Verfügbarkeit, Floor und
-  Scopes, Audit `access_scope.grant` / `.revoke` / `.admin_use` / `.unattended_use`. (2) `idaria-admin`: Gruppen
+  erneut geprüft (Label auch für Workflow-Run-State und Step-Outputs, KG-Capture, Canvas,
+  Routine-Zustellung, Turn-Records; Ausgaben an zur Laufzeit gewählte Empfänger eines
+  unbeaufsichtigten Laufs gegen diese Empfänger; Leser kanal-ausgelöster Läufe je Aufruf über
+  die mitgeführte Gesprächsreferenz; ein verwaistes Label lässt nur Administratoren durch),
+  Audit `.unattended_use`, Fassade `ctx.accessScopes`, `compat.core`-Hinweis.
+  Ebenfalls offen: der Tenant der verifizierten Teams-Aktivität steht nicht im Turn-Input,
+  Teams-Teilnehmer sind deshalb in Turn-Prüfungen nie Administrator (fail closed); die
+  Rollenquelle der Feldrechte (`fieldRightSources` in `index.ts`) ist weiter leer. (2) `idaria-admin`: Gruppen
   und Scope-Zuweisung auf der Plugin-Seite, Navigation gefiltert. (3) Plugins mit
   eingeschränkten Daten, Starter-Doku und Builder-Codegen. Eigene ADRs später: Entra-Gruppen
   als Inhaber-Quelle, Konten ohne Administratorrechte, Leser für geplante Läufe.
