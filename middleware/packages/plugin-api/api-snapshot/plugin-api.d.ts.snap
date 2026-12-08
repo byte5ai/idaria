@@ -17,7 +17,6 @@ readonly id: string;
 readonly label: AccessScopeText;
 readonly reason: AccessScopeText;
 }
-export type AccessScopesPermission = readonly AccessScopeDeclaration[];
 export interface DeclaredAccessScope {
 readonly id: string;
 readonly label: Readonly<Record<string, string>>;
@@ -84,10 +83,11 @@ export declare function routeScopeGuard(scopeId: string): (req: unknown, res: Ro
 export type AccessScopeRefusalReason =
 'unknown_scope'
 | 'no_caller'
-| 'no_turn'
+| 'unattributed'
+| 'no_originator'
 | 'not_held'
 | 'unavailable';
-export type UnattendedTurnKind =
+export type UnattendedRunKind =
 'schedule'
 | 'trigger'
 | 'workflow'
@@ -102,10 +102,12 @@ readonly reason: AccessScopeRefusalReason;
 export type TurnScopeCheck =
 {
 readonly outcome: 'held';
+readonly by: 'readers';
 }
 | {
-readonly outcome: 'unattended';
-readonly kind: UnattendedTurnKind;
+readonly outcome: 'held';
+readonly by: 'originator';
+readonly run: UnattendedRunKind;
 } | {
 readonly outcome: 'refused';
 readonly reason: AccessScopeRefusalReason;

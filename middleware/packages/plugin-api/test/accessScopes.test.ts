@@ -3,7 +3,9 @@ import { describe, it } from 'node:test';
 
 import {
   ACCESS_SCOPES_MAX_DECLARED,
+  ACCESS_SCOPE_ID_MAX_LENGTH,
   ACCESS_SCOPE_LABEL_MAX_LENGTH,
+  ACCESS_SCOPE_REASON_MAX_LENGTH,
   ACCESS_SCOPE_REQUIRED_CODE,
   AccessScopeRequiredError,
   accessScopeCapability,
@@ -14,6 +16,7 @@ import {
   requireRouteScope,
   routeScopeGuard,
   type RouteCaller,
+  type TurnScopeCheck,
 } from '../src/accessScopes.js';
 
 const entry = (id: string): Record<string, unknown> => ({
@@ -95,6 +98,53 @@ describe('parseAccessScopesDeclaration (ADR 0424)', () => {
     assert.deepEqual(parsed.rejected, [{ index: 1, id: 'hr.absences', problem: 'duplicate_id' }]);
   });
 
+  it('accepts values exactly at each limit and rejects one past it', () => {
+    const longestId = 'a'.repeat(ACCESS_SCOPE_ID_MAX_LENGTH);
+    const atLimit = parseAccessScopesDeclaration([
+      {
+        id: longestId,
+        label: 'l'.repeat(ACCESS_SCOPE_LABEL_MAX_LENGTH),
+        reason: 'r'.repeat(ACCESS_SCOPE_REASON_MAX_LENGTH),
+      },
+    ]);
+    assert.deepEqual(atLimit.rejected, []);
+    assert.equal(atLimit.scopes[0]?.id, longestId);
+
+    const pastLimit = parseAccessScopesDeclaration([
+      { id: `${longestId}a`, label: 'l', reason: 'r' },
+      { id: 'hr.label', label: 'l'.repeat(ACCESS_SCOPE_LABEL_MAX_LENGTH + 1), reason: 'r' },
+      { id: 'hr.reason', label: 'l', reason: 'r'.repeat(ACCESS_SCOPE_REASON_MAX_LENGTH + 1) },
+      { id: 7, label: 'l', reason: 'r' },
+    ]);
+    assert.deepEqual(pastLimit.scopes, []);
+    assert.deepEqual(
+      pastLimit.rejected.map((r) => r.problem),
+      ['invalid_id', 'invalid_label', 'invalid_reason', 'invalid_id'],
+    );
+
+    const exactlyMax = Array.from({ length: ACCESS_SCOPES_MAX_DECLARED }, (_, i) => entry(`s${i}`));
+    const full = parseAccessScopesDeclaration(exactlyMax);
+    assert.equal(full.scopes.length, ACCESS_SCOPES_MAX_DECLARED);
+    assert.deepEqual(full.rejected, []);
+  });
+
+  it('keeps the filled entries of a locale map and accepts a regional tag', () => {
+    const parsed = parseAccessScopesDeclaration([
+      { id: 'hr.absences', label: { en: 'Absences', de: '   ', 'pt-BR': 'Ausências' }, reason: { de: 'Grund' } },
+    ]);
+    assert.deepEqual(parsed.rejected, []);
+    assert.deepEqual(parsed.scopes[0]?.label, { en: 'Absences', 'pt-BR': 'Ausências' });
+    assert.deepEqual(parsed.scopes[0]?.reason, { de: 'Grund' });
+  });
+
+  it('rejects a text with more locales than any manifest carries', () => {
+    const tooMany = Object.fromEntries(
+      Array.from({ length: 33 }, (_, i) => [`a${String.fromCharCode(97 + (i % 26))}-X${i}x`, 'text']),
+    );
+    const parsed = parseAccessScopesDeclaration([{ id: 'hr.absences', label: tooMany, reason: 'r' }]);
+    assert.deepEqual(parsed.rejected.map((r) => r.problem), ['invalid_label']);
+  });
+
   it('reads at most the declared maximum', () => {
     const many = Array.from({ length: ACCESS_SCOPES_MAX_DECLARED + 2 }, (_, i) => entry(`s${i}`));
     const parsed = parseAccessScopesDeclaration(many);
@@ -123,6 +173,10 @@ describe('scope ids and capability tokens (ADR 0424)', () => {
   it('builds no token for an invalid scope id and reads none from a wildcard', () => {
     assert.throws(() => accessScopeCapability('@idaria/agent-example', '*'));
     assert.throws(() => accessScopeCapability(' ', 'hr.absences'));
+    for (const pluginId of ['Has Space', 'a:b', '@Scope/x', '@idaria/', '']) {
+      assert.throws(() => accessScopeCapability(pluginId, 'hr.absences'), pluginId);
+      assert.equal(parseAccessScopeCapability(`scope:${pluginId}:hr.absences`), undefined, pluginId);
+    }
     for (const token of ['scope:*', 'scope:@idaria/agent-example:*', 'scope:hr.absences', 'tool:hr.absences', 'scope::hr']) {
       assert.equal(parseAccessScopeCapability(token), undefined, token);
     }
@@ -149,6 +203,7 @@ describe('requireRouteScope (ADR 0424)', () => {
   it('refuses a caller value that is not a well-formed RouteCaller', () => {
     const malformed: unknown[] = [
       { kind: 'public', administrator: false, scopes: [{ id: 'hr.absences', via: 'binding' }] },
+      { kind: 'custom', administrator: true, scopes: [{ id: 'hr.absences', via: 'administrator' }] },
       { kind: 'session', scopes: [{ id: 'hr.absences', via: 'binding' }] },
       { kind: 'session', administrator: 'yes', scopes: [{ id: 'hr.absences', via: 'binding' }] },
       { kind: 'session', administrator: true, scopes: ['hr.absences'] },
@@ -186,6 +241,17 @@ describe('requireRouteScope (ADR 0424)', () => {
     });
     assert.equal(JSON.stringify(err.toResponseBody()).includes('hr.absences'), false);
   });
+
+  it('keeps scope and reason out of what a serializer of own properties sees', () => {
+    const err = new AccessScopeRequiredError('hr.absences', 'not_held');
+    assert.equal(err.scopeId, 'hr.absences');
+    assert.equal(err.refusal, 'not_held');
+    assert.equal(Object.keys(err).includes('scopeId'), false);
+    assert.equal(Object.keys(err).includes('refusal'), false);
+    const serialized = JSON.stringify({ ...err, message: err.message });
+    assert.equal(serialized.includes('hr.absences'), false);
+    assert.equal(serialized.includes('not_held'), false);
+  });
 });
 
 describe('routeScopeGuard (ADR 0424)', () => {
@@ -215,9 +281,39 @@ describe('routeScopeGuard (ADR 0424)', () => {
     assert.deepEqual(seen.nextCalls, []);
   });
 
+  it('answers 403 for a caller value that is not a well-formed RouteCaller', () => {
+    const seen = run({ idariaCaller: { kind: 'session', administrator: true, scopes: ['hr.absences'] } });
+    assert.equal(seen.status, 403);
+    assert.deepEqual(seen.nextCalls, []);
+  });
+
   it('passes a caller who holds the scope on, once and without an error', () => {
     const seen = run({ idariaCaller: caller([{ id: 'hr.absences', via: 'binding' }]) });
     assert.equal(seen.status, undefined);
     assert.deepEqual(seen.nextCalls, [[]]);
+  });
+});
+
+describe('TurnScopeCheck (ADR 0424)', () => {
+  // Compiles only while the union has exactly these outcomes: a new one must
+  // be decided here, so a plugin's switch cannot fall through to "allowed".
+  const mayServe = (check: TurnScopeCheck): boolean => {
+    switch (check.outcome) {
+      case 'held':
+        return check.by === 'readers';
+      case 'refused':
+        return false;
+      default: {
+        const unreachable: never = check;
+        return unreachable;
+      }
+    }
+  };
+
+  it('lets a plugin tell checked readers from an unattended run and a refusal', () => {
+    assert.equal(mayServe({ outcome: 'held', by: 'readers' }), true);
+    assert.equal(mayServe({ outcome: 'held', by: 'originator', run: 'schedule' }), false);
+    assert.equal(mayServe({ outcome: 'refused', reason: 'no_originator' }), false);
+    assert.equal(mayServe({ outcome: 'refused', reason: 'unattributed' }), false);
   });
 });

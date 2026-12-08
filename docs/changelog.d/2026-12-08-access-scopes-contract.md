@@ -14,14 +14,22 @@ own pull request.
   an administrator only by the Entra object id of an active administrator account; an address
   or a linked channel account never makes one. Use that rests on administrator status alone is
   recorded once per account, scope and day (`access_scope.admin_use`).
-- **What it narrows today:** Teams tab routes and tool calls in channel conversations. A
+- **What it narrows today:** Teams tab routes, tool calls in channel conversations, and runs
+  started by people who are not administrators. A
   `session` route stays open to every account, because every account is an administrator
   (ADR 0113), until accounts without administrator rights exist.
-- **Unattended runs stay with the agent's grant** (owner decision). In a turn no person
-  started (a schedule outside the web chat, a trigger, a workflow step, an API key call) a
-  scoped tool runs under the agent's grant alone; the grant is then the whole protection. Each
-  such run is recorded first (`access_scope.unattended_use`: agent, scope, what started it),
-  and the call is refused when the row cannot be written.
+- **An unattended run needs an originator who holds the scope** (owner decision). Work no
+  person's message started (a routine, a trigger firing by time, a workflow run, an API key
+  call) runs a scoped tool only when the creator of the routine or trigger, the account that
+  saved the workflow or the owner of the key holds the scope; without an originator on record
+  it does not run. Each such run is recorded first (`access_scope.unattended_use`), and the
+  call is refused when the row cannot be written.
+- **One place for the tool check, and the result keeps its scope** (owner decision). The
+  kernel calls the handler of a scoped tool from one function at the registry, so the model's
+  tool loop, `ctx.tools.invoke`, the tool servers, workflow steps and helpers are all covered.
+  What the tool returned carries the scope as a discretion label (ADR 0019) into memory,
+  history, summaries and contributions to other agents, and is checked again against the
+  readers there. Not reached: the channel's own message history, and administrators.
 - **Closed until enforced:** this kernel refuses a route or tool registration that names a
   scope (`platform/accessScopeRegistration.ts`) and publishes no `ctx.accessScopes`, so a
   plugin written against the new types is never served unchecked.

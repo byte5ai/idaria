@@ -2028,20 +2028,31 @@ own change.
   check of a session, in the sign-in tenant. An e-mail or sign-in name match never makes an
   administrator, and neither does an operator link of a channel account (§5b-2). A
   local-password account is an administrator in the browser only.
-- **What it narrows today.** Teams tab routes and tool calls in channel conversations. A
+- **What it narrows today.** Teams tab routes, tool calls in channel conversations, and runs
+  started by people who are not administrators. A
   `'session'` route with a scope stays open to every account, because every account is an
   administrator (ADR-0113).
 - **Closed directions.** An unbound scope admits administrators only; a partial group lookup
-  confers no membership; a caller without a principal holds no binding; a turn a person started
-  whose readers cannot be established does not run a scoped tool; `requireRouteScope` refuses
-  when the host stated no caller; and until the checks exist the kernel refuses a registration
-  that names a scope (`platform/accessScopeRegistration.ts`).
-- **Open by decision: unattended turns.** A turn no person started (a schedule outside the web
-  chat, a trigger, a workflow step, an API key call) runs a scoped tool under the agent's grant
-  alone. There the grant is the whole protection: a scoped tool belongs only to agents whose
-  unattended output may reach everyone those agents deliver to. Each such run is written to the
-  audit trail first (`access_scope.unattended_use`: agent, scope, what started it), and the
-  call is refused when the row cannot be written.
+  confers no membership; a caller without a principal holds no binding (on a `'teams-sso'`
+  route the principal comes from the directory by `oid`, never from the sign-in name in the
+  token); readers the kernel cannot establish do not run a scoped tool, also when the operator
+  switched the audience floor off; `requireRouteScope` refuses when the host stated no caller;
+  and until the checks exist the kernel refuses a registration that names a scope
+  (`platform/accessScopeRegistration.ts`).
+- **One call site for a scoped tool.** The kernel calls the handler from one function at the
+  tool registry, which checks first, so the model's tool loop, `ctx.tools.invoke`, the tool
+  servers, workflow steps and helpers cannot differ. A call with nobody on record (a plugin
+  job, a plugin route) is refused.
+- **Unattended runs.** Work no person's message started (a routine, a trigger firing by time,
+  a workflow run, an API key call) runs a scoped tool only when its originator holds the scope
+  now: the creator of the routine or trigger, the account that saved the workflow, the owner
+  of the key. No originator on record: refused. Each run is written to the audit trail first
+  (`access_scope.unattended_use`), and refused when the row cannot be written. A run a
+  person's channel message set off is not unattended; the readers of that conversation count.
+- **Results keep their scope.** What a scoped tool returned carries the scope as a discretion
+  label (ADR-0019) into memory, history, summaries and contributions to other agents, and
+  every later egress is checked against the readers there. Outside the kernel's reach: the
+  channel's own message history, and administrators, who hold every scope.
 - **Not a boundary against plugin code.** A plugin runs in the kernel process (ADR-0411) and
   can ignore its own declaration.
 

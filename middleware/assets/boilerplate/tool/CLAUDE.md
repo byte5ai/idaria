@@ -97,8 +97,9 @@ Grenzen wie für `integration` (dort ausführlicher):
   { accessScope })`. Nur registrieren, wenn `ctx.accessScopes` vorhanden ist.
   Wer Zugriff bekommt, bindet der Betreiber; das Plugin nennt nie Personen.
   Administratoren halten jeden Scope. In einem unbeaufsichtigten Lauf
-  (Zeitplan, Trigger, Workflow-Schritt, API-Key) gilt nur der Agent-Grant;
-  ein Tool, dessen Daten dort nie fließen dürfen, fragt
-  `ctx.accessScopes.turnAudienceHolds(id)` und bricht bei `unattended` ab.
+  (Routine, Trigger, Workflow, API-Key) muss der Urheber des Laufs den Scope
+  halten; ein Tool, dessen Daten dort nie fließen dürfen, fragt
+  `ctx.accessScopes.turnAudienceHolds(id)` und bricht bei `by: 'originator'` ab.
+  Das Ergebnis behält den Scope als Diskretions-Label.
 - **Recall- und Kurationsdienste (ADR-0257)** sind kernel-only;
   `entityRefBus` erlaubt nur `publish`.

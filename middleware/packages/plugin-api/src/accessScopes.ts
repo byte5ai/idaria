@@ -9,10 +9,11 @@
  *  - at a route registered with `{ scope }` (`RouteRegisterOptions.scope`),
  *    after authentication and before the plugin's router runs;
  *  - at a tool registered with `{ accessScope }`
- *    (`ToolRegistrationOptions.accessScope`), on every call, for everyone the
- *    answer reaches. In an unattended turn (a schedule, a trigger, a workflow
- *    step, an API key call) nobody reads the answer directly; the tool then
- *    runs under the agent's grant alone and the kernel records the run.
+ *    (`ToolRegistrationOptions.accessScope`), wherever its handler is called,
+ *    for everyone the answer reaches. An unattended run (a schedule, a
+ *    trigger, a workflow step, an API key call) has no readers; there the
+ *    scope must be held by the run's originator, and the kernel records the
+ *    run.
  *
  * A handler that decides more finely reads the caller the kernel stated
  * ({@link RouteCaller}, {@link requireRouteScope}) or asks
@@ -21,8 +22,10 @@
  * Everything here refuses when the host said nothing: a kernel that does not
  * know access scopes sets no caller and publishes no accessor, so
  * {@link requireRouteScope} throws and a plugin that guards on
- * `ctx.accessScopes` registers nothing. A plugin that uses scopes also states
- * the kernel version that enforces them in `compat.core`.
+ * `ctx.accessScopes` registers nothing. A plugin that uses scopes also raises
+ * the floor of `compat.core` to the plugin-api version of the first kernel
+ * that enforces them (a later minor than 1.123.0, whose kernel refuses every
+ * scoped registration).
  *
  * A scope protects against callers, not against plugin code: a plugin runs in
  * the kernel process (ADR 0411).
@@ -85,9 +88,6 @@ export interface AccessScopeDeclaration {
   readonly reason: AccessScopeText;
 }
 
-/** The manifest's `permissions.access_scopes` block. */
-export type AccessScopesPermission = readonly AccessScopeDeclaration[];
-
 /** A declared scope as the kernel keeps it: texts as locale maps. */
 export interface DeclaredAccessScope {
   readonly id: string;
@@ -132,12 +132,28 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** A locale key of a text map: a language tag such as `en`, `de`, `pt-BR`. */
 const ACCESS_SCOPE_LOCALE_PATTERN = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
 
+/** Most locales one text carries. */
+const ACCESS_SCOPE_MAX_LOCALES = 32;
+
+/**
+ * The id grammar of a plugin, restated from the kernel's manifest loader
+ * (`PLUGIN_ID_PATTERN`): npm-style, lower case, optionally scoped. It holds
+ * no colon, so a capability token splits unambiguously.
+ */
+const PLUGIN_ID_PATTERN = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+const PLUGIN_ID_MAX_LENGTH = 214;
+
+function isPluginId(id: string): boolean {
+  return id.length <= PLUGIN_ID_MAX_LENGTH && PLUGIN_ID_PATTERN.test(id);
+}
+
 /** A bare string reads as English; a locale map keeps its non-empty entries.
- *  `undefined` when nothing usable remains, a key is no language tag, or one
- *  text is too long. */
+ *  `undefined` when nothing usable remains, a key is no language tag, there
+ *  are too many locales, or one text is too long. */
 function readScopeText(raw: unknown, maxLength: number): Readonly<Record<string, string>> | undefined {
   const entries: Array<readonly [string, unknown]> =
     typeof raw === 'string' ? [['en', raw]] : isRecord(raw) ? Object.entries(raw) : [];
+  if (entries.length > ACCESS_SCOPE_MAX_LOCALES) return undefined;
   const texts: Record<string, string> = {};
   for (const [locale, value] of entries) {
     if (!ACCESS_SCOPE_LOCALE_PATTERN.test(locale)) return undefined;
@@ -198,10 +214,12 @@ export function parseAccessScopesDeclaration(raw: unknown): ParsedAccessScopes {
 
 /**
  * The capability token a scope is granted as: `scope:<plugin id>:<scope id>`.
- * No wildcard covers it; there is no `scope:*`.
+ * No wildcard covers it; there is no `scope:*`, and the `*` an API key's own
+ * scopes know never answers an access scope. Throws for anything that is not
+ * a plugin id and a scope id.
  */
 export function accessScopeCapability(pluginId: string, scopeId: string): string {
-  if (pluginId.trim().length === 0 || !isAccessScopeId(scopeId)) {
+  if (!isPluginId(pluginId) || !isAccessScopeId(scopeId)) {
     throw new Error(`accessScopeCapability: not a scope of a plugin (${JSON.stringify(pluginId)}, ${JSON.stringify(scopeId)})`);
   }
   return `${ACCESS_SCOPE_CAPABILITY_PREFIX}${pluginId}:${scopeId}`;
@@ -218,7 +236,7 @@ export function parseAccessScopeCapability(
   if (cut <= 0) return undefined;
   const pluginId = rest.slice(0, cut);
   const scopeId = rest.slice(cut + 1);
-  if (pluginId.trim().length === 0 || !isAccessScopeId(scopeId)) return undefined;
+  if (!isPluginId(pluginId) || !isAccessScopeId(scopeId)) return undefined;
   return { pluginId, scopeId };
 }
 
@@ -245,8 +263,11 @@ export interface HeldAccessScope {
 
 /**
  * The caller of a `session` or `teams-sso` route, as the kernel states it on
- * `req.idariaCaller` after authentication. The kernel removes any value
- * already there first and sets none on `public` and `custom` routes. Frozen.
+ * `req.idariaCaller` after authentication. On EVERY plugin route, whatever
+ * its auth mode, the kernel first removes a value already there; it sets one
+ * only on `session` and `teams-sso` routes. The value is frozen and the
+ * property neither writable nor configurable, so nothing later in the chain
+ * replaces it.
  */
 export interface RouteCaller {
   readonly kind: RouteCallerKind;
@@ -303,21 +324,24 @@ export type RouteScopeRefusal =
 /**
  * The refusal of a caller without the scope. `status` and `code` are what the
  * response carries; the message names no scope and no group, so a caller
- * learns nothing about what exists.
+ * learns nothing about what exists. A handler that lets it escape still
+ * answers `403 access.scope_required`: the kernel's terminal handler maps the
+ * error by `code` and sends {@link AccessScopeRequiredError.toResponseBody}.
  */
 export class AccessScopeRequiredError extends Error {
   readonly status = ACCESS_SCOPE_REQUIRED_STATUS;
   readonly code = ACCESS_SCOPE_REQUIRED_CODE;
-  /** For the server log only. */
-  readonly refusal: RouteScopeRefusal;
-  /** For the server log only. */
-  readonly scopeId: string;
+  /** For the server log only. Not enumerable: a serializer that walks the
+   *  error's own properties does not echo it into a response. */
+  declare readonly refusal: RouteScopeRefusal;
+  /** For the server log only. Not enumerable, like {@link refusal}. */
+  declare readonly scopeId: string;
 
   constructor(scopeId: string, refusal: RouteScopeRefusal) {
     super('You do not have access to this.');
     this.name = 'AccessScopeRequiredError';
-    this.scopeId = scopeId;
-    this.refusal = refusal;
+    Object.defineProperty(this, 'scopeId', { value: scopeId, enumerable: false });
+    Object.defineProperty(this, 'refusal', { value: refusal, enumerable: false });
   }
 
   /** The response body, the same one the kernel sends at a scoped route. */
@@ -379,28 +403,38 @@ export type AccessScopeRefusalReason =
   | 'unknown_scope'
   /** Route check: the kernel stated no caller for this request. */
   | 'no_caller'
-  /** Turn check: the call does not run inside a turn. */
-  | 'no_turn'
-  /** The caller, or someone the answer reaches, does not hold the scope. */
+  /** Tool check: the kernel has no record of whom the call is for: neither a
+   *  conversation with readers nor an unattended run it started (a plugin
+   *  job, a plugin route, work a turn left running). */
+  | 'unattributed'
+  /** Tool check: an unattended run whose originator the kernel did not
+   *  record or can no longer resolve. */
+  | 'no_originator'
+  /** The caller, someone the answer reaches, or the originator of an
+   *  unattended run does not hold the scope. */
   | 'not_held'
-  /** Bindings, group membership or the readers of a turn a person started
-   *  could not be read in full, or the audit row of an unattended use could
-   *  not be written. A partial answer is never a yes. */
+  /** Bindings, group membership or the readers of a conversation could not
+   *  be read in full, or the audit row of an unattended run could not be
+   *  written. A partial answer is never a yes. */
   | 'unavailable';
 
 /**
- * What started an unattended turn: a turn no person's message started, so
- * nobody reads its answer directly. The kernel states it from the origin of
- * the turn; a plugin cannot declare a turn unattended.
+ * What an unattended run is: work no person's message started, so its answer
+ * has no readers when the tool runs. The kernel states the kind from its own
+ * record of the run; a plugin cannot declare one. Wider than the `unattended`
+ * turn flag of ADR 0242 (routine and trigger turns, about interaction): it
+ * also covers workflow steps and API key calls.
  */
-export type UnattendedTurnKind =
-  /** A schedule (routine) outside the web chat. */
+export type UnattendedRunKind =
+  /** A routine run. Originator: the person who created the routine. */
   | 'schedule'
-  /** A trigger firing. */
+  /** A trigger firing by time or by an event that is not a person's message.
+   *  Originator: the person in whose turn the agent created the trigger. */
   | 'trigger'
-  /** A workflow step. */
+  /** A workflow step of a run no person's channel message started.
+   *  Originator: the account that saved the workflow version that runs. */
   | 'workflow'
-  /** A call with an API key. A key is not a person and holds no scope. */
+  /** A call with an API key. Originator: the account that owns the key. */
   | 'api_key';
 
 export type RouteScopeCheck =
@@ -408,16 +442,16 @@ export type RouteScopeCheck =
   | { readonly outcome: 'refused'; readonly reason: AccessScopeRefusalReason };
 
 export type TurnScopeCheck =
-  /** A person started the turn and everyone its answer reaches holds the scope. */
-  | { readonly outcome: 'held' }
+  /** A person's message started the work and everyone its answer reaches
+   *  holds the scope. */
+  | { readonly outcome: 'held'; readonly by: 'readers' }
   /**
-   * The turn is unattended: there are no readers to hold the scope. The
-   * kernel runs a tool registered with `accessScope` here under the agent's
-   * grant alone, which is then the whole protection (ADR 0424, point 8), and
-   * has recorded this answer (`access_scope.unattended_use`). The plugin
-   * decides whether its data should flow into such a run.
+   * An unattended run whose originator holds the scope (ADR 0424, point 9).
+   * Nobody checked who will read what the run delivers: the originator
+   * answers for that. The kernel has recorded the run
+   * (`access_scope.unattended_use`).
    */
-  | { readonly outcome: 'unattended'; readonly kind: UnattendedTurnKind }
+  | { readonly outcome: 'held'; readonly by: 'originator'; readonly run: UnattendedRunKind }
   | { readonly outcome: 'refused'; readonly reason: AccessScopeRefusalReason };
 
 /**
@@ -435,24 +469,31 @@ export interface AccessScopesAccessor {
    * `req.idariaCaller`, which the kernel stated when the request arrived,
    * this reads bindings and group membership again: for a response that
    * stays open (a stream) and for a check long after the request began.
+   *
+   * The kernel recognises the request by its own record of it (kept beside
+   * the request object when it authenticated the request), never by reading
+   * `req.idariaCaller` back. A request it authenticated for another plugin's
+   * route, or did not authenticate at all, is `refused` with `no_caller`.
    */
   routeCallerHolds(req: unknown, scopeId: string): Promise<RouteScopeCheck>;
   /**
-   * Whether everyone the current turn's answer reaches holds the scope: the
-   * question the kernel asks before it runs a tool registered with
-   * `accessScope`. For a tool that serves data of more than one scope and
-   * decides per call.
+   * The answer the kernel gives itself before it calls the handler of a tool
+   * registered with `accessScope`, for a tool that serves data of more than
+   * one scope and decides per call. It takes no argument but the scope: whom
+   * the call is for comes from the kernel's own record of the running turn or
+   * run (ADR 0409), never from the plugin.
    *
-   *  - `held`: a person started the turn and every reader holds the scope.
-   *  - `unattended`: no person started the turn (see
-   *    {@link UnattendedTurnKind}). Not a yes and not a refusal: the kernel
-   *    would run a scoped tool here on the agent's grant, and the plugin
-   *    decides for its own data. Treat it as a refusal for data that must
-   *    never leave without a reader who holds the scope.
-   *  - `refused`: outside a turn, for a scope this plugin does not declare,
-   *    when a reader does not hold it, and when the readers of a turn a
-   *    person started cannot be established. An unreadable audience is never
-   *    read as `unattended`.
+   *  - `held`, `by: 'readers'`: a person's message started the work and every
+   *    reader of that conversation holds the scope.
+   *  - `held`, `by: 'originator'`: an unattended run ({@link UnattendedRunKind})
+   *    whose originator holds the scope. Treat it as a refusal for data that
+   *    must never leave without a reader who was checked.
+   *  - `refused`: for a scope this plugin does not declare; when a reader or
+   *    the originator does not hold it; when the originator is not on record
+   *    (`no_originator`); when the kernel has no record of whom the call is
+   *    for (`unattributed`); and when readers cannot be established
+   *    (`unavailable`). Unreadable readers are never read as an unattended
+   *    run.
    */
   turnAudienceHolds(scopeId: string): Promise<TurnScopeCheck>;
 }

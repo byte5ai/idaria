@@ -1020,19 +1020,26 @@ export interface ToolRegistrationOptions {
   readonly piiFields?: readonly ToolPIIField[];
   /**
    * ADR 0424 (1.123.0) — the access scope this tool needs: the local id of a
-   * scope this plugin declares in `permissions.access_scopes`. In a turn a
-   * person started, the kernel then runs the tool only when everyone the
-   * turn's answer reaches holds the scope, asked again on every call; readers
-   * it cannot establish are a refusal. The refusal reaches the model as the
-   * tool's result, in the kernel's words; the handler is not called.
+   * scope this plugin declares in `permissions.access_scopes`. The kernel
+   * then calls the handler from one place only, whichever way the tool was
+   * reached (the model's tool loop, `ctx.tools.invoke`, the tool servers, a
+   * workflow step, a helper), and checks first whom the call is for:
    *
-   * NOT checked in an unattended turn: a schedule outside the web chat, a
-   * trigger, a workflow step, an API key call. No person reads that answer
-   * directly, so the tool runs under the agent's grant alone, and the grant
-   * is then the whole protection. The kernel records each such run
-   * (`access_scope.unattended_use`) and refuses the call when it cannot. A
-   * handler whose data must never leave without a reader who holds the scope
-   * asks `ctx.accessScopes.turnAudienceHolds` and stops on `unattended`.
+   *  - work a person's message started: every reader of that conversation
+   *    must hold the scope, asked again on every call; readers the kernel
+   *    cannot establish are a refusal;
+   *  - an unattended run (a routine, a trigger firing by time, a workflow
+   *    run no message started, an API key call): the originator of the run
+   *    must hold it (the routine's or trigger's creator, the account that
+   *    saved the workflow, the key's owner). The kernel records the run
+   *    first and refuses when it cannot, or when no originator is on record;
+   *  - anything else (a plugin job, a plugin route calling
+   *    `ctx.tools.invoke`): refused.
+   *
+   * A refusal reaches the model as the tool's result, in a fixed sentence of
+   * the kernel that names no person, group or scope; the handler is not
+   * called. What the tool returned keeps the scope as a discretion label and
+   * is checked again where an agent brings it up later (ADR 0019).
    *
    * The registration throws for an id the installed manifest does not
    * declare. It rides the options bag for the reason `writeCapabilities`
@@ -1171,11 +1178,13 @@ export interface RouteRegisterOptions {
    * every scope (ADR 0113), so the option narrows nothing there today; it
    * does on a `'teams-sso'` route. The caller reaches the handler as
    * `req.idariaCaller` (`RouteCaller`) on every `'session'` and `'teams-sso'`
-   * route, with or without this option.
+   * route, with or without this option; on every plugin route the kernel
+   * removes a value already there first.
    *
    * A kernel that does not know the option ignores it. Register a scoped
-   * route only when `ctx.accessScopes` is present, and state the kernel
-   * version that enforces scopes in `compat.core`.
+   * route only when `ctx.accessScopes` is present, and raise the floor of
+   * `compat.core` to the plugin-api version of the first kernel that
+   * enforces scopes (a later minor than 1.123.0).
    */
   readonly scope?: string;
 }
