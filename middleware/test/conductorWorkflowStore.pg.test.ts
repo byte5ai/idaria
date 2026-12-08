@@ -146,4 +146,23 @@ describe('ConductorWorkflowStore.activeVersionNumber (real Postgres)', { skip: !
       await pool.query('DELETE FROM conductor_workflows WHERE id = $1', [workflow.id]);
     }
   });
+
+  it('keeps the named zone when the same cron appears with and without one', async () => {
+    const schedules = new ConductorScheduleStore(pool);
+    const cron = '30 9 * * 1-5';
+    const zoned = { id: 'zoned', kind: 'cron' as const, cron, timezone: 'europe/berlin' };
+    const bare = { id: 'bare', kind: 'cron' as const, cron };
+    for (const triggers of [[zoned, bare], [bare, zoned]]) {
+      const graph: WorkflowGraph = { ...GRAPH, triggers };
+      const { workflow } = await store.createOrPublish({
+        slug: `mixed-${randomUUID()}`, name: 'Mixed', graph,
+        onPublished: (client, workflowId) => schedules.reconcileOnClient(client, workflowId, graph),
+      });
+      try {
+        assert.deepEqual(await schedules.listForWorkflow(workflow.id), [{ cron, timezone: 'Europe/Berlin' }]);
+      } finally {
+        await pool.query('DELETE FROM conductor_workflows WHERE id = $1', [workflow.id]);
+      }
+    }
+  });
 });
