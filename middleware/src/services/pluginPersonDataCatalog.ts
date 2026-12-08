@@ -43,7 +43,11 @@ export type UnreachableReason =
   | 'kernel_relation'
   /** The declaring version had no database access (`permissions.sql`) and
    *  no database of its own: the kernel does not act on its tables. */
-  | 'sql_not_declared';
+  | 'sql_not_declared'
+  /** The plan's check whether two of this run's rows collide on a unique
+   *  index failed (a timeout, a privilege): the table is not run, so a 23505
+   *  cannot roll back the whole layer. */
+  | 'unique_check_failed';
 
 /** One table the plugin layer executes. */
 export interface PluginTableTarget {
