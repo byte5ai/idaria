@@ -61,6 +61,9 @@ docker compose logs middleware | grep "setup token"
 **Nur am Kernel arbeiten:** `cd middleware && npm install && npm run dev` (Port aus `PORT`,
 Default 3979; Postgres z. B. über `docker compose up -d postgres`). Gates vor einem PR:
 `npm run lint`, `npm run typecheck`, `npm test` in `middleware/`.
+Lokal laufen höchstens zwei schwere Läufe (`npm test`, `test:pg`, `build`) gleichzeitig über alle
+Worktrees (`middleware/scripts/heavy-run.mjs`, weitere warten), daher beim Arbeiten gezielt
+`npm run test:file -- <testdateien>` und die volle Suite der CI des PRs überlassen (CI-first).
 
 **An der UI arbeiten:** nie in `./web-ui` dieses Repos committen (das ist ein Checkout am Pin).
 Eigener Klon bzw. Worktree von `byte5ai/idaria-admin`, dort `cp .env.example .env.local`

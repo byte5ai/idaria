@@ -427,6 +427,7 @@ export function createDatasetStore(deps: DatasetStoreDeps): DatasetStore {
           createdAt: new Date().toISOString(),
           ...(toolInput !== undefined ? { toolInput } : {}),
         },
+        ...(declared.size > 0 ? { declaredPii: [...declared] } : {}),
         // The metadata is classified on its own (a one-row object) with the
         // same classifier, so masking is identical to a row field's.
         ...(envelope !== undefined

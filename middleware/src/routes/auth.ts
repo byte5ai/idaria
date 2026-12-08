@@ -37,7 +37,11 @@ import {
 import type { SessionRevocation } from '../auth/sessionRevocation.js';
 import type { UserStore } from '../auth/userStore.js';
 import type { SecretVault } from '../secrets/vault.js';
-import { endSessionsOnLogout } from './authLogout.js';
+import {
+  endSessionsOnLogout,
+  isCrossSiteRequest,
+  UI_PREFS_COOKIE,
+} from './authLogout.js';
 import {
   createRenewHandler,
   renewableUntil,
@@ -192,7 +196,9 @@ async function accessScopesField(
  *   GET  /api/v1/auth/login/:id/start  oidc-provider redirect to IdP
  *   GET  /api/v1/auth/login/:id/cb     oidc-provider callback handler
  *   POST /api/v1/auth/logout           clear cookie, end every session of
- *                                      the user, optional IdP-logout
+ *                                      the user, optional IdP-logout; 403
+ *                                      `auth.cross_site_refused` for a
+ *                                      request another site started
  *   GET  /api/v1/auth/me               current session (or 401); never sets
  *                                      the sign-in device cookie (only a
  *                                      password sign-in does)
@@ -398,7 +404,17 @@ export function createAuthRouter(deps: AuthDeps): Router {
 
   // ── POST /logout ─────────────────────────────────────────────────────────
   router.post('/logout', async (req: Request, res: Response) => {
-    const token = readCookies(req)[SESSION_COOKIE];
+    // Only idaria's own pages sign out (#2623). A request another site
+    // started changes nothing: no server-side sign-out, no cookie cleared.
+    if (isCrossSiteRequest(req)) {
+      res.status(403).json({
+        code: 'auth.cross_site_refused',
+        message: 'sign-out is accepted only from the idaria web UI',
+      });
+      return;
+    }
+    const cookies = readCookies(req);
+    const token = cookies[SESSION_COOKIE];
     // Expired / malformed → no claims; the cookie is still cleared below.
     const claims = token
       ? await verifyQuietly(token, deps.signingKey)
@@ -432,11 +448,15 @@ export function createAuthRouter(deps: AuthDeps): Router {
         return;
       }
     }
-    res.clearCookie(SESSION_COOKIE, { path: '/' });
+    // Clear only the cookies this request carried: a request that brought
+    // none (the browser withheld them) has nothing here to sign out of.
+    if (token !== undefined) res.clearCookie(SESSION_COOKIE, { path: '/' });
     // Also clear the non-secret UI-prefs cookie (1-year max-age). On a shared
     // browser this stops the next user's first server paint from rendering the
     // previous user's palette/theme until the client's getUiPrefs() corrects it.
-    res.clearCookie('idaria-ui-prefs', { path: '/' });
+    if (cookies[UI_PREFS_COOKIE] !== undefined) {
+      res.clearCookie(UI_PREFS_COOKIE, { path: '/' });
+    }
 
     // Surface the IdP-side logout URL when the session was minted from an
     // oidc-provider so the SPA can bounce the browser to it. For local
