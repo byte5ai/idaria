@@ -33,7 +33,7 @@ import { createDatasetStore } from '@idaria/plugin-privacy-guard/dist/v4/dataset
 import { createShapeClassifier } from '@idaria/plugin-privacy-guard/dist/v4/shapeClassifier.js';
 
 const RND = 'Research & Development';
-const NAMES = ['Paul Williams', 'Beth Evans', 'Anna Rüsche', 'Thomas Görres'];
+const NAMES = ['Paul Williams', 'Beth Evans', 'Matthias Bärwald', 'Thomas Görres'];
 const EMPLOYEES = [
   { id: 1, name: NAMES[0], department_id: [4, RND], ref: 'X-1', __k_name: 'h1' },
   { id: 2, name: NAMES[1], department_id: [5, 'Sales Team'], ref: 7, __k_name: 'h2' },
@@ -583,7 +583,7 @@ describe('security review — recorder refuses non-columns and value-like keys',
       groups: [
         { key: 'Paul Williams', value: 'Research & Development' },
         { key: 'Beth Evans', value: 'Sales Team' },
-        { key: 'Anna Rüsche', value: 'Management' },
+        { key: 'Matthias Bärwald', value: 'Management' },
       ],
     };
     await intern(svc, 'query_dataset', grouped, { query: 'group_by', dataset_id: DS });

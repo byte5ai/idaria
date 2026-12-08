@@ -26,13 +26,13 @@ import { assertNoIdentityOnWire } from '@idaria/plugin-privacy-guard/dist/v4/onT
 
 const EMPLOYEES = [
   { employee: 'Marvin Vomberg', employee_id: '4471' },
-  { employee: 'Anna Rüsche', employee_id: '5582' },
+  { employee: 'Matthias Bärwald', employee_id: '5582' },
   { employee: 'Thomas Görres', employee_id: '6693' },
 ];
 const REAL_NAMES = EMPLOYEES.map((e) => e.employee);
 
-// 24 leave records, 8 per employee. Per-record days: Marvin 3, Anna 4,
-// Thomas 2 → yearly totals 24 / 32 / 16. Expected ranking: Anna > Marvin > Thomas.
+// 24 leave records, 8 per employee. Per-record days: Marvin 3, Matthias 4,
+// Thomas 2 → yearly totals 24 / 32 / 16. Expected ranking: Matthias > Marvin > Thomas.
 const PER_RECORD_DAYS = [3, 4, 2];
 const LEAVE_RECORDS = Array.from({ length: 24 }, (_, i) => {
   const e = i % 3;
@@ -119,8 +119,8 @@ describe('Privacy Shield v4 — HR-Urlaubsranking acceptance', () => {
     assert.ok(!text.includes('«'), 'answer carries a v2 token');
     assert.ok(!/Mitarbeiter \d|Platz \d/.test(text), 'answer carries an invented label');
 
-    // SC-002 — correct ranking: Anna (32) > Marvin (24) > Thomas (16).
-    assert.ok(text.indexOf('Anna Rüsche') < text.indexOf('Marvin Vomberg'));
+    // SC-002 — correct ranking: Matthias (32) > Marvin (24) > Thomas (16).
+    assert.ok(text.indexOf('Matthias Bärwald') < text.indexOf('Marvin Vomberg'));
     assert.ok(text.indexOf('Marvin Vomberg') < text.indexOf('Thomas Görres'));
     // no duplicated people
     for (const name of REAL_NAMES) {

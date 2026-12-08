@@ -8,7 +8,7 @@ import { createShapeClassifier } from '@idaria/plugin-privacy-guard/dist/v4/shap
 
 const HR_LEAVE = [
   { employee: 'Marvin Vomberg', days: 24 },
-  { employee: 'Anna Rüsche', days: 30 },
+  { employee: 'Matthias Bärwald', days: 30 },
   { employee: 'Thomas Görres', days: 18 },
 ];
 
