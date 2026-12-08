@@ -32,6 +32,8 @@ import {
   updateConfirmationReasons,
 } from './archetypeUpdateConfirmation.js';
 import type { DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
+import { cleanUpBindings, type AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
+import type { AdminAuditLog } from '../auth/adminAuditLog.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
 import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
 import { kernelCapabilityGrantId } from '@idaria/orchestrator';
@@ -192,6 +194,11 @@ export interface PackageUploadServiceDeps {
    *  removed when it replaces the installed one, so an old confirmation never
    *  covers a later version that asks again. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** ADR 0424 — access-scope bindings of scopes a new version no longer
+   *  declares, or declares anew, are removed when it replaces the installed one. */
+  accessScopeGrantStore?: AccessScopeGrantStore;
+  /** ADR 0424 — where a removed binding is recorded (late-bound). */
+  audit?: () => Pick<AdminAuditLog, 'record'> | undefined;
   /** ADR-0420 — the operator's direct-message grants; narrowed at ingest. */
   directMessageGrantStore?: DirectMessageGrantStore;
   /** ADR-0418 — MCP tools a new version no longer declares in
@@ -818,6 +825,48 @@ export class PackageUploadService {
         // No runner injected (e.g. bare-bones setup) → handle like opt-in
         // without hook: carry old config over unchanged, bump version.
         migratedConfig = installedBefore.config;
+      }
+
+      // --- 9c. Access-scope bindings follow the declaration (ADR 0424) -----
+      // After a successful onMigrate, so a failed hook leaves the bindings as
+      // they were. Same rule as the kernel-capability grants: a binding
+      // survives a version change only for a scope BOTH versions declare, so
+      // a binding left from an older version never answers a scope a later
+      // one declares anew. What goes is recorded (`access_scope.revoke`, the
+      // kernel as actor). A failed delete fails the ingest before the swap.
+      if (this.deps.accessScopeGrantStore) {
+        const installedNow = catalogEntry !== undefined && this.deps.registry?.has(plugin.id) === true;
+        const nextDeclared = (plugin.permissions_summary.access_scopes ?? []).map((scope) => scope.id);
+        const keep = installedNow
+          ? (catalogEntry.plugin.permissions_summary?.access_scopes ?? [])
+              .map((scope) => scope.id)
+              .filter((scope) => nextDeclared.includes(scope))
+          : [];
+        try {
+          const removed = await cleanUpBindings(
+            this.deps.accessScopeGrantStore,
+            plugin.id,
+            keep,
+            'update',
+            this.deps.audit?.(),
+          );
+          if (removed > 0) {
+            console.log(
+              `[package-upload] ${plugin.id}: removed ${String(removed)} access-scope binding(s) — version ${plugin.version} declares their scope anew or no longer`,
+            );
+          }
+        } catch (err) {
+          console.error(
+            `[package-upload] ${plugin.id}: access-scope binding clean-up failed:`,
+            err instanceof Error ? err.message : String(err),
+          );
+          return fail(
+            'package.grant_cleanup_failed',
+            `The access-scope bindings of ${plugin.id} could not be brought in line with version ${plugin.version}; the new version was not installed. Try again.`,
+            undefined,
+            { pluginId: plugin.id, toVersion: plugin.version },
+          );
+        }
       }
 
       // --- 10. Atomic rename into the final directory ----------------------

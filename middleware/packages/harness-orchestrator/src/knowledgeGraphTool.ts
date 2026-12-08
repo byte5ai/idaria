@@ -152,7 +152,7 @@ export function graphViewAccess(
         // The own conversation reads in full, like recall's tail.
         return scope === ownScope
           ? graph.getSession(scope)
-          : graph.getSession(scope, { userId });
+          : withoutTailOnlyTurns(await graph.getSession(scope, { userId }));
       },
     };
   }
@@ -167,8 +167,22 @@ export function graphViewAccess(
       : {},
     scopeAllowed: allowed,
     readSession: async (scope) =>
-      allowed(scope) && audience ? graph.getSession(scope, { audienceOwners: audience }) : null,
+      allowed(scope) && audience
+        ? withoutTailOnlyTurns(await graph.getSession(scope, { audienceOwners: audience }))
+        : null,
   };
+}
+
+/**
+ * #2582 / ADR-0428 — a tail-only turn belongs to its own conversation (the
+ * agent's automatic memory was off, or the capture filter kept it as
+ * continuity only). Read from another conversation it is left out, as
+ * `graphNodeAccess` does for nodes and every turn search does.
+ */
+function withoutTailOnlyTurns(view: SessionView | null): SessionView | null {
+  if (!view) return null;
+  const turns = view.turns.filter((t) => t.turn.props['tailOnly'] !== true);
+  return turns.length === view.turns.length ? view : { ...view, turns };
 }
 
 export class KnowledgeGraphTool {
