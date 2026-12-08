@@ -169,19 +169,22 @@ export class VerifierJudge {
     // that tool itself (it could have read them in its turn). Outside a known
     // pass nothing is read; the claim stays unverified.
     const context = this.opts.takeVerificationContext?.(passInput);
-    const hrReader =
+    const base =
       context !== undefined && this.offeredTools()?.includes(HR_RECORDS_TOOL) === true
         ? this.opts.scopedHrReader?.()
         : undefined;
+    // Only the HR read runs in the checked pass's context: the rest of the
+    // verification (model calls, graph reads) stays outside it.
+    const hrReader: ScopedOdooReader | undefined =
+      context !== undefined && base !== undefined
+        ? { execute: (req) => runInVerificationContext(context, () => base.execute(req)) }
+        : undefined;
     // #1571 — the verifier's model calls run after the turn's own context
     // closed; their token-usage rows carry the request's turn id explicitly.
-    const checked = (): Promise<VerifierVerdict> =>
-      this.safeVerify(runId, input, answer, turn.runTrace, gate.privacy, run.records, hrReader);
     const verify = async (): Promise<VerifierVerdict> => {
-      if (context === undefined) return checked();
-      const verdict = await runInVerificationContext(context, checked);
-      // The pass's label state now holds what the verification read; a later
-      // pass of this request starts with those scope labels.
+      const verdict = await this.safeVerify(runId, input, answer, turn.runTrace, gate.privacy, run.records, hrReader);
+      // The pass's label state now holds what an HR read added; a later pass
+      // of this request starts with those scope labels.
       const scopes = accessScopeLabels(labelsOf(context));
       if (scopes.labels.length > 0) this.opts.keepVerificationLabels?.(input, scopes);
       return verdict;

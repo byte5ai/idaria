@@ -6088,8 +6088,9 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
 - **Verifier und HR-Daten:** Der Verifier läuft nach dem Agent-Turn. Der
   Orchestrator hält je Durchgang Publikum und Label-Stand fest
   (`takeVerificationContext`, einmal ausgegeben, keyed auf das Input-Objekt des Durchgangs; ein Korrektur-Retry hat seinen eigenen); der
-  `VerifierJudge` verifiziert darunter (`verifierScope.ts`,
-  `runInVerificationContext`). HR-Modelle (`hr.*`, `resource.*`) liest der
+  `VerifierJudge` stellt nur den HR-Lesezugriff darunter (`verifierScope.ts`,
+  `runInVerificationContext` um `hrReader.execute`), nicht die ganze
+  Verifikation. HR-Modelle (`hr.*`, `resource.*`) liest der
   Verifier nur über `scopedHrReader`, also über den Handler von
   `odoo_hr_execute`, den die Registry ausgibt (Prüfpunkt `scopedToolHandler`),
   und nur, wenn der geprüfte Agent das Tool hält. Das Label landet im

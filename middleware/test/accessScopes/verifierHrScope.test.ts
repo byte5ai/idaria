@@ -259,8 +259,17 @@ describe('ADR 0424 — VerifierService hands HR records to the pipeline only for
   async function run(opts: { offered: string[]; withContext: boolean }) {
     const seen: { hrReader?: unknown }[] = [];
     const kept: unknown[] = [];
+    const turnOutsideRead: (string | undefined)[] = [];
+    const turnInRead: (string | undefined)[] = [];
     const ctx = context();
-    const reader = { execute: async () => [] };
+    const reader = {
+      execute: async () => {
+        turnInRead.push(turnContext.current()?.turnId);
+        // What a held read leaves in the pass's label state.
+        addTurnLabels([{ kind: 'access_scope', plugin: HR_PLUGIN, scope: 'hr.records' }]);
+        return [];
+      },
+    };
     const orchestrator = {
       agentId: 'hr',
       offeredToolNames: () => new Set(opts.offered),
@@ -273,21 +282,23 @@ describe('ADR 0424 — VerifierService hands HR records to the pipeline only for
       },
     } as unknown as Orchestrator;
     const pipeline = {
-      verify: async (input: { hrReader?: unknown }) => {
+      verify: async (input: { hrReader?: OdooReader }) => {
         seen.push(input);
-        // What a held read leaves in the pass's label state.
-        if (input.hrReader) addTurnLabels([{ kind: 'access_scope', plugin: HR_PLUGIN, scope: 'hr.records' }]);
+        turnOutsideRead.push(turnContext.current()?.turnId);
+        await input.hrReader?.execute(leaveQuery);
         return { status: 'skipped', reason: 'no_trigger', claims: [], latencyMs: 1 };
       },
     } as unknown as VerifierPipeline;
     const service = new VerifierService({ orchestrator, pipeline, enabled: true, mode: 'shadow', log: () => {} });
     for await (const _ of service.chatStream({ userMessage: 'Wie viele Tage?' })) void _;
-    return { seen, kept, ctx, reader };
+    return { seen, kept, ctx, turnOutsideRead, turnInRead };
   }
 
-  it('passes the scoped reader when the agent holds the HR tool and the pass is known, and keeps the label', async () => {
-    const { seen, kept, ctx, reader } = await run({ offered: [HR_RECORDS_TOOL], withContext: true });
-    assert.equal(seen[0]?.hrReader, reader);
+  it('passes a scoped reader when the agent holds the HR tool and the pass is known, and keeps the label', async () => {
+    const { seen, kept, ctx, turnOutsideRead, turnInRead } = await run({ offered: [HR_RECORDS_TOOL], withContext: true });
+    assert.ok(seen[0]?.hrReader, 'the pipeline got a reader');
+    assert.deepEqual(turnInRead, [ctx.turn.turnId], 'the HR read runs in the pass\'s context');
+    assert.deepEqual(turnOutsideRead, [undefined], 'the rest of the verification does not');
     assert.deepEqual(kept, [{ labels: [{ kind: 'access_scope', plugin: HR_PLUGIN, scope: 'hr.records' }] }]);
     assert.equal(labelsOf(ctx).labels.length, 1, 'the label landed in the pass\'s label state');
   });

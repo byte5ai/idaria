@@ -5,10 +5,10 @@
  * The verifier runs after the agent turn ended (`VerifierService`), so the
  * kernel keeps, per pass, whom the turn's tool calls were for and its label
  * state ({@link VerificationContext}, `Orchestrator.takeVerificationContext`).
- * {@link runInVerificationContext} states that audience again around the
- * verification and puts the pass's label state back in scope: a scoped tool
- * reached there is checked against the same readers (or the originator of
- * an unattended run) and its result labels the pass.
+ * {@link runInVerificationContext} states that audience again around the HR
+ * read only (not the whole verification) and puts the pass's label state back
+ * in scope: the scoped tool is checked against the same readers (or the
+ * originator of an unattended run) and its result labels the pass.
  *
  * HR records are read through the HR plugin's scoped tool
  * ({@link HR_RECORDS_TOOL}) as the registry hands it out, i.e. behind its
