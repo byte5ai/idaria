@@ -1,7 +1,7 @@
 // Template value slots (ADR 0416): the settings of a workflow template that are
 // neither a reference to an install-local entity (`slot:<kind>:<key>`, ADR 0132)
 // nor prose (`slot:text:<key>`): a duration, a schedule with its time zone, a
-// number, a person of the directory.
+// number, one of a few named options, a person of the directory.
 //
 // This module is the declaration and mapping contract only. The substitution
 // walk, the integrity gate (`checkTemplateManifest`) and the `values` member of
@@ -15,7 +15,7 @@ import type { LocalizedText } from './types.js';
 export const VALUE_SLOT_PREFIX = 'slot:value:';
 
 /** What a value slot holds. */
-export type TemplateValueSlotType = 'duration' | 'schedule' | 'number' | 'person';
+export type TemplateValueSlotType = 'duration' | 'schedule' | 'number' | 'choice' | 'person';
 
 /** The designated fields a value slot of each type may stand in. A token in
  *  any other field is a manifest error. */
@@ -23,6 +23,7 @@ export const VALUE_SLOT_FIELDS: Readonly<Record<TemplateValueSlotType, readonly 
   duration: ['step.timer.duration', 'step.human.reminderInterval', 'step.human.deadline', 'step.input'],
   schedule: ['trigger.cron'],
   number: ['step.input'],
+  choice: ['step.input'],
   person: ['step.input'],
 };
 
@@ -63,6 +64,16 @@ export interface TemplateNumberSlot extends TemplateValueSlotBase {
   integer?: boolean;
 }
 
+/** One of the options the template names (for example a report mode and a
+ *  live mode); substituted as the option's `value`. */
+export interface TemplateChoiceSlot extends TemplateValueSlotBase {
+  type: 'choice';
+  /** 2..12 options with unique values. */
+  options: readonly { value: string; label: LocalizedText; description?: LocalizedText }[];
+  /** The `value` of one option. */
+  default?: string;
+}
+
 /**
  * A person of the directory (ADR 0300), or several. Substituted as
  * `directory:<directory_people.id>`, or as an array of such strings when
@@ -82,6 +93,7 @@ export type TemplateValueSlot =
   | TemplateDurationSlot
   | TemplateScheduleSlot
   | TemplateNumberSlot
+  | TemplateChoiceSlot
   | TemplatePersonSlot;
 
 /** A schedule as the operator mapped it. */
@@ -95,7 +107,8 @@ export interface TemplateScheduleValue {
 export const DIRECTORY_PERSON_PREFIX = 'directory:';
 
 /** What a mapping gives one value slot, by the slot's type: an ISO-8601
- *  duration, a schedule, a number, one `directory:<id>` or a list of them. */
+ *  duration, a schedule, a number, an option's value, one `directory:<id>` or a
+ *  list of them. */
 export type TemplateSlotValue = string | number | TemplateScheduleValue | readonly string[] | null;
 
 /** value-slot key → mapped value: the future `values` member of
@@ -111,5 +124,6 @@ export type TemplateValueSlotProblem =
   | 'not_an_integer'
   | 'invalid_cron'
   | 'invalid_timezone'
+  | 'unknown_option'
   | 'unknown_person'
   | 'inactive_person';

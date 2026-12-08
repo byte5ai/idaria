@@ -30,8 +30,8 @@ nowhere.
 
 **Settings.** A template (ADR-0132) parameterises references (`slot:<kind>:<key>`) and prose
 (`slot:text:<key>`). A workflow that reminds after 48 hours, escalates after 7 days, runs on
-weekdays at 9:30 in Berlin and escalates to a named person has four settings that are none of
-these. Today the author hard-codes them, and the operator edits the graph after instantiating.
+weekdays at 9:30 in Berlin, escalates to a named person and can run in a report mode first has
+five settings that are none of these. Today the author hard-codes them, and the operator edits the graph after instantiating.
 
 How does a plugin learn which directory person a mail address belongs to without being able
 to browse the directory, and how does a template declare typed settings?
@@ -67,7 +67,7 @@ People:
 
 Settings:
 
-- **S1 — Typed value slots** (`slot:value:<key>`: duration, schedule, number, person) as a
+- **S1 — Typed value slots** (`slot:value:<key>`: duration, schedule, number, choice, person) as a
   fourth grammar with its own designated fields
 - **S2 — Text slots for everything** (`slot:text:<key>` holding `PT48H` or `7`)
 - **S3 — A settings object per workflow** outside the graph that actions read at run time
@@ -128,6 +128,7 @@ with the mapped value in its own JSON type.
 | `duration` | ISO-8601 duration, optional `min` / `max` | that string | `step.timer.duration`, `step.human.reminderInterval`, `step.human.deadline`, a string value in `step.input` |
 | `schedule` | `{ cron, timezone }`, IANA zone required | `trigger.cron` and `trigger.timezone` of that trigger | `trigger.cron` |
 | `number` | JSON number, optional `min` / `max` / `integer` | a number | a value in `step.input` |
+| `choice` | the `value` of one of 2–12 declared options | that string | a value in `step.input` |
 | `person` | one directory person, or a list with `multiple` | `directory:<directory_people.id>`, or an array of them | a value in `step.input` |
 
 - **A fourth grammar, disjoint from the three of ADR-0132.** `slot:value:` is recognised only
@@ -135,10 +136,10 @@ with the mapped value in its own JSON type.
   prose. A run token (`{{…}}`) in the same field is not combined with it.
 - **Typed in, typed out.** The mapping (`values` in the slot mapping) is validated against the
   declaration before the graph is built: a duration parses and is in range, a cron expression
-  and a zone are valid, a number is in range, a person exists and is active
+  and a zone are valid, a number is in range, a choice is one of the options, a person exists and is active
   (`TemplateValueSlotProblem`). A failed value is a missing-slot answer for that key, like an
   unmapped ref slot; nothing is instantiated.
-- **Defaults.** Duration, schedule and number slots may carry a default; a slot with a default
+- **Defaults.** Duration, schedule, number and choice slots may carry a default; a slot with a default
   is never reported missing. A schedule default may leave the zone out: the form then starts
   with the instance's zone, and the operator's mapping always states one.
 - **People are the operator's choice.** A person slot has no default, and the builder chat
@@ -152,7 +153,7 @@ with the mapped value in its own JSON type.
   keys, every token declared and every declared slot used, a token only in a field designated
   for its type, a default valid for its type.
 - **The form.** The instantiate form renders one control per type (duration, schedule editor
-  with zone, number, person picker over the directory) and the `people` slots of ADR-0252,
+  with zone, number, option list, person picker over the directory) and the `people` slots of ADR-0252,
   which it does not show today.
 
 ### Consequences
