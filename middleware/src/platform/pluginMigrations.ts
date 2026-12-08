@@ -81,8 +81,11 @@ export const PLUGIN_MIGRATION_LOCK_NS = 4_420;
  * It IS the archetype setup lock (`ARCHETYPE_DATABASE_LOCK_NS`, keyed on the
  * plugin's schema name `archetypeDatabaseNames(id).schema`, digest-fitted for
  * a long id), so a purge also waits for a running archetype setup, for every
- * id. No path holds this lock and then waits for another plugin's, and the
- * order everywhere is namespace lock, then ledger lock: no deadlock.
+ * id. The order everywhere is namespace lock, then ledger lock. Every path
+ * holds one plugin's locks only, except the user purge's plugin layer (ADR
+ * 0426 D4): it holds several plugins' locks in one transaction, always in
+ * plugin-id order. A ledger name two plugins share could still form a cycle
+ * with it; `lock_timeout` (or the deadlock detector) ends that wait.
  */
 export const PLUGIN_NAMESPACE_LOCK_NS = ARCHETYPE_DATABASE_LOCK_NS;
 

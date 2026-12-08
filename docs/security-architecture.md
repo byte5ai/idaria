@@ -9231,7 +9231,10 @@ installed any more (ADR-0425). The rules that keep that text from becoming code:
   again through the shape reader; one that no longer passes is skipped and reported as
   `plugin_data_unreachable` (`invalid_declaration`). The same goes for a stored name that is a
   kernel relation, a row of a version without database access (`sql_not_declared`), a table
-  claimed with person keys by more than one plugin (`contested`; `person: none` claims nothing)
+  claimed with person keys by more than one plugin (`contested`; `person: none` claims nothing),
+  a shared-schema table another catalog package's migration files create (`contested`, as
+  ADR-0425's `claimantsOf`; outside the declaring plugin's prefix also when the catalog
+  evidence could not be built or another package's migrations cannot be read — fail closed)
   and a column that is
   missing or has the wrong type, a key on json without a path or on an array column, a `set`
   longer than a `varchar(n)` (`set_too_long`) and a `set` a unique index cannot take
@@ -9262,20 +9265,35 @@ installed any more (ADR-0425). The rules that keep that text from becoming code:
   object references) and the SQLSTATE and nothing else: no value, no statement, no driver
   message. A lock held elsewhere (55P03) answers `409 plugin_data_busy` with the same bounds.
   A failed count of the preview is named as `plugin_count_failed` with the SQLSTATE class only.
+  D6 reads each catalog plugin's ledger in a savepoint of its own under a 500 ms
+  `lock_timeout`; any failure (a lock, a timeout, a dropped ledger) skips that plugin and is
+  named as `plugin_ledger_unreadable` with the SQLSTATE class only, and a catalog scan that
+  fails as `plugin_evidence_unavailable`: a warning-only input never fails the erasure.
   The plugin layer runs first in one transaction under the plugin namespace and
   ledger locks (several plugins, always in id order), so a failure leaves every layer untouched.
   It is the only path that holds several plugins' namespace locks; the id order rules out a
-  cycle (ADR-0426 D4; the keys are ADR-0425's `pluginNamespaceLockKey`).
+  cycle among purges. A ledger name two plugins share could still form one with another path;
+  `lock_timeout` or the deadlock detector ends it as `plugin_data_busy` (ADR-0426 D4; the keys
+  are ADR-0425's `pluginNamespaceLockKey`).
 - **Files.** Only the kernel's own declaration names an object-key column. Keys are deleted after
   the commit, only under `TEAMS_ATTACHMENT_KEY_PREFIX`, none that a kernel row or a remaining
   `teams_attachments` row still references — ADR-0425's rules in `pluginDataObjects.ts`, one
   implementation for both purges.
 - **Declarations and ADR-0425.** A stored declaration is evidence (e) of ADR-0425's attribution:
-  attributed under the plugin's own prefix, `named_outside_prefix` (include by name only)
-  outside it, contested when another plugin claims the name or it lies under a longer prefix.
-  The plugin data purge of ADR-0425 deletes the plugin's declaration rows in its transaction,
-  after its audit row; a failed read of the declarations marks the known ids incomplete, so
-  that purge is refused rather than run on a partial claim map.
+  attributed under the plugin's own prefix, `named_outside_prefix` (include by name only, the
+  entry says `evidence: "declaration"` so the operator sees no migration stands behind it)
+  outside it. It is contested (`claimed`) when another plugin's migration evidence or stored
+  declaration names it — every stored table declaration claims here, `person: none` and
+  withdrawn ones included, because ADR-0425 drops tables —, `installed_prefix` when it lies
+  under an installed plugin's prefix, and `foreign_prefix` when only the declaration names it
+  and another known id's prefix covering it is longer than (or folds to the same as) the
+  declaring plugin's; a shorter prefix never takes a name. The plugin data purge of ADR-0425
+  deletes the plugin's declaration rows in its transaction, after its audit row, counted inside
+  that transaction by the DELETE's predicate; a plugin whose newest declaration the lazy store
+  still keeps unwritten is refused (`409 plugin_data.declarations_pending`), and a failed read
+  of the declarations marks the known ids incomplete, so that purge is refused rather than run
+  on a partial claim map. Declared tables also count as existing data for the first SQL grant
+  (`409 runtime.sql_existing_data`) and for the install hint (`hasLeftoverSqlData`).
 - **Audit.** The `memory_purge_audit` row carries counts, table names and the unreachable list,
   never a person value, never an object key (the files left are a count: keys carry
   conversation ids).
