@@ -14,6 +14,9 @@ import {
   KERNEL_NATIVE_TOOL_NAMES,
   NativeToolRegistry,
   classifiedKernelToolNames,
+  createLongRunningSubAgentTool,
+  helperToolName,
+  mcpNativeToolName,
 } from '@idaria/orchestrator';
 
 import type { Plugin } from '../src/api/admin-v1.js';
@@ -200,5 +203,60 @@ describe('reserved kernel tool names (#2511)', () => {
       assert.equal(isReservedToolId(name).reserved, true, name);
     }
     assert.equal(isReservedToolId('odoo_query').reserved, false);
+  });
+});
+
+describe('runtime-built kernel tool names (#2554)', () => {
+  /** The names the kernel builds for a helper, its deferred triple and an MCP tool. */
+  function runtimeNames(): string[] {
+    const helper = helperToolName('Research Desk');
+    const deferred = createLongRunningSubAgentTool({
+      baseToolName: helper,
+      displayName: 'Research Desk',
+      description: 'helper',
+      agent: { ask: async () => 'answer' },
+      store: {} as never,
+    }).registrations.map((r) => r.name);
+    return [
+      helper,
+      ...deferred,
+      mcpNativeToolName('github', 'list_issues'),
+      // a name over 64 characters is cut and hashed, and keeps its prefix
+      mcpNativeToolName('a-very-long-mcp-server-name', 'an_equally_long_tool_name_that_overflows'),
+    ];
+  }
+
+  it('reserves every helper, deferred and MCP tool name by its shape', () => {
+    const names = runtimeNames();
+    assert.ok(names.length >= 6, names.join(','));
+    for (const name of names) assert.ok(isReservedKernelToolName(name), name);
+    assert.equal(isReservedKernelToolName('odoo_ask_customer'), false);
+    assert.equal(isReservedKernelToolName('mcp_bridge_status'), false);
+  });
+
+  it('refuses a plugin that registers a helper or MCP name before the helper is hydrated', () => {
+    const registry = new NativeToolRegistry();
+    const ctx = makeCtx('early-plugin', 'installed', registry);
+    for (const name of runtimeNames()) {
+      assert.throws(
+        () => ctx.tools.register(spec(name) as never, handler),
+        (err: unknown) => err instanceof ReservedKernelToolNameError && err.message.includes(`'${name}'`),
+        name,
+      );
+      assert.throws(() => ctx.tools.registerHandler(name, handler), ReservedKernelToolNameError, name);
+      assert.equal(registry.has(name), false, `${name} stays free for the kernel`);
+    }
+  });
+
+  it('refuses the shape for a bundled module too', () => {
+    const registry = new NativeToolRegistry();
+    const ctx = makeCtx('@idaria/memory', 'bundled', registry);
+    assert.throws(() => ctx.tools.register(spec('ask_research_desk') as never, handler), ReservedKernelToolNameError);
+    assert.throws(() => ctx.tools.registerHandler('mcp__github__list_issues', handler), ReservedKernelToolNameError);
+  });
+
+  it('the Builder refuses the shape in the spec already', () => {
+    assert.equal(isReservedToolId('ask_research_desk').reserved, true);
+    assert.equal(isReservedToolId('mcp__github__list_issues').reserved, true);
   });
 });

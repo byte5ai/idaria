@@ -18,6 +18,7 @@ import {
   type AgentIdentityStatus,
 } from '@idaria/channel-sdk';
 
+import { boundChannelErrorText } from '../channels/channelErrorText.js';
 import {
   AgentChannelIdentityConflict,
   type AgentChannelIdentityRecord,
@@ -154,17 +155,27 @@ export function validateCredentials(
   return { ok: true, credentials };
 }
 
-async function statusOf(provider: AgentIdentityProvider | undefined, channelKey: string): Promise<AgentIdentityStatus> {
+const STATUS_STATES: ReadonlySet<unknown> = new Set<AgentIdentityStatus['state']>(['running', 'stopped', 'unknown']);
+
+async function statusOf(
+  provider: AgentIdentityProvider | undefined,
+  channelKey: string,
+  log?: (line: string) => void,
+): Promise<AgentIdentityStatus> {
   if (!provider) return { state: 'unknown', detail: 'the channel plugin is not active' };
   if (!provider.status) return { state: 'unknown' };
   let timer: NodeJS.Timeout | undefined;
   try {
-    return await Promise.race([
+    const status = await Promise.race([
       provider.status(channelKey),
       new Promise<AgentIdentityStatus>((resolve) => {
         timer = setTimeout(() => resolve({ state: 'unknown', detail: 'no answer from the channel plugin' }), STATUS_TIMEOUT_MS);
       }),
     ]);
+    // ADR-0406 — rebuilt from the known state and a bounded sentence before the admin UI shows it.
+    const state = STATUS_STATES.has(status?.state) ? status.state : 'unknown';
+    if (status?.detail === undefined) return { state };
+    return { state, detail: boundChannelErrorText(status.detail, state, { channelType: provider.channelType, operation: 'bot status' }, log) };
   } catch {
     return { state: 'unknown', detail: 'the channel plugin could not report' };
   } finally {
@@ -197,7 +208,7 @@ export function createAgentChannelIdentityService(deps: AgentChannelIdentityServ
         return {
           channelType,
           fields: provider?.fields ?? [],
-          identity: record ? view(record, await statusOf(provider, record.channelKey)) : null,
+          identity: record ? view(record, await statusOf(provider, record.channelKey, log)) : null,
         };
       }),
     );
@@ -215,11 +226,13 @@ export function createAgentChannelIdentityService(deps: AgentChannelIdentityServ
   }
 
   /** A plugin refusal as the route answers it: known codes only, scrubbed text. */
-  function refusalOf(outcome: unknown, credentials: Readonly<Record<string, string>>): ProvisionResult {
+  function refusalOf(outcome: unknown, credentials: Readonly<Record<string, string>>, channelType: string): ProvisionResult {
     const o = (outcome ?? {}) as { code?: unknown; message?: unknown };
-    const code = typeof o.code === 'string' && o.code in REFUSAL_STATUS ? o.code : 'unreachable';
+    const code = typeof o.code === 'string' && Object.hasOwn(REFUSAL_STATUS, o.code) ? o.code : 'unreachable';
     const message = typeof o.message === 'string' ? o.message : 'the channel plugin refused the bot';
-    return refusal(REFUSAL_STATUS[code] ?? 502, code, scrubCredentials(message, credentials));
+    // ADR-0406 — scrubbed of the credentials just entered, then bounded like any channel text.
+    const bounded = boundChannelErrorText(scrubCredentials(message, credentials), code, { channelType, operation: 'bot registration' }, log);
+    return refusal(REFUSAL_STATUS[code] ?? 502, code, bounded);
   }
 
   /** Stop a bot nobody owns; a failure is logged without the plugin's text. */
@@ -257,7 +270,7 @@ export function createAgentChannelIdentityService(deps: AgentChannelIdentityServ
       return pluginFailed('identify', err);
     }
     const described = describedBot(identified);
-    if (!described) return refusalOf(identified, credentials);
+    if (!described) return refusalOf(identified, credentials, channelType);
     const { channelKey } = described;
     if (channelKey === '' || channelKey.length > MAX_CHANNEL_KEY_LENGTH) {
       log(`[agent-identities] ${channelType} plugin named an unusable bot key for '${agent.slug}'`);
@@ -279,7 +292,7 @@ export function createAgentChannelIdentityService(deps: AgentChannelIdentityServ
     } catch (err) {
       return pluginFailed('provision', err);
     }
-    if ((started as { ok?: unknown } | null)?.ok !== true) return refusalOf(started, credentials);
+    if ((started as { ok?: unknown } | null)?.ok !== true) return refusalOf(started, credentials, channelType);
     let record: AgentChannelIdentityRecord;
     try {
       record = await deps.store.insert({
@@ -300,7 +313,7 @@ export function createAgentChannelIdentityService(deps: AgentChannelIdentityServ
     }
     await deps.reload();
     log(`[agent-identities] '${agent.slug}' speaks on ${channelType} through its own bot ${channelKey}`);
-    return { ok: true, identity: view(record, await statusOf(provider, channelKey)) };
+    return { ok: true, identity: view(record, await statusOf(provider, channelKey, log)) };
   }
 
   async function remove(agent: IdentityAgent, channelType: string): Promise<RemoveResult> {

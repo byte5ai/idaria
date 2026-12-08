@@ -1045,7 +1045,11 @@ Der Builder lehnt dieselben Namen schon in der Spec ab (`isReservedToolId` in
 gebündelter Plugins (`render_diagram`, `create_xlsx`, `create_docx`,
 `PLUGIN_PROVIDED_EXEMPT_TOOLS` in `privacyInternPolicy.ts`); `isInternExemptCall(name, input,
 servedBy)` nimmt die Ausnahme nur an, wenn die Registrierung ihres Anbieters den Aufruf bedient
-hat (Orchestrator, `ToolDispatchService`, Helfer über `helperToolProvider`). Tests: `test/pluginContextReservedToolNames.test.ts`,
+hat (Orchestrator, `ToolDispatchService`, Helfer über `helperToolProvider`). Zur Laufzeit gebaute
+Namen sind nach ihrer Form reserviert (#2554, `RESERVED_KERNEL_TOOL_NAME_PREFIXES`): `ask_`
+(Helfer-Tools `ask_<slug>` und die verzögerten `_start`/`_status`/`_list`) und `mcp__`
+(MCP-Tools), für jedes Plugin, auch gebündelte, weil sich die Menge mit Agenten und MCP-Servern
+ändert. Tests: `test/pluginContextReservedToolNames.test.ts`,
 `test/toolPluginRuntimeToolRollback.test.ts`.
 
 Ein System-Modul, das keinen Agenten nennt (`ui-orchestrator` vor der Version für plugin-api
@@ -1625,6 +1629,18 @@ Canvas-Orchestrator (PR-9, erster Consumer).
 > `packages/ui-orchestrator/src/` im Plugin-Repo; die Tests (u. a.
 > `uiOrchestrator*.test.ts` und die Canvas-Hälften der Fast-Path-/Privacy-Tests)
 > liegen dort unter `packages/ui-orchestrator/test/`.
+
+> **Stand 2026-12-08 (ADR 0413, idaria#2510): Canvas-Publish ist ein Grant.** Ein
+> System-Modul bringt keine modellseitigen Tools, weil nur Capability-Plugins gegrantet
+> werden können. `canvas_publish_rows`/`_choice`/`_lumen` (Namen unverändert) registriert ab
+> `ui-orchestrator` 0.7.0 das Capability-Plugin `@idaria/canvas-publish` (kind `tool`, gleiches
+> Repo); es leitet an den Service `canvasPublish@1` des Helpers weiter, der Handler, Privacy-
+> Auflösung und Provenance hält. Der Agent eines Canvas braucht den Grant; bietet
+> `offeredToolNames()` des Envelope-Agenten kein Canvas-Output-Tool an (nicht gegrantet oder
+> nicht aktiv), beantwortet der Helper eine neue Ansicht als Chat mit Hinweis statt leerem
+> Canvas; deterministische Aktionen anderer Plugins und Refresh laufen weiter. `ctx.tools.register` eines
+> System-Moduls bleibt registriert und wird einmal pro Plugin und Tool geloggt
+> (`src/platform/systemModuleTools.ts`).
 
 Neues Plugin-Package `packages/idaria-ui-orchestrator/` (`@idaria/ui-orchestrator`,
 `kind: extension`) — wird vom `builtInPackageStore` automatisch entdeckt (jeder
@@ -7425,6 +7441,28 @@ endet auf dieselben drei Arten wie der Stream:
   Provider-Fehler bisher am Rohtext; mit dieser Änderung fällt das dort auf
   „generic“ zurück, bis sie `stage` liest.
 
+**Fehlertext von Kanal-Plugins (ADR 0406, `@idaria/channel-sdk` 0.3.29, `@idaria/plugin-api`
+1.121.1).** Was ein Kanal-Plugin dem Kernel als Fehler zurückgibt (`unreachable` mit `code` und
+`message` bei Send, Reaction, Card-Update, Targeted/Scoped Send; Roster `statusDetail` und neu
+optional `statusCode`; eigene Bots `message`/`detail`; Co-Invite `detail`; Readiness- und
+People-Quellen), ist ein stabiler Code plus ein fester Satz des Plugins, nie Text des
+Plattformfehlers. Der Kernel begrenzt zusätzlich (`src/channels/channelErrorText.ts`):
+`boundChannelErrorText` macht eine Zeile, schneidet bei 300 Zeichen und hält Exception-förmigen
+Text zurück (`looksExceptionShaped` aus ADR 0078, dazu URL, Bearer-Credential, HTML-Seite) — Ersatz
+`the channel reported <code>`, Logzeile mit Kanal, Vorgang und Code, ohne den Text.
+`boundChannelErrorCode` lässt nur snake_case mit höchstens einem Namensraum (`graph.forbidden`)
+durch, sonst `channel_error`; `unreachable` wird nur aus Code und Satz neu gebaut,
+`boundReadinessReport` normalisiert Readiness-Berichte. Wirft ein Provider, zitiert der Kernel nie (`thrownChannelErrorText`):
+eigener Satz an den Aufrufer, Original ins Server-Log. Grenzen: `conversationSendService`
+(Send, Card-Update, Reaction), `targetedDeliveryService`, `ownIdentityDirectSend`,
+`conductor/sayService`, `rosterRegistry.getRoster` (einmal für alle Leser),
+`peopleDirectoryRegistry`, `sessionCapabilities/hub` (`checkIdentity`, `repairConsent`; einmal für
+`sessionCapabilities@1`, den Scoped-Readiness-Check und den Conversation-Message-Hub),
+`scopedSendService.checkReadiness`, `agentTeams/teamCoInvite`, `agentTeams/roomAccess`,
+`platform/agentChannelIdentityService`. Eigene Timeouts des Kernels bleiben lesbar. Offen: die
+Role-Source-Aggregation im channel-sdk (`safeRolesFor`) zitiert einen Throw noch; die Kanal-Plugins
+ziehen per Patch-Release nach.
+
 **Contract-Erweiterung — AI-Act-Kennzeichnung (Epic #642).** Der Ausgangs-Contract
 trägt die KI-Kennzeichnung zusätzlich zum Antworttext:
 
@@ -7871,6 +7909,15 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 ---
 
 ## 13. Offene Roadmap
+
+- **Canvas-Publish als Grant (ADR 0413) — Reste:** (1) Plugin-Seite in `byte5ai/idaria-ui-support`:
+  `@idaria/canvas-publish` 0.1.0 und `@idaria/ui-orchestrator` 0.7.0 (eigener PR; Merge dort
+  publiziert auf den Hub). (2) Mit dem nächsten plugin-api-Major `ctx.tools.register` eines
+  System-Moduls ablehnen statt nur protokollieren (`platform/systemModuleTools.ts`).
+  (3) Operator-UI: im Install-Flow von `@idaria/canvas-publish` die Agenten anbieten, an die ein
+  Canvas gebunden ist. (4) Die Namen `canvas_publish_*` sind nur per Name vertraut (Privacy-Guard-
+  Producer-Liste, Canvas-Output-Allow-Set des Helpers); für `@idaria/canvas-publish` reservieren
+  oder den Besitzer prüfen.
 
 - **Delegierter Teams-Sign-out (ADR 0403) — Rest:** Die Operator-UI (`byte5ai/idaria-admin`,
   `revokeTeamsSignIn`) liest aus `DELETE /api/v1/operator/teams/sign-in` nur `signIn`. Offen:

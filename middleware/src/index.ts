@@ -556,6 +556,7 @@ import { createArchetypeDatabase } from './platform/archetypeDatabase.js';
 import { pluginRuntimeOf } from './plugins/pluginRuntimeOf.js';
 import { createAgentEndOfService } from './platform/agentEndOfService.js';
 import { createAgentSlugState } from './platform/agentSlugState.js';
+import { boundUnreachableOutcome, thrownChannelErrorText } from './channels/channelErrorText.js';
 import { createSystemNoticeOutbox } from './platform/systemNoticeOutbox.js';
 import { guardArchetypePluginUninstall } from './platform/archetypeUninstallGuard.js';
 import { createOperatorArchetypesRouter } from './routes/operatorArchetypes.js';
@@ -1531,7 +1532,15 @@ async function main(): Promise<void> {
       const provider = conversationSendRegistry.get(channelType);
       // Not up yet (boot, a plugin that starts late): no attempt spent.
       if (!provider) return { delivered: false, reason: `no conversation sender for channel '${channelType}'`, deferred: true };
-      const out = await provider.sendToConversation(conversationId, message);
+      // ADR-0406 — what is stored as the notice's last error is bounded; a throw is never quoted.
+      const source = { channelType, operation: 'system notice' };
+      const log = (line: string): void => console.warn(line);
+      let out: Awaited<ReturnType<typeof provider.sendToConversation>>;
+      try {
+        out = boundUnreachableOutcome(await provider.sendToConversation(conversationId, message), source, log);
+      } catch (err) {
+        return { delivered: false, reason: `channel_error: ${thrownChannelErrorText(err, source, log)}` };
+      }
       return out.outcome === 'delivered' ? { delivered: true } : { delivered: false, reason: `${out.code}: ${out.message}` };
     },
     locale: () => {

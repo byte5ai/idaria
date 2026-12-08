@@ -20,6 +20,7 @@ import type {
 } from '@idaria/channel-sdk';
 import { parsePrincipal } from '@idaria/channel-sdk';
 
+import { boundUnreachableOutcome, thrownChannelErrorText } from './channelErrorText.js';
 import {
   markOwnIdentityMessage,
   ownIdentitySendNotAdded,
@@ -171,14 +172,21 @@ export async function sendDirectAsOwnIdentity(
   );
   let outcome: TargetedDeliveryOutcome;
   try {
-    outcome = await provider.sendToUser(
-      { principalId, userRef, ...(conversationRef !== undefined ? { conversationRef } : {}) },
-      marked.message,
-      { asChannelKey: identity.channelKey },
+    outcome = boundUnreachableOutcome(
+      await provider.sendToUser(
+        { principalId, userRef, ...(conversationRef !== undefined ? { conversationRef } : {}) },
+        marked.message,
+        { asChannelKey: identity.channelKey },
+      ),
+      { channelType: input.channelType, operation: 'own-identity direct send' },
+      deps.log,
     );
     if (outcome.outcome === 'delivered') marked.delivered();
   } catch (err) {
-    outcome = unreachable('channel_error', err instanceof Error ? err.message : String(err));
+    outcome = unreachable(
+      'channel_error',
+      thrownChannelErrorText(err, { channelType: input.channelType, operation: `own-identity direct send to '${principalId}'` }, deps.log),
+    );
   }
   if (outcome.outcome === 'unreachable') {
     deps.log(

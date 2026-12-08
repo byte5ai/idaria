@@ -896,6 +896,11 @@ export interface NativeToolAttachment {
  * from the system-prompt and dispatch table.
  */
 export interface ToolsAccessor {
+  /** Register a native tool. Returns a dispose handle the plugin's `close()`
+   *  MUST invoke. The kernel refuses (and the activation fails) a name it owns:
+   *  its own tools, every name starting with `ask_` (helper tools) or `mcp__`
+   *  (MCP tools), and the tools bundled modules provide by design. The same
+   *  holds for {@link registerHandler}. */
   register(
     spec: NativeToolSpec,
     handler: NativeToolHandler,
