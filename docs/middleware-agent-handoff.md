@@ -1023,7 +1023,11 @@ Einstieg baut, der einen Agenten-Turn ohne `Orchestrator.chat`/`chatStream` oder
 fährt, öffnet dort den Agenten-Turn, sonst gilt er für `tools.invoke` als „ohne Agent“; wer
 aus dem Turn eines Agenten einen anderen Agenten fragt, tut das in `outsideAgentTurn`.
 Sub-Scopes erben den Agenten-Turn automatisch (eigener `AsyncLocalStorage`). Nach der Rückkehr
-des Turns gilt weiterlaufende Arbeit als „ohne Agent“. Der Public-MCP-Endpunkt läuft bewusst
+des Turns gilt weiterlaufende Arbeit als „ohne Agent“. Seit #2578 (ADR-0427) trägt der
+Agenten-Turn auch seine Turn-ID und seinen Tool-Call-Kontext (`AgentTurnRecord`, drittes
+Argument von `openAgentTurn`); wer einen neuen Einstieg baut, gibt beides dort mit, sonst hat
+der Turn für `turnContext@1` (`turnId()`, `toolCall()`) keine ID. Plugins lesen diese Werte
+über die Fassade in `platform/turnContextService.ts`, Kernel-Code über `kernelTurnRecord()`. Der Public-MCP-Endpunkt läuft bewusst
 ohne Agenten-Turn.
 
 **Nur gebündelte Module** lösen `nativeToolRegistry` und `orchestratorRegistry` auf, ersetzen
@@ -8236,6 +8240,16 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 
 ## 13. Offene Roadmap
 
+- **`turnContext@1`-Brücke abbauen (ADR 0427, #2578) — Fassade steht, Leser offen:** Plugins
+  lesen `turnId()`, `isUnattended()` und `toolCall()` aus der Fassade
+  (`platform/turnContextService.ts`, plugin-api 1.128.0), die aus dem Kernel-Record des
+  Agent-Turns antwortet (`AgentTurnRecord`, `kernelTurnRecord()`). Das Objekt trägt daneben noch
+  die Member des Turn-Scope-Zugriffs (`current`, `currentTurnId`, `run`, …). Offen: (1)
+  `idaria-integration-odoo` (`readTurnScope`) auf die Fassade umstellen, (2) die gebündelten
+  Leser (`@idaria/knowledge-graph-*`, `@idaria/diagrams`, `@idaria/orchestrator-extras`,
+  `@idaria/transcription-adapter-openai`) umstellen oder kernel-intern versorgen, (3) danach in
+  `turnContextWithBridge` die Brückenhälfte streichen; der Dienst ist dann die Fassade allein
+  (ADR 0408).
 - **Zugriffsbereiche für Plugin-Routen und Tools (ADR 0424) — Routen geprüft, Tools offen:**
   `@idaria/plugin-api` 1.126.0 enthält den Vertrag. Der Kernel liest die Deklaration, bindet
   auf der Consent-Fläche, setzt `req.idariaCaller` und prüft Routen-Scopes (Abschnitt
