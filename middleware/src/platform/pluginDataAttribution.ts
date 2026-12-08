@@ -11,7 +11,10 @@
  *   NAMED_OUTSIDE_PREFIX own evidence, not under any `plg_` prefix (a
  *                        plugin's `teams_question_cards`). Kept unless
  *                        included by name.
- *   UNATTRIBUTED         under the prefix, no evidence. Kept unless included.
+ *   UNATTRIBUTED         under the prefix, no evidence — or own migration
+ *                        evidence under a LONGER (or the same folded) prefix
+ *                        of another known id; a shorter one never counts
+ *                        (ADR 0426 D1, #2682). Kept unless included.
  *   CONTESTED            kept, never includable (fail closed):
  *                        - another catalog plugin's evidence or another
  *                          plugin's declaration names it too;
