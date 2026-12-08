@@ -627,6 +627,19 @@ fine — `ctx.services.get(...)` mehrfach pro `activate()` ist OK.
 > Bäume (`orchestrators`, `agents`, `contexts`, `sessions`, `chat-sessions`,
 > `ui-prefs`), `core` und `_*`-Namen sind nicht deklarierbar.
 >
+> **`directoryPeople@1` (ADR-0416)**: Mail-Adressen aus dem angebundenen
+> System gegen das Entra-Verzeichnis bestätigen. Manifest:
+> `optional_requires: [directoryPeople@^1]` **und**
+> `permissions.directory: { resolve: [email] }` (ohne die zweite Zeile:
+> `unavailable: not_declared`). `resolveByEmail` nimmt bis 200 Adressen und
+> antwortet je Adresse `resolved` (`personId`, `tenantId`, `objectId`, sonst
+> nichts) oder einen Grund (`not_found`, `ambiguous`, `inactive`,
+> `invalid_email`); `unavailable` heißt „das Verzeichnis kann nichts sagen“,
+> nie „gibt es nicht“. Verschiedene Adressen je Tag sind begrenzt
+> (`quota_exceeded`): dieselben Leute wiederholt fragen kostet nichts, das
+> Verzeichnis durchprobieren schon. Den Absender eines Turns liefert
+> `currentTurnPerson()`; nie aus `callerUserRef` oder Modell-Eingaben ableiten.
+>
 > **`graphPool` (ADR-0255)**: Der geliehene Pool (nur mit `permissions.sql`
 > und Operator-Grant) gilt für die eigenen Tabellen. Ein Statement, das eine
 > Kernel-Tabelle nennt (`graph_nodes`, `memory_files`, `users`, …), wirft

@@ -1598,6 +1598,30 @@ operator grants each capability for that plugin on its consent surface
 - A granted sandbox call runs in a sandbox of the plugin's own: the kernel states the scope
   `plugin:<id>` itself, whatever turn the call runs in, and the prefix is reserved.
 
+### Directory people for plugins: confirm, never browse (ADR-0416)
+
+`directoryPeople@1` lets a plugin turn mail addresses it already holds into directory people
+(`personId`, `tenantId`, `objectId` — no name, mail or UPN) and learn which person the current
+turn answers. It is an oracle by nature: whoever may ask can
+test guessed addresses (`first.last@`) for an active colleague, and `inactive` tells who has
+left. The bounds:
+
+- Declared, not granted: `permissions.directory: { resolve: [email] }` plus
+  `optional_requires: [directoryPeople@^1]`; the install step and the update confirmation
+  (`adds_directory`) show it. Without the declaration the facade answers `not_declared`. This holds
+  while plugins run in the kernel process (ADR-0411); a Hub open to third parties needs an
+  operator grant here.
+- At most 200 addresses per call and `DIRECTORY_RESOLVE_DAILY_LIMIT` (default 2000) **distinct**
+  addresses per plugin and UTC day (process-local, hashed); a call that would pass the bound is
+  refused whole (`quota_exceeded`) and reads nothing.
+- The sender of a turn comes from the kernel's record of the turn (`directoryPersonKey`, ADR-0409),
+  which is not a turn-scope field: a plugin running code under a scope of its own making cannot
+  name another person as the sender.
+- No search, no listing, no mail or UPN in the answer; the store only, never Graph.
+- One log line per call with counts per outcome and the day's distinct count, never an address.
+- Only the kernel provides the name (`decorateOnProvide` with no plugin providers): a plugin
+  cannot provide or wrap it, which would let it read every other plugin's addresses.
+
 ## 4a. Third-party npm dependencies: audit gate, Dependabot scope, the desktop runtime
 
 Plugins are operator-curated (§4); the npm dependencies of the kernel, the

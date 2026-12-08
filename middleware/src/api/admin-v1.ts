@@ -352,7 +352,17 @@ export interface PluginPermissionsSummary {
    * time. Loader defaults to `[]`.
    */
   kernel_capabilities?: string[];
+  /**
+   * ADR-0416 (`permissions.directory.resolve`): how the plugin asks to resolve
+   * people through `directoryPeople@1`. Only `email` exists; other entries
+   * are dropped at load time. Empty/missing → the service answers
+   * `not_declared`. Loader defaults to `[]`.
+   */
+  directory_resolve?: DirectoryResolveKey[];
 }
+
+/** ADR-0416 — what `permissions.directory.resolve` may name. */
+export type DirectoryResolveKey = 'email';
 
 export type PluginInstallState =
   | 'available'

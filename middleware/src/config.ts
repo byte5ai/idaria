@@ -115,6 +115,10 @@ export const ConfigSchema = z.object({
   // SUB_AGENT_MAX_TOKENS the two sit at a comparable budget; operators can
   // bump this to the model's max (32k for the frontier class) via env.
   BUILDER_AGENT_MAX_TOKENS: z.coerce.number().int().positive().default(16_384),
+  // ADR-0416 — distinct mail addresses one plugin may ask `directoryPeople@1`
+  // about per UTC day. Repeats are free; above it a call answers
+  // `unavailable: quota_exceeded`. Bounds probing the directory by name scheme.
+  DIRECTORY_RESOLVE_DAILY_LIMIT: z.coerce.number().int().positive().default(2000),
   SKILLS_DIR: z.string().min(1).default('../skills'),
 
   // Memory persistence backend selection.
