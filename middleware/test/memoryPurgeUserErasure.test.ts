@@ -198,4 +198,59 @@ describe('memory purge, axis "User", as an erasure', () => {
       await h.close();
     }
   });
+  it('ADR-0420 — preview and purge report the rows of the direct-send log', async () => {
+    const purgedFor: string[] = [];
+    const directSends = {
+      count: (id: string) => Promise.resolve(id === '' ? 0 : 3),
+      purge: (id: string) => {
+        purgedFor.push(id);
+        return Promise.resolve(3);
+      },
+    };
+    const h = await makeHarness({ directSends });
+    try {
+      const person = await seedPerson(h);
+      const res = await preview(h, { axis: 'user', selector: person });
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      assert.equal(res.body['directSendCount'], 3);
+      const r = await previewAndPurge(h, { axis: 'user', selector: person });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.equal(r.body['directSendsDeleted'], 3);
+      assert.deepEqual(purgedFor, [person]);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('ADR-0420 — without a reachable send log the counters are absent, not zero', async () => {
+    const h = await makeHarness({ directSends: 'unsupported' });
+    try {
+      const person = await seedPerson(h);
+      const res = await preview(h, { axis: 'user', selector: person });
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      assert.equal('directSendCount' in res.body, false);
+      const warning = (res.body['warnings'] as { code: string; params?: Record<string, string> }[]).find(
+        (w) => w.code === 'user_layers_unsupported',
+      );
+      assert.ok(warning?.params?.['layers']?.includes('direct_sends'));
+      const r = await previewAndPurge(h, { axis: 'user', selector: person });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.equal('directSendsDeleted' in r.body, false);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('ADR-0420 — another axis reports no direct-send counters', async () => {
+    const h = await makeHarness({
+      directSends: { count: () => Promise.resolve(9), purge: () => Promise.resolve(9) },
+    });
+    try {
+      const res = await preview(h, { axis: 'agent', selector: 'de.byte5.agent.calendar' });
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      assert.equal('directSendCount' in res.body, false);
+    } finally {
+      await h.close();
+    }
+  });
 });
