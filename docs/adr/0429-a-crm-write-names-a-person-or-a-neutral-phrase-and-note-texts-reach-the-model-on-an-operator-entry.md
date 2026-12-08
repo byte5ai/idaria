@@ -1,4 +1,4 @@
-# 0429 — A CRM write names the person or a neutral phrase, never a principal; note texts of opportunities reach the model only on one scoped operator entry
+# 0429 — A CRM write names the person or a neutral phrase, never a principal; note texts on leads and opportunities reach the model only on one scoped operator entry
 
 ## Status
 
@@ -33,8 +33,8 @@ of a note then read "recorded for user:dadee598-…". The note is stored in Odoo
 the sales staff.
 
 **Reading notes.** The agent could add a note and not read one. The plugin now reads
-`mail.message` in its CRM scope, pinned to opportunities. The privacy shield masks the text
-(`body`) twice over: it is free text
+`mail.message` in its CRM scope, pinned to `crm.lead` records. The privacy shield masks the
+text (`body`) twice over: it is free text
 ([ADR-0094](0094-privacy-shield-data-plane-boundary.md)), and `mail.message` is a person
 model in the kernel's catalogue, so the field classification calls it `personal`, never
 suggests it and refuses a confirm on its page
@@ -124,10 +124,14 @@ to the id" when the name is absent. That fits a key or a view inside idaria. It 
 text stored in another system, and this record decides that case for CRM writes. Issue
 #2593 covers the wording of that comment as well.
 
-### 2. Texts of internal log notes on opportunities may reach the model, on one scoped operator entry
+### 2. Texts of internal log notes on leads and opportunities may reach the model, on one scoped operator entry
 
 - **What is cleared.** One field: `body` of `mail.message`, read through the CRM toolkit's
   read tool. Nothing else changes its classification.
+- **Notes on `crm.lead` records, opportunities and leads.** The read is pinned to the
+  model `crm.lead`, not to a type of record: it covers the notes of opportunities and of
+  leads (`type = 'lead'`) alike. Where this record says "opportunity" for the read of
+  notes, a lead is meant as well.
 - **Internal log notes only (M2).** The read of `mail.message` covers one kind of message:
   subtype `mail.mt_note` with `message_type = 'comment'`, the kind the agent itself writes
   (ADR-0421 rule 1, W2). Messages to followers (`mail.mt_comment`), e-mail filed on the
@@ -192,12 +196,16 @@ text stored in another system, and this record decides that case for CRM writes.
     the CRM grant (ADR-0393). The Odoo rights of the technical user are the bound, not
     rights of the asking person: that person needs no Odoo account and no Odoo rights of
     their own. Whoever may talk to the agent reads, through it, the notes of every
-    opportunity the technical user may read, so who may talk to the agent is part of
-    the access decision;
+    lead and opportunity the technical user may read, so who may talk to the agent is
+    part of the access decision;
   - only `search`, `search_read`, `search_count` and `fields_get`; no `read`, no
     `read_group`, no dotted paths;
   - every domain is a plain conjunction that pins `model = 'crm.lead'` and `res_id` to one
     id or a list of ids; rows of another model are dropped;
+  - a domain and an `order` name only `id`, `date`, `model`, `res_id` and `message_type`.
+    There is no filter and no sort on `body` or `author_id`: a count over `body ilike …`
+    would answer questions about a text or an author without reading either, also while
+    they are masked;
   - only internal log notes, as stated above;
   - eight fields: `id`, `date`, `body`, `subtype_id`, `message_type`, `author_id`, `model`,
     `res_id`;
@@ -268,11 +276,11 @@ are masked) is open as
   of the person it was recorded for is part of that text. Not only the agent's model and
   its provider receive it (rule 2): a fallback model receives the same tool result, and
   the memory extraction and, where it is on, the answer verifier receive what the answer
-  says of it. Bounds: only internal log notes,
-  no e-mail and no message to followers; only opportunities the technical user may read,
-  addressed by id, whatever the asking person could read in Odoo; only one agent; only
-  after the operator's entry; the detector bound above; the entry can be removed at any
-  time, for new reads. The owner accepted this for byte5's instance on 2026-12-08.
+  says of it. Bounds: only internal log notes, no e-mail and no message to followers; only
+  leads and opportunities the technical user may read, addressed by id, whatever the
+  asking person could read in Odoo; only one agent; only after the operator's entry; the
+  detector bound above; the entry can be removed at any time, for new reads. The owner
+  accepted this for byte5's instance on 2026-12-08.
 - 🔴 **Accepted residual risk — a summary is the model's own text.** Once the model has
   read a note, what it writes about it is prose, not a rendered value. It reaches the
   person and everybody else in that conversation, the conversation history, and in a team
@@ -401,10 +409,11 @@ are masked) is open as
   `harness-plugin-privacy-guard/manifest.yaml`; `plugin.config_change` in
   `middleware/src/routes/runtime.ts`; `operatorClearedFields` in
   `plugin-api/src/privacyReceipt.ts`.
-- Implementation: `byte5ai/idaria-integration-odoo` pull request 24, head `0f38048`
+- Implementation: `byte5ai/idaria-integration-odoo` pull request 24, head `0c7d9ca`
   (`recordedForOf` in `src/crm/crmCallContext.ts`; the pin of a `mail.message` read to
   `crm.lead` records in `checkMailMessageRequest` in `src/odooCore.ts`; the restriction to
-  internal log notes in `pinToNotes` in `src/crm/crmNotes.ts`; `PII_FIELDS_BY_SCOPE.crm`
+  internal log notes in `pinToNotes` in `src/crm/crmNotes.ts`; the fields a domain or an
+  `order` may name in `MAIL_MESSAGE_QUERY_FIELDS`; `PII_FIELDS_BY_SCOPE.crm`
   in `src/odooToolkit.ts`; the entry and its bounds in `INTEGRATION.md`), and the
   instructions in `byte5ai/idaria-agent-odoo-crm`.
 - Findings B2, B3, B4 and B6 come from the end-to-end test of the sales team on the local

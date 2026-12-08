@@ -6,7 +6,7 @@ note, answer) names the display name the channel stated (`callerUserRef.displayN
 Teams) and otherwise a fixed phrase that names the channel ("eine Person im Web-Chat von
 idaria"), never a principal or another raw id. The principal stays in the draft key and the
 plugin's log; the kernel follow-up is a display name for web-chat turns. Second, an owner
-decision of 2026-12-08: the text of internal log notes on opportunities (`mail.message.body`,
+decision of 2026-12-08: the text of internal log notes on leads and opportunities (`mail.message.body`,
 read pinned to `crm.lead`, subtype `mail.mt_note`, through the CRM toolkit) may reach the model
 so that the CRM agent can summarise notes. Messages to followers and filed e-mail are not
 readable. The plugin does not declare `body` in `piiFields`, and the operator adds one
