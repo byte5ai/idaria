@@ -221,6 +221,7 @@ export class TranscribeRecordingTool {
     if (!logger) return 0;
     const scope = turn?.sessionScope ?? `transcript-${sanitizeKey(storageKey)}`;
     const userId = turn?.resolvedIdariaUserId ?? turn?.userId;
+    // Read once per recording: its utterances are written in one go.
     const remembered =
       (await this.deps.rememberTurns?.(turn?.agentSlug).catch(() => false)) === true;
 

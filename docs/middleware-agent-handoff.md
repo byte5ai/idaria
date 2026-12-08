@@ -12193,8 +12193,11 @@ Tests: `test/fastLaneIdentityGuard.test.ts`, `test/dataPlanBoundaries.test.ts`,
   `memoryExtractionAllowed` schreibt nichts ins Gedächtnis.
 - **Bleibt:** Transkript unter `/memories/sessions`, Excerpt-Vorschlag und manuelles Speichern,
   das `memory`-Tool des Agenten, Plugins über ihre begrenzten Dienste.
-- **Offen (Folge-Issues):** Session-Summary des Briefings, Scratch-Reaper (Notizen → MK),
-  Step-Zusammenfassungen des Plan-Runners lesen den Schalter noch nicht.
+- **Auch tail-only bei aus:** Fast-Lane-Antworten, Aufnahme-Transkripte, die Session-Summary
+  des Briefings über tail-only Turns; `query_knowledge_graph` lässt tail-only Turns anderer
+  Gespräche weg. Eine tail-only geschriebene Zeile bekommt keine Fakten-Extraktion.
+- **Offen (Folge-Issues):** Scratch-Reaper (Notizen → MK), Step-Zusammenfassungen des
+  Plan-Runners und der Opt-in-Backfill `BACKFILL_AT_STARTUP` lesen den Schalter noch nicht.
 
 ## Canvas: generische Zeilendetails (`canvas.detail-tool`, 2026-11-03)
 

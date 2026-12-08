@@ -59,6 +59,17 @@ export const AUTO_MEMORY_CLOSED: MemoryExtractionAllowed = () => Promise.resolve
  * gate (an `OrchestratorOptions` caller's own) reads as off instead of
  * breaking the turn — the kernel's {@link autoMemoryGate} never rejects.
  */
+/**
+ * A turn row as the agent's switch lets it be stored: unchanged while it reads
+ * on, otherwise tail-only (kept for its conversation, not as knowledge).
+ */
+export async function asRemembered<T extends { tailOnly?: boolean }>(
+  gate: MemoryExtractionAllowed | undefined,
+  row: T,
+): Promise<T> {
+  return (await settledGate(gate)()) ? row : { ...row, tailOnly: true };
+}
+
 export function settledGate(gate: MemoryExtractionAllowed | undefined): MemoryExtractionAllowed {
   if (gate === undefined) return AUTO_MEMORY_CLOSED;
   return async () => {

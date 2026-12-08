@@ -83,6 +83,10 @@ export class TurnRecordWriter {
    *  carrying its Turn id takes it. A dozen sites write rows and hand back a
    *  bare id, so the disclosure waits here instead of riding each of them. */
   readonly #pendingDisclosures = new Map<string, CaptureDisclosure>();
+  /** ADR-0428 — rows written tail-only (automatic memory was off): no fact
+   *  extraction follows them, even if the switch is turned on meanwhile —
+   *  the decision that applied when the turn was written governs it. */
+  readonly #tailOnlyTurns = new Set<string>();
 
   constructor(private readonly deps: TurnRecordWriterDeps) {}
 
@@ -121,6 +125,7 @@ export class TurnRecordWriter {
       const { turnExternalId, captureDisclosure } = await logger.log(
         remembered ? kept : { ...kept, tailOnly: true },
       );
+      if (!remembered) this.noteTailOnly(turnExternalId);
       this.amendOnVerdict(logger, turnExternalId, what);
       if (captureDisclosure) this.noteDisclosure(turnExternalId, captureDisclosure);
       await this.deps.onTurnWritten?.(turnExternalId, discretion).catch((err: unknown) => {
@@ -165,6 +170,14 @@ export class TurnRecordWriter {
     const disclosure = this.#pendingDisclosures.get(turnId);
     this.#pendingDisclosures.delete(turnId);
     return disclosure;
+  }
+
+  private noteTailOnly(turnId: string): void {
+    if (this.#tailOnlyTurns.size >= PENDING_DISCLOSURES_CAP) {
+      const oldest = this.#tailOnlyTurns.values().next().value;
+      if (oldest !== undefined) this.#tailOnlyTurns.delete(oldest);
+    }
+    this.#tailOnlyTurns.add(turnId);
   }
 
   private noteDisclosure(turnId: string, disclosure: CaptureDisclosure): void {
@@ -223,6 +236,8 @@ export class TurnRecordWriter {
   ): void {
     const extractor = this.deps.factExtractor;
     if (!extractor || turnId === undefined || facts === undefined) return;
+    // A row written tail-only is the conversation's: nothing is learned from it.
+    if (this.#tailOnlyTurns.delete(turnId)) return;
     const allowed = settledGate(this.deps.memoryExtractionAllowed);
     // The switch is read when the extraction would start, not when the turn
     // began: a deferred row may commit after the operator turned it off.

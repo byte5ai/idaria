@@ -222,5 +222,6 @@ describe('automatic memory switch (ADR-0428) — every path a turn is remembered
     await settle();
     assert.deepEqual(rec.facts, []);
     assert.deepEqual(rec.promotionQueries, []);
+    assert.ok(rec.rowsTailOnly.length > 0 && rec.rowsTailOnly.every((t) => t === true), 'rows tail-only');
   });
 });

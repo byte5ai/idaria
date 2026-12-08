@@ -8,6 +8,7 @@ default `true`, so every agent keeps today's behaviour), `GET`/`PUT
 `agent.auto_memory_change`). The kernel reads the column live right before each write
 (`autoMemoryGate.ts`): with the switch off there is no fact extraction, no auto-promotion and
 no MCP ingestion, and the turn is written tail-only (kept for the conversation, no
-cross-session recall, never promoted later). Anything but an explicit `true` — no agent row, a
-failing read, no database — counts as off (fail closed). Transcripts, manual saves and the
-agent's `memory` tool are not affected. No new environment variable.
+cross-session recall, never promoted later) — fast-lane answers, recording transcripts and
+the briefing's session summary included. Anything but an explicit `true` — no agent row, a
+failing read, no database — counts as off (fail closed). Session transcripts under
+`/memories/sessions`, manual saves and the agent's `memory` tool are not affected. No new environment variable.

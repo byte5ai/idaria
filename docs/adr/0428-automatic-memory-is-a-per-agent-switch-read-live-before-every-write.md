@@ -69,7 +69,15 @@ Chosen option: **A**.
      server is stored as memorable knowledge only while the switch reads on.
 
   Every turn path writes through these: the buffered turn (channels, routines, triggers), the
-  streamed web-chat turn, the verifier's commit-on-delivery and the CLI runtime's record.
+  streamed web-chat turn, the verifier's commit-on-delivery and the CLI runtime's record. Two
+  writers of turn rows outside that path follow the same rule: a fast-lane answer and the
+  utterances of a transcribed recording (`transcribe_recording`, switch read once per
+  recording) are written tail-only while the switch is off. A row written tail-only gets no
+  fact extraction, even if the switch is turned on before the extraction starts. A session
+  summary of the briefing over tail-only turns is tail-only too, and the
+  `query_knowledge_graph` tool leaves tail-only turns out when it reads another
+  conversation (`session_summary`, `list_sessions`), as every turn search already does.
+  `TurnIngest.tailOnly` is a privacy rule since this ADR: a graph backend must honour it.
 - **Read live, right before the write.** The orchestrator asks `memoryExtractionAllowed()`
   for its agent each time — for the row before it is handed to the session logger; for fact
   extraction after the identity guard kept the answer and before the extraction model sees the
@@ -93,12 +101,11 @@ Chosen option: **A**.
   agent's `memory` tool (the agent's deliberate act, under ADR-0033 and the discretion rule);
   plugins writing through their own bounded services (ADR-0044, ADR-0256), governed by their
   grants.
-- **Known residuals, not covered here (follow-ups):** the session summary of the briefing
-  (a model-written summary of the session's last turns, stored as a turn through the graph,
-  not through the turn record); the scratch reaper, which turns an agent's aged `memory`-tool
-  notes into memorable knowledge; the plan-runner's step summaries (first 200 characters of a
-  tool result, stored with the plan, not recalled into prompts). Each needs the switch read
-  in its own package.
+- **Known residuals, not covered here (follow-ups):** the scratch reaper, which turns an
+  agent's aged `memory`-tool notes into memorable knowledge; the plan-runner's step summaries
+  (first 200 characters of a tool result, stored with the plan, not recalled into prompts);
+  the opt-in startup backfill (`BACKFILL_AT_STARTUP`), which replays session transcripts into
+  the graph without the tail-only mark. Each needs the switch read in its own package.
 - **Consultation.** Unchanged: a consulted agent B runs without a session scope and writes
   nothing (ADR-0018); A's turn follows A's switch.
 

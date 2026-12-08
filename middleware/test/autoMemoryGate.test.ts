@@ -15,6 +15,7 @@ import type { FactExtractor } from '@idaria/orchestrator-extras';
 
 import {
   AUTO_MEMORY_CLOSED,
+  asRemembered,
   autoMemoryGate,
   settledGate,
   type AutoMemoryReader,
@@ -133,6 +134,33 @@ describe('TurnRecordWriter.startFactExtraction (ADR-0428)', () => {
     writer.startFactExtraction('turn-1', FACTS, []);
     await settle();
     assert.deepEqual(calls, []);
+  });
+
+  it('a row written tail-only is not extracted, even if the switch is on by then', async () => {
+    const { extractor, calls } = recordingExtractor();
+    let switchOn = false;
+    const writer = new TurnRecordWriter({
+      sessionLogger,
+      factExtractor: extractor,
+      memoryExtractionAllowed: () => Promise.resolve(switchOn),
+    });
+    const turnId = await writer.writeRow({ scope: 's', ...FACTS, entityRefs: [] }, 'answer');
+    switchOn = true; // the operator turns it back on before the extraction starts
+    writer.startFactExtraction(turnId, FACTS, []);
+    await settle();
+    assert.deepEqual(calls, []);
+    // CONTROL: the next row, written while on, is extracted.
+    const next = await writer.writeRow({ scope: 's', ...FACTS, entityRefs: [] }, 'answer');
+    writer.startFactExtraction(next, FACTS, []);
+    await settle();
+    assert.deepEqual(calls, ['turn-1']);
+  });
+
+  it('asRemembered (fast lane rows): off or unwired → tail-only, on → unchanged', async () => {
+    const row = { scope: 's', userMessage: 'q', assistantAnswer: 'a' };
+    assert.equal((await asRemembered(() => Promise.resolve(false), row)).tailOnly, true);
+    assert.equal((await asRemembered(undefined, row)).tailOnly, true);
+    assert.equal(await asRemembered(() => Promise.resolve(true), row), row);
   });
 
   it('an unreadable switch skips the extraction', async () => {

@@ -2045,7 +2045,9 @@ export interface TurnIngest {
   significance?: number | null;
   /**
    * #1096 — session-continuity record only. Set by the capture filter for a
-   * turn whose significance fell below the capture threshold: the turn is
+   * turn whose significance fell below the capture threshold, and by the
+   * kernel for every turn of an agent whose automatic memory is off
+   * (ADR-0428; the flag is then a privacy rule, not an economy): the turn is
    * still part of the conversation, so it MUST remain visible to
    * `getSession()` (and thus to the orchestrator's context tail), but it is
    * NOT knowledge. Backends that honour the flag:
@@ -2055,8 +2057,9 @@ export interface TurnIngest {
    * A re-ingest of the same turn WITHOUT the flag clears it: the capture and
    * promotion thresholds are configured independently, so "sub-threshold"
    * cannot be assumed to mean "below the promotion threshold" — the promotion
-   * paths check this flag rather than inferring it from the score. Backends
-   * that ignore the flag stay correct, just less economical.
+   * paths check this flag rather than inferring it from the score. Since
+   * ADR-0428 a backend MUST honour it: one that recalls or embeds a tail-only
+   * turn undoes an operator's switch.
    */
   tailOnly?: boolean;
   /**

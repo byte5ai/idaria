@@ -132,7 +132,7 @@ import { AnswerDetailsMemory, withAnswerDetailsNote, withAnswerDetailsRecall } f
 import { maskRestoredValues, withIdentityGuard } from './identityGuard/guardedChatAgent.js';
 import { createLlmIdentityJudge } from './identityGuard/llmJudge.js';
 import { assembleAgentIdentity, identityPreamble } from './agentIdentityLayers.js';
-import { autoMemoryGate, type AutoMemoryReader } from './autoMemoryGate.js';
+import { asRemembered, autoMemoryGate, type AutoMemoryReader } from './autoMemoryGate.js';
 import { AgentAnswerEmitter } from './management/answerEmitter.js';
 import { withSpeaker } from './management/speakingChatAgent.js';
 
@@ -787,8 +787,7 @@ export function buildOrchestratorForAgent(
           checkSummary: summaryGuard,
           // ADR-0428 — a fast-lane answer is a turn like any other: with the
           // agent's automatic memory off it is kept tail-only.
-          logSession: async (entry) =>
-            sessionLogger.log((await rememberTurns()) ? entry : { ...entry, tailOnly: true }),
+          logSession: async (entry) => sessionLogger.log(await asRemembered(rememberTurns, entry)),
           privacyGuarded: () => deps.privacyGuard() !== undefined,
           log: (m) => console.log(m),
         });
