@@ -7418,6 +7418,25 @@ endet auf dieselben drei Arten wie der Stream:
   Provider-Fehler bisher am Rohtext; mit dieser Änderung fällt das dort auf
   „generic“ zurück, bis sie `stage` liest.
 
+**Fehlertext von Kanal-Plugins (ADR 0406, `@idaria/channel-sdk` 0.3.29, `@idaria/plugin-api`
+1.121.1).** Was ein Kanal-Plugin dem Kernel als Fehler zurückgibt (`unreachable` mit `code` und
+`message` bei Send, Reaction, Card-Update, Targeted/Scoped Send; Roster `statusDetail` und neu
+optional `statusCode`; eigene Bots `message`/`detail`; Co-Invite `detail`; Readiness- und
+People-Quellen), ist ein stabiler Code plus ein fester Satz des Plugins, nie Text des
+Plattformfehlers. Der Kernel begrenzt zusätzlich (`src/channels/channelErrorText.ts`):
+`boundChannelErrorText` macht eine Zeile, schneidet bei 300 Zeichen und hält Exception-förmigen
+Text zurück (`looksExceptionShaped` aus ADR 0078) — Ersatz `the channel reported <code>`, Logzeile
+mit Kanal, Vorgang und Code, ohne den Text. `boundChannelErrorCode` lässt nur Bezeichner durch,
+sonst `channel_error`. Wirft ein Provider, zitiert der Kernel nie (`thrownChannelErrorText`):
+eigener Satz an den Aufrufer, Original ins Server-Log. Grenzen: `conversationSendService`
+(Send, Card-Update, Reaction), `targetedDeliveryService`, `ownIdentityDirectSend`,
+`conductor/sayService`, `rosterRegistry.getRoster` (einmal für alle Leser),
+`peopleDirectoryRegistry`, `scopedSendService.checkReadiness`, `conversationMessages/hub`
+(Readiness), `agentTeams/teamCoInvite`, `agentTeams/roomAccess`,
+`platform/agentChannelIdentityService`. Eigene Timeouts des Kernels bleiben lesbar. Offen: die
+Role-Source-Aggregation im channel-sdk (`safeRolesFor`) zitiert einen Throw noch; die Kanal-Plugins
+ziehen per Patch-Release nach.
+
 **Contract-Erweiterung — AI-Act-Kennzeichnung (Epic #642).** Der Ausgangs-Contract
 trägt die KI-Kennzeichnung zusätzlich zum Antworttext:
 

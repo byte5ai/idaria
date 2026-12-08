@@ -10,6 +10,14 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 1.121.1 — 2026-12-08
+
+Documentation only (ADR 0406): the JSDoc of `ConversationSendOutcome` and
+`TargetedSendDeliveryOutcome` states what an `unreachable` answer carries: `code` is a stable
+lower-snake-case identifier of the failure class, `message` a fixed sentence the plugin wrote
+for it, never text of the platform's error. No type changes; the kernel bounds what it
+receives.
+
 ## 1.121.0 — 2026-12-07
 
 Additive (ADR 0405 decision 2): two symbols move here from `@idaria/diagrams`, a kernel

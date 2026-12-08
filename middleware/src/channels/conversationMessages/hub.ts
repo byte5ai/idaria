@@ -38,6 +38,7 @@ import type {
   ProcessSubscribeOutcome,
 } from '@idaria/plugin-api';
 
+import { boundChannelErrorCode, boundChannelErrorText, thrownChannelErrorText } from '../channelErrorText.js';
 import { isBoundedText, MAX_ID_LENGTH, toStoredEvent, validateMessageEvent } from './eventIntake.js';
 import { sessionAllows, sessionReadMode, type SessionRead } from './sessionReadTable.js';
 import { markSuperseded } from './supersededMarks.js';
@@ -284,11 +285,18 @@ export class ConversationMessageHub {
     try {
       report = await this.deps.checkReadiness?.(channelType, conversationId, channelKey);
     } catch (err) {
-      return `the readiness check failed: ${err instanceof Error ? err.message : String(err)}`;
+      // ADR-0406 — a throw is logged, never quoted.
+      return thrownChannelErrorText(err, { channelType, operation: 'readiness check' }, (line) => this.log(line));
     }
     if (!report) return `channel '${channelType}' does not declare delivery of all messages`;
     if (report.ready) return undefined;
-    const reasons = report.missing.map((m) => `${m.code}: ${m.message}`).join('; ');
+    const source = { channelType, operation: 'readiness check' };
+    const reasons = report.missing
+      .map((m) => {
+        const code = boundChannelErrorCode(m.code);
+        return `${code}: ${boundChannelErrorText(m.message, code, source, (line) => this.log(line))}`;
+      })
+      .join('; ');
     return reasons || 'the channel reported it cannot deliver all messages';
   }
 

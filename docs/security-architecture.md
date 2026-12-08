@@ -8778,6 +8778,18 @@ agent's id, not to its configuration: an operator who changes the agent after th
 changes what acts under it, within the owner's declaration. The ask inbox of the operator UI
 does not show the agent yet (the routes deliver it); that has to land before S2.
 
+## 10zf. Failure text of channel plugins is bounded (ADR-0406, 2026-12-08)
+
+A channel plugin's failure answers (send outcomes, roster status, own-bot and co-invite details,
+readiness and people sources) reach models, workflow runs and the operator UI. The rule is the
+plugin's: a stable code and a sentence it wrote, never the platform's error text. The kernel
+adds a net in `src/channels/channelErrorText.ts`: one line, 300 characters, exception-shaped
+text withheld (the ADR-0078 check), codes limited to identifiers, and a provider that throws is
+never quoted; the original goes to the server log only. The net cannot tell a secret from a
+word, so a plugin that passes foreign text still breaks the rule; review and a marker test per
+plugin are the check. Residual: the role-source aggregation in `@idaria/channel-sdk`
+(`safeRolesFor`) still quotes a throwing source.
+
 ## 11. Reviewer checklist
 
 Before merging a PR that touches credentials, prompts, or proxy routes:

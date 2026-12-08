@@ -257,7 +257,31 @@ describe('own-identity sends', () => {
         { agentSlug: 'mara', channelType: 'teams', conversationId: CONVERSATION, message: { text: 'x' } },
         ground(),
       );
-      assert.deepEqual(outcome, { outcome: 'unreachable', code: 'channel_error', message: 'socket hang up' });
+      // ADR-0406 — a throw is never quoted; the kernel words it and logs the error.
+      assert.equal(outcome.outcome, 'unreachable');
+      assert.equal((outcome as { code: string }).code, 'channel_error');
+      assert.doesNotMatch((outcome as { message: string }).message, /socket hang up/);
+      assert.match((outcome as { message: string }).message, /the 'teams' channel plugin failed/);
+    });
+
+    it('bounds the failure text a provider returns (ADR-0406)', async () => {
+      // A platform error body passed on as the message: withheld, the code stays.
+      nextOutcome = {
+        outcome: 'unreachable',
+        code: 'forbidden',
+        message: '{"error":{"code":"Forbidden","message":"token sk-MARKER-123 for https://graph.example.invalid/v1"}}',
+      };
+      assert.deepEqual(await post(), { outcome: 'unreachable', code: 'forbidden', message: 'the channel reported forbidden' });
+      // A long multi-line sentence: one line, cut at 300 characters.
+      nextOutcome = { outcome: 'unreachable', code: 'rate_limited', message: `slow down\n${'x'.repeat(400)}` };
+      const long = await post();
+      assert.equal(long.outcome === 'unreachable' && long.code, 'rate_limited');
+      const text = long.outcome === 'unreachable' ? long.message : '';
+      assert.equal(text.length, 300);
+      assert.ok(!text.includes('\n'));
+      // A code that is prose is replaced.
+      nextOutcome = { outcome: 'unreachable', code: 'Bearer abc def', message: 'no' };
+      assert.deepEqual(await post(), { outcome: 'unreachable', code: 'channel_error', message: 'no' });
     });
 
     it('resolves an object-shaped mention from a plugin itself; it is never passed through', async () => {

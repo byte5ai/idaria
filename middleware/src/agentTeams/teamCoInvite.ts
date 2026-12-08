@@ -28,6 +28,7 @@ import {
 } from '@idaria/channel-sdk';
 
 import { systemAuditActor, type AuditEntryInput } from '../auth/adminAuditLog.js';
+import { boundChannelErrorText, thrownChannelErrorText } from '../channels/channelErrorText.js';
 import {
   INVITE_STILL_OPEN,
   INVITE_STILL_OPEN_WINDOW_MS,
@@ -168,9 +169,12 @@ function safeInviteUrl(raw: string | undefined): string | null {
   }
 }
 
+/** The kernel's own timeout on a co-invite call; its text may be shown. */
+class CoInviteTimeout extends Error {}
+
 function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`no answer within ${String(ms)} ms`)), ms);
+    const timer = setTimeout(() => reject(new CoInviteTimeout(`no answer within ${String(ms)} ms`)), ms);
     work.then(
       (value) => {
         clearTimeout(timer);
@@ -752,18 +756,32 @@ export class TeamCoInvite {
         case 'already_present':
           return { status: outcome.status, ...none };
         case 'needs_human':
-          return { status: 'needs_human', detail: clip(outcome.detail), inviteUrl: safeInviteUrl(outcome.inviteUrl) };
+          return {
+            status: 'needs_human',
+            detail: clip(this.pluginDetail(outcome.detail, outcome.status, channelType, 'co-invite')),
+            inviteUrl: safeInviteUrl(outcome.inviteUrl),
+          };
         case 'failed':
-          return { status: 'failed', detail: clip(outcome.detail), inviteUrl: null };
+          return { status: 'failed', detail: clip(this.pluginDetail(outcome.detail, outcome.status, channelType, 'co-invite')), inviteUrl: null };
         default:
           return { status: 'failed', detail: 'the channel answered with an unknown outcome', inviteUrl: null };
       }
     } catch (err) {
-      this.deps.log?.(
-        `[team-invite] ${channelType} could not bring ${member.slug} into a conversation of ${lead.slug}: ${err instanceof Error ? err.message : String(err)}`,
-      );
-      return { status: 'failed', detail: clip(err instanceof Error ? err.message : String(err)), inviteUrl: null };
+      this.deps.log?.(`[team-invite] ${channelType} could not bring ${member.slug} into a conversation of ${lead.slug}`);
+      return { status: 'failed', detail: clip(this.thrownDetail(err, channelType, 'co-invite')), inviteUrl: null };
     }
+  }
+
+  /** ADR-0406 — a plugin's sentence, bounded before it is stored or shown. */
+  private pluginDetail(detail: string | undefined, code: string, channelType: string, operation: string): string | undefined {
+    if (detail === undefined) return undefined;
+    return boundChannelErrorText(detail, code, { channelType, operation }, (line) => this.deps.log?.(line));
+  }
+
+  /** ADR-0406 — a throw is logged, never quoted; the kernel's own timeout is. */
+  private thrownDetail(err: unknown, channelType: string, operation: string): string {
+    if (err instanceof CoInviteTimeout) return err.message;
+    return thrownChannelErrorText(err, { channelType, operation }, (line) => this.deps.log?.(line));
   }
 
   /** Another lead's settled co-invitation of the same member in the same room, if there is one. */
@@ -831,13 +849,15 @@ export class TeamCoInvite {
           const outcome = await withTimeout(provider.remove(request), this.deps.inviteTimeoutMs ?? DEFAULT_INVITE_TIMEOUT_MS);
           if (outcome.status === 'failed') {
             retry = outcome.retryable === true;
-            detail = `${why}; the member could not be taken out: ${clip(outcome.detail) ?? 'no reason given'}`;
+            const reason = clip(this.pluginDetail(outcome.detail, outcome.status, record.channelType, 'co-invite removal'));
+            detail = `${why}; the member could not be taken out: ${reason ?? 'no reason given'}`;
           } else {
             detail = `${why}; the member was taken out with it`;
             out = true;
           }
         } catch (err) {
-          detail = `${why}; the member could not be taken out: ${clip(err instanceof Error ? err.message : String(err)) ?? 'error'}`;
+          const reason = clip(this.thrownDetail(err, record.channelType, 'co-invite removal'));
+          detail = `${why}; the member could not be taken out: ${reason ?? 'error'}`;
         }
       }
       // A retryable failure stays marked: the timers below ask again soon,

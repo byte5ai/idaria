@@ -43,6 +43,7 @@ import {
   questionExpiry,
   type OpenCardQuestionStore,
 } from './openCardQuestions.js';
+import { boundUnreachableOutcome, thrownChannelErrorText } from './channelErrorText.js';
 import { cardRefusalFor, readCardSupport, readCardUpdate, readQuestionCard } from './questionCard.js';
 
 export interface ConversationSendInput {
@@ -228,11 +229,13 @@ export function createConversationSendService(deps: {
         marked.delivered();
         if (plain.question) return keepQuestionOpen(input, outcome, plain.question);
       }
-      return outcome;
+      // ADR-0406 — the plugin's failure text is bounded before anyone reads it.
+      return boundUnreachableOutcome(outcome, { channelType: input.channelType, operation: 'conversation send' }, log);
     } catch (err) {
-      const text = err instanceof Error ? err.message : String(err);
-      log(`[channels] conversation send to ${input.channelType}/${input.conversationId} threw: ${text}`);
-      return unreachable('channel_error', text);
+      return unreachable(
+        'channel_error',
+        thrownChannelErrorText(err, { channelType: input.channelType, operation: `conversation send to ${input.conversationId}` }, log),
+      );
     }
   }
 
@@ -362,13 +365,15 @@ export function createConversationSendService(deps: {
         if (refusal) return unreachable('channel_error', `${refusal} — nothing was updated`) as CardUpdateOutcome;
       }
       try {
-        return await provider.updateCard(input.conversationId, input.cardMessageId, read.update, {
+        const outcome = await provider.updateCard(input.conversationId, input.cardMessageId, read.update, {
           asChannelKey: identity.channelKey,
         });
+        return boundUnreachableOutcome(outcome, { channelType: input.channelType, operation: 'card update' }, log);
       } catch (err) {
-        const text = err instanceof Error ? err.message : String(err);
-        log(`[channels] card update in ${input.channelType}/${input.conversationId} threw: ${text}`);
-        return unreachable('channel_error', text) as CardUpdateOutcome;
+        return unreachable(
+          'channel_error',
+          thrownChannelErrorText(err, { channelType: input.channelType, operation: `card update in ${input.conversationId}` }, log),
+        ) as CardUpdateOutcome;
       }
     },
 
@@ -388,11 +393,11 @@ export function createConversationSendService(deps: {
         return { outcome: 'unreachable', code: 'channel_error', message: `the '${input.channelType}' channel plugin does not declare reactions — nothing was set` };
       }
       try {
-        return await provider.react(input.conversationId, input.messageId, input.reaction, { asChannelKey: identity.channelKey });
+        const outcome = await provider.react(input.conversationId, input.messageId, input.reaction, { asChannelKey: identity.channelKey });
+        return boundUnreachableOutcome(outcome, { channelType: input.channelType, operation: 'reaction' }, log);
       } catch (err) {
-        const text = err instanceof Error ? err.message : String(err);
-        log(`[channels] reaction in ${input.channelType}/${input.conversationId} threw: ${text}`);
-        return { outcome: 'unreachable', code: 'channel_error', message: text };
+        const message = thrownChannelErrorText(err, { channelType: input.channelType, operation: `reaction in ${input.conversationId}` }, log);
+        return { outcome: 'unreachable', code: 'channel_error', message };
       }
     },
 
