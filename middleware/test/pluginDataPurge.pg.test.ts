@@ -28,7 +28,7 @@ import { after, before, describe, it } from 'node:test';
 import type { MemoryEntry, MemoryStore } from '@idaria/plugin-api';
 import { Pool } from 'pg';
 
-import { probePgTest } from './_helpers/pgTestDb.js';
+import { endAndDisconnect, probePgTest } from './_helpers/pgTestDb.js';
 
 import { archetypeDatabaseNames, createArchetypeDatabase } from '../src/platform/archetypeDatabase.js';
 import { createPersonDataDeclarationStore } from '../src/platform/personDataDeclarationStore.js';
@@ -200,8 +200,10 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
   });
 
   after(async () => {
-    if (admin) await admin.end();
-    if (superuserInDb) await superuserInDb.end();
+    // Wait for the sessions to close: a forced drop of a session that is
+    // still closing re-emits 57P01 on a pool without an error listener.
+    if (admin) await endAndDisconnect(admin);
+    if (superuserInDb) await endAndDisconnect(superuserInDb);
     if (root) await rm(root, { recursive: true, force: true });
     await superuser.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
     for (const role of [NAMES.runtimeRole, NAMES.migrationRole, adminRole]) {
