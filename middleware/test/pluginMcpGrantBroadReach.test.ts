@@ -49,6 +49,7 @@ async function harness(holders: string[], instanceDefault?: string, leadForEvery
     listToolGrantsForAgent: () => Promise.resolve([]),
     listPluginMcpGrantsForPlugins: () => Promise.resolve([]),
     listGrantedServerIdsForPlugin: () => Promise.resolve([]),
+    getPluginMcpGrant: () => Promise.resolve(null),
     upsertPluginMcpGrant: (pluginId: string, serverId: string) => {
       writes.push(`${pluginId}->${serverId}`);
       return Promise.resolve();

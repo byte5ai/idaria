@@ -23,8 +23,8 @@
  */
 import { CURRENT_VERIFIER_VERSION, type Severity } from './skillVerdict.js';
 
-import type { AgentGraphStore } from '@idaria/orchestrator';
-import { setMcpPrivacyBypassServers, setMcpKgIngestServers } from '@idaria/orchestrator';
+import type { AgentGraphStore, PluginMcpGrantRow } from '@idaria/orchestrator';
+import { setMcpPrivacyBypassServers, setMcpKgIngestServers, turnContext } from '@idaria/orchestrator';
 
 /** Severities that must be explicitly acknowledged before a grant is usable.
  *  `scan_failed`/`too_large_to_scan` are "not scanned clean" — treating them
@@ -42,6 +42,12 @@ function key(serverId: string, toolName: string): string {
 let blockedBySeverity: ReadonlyMap<string, Severity> = new Map<string, Severity>();
 let scannedPairs: ReadonlySet<string> = new Set<string>();
 let disabledServers: ReadonlySet<string> = new Set<string>();
+/** ADR-0418 — servers reserved for plugins with a tool list. */
+let pluginOnlyServers: ReadonlySet<string> = new Set<string>();
+/** ADR-0418 — `serverId pluginId` → the granted tool list of that plugin
+ *  grant. Only grants WITH a list are kept: a server-wide grant never opens a
+ *  `pluginOnly` server. */
+let pluginToolLists: ReadonlyMap<string, ReadonlySet<string>> = new Map<string, ReadonlySet<string>>();
 let refreshGeneration = 0;
 
 /** Recompute the policy state from the persisted verdicts + acks. Concurrent
@@ -51,10 +57,13 @@ let refreshGeneration = 0;
 export async function refreshMcpGrantPolicy(graph: AgentGraphStore): Promise<void> {
   refreshGeneration += 1;
   const generation = refreshGeneration;
-  const [verdicts, acks, servers] = await Promise.all([
+  const [verdicts, acks, servers, pluginGrants] = await Promise.all([
     graph.listMcpToolVerdicts(CURRENT_VERIFIER_VERSION),
     graph.listMcpToolVerdictAcks(CURRENT_VERIFIER_VERSION),
     graph.listMcpServers(),
+    // Optional on narrow test doubles; a store without it reads as "no plugin
+    // tool lists", which closes every `pluginOnly` server (fail closed).
+    typeof graph.listPluginMcpGrants === 'function' ? graph.listPluginMcpGrants() : Promise.resolve([]),
   ]);
   if (generation !== refreshGeneration) return; // a newer refresh superseded us
   const ackByKey = new Map(acks.map((a) => [key(a.serverId, a.toolName), a]));
@@ -75,6 +84,10 @@ export async function refreshMcpGrantPolicy(graph: AgentGraphStore): Promise<voi
   // W2 finding): existing DomainTool closures keep pointing at the server,
   // so the dispatch guard is the layer that actually cuts them off.
   disabledServers = new Set(servers.filter((s) => s.status === 'disabled').map((s) => s.id));
+  // ADR-0418 — published together with the verdict state, so a reservation and
+  // the grants that may pass it can never be read from two different refreshes.
+  pluginOnlyServers = new Set(servers.filter((s) => s.pluginOnly === true).map((s) => s.id));
+  pluginToolLists = toolListsByGrant(pluginGrants);
   // Privacy Shield bypass is likewise read LIVE at dispatch (epic #459): a
   // reload is additive and won't update a baked marker, so publish the current
   // bypass set here — an operator toggle takes effect on the next call.
@@ -104,10 +117,74 @@ export function mcpDispatchDenial(serverId: string, toolName: string): string | 
   return null;
 }
 
+function toolListsByGrant(
+  grants: readonly PluginMcpGrantRow[],
+): ReadonlyMap<string, ReadonlySet<string>> {
+  const out = new Map<string, ReadonlySet<string>>();
+  for (const g of grants) {
+    if (!Array.isArray(g.tools) || g.tools.length === 0) continue;
+    out.set(key(g.mcpServerId, g.pluginId), new Set(g.tools));
+  }
+  return out;
+}
+
+/** ADR-0418 — true when the server is reserved for plugins with a tool list.
+ *  Feeds the agent hydration filter and the Conductor action catalog. */
+export function isMcpServerPluginOnly(serverId: string): boolean {
+  return pluginOnlyServers.has(serverId);
+}
+
+/** Who places an MCP call, as the reach check sees it. */
+export interface McpReachCaller {
+  readonly kind: string | undefined;
+  readonly id: string | undefined;
+}
+
+/**
+ * ADR-0418 — reach check for a `pluginOnly` server. Open servers pass (null).
+ * On a reserved server only a plugin call passes, and only for a tool on that
+ * plugin's granted list; every other caller (agent, helper, skill, Conductor
+ * action, unattributed) is refused. Pure lookups, never throws: the McpManager
+ * treats a throwing guard as "allow", so this check must not be able to.
+ */
+export function mcpReachDenial(
+  serverId: string,
+  toolName: string,
+  caller: McpReachCaller,
+): string | null {
+  if (!pluginOnlyServers.has(serverId)) return null;
+  if (caller.kind === 'plugin' && typeof caller.id === 'string' && caller.id !== '') {
+    if (pluginToolLists.get(key(serverId, caller.id))?.has(toolName) === true) return null;
+    return `Error: MCP tool "${toolName}" is not on the tool list the operator granted to plugin "${caller.id}" for this server.`;
+  }
+  return `Error: MCP tool "${toolName}" is unavailable here: its server is reserved for plugins with an operator-granted tool list.`;
+}
+
+/**
+ * The runtime McpManager's call guard: the scan/disable policy first, then
+ * the ADR-0418 reach check with the caller the turn context names. The admin
+ * router's own manager (Control Center test calls, operator trust class) keeps
+ * `mcpDispatchDenial` alone.
+ */
+export function runtimeMcpCallDenial(serverId: string, toolName: string): string | null {
+  const policy = mcpDispatchDenial(serverId, toolName);
+  if (policy !== null) return policy;
+  let caller: McpReachCaller = { kind: undefined, id: undefined };
+  try {
+    const ctx = turnContext.current();
+    caller = { kind: ctx?.mcpCallerKind, id: ctx?.mcpCallerId };
+  } catch {
+    // No readable context: the call is unattributed, which a reserved server refuses.
+  }
+  return mcpReachDenial(serverId, toolName, caller);
+}
+
 /** Test seam: reset the module state. */
 export function resetMcpGrantPolicyForTests(): void {
   blockedBySeverity = new Map<string, Severity>();
   scannedPairs = new Set<string>();
   disabledServers = new Set<string>();
+  pluginOnlyServers = new Set<string>();
+  pluginToolLists = new Map<string, ReadonlySet<string>>();
   refreshGeneration = 0;
 }

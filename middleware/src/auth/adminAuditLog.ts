@@ -261,6 +261,9 @@ export type AuditAction =
   | 'mcp_server.verdict_ack'
   | 'mcp_server.agent_grant_change'
   | 'mcp_server.plugin_grant_change'
+  // ADR-0418 — a server was reserved for plugins with a tool list, or opened
+  // again. `before`/`after` carry the flag.
+  | 'mcp_server.plugin_only_change'
   | 'mcp_server.skill_binding_change'
   | 'mcp_server.oauth_connect'
   | 'mcp_server.oauth_client_change'

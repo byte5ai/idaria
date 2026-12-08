@@ -170,6 +170,8 @@ test('listPluginMcpGrantsForPlugins reads full rows for the given plugin set', a
     mcpServerId: SERVER_ID,
     grantedBy: 'operator@example.com',
     grantedAt: new Date(0),
+    // ADR-0418 — a row without a tool list reads as a server-wide grant.
+    tools: null,
   });
 });
 

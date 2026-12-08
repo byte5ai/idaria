@@ -159,6 +159,8 @@ import type { AgentTeamStore } from '../agentTeams/agentTeamStore.js';
 import { NO_TEAM, teamViewOf, type AgentTeamView } from '../agentTeams/teamView.js';
 import type { PublicMcpKeyBindingAdminStore } from '../mcp/publicMcpKeyBindingsAdmin.js';
 import { withBroadReachLock } from '../agents/broadReachLock.js';
+import { registerMcpCatalogRoutes } from './mcpCatalogRoutes.js';
+import type { McpCuratedCatalog } from '../services/mcpCuratedCatalog.js';
 
 /** #2459 2g — `confirmTokenIn` already answered 400. */
 const INVALID_TOKEN: unique symbol = Symbol('invalid confirmToken');
@@ -219,6 +221,11 @@ export interface AgentBuilderRouterOptions {
    *  grant surface can show which plugins declare `permissions.mcp` and their
    *  manifest `servers_hint`. Returns the plugin id, display name, the mcp
    *  permission flag, and the servers hint. */
+  /** ADR-0418 — the curated MCP catalog (plugin registries' `mcp-catalog.json`). */
+  readonly mcpCatalog?: () => McpCuratedCatalog | undefined;
+  /** ADR-0418 — published workflows with a step `mcp:<serverId>:*`, named in
+   *  the 409 of the `plugin_only` switch. */
+  readonly workflowsUsingMcpServer?: (serverId: string) => Promise<readonly { slug: string; name: string }[]>;
   readonly listMcpPluginCandidates?: () => ReadonlyArray<{
     id: string;
     name: string;
@@ -1798,7 +1805,41 @@ export function createAgentBuilderRouter(
 
   // ── mcp servers ───────────────────────────────────────────────────────────
   // #1955 — a non-UUID `:id` is a 404 before any handler, not a pg 500.
-  router.use('/mcp-servers', requireUuidMcpId(new Set(['rescan-all', 'from-registry'])));
+  router.use('/mcp-servers', requireUuidMcpId(new Set(['rescan-all', 'from-registry', 'from-catalog'])));
+
+  // ADR-0418 — curated catalog, metadata check, creation from an entry, the
+  // `plugin_only` switch and the wizard's read-only test route.
+  registerMcpCatalogRoutes(router, {
+    catalog: () => options.mcpCatalog?.(),
+    graph: (res) => live(res)?.graph,
+    agentSlugs: async () => {
+      const config = options.getConfigStore();
+      const agents = config ? await config.listAgents() : [];
+      return new Map(agents.map((a) => [a.id, a.slug]));
+    },
+    ...(options.workflowsUsingMcpServer ? { workflowsUsingServer: options.workflowsUsingMcpServer } : {}),
+    audit: (req, serverId, action, before, after) => auditMcpServer(req, serverId, action, before, after),
+    afterReachChange: async (serverId) => {
+      const l = { graph: options.getGraphStore(), registry: options.getRegistry() };
+      if (!l.graph) return;
+      // Same recipe as a status change: the call guard (policy refresh) and
+      // the visible tool surface (epoch bumps + rebuild) both follow.
+      await refreshMcpGrantPolicy(l.graph);
+      await l.graph.bumpMcpGrantEpoch(serverId);
+      await l.graph.bumpSkillBindingEpoch(serverId);
+      if (l.registry) {
+        try {
+          await l.registry.reload();
+        } catch {
+          // a failed rebuild keeps the previous registry; the call guard still bites
+        }
+      }
+    },
+    callTool: (cfg, toolName, args) => mcp.callToolResult(cfg, toolName, args),
+    toConfig: toMcpConfig,
+    node: mcpNode,
+    fail,
+  });
   router.use('/mcp-registries', requireUuidMcpId(new Set()));
 
   router.get('/mcp-servers', async (_req: Request, res: Response) => {
@@ -2526,6 +2567,20 @@ export function createAgentBuilderRouter(
       const server = (await l.graph.listMcpServers()).find((s) => s.id === mcpServerId);
       if (!server) {
         res.status(404).json({ error: 'mcp_server_not_found' });
+        return;
+      }
+      // ADR-0418 — this route writes a server-wide grant, which a server
+      // reserved for plugins does not take. Its tools are granted by name
+      // through the plugin's consent surface (`PUT /installed/:id/grants`,
+      // `mcp_tools`), bounded by the plugin's `mcp_dependencies`.
+      if (server.pluginOnly === true) {
+        res.status(409).json({ error: 'mcp_server_plugin_only', code: 'use_plugin_grants', serverId: mcpServerId });
+        return;
+      }
+      // A grant that already names tools is not widened to the whole server here.
+      const existing = await l.graph.getPluginMcpGrant(pluginId, mcpServerId);
+      if (existing && Array.isArray(existing.tools) && existing.tools.length > 0) {
+        res.status(409).json({ error: 'plugin_grant_has_tool_list', code: 'use_plugin_grants', serverId: mcpServerId });
         return;
       }
       const actor = req.session?.sub || req.session?.email;
@@ -3891,6 +3946,16 @@ async function assertMcpToolAllowed(
   if (!server) {
     throw new ConfigValidationError(`mcp server ${mcpServerId} not found`);
   }
+  // ADR-0418 — a server reserved for plugins takes no agent, helper or skill
+  // grant. One gate for the toolbox edge, `PUT /mcp-grants` and the skill
+  // binding; revoking an old grant does not pass here and stays possible.
+  if (server.pluginOnly === true) {
+    throw new ConfigValidationError(
+      `mcp_server_plugin_only: server "${server.name}" is reserved for plugins with a granted tool list; agents cannot hold its tools`,
+      'config.mcp_server_plugin_only',
+      { mcpServerId },
+    );
+  }
   const toolName = mcpToolNameFromRef(toolRef, server.name);
   const verdict = await l.graph.getMcpToolVerdict(
     mcpServerId,
@@ -4496,6 +4561,10 @@ export function mcpNode(s: McpServerRow) {
     sourceUrl: s.sourceUrl,
     privacyBypass: s.privacyBypass,
     kgIngest: s.kgIngest,
+    /** ADR-0418 — the curated catalog entry the server was created from. */
+    catalogId: s.catalogId ?? null,
+    /** ADR-0418 — reserved for plugins with a granted tool list. */
+    pluginOnly: s.pluginOnly === true,
     // Declared config fields, derived from endpoint/header placeholders when the
     // operator hasn't saved a schema yet (epic #459).
     configSchema:

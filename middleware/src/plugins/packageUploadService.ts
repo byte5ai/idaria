@@ -35,6 +35,7 @@ import type { DirectMessageGrantStore } from '../channels/operatorDirectSend/gra
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
 import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
 import { kernelCapabilityGrantId } from '@idaria/orchestrator';
+import { pruneMcpToolGrantsForVersion, type PluginMcpToolGrantStore } from './pluginMcpToolGrants.js';
 import type { PluginCatalog, PluginCatalogEntry } from './manifestLoader.js';
 import { loadManifestFromPath } from './manifestLoader.js';
 import { checkPluginBoundary } from './pluginBoundary.js';
@@ -193,6 +194,9 @@ export interface PackageUploadServiceDeps {
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
   /** ADR-0420 — the operator's direct-message grants; narrowed at ingest. */
   directMessageGrantStore?: DirectMessageGrantStore;
+  /** ADR-0418 — MCP tools a new version no longer declares in
+   *  `mcp_dependencies` are dropped from the plugin's tool-listed grants. */
+  mcpToolGrantStore?: PluginMcpToolGrantStore;
   /** #2522 — removes the plugin's own sandbox when a version change ends its
    *  `kernel:sandbox` grant. Best effort; never throws. */
   tearDownPluginSandbox?: PluginSandboxTeardown;
@@ -734,6 +738,38 @@ export class PackageUploadService {
           return fail(
             'package.grant_cleanup_failed',
             `The direct-message grant of ${plugin.id} could not be brought in line with version ${plugin.version}; nothing was changed. Try again.`,
+            undefined,
+            { pluginId: plugin.id, toVersion: plugin.version },
+          );
+        }
+      }
+
+      // --- 9a''''. MCP tool grants follow `mcp_dependencies` (ADR-0418) -------
+      // Same rule as 9a'': a tool stays granted only when BOTH versions declare
+      // it for the server's catalog entry; a newly declared tool is asked anew.
+      // A failed write fails the ingest, for the same reason.
+      if (this.deps.mcpToolGrantStore) {
+        const installedNow = catalogEntry !== undefined && this.deps.registry?.has(plugin.id) === true;
+        try {
+          const pruned = await pruneMcpToolGrantsForVersion(
+            this.deps.mcpToolGrantStore,
+            plugin.id,
+            installedNow ? (catalogEntry.plugin.mcp_dependencies ?? []) : null,
+            plugin.mcp_dependencies ?? [],
+          );
+          for (const change of pruned) {
+            console.log(
+              `[package-upload] ${plugin.id}: removed MCP tool grant(s) ${change.removed.join(', ')} on server ${change.serverId} — version ${plugin.version} asks anew or no longer asks`,
+            );
+          }
+        } catch (err) {
+          console.error(
+            `[package-upload] ${plugin.id}: MCP tool grant clean-up failed:`,
+            err instanceof Error ? err.message : String(err),
+          );
+          return fail(
+            'package.grant_cleanup_failed',
+            `The MCP tool grants of ${plugin.id} could not be brought in line with version ${plugin.version}; nothing was changed. Try again.`,
             undefined,
             { pluginId: plugin.id, toVersion: plugin.version },
           );

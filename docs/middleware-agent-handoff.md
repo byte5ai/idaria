@@ -3445,6 +3445,39 @@ Config-Schema von http/sse-Servern wird bei jedem Lesen/Speichern mit den Platzh
   Input-Card-Envelopes.
 - **Offen:** #2312 (Per-User-Connect für Kanal-Nutzer ohne Login) — Owner-Entscheidung nötig.
 
+### Kuratierter MCP-Katalog, Plugin-Werkzeuglisten, `plugin_only` (ADR-0418, 2026-12-08)
+
+- **Katalog:** `services/mcpCuratedCatalog.ts` liest `/registry/mcp-catalog.json`
+  (`catalog_version: 1`) aus den eingetragenen Plugin-Registries (`registryConfigStore`), Cache
+  5 min, Fehler 30 s. Vertrauenswürdig nur `https://registry.idaria.ai` und `https://hub.idaria.ai`
+  (`isTrustedCatalogSource`). Treffer exakt nach Id/Name/Alias (`entryMatches`); Prüfung
+  `verifyCatalogEntry` über `McpAuthDiscovery` (RFC 9728/8414). Keine neue ENV, nichts im Core
+  gespeichert. Das Dokument liegt in `byte5ai/idaria-hub` (`catalog/mcp-catalog.json`).
+- **Routen** (`routes/mcpCatalogRoutes.ts`, gemountet im Agent-Builder-Router unter
+  `/api/v1/operator`): `GET /mcp-catalog?q=`, `GET /mcp-catalog/:catalogId/verify`,
+  `POST /mcp-servers/from-catalog`, `PUT /mcp-servers/:id/plugin-only`,
+  `POST /mcp-servers/:id/catalog-test`. `mcpNode` liefert `catalogId`, `pluginOnly`.
+- **Werkzeuglisten:** `plugin_mcp_grants.tools` (Migration 0141). Zustimmung über
+  `PUT /api/v1/admin/runtime/installed/:id/grants` mit `mcp_tools: [{ server_id, tools }]`
+  (`plugins/pluginMcpToolGrants.ts`; `[]` widerruft; nicht genannte Server bleiben). `missing[]`
+  meldet `{ kind: 'mcp_tools', catalog_id, server_id, tools }` (`grantGap.ts`). Ingest-Schritt
+  9a''' in `packageUploadService.ts` kürzt Listen auf das, was beide Versionen deklarieren.
+  `PUT /plugin-mcp-grants` bleibt für serverweite Freigaben auf offenen Servern; auf
+  `plugin_only` 409 `mcp_server_plugin_only`, bei vorhandener Liste 409 `plugin_grant_has_tool_list`.
+- **Sperre `plugin_only`:** Store (`AgentGraphStore.assertServerOpenToAgents` in
+  `createToolGrant`, `applyMcpToolAllowlist`, `upsertSkillToolBinding`), Hydration
+  (`blockedMcpGrant` in `index.ts`), Laufzeit-Guard (`runtimeMcpCallDenial` in
+  `services/mcpGrantPolicy.ts`, liest `turnContext.mcpCallerKind/Id`; der Admin-Manager der
+  Control-Center-Testaufrufe behält `mcpDispatchDenial`), Conductor (`listMcpActions`,
+  `createMcpActionInvoker`). Plugin-Accessor (`createPluginMcpAccessor`) filtert `listTools` und
+  wirft bei Werkzeugen außerhalb der Liste.
+- **Manifest:** `mcp_dependencies: [{ catalog_id, tools }]` (`plugins/mcpDependencies.ts`,
+  streng; ohne `permissions.mcp` abgelehnt). Setup-Feldart `mcp_server` mit `catalog_id`
+  (`plugins/mcpServerSetting.ts`, Prüfung bei Install und Bearbeitung).
+- **Audit:** `mcp_server.plugin_only_change`; Werkzeuglisten in `plugin.grants_change`.
+- **Offen:** Wizard/Erkennungskarte und Auswahlfeld in `idaria-admin` (U3c); Hub-PR
+  `byte5ai/idaria-hub#20` (Publish nach Freigabe).
+
 ### MCP Tool-List-Cache via `ttlMs`/`cacheScope` (issue #545)
 
 MCP 2026-07-28 macht `tools/list`-Results cachebar (`CacheableResult`:
