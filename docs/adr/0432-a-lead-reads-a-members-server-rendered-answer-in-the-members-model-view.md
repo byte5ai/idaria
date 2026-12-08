@@ -66,7 +66,9 @@ ground truth.
 2. **A consultation run exports it.** When a consultation run's answer is a
    rendered answer with a model view, the run hands the broker that model view
    as its wire answer (`ConsultationRunScope.result.wireAnswer`), not the
-   closing text. The person still gets `text`.
+   closing text. The person still gets `text`. This holds for a member that
+   runs in process; a member on the subscription CLI (ADR-0195) exports no
+   wire answer today and is unchanged.
 3. **The checks of ADR-0387 stay.** The model view goes through the surrogate
    check of item 13 (the prose is model text in the turn's masked space) and
    then through the lead's shield detectors of item 5, exactly as the closing
@@ -74,8 +76,11 @@ ground truth.
 4. **Fail closed as before.** A rendered failure (`isError`, ADR-0078 #1097)
    or a provider that does not set `modelText` keeps the closing text, as
    before this ADR.
-5. **Outside a team** the same wire answer is the `redacted` view a consulting
-   agent gets: it now reads the masked table instead of the closing line.
+5. **Outside a team** the same wire answer is the `redacted` view: the
+   consulting agent's model gets it, and it is also the member's message the
+   people of that conversation see (the contribution, or the member's own bot
+   post). They now see the masked table (safe cells, `[masked]` cells, the
+   footers of the render) instead of the closing line.
 
 ### Consequences
 
@@ -88,6 +93,10 @@ ground truth.
   reaches one more model: every `safe-cleartext` cell of the render, also
   beyond the 25 rows the Digest shows inline (up to the render's row cap).
   These are cells the shield classifies as safe for a model on the wire.
+- 🔴 **Bad (accepted):** in a `redacted` consultation outside a team the
+  people of the conversation see up to the render's row cap of safe cells
+  where they saw one closing line before. The cells are those the shield
+  classifies as safe on the wire; masked cells stay `[masked]`.
 - ⚪ **Neutral:** `@idaria/plugin-api` gains an optional field (minor); the
   built-in privacy guard sets it from 0.17.0.
 
