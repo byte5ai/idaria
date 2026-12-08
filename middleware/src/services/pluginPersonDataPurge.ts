@@ -97,6 +97,11 @@ export interface PluginDataPlan {
   readonly freeText: readonly FreeTextNote[];
   /** Counts that failed (`plugin_count_failed`); the delete still runs. */
   readonly countFailures: readonly PluginCountFailure[];
+  /** Plugins whose current declaration is not stored yet (the write is kept
+   *  or failed, `personDataDeclarationStore.ts`): the plan used what is
+   *  stored for them, which may be older or missing
+   *  (`plugin_data_declarations_pending`). */
+  readonly pendingDeclarations: readonly string[];
 }
 
 export interface PluginDataOutcome {
@@ -358,8 +363,9 @@ export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginP
       try {
         await client.query('BEGIN READ ONLY');
         await client.query(`SET LOCAL statement_timeout = '${String(PLUGIN_PURGE_COUNT_TIMEOUT_MS)}ms'`);
+        const stored = await deps.declarations.list();
         const reach = await resolvePluginDataReach(client, {
-          stored: await deps.declarations.list(),
+          stored,
           ...(deps.kernelDeclarations ? { kernel: deps.kernelDeclarations } : {}),
           ...(deps.knownPlugins ? { knownPlugins: deps.knownPlugins() } : {}),
           ...(deps.sharedSchema ? { sharedSchema: deps.sharedSchema } : {}),
@@ -387,7 +393,7 @@ export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginP
           });
         }
         await client.query('COMMIT');
-        return { ...reach, targets, unreachable, counts, countFailures };
+        return { ...reach, targets, unreachable, counts, countFailures, pendingDeclarations: stored.pending ?? [] };
       } catch (err) {
         await client.query('ROLLBACK').catch(() => undefined);
         throw err;

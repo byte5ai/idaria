@@ -182,7 +182,9 @@ export interface PurgeWarning {
     | 'plugin_free_text_not_searched'
     | 'plugin_files_left'
     /** ADR 0426 — a count of the plan failed (timeout, privilege); the delete still runs. */
-    | 'plugin_count_failed';
+    | 'plugin_count_failed'
+    /** ADR 0426 — a plugin's current declaration is not stored yet; the purge used the stored one. */
+    | 'plugin_data_declarations_pending';
   params?: Record<string, string>;
 }
 

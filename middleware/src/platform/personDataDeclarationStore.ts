@@ -47,6 +47,11 @@ export interface StoredPathDeclaration {
 export interface StoredDeclarations {
   readonly tables: readonly StoredTableDeclaration[];
   readonly paths: readonly StoredPathDeclaration[];
+  /** Plugins whose last activation wrote a declaration the lazy store still
+   *  keeps unwritten (no database bound yet, or the write failed). What the
+   *  rows above say for them may be older than their code, or missing; the
+   *  purge names them (`plugin_data_declarations_pending`). Absent = none. */
+  readonly pending?: readonly string[];
 }
 
 export interface RecordDeclarationResult {
@@ -199,8 +204,10 @@ type PendingWrite =
  * per plugin) and `record` answers `deferred`; the first call that finds a
  * pool writes the kept ones first — a later activation, or the purge's
  * `list()`, so the purge never reads without them. A kept write that fails
- * stays kept and is logged. Without Postgres ever there are no plugin tables
- * (ADR 0426 D2): the kept writes are never needed and `list()` is empty.
+ * stays kept, is logged, is tried again on the next call, and `list()` names
+ * its plugin in `pending` so the purge does not read the older rows as
+ * complete. Without Postgres ever there are no plugin tables (ADR 0426 D2):
+ * the kept writes are never needed and `list()` has no rows.
  */
 export function createLazyPersonDataDeclarationStore(
   poolOf: () => Pool | undefined,
@@ -250,7 +257,8 @@ export function createLazyPersonDataDeclarationStore(
     },
     async list() {
       const store = await bind();
-      return store ? store.list() : { tables: [], paths: [] };
+      const stored = store ? await store.list() : { tables: [], paths: [] };
+      return pending.size > 0 ? { ...stored, pending: [...pending.keys()].sort() } : stored;
     },
   };
 }

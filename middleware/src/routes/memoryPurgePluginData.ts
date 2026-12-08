@@ -82,6 +82,7 @@ export function plannedPluginCounts(plan: PluginLayerPlan | null): Partial<Memor
     pluginUnreachable: [...data.unreachable],
     pluginUndeclared: [...data.undeclared],
     ...(data.countFailures.length > 0 ? { pluginCountFailed: [...data.countFailures] } : {}),
+    ...(data.pendingDeclarations.length > 0 ? { pluginDeclarationsPending: [...data.pendingDeclarations] } : {}),
     pluginFiles: data.counts
       .filter((c) => data.targets.some((t) => t.objectKeyColumn && t.table === c.table && t.pluginId === c.pluginId))
       .reduce((sum, c) => sum + (c.rows ?? 0), 0),
@@ -106,6 +107,7 @@ export function executedPluginCounts(
     pluginUnreachable: [...plan.data.unreachable],
     pluginUndeclared: [...plan.data.undeclared],
     ...(plan.data.countFailures.length > 0 ? { pluginCountFailed: [...plan.data.countFailures] } : {}),
+    ...(plan.data.pendingDeclarations.length > 0 ? { pluginDeclarationsPending: [...plan.data.pendingDeclarations] } : {}),
     pluginFiles: outcome.filesDeleted,
     ...(outcome.filesLeft > 0 ? { pluginFilesLeft: outcome.filesLeft } : {}),
   };
@@ -117,7 +119,8 @@ export interface PluginWarning {
     | 'plugin_data_unreachable'
     | 'plugin_free_text_not_searched'
     | 'plugin_files_left'
-    | 'plugin_count_failed';
+    | 'plugin_count_failed'
+    | 'plugin_data_declarations_pending';
   params: Record<string, string>;
 }
 
@@ -161,6 +164,17 @@ export function pluginWarnings(counts: MemoryPurgeCounts, plan: PluginLayerPlan 
       },
     });
   }
+  // A warning, not a stop: what is stored for these plugins is still checked
+  // against the live tables, so what runs is safe; only the reach may lag
+  // their code. Stopping would block every erasure on a write the operator
+  // cannot fix from here (D4: one broken plugin must not block an erasure).
+  const pending = counts.pluginDeclarationsPending ?? [];
+  if (pending.length > 0) {
+    warnings.push({
+      code: 'plugin_data_declarations_pending',
+      params: { count: String(pending.length), plugins: pending.join(', ') },
+    });
+  }
   if ((counts.pluginFilesLeft ?? 0) > 0) {
     warnings.push({ code: 'plugin_files_left', params: { count: String(counts.pluginFilesLeft ?? 0) } });
   }
@@ -177,6 +191,7 @@ export function pluginPreviewBody(counts: MemoryPurgeCounts, plan: PluginLayerPl
       unreachable: counts.pluginUnreachable ?? [],
       undeclared: counts.pluginUndeclared ?? [],
       countFailed: counts.pluginCountFailed ?? [],
+      declarationsPending: counts.pluginDeclarationsPending ?? [],
       freeText: plan.data?.freeText ?? [],
       fileCount: counts.pluginFiles ?? 0,
       memoryPathCount: plan.memoryTargets.length,
