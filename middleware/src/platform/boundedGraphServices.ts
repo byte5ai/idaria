@@ -993,8 +993,12 @@ function labelledWithPort(store: MemoryStore, pluginId: string, labels: PluginMe
     fileExists: (p) => labelled.fileExists(p),
     directoryExists: (p) => labelled.directoryExists(p),
     readFile: async (p: string) => {
+      // Read first, check after: a turn writes a file's labels before its
+      // content, so content read before the check is covered by the labels
+      // the check finds (no window between a check and a later read).
+      const content = await labelled.readFile(p);
       await outsideTurn(p);
-      return labelled.readFile(p);
+      return content;
     },
     createFile: (p, c) => labelled.createFile(p, c),
     writeFile: (p, c) => labelled.writeFile(p, c),

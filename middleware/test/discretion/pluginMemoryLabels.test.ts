@@ -224,6 +224,55 @@ describe('#2637 · labelled files outside a turn', () => {
     );
   });
 
+  it('the refusal is logged', async (t) => {
+    const { port } = fakePort();
+    const store = pluginStore(new InMemoryMemoryStore(), port, true);
+    await inTurn(HR_DM, hrReaders, undefined, () => store.writeFile('/memories/notes/hr.md', 'HR'));
+    const warn = t.mock.method(console, 'warn', () => undefined);
+    await assert.rejects(store.readFile('/memories/notes/hr.md'), LabelledMemoryOutsideTurnError);
+    assert.ok(warn.mock.calls.some((c) => /refused \(ADR-0436\)/.test(String(c.arguments[0]))));
+  });
+
+  it('a bundled module reads when the label lookup fails outside a turn, logged', async (t) => {
+    const { port } = fakePort();
+    const raw = new InMemoryMemoryStore();
+    await raw.createFile('/memories/notes/x.md', 'x');
+    const broken: DiscretionPort = { ...port, labelsOf: async () => Promise.reject(new Error('db down')) };
+    const warn = t.mock.method(console, 'warn', () => undefined);
+    assert.equal(await pluginStore(raw, broken, false).readFile('/memories/notes/x.md'), 'x');
+    assert.ok(warn.mock.calls.some((c) => /lookup failed — read \(ADR-0436\)/.test(String(c.arguments[0]))));
+  });
+
+  it('a turn that labels the file while it is read outside a turn: the read is refused', async () => {
+    const { port, stored } = fakePort();
+    const raw = new InMemoryMemoryStore();
+    await raw.createFile('/memories/notes/race.md', 'old');
+    // A turn writes labels, then content (LabelledMemoryStore order), while
+    // the plugin's read is in flight.
+    const racing: MemoryStore = Object.assign(Object.create(raw) as MemoryStore, {
+      readFile: async (path: string) => {
+        const content = await raw.readFile(path);
+        stored.set(`memory_file|${path}`, unionLabels([hrSource]));
+        await raw.writeFile(path, 'HR');
+        return content;
+      },
+    });
+    await assert.rejects(pluginStore(racing, port, true).readFile('/memories/notes/race.md'), LabelledMemoryOutsideTurnError);
+  });
+
+  it('ctx.memory refuses a labelled file outside a turn and does not fall back to the legacy tree', async () => {
+    const { port } = fakePort();
+    const raw = new InMemoryMemoryStore();
+    const memory = createMemoryAccessor({
+      pluginId: PLUGIN,
+      store: labelledPluginMemory(raw, PLUGIN, { port, refuseOutsideTurn: true }),
+      resolveAgentSlug: () => undefined,
+    });
+    await raw.createFile(`/memories/agents/${PLUGIN}/leave.md`, 'legacy copy');
+    await inTurn(HR_DM, hrReaders, undefined, () => memory.writeFile('leave.md', 'HR'));
+    await assert.rejects(memory.readFile('leave.md'), LabelledMemoryOutsideTurnError);
+  });
+
   it('the policy refuses every plugin that is not bundled', () => {
     assert.equal(refusesLabelledReadsOutsideTurn('installed'), true);
     assert.equal(refusesLabelledReadsOutsideTurn(undefined), true);

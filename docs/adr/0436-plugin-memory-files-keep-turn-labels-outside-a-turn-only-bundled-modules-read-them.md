@@ -95,8 +95,10 @@ around the labels.
 
 - 🟢 **Good:** One label layer for the agents' notes and the plugins' files. A file
   carries the same labels whichever side reads it.
-- 🟢 **Good:** A plugin that is not bundled has no path around the labels through a job,
-  a route or `activate`.
+- 🟢 **Good:** A plugin that is not bundled cannot read a labelled memory file around
+  the labels in a job, a route or `activate`. The read is checked after the content is
+  read: a turn stores a file's labels before its content, so no write between a check and
+  a read slips through.
 - 🟢 **Good:** The fast path's first triage turn after a restart is not labelled with
   every room's labels.
 - 🔴 **Bad (behaviour change):** A plugin that is not bundled and reads, in a job or a
@@ -105,6 +107,10 @@ around the labels.
 - 🔴 **Bad (accepted residual):** A bundled module can carry labelled content out of a
   turn's scope through process memory. The fast path's process-wide answer cache is
   cross-room already. This record does not widen that; the log line is the only trace.
+- 🔴 **Bad (accepted residual):** Any plugin, bundled or not, can keep what it read
+  inside a turn in its own process memory and use it outside a turn. Labels follow data
+  through the kernel's stores and the turn (ADR-0019), not through a plugin's process;
+  this record closes the memory-file path only.
 - 🔴 **Bad (accepted residual):** The single owner of `pairings` could store turn
   content there unlabelled. Nothing but the tree's purpose stops it.
 - 🔴 **Bad (accepted residual):** A listing or an existence check tells a plugin that a
