@@ -622,6 +622,8 @@ export class PackageUploadService {
       // ADR-0407 — also when the new version asks for a kernel capability
       // without an agent the installed one did not: the update dialog names
       // it (`kernel_capabilities`); confirming grants nothing.
+      // ADR-0416 — also when it newly declares `permissions.directory`
+      // (`adds_directory`, details `directory_resolve`).
       if (catalogEntry && this.deps.registry?.has(plugin.id) && input.confirmArchetype !== true) {
         const reasons = updateConfirmationReasons(catalogEntry.plugin, plugin);
         if (reasons.length > 0) {
@@ -633,6 +635,10 @@ export class PackageUploadService {
               archetype: plugin.archetype ?? null,
               ...(reasons.includes('adds_kernel_capabilities')
                 ? { kernel_capabilities: addedKernelCapabilities(catalogEntry.plugin, plugin) }
+                : {}),
+              // ADR-0416 — what the new version declares for `directoryPeople@1`.
+              ...(reasons.includes('adds_directory')
+                ? { directory_resolve: [...(plugin.permissions_summary.directory_resolve ?? [])] }
                 : {}),
               from_version: catalogEntry.plugin.version,
               to_version: plugin.version,
