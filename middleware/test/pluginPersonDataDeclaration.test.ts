@@ -157,6 +157,18 @@ describe('person-data declaration in the manifest (ADR 0426 K1)', () => {
     for (const id of ['@acme/a', '@acme/b', '@acme/c', '@idaria/channel-teams', '@idaria/dev-platform']) assert.ok(ids.includes(id), id);
   });
 
+  it('refuses tables from a plugin that declares no database access (sql_not_declared)', () => {
+    // `permissions.sql` without a ledger is dropped by the loader: no database access.
+    const plugin = pluginWith({ sql: { tables: validTables }, memory: { trees: ['acme'], person_paths: ['acme/p/{email}'] } });
+    assert.equal(plugin.permissions_summary.sql, undefined);
+    assert.equal(plugin.permissions_summary.person_data?.tables.length, 2);
+    assert.deepEqual(personDataIssues(PLUGIN, plugin), [{ at: 'sql.tables', problem: 'sql_not_declared' }]);
+    // Memory paths alone need no database access.
+    assert.deepEqual(personDataIssues(PLUGIN, pluginWith({ memory: { trees: ['acme'], person_paths: ['acme/p/{email}'] } })), []);
+    // A plugin that owns its database (ADR 0166) has its own access.
+    assert.deepEqual(personDataIssues(PLUGIN, pluginWith({ sql: { tables: validTables } }, { kind: 'archetype', requires: [] })), []);
+  });
+
   it('a plugin that owns its database names tables of its own schema', () => {
     const plugin = pluginWith(
       { sql: { ledger: LEDGER, tables: [{ name: 'users', person: 'none' }] } },
@@ -188,6 +200,19 @@ describe('activation step (ADR 0426 owner decision 5)', () => {
         knownPluginIds: () => Promise.resolve(['@acme/tool-x']),
       }),
       /sql\.tables\[0\]\.name: foreign_prefix/,
+    );
+    assert.equal(store.recorded.length, 0);
+  });
+
+  it('fails the activation of a plugin that declares tables without database access', async () => {
+    const store = new FakeStore();
+    const plugin = pluginWith({ sql: { tables: [{ name: 'acme_notes', person: { keys: [{ column: 'author', form: 'email' }], action: 'delete' } }] } });
+    await assert.rejects(
+      recordPersonDataDeclarations({ agentId: PLUGIN, plugin, store, log, tag: 't' }),
+      (err: unknown) =>
+        err instanceof PluginPersonDataError &&
+        classifyActivationError(err) === PERSON_DATA_INVALID_CODE &&
+        /sql\.tables: sql_not_declared/.test(err.message),
     );
     assert.equal(store.recorded.length, 0);
   });
@@ -246,10 +271,13 @@ describe('activation step (ADR 0426 owner decision 5)', () => {
   });
 });
 
-/** A pool that answers every query with no rows and records the SQL. */
-function fakePool(sql: string[]): Pool {
+/** A pool that answers every query with no rows and records the SQL;
+ *  statements matching `failing` are refused. */
+function fakePool(sql: string[], failing?: RegExp): Pool {
   const query = (text: string): Promise<{ rows: never[]; rowCount: number }> => {
-    sql.push(text.trim().split(/\s+/).slice(0, 3).join(' '));
+    const head = text.trim().split(/\s+/).slice(0, 3).join(' ');
+    sql.push(head);
+    if (failing?.test(head)) return Promise.reject(new Error('refused'));
     return Promise.resolve({ rows: [], rowCount: 0 });
   };
   return { query, connect: () => Promise.resolve({ query, release: () => undefined }) } as unknown as Pool;
@@ -271,7 +299,7 @@ describe('lazy declaration store (ADR 0426 D2)', () => {
     const lines: string[] = [];
     const store = createLazyPersonDataDeclarationStore(() => bound.pool, (m) => lines.push(m));
     assert.deepEqual(await store.record(input), { written: 0, withdrawn: 0, deferred: true });
-    assert.deepEqual(await store.list(), { tables: [], paths: [] }, 'no database: nothing to read');
+    assert.deepEqual(await store.list(), { tables: [], paths: [], pending: [PLUGIN] }, 'no database: nothing to read, one write kept');
     bound.pool = fakePool(sql);
     await store.list();
     assert.ok(sql.some((s) => s.startsWith('INSERT INTO plugin_person_data_declarations')), 'the deferred write ran');
@@ -279,8 +307,22 @@ describe('lazy declaration store (ADR 0426 D2)', () => {
     assert.match(lines.join('\n'), /deferred person-data declaration written/);
     // Written once.
     const inserts = sql.filter((s) => s.startsWith('INSERT')).length;
-    await store.list();
+    assert.equal((await store.list()).pending, undefined, 'nothing kept any more');
     assert.equal(sql.filter((s) => s.startsWith('INSERT')).length, inserts);
+  });
+
+  it('a kept write that fails is named in list() until it is written', async () => {
+    const bound: { pool?: Pool } = {};
+    const sql: string[] = [];
+    const lines: string[] = [];
+    const store = createLazyPersonDataDeclarationStore(() => bound.pool, (m) => lines.push(m));
+    await store.record(input);
+    bound.pool = fakePool(sql, /^INSERT/);
+    assert.deepEqual(await store.list(), { tables: [], paths: [], pending: [PLUGIN] });
+    assert.match(lines.join('\n'), /WARN .*still not written/);
+    // The next call tries again; once written, nothing is pending.
+    bound.pool = fakePool(sql);
+    assert.equal((await store.list()).pending, undefined);
   });
 
   it('the latest write per plugin wins while unbound', async () => {

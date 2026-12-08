@@ -256,7 +256,7 @@ describe('ADR-0420 · review follow-ups (#2590)', () => {
     await effects.runActionStep({ id: 'remind', kind: 'action', actionId: 'pleo.remind', input: {} } as never, {}, {
       runId: 'run-7',
     } as never);
-    assert.deepEqual(seen, { runId: 'run-7', stepId: 'remind' });
+    assert.deepEqual(seen, { runId: 'run-7', stepId: 'remind', actionId: 'pleo.remind' });
     assert.equal(currentConductorAction(), undefined, 'nothing leaks past the step');
   });
 

@@ -387,6 +387,13 @@ export interface PluginPermissionsSummary {
    */
   direct_messages?: { readonly channels: readonly string[]; readonly reason: string } | null;
   /**
+   * ADR-0415 (`permissions.turn_uploads`): the media types and the largest
+   * size the plugin reads from files people hand an agent that holds it
+   * (`turnUploads@1`). A declaration, not a grant: assigning the plugin to an
+   * agent is the consent. `null` (or absent) = the plugin reads none.
+   */
+  turn_uploads?: { readonly media_types: readonly string[]; readonly max_bytes: number } | null;
+  /**
    * ADR 0426 — what a user purge does to the plugin's data: its tables with
    * their person keys (`permissions.sql.tables`) and its per-person memory
    * files (`permissions.memory.person_paths`). `issues` lists what the shape
@@ -946,6 +953,12 @@ export interface Plugin {
    * BuilderAgent reaches them via `BUILDER_REFERENCE_ESSENTIALS` instead.
    */
   is_reference_only?: boolean;
+  /**
+   * ADR-0423 — capability ids the manifest declares `conductor_only: true`:
+   * tools that run only as a workflow action step ("runs only as a workflow
+   * step" in the manifest panel). Absent = none.
+   */
+  conductor_only_tools?: string[];
   /**
    * Multi-orchestrator runtime — may this plugin be activated for more
    * than one Agent in a single process? Defaults to `true` (the loader

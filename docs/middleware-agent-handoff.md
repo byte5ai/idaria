@@ -117,6 +117,20 @@ src/
 
 ## 3. Die Execution-Layer im Detail
 
+### Workflow-Schritte, die kein Agent-Tool sind (`conductor_only`, ADR-0423)
+
+- Manifest: `capabilities[].conductor_only: true` (nur mit `deterministic_action: true`, nie mit
+  `canvas_output: true`); gelesen mit `readConductorOnlyDeclarations` (`@idaria/plugin-api`
+  1.131.0), ungültig ⇒ Aktivierung scheitert (`toolPluginRuntime.assertConductorOnlyDeclarations`).
+- `pluginContext.ts` stempelt `conductorOnly` auf die Registrierung; `NativeToolRegistry` blendet
+  solche Tools aus allen normalen Lookups aus, nur `getAction` (Conductor-Aufrufer in `index.ts`)
+  findet sie. Der gespeicherte Handler ist `conductorOnlyHandler` (`conductorOnlyGate.ts`) und
+  läuft nur im Aktions-Scope (`conductorActionScope.ts`: `runId`, `stepId`, `actionId`,
+  `declaringPluginId`), den `realStepEffects.ts` öffnet und beim Ende des Schritts schließt.
+- `ctx.tools.invoke` ⇒ `ToolInvokePermissionError` mit `code: 'conductor_only'`; Canvas-Aktion ⇒
+  wie unbekannte ID; Builder-Vorschau bietet das Tool nicht an. `Plugin.conductor_only_tools` im
+  Admin-API; Update-Grund `removes_conductor_only` (nur Paket-Upload).
+
 ### Management-Layer, Speaker und Identity-Guard (Spec 2042, #2045 #2046 #2055 #2056 #1880)
 
 - **Routing** (`harness-orchestrator/src/routing/managementRouter.ts`, rein,
@@ -283,7 +297,15 @@ src/
   abgelehnt: Das Mitglied bekommt statt der Formulierung der Leitung die **eigene Nachricht der
   Person** aus diesem Turn (`ConsultRequest.personMessage`, `framePersonMessage`) und startet nur
   mit den Labels des Gesprächs; das Zurückgehaltene steht im `discretion_flow_audit`. Wissen aus
-  einem anderen Gespräch und klassifizierte Felder lehnen weiter ab. Für jede Rückfrage gilt:
+  einem anderen Gespräch und klassifizierte Felder lehnen weiter ab. **Schreibendes Mitglied
+  (ADR-0431):** Hält das Mitglied ein Plugin, dessen Manifest ein Tool mit `side_effects: write`
+  erklärt (`DiscretionStore.pluginMayWrite`, Basis-Module zählen nicht), startet es in der
+  Team-Rückfrage mit der Formulierung der Leitung, aber ohne die Kontext-Labels anderer
+  Gespräche, die die Leitung erinnert hat (`currentConversationOnly`); Quellen- und
+  Klassifizierungs-Labels bleiben, die Eingangsprüfung liest vorher den vollen Satz. Was es
+  speichert, behält die weggelassenen Labels (`keptLabels`, `labelsToKeep`). Audit-Zeile mit
+  `write_member_current_conversation`. So geht „Person fragt die Leitung, das CRM-Mitglied
+  schreibt nach Bestätigung“ (ADR-0421 Regel 4). Für jede Rückfrage gilt:
   Die Plugins hinter den Basis-Modulen (`memory` …) zählen als von beiden Agenten gehalten
   (`baseModuleSystems`), sonst sperrt ein `memory`-Aufruf der Leitung jede spätere Rückfrage.
   Alles andere (Tiefe 1, Budgets, Ledger, Audience Floor, Diskretion,
@@ -3834,6 +3856,14 @@ weiter; Designer-Checkbox). Validator liefert jetzt non-blocking `warnings`
 `POST /` und amber im Designer. Rollen-Baton-Änderungen landen im
 `admin_audit` (`conductor.role_holders_change`), verdrahtet über
 `wireConductor.auditRoleChange`. Tests: `test/conductorCancelAndStrictApproval.test.ts`.
+Seit #2639 prüft `resolveAwait` jede Antwort gegen `human.responseSchema` (JSON Schema
+2020-12, `checkHumanResponse` in `@idaria/conductor-core`), nach dem Holder-Gate und vor
+`recordResponse`: passt sie nicht, wirft der Executor `AwaitResponseInvalidError`, nichts
+wird gespeichert, der Await bleibt offen; die Operator-Route antwortet 422
+`conductor.response_invalid` mit `problems` (Pfad + Regel, keine Werte). Der Karten-Resolver
+(`conductorAwaitResolver@1`) reicht den Fehler weiter. Ein Schema, das nicht kompiliert,
+lehnt die Publish-Prüfung ab (`human_response_schema_invalid`). Tests:
+`test/conductorResponseSchema.test.ts`.
 Known limitations: (a) im engen Expire-vs-Cancel-Race kann `notifyRunEnded`
 **zweimal** feuern (Run-Ended-Webhooks sind at-least-once — Subscriber müssen
 das tolerieren) und ein konkurrierender Writer kann auf `UNIQUE(run_id, seq)`
@@ -6418,6 +6448,40 @@ Kein Auflisten, keine Namenssuche, kein Graph-Aufruf.
   eigene Identität des Agenten, v1 nur Teams. Migration `0140` (`plugin_direct_message_grants`,
   `operator_direct_sends`, partieller Unique-Index über `key_held`). Keine neue ENV-Variable.
 
+- **Gebundene Uploads für Plugin-Tools (`turnUploads@1`, ADR-0415).** Kernel-Dienst in
+  `src/turnUploads/` (`service.ts` Antwortreihenfolge und Bytes, `store.ts` Reichweiten-SQL,
+  Release, Sweep, Audit, Purge, `wiring.ts` Veröffentlichung pro Aufrufer, Einstellungen,
+  stündlicher Sweep, `declaration.ts` Manifest, `mediaSignature.ts` PDF/JPEG/PNG/GIF/HEIC).
+  Die Reichweite kommt aus dem Kernel-Register des offenen Turns
+  (`AgentTurnIdentity.uploadTurn`, gesetzt in `openAgentTurn` über
+  `harness-orchestrator/src/uploadTurnFacts.ts`, nur für Turns mit Kanal-Identität, nicht
+  unbeaufsichtigt, keine Konsultation, keine Engine-Runde), nie aus dem Plugin-Scope. Zusätzlich
+  braucht der Turn die Kernel-Attestierung (`attestedChannelTurn.ts`): Der Dispatcher attestiert
+  seine Turns, die `chatAgent@1`-Fassade nur Turns, die ein Kanal-Plugin für seinen eigenen Kanal
+  angibt (`turnOriginGuard.ts`); jeder andere Plugin-Turn läuft mit gelöschter Attestierung, auch
+  innerhalb eines echten Personen-Turns. Die Bindung
+  (`attachment_scope_bindings`, Migration `0148`) hält beim ersten Sehen Upload-Handle, Absender
+  (`user:<Kanal-User-Id>`), Turn-Schlüssel, Nachricht, Antwort-Id, Kanal-Unterhaltung, Datei;
+  dazu erste Plugin-Lesung und Freigabe. Lesbar: Upload dieses Turns (Turn-Schlüssel oder
+  Nachrichten-Id), Antwort auf eine zugestellte Nachricht dieses Plugins über diesen Agenten
+  (`operator_direct_sends`, gleiche Kanal-Unterhaltung) oder im Operator-Fenster; nie vor der
+  Zuweisung (`agent_plugins.created_at`), nie freigegeben, nie über eine Aufbewahrung. Manifest:
+  `permissions.turn_uploads: { media_types, max_bytes }` (≤ 25 MiB), Update-Grund
+  `adds_turn_uploads`. Instanz-Einstellungen in `platform_settings`:
+  `turn_upload_window_minutes` (0–1440, Standard 0), `chat_upload_retention_days` (1–365,
+  Standard ungesetzt); noch ohne Route/UI. Audit-Tabelle `turn_upload_audit` (ohne Dateinamen),
+  Nutzer-Purge-Schicht `turnUploads` (`turnUploadCount`/`turnUploadsDeleted`). Ohne Postgres:
+  `unavailable`. `NativeToolCallContext.replyToMessageId` wird jetzt gefüllt.
+- **Härtung ADR-0178 (aus dem Review von #2625).** `render_diagram` liest einen Marken-Key nur,
+  wenn der Kernel-Dienst `attachmentKeyCheck` ihn als Upload dieser Unterhaltung bestätigt
+  (`@idaria/diagrams` 0.2.7; ohne Dienst kein Logo). `readByUrl` des Anhang-Lesers ruft keine
+  URLs des eigenen Objektspeichers (Host von `AWS_ENDPOINT_URL_S3` und Subdomains) und keine
+  Nicht-HTTP-URLs mehr ab (Dienst `attachmentStoreUrls`). Beide Dienstnamen sind für den Kernel
+  reserviert; der Key-Check nimmt den Raum aus dem Kernel-Register des offenen Turns. Eine
+  freigegebene oder abgelaufene Bindung liest auch `read_attachment` nicht mehr (beide Fristen
+  werden bei jedem Lesen geprüft, nicht erst beim Sweep). Folge: Ein Logo aus `/memories/_brand/`
+  lässt sich nur im Chat einsetzen, in dem es hochgeladen wurde (Prompt-Regel 13).
+
 ## 4. Migration Managed Agents → Lokal
 
 ### Warum migriert
@@ -8401,11 +8465,14 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   Verzeichnisdaten (heute nur Log-Warnung); `directoryPersonKey` auch in Fast
   Lane und Abo-CLI (`turnIdentityOf`), bis dahin antwortet `currentTurnPerson()` dort
   `undefined`; Indizes auf `LOWER(mail)`/`LOWER(upn)`, sobald ein Verzeichnis groß wird.
-  (3) `turnUploads@1` (ADR 0415): Absender, tragende Nachricht und Freigabe an
-  `attachment_bindings`, Sweep, `NativeToolCallContext.replyToMessageId` füllen, Erklärung
-  `permissions.turn_uploads`, Hinweis „liest Dateien, die Personen diesem Agenten schicken“ im
-  Zuweisungsdialog; der Schalter „Uploads nicht ans Modell“ pro Agent ist in ADR 0433
-  entschieden (`upload_ingest`, Status Proposed), Umsetzung offen (siehe unten).
+  (3) `turnUploads@1` (ADR 0415): Kernel-Dienst gebaut (§3 „Gebundene Uploads für
+  Plugin-Tools“, Migration 0148). Offen: Route/UI für `turn_upload_window_minutes` und
+  `chat_upload_retention_days` (heute nur per SQL in `platform_settings`), Hinweis „liest
+  Dateien, die Personen diesem Agenten schicken“ im Zuweisungsdialog, Anzeige des Update-Grunds
+  `adds_turn_uploads`, Purge-Zähler `turnUploads` im UI; Uploads des Web-Chats tragen keinen
+  Absender und sind für den Dienst nicht lesbar. Der Schalter „Uploads nicht ans Modell“ pro
+  Agent ist in ADR 0433 entschieden (`upload_ingest`, Status Proposed), Umsetzung offen (siehe
+  unten).
   (4) Wert-Slots für Vorlagen (ADR 0416, `conductor-core/src/templateValueSlots.ts`): `values`
   in `TemplateSlots`/`TemplateSlotMapping`, Substitution, `checkTemplateManifest`, Formular; bis
   dahin erklärt kein Manifest Wert-Slots. (5) Boilerplate-Checkliste
@@ -8732,6 +8799,14 @@ Dokument-Anfragen (`Sec-Fetch-Dest: iframe|document` bzw. `Accept: text/html`)
 einen minimalen HTML-Body statt JSON ausliefern — JSON-Form für API-Aufrufer
 bleibt —, oder `PluginUiFrame` einen lokalisierten „UI nicht verfügbar“-Zustand
 geben (zwei neue Keys in allen `web-ui/messages/*.json`).
+
+### Conductor: Spalte `is_dry_run` droppen (#2640)
+
+- Seit #2640 liest der Kernel `conductor_runs.is_dry_run` nicht mehr (nie gesetzt;
+  Previews speichern keinen Run, ADR 0043). Mit der nächsten Conductor-Migration:
+  Spalte droppen, die Teilindizes aus `0004`, `0007` und `0014` ohne das Prädikat
+  neu anlegen, dann die Prädikate `is_dry_run = false` in `runStore.ts`
+  (`claimResumableRuns`) und `webhookSubscriptionStore.ts` entfernen.
 
 ### Ephemere Runs: stiller TTL-Kill + Per-Caller-Service (nach 0012)
 
@@ -11108,12 +11183,15 @@ action: delete|anonymize, set?, free_text? }`) und per-Person-Dateien ihrer Memo
 Löschen). Formen: `idaria_user_id`, `account_id`, `channel_identity`, `channel_user_id`,
 `aad_object_id`, `principal`, `routing_principal`, `email`. Der Leser ist
 `parseSqlTablesDeclaration`/`parsePersonPathsDeclaration` in `@idaria/plugin-api` (`personData.ts`);
-der Kernel prüft zusätzlich Kernel-Tabellen, fremde `plg_`-Präfixe (auch ein längeres eines
-bekannten Plugins, das mit dem eigenen beginnt), Ledger mit Schlüsseln und fremde Bäume
-(`platform/pluginPersonData.ts`). Jedes Problem bricht die Aktivierung mit dem Aktivierungscode
+der Kernel prüft zusätzlich, dass nur ein Plugin mit `permissions.sql` (ADR 0050) oder eigener
+Datenbank (ADR 0166) Tabellen deklariert (`sql_not_declared`), Kernel-Tabellen, fremde
+`plg_`-Präfixe (auch ein längeres eines bekannten Plugins, das mit dem eigenen beginnt), Ledger
+mit Schlüsseln und fremde Bäume (`platform/pluginPersonData.ts`). Jedes Problem bricht die Aktivierung mit dem Aktivierungscode
 `person_data_invalid` ab (Registry, Readiness, Admin-UI), vor `activate()`. Ist der Pool beim
 Aktivieren noch nicht gebunden, hält der Lazy-Store das Schreiben zurück (WARN `NOT stored yet`)
-und schreibt es beim ersten Aufruf mit Pool, vor jedem Lesen des Purges. Beide Runtimes speichern die Deklaration nach den
+und schreibt es beim ersten Aufruf mit Pool, vor jedem Lesen des Purges; scheitert das, bleibt es
+gehalten, wird beim nächsten Aufruf erneut versucht, und der Purge warnt
+`plugin_data_declarations_pending`. Beide Runtimes speichern die Deklaration nach den
 Migrationen des Plugins in `plugin_person_data_declarations` (Core-Migration 0149; pro Plugin und
 Ziel eine Zeile, die zuletzt aktivierte Version gewinnt, eine nicht mehr deklarierte Tabelle behält
 ihre letzte Deklaration mit `withdrawn_since`; die Zeilen überleben den Uninstall, nur der
@@ -11149,26 +11227,28 @@ gelöscht, auch nicht in den anderen Schichten; die `memory_purge_audit`-Zeile s
 anderswo gehaltener Lock (55P03) ergibt `409 plugin_data_busy` (Plugin und Lock genannt). Dateien hinter
 `storage_key` werden nach dem Commit gelöscht (nur unter `TEAMS_ATTACHMENT_KEY_PREFIX`, keine, die
 eine Kernel-Zeile noch referenziert). Die Vorschau liefert den Block `pluginData` (`rowCount`,
-`tables[{pluginId,table,action,rows}]`, `unreachable`, `undeclared`, `countFailed`, `freeText`,
+`tables[{pluginId,table,action,rows}]`, `unreachable`, `undeclared`, `countFailed`,
+`declarationsPending`, `freeText`,
 `fileCount`, `memoryPathCount`, `memoryPaths` je Plugin); das Delete-Ergebnis `pluginData` mit
 `rowsDeleted`, `rowsAnonymized`, `tables`, `unreachable`, `undeclared`, `filesDeleted`,
 `filesLeft` (Anzahl), `memoryPathsDeleted`. `anonymize` setzt `null`, `{ value }` oder `pseudonym`
 (`purged:<zufällig>`, 29 Zeichen, einer pro Lauf, in allen Tabellen gleich, nirgends
-gespeichert). Jede Zählung hat 5 s Budget. Fünf Warnungen:
+gespeichert). Jede Zählung hat 5 s Budget. Sechs Warnungen:
 
 | Code | Bedeutung |
 |---|---|
 | `plugin_data_undeclared` | Plugin (auch deinstalliert) hat Daten nach ADR-0425-Inventar, aber keine Deklaration; der Purge läuft |
-| `plugin_data_unreachable` | deklarierte Tabelle nicht ausführbar: `contested` (auch längeres fremdes Präfix), Spalte fehlt, falscher Typ, `set_not_nullable`, `set_too_long`, `set_unique_conflict`, `json_column_without_path`, `array_column`, `invalid_declaration`, `kernel_relation`; übersprungen, im Audit |
+| `plugin_data_unreachable` | deklarierte Tabelle nicht ausführbar: `contested` (zwei Deklarationen mit Personenschlüsseln, auch längeres fremdes Präfix; `person: none` zählt nicht), Spalte fehlt, falscher Typ, `set_not_nullable`, `set_too_long`, `set_unique_conflict`, `unique_check_failed` (die Unique-Prüfung des Plans scheiterte), `json_column_without_path`, `array_column`, `invalid_declaration`, `kernel_relation`, `sql_not_declared` (Version ohne Datenbankzugang); übersprungen, im Audit |
 | `plugin_free_text_not_searched` | `free_text`-Spalten und die Prosa-Spalten des Kernels ohne Personenschlüssel (`dev_job_events.payload`, `dev_job_artifacts.content`) werden nicht durchsucht |
 | `plugin_files_left` | Anzahl der Objekt-Keys, die stehen blieben (außerhalb des Präfixes, noch referenziert, Delete fehlgeschlagen) |
 | `plugin_count_failed` | eine Zählung der Vorschau scheiterte (Budget, Rechte): Plugin, Tabelle, SQLSTATE-Klasse; das Löschen läuft trotzdem |
+| `plugin_data_declarations_pending` | die aktuelle Deklaration eines Plugins ist noch nicht gespeichert (Lazy-Store hält sie, Schreiben scheiterte); der Purge nutzte die gespeicherte, die älter sein oder fehlen kann; er läuft |
 
 Die Audit-Zeile trägt `pluginRows`, `pluginRowsAnonymized`, `pluginTables`, `pluginUnreachable`,
-`pluginUndeclared`, `pluginCountFailed`, `pluginFiles`, `pluginFilesLeft` (Anzahl),
+`pluginUndeclared`, `pluginCountFailed`, `pluginDeclarationsPending`, `pluginFiles`, `pluginFilesLeft` (Anzahl),
 `pluginMemoryPaths` (erst nach dem Löschen der Scratch-Ziele) in den bestehenden jsonb-Spalten,
 nie einen Wert, das Pseudonym oder einen Objekt-Key. Sicherheitsregeln:
-`docs/security-architecture.md` §10zg.
+`docs/security-architecture.md` §10zh.
 
 **Ohne Eigentümer** (`GET|DELETE /api/v1/admin/memory/ownerless[/:id]`, ADR-0185, #1829/#1831,
 gleiches Gate): listet `MemorableKnowledge` mit leerem `acl_owners` (Scratch-Reaper, Regeln) und
@@ -13396,7 +13476,20 @@ Spec 2042 §5.10, Kriterium 15. Branch `feat/2042-s3b-plugin-contract`.
   nur die Bäume aus `permissions.memory.trees` (`src/platform/memoryTrees.ts`). Das
   erste Plugin, das einen Baum benutzt, besitzt ihn (`/memories/_plugin-trees/<tree>.json`,
   privat). `core` ist für Plugins read-only. `pairings` gehört über eine datierte
-  Legacy-Zeile `@idaria/channel-telegram`.
+  Legacy-Zeile `@idaria/channel-telegram`. Seit #2637 behält eine Datei, die ein
+  Plugin über `memoryStore@1` oder `ctx.memory` in einem Turn mit Diskretionsstatus
+  schreibt, die Diskretions-Labels des Turns (dieselbe Schicht `LabelledMemoryStore` wie
+  die Notizen der Agenten, Subjekt `memory_file`, physischer Pfad), und ein Lesen fügt
+  sie dem Turn hinzu (`labelledPluginMemory` in `boundedGraphServices.ts`). Ohne
+  den Dienst `discretion` liest und schreibt ein Plugin in einem solchen Turn
+  keine Datei (fail closed); die Besitz-Records bleiben ungelabelt. Außerhalb eines
+  Turns (ADR 0436) bekommt ein nicht gebündeltes Plugin eine gelabelte Datei nicht
+  (`LabelledMemoryOutsideTurnError`, Code `memory.labelled_outside_turn`), ein
+  gebündeltes Modul liest sie mit Log-Eintrag (`refusesLabelledReadsOutsideTurn`).
+  Der Kanal-Zustandsbaum `pairings` bleibt ungelabelt (`UNLABELLED_PLUGIN_TREES`),
+  kein Umbenennen über diese Grenze. `discretion` steht in `BUNDLED_ONLY_SERVICE_NAMES`.
+  `@idaria/fast-path` lädt Answer-Cache und Learned Plans in `activate`. `list` und
+  `exists` bleiben ungelabelt wie in der Kernel-Schicht.
 - **Recall/Kuration (ADR-0257, #2231):** `BOUNDARY_ONLY_SERVICE_NAMES` in
   `pluginServiceGrants.ts` löst nur für `GRAPH_BOUNDARY_IMPLEMENTERS` auf
   (`graphBoundaryImplementers.ts`). `entityRefBus@1` ist für alle anderen Plugins

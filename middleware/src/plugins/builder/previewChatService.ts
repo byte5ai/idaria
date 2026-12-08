@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { LlmProvider } from '@idaria/llm-provider';
+import { logConductorOnlyRefusal } from '@idaria/orchestrator';
 import { resolveClaudeCliBin } from '../../platform/cliBinary.js';
 import {
   LocalSubAgent,
@@ -365,6 +366,14 @@ export class PreviewChatService {
   }
 
   async runDirectTool(opts: RunDirectToolOptions): Promise<DirectToolResult> {
+    // ADR-0423 — a `conductor_only` tool runs only as a workflow action step.
+    if (opts.handle.toolkit.conductorOnly?.has(opts.toolId) === true) {
+      logConductorOnlyRefusal({ tool: opts.toolId, owner: opts.handle.agentId, route: 'builder_preview' });
+      return {
+        result: { error: `${opts.toolId} runs only as a workflow action step (conductor_only)` },
+        isError: true,
+      };
+    }
     const tool = opts.handle.toolkit.tools.find((t) => t.id === opts.toolId);
     if (!tool) {
       return {

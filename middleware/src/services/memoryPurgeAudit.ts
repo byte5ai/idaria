@@ -41,6 +41,8 @@ export interface MemoryPurgeCounts {
   identity?: number;
   /** ADR-0420 — rows of the operator direct-send log. */
   directSends?: number;
+  /** ADR-0415 — upload bindings and `turnUploads@1` audit rows of the person. */
+  turnUploads?: number;
   /** #1986 — generated Office/Diagram files deleted from their bucket, and
    *  the ones that should go but could not (producer inactive, delete failed). */
   generatedFiles?: number;
@@ -75,6 +77,10 @@ export interface MemoryPurgeCounts {
   /** Counts of the plan that failed (`plugin_count_failed`): plugin, table
    *  and SQLSTATE class only. The delete still ran these tables. */
   pluginCountFailed?: ReadonlyArray<{ readonly pluginId: string; readonly table: string; readonly sqlStateClass: string }>;
+  /** Plugins whose current declaration was not stored yet: the purge used
+   *  the stored one, which may be older or missing
+   *  (`plugin_data_declarations_pending`). */
+  pluginDeclarationsPending?: readonly string[];
   /** Object-store files behind the rows (`teams_attachments`), and how many
    *  stayed (outside the prefix, still referenced, delete failed). A count,
    *  never the keys: they carry conversation ids. */

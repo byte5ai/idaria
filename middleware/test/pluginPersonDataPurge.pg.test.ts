@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -31,7 +32,9 @@ import { probePgTest } from './_helpers/pgTestDb.js';
  * statement fails; declarations the live table refuses (length, json, array,
  * unique indexes, a longer prefix), a count that fails and a lock held
  * elsewhere. The own-database case (ADR 0166) with a non-superuser kernel is
- * `pluginPersonDataArchetype.pg.test.ts`. Runs in a schema of its own; needs a Postgres in
+ * `pluginPersonDataArchetype.pg.test.ts`. Runs in a schema of its own, owned by a
+ * NON-superuser kernel role that runs the migrations, the fixtures and the purge (a superuser
+ * would pass every privilege check and hide a fault); needs a Postgres in
  * `GRAPH_PG_TEST_URL` or `MEMORY_PG_TEST_URL` and skips without one.
  */
 
@@ -44,6 +47,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(HERE, '..', 'migrations');
 const GRAPH_MIGRATIONS = resolve(HERE, '..', 'packages', 'harness-knowledge-graph-neon', 'src', 'migrations');
 const SCHEMA = `n0426_${String(process.pid)}`;
+const KERNEL_ROLE = `n0426_kernel_${String(process.pid)}`;
+const KERNEL_PASSWORD = randomBytes(18).toString('base64url');
 
 // The person: fictional, with every form the fixtures store.
 const IDARIA_USER = '4c1d7e20-0000-4000-8000-00000000c0de';
@@ -95,6 +100,7 @@ const votesTables: SqlTableDeclaration[] = [
     person: { keys: [{ column: 'missing', form: 'email' }], action: 'delete' },
   },
   { name: 'fixture_shared_notes', person: { keys: [{ column: 'author', form: 'email' }], action: 'delete' } },
+  { name: 'fixture_contested_notes', person: { keys: [{ column: 'author', form: 'email' }], action: 'delete' } },
   { name: 'plg_fixture_votes_runtime', person: 'none' },
 ];
 
@@ -112,16 +118,23 @@ async function count(pool: Pool, sql: string, values: unknown[] = []): Promise<n
 }
 
 describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () => {
+  let superuser: Pool;
   let pool: Pool;
   let store: PersonDataDeclarationStore;
 
   before(async () => {
-    const bootstrap = new Pool({ connectionString: PG_URL, max: 1 });
-    await bootstrap.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
-    await bootstrap.query(`CREATE SCHEMA ${SCHEMA}`);
-    await bootstrap.query('CREATE EXTENSION IF NOT EXISTS pgcrypto');
-    await bootstrap.end();
-    pool = new Pool({ connectionString: PG_URL, max: 4, options: `-c search_path=${SCHEMA},public` });
+    superuser = new Pool({ connectionString: PG_URL, max: 1 });
+    await superuser.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
+    await superuser.query(`DROP ROLE IF EXISTS ${KERNEL_ROLE}`);
+    await superuser.query(`CREATE ROLE ${KERNEL_ROLE} LOGIN NOSUPERUSER PASSWORD '${KERNEL_PASSWORD}'`);
+    await superuser.query(`CREATE SCHEMA ${SCHEMA} AUTHORIZATION ${KERNEL_ROLE}`);
+    await superuser.query('CREATE EXTENSION IF NOT EXISTS pgcrypto');
+    const kernelUrl = new URL(PG_URL as string);
+    kernelUrl.username = KERNEL_ROLE;
+    kernelUrl.password = KERNEL_PASSWORD;
+    pool = new Pool({ connectionString: kernelUrl.toString(), max: 4, options: `-c search_path=${SCHEMA},public` });
+    const role = await pool.query<{ su: boolean }>('SELECT rolsuper AS su FROM pg_roles WHERE rolname = current_user');
+    assert.equal(role.rows[0]?.su, false, 'the kernel role of this suite is no superuser');
     await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
     // CI applies every core migration twice: 0149 must be idempotent.
     await pool.query(await readFile(resolve(MIGRATIONS_DIR, '0149_plugin_person_data_declarations.sql'), 'utf8'));
@@ -132,12 +145,15 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
   });
 
   after(async () => {
-    await pool?.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`).catch(() => undefined);
     await pool?.end();
+    await superuser.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`).catch(() => undefined);
+    await superuser.query(`DROP OWNED BY ${KERNEL_ROLE}`).catch(() => undefined);
+    await superuser.query(`DROP ROLE IF EXISTS ${KERNEL_ROLE}`).catch(() => undefined);
+    await superuser.end();
   });
 
   it('PG: the version activated last wins; what it drops stays, withdrawn', async () => {
-    const base = { pluginId: '@fixture/versions', schemaName: null, ledger: null, personPaths: [] };
+    const base = { pluginId: '@fixture/versions', schemaName: null, ledger: 'plg_fixture_versions_migrations', personPaths: [] };
     const a: SqlTableDeclaration = { name: 'plg_fixture_versions_a', person: 'none' };
     const b: SqlTableDeclaration = { name: 'plg_fixture_versions_b', person: 'none' };
     await store.record({ ...base, pluginVersion: '1.0.0', tables: [a, b], personPaths: ['fixture/{email}'] });
@@ -184,6 +200,8 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
         CREATE TABLE plg_fixture_votes_old (id serial PRIMARY KEY, voter text);
         CREATE TABLE plg_fixture_votes_extra (id serial PRIMARY KEY, anything text);
         CREATE TABLE fixture_shared_notes (id serial PRIMARY KEY, author text);
+        CREATE TABLE fixture_contested_notes (id serial PRIMARY KEY, author text);
+        CREATE TABLE fixture_nosql_notes (id serial PRIMARY KEY, author text);
       `);
       await pool.query(
         `INSERT INTO plg_fixture_votes_ballots (voter, meeting) VALUES ($1, 'm1'), ($1, 'm2'), ('user:someone-else', 'm1'), (upper($1), 'm3')`,
@@ -204,7 +222,9 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
         [AAD, IDARIA_USER, OTHER_AAD],
       );
       await pool.query(`INSERT INTO plg_fixture_votes_old (voter) VALUES ($1), ('user:testperson-beta')`, [PRINCIPAL]);
-      await pool.query(`INSERT INTO fixture_shared_notes (author) VALUES ($1)`, [EMAIL]);
+      for (const table of ['fixture_shared_notes', 'fixture_contested_notes', 'fixture_nosql_notes']) {
+        await pool.query(`INSERT INTO ${table} (author) VALUES ($1)`, [EMAIL]);
+      }
       // Kernel tables of the two Hub plugins.
       await pool.query(
         `INSERT INTO teams_attachments (tenant, conversation_id, user_id, storage_key, file_name, content_type, size_bytes, sha256, source)
@@ -256,8 +276,21 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
         pluginId: OTHER,
         pluginVersion: '1.0.0',
         schemaName: null,
+        ledger: 'plg_fixture_other_migrations',
+        tables: [
+          { name: 'fixture_shared_notes', person: 'none' },
+          { name: 'fixture_contested_notes', person: { keys: [{ column: 'author', form: 'email' }], action: 'delete' } },
+        ],
+        personPaths: [],
+      });
+      // A version without `permissions.sql` (no ledger) that owns no database:
+      // a row stored before activation refused such declarations.
+      await store.record({
+        pluginId: '@fixture/nosql',
+        pluginVersion: '1.0.0',
+        schemaName: null,
         ledger: null,
-        tables: [{ name: 'fixture_shared_notes', person: 'none' }],
+        tables: [{ name: 'fixture_nosql_notes', person: { keys: [{ column: 'author', form: 'email' }], action: 'delete' } }],
         personPaths: [],
       });
     });
@@ -276,10 +309,17 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
       assert.equal(byTable['dev_repos'], 1);
       assert.deepEqual(
         plan.unreachable.filter((u) => u.pluginId.startsWith('@fixture/')).map((u) => `${u.pluginId}/${u.table}:${u.reason}`).sort(),
-        // `@fixture/other` claims the table with `person: none`: it has
-        // nothing to skip, but its claim makes the table contested.
-        ['@fixture/votes/fixture_shared_notes:contested', '@fixture/votes/plg_fixture_votes_badcol:column_missing'],
+        // Two keyed claims make a table contested. `@fixture/other`'s
+        // `person: none` on fixture_shared_notes claims nothing. A plugin
+        // without database access does not reach a table through the kernel.
+        [
+          '@fixture/nosql/fixture_nosql_notes:sql_not_declared',
+          '@fixture/other/fixture_contested_notes:contested',
+          '@fixture/votes/fixture_contested_notes:contested',
+          '@fixture/votes/plg_fixture_votes_badcol:column_missing',
+        ],
       );
+      assert.equal(byTable['fixture_shared_notes'], 1, 'a person: none of another plugin does not block it');
       assert.deepEqual(plan.undeclared.filter((u) => u.pluginId === VOTES), [{ pluginId: VOTES, tables: 1 }]);
       assert.deepEqual(plan.freeText.find((f) => f.pluginId === VOTES), {
         pluginId: VOTES,
@@ -300,8 +340,11 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
       assert.equal(await count(pool, 'plg_fixture_votes_ballots'), 1);
       assert.equal(await count(pool, 'plg_fixture_votes_meetings'), 2);
       assert.equal(await count(pool, 'plg_fixture_votes_old'), 1);
-      // Contested: nobody touches it.
-      assert.equal(await count(pool, 'fixture_shared_notes'), 1);
+      // Contested: nobody touches it. Claimed by a keyed declaration and a
+      // `person: none` one: the keyed one runs. No database access: untouched.
+      assert.equal(await count(pool, 'fixture_contested_notes'), 1);
+      assert.equal(await count(pool, 'fixture_shared_notes'), 0);
+      assert.equal(await count(pool, 'fixture_nosql_notes'), 1);
       // Group data keeps the row and loses the person.
       const members = await pool.query<{ principal_id: string; email: string | null; display_name: string; note: string }>(
         `SELECT principal_id, email, display_name, note FROM plg_fixture_votes_members ORDER BY id`,
@@ -352,7 +395,7 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
         pluginId: '@fixture/zz-fk',
         pluginVersion: '1.0.0',
         schemaName: null,
-        ledger: null,
+        ledger: 'plg_fixture_zz_fk_migrations',
         tables: [{ name: 'plg_fixture_fk_parents', person: { keys: [{ column: 'owner', form: 'email' }], action: 'delete' } }],
         personPaths: [],
       });
@@ -428,6 +471,8 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
       { name: 'plg_fixture_shapes_ok', person: anonymizePrincipal() },
       // Under the longer prefix of `@fixture/shapes-x`: not this plugin's.
       { name: 'plg_fixture_shapes_x_rows', person: { keys: [{ column: 'voter', form: 'principal' }], action: 'delete' } },
+      // A delete has no unique check: a count that fails leaves it in the plan.
+      { name: 'plg_fixture_shapes_slow', person: { keys: [{ column: 'voter', form: 'principal' }], action: 'delete' } },
     ];
     const scoped: () => PersonDataDeclarationStore = () => ({
       ...store,
@@ -459,6 +504,7 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
           email text, UNIQUE (meeting, principal_id));
         CREATE TABLE plg_fixture_shapes_ok (principal_id text PRIMARY KEY, email text);
         CREATE TABLE plg_fixture_shapes_x_rows (id serial PRIMARY KEY, voter text);
+        CREATE TABLE plg_fixture_shapes_slow (id serial PRIMARY KEY, voter text);
       `);
       // Matched by principal in one row and by e-mail in another, same meeting.
       await pool.query(
@@ -484,7 +530,7 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
           plg_fixture_shapes_x_rows: 'contested',
         },
       );
-      assert.deepEqual(plan.targets.map((t) => t.table), ['plg_fixture_shapes_ok']);
+      assert.deepEqual(plan.targets.map((t) => t.table), ['plg_fixture_shapes_ok', 'plg_fixture_shapes_slow']);
       assert.deepEqual(plan.countFailures, []);
       const outcome = await layer().execute(plan, sets);
       assert.equal(outcome.rowsAnonymized, 1);
@@ -494,19 +540,29 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
       assert.equal(await count(pool, 'plg_fixture_shapes_dup WHERE principal_id = $1', [PRINCIPAL]), 1, 'skipped, untouched');
     });
 
-    it('PG: a count that runs out of its budget is reported (plugin_count_failed), the delete still runs it', async () => {
+    it('PG: a count that fails is reported and still run; a unique check that fails skips its table', async () => {
       await pool.query(`INSERT INTO plg_fixture_shapes_ok (principal_id) VALUES ($1)`, [PRINCIPAL]);
+      await pool.query(`INSERT INTO plg_fixture_shapes_slow (voter) VALUES ($1)`, [PRINCIPAL]);
       const holder = await pool.connect();
       try {
         await holder.query('BEGIN');
-        await holder.query('LOCK TABLE plg_fixture_shapes_ok IN ACCESS EXCLUSIVE MODE');
+        await holder.query('LOCK TABLE plg_fixture_shapes_ok, plg_fixture_shapes_slow IN ACCESS EXCLUSIVE MODE');
         const plan = await layer().plan(sets);
-        assert.deepEqual(plan.countFailures, [{ pluginId: SHAPES, table: 'plg_fixture_shapes_ok', sqlStateClass: '57' }]);
-        assert.equal(plan.counts.find((c) => c.table === 'plg_fixture_shapes_ok')?.rows, null);
-        assert.deepEqual(plan.targets.map((t) => t.table), ['plg_fixture_shapes_ok']);
+        // The count of a table without unique checks: reported, the delete runs it.
+        assert.deepEqual(plan.countFailures, [{ pluginId: SHAPES, table: 'plg_fixture_shapes_slow', sqlStateClass: '57' }]);
+        assert.equal(plan.counts.find((c) => c.table === 'plg_fixture_shapes_slow')?.rows, null);
+        // The unique check of a pseudonym index: not ruled out, so not run —
+        // a 23505 there would roll back every other plugin's table too.
+        assert.deepEqual(
+          plan.unreachable.find((u) => u.table === 'plg_fixture_shapes_ok'),
+          { pluginId: SHAPES, table: 'plg_fixture_shapes_ok', reason: 'unique_check_failed' },
+        );
+        assert.deepEqual(plan.targets.map((t) => t.table), ['plg_fixture_shapes_slow']);
         await holder.query('ROLLBACK');
         const outcome = await layer().execute(plan, sets);
-        assert.equal(outcome.rowsAnonymized, 1);
+        assert.equal(outcome.rowsDeleted, 1);
+        assert.equal(outcome.rowsAnonymized, 0);
+        assert.equal(await count(pool, 'plg_fixture_shapes_ok WHERE principal_id = $1', [PRINCIPAL]), 1, 'skipped, untouched');
       } finally {
         await holder.query('ROLLBACK').catch(() => undefined);
         holder.release();
@@ -514,7 +570,8 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
     });
 
     it('PG: a plugin lock held elsewhere answers busy, naming the lock; nothing is deleted', async () => {
-      await pool.query(`INSERT INTO plg_fixture_shapes_ok (principal_id) VALUES ($1)`, [PRINCIPAL]);
+      // The skipped row of the test before may still be there.
+      await pool.query(`INSERT INTO plg_fixture_shapes_ok (principal_id) VALUES ($1) ON CONFLICT DO NOTHING`, [PRINCIPAL]);
       const plan = await layer().plan(sets);
       const holder = await pool.connect();
       try {

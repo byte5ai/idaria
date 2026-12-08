@@ -46,7 +46,14 @@ export type UnreachableReason =
   /** The stored declaration no longer passes the shape reader. */
   | 'invalid_declaration'
   /** A stored plugin declaration names a kernel table. */
-  | 'kernel_relation';
+  | 'kernel_relation'
+  /** The declaring version had no database access (`permissions.sql`) and
+   *  no database of its own: the kernel does not act on its tables. */
+  | 'sql_not_declared'
+  /** The plan's check whether two of this run's rows collide on a unique
+   *  index failed (a timeout, a privilege): the table is not run, so a 23505
+   *  cannot roll back the whole layer. */
+  | 'unique_check_failed';
 
 /** One table the plugin layer executes. */
 export interface PluginTableTarget {
@@ -158,14 +165,19 @@ function storedRowProblem(
   if (row.schemaName !== null) {
     return row.schemaName === archetypeDatabaseNames(row.pluginId).schema ? undefined : 'invalid_declaration';
   }
+  // On the shared schema the ledger is stored only for a version that
+  // declared `permissions.sql` (it is required there); without it the plugin
+  // never had database access, and its declaration must not lend it any.
+  if (row.ledger === null) return 'sql_not_declared';
   if (KERNEL_SQL_RELATIONS.has(row.table)) return 'kernel_relation';
   const owner = prefixOwner(row.table, knownIds);
   return owner !== undefined && owner !== row.pluginId ? 'contested' : undefined;
 }
 
 /** Stored plugin rows, re-read through the shape reader (the row is data,
- *  not code). A row that fails it, names a kernel table, or sits under
- *  another plugin's prefix is unreachable. */
+ *  not code). A row that fails it, comes from a version without database
+ *  access, names a kernel table, or sits under another plugin's prefix is
+ *  unreachable. */
 function pluginEntries(
   stored: StoredDeclarations,
   shared: string,
@@ -412,8 +424,12 @@ export async function resolvePluginDataReach(client: PoolClient, input: ReachInp
   ];
   // Stable: kernel declarations before the plugin's own, manifest order within.
   entries.sort((a, b) => a.pluginId.localeCompare(b.pluginId));
+  // Only a declaration the purge acts on claims a table: `person: none`
+  // says there is nothing to erase, so it never makes another plugin's keyed
+  // declaration `contested` (it would block that plugin's purge for nothing).
   const claims = new Map<string, Set<string>>();
   for (const e of entries) {
+    if (e.person === 'none') continue;
     const key = relKey(e.schema, e.table);
     claims.set(key, (claims.get(key) ?? new Set()).add(e.pluginId));
   }

@@ -98,10 +98,18 @@ permissions:
 - **A plugin lists every table it owns**, also those without person data (`person: none`).
   A table that is the plugin's by ADR-0425 evidence and is not listed counts as
   *undeclared* (D6).
+- **Who may declare tables.** Only a plugin that declares database access (`permissions.sql`
+  with its ledger, ADR-0050) or owns its database (ADR-0166). The kernel runs the statements
+  under its own role, so a declaration must not reach further than the plugin's own database
+  access: `sql.tables` from any other plugin fails the activation (`sql_not_declared`), and a
+  stored row of a version without database access (shared schema, no ledger) is skipped at plan
+  time and reported unreachable (`sql_not_declared`). Memory paths need no database access.
 - **Which names a plugin may declare.** A name under its own prefix, a name its applied
   migrations create (ADR-0425 rule (b)), or a name outside every `plg_` prefix. Never a
   kernel relation, never a name under another plugin's prefix, never a name another
   plugin's evidence or declaration claims (then it is *contested* and no purge touches it).
+  Only a declaration with person keys claims a table here: `person: none` says there is
+  nothing to erase, so it never makes another plugin's keyed declaration contested.
   **Prefix of a prefix:** a name under the plugin's own prefix that also sits under a longer
   prefix of another plugin the kernel knows (`plg_acme_tool_x_votes` for `@acme/tool` once
   `@acme/tool-x` is known; known = catalog, SQL grants, stored declarations, the kernel's own
@@ -135,7 +143,10 @@ permissions:
   - a unique index over a pseudonym column collides only when two of this run's matched rows
     agree on its other columns (a person matched once by principal and once by e-mail in the
     same meeting); the plan checks that on the data and reports `set_unique_conflict` for that
-    purge only. The common case — one row per person and group — runs. Expression parts of an
+    purge only. The common case — one row per person and group — runs. When that check itself
+    fails (a timeout, a privilege), the table is skipped for that purge
+    (`unique_check_failed`): a collision nobody ruled out would fail with 23505 and roll back
+    the whole plugin layer. Expression parts of an
     index are not evaluated; a collision there still fails the purge with 23505 and the table.
 - **`free_text`** names columns that hold prose. The kernel does not search them (D3).
 - **Statement order is the order of the list.** The kernel does not sort by foreign keys;
@@ -166,7 +177,13 @@ plugin version that declared it and `withdrawn_since`.
   which writes the kept ones first. The log says `NOT stored yet` (WARN), never "stored". The
   store cannot tell "not yet" from "no database at all", so failing the activation instead
   would break every declaring plugin on a boot without Postgres, where there are no plugin
-  tables to reach.
+  tables to reach. A kept write that fails stays kept and is tried again on the next call;
+  until it is written the store's read names the plugin, and the purge warns
+  `plugin_data_declarations_pending` (preview `declarationsPending`, audit
+  `pluginDeclarationsPending`). A warning, not a stop: what is stored for the plugin is still
+  checked against the live tables, so what runs is safe, and only its reach may lag its code;
+  stopping would block every erasure on a write the operator cannot fix from the purge (D4:
+  one broken plugin must not block an erasure).
 - **It survives the uninstall.** Only the plugin data purge of ADR-0425 deletes a plugin's
   rows from it, in its transaction.
 - **Versions.** The version activated last wins, per target. A target a newer version no
@@ -231,8 +248,9 @@ form; a key matches by equality against its set (`= ANY($n)`), e-mail without ca
   preview (`countFailed`) and the audit row (`pluginCountFailed`); the delete still runs that
   table.
 - **Preview and result.** The preview's `pluginData` block: `rowCount`, `tables` (plugin,
-  table, action, rows, `withdrawn`), `unreachable`, `undeclared`, `countFailed`, `freeText`
-  (plugin, table, columns), `fileCount`, `memoryPathCount`, `memoryPaths` (per plugin). The
+  table, action, rows, `withdrawn`), `unreachable`, `undeclared`, `countFailed`,
+  `declarationsPending` (D2), `freeText` (plugin, table, columns), `fileCount`,
+  `memoryPathCount`, `memoryPaths` (per plugin). The
   delete's `pluginData`: `rowsDeleted`, `rowsAnonymized`, `tables`, `unreachable`,
   `undeclared`, `filesDeleted`, `filesLeft` (a count), `memoryPathsDeleted`.
 - **Audit first, unchanged.** The `started` row carries the planned plugin counts; the final
@@ -256,8 +274,9 @@ form; a key matches by equality against its set (`= ANY($n)`), e-mail without ca
   `plugin_data_busy`, naming the plugin and the lock: nothing was deleted, try again. The
   purge can be repeated.
 - **What is known to be unreachable at plan time** (table contested, declared column
-  missing, a key or `set` the column cannot take, a unique-index conflict, declaration
-  withdrawn and no longer fitting) does not block the purge. It is listed in the preview,
+  missing, a key or `set` the column cannot take, a unique-index conflict or a unique-index
+  check that failed, a declaration without database access, declaration withdrawn and no
+  longer fitting) does not block the purge. It is listed in the preview,
   skipped, and recorded in the audit row. One broken plugin must not block an erasure.
 - **A running plugin is not told.** It may hold the person in process memory and write a row
   again. Accepted for now (see Consequences).
@@ -328,9 +347,12 @@ form; a key matches by equality against its set (`= ANY($n)`), e-mail without ca
   plugin keeps in shared memory files or in an external system is out of reach. A purge
   notification hook would address both; it needs its own decision.
 - 🔴 **Bad:** A manifest can declare a table outside every prefix that is not its own. The
-  purge then deletes the purged person's rows there. Kernel relations and names with other
-  evidence are excluded; plugin code already holds the pool (ADR-0411), so this adds no
-  power.
+  purge then deletes the purged person's rows there, under the kernel's role. Only a plugin
+  that declares database access (`permissions.sql`, ADR-0050) or owns its database
+  (ADR-0166) may declare tables (`sql_not_declared` otherwise); such a plugin already reaches
+  those tables with its own SQL access (on the shared pool, ADR-0411), so the declaration
+  gives it no table it could not already write. Kernel relations and names with other
+  evidence are excluded.
 - ⚪ **Neutral:** One migration, one additive plugin-api minor, a kernel declaration for
   `teams_*` and `dev_*`, admin UI work in `byte5ai/idaria-admin`, starter docs.
 
@@ -400,4 +422,4 @@ form; a key matches by equality against its set (`= ANY($n)`), e-mail without ca
   channel-teams, dev-platform (plugin tables only), integration-notion; channel-telegram's
   pairings as per-person files; the token finding in idaria-x; the admin UI's copy for the
   activation code `person_data_invalid` and the warnings `plugin_count_failed`,
-  `plugin_data_busy`.
+  `plugin_data_busy`, `plugin_data_declarations_pending`.

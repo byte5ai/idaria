@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import { readConductorOnlyDeclarations } from '@idaria/plugin-api';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
@@ -38,6 +39,7 @@ import { isKernelReservedSystem } from '../platform/kernelNodeNamespaces.js';
 import { parseKernelCapabilitiesDeclaration } from '../platform/pluginKernelCapabilityGrants.js';
 import { readAccessScopesDeclaration } from '../accessScopes/declaration.js';
 import { parseDirectMessagesDeclaration } from '../channels/operatorDirectSend/policy.js';
+import { parseTurnUploadsDeclaration } from '../turnUploads/declaration.js';
 import { isDeclarableMemoryTree } from '../platform/memoryTrees.js';
 import { parseSqlPermission } from '../platform/pluginSqlGrants.js';
 import { readPersonDataSummary } from '../platform/pluginPersonData.js';
@@ -781,6 +783,11 @@ export function adaptManifestV1(
   if (Object.keys(toolSideEffects).length > 0) result = { ...result, tool_side_effects: toolSideEffects };
   if (adminUiPath) result = { ...result, admin_ui_path: adminUiPath };
   if (isReferenceOnly) result = { ...result, is_reference_only: true };
+  // ADR-0423 — tools that run only as a workflow action step: for the
+  // manifest panel, the install step and the update confirmation. An invalid
+  // declaration names nothing here; the activation refuses it.
+  const conductorOnlyTools = readConductorOnlyDeclarations(doc).ids;
+  if (conductorOnlyTools.length > 0) result = { ...result, conductor_only_tools: [...conductorOnlyTools] };
   if (multiInstanceJustification) {
     result = {
       ...result,
@@ -1194,6 +1201,10 @@ export function extractPermissions(
     // A request only: the operator answers with a policy on the consent
     // surface. Malformed = dropped with a warning (the safe direction).
     direct_messages: parseDirectMessagesDeclaration(permissions?.['direct_messages'], pluginId),
+    // ADR-0415 — the plugin reads files people hand its agents through
+    // `turnUploads@1`. A declaration: assigning the plugin to an agent is the
+    // consent. Malformed = dropped with a warning (the plugin reads nothing).
+    turn_uploads: parseTurnUploadsDeclaration(permissions?.['turn_uploads'], pluginId),
     // ADR 0426 — the tables and memory files a user purge reaches. Read for
     // shape here and kept with its issues: unlike the blocks above, a
     // malformed declaration is not dropped but fails the activation
@@ -1262,6 +1273,8 @@ const KNOWN_PERMISSION_KEYS: ReadonlySet<string> = new Set([
   'sql',
   'subAgents',
   'templates',
+  // ADR-0415 — `turnUploads@1` (files people hand an agent of the plugin).
+  'turn_uploads',
 ]);
 
 /**

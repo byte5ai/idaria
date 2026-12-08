@@ -351,6 +351,7 @@ import {
   createDiscretionTurnState,
   currentDiscretion,
   currentTurnLabels,
+  labelsToKeep,
   resolvedTurnLabels,
   type DiscretionTurnState,
 } from './discretion/turnLabels.js';
@@ -447,6 +448,7 @@ function messagesCarryImages(messages: ReadonlyArray<{ content: unknown }>): boo
 }
 import { steeringBus } from './steeringBus.js';
 import { kernelGraphReadView } from './kernelTurnIdentity.js';
+import { uploadTurnFieldOf } from './uploadTurnFacts.js';
 import { MEMORY_TOOL_NAME } from './registry/subAgentMemoryTool.js';
 import {
   openAgentTurn,
@@ -457,6 +459,8 @@ import {
   type TurnContextValue,
   type GraphReadScope,
 } from './turnContext.js';
+import { outsideConductorAction, outsideConductorActionGenerator } from './conductorActionScope.js';
+import { logConductorOnlyRefusal } from './conductorOnlyGate.js';
 import {
   crossScopeRecallRefused,
   guardContextRecall,
@@ -2941,7 +2945,7 @@ Regeln:
     - **Graphviz**: \`node [image="brand://logo", label=""]\`
     - **PlantUML**: \`<img src="brand://logo" width="120">\` in Note/Header
     - **Mermaid**: eingeschränkt, im Zweifel ohne Logo rendern.
-    Tool-Call-Shape: \`render_diagram({kind: "vegalite", source: "<spec mit brand://logo>", brand_logo_storage_key: "<aus memory>"})\`. Ohne den Parameter bleibt \`brand://logo\` ungeändert — Kroki rendert das Bild-Feld dann leer.
+    Tool-Call-Shape: \`render_diagram({kind: "vegalite", source: "<spec mit brand://logo>", brand_logo_storage_key: "<aus memory>"})\`. Ohne den Parameter bleibt \`brand://logo\` ungeändert — Kroki rendert das Bild-Feld dann leer. Das Logo lässt sich nur in dem Chat einsetzen, in dem es hochgeladen wurde; meldet das Tool, dass es hier nicht verfügbar ist, bitte den User, das Logo in diesem Chat zu schicken.
 
 **Konvergenz — keine Tool-Schleifen:** Rufe denselben Tool **nicht** wiederholt mit identischen Argumenten auf, wenn das Ergebnis sich nicht ändert. Bringt ein Tool-Aufruf keinen neuen Erkenntnisgewinn, wechsle die Strategie (andere Argumente, anderer Tool) oder gib mit den vorhandenen Informationen die bestmögliche Endantwort. Du hast pro Turn ein begrenztes Tool-Budget — arbeite zielgerichtet darauf hin, die Frage zu beantworten, statt im Kreis zu laufen.${fileGenerationBlock}`;
 }
@@ -3641,7 +3645,7 @@ export class Orchestrator {
                 'turn',
                 turnId,
                 this.agentId,
-                await resolvedTurnLabels(discretion),
+                await labelsToKeep(discretion),
               );
             },
           }
@@ -5424,6 +5428,12 @@ export class Orchestrator {
    * `runTurn()` directly.
    */
   async chat(input: ChatTurnInput): Promise<SemanticAnswer> {
+    // ADR-0423 — a turn entry clears the Conductor action scope: a turn a
+    // plugin starts from inside its action step runs without it.
+    return outsideConductorAction(() => this.chatOutsideAction(input));
+  }
+
+  private async chatOutsideAction(input: ChatTurnInput): Promise<SemanticAnswer> {
     const turn = await this.runTurn(input);
     // ADR-0404 — a throw while the answer is prepared for delivery reaches the
     // channel branded as well; the turn itself already ended.
@@ -6091,7 +6101,13 @@ export class Orchestrator {
     }
   }
 
-  async runTurn(input: ChatTurnInput): Promise<ChatTurnResult> {
+  runTurn(input: ChatTurnInput): Promise<ChatTurnResult> {
+    // ADR-0423 — every caller of `runTurn` (chat, the verifier, routines)
+    // starts its turn outside every Conductor action step.
+    return outsideConductorAction(() => this.runTurnOutsideAction(input));
+  }
+
+  private async runTurnOutsideAction(input: ChatTurnInput): Promise<ChatTurnResult> {
     let result: ChatTurnResult;
     try {
       result = await this.runTurnCore(input);
@@ -6530,6 +6546,8 @@ export class Orchestrator {
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
       // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
+      // ADR-0415 — conversation, sender and message of a turn that answers a person.
+      ...uploadTurnFieldOf(input, parent?.mcpUnattended === true),
     }, { turnId, toolCall });
     const core = await agentTurn.run(async () => turnContext.run(
       {
@@ -8571,7 +8589,12 @@ export class Orchestrator {
    * (or `error`) event — callers should not expect further events after
    * either. Session-logging + EntityRef capture work identically to `chat`.
    */
-  async *chatStream(
+  chatStream(input: ChatTurnInput, observer?: AskObserver): AsyncGenerator<ChatStreamEvent> {
+    // ADR-0423 — as `chat`: the turn runs outside every action step.
+    return outsideConductorActionGenerator(() => this.chatStreamOutsideAction(input, observer));
+  }
+
+  private async *chatStreamOutsideAction(
     input: ChatTurnInput,
     observer?: AskObserver,
   ): AsyncGenerator<ChatStreamEvent> {
@@ -8737,6 +8760,8 @@ export class Orchestrator {
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
       // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
+      // ADR-0415 — conversation, sender and message of a turn that answers a person.
+      ...uploadTurnFieldOf(input, parent?.mcpUnattended === true),
     }, { turnId, toolCall });
     const context: TurnContextValue = {
       turnId,
@@ -11539,6 +11564,15 @@ export class Orchestrator {
         Promise.resolve(domainTool.handle(input, observer)),
       );
     }
+    // ADR-0423 — a workflow step is unknown here; the refusal is logged.
+    if (this.nativeTools.isConductorOnly(name)) {
+      logConductorOnlyRefusal({
+        tool: name,
+        owner: this.nativeTools.getAction(name)?.agentId,
+        route: 'model_loop',
+        caller: this.agentId,
+      });
+    }
     return refuse(`Error: unknown tool \`${name}\`.`);
   }
 
@@ -12015,7 +12049,11 @@ export class Orchestrator {
       const stated = input.storedAttachments ?? [];
       for (const info of stated) {
         try {
-          await this.attachmentReader.bindToCurrentConversation?.(info.storageKey);
+          await this.attachmentReader.bindToCurrentConversation?.(info.storageKey, {
+            fileName: info.fileName,
+            contentType: info.contentType,
+            ...(info.sizeBytes !== undefined ? { sizeBytes: info.sizeBytes } : {}),
+          });
         } catch (err) {
           // One unbindable key must not drop the turn's other attachments;
           // it stays unbound and therefore unreadable (fail closed).
@@ -12492,6 +12530,8 @@ export class Orchestrator {
     const consultation = currentConsultation();
     const consulted = consultation?.agentSlug === this.agentId ? consultation.initialLabels : undefined;
     const initial = seed ? unionLabels(seed.labels, consulted ?? []) : consulted;
+    // ADR-0431 — what a writing member's run was spared, kept by what it stores.
+    const kept = consultation?.agentSlug === this.agentId ? consultation.keptLabels : undefined;
     const resolveReaders = once(async (): Promise<Readers> => {
       if (seed) return seed.readers;
       // A consultation run answers into the consulting turn's room.
@@ -12507,6 +12547,7 @@ export class Orchestrator {
       discretion: createDiscretionTurnState({
         ...(contextKey !== undefined ? { contextKey } : {}),
         ...(initial !== undefined ? { initial } : {}),
+        ...(kept !== undefined ? { kept } : {}),
         resolveReaders,
         resolveFieldClasses: () => fieldClassesForTurn(audienceFloor, seed),
         // ADR-0387 item 9 — asked only when something read through the team

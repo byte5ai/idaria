@@ -160,6 +160,22 @@ setup:
 Beim Speichern lehnt der Kernel ab mit `mcp_server_unavailable`,
 `mcp_server_not_found` oder `mcp_server_catalog_mismatch`.
 
+**Workflow-Schritte, die kein Agent nutzen darf (ADR-0423).** Eine Aktion, die nur ein
+veröffentlichter Workflow ausführen soll (z. B. firmenweite Register lesen, Erinnerungen
+verschicken), deklariert im Manifest `conductor_only: true` neben `deterministic_action: true`
+(nie mit `canvas_output: true`). Der Kernel führt sie dann nur als Aktionsschritt aus; Agenten,
+`ctx.tools.invoke`, Canvas und Tool-Server sehen sie nicht. Setze `compat` auf einen Kernel mit
+plugin-api ≥ 1.131.0 und behalte die eigene Prüfung im Handler, bis nur noch solche Kernel laufen.
+Review-Regel: Die Agent-Tools des Plugins rufen die Logik hinter einer `conductor_only`-Aktion nie
+direkt auf.
+
+```yaml
+capabilities:
+  - id: "acme_send_reminders"
+    deterministic_action: true
+    conductor_only: true
+```
+
 ### 7. Kein System-Prompt
 Ein Capability-Plugin hat keine Rolle und keinen Tonfall. Was ein Agent
 wissen muss, steht in den **Tool-Beschreibungen** (was das Tool tut, welche
@@ -677,7 +693,13 @@ fine — `ctx.services.get(...)` mehrfach pro `activate()` ist OK.
 > die darf es lesen und ändern. Das erste Plugin, das einen deklarierten Baum
 > benutzt, besitzt ihn; jedes andere bekommt `MemoryPathError`. Private
 > Bäume (`orchestrators`, `agents`, `contexts`, `sessions`, `chat-sessions`,
-> `ui-prefs`), `core` und `_*`-Namen sind nicht deklarierbar.
+> `ui-prefs`), `core` und `_*`-Namen sind nicht deklarierbar. Eine Datei,
+> die das Plugin in einem Turn schreibt (auch über `ctx.memory`), behält die
+> Diskretions-Labels des Turns; ein Turn, der sie liest, trägt sie (#2637).
+> Außerhalb eines Turns (Job, `/p/`-Route, `activate`) wirft das Lesen einer
+> gelabelten Datei `MemoryPathError` (Code `memory.labelled_outside_turn`,
+> ADR 0436): Zustand, den das Plugin außerhalb von Turns braucht, nicht in
+> Turns schreiben, oder den Fehler abfangen.
 >
 > **`directoryPeople@1` (ADR-0416)**: Mail-Adressen aus dem angebundenen
 > System gegen das Entra-Verzeichnis bestätigen. Manifest:
@@ -693,6 +715,21 @@ fine — `ctx.services.get(...)` mehrfach pro `activate()` ist OK.
 > (Sync gescheitert, z. B. Zustimmung entzogen), kann eine ausgeschiedene Person noch
 > `resolved` sein — vor einem Versand in den Bericht damit. Den Absender eines Turns liefert
 > `currentTurnPerson()`; nie aus `callerUserRef` oder Modell-Eingaben ableiten.
+>
+> **`turnUploads@1` (ADR-0415)**: die Bytes einer Datei, die eine Person dem
+> Agenten gerade geschickt hat (Beleg, unterschriebenes Formular), an das
+> angebundene System weitergeben. Manifest: `optional_requires: [turnUploads@^1]`
+> **und** `permissions.turn_uploads: { media_types: [application/pdf, image/jpeg], max_bytes: 10485760 }`
+> (ohne die zweite Zeile: `not_declared`). Lesbar nur im offenen Turn, der einer
+> Person in einem Kanal antwortet, nur deren Dateien dieser Unterhaltung, die mit
+> dieser Nachricht kamen oder auf eine Nachricht dieses Plugins antworteten.
+> **Review-Regel:** Die Bytes gehen nur in den eigenen Aufruf nach außen — nie
+> in ein Tool-Ergebnis (weder base64 noch extrahierter Text), nie in
+> `ctx.memory`, Wissensgraph, Laufkontext oder Log; auch keine Upload-URL des
+> Zielsystems. Datei mit SHA-256, Name und Größe benennen. Nach erfolgreicher
+> Übergabe `release(uploadId, 'delivered')`. Ohne Freigabe endet die Kopie 14 Tage
+> nach dem ersten Lesen. Schreiben ohne Rückfrage (Ausnahme von ADR-0005) nur
+> unter den fünf Bedingungen von ADR-0415, nie in Gruppenunterhaltungen.
 >
 > **`graphPool` (ADR-0255)**: Der geliehene Pool (nur mit `permissions.sql`
 > und Operator-Grant) gilt für die eigenen Tabellen. Ein Statement, das eine

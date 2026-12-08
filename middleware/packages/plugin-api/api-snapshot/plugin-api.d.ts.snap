@@ -551,6 +551,14 @@ export interface ConductorAwaitResolver {
 resolve(awaitId: string, responderId: string, approved: boolean): Promise<ConductorAwaitOutcome>;
 }
 
+// ===== conductorOnly.d.ts =====
+export declare const CONDUCTOR_ONLY_REFUSAL_CODE: "conductor_only";
+export interface ConductorOnlyDeclarations {
+readonly ids: readonly string[];
+readonly errors: readonly string[];
+}
+export declare function readConductorOnlyDeclarations(manifest: unknown): ConductorOnlyDeclarations;
+
 // ===== conversation.d.ts =====
 export interface ConversationTurn {
 userMessage: string;
@@ -1516,6 +1524,7 @@ export * from './directoryPeople.js';
 export * from './turnContext.js';
 export * from './workflowActionResult.js';
 export * from './accessScopes.js';
+export * from './conductorOnly.js';
 export * from './personData.js';
 
 // ===== knowledgeGraph.d.ts =====

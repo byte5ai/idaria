@@ -30,7 +30,13 @@ import { config, registrySeedFromEnv } from './config.js';
 import { LLM_SETUP_HINT } from './llmSetupHint.js';
 import { attachmentStoreHealth, selectAttachmentStore } from './platform/attachmentStore.js';
 import type { MemoryStore } from '@idaria/plugin-api';
-import type { AttachmentBindingStore } from '@idaria/orchestrator';
+import type { AttachmentBindingStore, AttachmentStoreUrls } from '@idaria/orchestrator';
+import {
+  ATTACHMENT_KEY_CHECK_SERVICE,
+  ATTACHMENT_STORE_URLS_SERVICE,
+  createAttachmentKeyCheck,
+  ownStoreUrlMatcher,
+} from '@idaria/orchestrator';
 import { liveTurns } from '@idaria/orchestrator';
 import { routineOrchestratorOf } from './plugins/routines/routineOrchestrator.js';
 import { ADMIN_TOKEN_PATH, mountAdminTokenSurface } from './routes/adminTokenMount.js';
@@ -44,6 +50,7 @@ import { hasSqlData } from './platform/pluginDataInventory.js';
 import type { ObjectDeleter } from './platform/pluginDataPurge.js';
 import { createMemoryOwnerlessRouter } from './routes/memoryOwnerless.js';
 import { runDurableRulesSync } from './services/durableRulesSync.js';
+import { urlNamesInternalHost } from './services/ssrfGuard.js';
 import {
   createGeneratedObjectsRegistry,
   InMemoryGeneratedObjectStore,
@@ -189,6 +196,7 @@ import {
   setTeamRoomAccess,
   speakerFor,
   speakerOf,
+  logConductorOnlyRefusal,
 } from '@idaria/orchestrator';
 import type {
   ConfigStore as MultiOrchestratorConfigStore,
@@ -521,7 +529,7 @@ import {
   PendingFlowStore,
 } from './plugins/oauth/index.js';
 import { blockRetiredAgentPlugins, noRuntimeError } from './plugins/retiredAgentPlugins.js';
-import { invokePluginTool, invokePluginToolResult, pluginToolOwner } from './platform/pluginToolInvoker.js';
+import { invokeCanvasTool, invokeDeclaredAction, pluginToolOwner } from './platform/pluginToolInvoker.js';
 import { createWorkflowResultPurge, type WorkflowResultPurge } from './conductor/typedResultPurge.js';
 import { JobScheduler } from './plugins/jobScheduler.js';
 import { MigrationRunner } from './plugins/migrationRunner.js';
@@ -657,7 +665,19 @@ import { createLazyPersonDataDeclarationStore } from './platform/personDataDecla
 import { createPluginPersonDataLayer } from './services/pluginPersonDataPurge.js';
 import { createLazyDirectMessageGrantStore } from './channels/operatorDirectSend/grantStore.js';
 import { createLazySendLogStore } from './channels/operatorDirectSend/sendLog.js';
-import type { DirectSendsPurge } from './services/memoryPurgeUser.js';
+import type { DirectSendsPurge, TurnUploadsPurge } from './services/memoryPurgeUser.js';
+import {
+  countTurnUploadsOfUser,
+  publishTurnUploadsService,
+  purgeTurnUploadsOfUser,
+  cachedTurnUploadSettings,
+  readTurnUploadSettings,
+  reserveTurnUploadsName,
+  startTurnUploadSweep,
+  type TurnUploadsOfUserInput,
+} from './turnUploads/wiring.js';
+import { PostgresTurnUploadStore, type TurnUploadStore } from './turnUploads/store.js';
+import type { TurnUploadSettings } from './turnUploads/service.js';
 import {
   publishOperatorDirectSendService,
   reserveOperatorDirectSendName,
@@ -922,6 +942,13 @@ async function main(): Promise<void> {
   serviceRegistry.decorateOnProvide(DIRECTORY_PEOPLE_SERVICE_NAME, (impl) => impl, { providers: [] });
   //   ADR-0420 — `operatorDirectSend@1` (published further below).
   reserveOperatorDirectSendName(serviceRegistry);
+  //   ADR-0415 — `turnUploads@1` (a wrapper would see every other plugin's
+  //   uploads; published further below).
+  reserveTurnUploadsName(serviceRegistry);
+  //   ADR-0178 — the binding check of `render_diagram` and the URLs of the
+  //   own object store (a replacement would open every upload).
+  serviceRegistry.decorateOnProvide(ATTACHMENT_KEY_CHECK_SERVICE, (impl) => impl, { providers: [] });
+  serviceRegistry.decorateOnProvide(ATTACHMENT_STORE_URLS_SERVICE, (impl) => impl, { providers: [] });
   const turnHookRegistry = new TurnHookRegistry();
   const backgroundJobRegistry = new BackgroundJobRegistry();
   const chatAgentWrapRegistry = new ChatAgentWrapRegistry<ChatAgent>();
@@ -1033,7 +1060,16 @@ async function main(): Promise<void> {
   // (de)activation; the ui-orchestrator derives its LLM-free dispatch set from
   // it lazily. The `deterministic_action_tools` config field stays as override.
   const deterministicActionRegistry = new DeterministicActionRegistry();
-  serviceRegistry.provide('deterministicActionRegistry', deterministicActionRegistry);
+  // ADR-0423 — plugins get a read-only view: the registry decides which
+  // plugin declared an action (`declaringPlugin`), so no plugin may
+  // `register`/`unregister` in it. The kernel uses the instance directly.
+  serviceRegistry.provide(
+    'deterministicActionRegistry',
+    Object.freeze({
+      has: (name: string): boolean => deterministicActionRegistry.has(name),
+      list: (): string[] => deterministicActionRegistry.list(),
+    }),
+  );
   // Event-catalog autodiscovery (US4 Conductor Surface): plugins declaring `event_emit: true`
   // capabilities resolve into this registry on (de)activation from BOTH runtimes (dynamic + tool),
   // so the Designer can list emittable events and ctx.events.emit enforces deny-by-default.
@@ -1905,6 +1941,9 @@ async function main(): Promise<void> {
     : new InMemoryAttachmentBindingStore();
   const attachmentBindings = createLateBoundAttachmentBindingStore(() => attachmentBindingStoreRef);
   serviceRegistry.provide('attachmentBindings', attachmentBindings);
+  // ADR-0178 — the binding check `read_attachment` passes, for kernel tools
+  // that read the object store by a key a model names (`render_diagram`).
+  serviceRegistry.provide(ATTACHMENT_KEY_CHECK_SERVICE, createAttachmentKeyCheck(attachmentBindings));
   // ADR-0187 (#1986) — generated files recorded under the turn's person and
   // chat (migration 0119), released with chat deletion and memory purges.
   // Provided before plugins activate (Office and Diagrams read it then); the
@@ -2041,6 +2080,8 @@ async function main(): Promise<void> {
       ),
     getRegistry: () => serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
     audit: (entry) => discretionStore.audit(entry),
+    // ADR-0431 — a member that can write starts with this conversation's labels.
+    pluginMayWrite: (pluginId) => discretionStore.pluginMayWrite(pluginId),
     log: (m) => console.log(m),
   });
   serviceRegistry.provide('discretion', discretionStore);
@@ -2399,10 +2440,12 @@ async function main(): Promise<void> {
     return standard?.isToolGranted(toolId, owner) === true;
   };
   serviceRegistry.provide('agentToolInvoker', {
+    // ADR-0423 — a workflow step is no canvas action: answered as an
+    // unknown id, and logged.
     invoke: (toolId: string, input: unknown): Promise<string | undefined> =>
-      standardOrchestratorGrants(toolId)
-        ? invokePluginTool(nativeToolRegistry, toolId, input)
-        : Promise.resolve(undefined),
+      invokeCanvasTool(nativeToolRegistry, toolId, input, standardOrchestratorGrants, (tool, owner) =>
+        logConductorOnlyRefusal({ tool, owner, route: 'canvas_action' }),
+      ),
     hasStream: (): boolean => false,
     invokeStream: (): AsyncGenerator<string> => (async function* () {})(),
   });
@@ -3169,6 +3212,16 @@ async function main(): Promise<void> {
     }
   }
   console.log(attachmentStore.message);
+  // ADR-0178 / ADR-0415 — the URLs of the instance's own object store. The
+  // orchestrator's reader refuses to fetch them by URL: an upload is read by
+  // storage key, through its conversation binding.
+  // A redirect target is also refused when it names an internal host (the
+  // SSRF predicate of C13): a channel link must not bounce the fetch inward.
+  const isOwnStoreUrl = ownStoreUrlMatcher(attachmentStore.backend === 's3' ? config.AWS_ENDPOINT_URL_S3 : undefined);
+  serviceRegistry.provide(ATTACHMENT_STORE_URLS_SERVICE, {
+    isOwnStoreUrl,
+    refusesRedirectTo: (url: string) => isOwnStoreUrl(url) || urlNamesInternalHost(url),
+  } satisfies AttachmentStoreUrls);
 
   // enrich_company tool is now contributed by the Odoo integration plugin's
   // activate() via ctx.tools.register — construction moved in phase-2.2-iii.
@@ -3440,9 +3493,18 @@ async function main(): Promise<void> {
   generatedObjectStoreRef = graphPool
     ? new PostgresGeneratedObjectStore(graphPool)
     : (generatedObjectStoreRef ?? new InMemoryGeneratedObjectStore());
+  // ADR-0415 — the two upload settings (`platform_settings`), cached a minute.
+  const turnUploadSettings = graphPool ? new PlatformSettingsStore(graphPool) : undefined;
+  const readUploadSettings: () => Promise<TurnUploadSettings> = cachedTurnUploadSettings(() =>
+    readTurnUploadSettings(turnUploadSettings, (m) => console.warn(m)),
+  );
   attachmentBindingStoreRef = graphPool
-    ? new PostgresAttachmentBindingStore(graphPool)
+    ? new PostgresAttachmentBindingStore(graphPool, async () => (await readUploadSettings()).chatRetentionDays)
     : (attachmentBindingStoreRef ?? new InMemoryAttachmentBindingStore());
+  // ADR-0415 — the reach, first-read, release, retention and purge queries of
+  // `turnUploads@1` over the attachment bindings. Without Postgres there are
+  // no upload facts and the service answers `unavailable`.
+  const turnUploadStore: TurnUploadStore | undefined = graphPool ? new PostgresTurnUploadStore(graphPool) : undefined;
 
   /**
    * Team display-name lookup, feature-detected per call against whatever
@@ -5508,6 +5570,29 @@ async function main(): Promise<void> {
           directoryStore || graphPool
           ? { directSends: 'unsupported' as const }
           : {}),
+      // ADR-0415 — the person's uploads and the `turnUploads@1` audit rows.
+      ...(turnUploadStore && knowledgeGraph?.listUserChannelIdentities
+        ? {
+            turnUploads: ((store: TurnUploadStore): TurnUploadsPurge => {
+              const input = (idariaUserId: string): TurnUploadsOfUserInput => ({
+                idariaUserId,
+                listChannelUserIds: async (cluster) =>
+                  ((await knowledgeGraph.listUserChannelIdentities?.(cluster)) ?? []).map(
+                    (identity) => identity.channelUserId,
+                  ),
+                store,
+                ...(attachmentStore.store ? { objects: attachmentStore.store } : {}),
+                log: (m) => console.warn(m),
+              });
+              return {
+                count: (idariaUserId) => countTurnUploadsOfUser(input(idariaUserId)),
+                purge: (idariaUserId) => purgeTurnUploadsOfUser(input(idariaUserId)),
+              };
+            })(turnUploadStore),
+          }
+        : turnUploadStore
+          ? { turnUploads: 'unsupported' as const }
+          : {}),
       seedDir: config.MEMORY_SEED_DIR,
       tenantId: graphTenantId,
       ...(syncDurableRules ? { syncDurableRules } : {}),
@@ -7188,14 +7273,17 @@ async function main(): Promise<void> {
             : // S3c — only what `listActions` offers: a plugin tool that declares
               // `deterministic_action: true`. Any other id runs nothing.
               // ADR 0417 — the handler's `structured` result travels with its text.
-              deterministicActionRegistry.has(toolId)
-              ? invokePluginToolResult(nativeToolRegistry, toolId, input)
-              : Promise.resolve(undefined),
+              // ADR-0423 — and only the tool of the plugin that declared the
+              // action: another plugin's tool of the same name runs nothing.
+              // `getAction` is the one lookup that finds a `conductor_only`
+              // tool; its handler runs only inside this step's action scope.
+              invokeDeclaredAction(nativeToolRegistry, deterministicActionRegistry, toolId, input),
+      declaringPluginOf: (toolId) => deterministicActionRegistry.declaringPlugin(toolId),
       actionOutputSchema: (toolId) => deterministicActionRegistry.outputSchema(toolId),
       listActions: async () => [
         WEBHOOK_POST_ACTION_ID,
         ...deterministicActionRegistry.list().map((id) => {
-          const requiredInputs = nativeToolRegistry.get(id)?.spec?.input_schema.required;
+          const requiredInputs = nativeToolRegistry.getAction(id)?.spec?.input_schema.required;
           const outputSchema = deterministicActionRegistry.outputSchema(id);
           return requiredInputs?.length || outputSchema
             ? { id, ...(requiredInputs?.length ? { requiredInputs } : {}), ...(outputSchema ? { outputSchema } : {}) }
@@ -8079,6 +8167,15 @@ async function main(): Promise<void> {
     });
     packageUploadService = new PackageUploadService({
       store: uploadedPackageStore,
+      // ADR-0423 — the agents a `removes_conductor_only` update would hand the tools.
+      agentsHoldingPlugin: async (pluginId) => {
+        const snapshot = await agentPluginBindingStore()?.loadSnapshot();
+        if (!snapshot) return [];
+        const holders = new Set(
+          snapshot.agentPlugins.filter((row) => row.enabled && row.pluginId === pluginId).map((row) => row.agentId),
+        );
+        return snapshot.agents.filter((agent) => holders.has(agent.id)).map((agent) => agent.slug);
+      },
       // ADR-0407 — an update prunes the kernel-capability grants it no longer declares.
       kernelCapabilityGrantStore,
       // ADR 0424 — and the access-scope bindings of scopes it does not keep.
@@ -9057,7 +9154,8 @@ async function main(): Promise<void> {
       schedule: (userEmail: string, draftId: string) =>
         builderRebuildScheduler.schedule(userEmail, draftId),
     },
-    catalogToolNames: () => nativeToolRegistry.list(),
+    // ADR-0423 — a name is taken by a `conductor_only` tool too.
+    catalogToolNames: () => nativeToolRegistry.allNames(),
     knownPluginIds: () => pluginCatalog.list().map((entry) => entry.plugin.id),
     slotTypechecker: builderSlotTypechecker,
     // Theme G (2026-05-04): the catalog used to be a hardcoded map in
@@ -9512,6 +9610,28 @@ async function main(): Promise<void> {
     },
   });
   startSendLogRetention(() => (graphPool ? operatorDirectSendLog : undefined), (m) => console.log(m));
+  // ADR-0415 — 'turnUploads@1': a plugin tool reads the bytes of a file the
+  // person its agent's turn answers just handed over (or sent in answer to
+  // the plugin's own message). The bytes never reach a model.
+  publishTurnUploadsService({
+    serviceRegistry,
+    deps: {
+      store: () => turnUploadStore,
+      objects: () => attachmentStore.store,
+      declarationOf: (pluginId) => pluginCatalog.get(pluginId)?.plugin.permissions_summary.turn_uploads ?? null,
+      // The live agent's id: the registry serves no deleted agent.
+      agentIdOf: (slug) =>
+        serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.get(slug)?.agent.id,
+      settings: readUploadSettings,
+      log: (m) => console.warn(m),
+    },
+  });
+  startTurnUploadSweep({
+    store: () => turnUploadStore,
+    objects: () => attachmentStore.store,
+    settings: readUploadSettings,
+    log: (m) => console.log(m),
+  });
 
   const channelCoreApi = createCoreApi({
     dispatcher: orchestratorDispatcher,

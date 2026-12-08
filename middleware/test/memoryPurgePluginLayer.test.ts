@@ -32,6 +32,7 @@ const PLAN: PluginDataPlan = {
   undeclared: [{ pluginId: '@acme/legacy', tables: 2 }],
   freeText: [{ pluginId: '@acme/tool', table: 'plg_acme_tool_members', columns: ['note'] }],
   countFailures: [{ pluginId: '@acme/tool', table: 'plg_acme_tool_slow', sqlStateClass: '57' }],
+  pendingDeclarations: ['@acme/late'],
 };
 
 class FakeLayer implements PluginPersonDataLayer {
@@ -105,10 +106,20 @@ describe('memory purge · plugin layer (ADR 0426)', () => {
       assert.deepEqual(data['countFailed'], PLAN.countFailures);
       assert.deepEqual(
         codes(p.body).filter((c) => c.startsWith('plugin_')),
-        ['plugin_data_undeclared', 'plugin_data_unreachable', 'plugin_free_text_not_searched', 'plugin_count_failed'],
+        [
+          'plugin_data_undeclared',
+          'plugin_data_unreachable',
+          'plugin_free_text_not_searched',
+          'plugin_count_failed',
+          'plugin_data_declarations_pending',
+        ],
       );
       const countFailed = (p.body['warnings'] as Json[]).find((w) => w['code'] === 'plugin_count_failed');
       assert.deepEqual(countFailed?.['params'], { count: '1', tables: '@acme/tool/plg_acme_tool_slow (SQLSTATE class 57)' });
+      // A declaration the store still keeps unwritten: named, the purge still runs.
+      const pending = (p.body['warnings'] as Json[]).find((w) => w['code'] === 'plugin_data_declarations_pending');
+      assert.deepEqual(pending?.['params'], { count: '1', plugins: '@acme/late' });
+      assert.deepEqual(data['declarationsPending'], ['@acme/late']);
       // Another axis has no plugin layer.
       const agent = await preview(h, { axis: 'agent', selector: 'a' });
       assert.equal(agent.body['pluginData'], undefined);
@@ -132,7 +143,9 @@ describe('memory purge · plugin layer (ADR 0426)', () => {
       assert.equal(layer.executed, 1);
       assert.equal(audit.starts[0]?.planned.pluginRows, 4);
       assert.deepEqual(audit.starts[0]?.planned.pluginCountFailed, PLAN.countFailures);
+      assert.deepEqual(audit.starts[0]?.planned.pluginDeclarationsPending, ['@acme/late']);
       assert.equal(audit.outcomes[0]?.status, 'completed');
+      assert.deepEqual(audit.outcomes[0]?.deleted.pluginDeclarationsPending, ['@acme/late']);
       assert.equal(audit.outcomes[0]?.deleted.pluginRowsAnonymized, 1);
       assert.equal(audit.outcomes[0]?.deleted.pluginMemoryPaths, 1);
       // Files that stayed are a count: their keys carry conversation ids.

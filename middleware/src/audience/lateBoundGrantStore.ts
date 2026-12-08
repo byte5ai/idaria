@@ -36,6 +36,7 @@ import type { Capability, GrantStore, Principal } from '@idaria/channel-sdk';
 import type {
   AttachmentBindingStore,
   AttachmentScopeBinding,
+  AttachmentUploadFacts,
 } from '@idaria/orchestrator';
 
 export class GrantStoreNotReadyError extends Error {
@@ -104,8 +105,12 @@ export function createLateBoundAttachmentBindingStore(
     async get(storageKey: string): Promise<AttachmentScopeBinding | undefined> {
       return target().get(storageKey);
     },
-    async bindIfAbsent(storageKey: string, binding: AttachmentScopeBinding): Promise<void> {
-      return target().bindIfAbsent(storageKey, binding);
+    async bindIfAbsent(
+      storageKey: string,
+      binding: AttachmentScopeBinding,
+      upload?: AttachmentUploadFacts,
+    ): Promise<void> {
+      return target().bindIfAbsent(storageKey, binding, upload);
     },
   };
 }

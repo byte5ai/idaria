@@ -92,7 +92,7 @@ export interface PluginTableCount {
   readonly withdrawn?: boolean;
 }
 
-/** A count (or a unique-index check) of the plan that failed. */
+/** A count of the plan that failed. */
 export interface PluginCountFailure {
   readonly pluginId: string;
   readonly table: string;
@@ -108,6 +108,11 @@ export interface PluginDataPlan {
   readonly freeText: readonly FreeTextNote[];
   /** Counts that failed (`plugin_count_failed`); the delete still runs. */
   readonly countFailures: readonly PluginCountFailure[];
+  /** Plugins whose current declaration is not stored yet (the write is kept
+   *  or failed, `personDataDeclarationStore.ts`): the plan used what is
+   *  stored for them, which may be older or missing
+   *  (`plugin_data_declarations_pending`). */
+  readonly pendingDeclarations: readonly string[];
 }
 
 export interface PluginDataOutcome {
@@ -286,26 +291,29 @@ async function countRows(
 }
 
 /** Whether two of this run's rows would collide on a unique index once they
- *  carry the same pseudonym (ADR 0426 D1). A failed check is reported and
- *  does not skip the table: the delete then names the table if it collides. */
+ *  carry the same pseudonym (ADR 0426 D1). A check that fails (a timeout, a
+ *  privilege) answers `failed`: the table is then not run, because a collision
+ *  nobody ruled out would fail the statement with 23505 and roll back the
+ *  whole plugin layer, every other plugin's table with it. */
 async function uniqueConflict(
   client: PoolClient,
   target: PluginTableTarget,
   sets: PersonValueSets,
-  failure: (sqlState: string) => void,
-): Promise<boolean> {
+): Promise<'clear' | 'conflict' | 'failed'> {
   for (const risk of target.uniqueChecks) {
     const statement = uniqueConflictStatement(target, target.person, sets, risk);
     if (!statement) continue;
     const result = await readInSavepoint<{ conflict: boolean }>(client, target, statement);
-    if ('sqlState' in result) {
-      failure(result.sqlState);
-      return false;
-    }
-    if (result.rows[0]?.conflict === true) return true;
+    if ('sqlState' in result) return 'failed';
+    if (result.rows[0]?.conflict === true) return 'conflict';
   }
-  return false;
+  return 'clear';
 }
+
+const UNIQUE_CHECK_UNREACHABLE = {
+  conflict: 'set_unique_conflict',
+  failed: 'unique_check_failed',
+} as const;
 
 export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginPersonDataLayer {
   const log = deps.log ?? ((m: string) => console.log(m));
@@ -331,17 +339,14 @@ export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginP
         const unreachable: UnreachableTable[] = [...reach.unreachable];
         const countFailures: PluginCountFailure[] = [];
         for (const target of reach.targets) {
-          // One entry per table, the first failure (unique check or count).
-          let failed = false;
-          const failure = (sqlState: string): void => {
-            if (failed) return;
-            failed = true;
-            countFailures.push({ pluginId: target.pluginId, table: target.table, sqlStateClass: sqlStateClass(sqlState) });
-          };
-          if (await uniqueConflict(client, target, sets, failure)) {
-            unreachable.push({ pluginId: target.pluginId, table: target.table, reason: 'set_unique_conflict' });
+          const unique = await uniqueConflict(client, target, sets);
+          if (unique !== 'clear') {
+            unreachable.push({ pluginId: target.pluginId, table: target.table, reason: UNIQUE_CHECK_UNREACHABLE[unique] });
             continue;
           }
+          const failure = (sqlState: string): void => {
+            countFailures.push({ pluginId: target.pluginId, table: target.table, sqlStateClass: sqlStateClass(sqlState) });
+          };
           targets.push(target);
           counts.push({
             pluginId: target.pluginId,
@@ -352,7 +357,7 @@ export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginP
           });
         }
         await client.query('COMMIT');
-        return { ...reach, targets, unreachable, counts, countFailures };
+        return { ...reach, targets, unreachable, counts, countFailures, pendingDeclarations: stored.pending ?? [] };
       } catch (err) {
         await client.query('ROLLBACK').catch(() => undefined);
         throw err;

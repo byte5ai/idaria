@@ -118,6 +118,17 @@ export class DiscretionStore implements DiscretionPort {
     return declared && Object.values(declared).includes('write') ? 'write' : 'unknown';
   }
 
+  /**
+   * ADR-0431 — does this plugin's manifest declare a tool with
+   * `side_effects: write`? Per plugin, from the manifest only. A plugin that
+   * declares nothing, or is not in the catalog, does not count: the member
+   * keeps every label its lead carried (the stricter rule).
+   */
+  pluginMayWrite(system: string): boolean {
+    const declared = this.declaredEffects?.(system);
+    return declared !== undefined && Object.values(declared).includes('write');
+  }
+
   private get pool(): Pool | undefined {
     return typeof this.poolRef === 'function' ? this.poolRef() : this.poolRef;
   }

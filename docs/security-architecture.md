@@ -1535,6 +1535,18 @@ of the turn carries all of it.
 | Memory write | another conversation's knowledge only into a tier whose readers may all know it (members: the owners; context-bound: the room; else the agent's memory, readers unknown, which only the turn's own conversation may enter). Notes keep the union of their writers' labels by canonical physical path, stored before the content (no labels, no write); directory renames and deletes take the labels along; session transcripts keep every turn's labels; memorables (auto-promotion, MCP→KG ingestion, durable rules) keep them too; reading, recalling or replaying them (verifier re-entry) adds them back. The members index is kept out of the label layer (read for every room) | `guardMemoryEgress`, `LabelledMemoryStore`, `maybePromoteTurn` |
 | Write to an integration | its declared readership (`integration_readerships`) covers every label; undeclared integrations get nothing from foreign contexts, restricted sources or classified fields. Effect of a tool: `write` (manifest `capabilities[].side_effects: write`, `writeCapabilities`, MCP without `readOnlyHint`) is checked against every label; `read`/`none` is not checked; a tool that declared nothing is `unknown` and checked like a write, against every label (since the contract step, S3b). A tool whose input and output leave the instance only with the answer (Office `create_xlsx`/`create_docx`) declares `none`: the answer's people egress gates its file (#2338, ADR-0298). Diagrams declares its effect at activation (`ToolRegistrationOptions.sideEffects`, ADR-0299): `none` only while its Kroki endpoint is internal (private address or name, or the setup field `kroki_internal`; never `kroki.io`), else checked like a write, since the source and chart data go to Kroki. A streamed tool output goes out live only while the egress check, with the labels collected so far, would let the answer through; otherwise it is held, and a withheld answer never sends it (#2342, ADR-0316) | `guardIntegrationEgress`, before the call runs |
 
+**Exception for a writing team member (ADR-0431, owner decision).** In a team
+consultation (ADR-0387) a member whose plugin declares a tool with `side_effects: write`
+starts its run with the lead's labels minus the `context` labels of other conversations
+the lead recalled; it is still asked with the lead's wording. The inbound check reads
+the lead's full set first (every reader of the room may know it), `source` and
+`classification` labels stay, and whatever the member's run stores keeps the dropped
+labels (`keptLabels`). The broker audits the dropped label ids with the marker
+`write_member_current_conversation`. Accepted residual risk: knowledge the lead recalled
+from another conversation can be written into an integration whose readers are wider
+than that conversation's; bounded by the inbound check and, for CRM writes, by the
+preview the person confirms (ADR-0421).
+
 A refused flow is never redacted afterwards. The agent gets a structured refusal;
 at disclosure level `none` a consultation is regenerated without memory and without
 tools (so no write runs twice) so the visible answer does not reveal that something
@@ -1696,6 +1708,59 @@ moderate); those rules are unchanged.
   list a person's channel identities names the layer `direct_sends` as unsupported. Update rule U1: a version that newly declares
   `direct_messages` or a channel needs the update confirmation; the grant narrows to what the
   installed version declares and is deleted on uninstall.
+
+### A plugin tool reads the bound uploads of its turn, never a key (ADR-0415)
+
+`turnUploads@1` (`src/turnUploads/`) hands a plugin's code the bytes of a file a person just sent
+an agent that holds the plugin, so the plugin can pass it to the system it connects.
+
+- **Reach from the kernel's record.** Readable only inside an OPEN agent turn the kernel opened
+  for a person in a channel (`AgentTurnIdentity.uploadTurn`: channel identity minted by the
+  dispatcher, not unattended, no consultation, no engine turn), whose agent holds the plugin, with
+  no kernel code acting for another agent; never from the plugin-visible turn scope. The facts are
+  recorded only for a turn the kernel attested for its room and channel user
+  (`attestedChannelTurn.ts`, a module-private store no plugin can enter through a global key):
+  the dispatcher's, or one a channel plugin states for its own channel
+  through `chatAgent@1` — channel kind, origin type and the channel named by the scope's leading
+  segment (`teams-…`, `slack:…`, `<channel>::…`) must all be its own; a scope naming no channel
+  (`personal:`, `group:`, an opaque id) attests nothing. Every other plugin-stated turn runs with the attestation cleared, so a
+  plugin cannot start a "person turn" of its own, also not from inside a real one.
+- **What is readable.** The sender's live uploads of the same conversation that came with this
+  turn's message, answered a message this plugin delivered through this agent in the same
+  channel conversation (send log of ADR-0420; message ids repeat across conversations), or fall
+  in the operator's window (`turn_upload_window_minutes`, default 0). Never bound before the
+  plugin's assignment to the agent, never released, never past a retention. Everything else is
+  `not_found`, decided before size and type so no answer describes a foreign upload.
+- **Handles, not keys.** The plugin sees an opaque `uploadId`, a cleaned file name (no path, no
+  control or bidi characters, 120 characters), the stated type, size and time. The bytes are
+  checked against the manifest (`permissions.turn_uploads`, ≤ 25 MiB) and known signatures
+  (`media_type_mismatch`). A read writes the first-read mark and an audit row (plugin, agent,
+  conversation, sender, handle, SHA-256, size, type, extension) before the bytes leave; an audit
+  that fails withholds them. That the bytes reach no model, log or memory is a rule for plugin
+  code (boilerplate checklist), not enforced by the kernel.
+- **Retention.** `release` and the hourly sweep mark the binding released (unreadable for every
+  reader, `read_attachment` included) and delete the object. A failed delete leaves
+  `object_deleted_at` unset and the sweep deletes again. A plugin-read upload ends 14 days
+  (`PLUGIN_READ_RETENTION_DAYS`) after the first read; `chat_upload_retention_days` (unset by
+  default) ends every binding. `release` and `list` reach only uploads of a declared type within the
+  plugin's size limit (a plugin cannot delete what it may not read). Bindings and audit rows go
+  with the person in the user purge (`turnUploads`), found by `sender_principal`.
+- **Kernel-held name.** Reserved before any plugin activates, like `operatorDirectSend@1`.
+- **Related hardening (ADR-0178).** `render_diagram` reads a brand-asset key only when the kernel's
+  `attachmentKeyCheck` confirms it as an upload of the conversation the kernel recorded for the
+  open turn (a plugin-made scope naming another room reads nothing); the attachment reader's
+  `readByUrl` refuses URLs of the instance's own object store and non-HTTP URLs, and follows
+  redirects by hand (at most 5), refusing any hop into the own store or to an internal host
+  (`urlNamesInternalHost`, the C13 predicate, literal host only). Both service names are reserved
+  for the kernel. A released or expired binding is refused on every read.
+- **Accepted residual risks.** The conversation principal carries no channel kind (ADR-0032), so
+  two channels with the same raw user id share it; channel adapters are first-party. A channel
+  that re-stores a quoted file under a new key makes the quoting person its sender (adapters must
+  reuse the key). The bytes rule for plugin code is a review rule (ADR-0411). The user purge
+  reaches no binding without a recorded sender: those written before migration 0148 and those of
+  turns without upload facts (web chat, consultation); they end with their chat (ADR-0310) or
+  `chat_upload_retention_days`. The redirect check of `readByUrl` does not resolve DNS: a public
+  name that resolves to an internal address is followed (the first URL is the channel's, as before).
 
 ### A plugin's MCP grant names tools; a server can be reserved for plugins (ADR-0418)
 
@@ -8242,7 +8307,8 @@ be a `ws://` URL on exactly the deployments that declared HTTPS.
 
 ## 10q. Danger-Zone memory purge: complete, previewed, attributed (#1333–#1336)
 
-The memory purge (`/api/v1/admin/memory/purge`, page `/admin/danger-zone`) is
+The memory purge (`/api/v1/admin/memory/purge`; in the admin UI the section
+"memory purge" on the Storage page, `/system/storage#memory-purge`) is
 the operator's tool for erasure requests, so it has to delete what it says and
 leave a record of who did it.
 
@@ -9093,7 +9159,58 @@ word, so a plugin that passes foreign text still breaks the rule; review and a m
 plugin are the check. Residual: the role-source aggregation in `@idaria/channel-sdk`
 (`safeRolesFor`) still quotes a throwing source.
 
-## 10zg. The user purge runs SQL from plugin declarations (ADR-0426, 2026-12-08)
+## 10zg. A workflow step is no agent tool: `conductor_only` (ADR-0423, 2026-12-08)
+
+A capability that declares `conductor_only: true` (with `deterministic_action: true`, never with
+`canvas_output: true`; anything else fails the activation) runs only as the action of a Conductor
+step. The kernel decides it from its own facts, never from what the plugin passes:
+
+- **Registry.** The flag is stamped from the INSTALLED manifest of the registering plugin on
+  `register` and `registerHandler`. `NativeToolRegistry.get`, `has`, `list`, `listEntries`,
+  `listWithHandler`, `getDomain` and `getAgentId` do not return such a tool, so agent hydration,
+  the model's tool loop (unknown tool), helpers (`holdsNativeTool` is false), trigger data
+  actions, tool servers (public MCP, CLI loopback), setup option resolvers and the canvas action
+  path find nothing. Only the run executor's `getAction` finds it.
+- **Handler gate.** The stored handler is `conductorOnlyHandler`: it runs the plugin's code only
+  inside the Conductor action scope of this action id of the declaring plugin (`runId`,
+  `stepId`, `actionId`, `declaringPluginId`, opened by `realStepEffects.ts`). The scope ends when
+  the step settles (timeout included) and every turn entry (`Orchestrator.chat`/`chatStream`,
+  the CLI runtime) clears it. A refusal here is a kernel defect and logged as an error each time.
+- **Explicit refusals.** `ctx.tools.invoke` throws `ToolInvokePermissionError` with `code:
+  'conductor_only'` ahead of every grant (owning plugin and running action step included); the
+  canvas action path answers as for an unknown id; the Builder preview offers such a tool to no
+  model and refuses the direct run. Each refusal writes one `[security-audit] conductor-only`
+  line (tool, owning plugin, route, caller; never the input), folded per tool, route and caller
+  for an hour.
+- **Update.** A version that drops the flag (or the tool) needs the update confirmation
+  (`removes_conductor_only`, with the tools and the agents holding the plugin). Package upload and
+  Hub install/update share the ingest and ask there (inactive and errored installed plugins
+  included). The bundled reconcile at boot asks no one yet (follow-up PR).
+- **The scope has no global key.** The action scope is a module-private `AsyncLocalStorage` of
+  `@idaria/orchestrator` (not a `Symbol.for` store), and opening one is not in the package index
+  (the run executor imports the module itself). This is no hard boundary: an uploaded plugin
+  resolves `@idaria/orchestrator` to the kernel's module instance and can import the module.
+  ADR-0423 holds anyway (no dispatcher gets a `conductor_only` handler), but such code can forge
+  the `runId`/`stepId` ADR-0420 services read, as before this change; a boot-time handle is a
+  follow-up issue. Plugins get the
+  `deterministicActionRegistry` service as a read-only view (`has`, `list`): who declared an
+  action decides which plugin's tool a step runs. An invalid `conductor_only` declaration
+  refuses the plugin context, so every runtime (tool, channel) fails closed.
+- **Refusal lines** are written where a route answers: `tools_invoke`, `canvas_action`,
+  `builder_preview`, `model_loop` (unknown tool in the agent's loop), `tool_server` (public MCP,
+  CLI loopback) and `handler_gate`. Routes that only list tools (hydration, helpers, trigger data
+  actions, setup resolvers) do not see the tool and write no line.
+- **Two plugins declare the same action id:** the step runs nothing (`declaringPlugin` is
+  ambiguous), flagged or not.
+- **Residual risks.** On an older kernel the property is silent: the plugin's `compat` minimum and
+  its own refusal cover that. A person's text can reach an action's input through a workflow the
+  operator built that way. A plugin's other code can call the logic behind its own action
+  directly; that is a review rule (boilerplate checklist). Code in the process that imports the
+  scope module can open an action scope (see above). A plugin that registers the
+  name of a hidden `conductor_only` tool gets "duplicate native-tool name", which reveals that
+  the name is taken (no takeover: the name stays the declaring plugin's).
+
+## 10zh. The user purge runs SQL from plugin declarations (ADR-0426, 2026-12-08)
 
 The user purge (ADR-0186) reaches plugin data through `permissions.sql.tables` and
 `permissions.memory.person_paths`. The kernel builds `SELECT count`, `DELETE` and `UPDATE`
@@ -9113,14 +9230,21 @@ installed any more (ADR-0425). The rules that keep that text from becoming code:
 - **Re-validation at purge time.** A stored declaration is data, not code. Every purge reads it
   again through the shape reader; one that no longer passes is skipped and reported as
   `plugin_data_unreachable` (`invalid_declaration`). The same goes for a stored name that is a
-  kernel relation, a table claimed by more than one plugin (`contested`) and a column that is
+  kernel relation, a row of a version without database access (`sql_not_declared`), a table
+  claimed with person keys by more than one plugin (`contested`; `person: none` claims nothing)
+  and a column that is
   missing or has the wrong type, a key on json without a path or on an array column, a `set`
   longer than a `varchar(n)` (`set_too_long`) and a `set` a unique index cannot take
-  (`set_unique_conflict`). A stored schema other than the plugin's own (ADR-0166) is
+  (`set_unique_conflict`). A unique-index check of the plan that fails (timeout, privilege)
+  skips its table (`unique_check_failed`) instead of risking a 23505 that rolls back the whole
+  layer. A stored schema other than the plugin's own (ADR-0166) is
   `invalid_declaration`. Memory paths are re-checked as well: the first segment must be
   a tree a plugin may own (ADR-0256), and an identity value that is no plain path segment
   (`/`, `\`, `.`, `..`, control characters) is skipped.
-- **Refusals at activation.** A kernel table (`KERNEL_SQL_RELATIONS`, including the plugin-owned
+- **Refusals at activation.** `sql.tables` from a plugin that neither declares database access
+  (`permissions.sql`, ADR-0050) nor owns its database (ADR-0166) (`sql_not_declared`): the
+  kernel runs the statements under its own role, so the declaration must not reach further
+  than the plugin's own access. A kernel table (`KERNEL_SQL_RELATIONS`, including the plugin-owned
   kernel tables the kernel declares itself), a name under another plugin's `plg_` prefix —
   also a longer prefix that starts with the plugin's own (`plg_acme_tool_x_…` is
   `@acme/tool-x`'s, not `@acme/tool`'s; at plan time `contested`) — a
@@ -9159,9 +9283,12 @@ installed any more (ADR-0425). The rules that keep that text from becoming code:
 **Residual risks (accepted in ADR-0426).**
 
 1. A manifest can name a table outside every `plg_` prefix that is not its own. The purge then
-   deletes or anonymises the purged person's rows there. Kernel relations and tables with other
-   evidence are refused or `contested`; plugin code already holds the pool (ADR-0411), so the
-   declaration adds no power, only a path through the purge.
+   deletes or anonymises the purged person's rows there, under the kernel's role. Only a
+   plugin that declares database access (`permissions.sql`) or owns its database may declare
+   tables (`sql_not_declared` otherwise); such a plugin already reaches those tables with its
+   own SQL access (ADR-0411), so the declaration gives it no table it could not already write,
+   only a path through the purge. Kernel relations and tables with other evidence are refused
+   or `contested`.
 2. A table a plugin creates at runtime outside its prefix is unattributed until the plugin
    declares it. A plugin that declares nothing is only named in the preview
    (`plugin_data_undeclared`), its data is not reached. A table its applied migrations create
