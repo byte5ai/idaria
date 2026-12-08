@@ -7,6 +7,7 @@ Proposed
 - **Date:** 2026-12-08
 - **Deciders:** Marcel Wege (owner decisions of 2026-12-08 on the UX concept: catalog only on
   the Hub, "take nothing into the core"; manual URL entry when the Hub cannot be reached)
+- **Supersedes:** none
 - **Extends:** [ADR-0365](0365-public-registry-default-is-registry-idaria-ai.md),
   [ADR-0125](0125-conductor-action-steps-flat-ids-in-the-operator-trust-class.md),
   [ADR-0238](0238-agent-canvas-writes-configuration-explicitly.md); applies the consent rule
@@ -66,32 +67,35 @@ direct workflow actions.
   has configured, whose default is `registry.idaria.ai` (ADR-0365). It is not one of the
   operator's MCP registries. There is no new environment variable.
 - **Only the Hub vouches.** An entry counts as a catalog entry in the sense of this record,
-  and can be shown as checked or as the vendor's, only when it comes from
-  `registry.idaria.ai`. An entry from another configured registry is listed like a registry
-  hit ("not from the vendor").
+  and can be shown as checked or as the vendor's, only when it comes from the Hub. That is
+  decided on the canonical registry URL, `https://registry.idaria.ai`. A registry configured
+  as `hub.idaria.ai`, the alias ADR-0365 keeps for older instances, is the same source and is
+  read as the canonical one. An entry from any other configured registry is listed like a
+  registry hit ("not from the vendor").
 - **Not in the core.** No catalog file is part of the kernel image or the repository, and the
   kernel persists none. It fetches the document with the guarded registry client (timeout,
   size bound, outbound host rule). An entry is added or corrected by publishing to the Hub,
   without a kernel release.
 - **Format.** The registry format the kernel already reads, `{ "servers": [...] }` with
-  entries in `server.json` shape (`name`, `description`, `version`, `remotes`), plus a
-  `catalog` object per entry. It states:
+  entries in `server.json` shape (`name`, `title`, `description`, `version`, `remotes`),
+  plus `catalog_version` on the document and a `catalog` object per entry:
 
-| Statement | Meaning |
+| Key | Meaning |
 |---|---|
-| catalog id | stable id of the service (`pleo`); what plugins and settings refer to as `catalog_id` |
-| aliases | names an operator or the builder may use for the service |
-| vendor verified | the Hub's maintainers confirmed that the vendor operates this endpoint |
-| sign-in | how the server is signed in to, and for OAuth the expected issuer |
-| recommended delegation | `service` or `per_user` |
-| recommended access | whether the server should be connected for plugins only (below) |
-| tools reading, tools writing | the server's tools by effect, as reviewed for the entry. A tool the entry does not list counts as writing |
-| test tools | reading tools the connection test calls |
-| plugin | the id of the plugin built for this server, if there is one |
+| `catalog_version` (document) | the version of this format, `1`. A document with another or no version is not read (`catalog_unavailable`) |
+| `catalog.id` | stable id of the service (`pleo`); what plugins and settings refer to as `catalog_id` |
+| `catalog.aliases` | names an operator or the builder may use for the service |
+| `catalog.vendor`, `catalog.vendor_verified` | the vendor's name, and whether the Hub's maintainers confirmed that the vendor operates this endpoint |
+| `catalog.auth` | `{ kind: "oauth", issuer }` or `{ kind: "none" }`; the issuer is the authorization server the entry expects |
+| `catalog.recommended_delegation` | `service` or `per_user` |
+| `catalog.recommended_access` | `plugin_only` or `open` (below) |
+| `catalog.tools.read`, `catalog.tools.write` | the server's tools by effect, as reviewed for the entry. A tool the entry does not list counts as writing |
+| `catalog.test_tools` | tools the connection test may call; each must also be in `tools.read` |
+| `catalog.plugin` | the id of the plugin built for this server, or `null` |
 
-  The key names are those of the Hub's catalog schema; this record binds what an entry
-  states. An entry whose `catalog` object does not parse is dropped, never completed from
-  defaults.
+  Every entry is untrusted input. An entry whose `catalog` object does not parse in full is
+  dropped, never completed from defaults; only a Streamable-HTTP remote on a public https
+  host qualifies.
 - **When the Hub cannot be reached,** the kernel reports the catalog as unavailable
   (`catalog_unavailable`, or `no_catalog_source` when no registry is configured). The
   wizard then offers what exists today, entering the server's URL by hand, and says that the
@@ -100,13 +104,12 @@ direct workflow actions.
 
 ### The server's metadata is checked before an entry is shown as checked
 
-For an entry with `auth: oauth` the kernel reads, through the outbound rules for operator
+For an entry with `catalog.auth.kind: "oauth"` the kernel reads, through the outbound rules for operator
 targets ([ADR-0139](0139-mcp-operator-targets-outbound-host-rule-and-stdio-switch.md)), the
 protected-resource metadata of the endpoint (RFC 9728) and the metadata of the authorization
 server it names (RFC 8414). The entry passes when the `resource` is the catalog's endpoint,
 the authorization server is the issuer the entry expects and is readable, it supports PKCE
-with S256, and a client can
-be obtained (a client-id metadata document,
+with S256, and a client can be obtained (a client-id metadata document,
 [ADR-0007](0007-mcp-client-id-metadata-documents.md), or advertised registration). The
 check registers nothing and stores nothing at the provider (ADR-0208).
 
@@ -132,7 +135,8 @@ a hit from an operator's registry ("not from the vendor"), and an address typed 
   ([ADR-0398](0398-the-operator-ui-shows-microsoft-features-only-where-the-kernel-reports-them.md)).
 - A plugin declares what it needs in `manifest.yaml`:
   `mcp_dependencies: [{ catalog_id: pleo, tools: [...] }]`, which presupposes
-  `permissions.mcp`. The loader validates it and the install step shows it. An installed plugin with an unmet dependency produces the same card.
+  `permissions.mcp`. The loader validates it and the install step shows it. An installed
+  plugin with an unmet dependency produces the same card.
 - Without a catalog hit the search falls back to the operator's registries, marked as above,
   or to entering an address.
 
@@ -141,7 +145,7 @@ a hit from an operator's registry ("not from the vendor"), and an address typed 
 | # | Step | What happens |
 |---|---|---|
 | 1 | Service | the endpoint, prefilled from the entry, and the result of the metadata check |
-| 2 | Sign in | the delegation, prefilled from `recommendedDelegation`. Choosing the shared sign-in ("service") states what it affects and sends `confirm: true` ([ADR-0208](0208-mcp-service-delegation-is-confirmed-audited-and-status-reads-register-nothing.md)). OAuth runs by link and only its starter completes it ([ADR-0175](0175-mcp-oauth-callback-completes-only-for-the-starter.md)); the token state is shown ([ADR-0168](0168-mcp-oauth-token-lifecycle-invalidation-marks-and-revoke-on-disconnect.md)) |
+| 2 | Sign in | the delegation, prefilled from `recommended_delegation`. Choosing the shared sign-in ("service") states what it affects and sends `confirm: true` ([ADR-0208](0208-mcp-service-delegation-is-confirmed-audited-and-status-reads-register-nothing.md)). OAuth runs by link and only its starter completes it ([ADR-0175](0175-mcp-oauth-callback-completes-only-for-the-starter.md)); the token state is shown ([ADR-0168](0168-mcp-oauth-token-lifecycle-invalidation-marks-and-revoke-on-disconnect.md)) |
 | 3 | Test | `tools/list`, then the entry's test tools, through the wizard's own test route (below). The outcome is read from the typed status, never from the text ([ADR-0206](0206-unattended-mcp-callers-get-typed-outcomes-and-start-no-interaction.md)) |
 | 4 | Grant | the plugin and the list of tools it gets (below). No agent, no direct workflow action |
 | 5 | Continue to the workflow | the server is written into the plugin's setting (below) and the workflow template opens |
@@ -150,52 +154,83 @@ The wizard is a surface over kernel routes. The checks, the creation from an ent
 and the grant rules below are enforced by those routes, so an API client gets the same
 refusals.
 
-**The test route only reads.** The wizard tests through a route of its own. It lists the
-server's tools and calls a tool only when the server's catalog entry, from
-`registry.idaria.ai`, names it as a reading test tool. Every other tool is refused before
-anything is sent, and so is every tool call on a server without such an entry, or when the
-entry cannot be read at the time of the call: such a server gets `tools/list` only. The
-route fails closed and works on a `plugin_only` server. The operator's general test call in
-the Control Center is a separate surface and keeps its rule (operator trust class).
+**The test route only reads.** The wizard tests through a route of its own,
+`POST /api/v1/operator/mcp-servers/:id/catalog-test` with `{ toolName, args? }`. It calls a
+tool only when the server was created from a catalog entry, that entry can be read from the
+Hub at the time of the call, and the entry names the tool both in `test_tools` and in
+`tools.read`. Everything else is refused before anything is sent to the server:
 
-The wizard is also the target of "reconnect" from a workflow
-incident with an authorization cause (ADR-0419), entering at step 2. A run nobody watches
-still starts no sign-in (ADR-0206).
+| Refusal | Status | Code |
+|---|---|---|
+| the tool is not a reading test tool of the entry | 403 | `not_a_catalog_test_tool` |
+| the server was not created from a catalog entry | 409 | `mcp_server_not_from_catalog` |
+| the entry is no longer in the catalog | 404 | `catalog_entry_not_found` |
+| the catalog cannot be read, or no registry is configured | 503 | `catalog_unavailable`, `no_catalog_source` |
+| the server's endpoint is no longer the entry's | 409 | `mcp_server_endpoint_mismatch` |
+| the server is disabled | 409 | `mcp_server_disabled` |
+| unknown server, malformed tool name | 404, 400 | `mcp_server_not_found`, `invalid_tool_name` |
+
+A call that was sent answers 200 with the typed `status` of ADR-0206, whatever the tool
+said. A server without an entry gets `tools/list` only, through the existing discovery. The
+route works on a `plugin_only` server. Creating a server from an entry whose metadata check
+is not `verified` is refused earlier, by `POST …/mcp-servers/from-catalog`
+(409 `catalog_entry_not_verified`), so the test route never runs against such a server. The
+operator's general test call in the Control Center is a separate surface and keeps its rule
+(operator trust class).
+
+The wizard is also the target of "reconnect" from a workflow incident with an authorization
+cause (ADR-0419), entering at step 2. A run nobody watches still starts no sign-in
+(ADR-0206).
 
 ### A plugin is granted named tools; the server is closed to everything else
 
 - **The grant names tools.** A plugin's MCP grant carries a tool list
-  (`plugin_mcp_grants.tools`, core migration 0141). `ctx.mcp` lists and calls only those
-  tools on that server; another tool is refused before anything is sent. A granted tool must
-  be one the server was found to offer and, where the plugin declares the dependency, one
-  listed in its `mcp_dependencies`: consent never exceeds the declaration, as for kernel
-  capabilities (ADR-0407). Each change is written to the admin audit.
+  (`plugin_mcp_grants.tools`). `ctx.mcp` lists and calls only those tools on that server;
+  another tool is refused before anything is sent. A granted tool must be one the server was
+  found to offer.
+- **On a `plugin_only` server the declaration is mandatory.** There a plugin is granted only
+  tools it lists in `mcp_dependencies` for the server's catalog entry. A plugin without that
+  declaration gets no grant on such a server, and a server-wide grant is not valid there.
+  Consent never exceeds the declaration, as for kernel capabilities (ADR-0407).
+- **One consent surface.** The operator answers where every other plugin grant is answered,
+  `GET|PUT /api/v1/admin/runtime/installed/:id/grants` (ADR-0407). The view shows the
+  declared dependencies and the granted tools per server; `missing[]` names each declared
+  tool that is not granted. A missing tool grant does not fail the activation: the tool is
+  refused when it is used. Each change writes the `plugin.grants_change` audit row with the
+  tool lists before and after.
+- **An update cannot keep what it no longer declares.** When a package of the plugin is
+  ingested, the kernel removes from its grants every tool the new version does not declare,
+  before the version is swapped in, as it does for kernel capabilities. A grant left without
+  a tool is deleted.
 - **Plugins only.** A server may be marked `plugin_only` (`mcp_servers.plugin_only`); the
-  wizard sets it when it connects a server for a plugin. The mark bites in four places, each
-  failing closed:
+  wizard sets it when it connects a server for a plugin. The refusal for agents sits in the
+  grant store and the grant policy (`mcpGrantPolicy`), not in single routes, so every way of
+  writing or using an agent grant meets it. It bites in five places, each failing closed:
 
-| Caller | Ordinary server | `plugin_only` server |
+| Where | Ordinary server | `plugin_only` server |
 |---|---|---|
-| agent, helper, skill | as before | the grant is refused (`mcp_server_plugin_only`), the tools are not hydrated, and the runtime guard refuses a call |
-| workflow action `mcp:<serverId>:<toolName>` | as before (`service` only) | absent from the action catalog and refused by the invoker, also under `service` |
-| plugin with a tool list | the listed tools | the listed tools |
-| plugin with a server-wide grant | every tool, as before | refused |
-| wizard test route | reading test tools of the entry only | the same |
-| operator test call (Control Center) | as before | allowed |
+| writing an agent, helper or skill grant | as before | refused (`mcp_server_plugin_only`) |
+| hydrating an agent's tools | as before | the server's tools are left out |
+| the runtime guard of a call | as before | refuses a call that is not a plugin's |
+| the workflow action catalog | `service` servers | the server is absent, also under `service` |
+| the workflow action invoker (`mcp:<serverId>:<toolName>`) | `service` servers | refused, also under `service` |
 
-  Catalog and runtime agree, as ADR-0125 requires. Switching a server to `plugin_only` is
-  refused with 409 while agents hold grants on it, and the answer names them. Every switch
-  is audited.
+  What still reaches such a server: a plugin with a tool list (the listed tools), the
+  wizard's test route (the entry's reading test tools) and the operator's test call in the
+  Control Center. Catalog and runtime agree, as ADR-0125 requires.
+- **Switching to `plugin_only` needs a clean server.** It is refused with 409
+  (`mcp_server_has_other_holders`) while agents hold grants on the server or a published
+  workflow has a step `mcp:<serverId>:*`; the answer names the agents and the workflows.
+  Every switch is audited.
 - **Reach through the plugin stays.** An agent that holds the plugin's tools, or a workflow
   that runs the plugin's actions, reaches the server through the plugin's code and its
   granted tools. That is the intended path: the plugin's deterministic code decides what is
   sent, not a model and not a hand-wired step.
 - **Existing grants.** A server-wide grant (no tool list) keeps its meaning, every tool, on
-  an ordinary server and behind the existing confirmation. On a `plugin_only` server it is
-  not valid.
+  an ordinary server and behind the existing confirmation.
 
-This closes gap L14 of the plan for the first production workflow: the shared sign-in at the
-remote service belongs to one plugin's declared tools.
+With this, a shared sign-in at a remote service that was made for one plugin belongs to that
+plugin's declared tools.
 
 ### A plugin setting can be an MCP server
 
@@ -221,22 +256,31 @@ nothing: a plugin reaches the server only with the grant above.
   fetched over TLS and is not signed. The metadata check, the operator's own sign-in at the
   vendor and the read-only test bound the damage of a wrong entry; they do not prevent it.
 - 🔴 **Bad:** The catalog is curated by hand and goes stale when a vendor changes its
-  server. A stale test tool fails in the test; a tool the vendor adds counts as writing and
-  is not grantable until the plugin declares it.
+  server. A stale test tool fails in the test. A tool the vendor adds counts as writing, and
+  on a `plugin_only` server no plugin can be granted it until a version of the plugin
+  declares it in `mcp_dependencies`.
+- 🔴 **Bad (residual, [ADR-0411](0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md)):**
+  The tool list and the `plugin_only` mark are in-process checks. They keep honest code
+  inside what it declared; they do not hold against a malicious plugin, which runs in the
+  kernel process and can reach the stored token or open its own connection. Installing a
+  plugin remains the trust decision.
 - 🔴 **Bad:** "Reading" is the catalog's statement about a tool. A test tool the entry
   wrongly lists as reading would be called by the test.
 - 🔴 **Bad:** Without the Hub there is no recognition and no "checked" mark, only the manual
   path. An air-gapped instance has exactly that.
 - 🔴 **Bad:** A `plugin_only` server cannot serve an agent directly. An operator who wants
   both lifts the mark for the whole server, or connects the service a second time.
-- 🔴 **Bad:** The plugin grant has two shapes for a while (server-wide for old grants, by
-  tool for declared dependencies).
+- 🔴 **Bad:** The plugin grant has two shapes (server-wide on ordinary servers, by tool
+  wherever a list is given and always on `plugin_only` servers).
+- 🔴 **Bad:** The test route depends on the Hub at the time of the call. With the Hub down a
+  connected server cannot be tested through the wizard.
 - ⚪ **Neutral:** Follow-up work: the catalog document and its first entry in the Hub
-  repository (`idaria-hub`), the catalog and check routes (`GET /mcp-catalog`,
-  `GET /mcp-catalog/:catalogId/verify`, `POST /mcp-servers/from-catalog`, the test route,
-  `PUT /mcp-servers/:id/plugin-only`), core migration 0141, `mcp_dependencies` and
-  `mcp_server` in the manifest contract, and the card, the wizard and the setting's picker
-  in `idaria-admin`.
+  repository (`idaria-hub`), the operator routes under `/api/v1/operator` (`GET /mcp-catalog`,
+  `GET /mcp-catalog/:catalogId/verify`, `POST /mcp-servers/from-catalog`,
+  `POST /mcp-servers/:id/catalog-test`, `PUT /mcp-servers/:id/plugin-only`), the tool lists
+  on the grants surface and in the ingest clean-up, `mcp_dependencies` and `mcp_server` in
+  the manifest contract, and the card, the wizard and the setting's picker in
+  `idaria-admin`. Reserved migration: Core 0141 (catalog id, `plugin_only`, grant tool list).
 
 ## Pros and Cons of the Options
 
@@ -284,8 +328,8 @@ nothing: a plugin reaches the server only with the grant above.
   it for plugins.
 - In work, referenced only: ADR-0419 (workflow incident and its causes, on the branch of the
   failure-alert change) and ADR-0420 (an operator process lets an agent write to directory
-  people, #2567). The display of a workflow that
-  uses such a plugin is [ADR-0417](0417-a-workflow-shows-its-steps-phases-and-typed-action-results.md).
+  people, #2567). The display of a workflow that uses such a plugin is
+  [ADR-0417](0417-a-workflow-shows-its-steps-phases-and-typed-action-results.md).
 - Drift noted while writing: the server-wide plugin MCP grant of migration
   `0012_plugin_mcp_grants.sql` had no record; this one states its rule and narrows it.
 - Code today: `middleware/src/services/mcpRegistryClient.ts` (registry format),
