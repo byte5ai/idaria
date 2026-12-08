@@ -28,6 +28,18 @@ export class StepTimeoutError extends Error {
 }
 
 /**
+ * ADR 0419 — the host cannot run this action at all (no id, no invoker wired,
+ * nothing registered under the id). A configuration fault, not a failure of the
+ * service the action talks to; classified as `action_refused` by name.
+ */
+export class ActionUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ActionUnavailableError';
+  }
+}
+
+/**
  * Bound a step's I/O so no single step runs unbounded. This is the resume-safety pair to the run
  * lease: with `stepTimeoutMs` < the resume worker's `staleMs`, a step always settles (or fails) before
  * a stalled run could be claimed and re-driven — closing the last at-least-once window (a still-running
@@ -272,8 +284,10 @@ export class RealStepEffects implements StepEffects {
 
   async runActionStep(step: Step, context: JsonObject, meta: StepMeta): Promise<StepExecution> {
     const toolId = step.actionId;
-    if (!toolId) throw new Error(`action step '${step.id}' has no actionId`);
-    if (!this.deps.invokeAction) throw new Error('action execution is not wired (no deterministic-action invoker)');
+    if (!toolId) throw new ActionUnavailableError(`action step '${step.id}' has no actionId`);
+    if (!this.deps.invokeAction) {
+      throw new ActionUnavailableError('action execution is not wired (no deterministic-action invoker)');
+    }
 
     // #1709 — the input is authored in the graph and carries `{{ctx.*}}` /
     // `{{steps.*}}` the same way a prompt does. Rendered HERE, per call, against
@@ -283,7 +297,7 @@ export class RealStepEffects implements StepEffects {
     this.deps.log?.(`[conductor] action step '${step.id}' → tool '${toolId}' (run ${meta.runId})`);
     const out = await withTimeout(this.deps.invokeAction(toolId, input), this.stepTimeoutMs, `action step '${step.id}'`);
     if (out === undefined) {
-      throw new Error(`action '${toolId}' is not registered or returned nothing`);
+      throw new ActionUnavailableError(`action '${toolId}' is not registered or returned nothing`);
     }
 
     let data: JsonValue;

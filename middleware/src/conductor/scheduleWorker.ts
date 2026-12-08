@@ -26,6 +26,9 @@ export class ConductorScheduleWorker {
     private readonly deps: {
       scheduleStore: ConductorScheduleStore;
       executor: ConductorRunExecutor;
+      /** ADR 0419 — a start that failed before any run row existed opens the
+       *  workflow's incident. Best-effort; never throws into the worker. */
+      onStartFailed?: (schedule: ConductorSchedule, err: unknown) => Promise<void>;
       intervalMs?: number;
       log?: (msg: string) => void;
     },
@@ -140,6 +143,11 @@ export class ConductorScheduleWorker {
         this.logSuppression(s, err instanceof WorkflowDisabledError ? 'workflow_disabled' : 'workflow_not_found');
       } else {
         this.deps.log?.(`[conductor] cron fire '${s.workflowSlug}' failed: ${err instanceof Error ? err.message : String(err)}`);
+        await this.deps.onStartFailed?.(s, err).catch((reportErr: unknown) => {
+          this.deps.log?.(
+            `[conductor] incident for failed cron start '${s.workflowSlug}' not recorded: ${reportErr instanceof Error ? reportErr.message : String(reportErr)}`,
+          );
+        });
       }
     }
   }

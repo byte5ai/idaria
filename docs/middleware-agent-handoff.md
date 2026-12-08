@@ -3695,6 +3695,38 @@ Respond-Route 500 statt 409 — Ergebnis korrekt (Run cancelled), Oberfläche
 hässlich. Die Cancel-Flag-Spalten werden absichtlich NIE gelöscht — sie sind
 der tragende Backstop aller Cancel-Races.
 
+### Conductor-Störungen: typisierte Aktionsfehler, Ersatzpfad, Workflow-Incidents (ADR 0419)
+
+Ein werfender **Aktionsschritt** endet nicht mehr pauschal mit `effect_threw`:
+`McpActionError` (`mcpActionInvoker.ts`) trägt den MCP-Status (ADR 0206,
+lokale Ablehnungen als `refused`), `ActionUnavailableError`
+(`realStepEffects.ts`) markiert eine Aktion, die der Host nicht ausführen kann,
+und `actionRunError()` (`runError.ts`) leitet daraus `action_auth_required`,
+`action_unreachable`, `action_refused`, `action_tool_error` oder
+`action_plugin_error` ab (Plugin-Aktionen: `ConductorActionError` aus plugin-api,
+strukturell über `name`/`code` gelesen); `runErrorCategory()` die grobe Klasse für die UI.
+Hat der Schritt einen `fallbackTransitionId`, nimmt der Lauf ihn (Ergebnis
+`{ ok:false, error:{ code, category, message } }` mit dem festen Kernel-Satz
+`runErrorSentence(code)`, nie Fremdtext; die geschwärzte Ursache bleibt am
+Schritt, jede Aktionsmeldung nach ADR 0406 begrenzt); sonst `failed`. Der dritte
+Wurf eines Schritts beendet den Lauf auch mit Ersatzpfad (`ctx.stepFailures`,
+`MAX_ACTION_FAILURES_PER_STEP`). Agent-Schritte unverändert.
+`ConductorIncidentRecorder` (`incidentRecorder.ts`, im `notifyRunEnded`-Hook und
+als `onStartFailed` des Schedule-Workers) öffnet/aktualisiert pro
+Bibliotheks-Workflow eine Zeile in `conductor_workflow_incidents`
+(Conductor-Migration `0017`, `incidentStore.ts`) für nicht-manuelle Läufe, die
+scheitern oder nur über den Ersatzpfad einer gescheiterten Aktion fertig werden,
+und für gescheiterte Zeitplan-Starts (`start_failed`); der nächste saubere Lauf,
+der nach dem Fehler startete, schließt sie. Jede Störung nennt Schritt und Aktion
+(`stepId`, `actionId`, `mcpServerId`); verspätete Doppelmeldungen eines Laufs
+ändern nichts (Upsert prüft Lauf-ID und Zeit). Erledigte Störungen löscht
+`startIncidentRetention` nach 90 Tagen; der User-Purge (ADR 0186) für
+Fehlertexte ist Folgearbeit (§13). Routen: `GET /conductors` liefert
+`incident` je Workflow, **`GET /api/v1/operator/conductors/incidents`**,
+**`POST /api/v1/operator/conductors/:slug/incident/acknowledge`** (Audit
+`conductor.incident_acknowledged`); Slug `incidents` reserviert. Tests:
+`test/conductorActionFailure.test.ts`, `test/conductorIncidentStore.pg.test.ts`.
+
 ### Conductor-Workflow-Delete (PR #836)
 
 Neu: **`DELETE /api/v1/operator/conductors/:slug`** — löscht einen manuellen
@@ -7968,6 +8000,14 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 ---
 
 ## 13. Offene Roadmap
+
+- **Conductor-Störungen (ADR 0419) — Reste:** (1) User-Purge (ADR 0186) für
+  `conductor_runs.error_message`, `conductor_run_steps.error_message` und
+  `conductor_workflow_incidents.error_message` und `acknowledged_by` (`users.id`): braucht eine KG-Methode „Name, E-Mail,
+  Kanal-IDs einer Person“, ersetzt Treffer durch `runErrorSentence(code)` und zählt sie in der
+  Purge-Vorschau (auch idaria-admin). (2) Operator-UI (U2 in `idaria-admin`): Badge, Zähler,
+  Quittieren, Link zur MCP-Verbindung bei `auth`. (3) Keine Push-Meldung an einen Menschen;
+  eine Benachrichtigung ist eine spätere Entscheidung.
 
 - **Betreiberprozesse schreiben Kollegen an (ADR 0415, 0416, 0420) — Verträge stehen, Umsetzung
   offen:** `@idaria/plugin-api` 1.122.0 enthält nur die Typen; kein Kernel veröffentlicht die
