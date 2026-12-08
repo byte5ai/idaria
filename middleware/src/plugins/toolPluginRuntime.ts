@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs';
 
 import { createPluginContext } from '../platform/pluginContext.js';
 import { MIGRATION_TIMEOUT_MS, readSqlGrant, runDeclaredSqlBoot, withTimeout } from './pluginSqlBoot.js';
-import { recordPersonDataDeclarations } from '../platform/pluginPersonData.js';
+import { knownPluginIds, recordPersonDataDeclarations } from '../platform/pluginPersonData.js';
 import type { PersonDataDeclarationStore } from '../platform/personDataDeclarationStore.js';
 import { canvasOutputToolIds } from '../platform/canvasOutputRegistry.js';
 import {
@@ -547,6 +547,12 @@ export class ToolPluginRuntime {
       store: this.deps.personDataDeclarationStore,
       log,
       tag: 'tool-runtime',
+      knownPluginIds: () =>
+        knownPluginIds({
+          catalog: this.deps.catalog,
+          ...(this.deps.sqlGrantStore ? { sqlGrants: this.deps.sqlGrantStore } : {}),
+          ...(this.deps.personDataDeclarationStore ? { declarations: this.deps.personDataDeclarationStore } : {}),
+        }),
     });
 
     let handle: ToolPluginHandle;

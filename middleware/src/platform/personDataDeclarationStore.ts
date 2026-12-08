@@ -49,10 +49,18 @@ export interface StoredDeclarations {
   readonly paths: readonly StoredPathDeclaration[];
 }
 
+export interface RecordDeclarationResult {
+  readonly written: number;
+  readonly withdrawn: number;
+  /** The lazy store had no database yet and keeps the write for later
+   *  ({@link createLazyPersonDataDeclarationStore}). Nothing is stored yet. */
+  readonly deferred?: true;
+}
+
 export interface PersonDataDeclarationStore {
   /** Store one plugin version's declaration; mark the rest of the plugin's
    *  rows withdrawn. One transaction. */
-  record(input: RecordDeclarationInput): Promise<{ readonly written: number; readonly withdrawn: number }>;
+  record(input: RecordDeclarationInput): Promise<RecordDeclarationResult>;
   /** Mark every row of the plugin withdrawn (a version that declares nothing). */
   withdrawAll(pluginId: string): Promise<number>;
   /** Every stored declaration, withdrawn ones included, in manifest order. */
@@ -179,24 +187,70 @@ export function createPersonDataDeclarationStore(pool: Pool): PersonDataDeclarat
   };
 }
 
+type PendingWrite =
+  | { readonly kind: 'record'; readonly input: RecordDeclarationInput }
+  | { readonly kind: 'withdrawAll'; readonly pluginId: string };
+
 /**
  * Bound late: `graphPool` is published by a plugin, after the runtimes are
- * built. Without a pool there are no plugin tables (ADR 0426 D2) and every
- * call is a no-op that stores and returns nothing.
+ * built, and plugins that do not need it may activate before it exists. The
+ * lazy store cannot tell "not bound yet" from "no database at all", so it does
+ * not fail an activation for it. A write without a pool is kept (the latest
+ * per plugin) and `record` answers `deferred`; the first call that finds a
+ * pool writes the kept ones first — a later activation, or the purge's
+ * `list()`, so the purge never reads without them. A kept write that fails
+ * stays kept and is logged. Without Postgres ever there are no plugin tables
+ * (ADR 0426 D2): the kept writes are never needed and `list()` is empty.
  */
 export function createLazyPersonDataDeclarationStore(
   poolOf: () => Pool | undefined,
+  log: (msg: string) => void = (m) => console.warn(m),
 ): PersonDataDeclarationStore {
   let bound: { pool: Pool; store: PersonDataDeclarationStore } | undefined;
+  const pending = new Map<string, PendingWrite>();
   const current = (): PersonDataDeclarationStore | undefined => {
     const pool = poolOf();
     if (!pool) return undefined;
     if (bound?.pool !== pool) bound = { pool, store: createPersonDataDeclarationStore(pool) };
     return bound.store;
   };
+  const keep = (pluginId: string, write: PendingWrite): void => {
+    pending.delete(pluginId); // re-insert: the latest write goes last
+    pending.set(pluginId, write);
+  };
+  const flush = async (store: PersonDataDeclarationStore): Promise<void> => {
+    for (const [pluginId, write] of [...pending.entries()]) {
+      try {
+        if (write.kind === 'record') await store.record(write.input);
+        else await store.withdrawAll(write.pluginId);
+        if (pending.get(pluginId) === write) pending.delete(pluginId);
+        log(`[person-data] ${pluginId}: deferred person-data declaration written`);
+      } catch (err) {
+        log(`[person-data] WARN ${pluginId}: deferred person-data declaration still not written: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  };
+  const bind = async (): Promise<PersonDataDeclarationStore | undefined> => {
+    const store = current();
+    if (store && pending.size > 0) await flush(store);
+    return store;
+  };
   return {
-    record: (input) => current()?.record(input) ?? Promise.resolve({ written: 0, withdrawn: 0 }),
-    withdrawAll: (pluginId) => current()?.withdrawAll(pluginId) ?? Promise.resolve(0),
-    list: () => current()?.list() ?? Promise.resolve({ tables: [], paths: [] }),
+    async record(input) {
+      const store = await bind();
+      if (store) return store.record(input);
+      keep(input.pluginId, { kind: 'record', input });
+      return { written: 0, withdrawn: 0, deferred: true };
+    },
+    async withdrawAll(pluginId) {
+      const store = await bind();
+      if (store) return store.withdrawAll(pluginId);
+      keep(pluginId, { kind: 'withdrawAll', pluginId });
+      return 0;
+    },
+    async list() {
+      const store = await bind();
+      return store ? store.list() : { tables: [], paths: [] };
+    },
   };
 }

@@ -4,7 +4,7 @@ import { pruneUndeclaredDirectMessageGrant, type DirectMessageGrantStore } from 
 import { pruneUndeclaredKernelCapabilityGrants } from '../platform/pluginKernelCapabilityGrants.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import { readSqlGrant, runDeclaredSqlBoot } from '../plugins/pluginSqlBoot.js';
-import { recordPersonDataDeclarations } from '../platform/pluginPersonData.js';
+import { knownPluginIds, recordPersonDataDeclarations } from '../platform/pluginPersonData.js';
 import type { PersonDataDeclarationStore } from '../platform/personDataDeclarationStore.js';
 import { ChannelTypeClaims, scopeCoreApiToChannel } from './scopedCoreApi.js';
 import { eventEmitIds } from '../platform/eventCatalogRegistry.js';
@@ -275,6 +275,12 @@ export class DefaultChannelRegistry implements ChannelRegistry {
       store: this.deps.personDataDeclarationStore,
       log: (m) => console.log(m),
       tag: 'channels',
+      knownPluginIds: () =>
+        knownPluginIds({
+          catalog: this.deps.catalog,
+          ...(this.deps.sqlGrantStore ? { sqlGrants: this.deps.sqlGrantStore } : {}),
+          ...(this.deps.personDataDeclarationStore ? { declarations: this.deps.personDataDeclarationStore } : {}),
+        }),
     });
     const handle = await impl.activate(ctx, coreApi);
     // S3-G — claim the declared public paths AFTER activate(), exactly like the

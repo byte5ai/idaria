@@ -3,13 +3,22 @@ import { describe, it } from 'node:test';
 
 import { parseSqlTablesDeclaration } from '@idaria/plugin-api';
 
+import type { Pool } from 'pg';
+
+import { classifyActivationError } from '../src/plugins/activationFailure.js';
 import { extractPermissions } from '../src/plugins/manifestLoader.js';
 import { KERNEL_PERSON_DATA_DECLARATIONS } from '../src/platform/kernelPersonData.js';
 import { PLUGIN_OWNED_KERNEL_RELATIONS } from '../src/platform/kernelSqlRelations.js';
-import type { PersonDataDeclarationStore, RecordDeclarationInput } from '../src/platform/personDataDeclarationStore.js';
+import {
+  createLazyPersonDataDeclarationStore,
+  type PersonDataDeclarationStore,
+  type RecordDeclarationInput,
+  type RecordDeclarationResult,
+} from '../src/platform/personDataDeclarationStore.js';
 import {
   PERSON_DATA_INVALID_CODE,
   PluginPersonDataError,
+  knownPluginIds,
   personDataIssues,
   recordPersonDataDeclarations,
   type DeclaringPlugin,
@@ -44,8 +53,10 @@ class FakeStore implements PersonDataDeclarationStore {
   recorded: RecordDeclarationInput[] = [];
   withdrawn: string[] = [];
   fail = false;
-  record(input: RecordDeclarationInput) {
+  deferred = false;
+  record(input: RecordDeclarationInput): Promise<RecordDeclarationResult> {
     if (this.fail) return Promise.reject(new Error('db down'));
+    if (this.deferred) return Promise.resolve({ written: 0, withdrawn: 0, deferred: true });
     this.recorded.push(input);
     return Promise.resolve({ written: input.tables.length + input.personPaths.length, withdrawn: 0 });
   }
@@ -110,6 +121,42 @@ describe('person-data declaration in the manifest (ADR 0426 K1)', () => {
     );
   });
 
+  it('refuses a name under a longer prefix of another known plugin (prefix of a prefix)', () => {
+    const plugin = pluginWith({
+      sql: {
+        ledger: LEDGER,
+        tables: [
+          { name: 'plg_acme_tool_x_votes', person: 'none' },
+          { name: 'plg_acme_tool_votes', person: 'none' },
+        ],
+      },
+    });
+    // `@acme/tool-x` folds to `plg_acme_tool_x_`, which starts with `plg_acme_tool_`.
+    assert.deepEqual(
+      personDataIssues(PLUGIN, plugin, ['@acme/tool-x', PLUGIN, '@other/thing']).map((i) => `${i.at}:${i.problem}`),
+      ['sql.tables[0].name:foreign_prefix'],
+    );
+    // Unknown plugin: the name is the plugin's own.
+    assert.deepEqual(personDataIssues(PLUGIN, plugin, []), []);
+  });
+
+  it('knows plugins from the catalog, the SQL grants, stored declarations and the kernel', async () => {
+    const ids = await knownPluginIds({
+      catalog: { list: () => [{ plugin: { id: '@acme/a' } }] },
+      sqlGrants: { listAll: () => Promise.resolve([{ pluginId: '@acme/b' }]) },
+      declarations: {
+        record: () => Promise.resolve({ written: 0, withdrawn: 0 }),
+        withdrawAll: () => Promise.resolve(0),
+        list: () =>
+          Promise.resolve({
+            tables: [{ pluginId: '@acme/c', table: 't', schemaName: null, person: 'none', pluginVersion: '1', position: 0, ledger: null, withdrawn: true }],
+            paths: [],
+          }),
+      },
+    });
+    for (const id of ['@acme/a', '@acme/b', '@acme/c', '@idaria/channel-teams', '@idaria/dev-platform']) assert.ok(ids.includes(id), id);
+  });
+
   it('a plugin that owns its database names tables of its own schema', () => {
     const plugin = pluginWith(
       { sql: { ledger: LEDGER, tables: [{ name: 'users', person: 'none' }] } },
@@ -121,6 +168,40 @@ describe('person-data declaration in the manifest (ADR 0426 K1)', () => {
 
 describe('activation step (ADR 0426 owner decision 5)', () => {
   const log = (): void => undefined;
+
+  it('an invalid declaration is an activation failure the registry classifies (readiness, admin UI)', () => {
+    assert.equal(PERSON_DATA_INVALID_CODE, 'person_data_invalid');
+    const err = new PluginPersonDataError(PLUGIN, [{ at: 'sql.tables[0].name', problem: 'kernel_relation' }]);
+    assert.equal(classifyActivationError(err), 'person_data_invalid');
+  });
+
+  it('refuses a name under a longer prefix of a plugin the kernel knows', async () => {
+    const store = new FakeStore();
+    const plugin = pluginWith({ sql: { ledger: LEDGER, tables: [{ name: 'plg_acme_tool_x_votes', person: 'none' }] } });
+    await assert.rejects(
+      recordPersonDataDeclarations({
+        agentId: PLUGIN,
+        plugin,
+        store,
+        log,
+        tag: 't',
+        knownPluginIds: () => Promise.resolve(['@acme/tool-x']),
+      }),
+      /sql\.tables\[0\]\.name: foreign_prefix/,
+    );
+    assert.equal(store.recorded.length, 0);
+  });
+
+  it('never logs "stored" for a write the lazy store deferred', async () => {
+    const store = new FakeStore();
+    store.deferred = true;
+    const lines: string[] = [];
+    const plugin = pluginWith({ sql: { ledger: LEDGER, tables: validTables } });
+    await recordPersonDataDeclarations({ agentId: PLUGIN, plugin, store, log: (m) => lines.push(m), tag: 't' });
+    assert.equal(lines.length, 1);
+    assert.match(lines[0] ?? '', /WARN .*NOT stored yet/);
+    assert.ok(!lines.some((l) => / declaration stored/.test(l)));
+  });
 
   it('fails the activation with the reasons when the declaration is malformed', async () => {
     const store = new FakeStore();
@@ -165,6 +246,56 @@ describe('activation step (ADR 0426 owner decision 5)', () => {
   });
 });
 
+/** A pool that answers every query with no rows and records the SQL. */
+function fakePool(sql: string[]): Pool {
+  const query = (text: string): Promise<{ rows: never[]; rowCount: number }> => {
+    sql.push(text.trim().split(/\s+/).slice(0, 3).join(' '));
+    return Promise.resolve({ rows: [], rowCount: 0 });
+  };
+  return { query, connect: () => Promise.resolve({ query, release: () => undefined }) } as unknown as Pool;
+}
+
+describe('lazy declaration store (ADR 0426 D2)', () => {
+  const input: RecordDeclarationInput = {
+    pluginId: PLUGIN,
+    pluginVersion: '1.0.0',
+    schemaName: null,
+    ledger: LEDGER,
+    tables: [{ name: 'plg_acme_tool_votes', person: 'none' }],
+    personPaths: [],
+  };
+
+  it('keeps a write made before the pool is bound and writes it before the first read', async () => {
+    const bound: { pool?: Pool } = {};
+    const sql: string[] = [];
+    const lines: string[] = [];
+    const store = createLazyPersonDataDeclarationStore(() => bound.pool, (m) => lines.push(m));
+    assert.deepEqual(await store.record(input), { written: 0, withdrawn: 0, deferred: true });
+    assert.deepEqual(await store.list(), { tables: [], paths: [] }, 'no database: nothing to read');
+    bound.pool = fakePool(sql);
+    await store.list();
+    assert.ok(sql.some((s) => s.startsWith('INSERT INTO plugin_person_data_declarations')), 'the deferred write ran');
+    assert.ok(sql.findIndex((s) => s.startsWith('INSERT')) < sql.findIndex((s) => s.startsWith('SELECT plugin_id,')), 'before the read');
+    assert.match(lines.join('\n'), /deferred person-data declaration written/);
+    // Written once.
+    const inserts = sql.filter((s) => s.startsWith('INSERT')).length;
+    await store.list();
+    assert.equal(sql.filter((s) => s.startsWith('INSERT')).length, inserts);
+  });
+
+  it('the latest write per plugin wins while unbound', async () => {
+    const bound: { pool?: Pool } = {};
+    const sql: string[] = [];
+    const store = createLazyPersonDataDeclarationStore(() => bound.pool, () => undefined);
+    await store.record(input);
+    assert.equal(await store.withdrawAll(PLUGIN), 0);
+    bound.pool = fakePool(sql);
+    await store.list();
+    assert.ok(!sql.some((s) => s.startsWith('INSERT')), 'the record was superseded');
+    assert.ok(sql.some((s) => s.startsWith('UPDATE plugin_person_data_declarations SET')), 'the withdrawal ran');
+  });
+});
+
 describe('kernel declarations (ADR 0426 K3)', () => {
   it('cover exactly the plugin-owned kernel tables, under the same plugin', () => {
     assert.deepEqual(Object.keys(KERNEL_PERSON_DATA_DECLARATIONS).sort(), Object.keys(PLUGIN_OWNED_KERNEL_RELATIONS).sort());
@@ -172,6 +303,12 @@ describe('kernel declarations (ADR 0426 K3)', () => {
       const declared = (KERNEL_PERSON_DATA_DECLARATIONS[pluginId] ?? []).map((t) => t.name).sort();
       assert.deepEqual(declared, [...owned].sort(), pluginId);
     }
+  });
+
+  it('name the prose of dev_job_events and dev_job_artifacts (never searched)', () => {
+    const dev = KERNEL_PERSON_DATA_DECLARATIONS['@idaria/dev-platform'] ?? [];
+    assert.deepEqual(dev.find((t) => t.name === 'dev_job_events')?.proseColumns, ['payload']);
+    assert.deepEqual(dev.find((t) => t.name === 'dev_job_artifacts')?.proseColumns, ['content']);
   });
 
   it('pass the same shape reader as a manifest', () => {
