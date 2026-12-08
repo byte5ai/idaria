@@ -87,4 +87,46 @@ describe('declared PII through the verbs', () => {
     assert.equal(classOf(store, merged.datasetId, 'amount'), 'sensitive-masked');
     assertNoValue(merged.digest);
   });
+
+  it('join keeps it with the declared side on the left', () => {
+    const { store, engine, src } = harness();
+    const depts = store.internToolResult('hr_depts', [{ level: 1, floor: 2 }]);
+    const joined = engine.join(src, depts.datasetId, { left: 'level', right: 'level' });
+    assert.equal(classOf(store, joined.datasetId, 'bonus'), 'sensitive-masked');
+    assertNoValue(joined.digest);
+  });
+
+  it('a swapped union rename masks the column that holds the declared values', () => {
+    const { store, engine, src } = harness();
+    const other = store.internToolResult('hr_other', [{ id: 99, level: 1, bonus: 7 }]);
+    const merged = engine.union(other.datasetId, src, { renameRight: { bonus: 'id', id: 'bonus' } });
+    assert.equal(classOf(store, merged.datasetId, 'id'), 'sensitive-masked');
+  });
+
+  it('a column named like an inherited object property is kept too', () => {
+    const classify = createShapeClassifier();
+    const store = createDatasetStore({ classify, buildDigest, turnId: 't-proto' });
+    const engine = createVerbEngine({ store, classify });
+    const rows = ROWS.map((r) => ({ id: r.id, level: r.level, toString: r.bonus }));
+    const { datasetId } = store.internToolResult('hr_bonus', rows, undefined, [{ path: '[].toString', idPath: '[].id' }]);
+    const plain = store.internToolResult('hr_plain', [{ id: 1, floor: 2 }]);
+    const joined = engine.join(plain.datasetId, datasetId, { left: 'id', right: 'id' });
+    const merged = engine.union(plain.datasetId, datasetId);
+    assert.equal(classOf(store, joined.datasetId, 'toString'), 'sensitive-masked');
+    assert.equal(classOf(store, merged.datasetId, 'toString'), 'sensitive-masked');
+    assertNoValue(joined.digest);
+    assertNoValue(merged.digest);
+  });
+
+  it('an envelope result keeps it after a filter', () => {
+    const classify = createShapeClassifier();
+    const store = createDatasetStore({ classify, buildDigest, turnId: 't-env' });
+    const engine = createVerbEngine({ store, classify });
+    const { datasetId } = store.internToolResult('hr_bonus', { records: ROWS, total: ROWS.length }, undefined, [
+      { path: 'records[].bonus', idPath: 'records[].id' },
+    ]);
+    const filtered = engine.filter(datasetId, { op: 'eq', field: 'level', value: 1 });
+    assert.equal(classOf(store, filtered.datasetId, 'bonus'), 'sensitive-masked');
+    assertNoValue(filtered.digest);
+  });
 });

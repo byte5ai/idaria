@@ -138,8 +138,14 @@ function renameRow(
   rename: Readonly<Record<string, string>>,
 ): DatasetRow {
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(row)) out[rename[k] ?? k] = v;
+  for (const [k, v] of Object.entries(row)) out[renamedPath(rename, k)] = v;
   return out;
+}
+
+/** The new name of `path`, or `path`. Own entries only: a column named like
+ *  an inherited property (`toString`) is not renamed to a function. */
+function renamedPath(rename: Readonly<Record<string, string>>, path: string): string {
+  return Object.hasOwn(rename, path) ? (rename[path] as string) : path;
 }
 
 /** Project a row down to a set of columns. */
@@ -232,7 +238,7 @@ export function createVerbEngine(deps: VerbEngineDeps): VerbEngine {
     // from it, under its new name too. One-way: nothing here clears a field.
     const declared = new Set<string>(source.declaredPii ?? []);
     for (const other of others) {
-      for (const path of other.declaredPii ?? []) declared.add(renameOthers[path] ?? path);
+      for (const path of other.declaredPii ?? []) declared.add(renamedPath(renameOthers, path));
     }
     // #1556 — a derived field may stay a label only where every input that
     // has the path had it as a label, and no rename put values there.
@@ -420,7 +426,7 @@ export function createVerbEngine(deps: VerbEngineDeps): VerbEngine {
             `union renameRight: link-key field "${from}" can only be renamed to another __k_ field`,
           );
         }
-        if (rightPaths.has(to) && rename[to] === undefined) {
+        if (rightPaths.has(to) && !Object.hasOwn(rename, to)) {
           throw new VerbError(
             `union renameRight: target "${to}" collides with an existing right field`,
           );
