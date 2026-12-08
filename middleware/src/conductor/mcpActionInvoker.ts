@@ -34,6 +34,16 @@ export function actionCatalogId(entry: ActionCatalogEntry): string {
   return typeof entry === 'string' ? entry : entry.id;
 }
 
+/** The inputs each catalog action requires, for the publish check's `invalid_action_input`.
+ *  One builder of it for the publish route and the Conductor builder (#2586). */
+export function requiredActionInputsOf(
+  entries: readonly ActionCatalogEntry[],
+): ReadonlyMap<string, readonly string[]> {
+  return new Map(entries.flatMap((entry) =>
+    typeof entry === 'string' || !entry.requiredInputs?.length ? [] : [[entry.id, entry.requiredInputs] as const],
+  ));
+}
+
 /** The one McpManager method we depend on. */
 export interface McpCallSurface {
   callToolResult(

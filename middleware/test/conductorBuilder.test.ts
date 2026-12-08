@@ -391,6 +391,8 @@ describe('ConductorBuilderAgent.runTurn', () => {
     const agent = new ConductorBuilderAgent({
       getRegistry: () => registry,
       listActions: () => [{ id: 'mcp:crm:create_lead', serverName: 'CRM', requiredInputs: ['name'] }],
+      // The live catalog knows its action ids; validating against it would flag the placeholder.
+      templateKnownRefs: () => ({ actionIds: ['mcp:crm:create_lead'] }),
     });
     const res = await agent.runTurn({ message: 'book the invoice' });
     assert.equal(calls(), 1);

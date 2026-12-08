@@ -51,7 +51,7 @@ import {
   type PersonSuggestion,
   type TemplatePersonSuggestion,
 } from './builderPeople.js';
-import { actionCatalogId, type ActionCatalogEntry } from './mcpActionInvoker.js';
+import { actionCatalogId, requiredActionInputsOf, type ActionCatalogEntry } from './mcpActionInvoker.js';
 
 export type { MissingCapability } from './builderCapabilities.js';
 export type {
@@ -309,7 +309,7 @@ export class ConductorBuilderAgent {
       const parsed = parseTurnResponse(text);
       const applyRes = applyGraphPatches(baseGraph, parsed.patches);
       // #2586 — score with the publish check itself (core validate() plus the kernel-only
-      // checks: cron schedule, action inputs, account UUIDs), so a draft the publish would refuse
+      // checks: action inputs, account UUIDs, and the cron schedule once #2581 lands), so a draft the publish would refuse
       // goes back into the self-correction attempt instead of being reported valid. Known
       // action/agent ids stay out on purpose (see conductor/index.ts): an `unknown_action_ref`
       // would delete a placeholder step. The required inputs of KNOWN actions go in, so a
@@ -366,9 +366,7 @@ export class ConductorBuilderAgent {
           typeof entry === 'string' || !entry.serverName ? [] : [[entry.id, entry.serverName] as const],
         ));
         // #2586 — same map the publish route builds (conductor/index.ts `templateKnownRefs`).
-        out.requiredActionInputs = new Map(entries.flatMap((entry) =>
-          typeof entry === 'string' || !entry.requiredInputs?.length ? [] : [[entry.id, entry.requiredInputs] as const],
-        ));
+        out.requiredActionInputs = requiredActionInputsOf(entries);
       }
     } catch (err) {
       this.deps.log?.(`[conductor] builder: action catalog unavailable — no capability check this turn (${err instanceof Error ? err.message : String(err)})`);
@@ -745,7 +743,7 @@ function correctionSummary(prev: ConductorBuilderTurnResult): string {
     if (prev.validation.errors.some((e) => e.code === 'invalid_action_input')) {
       parts.push(
         'For invalid_action_input: do not invent a URL or any other value the user did not give. ' +
-          'Keep a placeholder the run fills in (a run token such as {{ctx.webhookUrl}}) and ask the user for the value in your reply.',
+          'Use a placeholder the run fills in (a run token such as {{ctx.webhookUrl}}) and ask the user for the value in your reply.',
       );
     }
   }
