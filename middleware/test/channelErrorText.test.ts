@@ -18,6 +18,8 @@ import {
 } from '../src/channels/channelErrorText.js';
 import { PeopleDirectoryRegistry } from '../src/channels/peopleDirectoryRegistry.js';
 import { ConversationRosterRegistry } from '../src/channels/rosterRegistry.js';
+import { createRoutinesIntegration } from '../src/plugins/routines/integration.js';
+import { InMemoryProactiveSenderRegistry } from '../src/plugins/routines/proactiveSender.js';
 
 const SOURCE = { channelType: 'teams', operation: 'conversation send' };
 const MARKER = 'sk-MARKER-4711';
@@ -52,6 +54,17 @@ describe('channel error text bound (ADR-0406)', () => {
     );
   });
 
+  it('withholds prose that carries a URL, a bearer credential or an HTML page', () => {
+    for (const text of [
+      `request to https://graph.example.invalid/v1?sig=${MARKER} failed`,
+      `401: Authorization: Bearer ${MARKER}`,
+      `<!DOCTYPE html><html><body>${MARKER}</body></html>`,
+      `boom\r    at send (/app/x.js:1:1) ${MARKER}`,
+    ]) {
+      assert.equal(boundChannelErrorText(text, 'forbidden', SOURCE), 'the channel reported forbidden', text);
+    }
+  });
+
   it('answers a missing text with the code', () => {
     assert.equal(boundChannelErrorText(undefined, 'not_found', SOURCE), 'the channel reported not_found');
     assert.equal(boundChannelErrorText('   ', 'not_found', SOURCE), 'the channel reported not_found');
@@ -63,6 +76,10 @@ describe('channel error text bound (ADR-0406)', () => {
     assert.equal(boundChannelErrorCode(`Bearer ${MARKER} rejected`), 'channel_error');
     assert.equal(boundChannelErrorCode(42), 'channel_error');
     assert.equal(boundChannelErrorCode('x'.repeat(80)), 'channel_error');
+    assert.equal(boundChannelErrorCode(`xoxb-${MARKER}`), 'channel_error');
+    assert.equal(boundChannelErrorCode('graph.microsoft.com'), 'channel_error');
+    assert.equal(boundChannelErrorCode('host:443'), 'channel_error');
+    assert.equal(boundChannelErrorCode('Forbidden'), 'channel_error');
   });
 
   it('bounds only unreachable outcomes', () => {
@@ -71,6 +88,11 @@ describe('channel error text bound (ADR-0406)', () => {
     assert.deepEqual(
       boundUnreachableOutcome({ outcome: 'unreachable', code: 'forbidden', message: `{"token":"${MARKER}"}` }, SOURCE),
       { outcome: 'unreachable', code: 'forbidden', message: 'the channel reported forbidden' },
+    );
+    // A field the plugin added is dropped.
+    assert.deepEqual(
+      boundUnreachableOutcome({ outcome: 'unreachable', code: 'forbidden', message: 'no access', body: MARKER } as never, SOURCE),
+      { outcome: 'unreachable', code: 'forbidden', message: 'no access' },
     );
   });
 
@@ -115,5 +137,20 @@ describe('channel error text bound (ADR-0406)', () => {
     const text = JSON.stringify(result);
     assert.ok(!text.includes(MARKER), text);
     assert.equal(result.partial, true);
+  });
+
+  it('a proactive send that throws in the channel plugin is never quoted', async () => {
+    const senderRegistry = new InMemoryProactiveSenderRegistry();
+    const integration = createRoutinesIntegration({ senderRegistry } as never);
+    integration.publishProactiveSend('teams', async () => {
+      throw new Error(`Graph 403 ${MARKER}`);
+    });
+    const sender = senderRegistry.get('teams');
+    assert.ok(sender);
+    await assert.rejects(
+      () => sender.send({ conversationRef: {}, message: { text: 'hi' } as never }),
+      (err: unknown) =>
+        err instanceof Error && !err.message.includes(MARKER) && /the 'teams' channel plugin failed \(proactive send\)/.test(err.message),
+    );
   });
 });

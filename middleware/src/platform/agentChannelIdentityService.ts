@@ -155,6 +155,8 @@ export function validateCredentials(
   return { ok: true, credentials };
 }
 
+const STATUS_STATES: ReadonlySet<unknown> = new Set<AgentIdentityStatus['state']>(['running', 'stopped', 'unknown']);
+
 async function statusOf(
   provider: AgentIdentityProvider | undefined,
   channelKey: string,
@@ -170,10 +172,10 @@ async function statusOf(
         timer = setTimeout(() => resolve({ state: 'unknown', detail: 'no answer from the channel plugin' }), STATUS_TIMEOUT_MS);
       }),
     ]);
-    // ADR-0406 — the plugin's status sentence is bounded before the admin UI shows it.
-    return status.detail === undefined
-      ? status
-      : { ...status, detail: boundChannelErrorText(status.detail, status.state, { channelType: provider.channelType, operation: 'bot status' }, log) };
+    // ADR-0406 — rebuilt from the known state and a bounded sentence before the admin UI shows it.
+    const state = STATUS_STATES.has(status?.state) ? status.state : 'unknown';
+    if (status?.detail === undefined) return { state };
+    return { state, detail: boundChannelErrorText(status.detail, state, { channelType: provider.channelType, operation: 'bot status' }, log) };
   } catch {
     return { state: 'unknown', detail: 'the channel plugin could not report' };
   } finally {
@@ -226,7 +228,7 @@ export function createAgentChannelIdentityService(deps: AgentChannelIdentityServ
   /** A plugin refusal as the route answers it: known codes only, scrubbed text. */
   function refusalOf(outcome: unknown, credentials: Readonly<Record<string, string>>, channelType: string): ProvisionResult {
     const o = (outcome ?? {}) as { code?: unknown; message?: unknown };
-    const code = typeof o.code === 'string' && o.code in REFUSAL_STATUS ? o.code : 'unreachable';
+    const code = typeof o.code === 'string' && Object.hasOwn(REFUSAL_STATUS, o.code) ? o.code : 'unreachable';
     const message = typeof o.message === 'string' ? o.message : 'the channel plugin refused the bot';
     // ADR-0406 — scrubbed of the credentials just entered, then bounded like any channel text.
     const bounded = boundChannelErrorText(scrubCredentials(message, credentials), code, { channelType, operation: 'bot registration' }, log);

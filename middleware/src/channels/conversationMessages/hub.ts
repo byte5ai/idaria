@@ -291,7 +291,8 @@ export class ConversationMessageHub {
     if (!report) return `channel '${channelType}' does not declare delivery of all messages`;
     if (report.ready) return undefined;
     const source = { channelType, operation: 'readiness check' };
-    const reasons = report.missing
+    const reasons = (Array.isArray(report.missing) ? report.missing : [])
+      .filter((m) => m !== null && typeof m === 'object')
       .map((m) => {
         const code = boundChannelErrorCode(m.code);
         return `${code}: ${boundChannelErrorText(m.message, code, source, (line) => this.log(line))}`;

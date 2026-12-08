@@ -67,8 +67,11 @@ plugin can explain.
 - Every string a channel provider returns in one of the fields below passes one kernel
   function before it is stored, shown or given to a model: reduced to one line, cut at 300
   characters, and withheld when it is exception-shaped (the check ADR-0078 uses for returned
-  tool errors). A withheld text is replaced by `the channel reported <code>`, and the kernel
-  logs that it withheld one, with plugin id and code, not the text.
+  tool errors) or carries what rule 1 excludes on sight (a URL, a bearer credential, an HTML
+  page). A withheld text is replaced by `the channel reported <code>`, and the kernel logs that
+  it withheld one, with the channel type (which names the plugin that holds it), the operation
+  and the code, not the text. A code that is not lower snake case (one optional namespace
+  segment) becomes `channel_error`.
 - A provider that **throws** is never quoted: the kernel answers `channel_error` with its own
   sentence and logs the error. This replaces the places that forward `err.message` today.
 - The bound is a net, not the rule. It cannot tell a secret from a word, so a plugin that

@@ -12,11 +12,12 @@ implements, is a major.
 
 ## 1.121.1 — 2026-12-08
 
-Documentation only (ADR 0406): the JSDoc of `ConversationSendOutcome` and
-`TargetedSendDeliveryOutcome` states what an `unreachable` answer carries: `code` is a stable
-lower-snake-case identifier of the failure class, `message` a fixed sentence the plugin wrote
-for it, never text of the platform's error. No type changes; the kernel bounds what it
-receives.
+Documentation only. ADR 0406: `CardUpdateOutcome` states what a channel plugin puts into an
+`unreachable` answer (a stable lower-snake-case `code`, a fixed sentence it wrote, never text of
+the platform's error); `ConversationSendOutcome` and `TargetedSendDeliveryOutcome` state what the
+kernel hands back (bounded plugin sentence or the kernel's own, a throw never quoted). #2511 and
+#2554: `ToolsAccessor.register` names the tool names the kernel refuses (its own tools, every
+`ask_` and `mcp__` name, the tools bundled modules provide). No type changes.
 
 ## 1.121.0 — 2026-12-07
 

@@ -58,7 +58,8 @@ export const RESERVED_KERNEL_TOOL_NAME_PREFIXES: readonly string[] = ['ask_', 'm
 export function isReservedKernelToolName(name: string): boolean {
   return (
     RESERVED_KERNEL_TOOL_NAMES.has(name) ||
-    RESERVED_KERNEL_TOOL_NAME_PREFIXES.some((prefix) => name.startsWith(prefix))
+    // a name that is not a string is the registry's to refuse, not a crash here
+    (typeof name === 'string' && RESERVED_KERNEL_TOOL_NAME_PREFIXES.some((prefix) => name.startsWith(prefix)))
   );
 }
 
