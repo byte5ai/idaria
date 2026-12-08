@@ -46,6 +46,63 @@ import {
 export interface AttachmentScopeBinding {
   readonly scopeKind: string;
   readonly scopeRef: string;
+  /**
+   * ADR-0415 — the instance's copy ended (a plugin released it, or a
+   * retention swept it). Set only by {@link AttachmentBindingStore.get}; a
+   * released handle is unreadable for every reader.
+   */
+  readonly released?: boolean;
+}
+
+/**
+ * ADR-0415 — what the binding records about an upload a channel adapter
+ * stated in a turn that answers a person: the opaque handle a plugin sees,
+ * who sent it, with which message and in which kernel turn, and what the
+ * channel said the file is. Taken from the kernel's record of the turn
+ * (`AgentTurnIdentity.uploadTurn`), never from a plugin-visible scope.
+ */
+export interface AttachmentUploadFacts {
+  readonly uploadId: string;
+  readonly senderPrincipal: string;
+  readonly turnKey: string;
+  readonly messageId?: string;
+  readonly replyToMessageId?: string;
+  /** The channel-native conversation id the message came in. */
+  readonly channelConversationId?: string;
+  /** Cleaned by {@link cleanUploadFileName}. */
+  readonly fileName: string;
+  readonly mediaType: string;
+  readonly sizeBytes?: number;
+}
+
+/** What a channel adapter stated about an upload (`StoredTurnAttachment`). */
+export interface StatedUpload {
+  readonly fileName: string;
+  readonly contentType: string;
+  readonly sizeBytes?: number;
+}
+
+/** Longest file name the binding keeps (`TURN_UPLOAD_MAX_FILE_NAME_LENGTH`). */
+export const UPLOAD_FILE_NAME_MAX_LENGTH = 120;
+
+/**
+ * ADR-0415 — the sender's file name as the kernel keeps it: no path part, no
+ * control or format characters (bidi overrides), trimmed, at most
+ * {@link UPLOAD_FILE_NAME_MAX_LENGTH} characters. It stays the sender's text.
+ */
+export function cleanUploadFileName(raw: string): string {
+  const lastPart = raw.split(/[/\\]/).pop() ?? '';
+  const cleaned = Array.from(lastPart.replace(/[\p{Cc}\p{Cf}]/gu, '').trim())
+    .slice(0, UPLOAD_FILE_NAME_MAX_LENGTH)
+    .join('')
+    .trim();
+  return cleaned === '' || cleaned === '.' || cleaned === '..' ? 'upload' : cleaned;
+}
+
+/** A media type as the binding keeps it: lower case, without parameters. */
+export function normaliseMediaType(raw: string): string {
+  const base = raw.split(';')[0]?.trim().toLowerCase() ?? '';
+  return /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(base) ? base : 'application/octet-stream';
 }
 
 /**
@@ -62,9 +119,14 @@ export interface AttachmentBindingStore {
   /**
    * Record the minting room. MUST NOT overwrite an existing row — the first
    * sighting is the minting, and a later write would let a wider room re-bind a
-   * handle to itself and then read it.
+   * handle to itself and then read it. ADR-0415: `upload` is written with the
+   * row and only with it (a quoted file is not bound again).
    */
-  bindIfAbsent(storageKey: string, binding: AttachmentScopeBinding): Promise<void>;
+  bindIfAbsent(
+    storageKey: string,
+    binding: AttachmentScopeBinding,
+    upload?: AttachmentUploadFacts,
+  ): Promise<void>;
 }
 
 /**

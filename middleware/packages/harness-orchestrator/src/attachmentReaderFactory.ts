@@ -17,12 +17,19 @@ import type { Readable } from 'node:stream';
 
 import type { AttachmentReader } from './tools/readAttachmentTool.js';
 import { guardAttachmentRead } from './audienceFloorGuard.js';
+import { randomUUID } from 'node:crypto';
+
 import {
   bindingForRawScope,
   bindingsEqual,
+  cleanUploadFileName,
+  normaliseMediaType,
   type AttachmentBindingStore,
+  type AttachmentScopeBinding,
+  type AttachmentUploadFacts,
+  type StatedUpload,
 } from './attachmentBinding.js';
-import { turnContext } from './turnContext.js';
+import { currentAgentTurn, turnContext } from './turnContext.js';
 
 /** Minimal structural view of the kernel's `tigrisStore` service. */
 export interface AttachmentByteStore {
@@ -85,9 +92,27 @@ function fileNameFromKey(key: string): string | undefined {
  * `readByUrl` is deliberately untouched: a URL is not a storage key, carries no
  * binding, and its own reachability is the channel's business.
  */
+/** Kernel service naming the URLs of the instance's own object store. */
+export const ATTACHMENT_STORE_URLS_SERVICE = 'attachmentStoreUrls';
+
+export interface AttachmentStoreUrls {
+  isOwnStoreUrl(url: string): boolean;
+}
+
+export interface GuardedReaderOptions {
+  /**
+   * ADR-0178 / ADR-0415 — `true` for a URL that addresses this instance's own
+   * object store (the bucket endpoint). Such a URL reaches an upload past its
+   * binding, so `readByUrl` refuses it; the instance's own files are read by
+   * storage key, through the binding. Absent = no URL is the store's.
+   */
+  readonly isOwnStoreUrl?: (url: string) => boolean;
+}
+
 export function audienceGuardedAttachmentReader(
   inner: AttachmentReader,
   bindings?: AttachmentBindingStore,
+  options: GuardedReaderOptions = {},
 ): AttachmentReader {
   return {
     async readByStorageKey(storageKey) {
@@ -111,11 +136,17 @@ export function audienceGuardedAttachmentReader(
         console.warn(`[harness-orchestrator] attachment fetch refused by audience floor: ${refusal}`);
         return undefined;
       }
+      if (!isFetchableUrl(url) || options.isOwnStoreUrl?.(url) === true) {
+        // A link into the instance's own store would read an upload without
+        // its binding (ADR-0178); a non-http URL is nothing a channel hands over.
+        console.warn('[harness-orchestrator] attachment fetch refused: not a channel URL (own object store or not http)');
+        return undefined;
+      }
       return inner.readByUrl(url);
     },
     ...(bindings
       ? {
-          async bindToCurrentConversation(storageKey: string): Promise<void> {
+          async bindToCurrentConversation(storageKey: string, stated?: StatedUpload): Promise<void> {
             // Floor first, as for reads: a room that may not read attachments
             // gets no binding row either.
             const refusal = await guardAttachmentRead();
@@ -124,10 +155,37 @@ export function audienceGuardedAttachmentReader(
             // No addressable room ⇒ nothing to bind to; the key then stays
             // unreadable, which is the safe side (#1960).
             if (!current) return;
-            await bindings.bindIfAbsent(storageKey, current);
+            const upload = stated !== undefined ? uploadFactsForCurrentTurn(current, stated) : undefined;
+            await bindings.bindIfAbsent(storageKey, current, upload);
           },
         }
       : {}),
+  };
+}
+
+/** Kernel service: may the current turn read this storage key (ADR-0178)? */
+export const ATTACHMENT_KEY_CHECK_SERVICE = 'attachmentKeyCheck';
+
+export interface AttachmentKeyCheck {
+  /**
+   * `true` only when the audience floor lets this room read attachments and
+   * the key is a live upload bound to the conversation of the current turn —
+   * the same answer `read_attachment` gets. For kernel tools that read the
+   * object store by a key a model names (`render_diagram`'s brand asset).
+   */
+  isReadableHere(storageKey: string): Promise<boolean>;
+}
+
+/** The check of {@link audienceGuardedAttachmentReader}, without the read. */
+export function createAttachmentKeyCheck(bindings: AttachmentBindingStore | undefined): AttachmentKeyCheck {
+  return {
+    async isReadableHere(storageKey) {
+      if (typeof storageKey !== 'string' || storageKey === '') return false;
+      // Without a binding store nothing is bound, so nothing is readable here.
+      if (!bindings) return false;
+      if ((await guardAttachmentRead()) !== undefined) return false;
+      return (await enforceScopeBinding(bindings, storageKey)) === undefined;
+    },
   };
 }
 
@@ -161,6 +219,8 @@ async function enforceScopeBinding(
   try {
     const minted = await bindings.get(storageKey);
     if (!minted) return 'handle was never bound to a conversation (not an upload stated by a channel adapter)';
+    // ADR-0415 — a released upload (delivered, discarded, past its retention) is gone for every reader.
+    if (minted.released === true) return 'upload was released (delivered, discarded or past its retention)';
     if (bindingsEqual(minted, current)) return undefined;
     // The reason names both rooms for the operator log. The caller turns this
     // into the reader's ordinary "unavailable", so the model learns nothing
@@ -172,6 +232,71 @@ async function enforceScopeBinding(
     // authorised, while degrading to "refused" only withholds one.
     return `binding store unavailable (${err instanceof Error ? err.message : String(err)})`;
   }
+}
+
+/**
+ * ADR-0415 — the upload facts for a binding written now: only inside a turn
+ * the kernel opened for a person in a channel (`AgentTurnIdentity.uploadTurn`)
+ * and only when that turn's conversation is the room being bound. Anything
+ * else binds the room alone, and the upload is not readable through
+ * `turnUploads@1`.
+ */
+function uploadFactsForCurrentTurn(
+  room: AttachmentScopeBinding,
+  stated: StatedUpload,
+): AttachmentUploadFacts | undefined {
+  const facts = currentAgentTurn()?.identity?.uploadTurn;
+  if (facts === undefined) return undefined;
+  const turnRoom = bindingForRawScope(facts.sessionScope);
+  if (turnRoom === undefined || !bindingsEqual(turnRoom, room)) return undefined;
+  const size = stated.sizeBytes;
+  return {
+    uploadId: randomUUID(),
+    senderPrincipal: facts.senderPrincipal,
+    turnKey: facts.turnKey,
+    ...(facts.messageId !== undefined ? { messageId: facts.messageId } : {}),
+    ...(facts.replyToMessageId !== undefined ? { replyToMessageId: facts.replyToMessageId } : {}),
+    ...(facts.channelConversationId !== undefined ? { channelConversationId: facts.channelConversationId } : {}),
+    fileName: cleanUploadFileName(stated.fileName),
+    mediaType: normaliseMediaType(stated.contentType),
+    ...(typeof size === 'number' && Number.isSafeInteger(size) && size >= 0 ? { sizeBytes: size } : {}),
+  };
+}
+
+/** Only http(s) URLs are fetched. */
+function isFetchableUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * ADR-0178 — a matcher for URLs that address the object store at `endpoint`
+ * (the bucket's S3 endpoint): its host, or a subdomain of it (a
+ * virtual-hosted bucket URL), on any port and scheme. Signed links of the
+ * store are such URLs, so a link copied from one chat cannot be read in
+ * another past the binding. `undefined` endpoint (no S3 store) matches nothing.
+ */
+export function ownStoreUrlMatcher(endpoint: string | undefined): (url: string) => boolean {
+  let host: string | undefined;
+  try {
+    host = endpoint ? new URL(endpoint).hostname.toLowerCase() : undefined;
+  } catch {
+    host = undefined;
+  }
+  if (host === undefined || host === '') return () => false;
+  const storeHost = host;
+  return (url) => {
+    try {
+      const candidate = new URL(url).hostname.toLowerCase();
+      return candidate === storeHost || candidate.endsWith(`.${storeHost}`);
+    } catch {
+      return false;
+    }
+  };
 }
 
 /**

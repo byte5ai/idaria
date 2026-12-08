@@ -63,6 +63,8 @@ import {
 // (the caller's captured async context), and the store is a different thing.
 import { buildToolCallContext, runWithToolCallContext } from './toolCallContext.js';
 import { turnIdentityOf } from './kernelTurnIdentity.js';
+import { uploadTurnFieldOf } from './uploadTurnFacts.js';
+import type { StatedUpload } from './attachmentBinding.js';
 import {
   openAgentTurn,
   buildDateHeader,
@@ -1189,7 +1191,7 @@ export interface CliChatAgentDeps {
    * the turn context it runs in (`AttachmentReader.bindToCurrentConversation`).
    * Unset: stated uploads stay unbound and unreadable on this path.
    */
-  readonly bindStatedUpload?: (storageKey: string) => Promise<void>;
+  readonly bindStatedUpload?: (storageKey: string, stated?: StatedUpload) => Promise<void>;
   /**
    * Spec 2042 §5.11 / #2194 — the people-egress check of a CLI turn's answer,
    * as the in-process `done` gets it: `withheld` with the honest line as the
@@ -1520,14 +1522,17 @@ export class CliChatAgent implements ChatAgent {
     // `chatAgent@1` facade, which drops the plugin scope's identity first).
     const agentTurn =
       this.deps.agentGrants !== undefined
-        ? openAgentTurn(
-            this.deps.agentGrants,
-            turnIdentityOf(
+        ? openAgentTurn(this.deps.agentGrants, {
+            ...turnIdentityOf(
               this.deps.dispatch.agentSlug ?? 'default',
               snapshot(() => turnContextStore.current()),
               input.userId,
             ),
-          )
+            // ADR-0415 — conversation, sender and message of a turn that answers a person.
+            ...snapshot(() =>
+              uploadTurnFieldOf(input, turnContextStore.current()?.mcpUnattended === true),
+            ),
+          })
         : undefined;
     const inAgentTurn = <T>(fn: () => T): T => (agentTurn !== undefined ? agentTurn.run(fn) : fn());
     const runInTurnContext = <T>(fn: () => T): T =>
@@ -1728,7 +1733,13 @@ export class CliChatAgent implements ChatAgent {
     if (bind === undefined) return;
     for (const upload of input.storedAttachments ?? []) {
       try {
-        await turnContext.runInTurnContext(() => bind(upload.storageKey));
+        await turnContext.runInTurnContext(() =>
+          bind(upload.storageKey, {
+            fileName: upload.fileName,
+            contentType: upload.contentType,
+            ...(upload.sizeBytes !== undefined ? { sizeBytes: upload.sizeBytes } : {}),
+          }),
+        );
       } catch (error) {
         (this.deps.logger ?? consoleSpawnLogger).warn('attachment binding failed (upload stays unreadable)', {
           error: error instanceof Error ? error.message : String(error),

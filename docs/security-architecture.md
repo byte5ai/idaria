@@ -1677,6 +1677,37 @@ moderate); those rules are unchanged.
   `direct_messages` or a channel needs the update confirmation; the grant narrows to what the
   installed version declares and is deleted on uninstall.
 
+### A plugin tool reads the bound uploads of its turn, never a key (ADR-0415)
+
+`turnUploads@1` (`src/turnUploads/`) hands a plugin's code the bytes of a file a person just sent
+an agent that holds the plugin, so the plugin can pass it to the system it connects.
+
+- **Reach from the kernel's record.** Readable only inside an OPEN agent turn the kernel opened
+  for a person in a channel (`AgentTurnIdentity.uploadTurn`: channel identity minted by the
+  dispatcher, not unattended, no consultation, no engine turn), whose agent holds the plugin, with
+  no kernel code acting for another agent; never from the plugin-visible turn scope.
+- **What is readable.** The sender's live uploads of the same conversation that came with this
+  turn's message, answered a message this plugin delivered through this agent in the same
+  channel conversation (send log of ADR-0420; message ids repeat across conversations), or fall
+  in the operator's window (`turn_upload_window_minutes`, default 0). Never bound before the
+  plugin's assignment to the agent, never released, never past a retention. Everything else is
+  `not_found`, decided before size and type so no answer describes a foreign upload.
+- **Handles, not keys.** The plugin sees an opaque `uploadId`, a cleaned file name (no path, no
+  control or bidi characters, 120 characters), the stated type, size and time. The bytes are
+  checked against the manifest (`permissions.turn_uploads`, ≤ 25 MiB) and known signatures
+  (`media_type_mismatch`). A read writes the first-read mark and an audit row (plugin, agent,
+  conversation, sender, handle, SHA-256, size, type, extension) before the bytes leave; an audit
+  that fails withholds them. That the bytes reach no model, log or memory is a rule for plugin
+  code (boilerplate checklist), not enforced by the kernel.
+- **Retention.** `release` and the hourly sweep mark the binding released (unreadable for every
+  reader, `read_attachment` included) and delete the object. A plugin-read upload ends 14 days
+  after the first read; `chat_upload_retention_days` (unset by default) ends every binding. Bindings
+  and audit rows go with the person in the user purge (`turnUploads`).
+- **Kernel-held name.** Reserved before any plugin activates, like `operatorDirectSend@1`.
+- **Related hardening (ADR-0178).** `render_diagram` reads a brand-asset key only when the kernel's
+  `attachmentKeyCheck` confirms it as an upload of the current conversation; the attachment
+  reader's `readByUrl` refuses URLs of the instance's own object store and non-HTTP URLs.
+
 ### A plugin's MCP grant names tools; a server can be reserved for plugins (ADR-0418)
 
 A plugin reaches an MCP server only through an operator grant (`plugin_mcp_grants`, migration

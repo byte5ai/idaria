@@ -1,0 +1,266 @@
+// ADR-0415 — `turnUploads@1`, one facade per calling plugin (ADR-0408).
+//
+// Order of every answer:
+//   1. `not_declared` when the plugin's installed manifest does not declare
+//      `permissions.turn_uploads` (says nothing about any upload);
+//   2. `not_found` unless the kernel's record of the open turn says it
+//      answers a person in a channel, its agent holds the plugin, and the
+//      store finds the upload within reach (`store.ts`, `READABLE`);
+//   3. only then size and media type, so a size or type answer never reveals
+//      that a foreign upload exists;
+//   4. the first-read mark and the audit row are written before the bytes are
+//      handed over: a read the audit cannot record is `unavailable`.
+//
+// The bytes go to the plugin's code, never into a tool result: that is the
+// plugin's side of the rule (ADR-0415, checked in review).
+
+import { createHash } from 'node:crypto';
+import type { Readable } from 'node:stream';
+
+import {
+  isNotFound,
+  TURN_UPLOAD_MAX_BYTES,
+  type TigrisStore,
+  type TurnUpload,
+  type TurnUploadReadResult,
+  type TurnUploadReleaseReason,
+  type TurnUploadReleaseResult,
+  type TurnUploadsService,
+} from '@idaria/plugin-api';
+
+import type { TurnUploadsDeclaration } from './declaration.js';
+import { canonicalMediaType, detectMediaType } from './mediaSignature.js';
+import type { ReachQuery, ReadableUploadRow, TurnUploadStore } from './store.js';
+
+/** How long an upload a plugin read and did not release stays (ADR-0415). */
+export const PLUGIN_READ_RETENTION_DAYS = 14;
+/** Most uploads one `list()` answers. */
+export const TURN_UPLOAD_LIST_LIMIT = 50;
+const DAY_MS = 24 * 60 * 60_000;
+const MINUTE_MS = 60_000;
+
+/** The kernel's record of the turn a call runs in, as far as reach needs it. */
+export interface UploadTurnReach {
+  readonly agentSlug: string;
+  readonly scopeKind: string;
+  readonly scopeRef: string;
+  readonly senderPrincipal: string;
+  readonly turnKey: string;
+  readonly messageId?: string;
+  readonly channelConversationId?: string;
+}
+
+/** The two instance settings of ADR-0415, already validated. */
+export interface TurnUploadSettings {
+  /** `turn_upload_window_minutes`, 0..1440; 0 = no window. */
+  readonly windowMinutes: number;
+  /** `chat_upload_retention_days`, 1..365; `null` = unset (no limit). */
+  readonly chatRetentionDays: number | null;
+}
+
+export interface TurnUploadsDeps {
+  readonly store: () => TurnUploadStore | undefined;
+  readonly objects: () => Pick<TigrisStore, 'getStream' | 'delete'> | undefined;
+  /** `permissions.turn_uploads` of the INSTALLED manifest. */
+  readonly declarationOf: (pluginId: string) => TurnUploadsDeclaration | null;
+  /** The reach of the current call for `pluginId`, from the kernel's turn record; `undefined` = none. */
+  readonly reachFor: (pluginId: string) => UploadTurnReach | undefined;
+  readonly settings: () => Promise<TurnUploadSettings>;
+  readonly now?: () => Date;
+  readonly log: (line: string) => void;
+}
+
+/** The extension of a file name, for the audit (never the name itself). */
+export function fileExtensionOf(fileName: string): string | undefined {
+  const dot = fileName.lastIndexOf('.');
+  if (dot <= 0 || dot === fileName.length - 1) return undefined;
+  const ext = fileName.slice(dot + 1).toLowerCase();
+  return /^[a-z0-9]{1,10}$/.test(ext) ? ext : undefined;
+}
+
+/** Drain at most `limit` bytes; `undefined` when the stream holds more. */
+async function drainCapped(stream: Readable, limit: number): Promise<Buffer | undefined> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of stream) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
+    total += buf.length;
+    if (total > limit) {
+      stream.destroy();
+      return undefined;
+    }
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks);
+}
+
+function toTurnUpload(row: ReadableUploadRow, sizeBytes?: number): TurnUpload {
+  return Object.freeze({
+    uploadId: row.uploadId,
+    fileName: row.fileName,
+    mediaType: row.mediaType,
+    sizeBytes: sizeBytes ?? row.sizeBytes ?? 0,
+    uploadedAt: row.boundAt.toISOString(),
+    inCurrentTurn: row.inCurrentTurn,
+    ...(row.replyToMessageId !== null ? { replyToMessageId: row.replyToMessageId } : {}),
+  });
+}
+
+const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+export function createTurnUploadsService(deps: TurnUploadsDeps, pluginId: string): TurnUploadsService {
+  const now = deps.now ?? (() => new Date());
+
+  const reachQuery = async (reach: UploadTurnReach): Promise<ReachQuery> => {
+    const settings = await deps.settings();
+    const at = now().getTime();
+    return {
+      pluginId,
+      agentSlug: reach.agentSlug,
+      scopeKind: reach.scopeKind,
+      scopeRef: reach.scopeRef,
+      senderPrincipal: reach.senderPrincipal,
+      turnKey: reach.turnKey,
+      ...(reach.messageId !== undefined ? { messageId: reach.messageId } : {}),
+      ...(reach.channelConversationId !== undefined ? { channelConversationId: reach.channelConversationId } : {}),
+      windowStart: settings.windowMinutes > 0 ? new Date(at - settings.windowMinutes * MINUTE_MS) : null,
+      // A setting shorter than 14 days bounds what a plugin read too; the bound
+      // cutoff covers that (every upload ends then).
+      readRetentionCutoff: new Date(at - PLUGIN_READ_RETENTION_DAYS * DAY_MS),
+      boundRetentionCutoff: settings.chatRetentionDays !== null ? new Date(at - settings.chatRetentionDays * DAY_MS) : null,
+    };
+  };
+
+  /** Declared, in reach and with a store; otherwise the failure to answer. */
+  const prepare = (): { ok: true; store: TurnUploadStore; reach: UploadTurnReach; declaration: TurnUploadsDeclaration } | { ok: false; reason: 'not_declared' | 'not_found' | 'unavailable' } => {
+    const declaration = deps.declarationOf(pluginId);
+    if (declaration === null) return { ok: false, reason: 'not_declared' };
+    const reach = deps.reachFor(pluginId);
+    if (reach === undefined) return { ok: false, reason: 'not_found' };
+    const store = deps.store();
+    if (store === undefined) return { ok: false, reason: 'unavailable' };
+    return { ok: true, store, reach, declaration };
+  };
+
+  return Object.freeze({
+    async list(): Promise<readonly TurnUpload[]> {
+      const ready = prepare();
+      if (!ready.ok) return [];
+      try {
+        const rows = await ready.store.listReadable(await reachQuery(ready.reach), TURN_UPLOAD_LIST_LIMIT);
+        return Object.freeze(rows.map((row) => toTurnUpload(row)));
+      } catch (err) {
+        deps.log(`[turn-uploads] list failed for plugin '${pluginId}': ${errorText(err)}`);
+        return [];
+      }
+    },
+
+    async read(uploadId: string): Promise<TurnUploadReadResult> {
+      const ready = prepare();
+      if (!ready.ok) return ready;
+      if (typeof uploadId !== 'string' || uploadId === '') return { ok: false, reason: 'not_found' };
+      const { store, reach, declaration } = ready;
+      let row: ReadableUploadRow | undefined;
+      try {
+        row = await store.findReadable(await reachQuery(reach), uploadId);
+      } catch (err) {
+        deps.log(`[turn-uploads] read lookup failed for plugin '${pluginId}': ${errorText(err)}`);
+        return { ok: false, reason: 'unavailable' };
+      }
+      if (row === undefined) return { ok: false, reason: 'not_found' };
+
+      const limit = Math.min(declaration.max_bytes, TURN_UPLOAD_MAX_BYTES);
+      if (row.sizeBytes !== null && row.sizeBytes > limit) return { ok: false, reason: 'too_large' };
+      const stated = canonicalMediaType(row.mediaType);
+      if (!declaration.media_types.includes(stated)) return { ok: false, reason: 'media_type_not_declared' };
+
+      const objects = deps.objects();
+      if (objects === undefined) return { ok: false, reason: 'unavailable' };
+      let bytes: Buffer | undefined;
+      try {
+        const { stream } = await objects.getStream(row.storageKey);
+        bytes = await drainCapped(stream, limit);
+      } catch (err) {
+        if (isNotFound(err)) return { ok: false, reason: 'not_found' };
+        deps.log(`[turn-uploads] object read failed for plugin '${pluginId}': ${errorText(err)}`);
+        return { ok: false, reason: 'unavailable' };
+      }
+      if (bytes === undefined) return { ok: false, reason: 'too_large' };
+
+      const detected = detectMediaType(bytes);
+      if (detected !== undefined && detected !== stated) return { ok: false, reason: 'media_type_mismatch' };
+
+      const sha256 = createHash('sha256').update(bytes).digest('hex');
+      try {
+        await store.markFirstRead(row.uploadId);
+        await store.audit({
+          action: 'read',
+          pluginId,
+          agentSlug: reach.agentSlug,
+          scopeKind: reach.scopeKind,
+          scopeRef: reach.scopeRef,
+          senderPrincipal: reach.senderPrincipal,
+          uploadId: row.uploadId,
+          sha256,
+          sizeBytes: bytes.length,
+          mediaType: stated,
+          ...(fileExtensionOf(row.fileName) !== undefined ? { fileExtension: fileExtensionOf(row.fileName) } : {}),
+        });
+      } catch (err) {
+        deps.log(`[turn-uploads] read audit failed for plugin '${pluginId}' (bytes withheld): ${errorText(err)}`);
+        return { ok: false, reason: 'unavailable' };
+      }
+      return Object.freeze({
+        ok: true as const,
+        upload: toTurnUpload(row, bytes.length),
+        bytes: new Uint8Array(bytes),
+        ...(detected !== undefined ? { detectedMediaType: detected } : {}),
+        sha256,
+      });
+    },
+
+    async release(uploadId: string, reason: TurnUploadReleaseReason): Promise<TurnUploadReleaseResult> {
+      const ready = prepare();
+      if (!ready.ok) return ready;
+      if (typeof uploadId !== 'string' || uploadId === '') return { ok: false, reason: 'not_found' };
+      if (reason !== 'delivered' && reason !== 'discarded') return { ok: false, reason: 'not_found' };
+      const { store, reach } = ready;
+      let storageKey: string | undefined;
+      let row: ReadableUploadRow | undefined;
+      try {
+        row = await store.findReadable(await reachQuery(reach), uploadId);
+        if (row === undefined) return { ok: false, reason: 'not_found' };
+        storageKey = await store.release(row.uploadId, reason);
+      } catch (err) {
+        deps.log(`[turn-uploads] release failed for plugin '${pluginId}': ${errorText(err)}`);
+        return { ok: false, reason: 'unavailable' };
+      }
+      if (storageKey === undefined) return { ok: false, reason: 'not_found' };
+      // The binding is released either way; a store without `delete` keeps the
+      // object for its own lifecycle rule, and a failed delete is logged — the
+      // object is unreadable through every path once released.
+      try {
+        await deps.objects()?.delete?.(storageKey);
+      } catch (err) {
+        deps.log(`[turn-uploads] object delete failed after release (binding released): ${errorText(err)}`);
+      }
+      try {
+        await store.audit({
+          action: 'release',
+          pluginId,
+          agentSlug: reach.agentSlug,
+          scopeKind: reach.scopeKind,
+          scopeRef: reach.scopeRef,
+          senderPrincipal: reach.senderPrincipal,
+          uploadId: row.uploadId,
+          mediaType: canonicalMediaType(row.mediaType),
+          ...(fileExtensionOf(row.fileName) !== undefined ? { fileExtension: fileExtensionOf(row.fileName) } : {}),
+          reason,
+        });
+      } catch (err) {
+        deps.log(`[turn-uploads] release audit failed for plugin '${pluginId}': ${errorText(err)}`);
+      }
+      return { ok: true };
+    },
+  });
+}

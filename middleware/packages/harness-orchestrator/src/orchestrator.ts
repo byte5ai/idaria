@@ -442,6 +442,7 @@ function messagesCarryImages(messages: ReadonlyArray<{ content: unknown }>): boo
 }
 import { steeringBus } from './steeringBus.js';
 import { kernelGraphReadView } from './kernelTurnIdentity.js';
+import { uploadTurnFieldOf } from './uploadTurnFacts.js';
 import { MEMORY_TOOL_NAME } from './registry/subAgentMemoryTool.js';
 import {
   openAgentTurn,
@@ -6492,6 +6493,8 @@ export class Orchestrator {
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
       // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
+      // ADR-0415 — conversation, sender and message of a turn that answers a person.
+      ...uploadTurnFieldOf(input, parent?.mcpUnattended === true),
     });
     const core = await agentTurn.run(async () => turnContext.run(
       {
@@ -8696,6 +8699,8 @@ export class Orchestrator {
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
       // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
+      // ADR-0415 — conversation, sender and message of a turn that answers a person.
+      ...uploadTurnFieldOf(input, parent?.mcpUnattended === true),
     });
     const context: TurnContextValue = {
       turnId,
@@ -11972,7 +11977,11 @@ export class Orchestrator {
       const stated = input.storedAttachments ?? [];
       for (const info of stated) {
         try {
-          await this.attachmentReader.bindToCurrentConversation?.(info.storageKey);
+          await this.attachmentReader.bindToCurrentConversation?.(info.storageKey, {
+            fileName: info.fileName,
+            contentType: info.contentType,
+            ...(info.sizeBytes !== undefined ? { sizeBytes: info.sizeBytes } : {}),
+          });
         } catch (err) {
           // One unbindable key must not drop the turn's other attachments;
           // it stays unbound and therefore unreadable (fail closed).

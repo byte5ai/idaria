@@ -654,6 +654,10 @@ export class PackageUploadService {
               ...(reasons.includes('adds_direct_messages')
                 ? { direct_message_channels: addedDirectMessageChannels(catalogEntry.plugin, plugin) }
                 : {}),
+              // ADR-0415 — what the new version declares for `turnUploads@1`.
+              ...(reasons.includes('adds_turn_uploads')
+                ? { turn_uploads: plugin.permissions_summary.turn_uploads ?? null }
+                : {}),
               from_version: catalogEntry.plugin.version,
               to_version: plugin.version,
             },

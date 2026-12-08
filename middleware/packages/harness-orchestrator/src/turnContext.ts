@@ -605,6 +605,38 @@ export interface AgentTurnIdentity {
    * `directoryPeople@1.currentTurnPerson()` answers from it.
    */
   readonly directoryPersonKey?: string;
+  /**
+   * ADR-0415 — set only for a turn that answers a message a person sent in a
+   * channel ({@link UploadTurnFacts}). Kernel record only, like
+   * {@link directoryPersonKey}: `turnUploads@1` and the binding of the turn's
+   * uploads read it, never the plugin-visible scope.
+   */
+  readonly uploadTurn?: UploadTurnFacts;
+}
+
+/**
+ * ADR-0415 — what the kernel knows about a turn that answers a person in a
+ * channel: the conversation, who wrote, and the message. The binding of an
+ * upload records the sender and the turn from here, and `turnUploads@1`
+ * compares them with the turn a plugin's call runs in.
+ */
+export interface UploadTurnFacts {
+  /** The turn's raw session scope (its conversation, ADR-0178). */
+  readonly sessionScope: string;
+  /** Conversation principal of the person the turn answers (ADR-0032). */
+  readonly senderPrincipal: string;
+  /** Opaque per-turn key: an upload bound with it came with this turn's message. */
+  readonly turnKey: string;
+  /** Platform id of the message the turn answers, when the channel stated it. */
+  readonly messageId?: string;
+  /** Platform id the turn's message replied to, when the channel stated it. */
+  readonly replyToMessageId?: string;
+  /**
+   * The channel-native conversation id (`TurnOrigin.channelConversationId`).
+   * Message ids are unique per conversation only, so a reply is bound to a
+   * sent message by both.
+   */
+  readonly channelConversationId?: string;
 }
 
 /** The identity fields of a turn scope, the ones {@link AgentTurnIdentity} answers. */
@@ -632,6 +664,27 @@ export function freezeAgentTurnIdentity(identity: AgentTurnIdentity): AgentTurnI
   // ADR-0416 — kept on the record, never copied into a scope (not in TURN_IDENTITY_FIELDS).
   if (typeof identity.directoryPersonKey === 'string' && identity.directoryPersonKey !== '') {
     copy.directoryPersonKey = identity.directoryPersonKey;
+  }
+  // ADR-0415 — likewise kernel record only; copied field by field and frozen.
+  const upload = identity.uploadTurn;
+  if (
+    upload !== undefined &&
+    typeof upload.sessionScope === 'string' && upload.sessionScope !== '' &&
+    typeof upload.senderPrincipal === 'string' && upload.senderPrincipal !== '' &&
+    typeof upload.turnKey === 'string' && upload.turnKey !== ''
+  ) {
+    copy.uploadTurn = Object.freeze({
+      sessionScope: upload.sessionScope,
+      senderPrincipal: upload.senderPrincipal,
+      turnKey: upload.turnKey,
+      ...(typeof upload.messageId === 'string' && upload.messageId !== '' ? { messageId: upload.messageId } : {}),
+      ...(typeof upload.replyToMessageId === 'string' && upload.replyToMessageId !== ''
+        ? { replyToMessageId: upload.replyToMessageId }
+        : {}),
+      ...(typeof upload.channelConversationId === 'string' && upload.channelConversationId !== ''
+        ? { channelConversationId: upload.channelConversationId }
+        : {}),
+    });
   }
   return Object.freeze(copy) as unknown as AgentTurnIdentity;
 }

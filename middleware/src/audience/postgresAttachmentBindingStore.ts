@@ -28,26 +28,54 @@ import type { Pool } from 'pg';
 import type {
   AttachmentBindingStore,
   AttachmentScopeBinding,
+  AttachmentUploadFacts,
 } from '@idaria/orchestrator';
 
 export class PostgresAttachmentBindingStore implements AttachmentBindingStore {
   constructor(private readonly pool: Pool) {}
 
   async get(storageKey: string): Promise<AttachmentScopeBinding | undefined> {
-    const result = await this.pool.query<{ scope_kind: string; scope_ref: string }>(
-      `SELECT scope_kind, scope_ref FROM attachment_scope_bindings WHERE storage_key = $1`,
+    const result = await this.pool.query<{ scope_kind: string; scope_ref: string; released: boolean }>(
+      `SELECT scope_kind, scope_ref, released_at IS NOT NULL AS released
+         FROM attachment_scope_bindings WHERE storage_key = $1`,
       [storageKey],
     );
     const row = result.rows[0];
-    return row ? { scopeKind: row.scope_kind, scopeRef: row.scope_ref } : undefined;
+    if (!row) return undefined;
+    return {
+      scopeKind: row.scope_kind,
+      scopeRef: row.scope_ref,
+      ...(row.released ? { released: true } : {}),
+    };
   }
 
-  async bindIfAbsent(storageKey: string, binding: AttachmentScopeBinding): Promise<void> {
+  async bindIfAbsent(
+    storageKey: string,
+    binding: AttachmentScopeBinding,
+    upload?: AttachmentUploadFacts,
+  ): Promise<void> {
+    // ADR-0415 — the upload facts go in with the row or not at all: a second
+    // sighting (a quoted file, a re-entry) neither re-binds nor re-attributes.
     await this.pool.query(
-      `INSERT INTO attachment_scope_bindings (storage_key, scope_kind, scope_ref)
-       VALUES ($1, $2, $3)
+      `INSERT INTO attachment_scope_bindings
+         (storage_key, scope_kind, scope_ref, upload_id, sender_principal, turn_key,
+          message_id, reply_to_message_id, channel_conversation_id, file_name, media_type, size_bytes)
+       VALUES ($1, $2, $3, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12)
        ON CONFLICT (storage_key) DO NOTHING`,
-      [storageKey, binding.scopeKind, binding.scopeRef],
+      [
+        storageKey,
+        binding.scopeKind,
+        binding.scopeRef,
+        upload?.uploadId ?? null,
+        upload?.senderPrincipal ?? null,
+        upload?.turnKey ?? null,
+        upload?.messageId ?? null,
+        upload?.replyToMessageId ?? null,
+        upload?.channelConversationId ?? null,
+        upload?.fileName ?? null,
+        upload?.mediaType ?? null,
+        upload?.sizeBytes ?? null,
+      ],
     );
   }
 }
@@ -56,6 +84,8 @@ export class PostgresAttachmentBindingStore implements AttachmentBindingStore {
  * #1960 (ADR-0178) — the same pins without Postgres (dev, single-instance
  * desktop). Lives for the process lifetime: after a restart no upload is
  * readable again until a channel states it anew, which is the safe side.
+ * ADR-0415: it keeps no upload facts; `turnUploads@1` answers `unavailable`
+ * without Postgres.
  */
 export class InMemoryAttachmentBindingStore implements AttachmentBindingStore {
   readonly #bindings = new Map<string, AttachmentScopeBinding>();
@@ -65,7 +95,9 @@ export class InMemoryAttachmentBindingStore implements AttachmentBindingStore {
   }
 
   bindIfAbsent(storageKey: string, binding: AttachmentScopeBinding): Promise<void> {
-    if (!this.#bindings.has(storageKey)) this.#bindings.set(storageKey, binding);
+    if (!this.#bindings.has(storageKey)) {
+      this.#bindings.set(storageKey, { scopeKind: binding.scopeKind, scopeRef: binding.scopeRef });
+    }
     return Promise.resolve();
   }
 }
