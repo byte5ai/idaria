@@ -410,7 +410,7 @@ that date.
 | 0423 | [A plugin capability can be `conductor_only`: the kernel runs it as a workflow action step and through nothing else](0423-a-plugin-capability-can-be-conductor-only.md) | Accepted | 2026-12-08 |
 | 0424 | [A plugin declares access scopes; the operator binds them to people and groups, and the kernel checks them at routes and tool calls](0424-a-plugin-declares-access-scopes-the-operator-binds-them-to-people-and-groups.md) | Accepted | 2026-12-08 |
 | 0425 | [Plugin data outlives the uninstall; deleting it is a separate, previewed and audited operator action](0425-plugin-data-outlives-the-uninstall-deleting-it-is-a-separate-audited-action.md) | Proposed | 2026-12-08 |
-| 0426 | [The user purge reaches plugin data: plugins declare their tables and person keys, the kernel stores the declaration and executes it](0426-the-user-purge-reaches-plugin-data-through-declared-person-tables.md) | Proposed | 2026-12-08 |
+| 0426 | [The user purge reaches plugin data: plugins declare their tables and person keys, the kernel stores the declaration and executes it](0426-the-user-purge-reaches-plugin-data-through-declared-person-tables.md) | Accepted | 2026-12-08 |
 | 0427 | [Plugins read the turn's id, unattended mark and tool call through the `turnContext@1` facade](0427-plugins-read-the-turns-id-unattended-mark-and-tool-call-through-a-facade.md) | Proposed | 2026-12-08 |
 | 0428 | [Automatic memory is a per-agent switch, read live before every write, fail closed](0428-automatic-memory-is-a-per-agent-switch-read-live-before-every-write.md) | Accepted | 2026-12-08 |
 | 0429 | [A CRM write names the person or a neutral phrase, never a principal; note texts on leads and opportunities reach the model only on one scoped operator entry](0429-a-crm-write-names-a-person-or-a-neutral-phrase-and-note-texts-reach-the-model-on-an-operator-entry.md) | Accepted | 2026-12-08 |
@@ -419,9 +419,9 @@ that date.
 | 0432 | [A lead reads a member's server-rendered answer in the member's model view](0432-a-lead-reads-a-members-server-rendered-answer-in-the-members-model-view.md) | Proposed | 2026-12-08 |
 | 0433 | [An agent can keep uploads from its model: with upload ingest off, a file reaches the model as a placeholder only](0433-an-agent-can-keep-uploads-from-its-model.md) | Accepted | 2026-12-08 |
 | 0434 | [Labels in a typed workflow action result are localized text](0434-labels-in-a-typed-workflow-action-result-are-localized-text.md) | Proposed | 2026-12-08 |
-| 0435 | [A workflow can start when another workflow's run ends; `channel` and `agent` are no declared trigger kinds](0435-a-workflow-can-start-when-another-workflows-run-ends.md) | Proposed | 2026-12-08 |
-| 0436 | [Plugin memory files keep the labels of their turn; outside a turn only a bundled module reads a labelled file](0436-plugin-memory-files-keep-turn-labels-outside-a-turn-only-bundled-modules-read-them.md) | Proposed | 2026-12-08 |
-| 0437 | [`main` lands without "up to date" via REST squash merge; the merge queue is off](0437-main-lands-without-up-to-date-via-rest-squash-merge.md) | Proposed | 2026-12-08 |
+| 0435 | [A workflow can start when another workflow's run ends; `channel` and `agent` are no declared trigger kinds](0435-a-workflow-can-start-when-another-workflows-run-ends.md) | Accepted | 2026-12-08 |
+| 0436 | [Plugin memory files keep the labels of their turn; outside a turn only a bundled module reads a labelled file](0436-plugin-memory-files-keep-turn-labels-outside-a-turn-only-bundled-modules-read-them.md) | Accepted | 2026-12-08 |
+| 0437 | [`main` lands without "up to date" via REST squash merge; the merge queue is off](0437-main-lands-without-up-to-date-via-rest-squash-merge.md) | Accepted | 2026-12-08 |
 
 ### The agent model (0012–0022)
 
