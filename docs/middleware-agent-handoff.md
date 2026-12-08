@@ -8609,12 +8609,11 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   (`originator.accountUserId`) und halten keinen Scope, bis sie neu angelegt werden.
   Eigene ADRs später: Entra-Gruppen als Inhaber-Quelle, Konten ohne Administratorrechte,
   Leser für geplante Läufe.
-- **User-Purge reicht in Plugin-Daten (ADR 0426) — Reste:** (1) K5: nach #2648 (ADR 0425) die
-  Deklaration als Attributions-Evidenz (e) lesen und `ADR 0425` verlinken: deklarierte Tabelle unter
-  dem Präfix = zugeordnet, außerhalb `named_outside_prefix`; der Plugin-Daten-Purge von ADR 0425
-  löscht die Zeilen des Plugins in `plugin_person_data_declarations`; D6 für Migrations-Tabellen
-  außerhalb des Präfixes (`teams_question_cards`) aus Evidenz (b) in `plugin_data_undeclared`;
-  Nachtrag zu ADR 0425 D3 (die Plugin-Schicht hält Locks mehrerer Plugins, in Id-Reihenfolge). (2) Operator-UI (U1 in `idaria-admin`):
+- **User-Purge reicht in Plugin-Daten (ADR 0426) — Reste:** (1) K5 (Verknüpfung mit ADR 0425) ist
+  erledigt, siehe Feature-Abschnitt; offen bleibt die Anzeige von Evidenz `declaration` (auch an
+  einschließbaren Einträgen), `person_data_declarations` und `plugin_data.declarations_pending` im
+  Plugin-Daten-View von `idaria-admin` sowie der Texte von `plugin_ledger_unreadable` und
+  `plugin_evidence_unavailable` in der Purge-Vorschau. (2) Operator-UI (U1 in `idaria-admin`):
   Abschnitt `pluginData` in der Purge-Vorschau, Zustand je Tabelle auf der Plugin-Seite (deklariert,
   keine Personendaten, nicht deklariert, umstritten), Texte der fünf Warnungen, von
   `plugin_data_busy` und des Aktivierungscodes `person_data_invalid`. (3) Deklarationen
@@ -11410,6 +11409,36 @@ Plugin-Daten-Purge aus ADR 0425 löscht sie). `platform/kernelPersonData.ts` dek
 plugin-eigenen Kernel-Tabellen selbst: `teams_attachments` (löschen nach AAD-Id des Absenders,
 Dateien über `storage_key`), `teams_conversation_refs` (löschen, `ref.user.aadObjectId`) und die
 Akteur-Spalten der `dev_*`-Tabellen (anonymisieren).
+
+Verknüpfung mit ADR 0425 (K5): Eine gespeicherte Deklaration ist Evidenz (e) der Zuordnung
+(`platform/pluginDataAttribution.ts`, Kontext in `platform/pluginDataService.ts` aus dem
+Deklarations-Store, zurückgezogene Zeilen eingeschlossen): unter dem eigenen Präfix zugeordnet
+(`evidence: 'declaration'`), außerhalb `named_outside_prefix` (nur per Include), umstritten, wenn
+ein anderes Plugin den Namen per Migration oder Deklaration beansprucht, er unter dem Präfix eines
+installierten Plugins liegt oder nur die Deklaration ihn nennt und er unter einem längeren fremden
+Präfix liegt (`foreign_prefix`). Plugins mit Deklaration zählen als bekannte Ids; scheitert das
+Lesen der Deklarationen, ist das Inventar `known_ids_incomplete` und der Purge wird abgelehnt.
+`DELETE /plugin-data/:id` löscht die Zeilen des Plugins in `plugin_person_data_declarations` in
+seiner Transaktion nach der Audit-Zeile; Inventar/Vorschau tragen `person_data_declarations`,
+Ergebnis und Folge-Audit `person_data_declarations_deleted`. Der User-Purge nennt in
+`plugin_data_undeclared` auch Tabellen außerhalb jedes Präfixes, die die angewendeten Migrationen
+eines Plugins anlegen (ADR-0425-Evidenz (b), `buildEvidenceIndex` mit Datei-Cache, Ledger-Lesen
+aus `pluginDataCatalogReads.ts`), und nutzt die Lock-Schlüssel (`pluginNamespaceLockKey`) und
+Objekt-Regeln (`pluginDataObjects.ts`) von ADR 0425 statt eigener Kopien.
+Nach dem Review: Der längste Präfix besitzt einen Namen (ein kürzerer fremder Präfix macht eine
+Deklaration nicht `contested`, `prefixClaimantsOf`). Der User-Purge macht eine deklarierte Tabelle
+`contested`, wenn die Migrationsdateien eines anderen Katalog-Pakets sie anlegen, außerhalb des
+Präfixes auch bei fehlender oder unlesbarer Evidenz. D6 liest jedes Ledger in eigenem Savepoint mit
+500 ms `lock_timeout`; ein unlesbares Ledger oder ein gescheiterter Katalog-Scan stoppt die Löschung
+nie, sondern wird benannt (`plugin_ledger_unreadable`, `plugin_evidence_unavailable`). ADR-0425-Seite:
+einschließbare Einträge tragen `evidence`; die Zahl der Deklarationszeilen zählt das Inventar in
+seiner Transaktion mit dem Prädikat des DELETE; ein Plugin mit noch nicht geschriebener
+Deklaration im Lazy-Store wird mit `409 plugin_data.declarations_pending` abgelehnt;
+`GET /plugin-data` listet auch Plugins, von denen nur Deklarationen übrig sind. Für ADR 0425 zählt
+jede gespeicherte Tabellen-Deklaration als Anspruch, auch `person: none`. Lesende GETs von ADR 0425
+schreiben die im Lazy-Store gehaltenen Deklarationen zuerst (akzeptiert). Deklarierte Tabellen
+zählen beim ersten SQL-Grant (`409 runtime.sql_existing_data`) und im Install-Hinweis
+(`hasLeftoverSqlData`) als vorhandene Daten.
 
 Die **Plugin-Schicht läuft zuerst** (`services/pluginPersonDataPurge.ts`, Route-Teil
 `routes/memoryPurgePluginData.ts`): eine Transaktion über alle Plugins und Tabellen, je Plugin

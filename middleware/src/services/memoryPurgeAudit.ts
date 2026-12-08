@@ -81,6 +81,12 @@ export interface MemoryPurgeCounts {
    *  the stored one, which may be older or missing
    *  (`plugin_data_declarations_pending`). */
   pluginDeclarationsPending?: readonly string[];
+  /** Catalog plugins whose ledger D6 could not read, with the SQLSTATE class
+   *  only (`plugin_ledger_unreadable`). */
+  pluginLedgerUnreadable?: ReadonlyArray<{ readonly pluginId: string; readonly sqlStateClass: string }>;
+  /** The catalog's migration evidence could not be read
+   *  (`plugin_evidence_unavailable`). */
+  pluginEvidenceUnavailable?: true;
   /** Object-store files behind the rows (`teams_attachments`), and how many
    *  stayed (outside the prefix, still referenced, delete failed). A count,
    *  never the keys: they carry conversation ids. */

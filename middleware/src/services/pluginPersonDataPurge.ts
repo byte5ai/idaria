@@ -23,13 +23,22 @@
 
 import type { Pool, PoolClient } from 'pg';
 
-import { ARCHETYPE_DATABASE_LOCK_NS, archetypeDatabaseNames } from '../platform/archetypeDatabase.js';
 import type { KernelTableDeclaration } from '../platform/kernelPersonData.js';
 import type { PersonDataDeclarationStore } from '../platform/personDataDeclarationStore.js';
+import type { EvidenceIndex } from '../platform/pluginDataMigrationScan.js';
+import {
+  deleteObjects,
+  planObjectKeys,
+  type ObjectDeleter,
+  type ObjectKeyPlan,
+  type ObjectKeyReference,
+} from '../platform/pluginDataObjects.js';
 import {
   PLUGIN_MIGRATION_LOCK_NS,
   PLUGIN_MIGRATION_LOCK_WAIT_MS,
   PLUGIN_MIGRATION_STATEMENT_TIMEOUT_MS,
+  PLUGIN_NAMESPACE_LOCK_NS,
+  pluginNamespaceLockKey,
   quoteIdentifier as q,
 } from '../platform/pluginMigrations.js';
 import type { PersonValueSets } from './personIdentityValues.js';
@@ -38,6 +47,7 @@ import {
   resolvePluginDataReach,
   type FreeTextNote,
   type KnownSqlPlugin,
+  type LedgerUnreadable,
   type PluginTableTarget,
   type UndeclaredPlugin,
   type UnreachableTable,
@@ -64,11 +74,13 @@ export const PLUGIN_DATA_BUSY = 'plugin_data_busy';
 /** SQLSTATE `lock_not_available`: `lock_timeout` ran out. */
 const LOCK_NOT_AVAILABLE = '55P03';
 
-/** Kernel rows that keep an object alive (ADR 0425 D1). */
-export const OBJECT_KEY_REFERENCES: readonly { readonly table: string; readonly column: string }[] = Object.freeze([
-  { table: 'datasets', column: 'source_storage_key' },
-  { table: 'generated_objects', column: 'storage_key' },
-  { table: 'attachment_scope_bindings', column: 'storage_key' },
+/**
+ * ADR 0426 D5 — besides the kernel references of ADR 0425 D1
+ * (`OBJECT_KEY_REFERENCES`), a user purge keeps a file other people's
+ * remaining `teams_attachments` rows still name: it deletes single rows, not
+ * the table.
+ */
+export const REMAINING_ROW_REFERENCES: readonly ObjectKeyReference[] = Object.freeze([
   { table: 'teams_attachments', column: 'storage_key' },
 ]);
 
@@ -102,6 +114,13 @@ export interface PluginDataPlan {
    *  stored for them, which may be older or missing
    *  (`plugin_data_declarations_pending`). */
   readonly pendingDeclarations: readonly string[];
+  /** Ledgers D6 could not read (`plugin_ledger_unreadable`): those plugins'
+   *  migration tables outside every prefix are not in `undeclared`. */
+  readonly ledgerUnreadable: readonly LedgerUnreadable[];
+  /** The catalog's migration evidence could not be built
+   *  (`plugin_evidence_unavailable`): D6 outside the prefix is missing, and
+   *  plugin-declared tables outside their prefix are `contested`. */
+  readonly evidenceUnavailable: boolean;
 }
 
 export interface PluginDataOutcome {
@@ -155,10 +174,6 @@ export class PluginDataPurgeError extends Error {
   }
 }
 
-export interface ObjectDeleter {
-  delete?(key: string): Promise<void>;
-}
-
 export interface PluginPersonDataDeps {
   readonly pool: Pool;
   readonly declarations: PersonDataDeclarationStore;
@@ -166,6 +181,11 @@ export interface PluginPersonDataDeps {
   readonly kernelDeclarations?: Readonly<Record<string, readonly KernelTableDeclaration[]>>;
   /** Plugins of the catalog that declare `permissions.sql`, for D6. */
   readonly knownPlugins?: () => readonly KnownSqlPlugin[];
+  /** ADR 0425's evidence of the catalog packages (ledger, migration files),
+   *  for D6: tables a plugin's applied migrations create outside every
+   *  prefix and its declaration does not cover. Read before the transaction;
+   *  the parsed files are cached per path, size and mtime. */
+  readonly evidence?: () => Promise<EvidenceIndex>;
   /** The attachment store (`tigrisStore`); resolved per run. */
   readonly objectStore?: () => ObjectDeleter | undefined;
   /** `TEAMS_ATTACHMENT_KEY_PREFIX`. */
@@ -233,17 +253,20 @@ async function grantTargetRoles(client: PoolClient, targets: readonly PluginTabl
   }
 }
 
-/** Namespace lock, then ledger lock, per plugin in id order (ADR 0425 D3).
- *  Several plugins' locks in one transaction, always in id order: two purges
- *  wait for each other, they never deadlock. */
+/** Namespace lock, then ledger lock, per plugin in id order (ADR 0425 D3,
+ *  the keys of `pluginMigrations.ts`). Several plugins' locks in one
+ *  transaction, always in id order: two purges wait for each other. A ledger
+ *  name two plugins share could form a cycle with another path; the
+ *  `lock_timeout` set before (or the deadlock detector) ends it, and the purge
+ *  answers `plugin_data_busy` (ADR 0426 D4). */
 async function takeLocks(client: PoolClient, targets: readonly PluginTableTarget[]): Promise<void> {
   const ledgers = new Map<string, string | null>();
   for (const t of targets) if (!ledgers.get(t.pluginId)) ledgers.set(t.pluginId, t.ledger);
   for (const pluginId of [...ledgers.keys()].sort()) {
     try {
       await client.query('SELECT pg_advisory_xact_lock($1::int, hashtext($2)::int)', [
-        ARCHETYPE_DATABASE_LOCK_NS,
-        archetypeDatabaseNames(pluginId).schema,
+        PLUGIN_NAMESPACE_LOCK_NS,
+        pluginNamespaceLockKey(pluginId),
       ]);
     } catch (err) {
       throw new PluginDataPurgeError(pluginId, 'namespace lock', sqlStateOf(err), 'lock');
@@ -258,37 +281,7 @@ async function takeLocks(client: PoolClient, targets: readonly PluginTableTarget
   }
 }
 
-async function referencedKeys(client: PoolClient, keys: readonly string[], shared: string): Promise<Set<string>> {
-  const referenced = new Set<string>();
-  if (keys.length === 0) return referenced;
-  for (const ref of OBJECT_KEY_REFERENCES) {
-    try {
-      const present = await client.query<{ ok: boolean }>('SELECT to_regclass($1) IS NOT NULL AS ok', [`${q(shared)}.${q(ref.table)}`]);
-      if (present.rows[0]?.ok !== true) continue;
-      const res = await client.query<{ k: string }>(
-        `SELECT DISTINCT ${q(ref.column)}::text AS k FROM ${q(shared)}.${q(ref.table)} WHERE ${q(ref.column)}::text = ANY($1::text[])`,
-        [[...keys]],
-      );
-      for (const row of res.rows) referenced.add(row.k);
-    } catch (err) {
-      throw new PluginDataPurgeError('kernel', ref.table, sqlStateOf(err), 'object_references');
-    }
-  }
-  return referenced;
-}
-
 const sqlStateClass = (sqlState: string): string => sqlState.slice(0, 2);
-
-function splitKeys(keys: readonly string[], prefix: string, referenced: ReadonlySet<string>): { toDelete: string[]; kept: string[] } {
-  const under = `${prefix.replace(/\/+$/, '')}/`;
-  const toDelete: string[] = [];
-  const kept: string[] = [];
-  for (const key of keys) {
-    const deletable = key.startsWith(under) && !key.split('/').includes('..') && !referenced.has(key);
-    (deletable ? toDelete : kept).push(key);
-  }
-  return { toDelete, kept };
-}
 
 /** The matching rows of a target; `null` (and a failure) when the count failed. */
 async function countRows(
@@ -332,40 +325,39 @@ const UNIQUE_CHECK_UNREACHABLE = {
   failed: 'unique_check_failed',
 } as const;
 
+/** The catalog's migration evidence, or `unavailable` when reading it failed:
+ *  a warning-only input must not fail the erasure (D4). */
+async function readEvidence(
+  deps: PluginPersonDataDeps,
+  log: (msg: string) => void,
+): Promise<{ evidence?: EvidenceIndex; unavailable: boolean }> {
+  if (!deps.evidence) return { unavailable: false };
+  try {
+    return { evidence: await deps.evidence(), unavailable: false };
+  } catch (err) {
+    // Package paths and fs errors only: no person value can be in it.
+    const reason = err instanceof Error ? err.message : String(err);
+    log(`[memory-purge] WARN the plugins' migration evidence could not be read (${reason}); planning without it`);
+    return { unavailable: true };
+  }
+}
+
 export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginPersonDataLayer {
   const log = deps.log ?? ((m: string) => console.log(m));
 
-  async function deleteObjects(keys: readonly string[]): Promise<{ deleted: number; left: string[] }> {
-    const store = deps.objectStore?.();
-    if (keys.length === 0) return { deleted: 0, left: [] };
-    if (!store?.delete) {
-      log(`[memory-purge] ${String(keys.length)} attachment file(s) left in place: no attachment store that deletes`);
-      return { deleted: 0, left: [...keys] };
-    }
-    let deleted = 0;
-    const left: string[] = [];
-    for (const key of keys) {
-      try {
-        await store.delete(key);
-        deleted += 1;
-      } catch (err) {
-        left.push(key);
-        // The error name only: an object-store message can carry the key.
-        log(`[memory-purge] an attachment file could not be deleted (${err instanceof Error ? err.name : typeof err})`);
-      }
-    }
-    return { deleted, left };
-  }
-
   return {
     async plan(sets) {
+      // File I/O (the packages' migration files) before the transaction.
+      const { evidence, unavailable: evidenceUnavailable } = await readEvidence(deps, log);
+      const stored = await deps.declarations.list();
       const client = await deps.pool.connect();
       try {
         await client.query('BEGIN READ ONLY');
         await client.query(`SET LOCAL statement_timeout = '${String(PLUGIN_PURGE_COUNT_TIMEOUT_MS)}ms'`);
-        const stored = await deps.declarations.list();
         const reach = await resolvePluginDataReach(client, {
           stored,
+          ...(evidence ? { evidence } : {}),
+          ...(evidenceUnavailable ? { evidenceUnavailable } : {}),
           ...(deps.kernelDeclarations ? { kernel: deps.kernelDeclarations } : {}),
           ...(deps.knownPlugins ? { knownPlugins: deps.knownPlugins() } : {}),
           ...(deps.sharedSchema ? { sharedSchema: deps.sharedSchema } : {}),
@@ -393,7 +385,18 @@ export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginP
           });
         }
         await client.query('COMMIT');
-        return { ...reach, targets, unreachable, counts, countFailures, pendingDeclarations: stored.pending ?? [] };
+        for (const u of reach.ledgerUnreadable) {
+          log(`[memory-purge] WARN ledger of ${u.pluginId} not read (SQLSTATE class ${u.sqlStateClass}); its tables outside the prefix are not named`);
+        }
+        return {
+          ...reach,
+          targets,
+          unreachable,
+          counts,
+          countFailures,
+          pendingDeclarations: stored.pending ?? [],
+          evidenceUnavailable,
+        };
       } catch (err) {
         await client.query('ROLLBACK').catch(() => undefined);
         throw err;
@@ -409,7 +412,7 @@ export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginP
       const objectKeys: string[] = [];
       let rowsDeleted = 0;
       let rowsAnonymized = 0;
-      let split: { toDelete: string[]; kept: string[] };
+      let split: ObjectKeyPlan;
       try {
         await client.query('BEGIN');
         await client.query(`SET LOCAL lock_timeout = '${String(PLUGIN_MIGRATION_LOCK_WAIT_MS)}ms'`);
@@ -438,11 +441,12 @@ export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginP
           else rowsAnonymized += rows;
           tables.push({ pluginId: target.pluginId, table: target.table, action, rows });
         }
-        split = splitKeys(
-          objectKeys,
-          deps.objectKeyPrefix,
-          await referencedKeys(client, objectKeys, deps.sharedSchema ?? SHARED_SCHEMA),
-        );
+        // ADR 0425 D1's rules, after the deletes: a remaining row is someone else's.
+        split = await planObjectKeys(client, objectKeys, deps.objectKeyPrefix, {
+          schema: deps.sharedSchema ?? SHARED_SCHEMA,
+          extraReferences: REMAINING_ROW_REFERENCES,
+          wrapError: (table, err) => new PluginDataPurgeError('kernel', table, sqlStateOf(err), 'object_references'),
+        });
         await client.query('COMMIT');
       } catch (err) {
         await client.query('ROLLBACK').catch(() => undefined);
@@ -452,13 +456,14 @@ export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginP
       } finally {
         client.release();
       }
-      const objects = await deleteObjects(split.toDelete);
+      const objects = await deleteObjects(deps.objectStore?.(), split, log, '[memory-purge]');
       return {
         tables,
         rowsDeleted,
         rowsAnonymized,
-        filesDeleted: objects.deleted,
-        filesLeft: split.kept.length + objects.left.length,
+        filesDeleted: objects.outcome.deleted,
+        // A count: the keys carry conversation ids.
+        filesLeft: objects.keysLeft.length,
       };
     },
   };
