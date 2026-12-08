@@ -264,3 +264,8 @@ export * from './workflowActionResult.js';
 // the kernel checks it at routes and tool calls. Declaration reader, the
 // caller of a route, the fail-closed helpers and `ctx.accessScopes`.
 export * from './accessScopes.js';
+
+// ADR 0426 — the user purge reaches plugin data: a plugin declares its tables
+// and person keys (`permissions.sql.tables`) and its per-person memory files
+// (`permissions.memory.person_paths`); the kernel stores and executes them.
+export * from './personData.js';
