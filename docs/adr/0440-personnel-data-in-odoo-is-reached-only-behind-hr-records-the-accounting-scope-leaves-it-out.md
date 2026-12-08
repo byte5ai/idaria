@@ -2,20 +2,19 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-08
 - **Deciders:** owner (decisions of 2026-12-08: personnel data is filtered out of the accounting
-  scope, not only documented; timesheet lines that name an employee and totals Odoo computes
-  over all journal items leave the scope; contacts that were private addresses before an Odoo
-  upgrade stay a documented limit), idaria maintainers (recognition, request forms)
+  scope, not only documented; timesheet lines that name an employee, payments to and from
+  employees in bank and cash journals and totals Odoo computes over all journal items leave
+  the scope; contacts that were private addresses before an Odoo upgrade stay a documented
+  limit), idaria maintainers (recognition, request forms)
 - **Supersedes:** none. Applies
   [ADR-0424](0424-a-plugin-declares-access-scopes-the-operator-binds-them-to-people-and-groups.md)
   to the Odoo integration and states the integration's rule that point 6 of
   [ADR-0439](0439-the-verifier-reads-scoped-data-on-behalf-of-the-checked-turn.md) relies on;
   both stay as written.
-- **Open:** point 9 (salary payments on bank and clearing accounts) is with the owner. This
-  record stays Proposed until it is decided.
 
 ## Context and Problem Statement
 
@@ -111,6 +110,7 @@ scoped tool (ADR-0439) and gets none from the integration's client.
 | Payroll accounts and payroll journals | Their postings show pay per person or per small group. |
 | Every journal entry in a payroll journal or with a line on a payroll account, with all its lines, their analytic lines and its payments | An entry is one fact. Its other lines carry the same amounts. |
 | Private employee contacts (Odoo 16 and older, where an employee's private address is a contact) | A home address is personnel data. From Odoo 17 on it is kept on the employee record, an HR model; work contacts stay readable. |
+| Payments to and from employees: every entry in a bank or cash journal that names an employee's work contact, with all its lines and its payments (owner decision, point 9) | A salary transfer is pay also before it is matched to its payroll entry. |
 | Timesheet lines: analytic lines that name an employee (owner decision) | Working time per person is personnel data. HR reads it through the HR plugin. |
 | Totals Odoo computes over all journal items, for a partner or a cost centre (owner decision) | Odoo computes them over records the scope does not read, so they would contain what the scope leaves out. Sums come from grouped reads over the records the scope does read. |
 
@@ -191,6 +191,8 @@ the HR scope, in the integration's change, with a line in its changelog.
   stay until they are removed. Removing them is a step of the rollout, per instance.
 - **Recognition by name can miss an account.** A payroll account with an unusual name and no
   configured code is not recognised. The notice of point 3 shows exactly then.
+- **Payments are recognised by the contact they name.** Point 9 rests on the employee's
+  contact being named on the entry.
 - **The line is the integration's, not Odoo's.** The integration's Odoo user keeps the rights
   the HR plugin needs. Nothing in Odoo stops a request the integration lets through.
 - **Plugin trust.** The rule protects against callers, not against plugin code. A plugin runs
@@ -200,13 +202,24 @@ the HR scope, in the integration's change, with a line in its changelog.
 - **Administrators.** They hold every scope (ADR-0424 point 4). This record changes nothing
   for them.
 
-### 9. Open
+### 9. Payments to and from employees
 
-One case is not decided: a salary payment that stands on a bank or clearing account and is
-not yet matched to its payroll entry. Points 2 and 3 recognise payroll by account and by
-journal; such a line has neither. Whether the accounting scope leaves these lines out, and by
-what it would recognise them, is with the owner. The decision is added to this record, which
-stays Proposed until then.
+Points 2 and 3 recognise payroll by its account and its journal. A salary that is paid out
+stands in a bank or cash journal as well, and until it is matched to its payroll entry
+nothing there says that it is pay. The owner decided (2026-12-08) that these entries leave
+the accounting scope too:
+
+- **The rule.** An entry in a bank or cash journal that names an employee's work contact is
+  left out of the accounting scope, with all its lines and its payments. It joins the entries
+  of point 2 and is treated like them in every kind of read.
+- **It is recognised by the person, not by the purpose.** The integration does not try to
+  tell a salary from an expense refund or from an employee paying an invoice. Every payment
+  to or from an employee is left out.
+- **The contact itself stays readable.** An employee's work contact is a contact like any
+  other, for example as a customer. Its invoices and everything else outside bank and cash
+  journals stay in the accounting scope.
+- **Former employees count.** An archived employee's payments are left out as before.
+- **Without the HR app** an Odoo has no employees, and the rule leaves nothing out.
 
 ### Consequences
 
@@ -224,6 +237,10 @@ stays Proposed until then.
   and the people who ask need to know this.
 - 🔴 **Bad:** A whole journal entry is left out when one of its lines is on a payroll account.
   A mixed entry takes its non-payroll lines with it.
+- 🔴 **Bad:** Every payment to or from an employee is left out of bank and cash journals,
+  also one that is not pay (point 9). An employee who is a customer as well shows with their
+  invoices and without their payments, and bank figures from the accounting scope are
+  figures without these entries.
 - 🔴 **Bad:** The setup needs the operator. Until payroll codes are configured the recognition
   rests on names (point 8), and a wrong code range hides accounts that are not payroll.
 - 🔴 **Bad:** A request in a form the integration does not know is refused although it would
@@ -231,8 +248,7 @@ stays Proposed until then.
   of forms grows with use.
 - 🔴 **Bad:** Each read costs a schema read first (cached) and carries the filter of point 2.
 - 🔴 **Bad (accepted):** the limits of point 8.
-- ⚪ **Neutral:** Point 9 is decided by the owner and then added here. Removing earlier graph
-  nodes is part of each instance's rollout.
+- ⚪ **Neutral:** Removing earlier graph nodes is part of each instance's rollout.
 - ⚪ **Neutral:** Payroll figures for people who may see them are a question for the HR
   plugin's tools, behind `hr.records`, not for a wider accounting scope.
 

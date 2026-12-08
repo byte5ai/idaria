@@ -423,7 +423,7 @@ that date.
 | 0436 | [Plugin memory files keep the labels of their turn; outside a turn only a bundled module reads a labelled file](0436-plugin-memory-files-keep-turn-labels-outside-a-turn-only-bundled-modules-read-them.md) | Accepted | 2026-12-08 |
 | 0437 | [`main` lands without "up to date" via REST squash merge; the merge queue is off](0437-main-lands-without-up-to-date-via-rest-squash-merge.md) | Accepted | 2026-12-08 |
 | 0439 | [The verifier reads scoped data on behalf of the checked turn](0439-the-verifier-reads-scoped-data-on-behalf-of-the-checked-turn.md) | Accepted | 2026-12-08 |
-| 0440 | [Personnel data in Odoo is reached only behind `hr.records`: what the accounting scope leaves out, how it recognises it, and what remains](0440-personnel-data-in-odoo-is-reached-only-behind-hr-records-the-accounting-scope-leaves-it-out.md) | Proposed | 2026-12-08 |
+| 0440 | [Personnel data in Odoo is reached only behind `hr.records`: what the accounting scope leaves out, how it recognises it, and what remains](0440-personnel-data-in-odoo-is-reached-only-behind-hr-records-the-accounting-scope-leaves-it-out.md) | Accepted | 2026-12-08 |
 
 ### The agent model (0012–0022)
 
