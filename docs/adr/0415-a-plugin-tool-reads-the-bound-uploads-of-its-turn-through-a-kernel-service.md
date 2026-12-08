@@ -82,7 +82,7 @@ to the calling plugin ([ADR-0408](0408-plugin-facing-kernel-services-are-contrac
    when it is written; the kernel compares it with the turn's identity as the kernel holds it
    ([ADR-0409](0409-a-turns-identity-is-the-kernels.md)). A binding without a recorded sender
    (written before this record) is not readable through this service.
-4. The upload is neither released nor past its retention.
+4. The upload is neither released nor past its retention (below).
 
 **Handles, not keys.** A plugin sees `TurnUpload`: an opaque `uploadId`, file name (no path),
 media type, size, upload time, `inCurrentTurn`, and the `replyToMessageId` of the message it
@@ -125,11 +125,18 @@ a contradiction is `media_type_mismatch`. The kernel does not scan content.
   the binding is released all the same, so nothing in the instance reads it again. A plugin
   releases an upload once the file reached its system. Only an upload the same call could read
   can be released.
-- **Retention.** Every bound upload ends 14 days after it was bound: a kernel sweep releases it
-  the same way. The number of days is an instance setting (`chat_upload_retention_days`,
-  default 14, 1–90). This holds for every channel upload, not only for those a plugin read:
-  after that time `read_attachment` no longer finds the file either. What a turn learned from a
-  file (the text in the transcript) is not touched; that is memory, with its own purge.
+- **Retention of what a plugin read.** An upload a plugin read through this service and did not
+  release ends 14 days after that first read: a kernel sweep releases it the same way. The
+  plugin took the file to pass it on; a copy the hand-over did not consume (the outside call
+  failed, the person never said which record) must not stay for good.
+- **Retention of every other upload is the operator's setting.** `chat_upload_retention_days`
+  (1–365) ends every bound upload that many days after it was bound; after that
+  `read_attachment` no longer finds the file either. It is **unset by default**, which keeps
+  today's behaviour: an upload nobody released stays. Whether an instance shortens that is its
+  operator's decision, not this record's. When the setting is shorter than 14 days it also
+  bounds what a plugin read.
+- What a turn learned from a file (the text in the transcript) is not touched by either rule;
+  that is memory, with its own purge.
 - **Audit.** A read through this service and a release each write an audit row: plugin, agent,
   conversation, sender, upload id, SHA-256, size, media type, and for a release the reason. No
   file name beyond its extension, no bytes.
@@ -175,19 +182,22 @@ is decided by the orchestrator's ingest, per turn, for every agent alike. An age
 uploads are personal documents meant for another system needs that ingest off. That switch is
 an agent setting and gets its own record with its implementation; until it exists, such an
 agent must run on a model without image input, and its plugin must not rely on this record for
-"no model saw the file".
+"no model saw the file". For the first user of this service the owner decided "no image
+analysis" (2026-12-08); the switch that enforces it per agent comes with the implementation of
+this record.
 
 ### Consequences
 
 - 🟢 **Good:** A file from the chat reaches the system it is meant for through one bounded path,
   and nothing new can read uploads: the conversation binding is unchanged and the sender check
   is added.
-- 🟢 **Good:** The instance keeps a chat upload for 14 days at most, and a delivered one only
-  until it is delivered.
+- 🟢 **Good:** A file a plugin took stays in the instance until it is delivered, and for 14 days
+  at most; an operator can bound every other upload with one setting.
 - 🟢 **Good:** The person hands over a receipt in one step when the target is unambiguous.
-- 🔴 **Bad:** Retention changes existing behaviour: a file sent to any agent more than 14 days
-  ago can no longer be read with `read_attachment`. Operators can raise the setting to 90 days,
-  not switch it off.
+- 🔴 **Bad:** By default an upload no plugin read still stays without a limit, as today. The
+  instance stops being an archive only where the operator sets `chat_upload_retention_days`.
+- 🔴 **Bad:** A file a plugin read and did not release is gone for `read_attachment` after 14
+  days too; the person sends it again.
 - 🔴 **Bad (accepted residual risk):** "the bytes go nowhere else" is a rule for plugin code in
   the kernel's process, not something the kernel enforces.
 - 🔴 **Bad (accepted residual risk):** the reading of ADR-0005 allows a write without a second
@@ -195,8 +205,8 @@ agent must run on a model without image input, and its plugin must not rely on t
   message and the take-back are the remedy.
 - 🔴 **Bad:** Uploads bound before this record have no recorded sender and are not readable
   through the service.
-- ⚪ **Neutral:** `attachment_bindings` gains the sender, the released mark and the bound time
-  (a core migration); the kernel gains a sweep. Without Postgres the service answers
+- ⚪ **Neutral:** `attachment_bindings` gains the sender, the released mark, the bound time and
+  the first plugin read (a core migration); the kernel gains a sweep. Without Postgres the service answers
   `unavailable`: an in-memory binding does not survive a restart and carries no retention.
 - ⚪ **Neutral:** Channel adapters must state uploads as `storedAttachments` (ADR-0178) and the
   reply id; an upload a channel could not fetch never becomes a `TurnUpload`.

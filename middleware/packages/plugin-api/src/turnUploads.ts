@@ -90,9 +90,9 @@ export interface TurnUploadsService {
   /** The bytes of one upload. Never throws for a named failure. */
   read(uploadId: string): Promise<TurnUploadReadResult>;
   /**
-   * End the instance's copy of an upload before its retention runs out. Call
-   * it after the file reached its system (`delivered`). Only for an upload
-   * the same turn could read.
+   * End the instance's copy of an upload. Call it after the file reached its
+   * system (`delivered`). An upload that was read and never released ends 14
+   * days after the first read. Only for an upload the same turn could read.
    */
   release(uploadId: string, reason: TurnUploadReleaseReason): Promise<TurnUploadReleaseResult>;
 }
