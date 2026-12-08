@@ -221,6 +221,12 @@ export type AuditAction =
   // (`privacy-field:<tool>:<scope>/<path>`), `after` only the number of
   // values shown. Never a value.
   | 'privacy.field_preview'
+  // ADR 0430 — an admin released a field the classifier rates personal
+  // with an explicit override (`POST /:id/decision`, `override: true`).
+  // `before` carries the shown status and the reason codes it overrode,
+  // `after` the decision, basis `operator_override` and the setting.
+  // Never a field value.
+  | 'privacy.field_override'
   // Field classification auto-approval — the recompute (actor
   // `system:auto-classifier`, `systemAuditActor`) wrote one field's scoped
   // `non_personal_fields` entry itself (`field_auto_approve`, `after`:
@@ -261,6 +267,13 @@ export type AuditAction =
   | 'mcp_server.verdict_ack'
   | 'mcp_server.agent_grant_change'
   | 'mcp_server.plugin_grant_change'
+  // ADR-0418 — a server was reserved for plugins with a tool list, or opened
+  // again. `before`/`after` carry the flag.
+  | 'mcp_server.plugin_only_change'
+  // ADR-0418 — the wizard's test route called one of a catalog entry's reading
+  // test tools. `after` carries the tool name and the typed status, never the
+  // arguments or the result.
+  | 'mcp_server.catalog_test'
   | 'mcp_server.skill_binding_change'
   | 'mcp_server.oauth_connect'
   | 'mcp_server.oauth_client_change'

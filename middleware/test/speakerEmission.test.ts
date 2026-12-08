@@ -463,6 +463,10 @@ const PROACTIVE_POSTS: Readonly<Record<string, { stamp: string; proof: RegExp; p
     stamp: 'targetedSend asAgentSlug: DM as the agent’s own identity',
     proof: /asChannelKey: identity\.channelKey/,
   },
+  'src/channels/operatorDirectSend/service.ts': {
+    stamp: 'operatorDirectSend@1 (ADR-0420): DM as the granted agent’s own identity',
+    proof: /marked\.message,\s*\{ asChannelKey: reach\.channelKey \}/,
+  },
   'src/channels/targetedDeliveryService.ts': {
     stamp: 'targetedSend through the shared bot: speaker system',
     proof: /\{ \.\.\.message, speaker: SYSTEM_SPEAKER \}/,

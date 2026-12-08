@@ -71,6 +71,41 @@ und ein fester, selbst geschriebener Satz, nie `err.message` oder ein
 Antwort-Body einer Fremd-API; das Original geht ins Log (`ctx.log`). Für
 Kanal-Plugins ist das Vertrag (ADR 0406).
 
+## Remote-MCP-Dienste
+ADR-0418: Ein Plugin, das Tools eines MCP-Servers
+aus dem kuratierten Hub-Katalog ruft, deklariert sie im Manifest (braucht
+`permissions.mcp`):
+
+```yaml
+permissions:
+  mcp: true
+mcp_dependencies:
+  - catalog_id: pleo
+    tools: [pleo_search_company_expenses, pleo_get_employees]
+```
+
+`mcp_dependencies` nennt die Katalog-Dienste und die exakten Tool-Namen, die
+das Plugin ruft. Es gewährt selbst nichts: der Operator vergibt eine Tool-Liste
+auf der Zustimmungsfläche des Plugins (`PUT /api/v1/admin/runtime/installed/:id/grants`,
+`mcp_tools`), nie mehr als deklariert. Auf einem Server, der Plugins vorbehalten
+ist (`plugin_only`), ist die Deklaration Pflicht; jedes nicht gelistete Tool wird
+abgelehnt (fail closed). Ein Update, das ein Tool streicht, entzieht dessen Grant.
+
+Welchen verbundenen Server das Plugin nutzt, wählt der Operator über ein
+Setup-Feld vom Typ `mcp_server` (auch das gewährt nichts):
+
+```yaml
+setup:
+  fields:
+    - key: expenses_server
+      type: mcp_server
+      catalog_id: pleo   # nur Server, die aus diesem Katalog-Eintrag entstanden sind
+      label: { en: "Expense server", de: "Spesen-Server" }
+```
+
+Beim Speichern lehnt der Kernel ab mit `mcp_server_unavailable`,
+`mcp_server_not_found` oder `mcp_server_catalog_mismatch`.
+
 ## Kernel-Services und Speicher
 
 Ein Tool-Plugin braucht selten Kernel-Services. Wenn doch, gelten dieselben

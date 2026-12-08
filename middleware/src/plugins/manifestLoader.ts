@@ -37,9 +37,11 @@ import {
 import { isKernelReservedSystem } from '../platform/kernelNodeNamespaces.js';
 import { parseKernelCapabilitiesDeclaration } from '../platform/pluginKernelCapabilityGrants.js';
 import { readAccessScopesDeclaration } from '../accessScopes/declaration.js';
+import { parseDirectMessagesDeclaration } from '../channels/operatorDirectSend/policy.js';
 import { isDeclarableMemoryTree } from '../platform/memoryTrees.js';
 import { parseSqlPermission } from '../platform/pluginSqlGrants.js';
 import { readArchetypeManifest, type ArchetypeManifestDescriptor } from './archetypeManifest.js';
+import { readMcpDependencies, readSetupCatalogId } from './mcpDependencies.js';
 import { readAgentTemplates, type AgentTemplate } from './agentTemplateManifest.js';
 import {
   MAX_DECLARED_PUBLIC_PATHS,
@@ -473,6 +475,13 @@ export function adaptManifestV1(
       const defaultValue = asString(f['default']);
       if (defaultValue !== undefined) entry.default = defaultValue;
     }
+    if (type === 'mcp_server') {
+      // ADR-0418 — the catalog id the chosen server must carry. Same rule as
+      // installService's projection: an unusable id is dropped with a warning,
+      // and the field then accepts any connected server.
+      const catalogId = readSetupCatalogId(f['catalog_id'], `${id}/${key}`);
+      if (catalogId) entry.catalog_id = catalogId;
+    }
     if (type === 'json_file') {
       // #603 (OM-17) — the upload's extraction map. Validated HERE, at load
       // time, for the same reason `pattern` is: a manifest is untrusted input,
@@ -576,6 +585,19 @@ export function adaptManifestV1(
     return null;
   }
   const agentTemplates: readonly AgentTemplate[] = templatesRead.templates;
+  // ADR-0418 — the curated MCP services the plugin needs. Strict, for the same
+  // reason: the block bounds what the operator may grant the plugin.
+  const mcpDependenciesRead = readMcpDependencies(
+    doc['mcp_dependencies'],
+    // Same opt-in rule as `extractPermissions` (`permissions.mcp`: true or a block).
+    permissions?.['mcp'] === true ||
+      (typeof permissions?.['mcp'] === 'object' && permissions['mcp'] !== null),
+  );
+  if ('error' in mcpDependenciesRead) {
+    console.warn(`[catalog] manifest rejected: plugin '${id}': ${mcpDependenciesRead.error}.`);
+    return null;
+  }
+  const mcpDependencies = mcpDependenciesRead.dependencies;
   const toolSideEffects = extractToolSideEffects(doc['capabilities'], id);
   const dependsOn = extractStringArray(doc['depends_on']);
   const jobs = extractJobs(doc['jobs']);
@@ -725,6 +747,12 @@ export function adaptManifestV1(
   if (channel) result = { ...result, channel };
   if (archetype) result = { ...result, archetype: toPluginArchetype(archetype) };
   if (agentTemplates.length > 0) result = { ...result, agent_templates: [...agentTemplates] };
+  if (mcpDependencies.length > 0) {
+    result = {
+      ...result,
+      mcp_dependencies: mcpDependencies.map((d) => ({ catalog_id: d.catalog_id, tools: [...d.tools] })),
+    };
+  }
   if (Object.keys(toolSideEffects).length > 0) result = { ...result, tool_side_effects: toolSideEffects };
   if (adminUiPath) result = { ...result, admin_ui_path: adminUiPath };
   if (isReferenceOnly) result = { ...result, is_reference_only: true };
@@ -1136,6 +1164,10 @@ export function extractPermissions(
     // that is not valid is dropped with a warning, and a route or tool that
     // names it then fails to register: the closed direction.
     access_scopes: readAccessScopesDeclaration(permissions?.['access_scopes'], pluginId),
+    // ADR-0420 — the plugin ASKS to let agents write to directory people.
+    // A request only: the operator answers with a policy on the consent
+    // surface. Malformed = dropped with a warning (the safe direction).
+    direct_messages: parseDirectMessagesDeclaration(permissions?.['direct_messages'], pluginId),
   };
 }
 
@@ -1179,6 +1211,8 @@ const KNOWN_PERMISSION_KEYS: ReadonlySet<string> = new Set([
   'access_scopes',
   // ADR-0416 — `directoryPeople@1` (resolve directory people by mail).
   'directory',
+  // ADR-0420 — operator-granted direct messages to directory people.
+  'direct_messages',
   'events',
   // OM-89 — a live ctx.scratch gate, read from the raw manifest at activation;
   // absence from permissions_summary does not make this a retired permission.
@@ -1513,6 +1547,8 @@ function isSetupFieldType(value: string): value is PluginSetupField['type'] {
     value === 'integer' ||
     value === 'host_list' ||
     // #603 (OM-17) — upload a JSON credential file instead of transcribing it.
-    value === 'json_file'
+    value === 'json_file' ||
+    // ADR-0418 — the id of a connected MCP server.
+    value === 'mcp_server'
   );
 }

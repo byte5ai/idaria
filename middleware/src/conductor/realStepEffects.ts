@@ -16,6 +16,7 @@ import {
 import type { SemanticAnswer } from '@idaria/channel-sdk';
 import type { JsonObject, JsonValue, Step } from '@idaria/conductor-core';
 
+import { runInConductorAction } from './actionScope.js';
 import { renderActionInput, renderAgentPrompt, renderAgentRef } from './runInterpolation.js';
 import type { ConductorSayOutcome, ConductorSayService } from './sayService.js';
 import type { ActionInvocationOutput, StepEffects, StepExecution, StepMeta } from './stepEffects.js';
@@ -367,9 +368,13 @@ export class RealStepEffects implements StepEffects {
     // template text to whatever it talks to.
     const input = renderActionInput(step.input ?? {}, context);
     this.deps.log?.(`[conductor] action step '${step.id}' → tool '${toolId}' (run ${meta.runId})`);
+    // ADR-0420 — kernel services the action calls read run and step from here.
+    // ADR 0424 — and the run's audience decides a scoped tool.
     const invokeAction = this.deps.invokeAction;
     const out = await withTimeout(
-      runWithCallAudience(this.audienceOf(context, meta), () => invokeAction(toolId, input)),
+      runWithCallAudience(this.audienceOf(context, meta), () =>
+        runInConductorAction({ runId: meta.runId, stepId: step.id }, () => invokeAction(toolId, input)),
+      ),
       this.stepTimeoutMs,
       `action step '${step.id}'`,
     );

@@ -105,6 +105,10 @@ export interface NativeToolRegistration {
    *  (`ToolRegistrationOptions.piiFields`), handed to the Privacy Shield with
    *  every interned result of this tool. */
   readonly piiFields?: readonly ToolPIIField[];
+  /** ADR 0430 — result columns the plugin declares not personal
+   *  (`ToolRegistrationOptions.nonPersonalFields`). A proposal for the
+   *  field-classification page only; the Privacy Shield never reads it. */
+  readonly nonPersonalFields?: readonly string[];
   /** #2338 / ADR-0299 — the effect the plugin declared at registration
    *  (`ToolRegistrationOptions.sideEffects`); wins over the manifest. */
   readonly sideEffects?: 'read' | 'write' | 'none';
@@ -186,6 +190,8 @@ export interface NativeToolRegistrationOptions {
   writeCapabilities?: readonly WriteCapability[];
   /** Spec 2042 §5.10 — see `NativeToolRegistration.piiFields`. */
   piiFields?: readonly ToolPIIField[];
+  /** ADR 0430 — see `NativeToolRegistration.nonPersonalFields`. */
+  nonPersonalFields?: readonly string[];
   /** #2338 — see `NativeToolRegistration.sideEffects`. */
   sideEffects?: 'read' | 'write' | 'none';
   /** #2319 — see `NativeToolRegistration.kernelSystem`. */
@@ -222,6 +228,8 @@ export interface NativeToolHandlerRegistrationOptions {
   writeCapabilities?: readonly WriteCapability[];
   /** Spec 2042 §5.10 — see `NativeToolRegistration.piiFields`. */
   piiFields?: readonly ToolPIIField[];
+  /** ADR 0430 — see `NativeToolRegistration.nonPersonalFields`. */
+  nonPersonalFields?: readonly string[];
   /** #2338 — see `NativeToolRegistration.sideEffects`. */
   sideEffects?: 'read' | 'write' | 'none';
   /** #1346 — see `NativeToolRegistration.isAvailable`. Gates the promptDoc
@@ -292,6 +300,7 @@ export class NativeToolRegistry {
             ? { writeCapabilities: options.writeCapabilities }
             : {}),
           ...(options.piiFields !== undefined ? { piiFields: options.piiFields } : {}),
+          ...(options.nonPersonalFields !== undefined ? { nonPersonalFields: options.nonPersonalFields } : {}),
           ...(options.sideEffects !== undefined ? { sideEffects: options.sideEffects } : {}),
           ...(options.kernelSystem !== undefined ? { kernelSystem: options.kernelSystem } : {}),
           ...(options.modelDispatchOnly === true ? { modelDispatchOnly: true } : {}),
@@ -342,6 +351,7 @@ export class NativeToolRegistry {
         ? { writeCapabilities: options.writeCapabilities }
         : {}),
       ...(options.piiFields !== undefined ? { piiFields: options.piiFields } : {}),
+      ...(options.nonPersonalFields !== undefined ? { nonPersonalFields: options.nonPersonalFields } : {}),
       ...(options.sideEffects !== undefined ? { sideEffects: options.sideEffects } : {}),
       ...(options.isAvailable !== undefined
         ? { isAvailable: options.isAvailable }

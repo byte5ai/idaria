@@ -19,6 +19,15 @@ refuses its scoped registrations, so it never runs unchecked there.
 `ctx.accessScopes.turnAudienceHolds` answering `held` now also labels the running turn with
 the scope (documented on the method).
 
+## 1.127.0 — 2026-12-08
+
+Additive (ADR 0430, #2588): `ToolRegistrationOptions.nonPersonalFields?: readonly string[]` —
+result columns a tool declares not personal (status and refusal codes, operation names). A
+proposal only: the Privacy Shield never reads it, the column stays masked until an operator takes
+the plugin's declaration over on the field-classification page. A column also listed in
+`piiFields` is never proposed. Entries with `[ ] , ; : /` or a control or format character, longer than 200 characters or beyond the
+first 200 do not count.
+
 ## 1.126.0 — 2026-12-08
 
 Additive: the contract of access scopes (ADR 0424), ahead of the kernel's enforcement. A plugin
@@ -53,6 +62,14 @@ served unchecked.
   `turnAudienceHolds` answers `held` with `by: 'readers'`, `held` with `by: 'originator'` and
   the `UnattendedRunKind` for an unattended run, or `refused` with a reason (`unattributed`,
   `no_originator`, `not_held`, `unavailable`, …).
+
+## 1.125.1 — 2026-12-08
+
+Documentation only. ADR 0418: `McpAccessor` states the grant with a tool list (only listed
+tools are listed and callable; another tool throws before anything is sent), servers reserved for
+plugins (`plugin_only`), the manifest block `mcp_dependencies: [{ catalog_id, tools }]` that bounds
+consent, and the setup field type `mcp_server` (with optional `catalog_id`), which grants nothing.
+No type changes.
 
 ## 1.125.0 — 2026-12-08
 
