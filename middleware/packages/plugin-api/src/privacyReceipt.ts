@@ -484,6 +484,16 @@ export interface PrivacyRenderedAnswer {
    */
   readonly prose?: string;
   /**
+   * #2598 (ADR 0387 item 5) — the same rendered answer as the turn's model may
+   * see it: the prose, column labels and `safe-cleartext` cells as in `text`,
+   * every cell of a `sensitive-masked` column as `[masked]`. It never holds a
+   * value the shield kept from the model. The kernel hands it to the lead of
+   * a team consultation as the member's readable wording; the person always
+   * gets `text`. Absent from a provider that predates the field: the kernel
+   * then keeps the model's own closing text as before.
+   */
+  readonly modelText?: string;
+  /**
    * #1097 — true when the materialized text is control flow rather than an
    * answer: a tool error (`Error: …`) or an MCP auth prompt that the model
    * rendered as if it were data. The render still happens (the text is what
