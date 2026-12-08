@@ -64,6 +64,7 @@ import {
   type ConversationContextLookup,
 } from './conversationContextAgent.js';
 import { wrapChatAgentWithFastPath, type FastPathTriagePort } from './fastPathAgent.js';
+import { uploadIngestDecider, wrapChatAgentWithUploadIngest } from './uploadIngest.js';
 import type { Microsoft365Accessor } from './microsoft365-shim.js';
 import type { NativeToolRegistry } from './nativeToolRegistry.js';
 import type { ModelRoutingConfig } from './modelRouter.js';
@@ -471,6 +472,12 @@ export interface OrchestratorDeps {
    * registry: no Postgres) → no automatic memory for any agent (fail closed).
    */
   readonly readAutoMemory?: AutoMemoryReader;
+  /**
+   * ADR-0433 — live read of `agents.upload_ingest` by slug, asked when a
+   * turn's message arrives. Absent (no agent registry: no Postgres) → `on`
+   * for every agent (no setting, today's behaviour); a failing read → `off`.
+   */
+  readonly readUploadIngest?: (slug: string) => Promise<'on' | 'off' | undefined>;
   readonly excerptExtractor?: PalaiaExcerptExtractor;
   /** #1815 / ADR-0194 — a fixed client or a per-call resolver. */
   readonly embeddingClient?: EmbeddingClientSource;
@@ -870,9 +877,13 @@ export function buildOrchestratorForAgent(
   // turn for the model gateway.
   // Criterion 29 — one record per conversation of this agent's last answer.
   const answerDetails = new AnswerDetailsMemory();
+  // ADR-0433 — the turn decides `upload_ingest` once, when its message
+  // arrives, outside everything that reads the message (fast lane, verifier,
+  // identity guard, the runtime).
+  const decideUploadIngest = uploadIngestDecider(deps.readUploadIngest, config.agentId);
   const finalize = (agent: ChatAgent): ChatAgent =>
     withAgentTurnExecution(
-      withSpeaker(
+      wrapChatAgentWithUploadIngest(withSpeaker(
         // Criterion 29 — outside the guard: only what the user received is
         // recalled when they ask "how do you know?".
         withAnswerDetailsRecall(
@@ -884,7 +895,7 @@ export function buildOrchestratorForAgent(
         ),
         agentSpeaker,
         emitter,
-      ),
+      ), decideUploadIngest),
       config.agentId,
     );
 

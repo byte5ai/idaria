@@ -9093,6 +9093,32 @@ word, so a plugin that passes foreign text still breaks the rule; review and a m
 plugin are the check. Residual: the role-source aggregation in `@idaria/channel-sdk`
 (`safeRolesFor`) still quotes a throwing source.
 
+## 10zg. An agent can keep uploads from its model (ADR-0433, 2026-12-08)
+
+`agents.upload_ingest` (migration 0143, `on` by default) is read when a turn's message arrives
+(`uploadIngest.ts`, the outermost layer of an agent's chat agent, around fast lane, verifier,
+identity guard and the CLI runtime) and recorded for the turn in a module-private store. No
+database means no setting (`on`); a failing read means `off`. With `off`:
+
+- The message the turn runs on has no `[attachments-info]` block (removed only when it names
+  files the adapter stated; earlier turns by the builder's shape), no inline or URL-only
+  attachments, and one `[file received: #n, type, size]` line per file: no name, key or link.
+- The ingest binds stored uploads to the conversation (plugins read them through
+  `turnUploads@1`), marks the binding `withheld_from_models` and reads, extracts, transcribes and
+  imports nothing. The guarded attachment reader refuses every key and URL on such a turn and a
+  marked binding on every turn of every agent (a second agent of the room included).
+- `read_attachment` and `transcribe_recording` are not offered and answer a fixed sentence in
+  their handlers (every dispatcher that runs inside the turn: loop, helper, CLI).
+- The turn's system hint tells the model it cannot see files; the two standing rules about the
+  block and about storage keys in memory are left out. The run trace counts the withheld files
+  (`uploadsWithheldFromModel`).
+- Operator route `GET/PUT /api/v1/operator/agents/:slug/upload-ingest` (own revision resource
+  `upload_ingest`, audit `agent.upload_ingest_change`, `[security-audit]` line).
+- **Not yet (follow-up of the same ADR):** tool servers outside a turn (public MCP), the name net
+  for tool results, the setting in the channel adapter's agent resolution, template export, the
+  channel-teams copy of the block builder, `requires_upload_ingest_off`/`model_ingest_on` in
+  `turnUploads@1` (after #2649).
+
 ## 11. Reviewer checklist
 
 Before merging a PR that touches credentials, prompts, or proxy routes:

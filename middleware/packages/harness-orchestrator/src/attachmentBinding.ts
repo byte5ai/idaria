@@ -46,6 +46,9 @@ import {
 export interface AttachmentScopeBinding {
   readonly scopeKind: string;
   readonly scopeRef: string;
+  /** ADR-0433 — arrived on a turn whose agent keeps uploads from its model:
+   *  every kernel reader for a model refuses it, for every agent. */
+  readonly withheldFromModels?: true;
 }
 
 /**
@@ -65,6 +68,12 @@ export interface AttachmentBindingStore {
    * handle to itself and then read it.
    */
   bindIfAbsent(storageKey: string, binding: AttachmentScopeBinding): Promise<void>;
+  /**
+   * ADR-0433 — mark the key withheld from models. Only ever narrows: the mark
+   * is never removed, also when the key was bound earlier on a turn that read
+   * it.
+   */
+  markWithheldFromModels?(storageKey: string): Promise<void>;
 }
 
 /**

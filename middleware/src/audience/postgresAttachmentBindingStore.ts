@@ -34,12 +34,26 @@ export class PostgresAttachmentBindingStore implements AttachmentBindingStore {
   constructor(private readonly pool: Pool) {}
 
   async get(storageKey: string): Promise<AttachmentScopeBinding | undefined> {
-    const result = await this.pool.query<{ scope_kind: string; scope_ref: string }>(
-      `SELECT scope_kind, scope_ref FROM attachment_scope_bindings WHERE storage_key = $1`,
+    const result = await this.pool.query<{ scope_kind: string; scope_ref: string; withheld_from_models: boolean }>(
+      `SELECT scope_kind, scope_ref, withheld_from_models FROM attachment_scope_bindings WHERE storage_key = $1`,
       [storageKey],
     );
     const row = result.rows[0];
-    return row ? { scopeKind: row.scope_kind, scopeRef: row.scope_ref } : undefined;
+    if (!row) return undefined;
+    return {
+      scopeKind: row.scope_kind,
+      scopeRef: row.scope_ref,
+      ...(row.withheld_from_models === true ? { withheldFromModels: true as const } : {}),
+    };
+  }
+
+  /** ADR-0433 — only ever sets the mark. */
+  async markWithheldFromModels(storageKey: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE attachment_scope_bindings SET withheld_from_models = TRUE
+        WHERE storage_key = $1 AND withheld_from_models = FALSE`,
+      [storageKey],
+    );
   }
 
   async bindIfAbsent(storageKey: string, binding: AttachmentScopeBinding): Promise<void> {
@@ -66,6 +80,13 @@ export class InMemoryAttachmentBindingStore implements AttachmentBindingStore {
 
   bindIfAbsent(storageKey: string, binding: AttachmentScopeBinding): Promise<void> {
     if (!this.#bindings.has(storageKey)) this.#bindings.set(storageKey, binding);
+    return Promise.resolve();
+  }
+
+  /** ADR-0433 — only ever sets the mark. */
+  markWithheldFromModels(storageKey: string): Promise<void> {
+    const current = this.#bindings.get(storageKey);
+    if (current !== undefined) this.#bindings.set(storageKey, { ...current, withheldFromModels: true });
     return Promise.resolve();
   }
 }

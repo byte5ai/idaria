@@ -117,6 +117,19 @@ src/
 
 ## 3. Die Execution-Layer im Detail
 
+### Uploads nicht ans Modell (`upload_ingest`, ADR-0433)
+
+- Spalte `agents.upload_ingest` (`on`/`off`, Migration 0143), Route
+  `GET/PUT /api/v1/operator/agents/:slug/upload-ingest` (Ressource `upload_ingest`, Audit).
+- `harness-orchestrator/src/uploadIngest.ts`: Hülle in `buildOrchestrator.finalize` (direkt in
+  `withAgentTurnExecution`); entscheidet einmal pro Turn (`readUploadIngest` live, ohne DB `on`,
+  Lesefehler `off`), baut bei `off` die Eingabe um (Block weg, Platzhalter, keine Inline-Dateien)
+  und hält die Entscheidung modulprivat (`uploadsWithheldFromModel()`).
+- Leser: `attachmentReaderFactory` lehnt auf solchen Turns jeden Key/Link ab und markierte
+  Bindungen (`attachment_scope_bindings.withheld_from_models`) immer; `read_attachment` und
+  `transcribe_recording` antworten mit festem Satz. Block-Builder, Entfernen und Platzhalter in
+  `@idaria/channel-sdk` (`attachmentsInfo.ts`).
+
 ### Management-Layer, Speaker und Identity-Guard (Spec 2042, #2045 #2046 #2055 #2056 #1880)
 
 - **Routing** (`harness-orchestrator/src/routing/managementRouter.ts`, rein,
