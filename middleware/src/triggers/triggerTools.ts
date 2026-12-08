@@ -9,7 +9,13 @@
  * delivery target and limits; the model chooses purpose, time, actions.
  */
 
-import { currentOriginatorCandidate, runWithCallAudience, scopeEgressFor, type AccessScopeAllowance } from '@idaria/orchestrator';
+import {
+  currentOriginatorCandidate,
+  outsideAgentTurn,
+  runWithCallAudience,
+  scopeEgressFor,
+  type AccessScopeAllowance,
+} from '@idaria/orchestrator';
 import { checkFlow, fieldClassesFromList } from '@idaria/orchestrator';
 
 import type { NativeToolSpec } from '@idaria/plugin-api';
@@ -215,9 +221,10 @@ export function discretionAllowsRoom(discretion: TriggerDiscretion, accessScopes
  *  for the scope labels of the creating turn. */
 async function originatorScopesOf(discretion: TriggerDiscretion): Promise<AccessScopeAllowance | undefined> {
   const originator = currentOriginatorCandidate();
+  // Outside the creating turn, so the originator is asked, not that turn's readers.
   const asked = await runWithCallAudience(
     { kind: 'unattended', run: 'trigger', ...(originator ? { originator } : {}) },
-    () => scopeEgressFor(discretion.labels),
+    () => outsideAgentTurn(() => scopeEgressFor(discretion.labels)),
   );
   return asked.accessScopes;
 }

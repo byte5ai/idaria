@@ -20,6 +20,7 @@ import { InMemoryMemoryStore } from '@idaria/memory';
 // scope is that copy's.
 import {
   createDiscretionTurnState as pkgDiscretionState,
+  currentAgentTurn as pkgCurrentAgentTurn,
   NativeToolRegistry as PkgNativeToolRegistry,
   openAgentTurn as pkgOpenAgentTurn,
   runWithCallAudience as pkgRunWithCallAudience,
@@ -49,6 +50,7 @@ import { accessScopesFacadeFor, installAccessScopeAnswers } from '../../src/acce
 import { createAccessScopeResolver } from '../../src/accessScopes/accessScopeResolver.js';
 import { InMemoryAccessScopeGrantStore } from '../../src/accessScopes/accessScopeGrantStore.js';
 import { RealStepEffects } from '../../src/conductor/realStepEffects.js';
+import { ConductorRunExecutor } from '../../src/conductor/runExecutor.js';
 import { publisherOf } from '../../src/conductor/workflowPublisher.js';
 import { triggerAudience } from '../../src/triggers/kernelExecutors.js';
 import { readTurnOrigin } from '../../src/channels/orchestratorDispatcher.js';
@@ -219,6 +221,49 @@ void describe('ADR 0424 §8/§9 — workflow steps and event triggers', () => {
     pkgSetAuthority(undefined);
     assert.equal((out.result as { text: string }).text, ACCESS_SCOPE_TOOL_REFUSAL);
     assert.deepEqual(calls, []);
+  });
+
+  void it('drives a run outside the agent turn it is started or resumed from', async () => {
+    const graph = { entryStepId: 'a', steps: [{ id: 'a', kind: 'action', actionId: 'hr_absences' }], transitions: [] } as never;
+    const run: Record<string, unknown> = {
+      id: 'run1', workflowVersionId: 'v1', status: 'running', currentStepId: 'a', context: {}, triggerKind: 'manual',
+      triggerSource: null, isDryRun: false, startedAt: new Date(0), endedAt: null, cancelRequestedBy: null,
+      cancelRequestedAt: null, errorCode: null, errorMessage: null,
+    };
+    const insideTurn: boolean[] = [];
+    const executor = new ConductorRunExecutor({
+      workflowStore: {
+        getBySlug: async () => ({ id: 'w1', slug: 'wf', status: 'enabled', activeVersionId: 'v1' }),
+        getVersion: async () => ({ id: 'v1', workflowId: 'w1', version: 1, graph }),
+        getById: async () => ({ id: 'w1', slug: 'wf' }),
+      },
+      runStore: {
+        create: async () => run,
+        get: async () => run,
+        acquireLease: async () => undefined,
+        stepsForRun: async () => [],
+        isCancelRequested: async () => false,
+        park: async () => undefined,
+        recordStepAndAdvance: async (input: { status: string }) => void (run.status = input.status),
+      },
+      awaitStore: { create: async () => ({}), get: async () => null, close: async () => true },
+      effects: {
+        runAgentStep: async () => ({ result: { text: 'ok' }, actor: { kind: 'agent', agentSlug: 'x' } }),
+        runActionStep: async () => {
+          insideTurn.push(pkgCurrentAgentTurn() !== undefined);
+          return { result: { text: 'action' }, actor: { kind: 'action' } };
+        },
+      },
+      resolveRoleHolders: async () => ({ holders: [], partial: false, bySource: [] }),
+    } as never);
+    const turn = pkgOpenAgentTurn({ isToolGranted: () => true, holdsPlugin: () => true }, undefined, {
+      kind: 'readers',
+      readers: async () => [{ principal: 'user:a@example.com' }],
+    });
+    await turn.run(() => executor.startRun({ slug: 'wf', payload: {}, awaitCompletion: true }));
+    run.status = 'running';
+    await turn.run(() => executor.resumeRun('run1', 'lease1'));
+    assert.deepEqual(insideTurn, [false, false]);
   });
 
   void it('gives an event trigger no originator and a timed trigger its own', () => {

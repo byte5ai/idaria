@@ -2270,9 +2270,13 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   started or resumed from, so its steps are judged by the run, never by that turn's readers.
 - **An originator who no longer stands carries nothing.** An originator's account (or a key
   owner's) must still be active and pass the standing check a session of it passes; a Teams
-  originator must still be an active directory person where the tenant has a directory
-  source. Known gaps: without a directory source, and for an originator named only by a
-  routing principal (other channels), the kernel cannot ask again, and the bindings decide.
+  originator must still be an active directory person, asked in the tenant the channel
+  verified or else in the instance's Entra sign-in tenant, wherever that tenant has a directory
+  source; a lookup that fails names no originator. Known gaps: without a directory source, and
+  for an originator named only by a routing principal (other channels), the kernel cannot ask
+  again, and the bindings decide. An Entra **account** (as originator or as administrator) is
+  judged by the account's status and the allow-list, as the session gate judges it; a person
+  deprovisioned in the directory keeps an active account until it is disabled.
 - **Residual limit (ADR-0411).** The turn's label set lives in the turn scope, not in the
   kernel's record of the agent turn. Through the published service, kernel code, bundled
   modules and channel plugins open a turn scope; other installed plugins do not. Moving the

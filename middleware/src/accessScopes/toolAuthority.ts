@@ -108,16 +108,21 @@ export function createToolAccessAuthority(deps: ToolAuthorityDeps): ToolAccessAu
       if (!(await standingAccount(account))) return undefined;
       return personOfAccount(account, originator.principal);
     }
-    if (originator.entraObjectId && originator.entraTenantId && !(await directoryStillLists(originator))) return undefined;
+    if (originator.entraObjectId && !(await directoryStillLists(originator.entraObjectId, originator.entraTenantId))) return undefined;
     const person = await personOfReader(originator);
     return person.principal !== undefined || person.administrator ? person : undefined;
   }
 
-  /** A Teams originator is still an active directory person, where the
-   *  tenant has a directory source; `true` where the kernel cannot ask. */
-  async function directoryStillLists(originator: { readonly entraObjectId?: string; readonly entraTenantId?: string }): Promise<boolean> {
-    const { entraObjectId: oid, entraTenantId: tenant } = originator;
-    if (!oid || !tenant || !deps.identity.directoryHasSource?.(tenant)) return true;
+  /**
+   * A Teams originator is still an active directory person. Asked in the
+   * tenant the channel verified, else in the instance's Entra sign-in tenant
+   * (an object id is unique across Entra), wherever that tenant has a
+   * directory source. `true` only where no source can be asked (known gap);
+   * a failed lookup throws, and the caller then names no originator.
+   */
+  async function directoryStillLists(oid: string, verifiedTenant: string | undefined): Promise<boolean> {
+    const tenant = verifiedTenant ?? deps.identity.entraSignInTenant();
+    if (!tenant || !deps.identity.directoryHasSource?.(tenant)) return true;
     const person = await deps.identity.findDirectoryPerson?.(tenant, oid);
     return person?.status === 'active';
   }

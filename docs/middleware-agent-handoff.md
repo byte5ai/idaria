@@ -5849,8 +5849,10 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
   `originator`-Spalten haben einen CHECK „Objekt oder NULL“. Ein widerrufener
   oder abgelaufener API-Key ist kein Urheber mehr; ebenso ein Konto (auch das des
   Key-Besitzers), das nicht mehr aktiv ist oder die Session-Prüfung nicht mehr
-  besteht, und eine Teams-Person, die das Verzeichnis (bei vorhandener Quelle)
-  nicht mehr als aktiv führt (`toolAuthority.ts`). Ein Workflow-Lauf läuft
+  besteht, und eine Teams-Person, die das Verzeichnis nicht mehr als aktiv führt
+  (gefragt im vom Kanal bestätigten Tenant, sonst im Entra-Sign-in-Tenant, wo eine
+  Quelle besteht; Lookup-Fehler = kein Urheber; `toolAuthority.ts`). Die
+  Vorabprüfung beim Anlegen eines Triggers fragt den Urheber außerhalb des Turns. Ein Workflow-Lauf läuft
   außerhalb des Agent-Turns, aus dem er gestartet oder fortgesetzt wurde
   (`runExecutor.driveFrom` → `outsideAgentTurn`; Aktionsschritte zusätzlich).
 - **Turn-Scope bleibt beim Kernel:** ein hochgeladenes Plugin, das kein Kanal
@@ -8318,6 +8320,12 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   (8) Diskretions-Labels im Kernel-Datensatz des Agent-Turns statt im Turn-Scope
   (Restgrenze nach ADR 0411, Aufwand ca. 1–1,5 Tage: ~47 Lesestellen in 9 Dateien,
   dazu Konsultation, Sub-Agenten, Verifier-Wiederholung und Generator-Turns).
+  (9) Entra-Konten (Urheber, Administrator) gegen das Verzeichnis prüfen: eine im
+  Verzeichnis deprovisionierte Person behält ihr aktives Konto, bis es deaktiviert
+  wird (wie beim Session-Gate). (10) Wenn `scopedToolsInWorkflows` eingeschaltet
+  wird: Turn-Scope (Labels) beim Workflow-Drive festlegen, heute läuft er nur
+  außerhalb des Agent-Turns. (11) `rawModelServiceAccess` in `pluginContext.ts`
+  entscheidet „gebündelt“ noch per `isBundledId` statt per `origin`.
   Eigene ADRs später: Entra-Gruppen als Inhaber-Quelle, Konten ohne Administratorrechte,
   Leser für geplante Läufe.
 - **Conductor-Störungen (ADR 0419) — Reste:** (1) User-Purge (ADR 0186) für
