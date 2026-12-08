@@ -53,6 +53,7 @@ Datenbank-URL.
 | `idaria-dev reset [--kernel …]` | löscht beide Volumes, startet neu, verbindet Teams (falls konfiguriert) und spielt den Seed ein |
 | `idaria-dev seed [--skip-routine]` | Seed einspielen oder nachziehen (idempotent) |
 | `idaria-dev scenario [--skip-odoo] [--refresh-avatars] [--only-for <slug>=<principal>] [--lead-for-everyone] [--teams]` | Szenario „Geschäftsführung mit Team“ anlegen (idempotent), siehe unten |
+| `idaria-dev scenario --sales [--check] [--crm-read-only] [--teams] …` | Szenario „Sales-Funnel-Team“ (Vertrieb + Chancenbert) anlegen, siehe „Sales-Szenario“ |
 | `idaria-dev ui <idaria-admin-worktree>` | Admin-UI per `next dev` gegen den lokalen Kernel |
 | `idaria-dev status` / `logs [middleware]` / `psql` | Zustand, Logs, SQL-Konsole zum Lesen |
 
@@ -303,3 +304,38 @@ läuft.
 `docker compose -p idaria-dev down -v`, dazu `devtunnel delete idaria-dev`, `~/.idaria-dev/`
 löschen und die Azure-Ressourcen (Ressourcengruppe, App-Registrierung) im Portal bzw. mit
 `az group delete` / `az ad app delete`.
+
+## Sales-Szenario
+
+`idaria-dev scenario --sales` legt das Sales-Funnel-Team an (Plan: Kepler-Task f9a6eedc, ADR 0384–0390,
+0421). Es nutzt dasselbe Skript und dieselben Schalter wie das Management-Szenario
+(`--refresh-avatars`, `--only-for`, `--lead-for-everyone`, `--teams`); die Daten stehen im Objekt
+`SALES` in `scenario.mjs`. Die `[api]`-Ausgabe ist wieder der Bauplan für die Anlage auf Azure.
+
+| Agent | Rolle | Plugins | Erreichbar |
+|---|---|---|---|
+| Vertrieb (`vertrieb`) | Leitung: spricht mit Menschen, plant, schreibt Nachfass-Texte; fragt jede Kunden- und Chancenfrage neu ans Team, sagt nie, was der Kollege tun würde, setzt keine Kundennamen selbst ein (Platzhalter `[Ansprechpartner]`, die Leitung sieht Antworten maskiert, ADR 0387) | keine | nur benannte Personen (lokaler Admin + `IDARIA_DEV_SCENARIO_LEAD_PEOPLE`), Teams und Web |
+| Chancenbert (`chancenbert`) | Mitglied, einziger mit CRM-Zugriff: liest Kunden und Chancen, legt Chancen an und hängt Log-Notizen an, nie ohne Vorschau, die die fragende Person bestätigt | `@idaria/agent-odoo-crm`, `@idaria/plugin-privacy-guard` (`confirmBroadReach`) | wie die Leitung |
+
+Beide sind `standard`-Agenten; die Team-Kante `vertrieb → chancenbert` ist die Rückfrage-Freigabe
+(`PUT …/agents/vertrieb/team/members/chancenbert`). Odoo ist die Quelle der Wahrheit, das Memory
+hält höchstens Verweise.
+
+**CRM-Verbindung.** Das Skript trägt nur die CRM-Felder von `@idaria/integration-odoo` ein
+(`odoo_crm_url`, `_db`, `_login`, `_api_key`, `_writes_enabled`, `_write_hosts`) aus
+`IDARIA_DEV_ODOO_CRM_URL/_DB/_LOGIN/_API_KEY`. Die Werte kommen aus der Shell oder aus
+`~/.idaria-dev/odoo-crm-test.env` (nur diese Schlüssel, nie ausgegeben; Vorlage in
+`scripts/dev-env/dev.env.example`). Die Haupt-Odoo-Verbindung (`IDARIA_DEV_ODOO_*`, Produktiv-Odoo,
+nur lesend) bleibt unberührt.
+
+| Prüfung vor jedem Lauf (nur Lesen, nichts wird gebaut, wenn eine scheitert) | Abbruch, wenn … |
+|---|---|
+| Einstellungen | URL, DB, Login oder API-Key der CRM-Verbindung fehlen |
+| **Host-Guard** (`odoo-crm-guard.mjs`) | der Host von `IDARIA_DEV_ODOO_CRM_URL` der Host von `IDARIA_DEV_ODOO_URL` ist, oder nicht `localhost`, `127.x`, `host.docker.internal` oder ein Compose-Service-Name ist |
+| Plugins | `@idaria/integration-odoo` fehlt oder ist älter als 0.9.0, `@idaria/agent-odoo-crm` fehlt oder ist nicht vergebbar. Das Skript installiert beides **nicht** |
+
+Nach bestandenem Guard setzt das Skript `odoo_crm_write_hosts` genau auf diesen Host und
+`odoo_crm_writes_enabled` auf `true`; `--crm-read-only` lässt das Schreiben aus.
+`--sales --check` führt nur die Prüfungen aus (ohne Schreibaufruf, nur die Anmeldung am Kernel) und
+meldet das Ergebnis. Tests ohne Kernel und ohne Odoo: `node --test scripts/dev-env/odoo-crm-guard.test.mjs scripts/dev-env/scenario-sales.test.mjs`
+(Mock-Kernel im Test).

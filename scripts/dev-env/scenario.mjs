@@ -20,6 +20,16 @@
 // profile picture drawn by avatars.mjs, once; `--refresh-avatars` uploads it
 // again.
 //
+// `--sales` builds the second scenario, the sales funnel team (see SALES below):
+// lead "Vertrieb" and member "Chancenbert", who alone holds the Odoo CRM tools
+// and may write (always after a preview the asking person confirms). The CRM
+// connection of integration-odoo is configured from IDARIA_DEV_ODOO_CRM_* only
+// (shell, else ~/.idaria-dev/odoo-crm-test.env); the main Odoo connection is not
+// touched. A host guard (odoo-crm-guard.mjs) aborts the run when the CRM host is
+// the main Odoo host or not local, and the run aborts without building anything
+// when the CRM plugins are not installed. `--sales --check` only runs these
+// checks. `--crm-read-only` leaves writes switched off on the CRM connection.
+//
 // Three switches change what a plain run leaves alone or resets:
 //   --only-for <slug>=<principal>   that agent is available to this principal
 //                                   only (e.g. hr=user:someone@example.com); a
@@ -39,18 +49,22 @@
 import { avatarPng } from './avatars.mjs';
 import { connect, KernelError } from './kernel-client.mjs';
 import { ensureLlm, installFromRegistry, installedPlugin, reconfigurePlugin } from './kernel-ops.mjs';
+import { checkCrmHost, crmSettings, missingCrmSettings, versionAtLeast } from './odoo-crm-guard.mjs';
 
 const ODOO_INTEGRATION = '@idaria/integration-odoo';
 const ODOO_ACCOUNTING = '@idaria/agent-odoo-accounting';
 const ODOO_HR = '@idaria/agent-odoo-hr';
+const ODOO_CRM = '@idaria/agent-odoo-crm';
 const PRIVACY_GUARD = '@idaria/plugin-privacy-guard';
+// First connector release with the CRM scope and the CRM connection fields.
+const ODOO_CRM_MIN_VERSION = '0.9.0';
 
 const EVERYONE = { everyone: true, channels: null, principals: [] };
 const LEAD_CHANNELS = ['teams', 'web'];
 // Reached through the lead only.
 const NO_ONE = { everyone: false, channels: null, principals: [] };
 
-const SCENARIO = {
+const MANAGEMENT = {
   odooPlugins: [ODOO_INTEGRATION, ODOO_ACCOUNTING, ODOO_HR],
   agents: [
     {
@@ -75,7 +89,7 @@ const SCENARIO = {
         accent_color: '#1F3A5F',
       },
       plugins: [],
-      availability: 'lead',
+      availability: 'named',
     },
     {
       slug: 'buchhalter',
@@ -123,6 +137,67 @@ const SCENARIO = {
   team: { lead: 'geschaeftsfuehrung', members: ['buchhalter', 'hr'] },
 };
 
+// Sales funnel team: Vertrieb ──leads──▶ Chancenbert (Odoo CRM, reads and writes
+// after a confirmed preview). Same pattern as MANAGEMENT. The lead sees what
+// the member answers masked (ADR 0387), so it writes follow-up texts with
+// placeholders; the member's own message carries the names.
+const SALES = {
+  odooPlugins: [ODOO_INTEGRATION, ODOO_CRM],
+  agents: [
+    {
+      slug: 'vertrieb',
+      name: 'Vertrieb',
+      area: 'Vertrieb',
+      description: 'Leitung Vertrieb. Spricht mit den Kolleginnen und Kollegen, plant nächste Schritte und schreibt Nachfass-Texte; Kunden- und Chancendaten holt sie bei Chancenbert.',
+      identity: {
+        short_description: 'Vertrieb: zugewandt, proaktiv, fragt für jede Kundenfrage Chancenbert.',
+        instructions:
+          'Du bist der Vertrieb. Du sprichst mit den Kolleginnen und Kollegen, planst die nächsten Schritte einer Chance und schreibst Nachfass-Texte (E-Mail, Teams-Nachricht, Gesprächsleitfaden). Du bist zugewandt und proaktiv und schlägst immer einen konkreten nächsten Schritt vor.\n\n' +
+          // Role and way of working only. Who belongs to the team is not written
+          // here: the kernel tells the lead its members in every turn.
+          'Du hast selbst keinen Zugriff auf das CRM und suchst dort nicht. Jede Frage zu Kunden oder Chancen (Stand, Stufe, Umsatz, Ansprechpartner, Notizen, Dubletten) stellst du neu an dein Team, auch wenn du sie schon einmal gestellt hast und die Antwort naheliegt; du antwortest nie aus dem Gedächtnis. ' +
+          'Du sagst nie, was dein Kollege tun würde oder tun wird, und nimmst sein Ergebnis nicht vorweg: du wartest auf seine Auskunft und nennst, von wem sie stammt. ' +
+          'Will jemand eine Chance anlegen oder eine Notiz festhalten, gibst du den Wortlaut der Person unverändert an dein Team weiter und sagst, dass die Person die Vorschau selbst bestätigen muss; du bestätigst nichts. ' +
+          'Namen, E-Mail-Adressen und Telefonnummern von Kunden siehst du nur maskiert. In Nachfass-Texten setzt du deshalb nie einen Namen selbst ein, sondern schreibst den Platzhalter [Ansprechpartner] (bei Bedarf [Firma]) oder bittest deinen Kollegen, den Text mit Namen zu liefern. ' +
+          'Im Gedächtnis hältst du höchstens Verweise (Odoo-ID, Kurztitel, nächster Schritt), nie Kontaktdaten: Odoo ist die Quelle der Wahrheit.',
+        persona: {
+          axes: { formality: 40, directness: 70, warmth: 70, humor: 30, conciseness: 65, proactivity: 85, autonomy: 50 },
+          custom_notes: 'Denkt vom nächsten Schritt her. Nachfass-Texte kurz, freundlich, mit einer klaren Frage am Ende.',
+        },
+        accent_color: '#C2571A',
+      },
+      plugins: [],
+      availability: 'named',
+    },
+    {
+      slug: 'chancenbert',
+      name: 'Chancenbert',
+      area: 'Vertrieb',
+      description: 'CRM-Kollege. Liest Kunden und Chancen in Odoo, legt nach bestätigter Vorschau Chancen an und hängt Log-Notizen an.',
+      identity: {
+        short_description: 'CRM: genau, nennt die Odoo-ID, schreibt nie ohne bestätigte Vorschau.',
+        instructions:
+          'Du bist Chancenbert, der CRM-Kollege. Du liest in Odoo Kunden (Partner) und Chancen und beantwortest Fragen dazu genau und knapp. Jede Auskunft stammt aus Odoo und nennt die Odoo-ID; findest du nichts, sagst du das, statt zu raten. ' +
+          'Odoo ist die Quelle der Wahrheit. Du merkst dir Chancen nicht selbst: was du anlegst, trägt in Odoo den Tag „idaria“ und lässt sich dort wiederfinden. Im Gedächtnis hältst du höchstens Verweise (Odoo-ID, Kurztitel), nie Kontaktdaten.\n\n' +
+          'Du schreibst nie ohne Vorschau. Eine neue Chance oder eine Notiz legst du nur über das Vorschlags-Werkzeug an und zeigst der Person die genaue Änderung, bei einer Chance samt Hinweis auf mögliche Dubletten. Ausgeführt wird sie erst, wenn die Person, die gefragt hat, ausdrücklich zustimmt; eine Zustimmung gilt nur für diese eine Vorschau, und niemand sonst im Gespräch kann sie geben. Ohne Zustimmung oder nach Ablauf verwirfst du den Entwurf. ' +
+          'Notizen sind ausschließlich interne Log-Notizen, nie eine Nachricht an Kunden oder Follower. Du löschst nichts und änderst keine bestehenden Felder. Ist das Schreiben abgeschaltet, sagst du das klar und legst nichts an. Nach dem Schreiben nennst du die Odoo-ID. ' +
+          'Kontaktdaten nennst du nur, wenn die Frage sie braucht. Nachfass-Texte schreibt der Vertrieb; auf Wunsch lieferst du den Text mit dem Namen des Ansprechpartners.',
+        persona: {
+          axes: { formality: 60, directness: 75, warmth: 45, humor: 10, conciseness: 70, proactivity: 40, autonomy: 25, risk_tolerance: 5 },
+          custom_notes: 'Vorsichtig bei allem, was in Odoo geschrieben wird. Zeigt erst, was sich ändern würde, und fragt dann.',
+        },
+        accent_color: '#1B7F8C',
+      },
+      plugins: [ODOO_CRM, PRIVACY_GUARD],
+      availability: 'named',
+    },
+  ],
+  team: { lead: 'vertrieb', members: ['chancenbert'] },
+};
+
+const SALES_MODE = process.argv.includes('--sales');
+const SCENARIO = SALES_MODE ? SALES : MANAGEMENT;
+
 const log = (msg) => console.log(`[scenario] ${msg}`);
 const warn = (msg) => console.warn(`[scenario] ⚠ ${msg}`);
 const enc = encodeURIComponent;
@@ -168,6 +243,50 @@ async function ensureOdoo(k, raw) {
     if (await installedPlugin(raw, id)) log(`${id} already installed`);
     else await installFromRegistry(k, id, undefined, {}, log);
   }
+}
+
+class SalesPreflightError extends Error {}
+
+// Read-only checks before anything is built: the CRM settings, the host guard
+// and the plugins. A failure here leaves the kernel untouched.
+async function salesPreflight(raw) {
+  const crm = crmSettings();
+  const missing = missingCrmSettings(crm);
+  if (missing.length) throw new SalesPreflightError(`CRM test Odoo is not configured: ${missing.join(', ')} missing (shell environment or ${crm.file}). The sales scenario writes only to a local test Odoo`);
+  const guard = checkCrmHost({ crmUrl: crm.url, mainUrl: process.env.IDARIA_DEV_ODOO_URL });
+  if (!guard.ok) throw new SalesPreflightError(`host guard: ${guard.reason}. Nothing was changed`);
+  const connector = await installedPlugin(raw, ODOO_INTEGRATION);
+  const agentPlugin = await installedPlugin(raw, ODOO_CRM);
+  const problems = [];
+  if (!connector) problems.push(`${ODOO_INTEGRATION} is not installed`);
+  else if (!versionAtLeast(connector.installed_version, ODOO_CRM_MIN_VERSION)) {
+    problems.push(`${ODOO_INTEGRATION} is ${connector.installed_version ?? 'of unknown version'}, ${ODOO_CRM_MIN_VERSION} or newer is needed (CRM scope and CRM connection fields)`);
+  }
+  if (!agentPlugin) problems.push(`${ODOO_CRM} is not installed`);
+  if (problems.length) throw new SalesPreflightError(`plugins missing: ${problems.join('; ')}. Nothing was built`);
+  return { crm, host: guard.host };
+}
+
+// The agent plugin must be grantable (installed and exposing a capability); the
+// catalog is an agent route and answers 503 while the runtime is unavailable.
+async function crmGrantable(raw) {
+  const catalog = await raw.get('/api/v1/operator/agents/plugin-catalog');
+  return catalog.items.some((item) => item.id === ODOO_CRM && item.capability);
+}
+
+// Only the CRM fields of the connector are written; the main connection
+// (odoo_url, odoo_login, odoo_api_key) is not part of the patch. Writes stay
+// restricted to the one host the guard accepted.
+async function configureCrm(k, { crm, host }, writesEnabled) {
+  const config = {
+    odoo_crm_url: crm.url,
+    odoo_crm_db: crm.db,
+    odoo_crm_login: crm.login,
+    odoo_crm_writes_enabled: writesEnabled,
+    odoo_crm_write_hosts: host,
+  };
+  await reconfigurePlugin(k, ODOO_INTEGRATION, config, { odoo_crm_api_key: crm.apiKey }, log);
+  log(`CRM connection → ${host} (database ${crm.db}), writes ${writesEnabled ? 'enabled for this host only' : 'disabled'}; main Odoo connection untouched`);
 }
 
 async function ensureAgent(k, agent) {
@@ -299,11 +418,33 @@ async function main() {
   const leadForEveryone = process.argv.includes('--lead-for-everyone');
   const onlyFor = availabilityOverrides(process.argv);
   const refreshAvatars = process.argv.includes('--refresh-avatars');
+  const crmReadOnly = process.argv.includes('--crm-read-only');
+  const checkOnly = process.argv.includes('--check');
+  if ((checkOnly || crmReadOnly) && !SALES_MODE) throw new Error('--check and --crm-read-only belong to --sales');
+  if (SALES_MODE && skipOdoo) throw new Error('--sales needs the CRM connection; --skip-odoo does not apply');
   const raw = await connect();
   const k = recording(raw);
+
+  let sales = null;
+  if (SALES_MODE) {
+    sales = await salesPreflight(raw);
+    log(`preflight ok: CRM host ${sales.host} is local and differs from the main Odoo host; ${ODOO_INTEGRATION} and ${ODOO_CRM} are installed`);
+    if (checkOnly) {
+      try {
+        log(`preflight: ${ODOO_CRM} ${(await crmGrantable(raw)) ? 'is grantable' : 'is NOT grantable (no capability in the plugin catalog)'}`);
+      } catch (err) {
+        if (!(err instanceof KernelError) || err.status !== 503) throw err;
+        log('preflight: agent runtime unavailable (503), grantability not checked');
+      }
+      return log('check only (--check): nothing was changed');
+    }
+  }
   await ensureLlm(raw, log);
 
-  if (skipOdoo) log('Odoo skipped (--skip-odoo)');
+  if (SALES_MODE) {
+    if (!(await crmGrantable(raw))) throw new SalesPreflightError(`${ODOO_CRM} is installed but not grantable (no capability in the plugin catalog). Nothing was built`);
+    await configureCrm(k, sales, !crmReadOnly);
+  } else if (skipOdoo) log('Odoo skipped (--skip-odoo)');
   else await ensureOdoo(k, raw);
 
   const catalog = await raw.get('/api/v1/operator/agents/plugin-catalog');
@@ -314,11 +455,12 @@ async function main() {
     await setIdentity(k, raw, agent);
     await ensureAvatar(k, raw, agent, refreshAvatars);
     await grantPlugins(k, agent, grantable);
-    const standing = agent.availability === 'lead' ? leadAvailability(leadForEveryone) : agent.availability;
+    const isLead = agent.slug === SCENARIO.team.lead;
+    const standing = agent.availability === 'named' ? leadAvailability(leadForEveryone && isLead) : agent.availability;
     const availability = onlyFor.get(agent.slug) ?? standing;
     await k.put(agentPath(agent.slug, '/availability'), availability);
     if (onlyFor.has(agent.slug)) log(`agent ${agent.slug} is available to ${availability.principals[0]} only`);
-    else if (agent.availability === 'lead') {
+    else if (agent.availability === 'named') {
       log(`agent ${agent.slug} is available to ${availability.everyone ? 'everyone, all channels' : `${availability.principals.length} named people in ${availability.channels.join(', ')}`}`);
     }
   }
@@ -330,6 +472,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(`[scenario] failed: ${err.message}`);
+  console.error(`[scenario] ${err instanceof SalesPreflightError ? 'aborted' : 'failed'}: ${err.message}`);
   process.exit(1);
 });
