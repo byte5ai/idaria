@@ -1185,7 +1185,10 @@ export interface RouteRegisterOptions {
    *
    * Only with `auth: 'session'` or `'teams-sso'`: on a `'public'` or
    * `'custom'` route the kernel knows no caller, and the registration throws.
-   * It also throws for an id the installed manifest does not declare.
+   * It also throws for an id the installed manifest does not declare, and
+   * together with `body: 'raw'`: a raw body is read before authentication,
+   * so the kernel would buffer the request of a caller it then refuses. A
+   * scoped route takes `'json'` or `'none'`.
    *
    * On a `'session'` route every caller is an administrator account and holds
    * every scope (ADR 0113), so the option narrows nothing there today; it

@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-08
 - **Deciders:** owner (decisions of 2026-12-08 on direction, administrators, unattended runs,
@@ -181,7 +181,9 @@ else: nothing the kernel verifies ties it to an identity on a channel.
 `ctx.routes.register(prefix, router, { auth, scope })`. The stack of ADR-0052 becomes disposed
 guard → auth → scope → body parser → router. `scope` is allowed with `session` and `teams-sso`;
 with `public` or `custom` the registration throws, because the kernel knows no caller there, and
-it throws for a scope the installed manifest does not declare. A caller without the scope gets
+it throws for a scope the installed manifest does not declare. It also throws together with
+`body: 'raw'`: a raw body is read ahead of the kernel's parsers and so ahead of authentication
+(ADR-0052), which would buffer the request of a caller the scope check then refuses. A caller without the scope gets
 `403 access.scope_required` in the envelope of
 [ADR-0104](0104-json-error-envelope-and-terminal-handler.md); the body names no scope and no
 group. An `AccessScopeRequiredError` a handler lets escape is mapped to the same answer, not to
