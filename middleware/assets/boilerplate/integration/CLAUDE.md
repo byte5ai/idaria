@@ -816,6 +816,12 @@ User sagt: "Bau mir ein Plugin `@idaria/sharepoint` für Dokument-Suche."
 6. **Kein `any`** — `unknown` + Zod-Parse bei externen Payloads.
 7. **Keine Tests/Docs/PR-Marker** generieren die nicht explizit gefragt sind.
 8. **Keine Feature-Flags / Backwards-Compat-Shims** auf Vorrat.
+9. **Fehlertext an den Kernel (ADR 0406)**: Was ein Plugin dem Kernel als
+   Ergebnis zurückgibt (`message`, `detail`, `statusDetail`), ist ein stabiler
+   `code` plus ein fester, selbst geschriebener Satz. Nie `err.message`, nie
+   ein Antwort-Body, keine URL, kein Token, keine Id der Plattform: das
+   Original gehört mit demselben `code` ins Log (`ctx.log`). Für Kanal-Plugins
+   ist das Vertrag (ADR 0406), für Tool-Ergebnisse gilt ADR 0078.
 
 ---
 

@@ -161,7 +161,53 @@ describe('channel readiness', () => {
     s.readiness.register('c', { channelType: 'teams', check: () => Promise.reject(new Error('503 from Graph')) });
     const failed = await s.hub.check(request);
     assert.equal(failed.ready, false);
-    assert.deepEqual(failed.missing, [{ code: 'graph_error', message: 'the readiness check failed: 503 from Graph' }]);
+    // ADR-0406 — a throw is logged, never quoted.
+    assert.equal(failed.missing.length, 1);
+    assert.equal(failed.missing[0]!.code, 'graph_error');
+    assert.doesNotMatch(failed.missing[0]!.message, /503 from Graph/);
+    assert.ok(s.logs.some((line) => line.includes('503 from Graph')), 'the server log keeps the original');
+  });
+
+  it('bounds a readiness report and a consent repair failure (ADR-0406)', async () => {
+    const s = await setup();
+    const MARKER = 'sk-MARKER-READY';
+    s.readiness.register('c', {
+      channelType: 'teams',
+      check: async () =>
+        ({
+          ready: false,
+          installed: true,
+          canReadAllMessages: false,
+          canPost: true,
+          missing: [
+            { code: 'consent_missing', message: `see https://graph.example.invalid/?token=${MARKER}` },
+            { code: `xoxb-${MARKER}`, message: 'consent is missing in this chat' },
+            null,
+          ],
+          extra: MARKER,
+        }) as never,
+      repairConsent: async () => ({ outcome: 'failed', code: 'graph_forbidden', message: `{"error":"${MARKER}"}` }),
+    });
+    const report = await s.hub.check(request);
+    assert.ok(!JSON.stringify(report).includes(MARKER), JSON.stringify(report));
+    assert.deepEqual(report.missing, [
+      { code: 'consent_missing', message: 'the channel reported consent_missing' },
+      { code: 'channel_error', message: 'consent is missing in this chat' },
+    ]);
+    const repair = await s.hub.repairConsent(request);
+    assert.deepEqual(repair, { outcome: 'failed', code: 'graph_forbidden', message: 'the channel reported graph_forbidden' });
+  });
+
+  it('never quotes a consent repair that throws (ADR-0406)', async () => {
+    const s = await setup();
+    s.readiness.register('c', {
+      channelType: 'teams',
+      check: async () => ({ ready: true, installed: true, canReadAllMessages: true, canPost: true, missing: [] }),
+      repairConsent: () => Promise.reject(new Error('MARKER-REPAIR')),
+    });
+    const repair = await s.hub.repairConsent(request);
+    assert.equal(repair.outcome, 'failed');
+    assert.ok(!JSON.stringify(repair).includes('MARKER-REPAIR'));
   });
 
   it('the readiness report decides a message subscription', async () => {

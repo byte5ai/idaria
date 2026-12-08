@@ -1221,7 +1221,12 @@ the Privacy Shield exempts from interning (`render_diagram`, `create_xlsx`,
 their names are reserved for their provider, and every dispatch seam
 (orchestrator, `ToolDispatchService`, helpers via `helperToolProvider`) passes
 the plugin whose registration served the call, so the exemption holds only for
-that provider's own tool.
+that provider's own tool. The names the kernel builds at runtime, helper tools
+(`ask_<slug>` and the deferred `_start` / `_status` / `_list`) and MCP tools
+(`mcp__<server>__<tool>`), are reserved by their shape
+(`RESERVED_KERNEL_TOOL_NAME_PREFIXES`: `ask_`, `mcp__`, #2554), for every
+plugin including bundled modules, because which of them exist changes with the
+agents and MCP servers.
 
 **Who may name an agent.** Only a plugin whose installed manifest says
 `kind: system-module`. The kind is read from the catalogue entry when the
@@ -8777,6 +8782,19 @@ the author of a declaration is then a person and not only an operator. The grant
 agent's id, not to its configuration: an operator who changes the agent after the approval
 changes what acts under it, within the owner's declaration. The ask inbox of the operator UI
 does not show the agent yet (the routes deliver it); that has to land before S2.
+
+## 10zf. Failure text of channel plugins is bounded (ADR-0406, 2026-12-08)
+
+A channel plugin's failure answers (send outcomes, roster status, own-bot and co-invite details,
+readiness and people sources) reach models, workflow runs and the operator UI. The rule is the
+plugin's: a stable code and a sentence it wrote, never the platform's error text. The kernel
+adds a net in `src/channels/channelErrorText.ts`: one line, 300 characters, exception-shaped
+text and text with a URL, a bearer credential or an HTML page withheld (the ADR-0078 check plus
+a cheap marker check), codes limited to lower-snake-case identifiers, readiness reports rebuilt
+from known fields, and a provider that throws is never quoted; the original goes to the server log only. The net cannot tell a secret from a
+word, so a plugin that passes foreign text still breaks the rule; review and a marker test per
+plugin are the check. Residual: the role-source aggregation in `@idaria/channel-sdk`
+(`safeRolesFor`) still quotes a throwing source.
 
 ## 11. Reviewer checklist
 

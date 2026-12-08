@@ -1045,7 +1045,11 @@ Der Builder lehnt dieselben Namen schon in der Spec ab (`isReservedToolId` in
 gebündelter Plugins (`render_diagram`, `create_xlsx`, `create_docx`,
 `PLUGIN_PROVIDED_EXEMPT_TOOLS` in `privacyInternPolicy.ts`); `isInternExemptCall(name, input,
 servedBy)` nimmt die Ausnahme nur an, wenn die Registrierung ihres Anbieters den Aufruf bedient
-hat (Orchestrator, `ToolDispatchService`, Helfer über `helperToolProvider`). Tests: `test/pluginContextReservedToolNames.test.ts`,
+hat (Orchestrator, `ToolDispatchService`, Helfer über `helperToolProvider`). Zur Laufzeit gebaute
+Namen sind nach ihrer Form reserviert (#2554, `RESERVED_KERNEL_TOOL_NAME_PREFIXES`): `ask_`
+(Helfer-Tools `ask_<slug>` und die verzögerten `_start`/`_status`/`_list`) und `mcp__`
+(MCP-Tools), für jedes Plugin, auch gebündelte, weil sich die Menge mit Agenten und MCP-Servern
+ändert. Tests: `test/pluginContextReservedToolNames.test.ts`,
 `test/toolPluginRuntimeToolRollback.test.ts`.
 
 Ein System-Modul, das keinen Agenten nennt (`ui-orchestrator` vor der Version für plugin-api
@@ -7429,6 +7433,28 @@ endet auf dieselben drei Arten wie der Stream:
   Die Admin-UI (`idaria-admin`, `provider-error-message.ts`) klassifiziert
   Provider-Fehler bisher am Rohtext; mit dieser Änderung fällt das dort auf
   „generic“ zurück, bis sie `stage` liest.
+
+**Fehlertext von Kanal-Plugins (ADR 0406, `@idaria/channel-sdk` 0.3.29, `@idaria/plugin-api`
+1.121.1).** Was ein Kanal-Plugin dem Kernel als Fehler zurückgibt (`unreachable` mit `code` und
+`message` bei Send, Reaction, Card-Update, Targeted/Scoped Send; Roster `statusDetail` und neu
+optional `statusCode`; eigene Bots `message`/`detail`; Co-Invite `detail`; Readiness- und
+People-Quellen), ist ein stabiler Code plus ein fester Satz des Plugins, nie Text des
+Plattformfehlers. Der Kernel begrenzt zusätzlich (`src/channels/channelErrorText.ts`):
+`boundChannelErrorText` macht eine Zeile, schneidet bei 300 Zeichen und hält Exception-förmigen
+Text zurück (`looksExceptionShaped` aus ADR 0078, dazu URL, Bearer-Credential, HTML-Seite) — Ersatz
+`the channel reported <code>`, Logzeile mit Kanal, Vorgang und Code, ohne den Text.
+`boundChannelErrorCode` lässt nur snake_case mit höchstens einem Namensraum (`graph.forbidden`)
+durch, sonst `channel_error`; `unreachable` wird nur aus Code und Satz neu gebaut,
+`boundReadinessReport` normalisiert Readiness-Berichte. Wirft ein Provider, zitiert der Kernel nie (`thrownChannelErrorText`):
+eigener Satz an den Aufrufer, Original ins Server-Log. Grenzen: `conversationSendService`
+(Send, Card-Update, Reaction), `targetedDeliveryService`, `ownIdentityDirectSend`,
+`conductor/sayService`, `rosterRegistry.getRoster` (einmal für alle Leser),
+`peopleDirectoryRegistry`, `sessionCapabilities/hub` (`checkIdentity`, `repairConsent`; einmal für
+`sessionCapabilities@1`, den Scoped-Readiness-Check und den Conversation-Message-Hub),
+`scopedSendService.checkReadiness`, `agentTeams/teamCoInvite`, `agentTeams/roomAccess`,
+`platform/agentChannelIdentityService`. Eigene Timeouts des Kernels bleiben lesbar. Offen: die
+Role-Source-Aggregation im channel-sdk (`safeRolesFor`) zitiert einen Throw noch; die Kanal-Plugins
+ziehen per Patch-Release nach.
 
 **Contract-Erweiterung — AI-Act-Kennzeichnung (Epic #642).** Der Ausgangs-Contract
 trägt die KI-Kennzeichnung zusätzlich zum Antworttext:

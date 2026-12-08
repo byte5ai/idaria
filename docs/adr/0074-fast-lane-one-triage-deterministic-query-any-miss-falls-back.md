@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — amended by [ADR-0221](0221-a-fast-lane-miss-hands-its-executed-call-to-the-agent.md) (a miss after the query ran hands the executed call to the agent)
+Accepted — amended by [ADR-0221](0221-a-fast-lane-miss-hands-its-executed-call-to-the-agent.md) (a miss after the query ran hands the executed call to the agent); superseded in part by [ADR-0414](0414-an-llm-free-canvas-answer-is-not-a-recorded-turn.md) (the "Hit" recording rule holds for the kernel wrapper only; an LLM-free canvas answer is not a recorded turn)
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers; fast lane under the agent per spec 2042 (#1876), decision-model
