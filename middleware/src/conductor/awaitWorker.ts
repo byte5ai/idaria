@@ -25,8 +25,9 @@ export interface ProactiveSenderLike {
 
 /**
  * Polls `conductor_awaits` on a minute tick and expires any waiting await whose deadline has
- * passed — firing the human step's in-graph fallback transition (FR-017). Reminders (which need
- * proactive channel notification) are a later addition; this worker handles the deadline path.
+ * passed — firing the human step's in-graph fallback transition (FR-017). When the channel deps
+ * are wired it also delivers to the holders on their bound channel: the open notice of a newly
+ * opened human step (#2569, ADR 0422) and the reminders of steps whose interval elapsed (US5).
  * graphPool-gated by the caller (only started when Postgres is available).
  */
 export class ConductorAwaitWorker {
@@ -87,10 +88,14 @@ export class ConductorAwaitWorker {
         }
       }
 
-      // Reminders (US5) — only when the reminder substrate is wired (binding store + holder resolver
-      // + proactive sender). Resolve the optional deps into a non-null bundle once, here.
+      // Open notices (#2569) and reminders (US5) — only when the delivery substrate is wired
+      // (binding store + holder resolver + proactive sender). Resolve the optional deps into a
+      // non-null bundle once, here.
       const { bindingStore, resolveRoleHolders, getProactiveSender } = this.deps;
       if (bindingStore && resolveRoleHolders && getProactiveSender) {
+        const deliveryDeps: ReminderDeps = { bindingStore, resolveRoleHolders, getProactiveSender };
+        await this.sendOpenNotices(now, deliveryDeps);
+
         let reminders: ConductorAwait[];
         try {
           reminders = await this.deps.awaitStore.listRemindersDue(now);
@@ -98,13 +103,12 @@ export class ConductorAwaitWorker {
           this.deps.log?.(`[conductor] await worker reminder list failed: ${err instanceof Error ? err.message : String(err)}`);
           reminders = [];
         }
-        const reminderDeps: ReminderDeps = { bindingStore, resolveRoleHolders, getProactiveSender };
         for (const aw of reminders) {
           try {
             // Claim-then-send: atomically advance the reminder clock first; only the winner delivers,
             // so two replicas (or a failed send/record) can't re-nudge before the next interval.
             if (!(await this.deps.awaitStore.claimReminderDue(aw.id, now))) continue;
-            await this.sendReminder(aw, reminderDeps);
+            await this.deliver(aw, deliveryDeps, 'reminder');
           } catch (err) {
             this.deps.log?.(`[conductor] await worker reminder ${aw.id} failed: ${err instanceof Error ? err.message : String(err)}`);
           }
@@ -116,14 +120,39 @@ export class ConductorAwaitWorker {
   }
 
   /**
-   * Nudge a waiting await's current holder(s) on their bound channel — called only after the reminder
-   * slot is claimed (clock already advanced). Holders are resolved LIVE (FR-022) so a moved baton
+   * #2569 (ADR 0422) — tell the holders of each newly opened human step on their bound channel. Same
+   * claim-then-send discipline as reminders: the claim sets `notified_at`, so a lost race, a failed
+   * send or a crash never repeats the notice; the step's first reminder still follows one interval
+   * after it opened.
+   */
+  private async sendOpenNotices(now: Date, deps: ReminderDeps): Promise<void> {
+    let opened: ConductorAwait[];
+    try {
+      opened = await this.deps.awaitStore.listOpenNoticesDue(now);
+    } catch (err) {
+      this.deps.log?.(`[conductor] await worker open-notice list failed: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    for (const aw of opened) {
+      try {
+        if (!(await this.deps.awaitStore.claimOpenNotice(aw.id, now))) continue;
+        await this.deliver(aw, deps, 'open');
+      } catch (err) {
+        this.deps.log?.(`[conductor] await worker open notice ${aw.id} failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+
+  /**
+   * Deliver a waiting await's message to its current holder(s) on their bound channel — the open
+   * notice (`kind: 'open'`) or a nudge (`'reminder'`, prefixed "Reminder:") — called only after the
+   * matching slot is claimed (`notified_at` set or the reminder clock advanced). Holders are resolved LIVE (FR-022) so a moved baton
    * re-targets, and de-duplicated. For quorum='all' the holders who already responded are dropped (the
    * await stays open for the others). Each send is isolated: one holder's stale/deleted ref
    * (ProactiveSender.send throws) must not block the others. `unreachable` is set iff at least one
    * holder still needs nudging but none could be reached (cleared on a successful delivery).
    */
-  private async sendReminder(aw: ConductorAwait, deps: ReminderDeps): Promise<void> {
+  private async deliver(aw: ConductorAwait, deps: ReminderDeps, kind: 'open' | 'reminder'): Promise<void> {
     let holders = [...new Set(await resolveAwaitHolders(aw, deps.resolveRoleHolders))];
     if (aw.quorum === 'all') {
       const responded = new Set((await this.deps.awaitStore.listResponses(aw.id)).map((r) => r.responderId));
@@ -132,11 +161,13 @@ export class ConductorAwaitWorker {
     // Nothing to nudge (all responded, or no current holder) — not an unreachable condition.
     if (holders.length === 0) return;
 
+    const label = kind === 'open' ? 'open notice' : 'reminder';
     const sender = deps.getProactiveSender(aw.channelType);
     let delivered = 0;
     if (sender) {
       const refs = await deps.bindingStore.getMany(holders, aw.channelType);
-      const text = `Reminder: ${aw.message || 'a pending step awaits your response.'}`;
+      const body = aw.message || 'a pending step awaits your response.';
+      const text = kind === 'reminder' ? `Reminder: ${body}` : body;
       // Best-effort enrichment for channels that render a rich approve/reject card. describeApproval
       // already swallows its own errors (returns undefined), so text-only delivery is always available.
       const approval = this.deps.describeApproval ? await this.deps.describeApproval(aw) : undefined;
@@ -144,19 +175,19 @@ export class ConductorAwaitWorker {
         const conversationRef = refs.get(holder);
         if (!conversationRef) continue;
         try {
-          // A workflow reminder is the harness's, not an agent's (INV-4).
+          // A workflow notice or reminder is the harness's, not an agent's (INV-4).
           await sender.send({ conversationRef, message: { text, speaker: SYSTEM_SPEAKER }, ...(approval ? { approval } : {}) });
           delivered += 1;
         } catch (err) {
-          this.deps.log?.(`[conductor] await ${aw.id} reminder to '${holder}' failed: ${err instanceof Error ? err.message : String(err)}`);
+          this.deps.log?.(`[conductor] await ${aw.id} ${label} to '${holder}' failed: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
     }
     await this.deps.awaitStore.setReminderUnreachable(aw.id, delivered === 0);
     this.deps.log?.(
       delivered > 0
-        ? `[conductor] await ${aw.id} reminder sent to ${delivered} holder(s)`
-        : `[conductor] await ${aw.id} reminder: no reachable holder on '${aw.channelType}' → unreachable`,
+        ? `[conductor] await ${aw.id} ${label} sent to ${delivered} holder(s)`
+        : `[conductor] await ${aw.id} ${label}: no reachable holder on '${aw.channelType}' → unreachable`,
     );
   }
 }

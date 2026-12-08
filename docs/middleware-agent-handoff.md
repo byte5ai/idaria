@@ -4074,6 +4074,26 @@ Runs behalten ihren Snapshot-Graph, also v4-Prompts).
 nur in `activate()` auflösen; Rehydrierung muss lazy beim ersten Tool-Call
 passieren (Facilitator 0.6.0: `Hydrator.ensure()`).
 
+### Conductor — Benachrichtigung beim Öffnen eines Human-Steps (#2569, ADR 0422)
+
+Erreicht ein Lauf einen Human-Step, bekommen die Holder die Nachricht des Schritts sofort
+auf ihrem Kanal (Spec 005 US5), nicht erst mit der ersten Erinnerung. Gesendet wird vom
+`ConductorAwaitWorker` im nächsten Tick (bis zu eine Minute), vor den Erinnerungen:
+`awaitStore.listOpenNoticesDue` liefert wartende Human-Awaits mit `notified_at IS NULL`,
+`claimOpenNotice` setzt `notified_at` bedingt (Claim-then-Send, replica-sicher), dann
+derselbe Zustellweg wie eine Erinnerung (Holder live aufgelöst, `quorum: 'all'` ohne
+Antwortende, `ApprovalReminder`-Karte, `unreachable`), nur ohne Präfix `Reminder:`. Die
+erste Erinnerung bleibt ein `reminderInterval` nach dem Öffnen fällig.
+
+- Pro Schritt abschaltbar: `human.notifyOnOpen: false` schreibt das Await als bereits
+  benachrichtigt (Schritt bleibt still bis zur ersten Erinnerung bzw. nur in der Inbox).
+  Fehlt das Feld, wird benachrichtigt. Timer-Awaits werden nie benachrichtigt.
+- Migration `0019_await_open_notice.sql` (Conductor-Serie): Spalte `notified_at`,
+  Backfill `notified_at = created_at` für alle bestehenden Zeilen, nur zusammen mit dem
+  Anlegen der Spalte. Awaits, die beim Update schon offen waren, bekommen keine Nachricht.
+- Die Schritt-Maske des Operator-UI (`byte5ai/idaria-admin`) hat noch keinen Schalter;
+  das Feld läuft über das Graph-JSON (Templates, Builder, Import).
+
 ### Conductor — Run-Kontext-Interpolation (`{{ctx.*}}` / `{{steps.*}}`, #1709)
 
 Ein Graph-Feld kann Werte des LAUFS einsetzen. Vier Felder tun das, und sie teilen
