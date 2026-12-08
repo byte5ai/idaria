@@ -18,8 +18,11 @@ bounds consent and is mandatory on `plugin_only` servers. A `plugin_only` server
 agents, helpers, skills and Conductor `mcp:<id>:*` actions in five places (grant store, agent
 hydration, runtime call guard, action catalog, action invoker), also under `service`
 delegation. The package ingest drops tools a new version no longer declares. New setup field
-type `mcp_server` (optional `catalog_id`), checked on install and on edit. New audit action
-`mcp_server.plugin_only_change`. `@idaria/plugin-api` 1.125.1 documents the accessor rules
+type `mcp_server` (optional `catalog_id`), checked on install and on edit. New audit actions
+`mcp_server.plugin_only_change` and `mcp_server.catalog_test` (tool name and status, no arguments).
+The catalog is fetched through `guardedOutboundFetch` and trusted only at the Hub's canonical base
+URL; an empty `mcp_tools` list never removes a server-wide grant (409
+`runtime.mcp_grant_server_wide`). `@idaria/plugin-api` 1.125.1 documents the accessor rules
 (documentation only).
 
 Core migration **0141** (`0141_mcp_catalog_plugin_tool_grants.sql`): `mcp_servers.catalog_id`,

@@ -257,3 +257,72 @@ test('applyMcpToolAllowlist rolls back the whole edit when one write fails', asy
   assert.ok(!calls.includes('COMMIT'));
   assert.equal(released.value, true, 'client returned to the pool even on failure');
 });
+
+// ── ADR-0418 — the store gate on every agent-side MCP write ─────────────────
+
+/** A pool whose server row is reserved for plugins; records every statement. */
+function reservedServerPool(): { pool: Pool; sqls: string[] } {
+  const sqls: string[] = [];
+  const answer = async (sql: string) => {
+    sqls.push(sql);
+    return /SELECT name, plugin_only FROM mcp_servers/.test(sql)
+      ? { rows: [{ name: 'Pleo', plugin_only: true }] }
+      : { rows: [] };
+  };
+  const client = { query: answer, release: () => {} };
+  const pool = { query: answer, connect: async () => client } as unknown as Pool;
+  return { pool, sqls };
+}
+
+const isPluginOnlyRefusal = (err: unknown): boolean =>
+  err instanceof Error && /mcp_server_plugin_only/.test(err.message);
+
+test('ADR-0418: createToolGrant refuses an MCP grant on a reserved server, nothing written', async () => {
+  const { pool, sqls } = reservedServerPool();
+  const store = new AgentGraphStore(pool);
+  await assert.rejects(
+    store.createToolGrant({ agentId: AGENT_ID, toolKind: 'mcp', toolRef: 'pleo_get_employees', mcpServerId: SERVER_ID }),
+    isPluginOnlyRefusal,
+  );
+  assert.ok(!sqls.some((s) => /INSERT INTO agent_tool_grants/.test(s)));
+});
+
+test('ADR-0418: applyMcpToolAllowlist refuses a grant on a reserved server and rolls back', async () => {
+  const { pool, sqls } = reservedServerPool();
+  const store = new AgentGraphStore(pool);
+  await assert.rejects(
+    store.applyMcpToolAllowlist({ agentId: AGENT_ID, mcpServerId: SERVER_ID, grantRefs: ['read'], revokeIds: [] }),
+    isPluginOnlyRefusal,
+  );
+  assert.ok(!sqls.some((s) => /INSERT INTO agent_tool_grants/.test(s)));
+  assert.equal(sqls.at(-1), 'ROLLBACK');
+});
+
+test('ADR-0418: a pure revoke on a reserved server still passes', async () => {
+  const { pool, sqls } = reservedServerPool();
+  const store = new AgentGraphStore(pool);
+  await store.applyMcpToolAllowlist({
+    agentId: AGENT_ID,
+    mcpServerId: SERVER_ID,
+    grantRefs: [],
+    revokeIds: ['00000000-0000-0000-0000-0000000000aa'],
+  });
+  assert.ok(sqls.some((s) => /DELETE FROM agent_tool_grants/.test(s)));
+  assert.equal(sqls.at(-1), 'COMMIT');
+});
+
+test('ADR-0418: upsertSkillToolBinding refuses a binding to a reserved server', async () => {
+  const { pool, sqls } = reservedServerPool();
+  const store = new AgentGraphStore(pool);
+  await assert.rejects(
+    store.upsertSkillToolBinding({
+      skillId: 'skill-1',
+      contract: 'read_employees',
+      mcpServerId: SERVER_ID,
+      toolName: 'pleo_get_employees',
+      boundBy: 'op',
+    }),
+    isPluginOnlyRefusal,
+  );
+  assert.ok(!sqls.some((s) => /INSERT INTO skill_tool_bindings/.test(s)));
+});

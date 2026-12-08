@@ -154,8 +154,7 @@ import { createOperatorMemoryContextsRouter } from './routes/operatorMemoryConte
 import { createMemberNameResolver } from './services/memberNames.js';
 import { createAgentBuilderRouter } from './routes/agentBuilder.js';
 import {
-  isMcpGrantBlocked,
-  isMcpServerPluginOnly,
+  isMcpGrantHiddenFromAgents,
   mcpDispatchDenial,
   refreshMcpGrantPolicy,
   runtimeMcpCallDenial,
@@ -4252,8 +4251,7 @@ async function main(): Promise<void> {
           // ADR-0418 — a `pluginOnly` server's tools never reach an agent's
           // model context, whatever grant rows still exist; the call guard
           // refuses them as well.
-          blockedMcpGrant: (serverId: string, toolName: string): boolean =>
-            isMcpGrantBlocked(serverId, toolName) || isMcpServerPluginOnly(serverId),
+          blockedMcpGrant: isMcpGrantHiddenFromAgents,
           // W2-2 (issue #543) — deferred sub-agent dispatch. Empty allowlist
           // (the default) leaves every sub-agent on today's inline path.
           longRunningSubAgentTools: longRunningSubAgentTools,

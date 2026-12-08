@@ -8,6 +8,7 @@ import { strict as assert } from 'node:assert';
 import { turnContext, type AgentGraphStore, type McpCallResult, type McpServerRow, type PluginMcpGrantRow } from '@idaria/orchestrator';
 
 import {
+  isMcpGrantHiddenFromAgents,
   isMcpServerPluginOnly,
   mcpReachDenial,
   refreshMcpGrantPolicy,
@@ -85,6 +86,13 @@ describe('reach check of a plugin_only server', () => {
       assert.match(mcpReachDenial(RESERVED, 'read_a', { kind, id: PLUGIN }) ?? '', /reserved for plugins/, String(kind));
     }
     assert.equal(mcpReachDenial(OPEN, 'write_c', { kind: 'agent', id: 'x' }), null);
+  });
+
+  it('agent hydration leaves a reserved server out, whatever grant rows exist', async () => {
+    await refreshMcpGrantPolicy(graphWith([server(), server({ id: OPEN, pluginOnly: false })], [grant()]));
+    assert.equal(isMcpGrantHiddenFromAgents(RESERVED, 'read_a'), true);
+    assert.equal(isMcpGrantHiddenFromAgents(RESERVED, 'unknown_tool'), true);
+    assert.equal(isMcpGrantHiddenFromAgents(OPEN, 'read_a'), false);
   });
 
   it('a server-wide grant never opens a reserved server', async () => {
@@ -239,6 +247,14 @@ describe('consent to MCP tools (grants surface)', () => {
     assert.equal(await checkMcpToolRequest(s, PLUGIN, true, [], [{ serverId: RESERVED, tools: [] }]), null);
   });
 
+  it('an empty list ends a tool list, never a server-wide grant', async () => {
+    const s = store([server({ id: OPEN, pluginOnly: false, catalogId: 'pleo' })], [grant({ mcpServerId: OPEN, tools: null })]);
+    assert.equal(
+      (await checkMcpToolRequest(s, PLUGIN, true, DEPS, [{ serverId: OPEN, tools: [] }]))?.code,
+      'runtime.mcp_grant_server_wide',
+    );
+  });
+
   it('reports declared tools without a grant in missing[]', async () => {
     const s = store([server()], [grant({ tools: ['read_a'] })]);
     assert.deepEqual(await mcpToolGap(s, PLUGIN, DEPS), [
@@ -246,6 +262,15 @@ describe('consent to MCP tools (grants surface)', () => {
     ]);
     assert.deepEqual(await mcpToolGap(store([]), PLUGIN, DEPS), [
       { kind: 'mcp_tools', catalog_id: 'pleo', server_id: null, tools: ['read_a', 'read_b'] },
+    ]);
+  });
+
+  it('a server-wide grant covers an open server, but not a reserved one', async () => {
+    const open = store([server({ id: OPEN, pluginOnly: false })], [grant({ mcpServerId: OPEN, tools: null })]);
+    assert.deepEqual(await mcpToolGap(open, PLUGIN, DEPS), []);
+    const reserved = store([server()], [grant({ tools: null })]);
+    assert.deepEqual(await mcpToolGap(reserved, PLUGIN, DEPS), [
+      { kind: 'mcp_tools', catalog_id: 'pleo', server_id: RESERVED, tools: ['read_a', 'read_b'] },
     ]);
   });
 

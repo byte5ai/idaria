@@ -264,6 +264,10 @@ export type AuditAction =
   // ADR-0418 — a server was reserved for plugins with a tool list, or opened
   // again. `before`/`after` carry the flag.
   | 'mcp_server.plugin_only_change'
+  // ADR-0418 — the wizard's test route called one of a catalog entry's reading
+  // test tools. `after` carries the tool name and the typed status, never the
+  // arguments or the result.
+  | 'mcp_server.catalog_test'
   | 'mcp_server.skill_binding_change'
   | 'mcp_server.oauth_connect'
   | 'mcp_server.oauth_client_change'

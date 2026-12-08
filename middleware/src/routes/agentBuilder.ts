@@ -217,15 +217,15 @@ export interface AgentBuilderRouterOptions {
    *  is how the runtime `McpManager` in `index.ts` (a different instance, with
    *  a different auth provider) gets told to drop this server's too. */
   readonly onMcpServerChanged?: (serverId: string) => void;
-  /** Epic #459 W7 (issue #458 UX): lists installed plugins so the operator
-   *  grant surface can show which plugins declare `permissions.mcp` and their
-   *  manifest `servers_hint`. Returns the plugin id, display name, the mcp
-   *  permission flag, and the servers hint. */
   /** ADR-0418 — the curated MCP catalog (plugin registries' `mcp-catalog.json`). */
   readonly mcpCatalog?: () => McpCuratedCatalog | undefined;
   /** ADR-0418 — published workflows with a step `mcp:<serverId>:*`, named in
    *  the 409 of the `plugin_only` switch. */
   readonly workflowsUsingMcpServer?: (serverId: string) => Promise<readonly { slug: string; name: string }[]>;
+  /** Epic #459 W7 (issue #458 UX): lists installed plugins so the operator
+   *  grant surface can show which plugins declare `permissions.mcp` and their
+   *  manifest `servers_hint`. Returns the plugin id, display name, the mcp
+   *  permission flag, and the servers hint. */
   readonly listMcpPluginCandidates?: () => ReadonlyArray<{
     id: string;
     name: string;

@@ -134,6 +134,16 @@ export function isMcpServerPluginOnly(serverId: string): boolean {
   return pluginOnlyServers.has(serverId);
 }
 
+/**
+ * ADR-0418 — the hydration filter for agent tools: a grant row whose tool is
+ * blocked by its verdict, or that sits on a server reserved for plugins, never
+ * reaches an agent's (or helper's) model context, whatever rows still exist.
+ * The call guard refuses such calls as well; this keeps them out of sight.
+ */
+export function isMcpGrantHiddenFromAgents(serverId: string, toolName: string): boolean {
+  return isMcpGrantBlocked(serverId, toolName) || isMcpServerPluginOnly(serverId);
+}
+
 /** Who places an MCP call, as the reach check sees it. */
 export interface McpReachCaller {
   readonly kind: string | undefined;

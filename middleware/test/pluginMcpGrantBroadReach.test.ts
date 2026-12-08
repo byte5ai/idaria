@@ -30,7 +30,19 @@ interface Harness {
   close(): Promise<void>;
 }
 
-async function harness(holders: string[], instanceDefault?: string, leadForEveryone = false): Promise<Harness> {
+interface ServerOpts {
+  /** ADR-0418 — the server is reserved for plugins. */
+  pluginOnly?: boolean;
+  /** ADR-0418 — the plugin's grant on the server already names tools. */
+  existingTools?: string[];
+}
+
+async function harness(
+  holders: string[],
+  instanceDefault?: string,
+  leadForEveryone = false,
+  serverOpts: ServerOpts = {},
+): Promise<Harness> {
   const audits: AuditEntryInput[] = [];
   const writes: string[] = [];
   const agents = [
@@ -45,11 +57,19 @@ async function harness(holders: string[], instanceDefault?: string, leadForEvery
     getAgentById: (id: string) => Promise.resolve(agents.find((a) => a.id === id)),
   } as unknown as ConfigStore;
   const graph = {
-    listMcpServers: () => Promise.resolve([{ id: JIRA, name: 'jira', status: 'enabled', discoveredTools: [] }]),
+    listMcpServers: () =>
+      Promise.resolve([
+        { id: JIRA, name: 'jira', status: 'enabled', discoveredTools: [], pluginOnly: serverOpts.pluginOnly === true },
+      ]),
     listToolGrantsForAgent: () => Promise.resolve([]),
     listPluginMcpGrantsForPlugins: () => Promise.resolve([]),
     listGrantedServerIdsForPlugin: () => Promise.resolve([]),
-    getPluginMcpGrant: () => Promise.resolve(null),
+    getPluginMcpGrant: () =>
+      Promise.resolve(
+        serverOpts.existingTools
+          ? { pluginId: ODOO, mcpServerId: JIRA, grantedBy: 'op', grantedAt: new Date(0), tools: serverOpts.existingTools }
+          : null,
+      ),
     upsertPluginMcpGrant: (pluginId: string, serverId: string) => {
       writes.push(`${pluginId}->${serverId}`);
       return Promise.resolve();
@@ -196,5 +216,30 @@ describe('#2054 — a plugin MCP grant is checked for every agent holding the pl
     h = await harness(['a-sales'], undefined, false);
     const refused = await put(h, { pluginId: ODOO, mcpServerId: JIRA });
     assert.deepEqual((refused.json['changes'] as { change: string }[]).map((c) => c.change), ['grant']);
+  });
+});
+
+describe('ADR-0418 — the server-wide plugin grant route', () => {
+  let h: Harness | undefined;
+  afterEach(async () => {
+    await h?.close();
+    h = undefined;
+  });
+
+  it('refuses a server reserved for plugins: its tools are granted by name elsewhere', async () => {
+    h = await harness([], undefined, false, { pluginOnly: true });
+    const r = await put(h, { pluginId: ODOO, mcpServerId: JIRA });
+    assert.equal(r.status, 409);
+    assert.equal(r.json['error'], 'mcp_server_plugin_only');
+    assert.equal(r.json['code'], 'use_plugin_grants');
+    assert.deepEqual(h.writes, []);
+  });
+
+  it('never widens a grant that names tools to the whole server', async () => {
+    h = await harness([], undefined, false, { existingTools: ['read_a'] });
+    const r = await put(h, { pluginId: ODOO, mcpServerId: JIRA });
+    assert.equal(r.status, 409);
+    assert.equal(r.json['error'], 'plugin_grant_has_tool_list');
+    assert.deepEqual(h.writes, []);
   });
 });

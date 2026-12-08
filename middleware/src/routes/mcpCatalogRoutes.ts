@@ -7,7 +7,7 @@
  *   GET  /mcp-catalog/:catalogId/verify        RFC 9728 / 8414 check of a vouched entry
  *   POST /mcp-servers/from-catalog             create a server from a verified entry
  *   PUT  /mcp-servers/:id/plugin-only          reserve a server for plugins, or open it
- *   POST /mcp-servers/:id/catalog-test         call one of the entry's reading test tools
+ *   POST /mcp-servers/:id/catalog-test         call one of the entry's reading test tools (audited)
  *
  * Every refusal is decided here, not in the wizard, so an API client meets the
  * same rules. Catalog unavailability is a typed 200 answer on the read routes
@@ -95,6 +95,11 @@ function answerNoEntry(
   return true;
 }
 
+/**
+ * Mount the ADR-0418 routes on `router` (see the module header for the list).
+ * Every write and every sent test call leaves an `admin_audit` row through
+ * `deps.audit`; refusals write nothing.
+ */
 export function registerMcpCatalogRoutes(router: Router, deps: McpCatalogRouteDeps): void {
   router.get('/mcp-catalog', async (req: Request, res: Response) => {
     try {
@@ -277,6 +282,13 @@ export function registerMcpCatalogRoutes(router: Router, deps: McpCatalogRouteDe
         : {};
       const startedAt = Date.now();
       const outcome = await deps.callTool(deps.toConfig(server), toolName, args);
+      // A call was sent to the service: who, which tool, how it ended. The
+      // arguments and the result stay out of the audit trail.
+      await deps.audit(req, id, 'mcp_server.catalog_test', undefined, {
+        catalogId: server.catalogId,
+        toolName,
+        status: outcome.status,
+      });
       // ADR-0206 — the outcome is the typed status, never a reading of the text.
       res.json({
         serverId: id,

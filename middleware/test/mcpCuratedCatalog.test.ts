@@ -127,6 +127,11 @@ describe('trust and matching (ADR-0418)', () => {
     assert.equal(isTrustedCatalogSource('https://hub.idaria.ai/'), true);
     assert.equal(isTrustedCatalogSource('https://registry.idaria.ai.evil.example'), false);
     assert.equal(isTrustedCatalogSource('http://registry.idaria.ai'), false);
+    // Same origin is not enough: only the Hub's canonical base is vouched.
+    assert.equal(isTrustedCatalogSource('https://registry.idaria.ai/someone-elses/'), false);
+    assert.equal(isTrustedCatalogSource('https://registry.idaria.ai/?x=1'), false);
+    assert.equal(isTrustedCatalogSource('https://user:pw@registry.idaria.ai/'), false);
+    assert.equal(isTrustedCatalogSource('https://registry.idaria.ai/#frag'), false);
     assert.equal(isTrustedCatalogSource('https://hub.customer.example'), false);
   });
 

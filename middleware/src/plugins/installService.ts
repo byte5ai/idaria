@@ -192,7 +192,8 @@ export interface InstallServiceDeps {
   hostPluginApiVersion?: string;
   /** ADR-0418 — server registry for `mcp_server` setup fields. Absent: such
    *  a field accepts no value (fail closed). */
-  mcpServerSettingSource?: McpServerSettingSource;  /** ADR-0418 — plugin MCP grants with a tool list, for `missing[]`. */
+  mcpServerSettingSource?: McpServerSettingSource;
+  /** ADR-0418 — plugin MCP grants with a tool list, for `missing[]`. */
   mcpToolGrantStore?: PluginMcpToolGrantStore;
 }
 

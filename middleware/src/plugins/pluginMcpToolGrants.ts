@@ -100,13 +100,26 @@ export async function checkMcpToolRequest(
       message: `plugin '${pluginId}' does not declare permissions.mcp — consent cannot exceed the declaration`,
     };
   }
-  const servers = await store.listServers();
+  const [servers, grants] = await Promise.all([store.listServers(), store.listForPlugin(pluginId)]);
   for (const change of request) {
     const server = servers.find((s) => s.id === change.serverId);
     if (!server) {
       return { status: 404, code: 'runtime.mcp_server_not_found', message: `no MCP server ${change.serverId}` };
     }
-    if (change.tools.length === 0) continue; // a revoke needs no declaration
+    if (change.tools.length === 0) {
+      // A revoke needs no declaration, but `[]` ends a tool LIST only. A
+      // server-wide grant is not this surface's to remove unnoticed: it is
+      // revoked where it was given (the plugin MCP grants of the server).
+      const existing = grants.find((g) => g.mcpServerId === change.serverId);
+      if (existing && !Array.isArray(existing.tools)) {
+        return {
+          status: 409,
+          code: 'runtime.mcp_grant_server_wide',
+          message: `plugin '${pluginId}' holds a server-wide grant on "${server.name}", not a tool list — revoke it on the server's plugin grants`,
+        };
+      }
+      continue;
+    }
     const dependency = server.catalogId
       ? dependencies.find((d) => d.catalog_id === server.catalogId)
       : undefined;
@@ -195,6 +208,15 @@ export async function mcpToolGap(
   const missing: MissingGrant[] = [];
   for (const dep of dependencies) {
     const candidates = servers.filter((s) => s.catalogId === dep.catalog_id);
+    // A server-wide grant (no list) on a server open to agents reaches every
+    // tool, so nothing is missing; on a `plugin_only` server it reaches nothing
+    // (the call guard refuses it) and covers no tool here either.
+    const serverWide = grants.some(
+      (g) =>
+        !Array.isArray(g.tools) &&
+        candidates.some((s) => s.id === g.mcpServerId && s.pluginOnly !== true),
+    );
+    if (serverWide) continue;
     const granted = new Set(
       grants
         .filter((g) => candidates.some((s) => s.id === g.mcpServerId))

@@ -1722,11 +1722,13 @@ a malicious plugin runs in the kernel process and is not held by them (ADR-0411)
 
 - The kernel reads `/registry/mcp-catalog.json` from the configured plugin registries
   (`McpCuratedCatalog`). Only entries served from `https://registry.idaria.ai` (alias
-  `https://hub.idaria.ai`) are catalog entries that can be shown as checked, carry the vendor
+  `https://hub.idaria.ai`, as the registry's canonical base: no path beyond `/`, no query,
+  fragment or credentials) are catalog entries that can be shown as checked, carry the vendor
   mark, be connected from or be tested through the catalog. Entries from other registries are
   listed as registry hits.
-- The document is untrusted input: fetched under the operator outbound host rule, with a
-  timeout, a 1 MiB bound and `redirect: 'error'` (a registry token never follows a redirect).
+- The document is untrusted input: fetched under the operator outbound host rule and through
+  `guardedOutboundFetch`, which checks the address it connects to (no DNS rebinding to a private
+  address after the URL check; a catalog on a private address is not read), with a timeout, a 1 MiB bound and `redirect: 'error'` (a registry token never follows a redirect).
   A document without `catalog_version: 1` is not read; an entry whose `catalog` object does not
   parse in full is dropped; only a Streamable-HTTP remote on a public https host qualifies; a
   test tool must be a reviewed reading tool. The document is not signed: whoever can publish
@@ -1744,7 +1746,13 @@ a malicious plugin runs in the kernel process and is not held by them (ADR-0411)
   `not_a_catalog_test_tool`, 409 `mcp_server_not_from_catalog` / `mcp_server_endpoint_mismatch`
   / `mcp_server_disabled`, 404 `catalog_entry_not_found` / `mcp_server_not_found`, 503
   `catalog_unavailable` / `no_catalog_source`, 400 `invalid_tool_name`). "Reading" is the
-  catalog's statement about a tool; a tool it lists wrongly would be called.
+  catalog's statement about a tool; a tool it lists wrongly would be called. Every call that
+  was sent leaves an audit row `mcp_server.catalog_test` (operator, catalog id, tool name,
+  typed status; never the arguments or the result); a refusal writes none.
+- An empty `mcp_tools` list on the consent surface ends a tool list only. A server-wide grant is
+  not removed there unnoticed (409 `runtime.mcp_grant_server_wide`); it is revoked where it was
+  given. In `missing[]`, a server-wide grant covers every declared tool on an open server and
+  none on a `plugin_only` server, where the call guard refuses it.
 - A plugin setting of type `mcp_server` holds a server id; saving checks that the server exists
   and carries the field's `catalog_id` (fail closed without a server registry). The setting
   grants nothing.

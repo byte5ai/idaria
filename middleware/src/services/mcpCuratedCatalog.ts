@@ -20,6 +20,7 @@
 
 import { canonicalIssuer, McpAuthDiscovery, McpAuthDiscoveryError, sameIssuer, DISCOVERY_UNAVAILABLE } from './mcpAuthDiscovery.js';
 import type { DiscoveredAuth } from './mcpAuthDiscovery.js';
+import { BlockedOutboundAddressError, guardedOutboundFetch } from './guardedOutboundFetch.js';
 import { checkOperatorOutboundUrl } from './mcpOutboundHostGuard.js';
 import { normalizeMcpCatalogServer } from './mcpRegistryClient.js';
 import { MCP_CATALOG_ID_RE, MCP_TOOL_NAME_RE } from '../plugins/mcpDependencies.js';
@@ -108,13 +109,27 @@ export interface VerificationResult {
   readonly clientRegistration?: 'cimd' | 'dcr';
 }
 
-/** True for an entry served by the vouched Hub. */
+/**
+ * True for an entry served by the vouched Hub. The registry URL must be the
+ * Hub's canonical base: its origin, no path beyond `/`, no query, fragment or
+ * credentials. `https://registry.idaria.ai/someone-elses/` is the same origin
+ * but not the Hub's catalog, so it is no vouched source.
+ */
 export function isTrustedCatalogSource(registryUrl: string): boolean {
+  let parsed: URL;
   try {
-    return TRUSTED_CATALOG_ORIGINS.has(new URL(registryUrl).origin);
+    parsed = new URL(registryUrl);
   } catch {
     return false;
   }
+  return (
+    TRUSTED_CATALOG_ORIGINS.has(parsed.origin) &&
+    (parsed.pathname === '' || parsed.pathname === '/') &&
+    parsed.search === '' &&
+    parsed.hash === '' &&
+    parsed.username === '' &&
+    parsed.password === ''
+  );
 }
 
 function record(v: unknown): Record<string, unknown> | null {
@@ -344,7 +359,11 @@ export class McpCuratedCatalog {
   private readonly cache = new Map<string, { at: number; ttl: number; value: SourceFetch }>();
 
   constructor(private readonly deps: McpCuratedCatalogDeps) {
-    this.fetchImpl = deps.fetchImpl ?? globalThis.fetch;
+    // Connect-time SSRF guard: the address checked is the address connected to,
+    // so a registry name that rebinds to a private address after the URL check
+    // reaches nothing. A catalog on a private address is therefore unreadable;
+    // only the public Hub can vouch for an entry anyway (ADR-0418).
+    this.fetchImpl = deps.fetchImpl ?? guardedOutboundFetch;
     this.timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.discovery = deps.discovery ?? new McpAuthDiscovery();
     this.log = deps.log ?? ((m) => console.log(m));
@@ -453,7 +472,9 @@ export class McpCuratedCatalog {
             ? 'timeout'
             : err instanceof SyntaxError
               ? 'bad_catalog_shape'
-              : 'transport_failed';
+              : err instanceof BlockedOutboundAddressError
+                ? 'blocked_host'
+                : 'transport_failed';
       return { kind: 'unavailable', reason };
     } finally {
       clearTimeout(timer);

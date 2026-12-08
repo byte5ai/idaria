@@ -168,7 +168,8 @@ interface RuntimeDeps {
   countOpenFieldClassification?: (visitor?: string) => Promise<OpenFieldClassificationCounts>;
   /** ADR-0418 — server registry for `mcp_server` setup fields. Absent: an
    *  edit of such a field is refused (fail closed). */
-  mcpServerSettingSource?: McpServerSettingSource;  /** ADR-0418 — plugin MCP grants with a tool list (`mcp_tools` on the grants surface). */
+  mcpServerSettingSource?: McpServerSettingSource;
+  /** ADR-0418 — plugin MCP grants with a tool list (`mcp_tools` on the grants surface). */
   mcpToolGrantStore?: PluginMcpToolGrantStore;
 }
 

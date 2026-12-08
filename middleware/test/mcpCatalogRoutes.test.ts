@@ -91,6 +91,7 @@ interface Harness {
   calls: string[];
   created: unknown[];
   audits: string[];
+  auditAfter: unknown[];
   pluginOnlyWrites: boolean[];
 }
 
@@ -109,7 +110,7 @@ async function start(opts: {
   metadata?: DiscoveredAuth | null;
   noCatalog?: boolean;
 }): Promise<Harness> {
-  const h: Harness = { base: '', calls: [], created: [], audits: [], pluginOnlyWrites: [] };
+  const h: Harness = { base: '', calls: [], created: [], audits: [], auditAfter: [], pluginOnlyWrites: [] };
   let servers = opts.servers ?? [row()];
   const graph = {
     listMcpServers: async () => servers,
@@ -143,8 +144,9 @@ async function start(opts: {
     graph: () => graph,
     agentSlugs: async () => new Map([['agent-1', 'belegbert']]),
     workflowsUsingServer: async () => opts.workflows ?? [],
-    audit: async (_req, _id, action) => {
+    audit: async (_req, _id, action, _before, after) => {
       h.audits.push(action);
+      h.auditAfter.push(after);
     },
     afterReachChange: async () => {},
     callTool: async (_cfg, toolName): Promise<McpCallResult> => {
@@ -181,6 +183,8 @@ describe('POST /mcp-servers/:id/catalog-test (only reads)', () => {
     assert.equal(r.status, 200);
     assert.equal(r.body['status'], 'ok');
     assert.deepEqual(h.calls, ['pleo_get_employees']);
+    assert.deepEqual(h.audits, ['mcp_server.catalog_test'], 'a sent test call is audited');
+    assert.deepEqual(h.auditAfter, [{ catalogId: 'pleo', toolName: 'pleo_get_employees', status: 'ok' }], 'no arguments, no result');
   });
 
   it('refuses everything else before anything is sent', async () => {
@@ -202,6 +206,7 @@ describe('POST /mcp-servers/:id/catalog-test (only reads)', () => {
       assert.equal(r.status, status, code);
       assert.equal(r.body['error'], code);
       assert.deepEqual(h.calls, [], `${code}: nothing sent`);
+      assert.deepEqual(h.audits, [], `${code}: nothing audited`);
       await new Promise<void>((resolve) => server?.close(() => resolve()));
       server = undefined;
     }
