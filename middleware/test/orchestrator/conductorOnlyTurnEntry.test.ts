@@ -8,7 +8,8 @@ import { describe, it } from 'node:test';
 
 import type { ChatTurnInput } from '@idaria/channel-sdk';
 import type { LlmProvider, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
-import { NativeToolRegistry, Orchestrator, currentConductorAction, runInConductorAction } from '@idaria/orchestrator';
+import { NativeToolRegistry, Orchestrator, currentConductorAction } from '@idaria/orchestrator';
+import { runInConductorAction } from '../../src/conductor/actionScope.js';
 
 function response(text: string): LlmResponse {
   return {

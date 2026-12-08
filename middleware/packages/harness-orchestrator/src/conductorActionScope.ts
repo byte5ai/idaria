@@ -15,8 +15,8 @@
  * turn started from inside an action runs without it.
  *
  * Lives in this package because the orchestrator's turn entries clear it.
- * The store is module-private: only code that imports the kernel's copy of
- * this module opens or clears a scope.
+ * The store is module-private; see the note at `store` for what that does
+ * and does not protect.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -36,9 +36,13 @@ interface ActionState {
 }
 
 // Module-private on purpose (security review of #2658): a store under a
-// global key (`Symbol.for`) could be entered by any code in the process, so a
-// plugin could forge an action scope. A second copy of this package has its
-// own store and opens no scope the kernel's gate accepts (fails closed).
+// global key (`Symbol.for`) could be entered by any code in the process.
+// This is not a hard boundary: an uploaded plugin resolves `@idaria/orchestrator`
+// to the kernel's own module instance (symlinked), so it can import this
+// module and open a scope. ADR-0423 still holds (the registry hands no
+// dispatcher a `conductor_only` handler), but `runId`/`stepId` read by
+// ADR-0420 services can be forged by such code, as before. Opening is kept
+// out of the package index; a boot-time handle is the follow-up issue.
 const store = new AsyncLocalStorage<ActionState | null>();
 
 /** One action step the run executor opened. */

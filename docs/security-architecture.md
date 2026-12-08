@@ -9117,12 +9117,16 @@ step. The kernel decides it from its own facts, never from what the plugin passe
   line (tool, owning plugin, route, caller; never the input), folded per tool, route and caller
   for an hour.
 - **Update.** A version that drops the flag (or the tool) needs the update confirmation
-  (`removes_conductor_only`, with the tools and the agents holding the plugin). Today only the
-  package upload asks for update confirmations; Hub update, bundled reconcile and inactive
-  plugins do not (same gap as the other reasons, follow-up).
-- **The scope cannot be forged from a global key.** The action scope is a module-private
-  `AsyncLocalStorage` of `@idaria/orchestrator` (not a `Symbol.for` store), so the ADR-0420 rule
-  "nothing a plugin can reach writes it" holds again for run and step too. Plugins get the
+  (`removes_conductor_only`, with the tools and the agents holding the plugin). Package upload and
+  Hub install/update share the ingest and ask there (inactive and errored installed plugins
+  included). The bundled reconcile at boot asks no one yet (follow-up PR).
+- **The scope has no global key.** The action scope is a module-private `AsyncLocalStorage` of
+  `@idaria/orchestrator` (not a `Symbol.for` store), and opening one is not in the package index
+  (the run executor imports the module itself). This is no hard boundary: an uploaded plugin
+  resolves `@idaria/orchestrator` to the kernel's module instance and can import the module.
+  ADR-0423 holds anyway (no dispatcher gets a `conductor_only` handler), but such code can forge
+  the `runId`/`stepId` ADR-0420 services read, as before this change; a boot-time handle is a
+  follow-up issue. Plugins get the
   `deterministicActionRegistry` service as a read-only view (`has`, `list`): who declared an
   action decides which plugin's tool a step runs. An invalid `conductor_only` declaration
   refuses the plugin context, so every runtime (tool, channel) fails closed.
@@ -9135,9 +9139,8 @@ step. The kernel decides it from its own facts, never from what the plugin passe
 - **Residual risks.** On an older kernel the property is silent: the plugin's `compat` minimum and
   its own refusal cover that. A person's text can reach an action's input through a workflow the
   operator built that way. A plugin's other code can call the logic behind its own action
-  directly; that is a review rule (boilerplate checklist). Code that imports the kernel's own
-  copy of `@idaria/orchestrator` (bundled packages) can open an action scope; an uploaded plugin
-  bundles its own copy, whose scope the kernel's gate does not see. A plugin that registers the
+  directly; that is a review rule (boilerplate checklist). Code in the process that imports the
+  scope module can open an action scope (see above). A plugin that registers the
   name of a hidden `conductor_only` tool gets "duplicate native-tool name", which reveals that
   the name is taken (no takeover: the name stays the declaring plugin's).
 

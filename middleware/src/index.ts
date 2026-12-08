@@ -517,7 +517,7 @@ import {
   PendingFlowStore,
 } from './plugins/oauth/index.js';
 import { blockRetiredAgentPlugins, noRuntimeError } from './plugins/retiredAgentPlugins.js';
-import { invokePluginTool, invokePluginToolResult, pluginToolOwner } from './platform/pluginToolInvoker.js';
+import { invokeCanvasTool, invokeDeclaredAction, pluginToolOwner } from './platform/pluginToolInvoker.js';
 import { createWorkflowResultPurge, type WorkflowResultPurge } from './conductor/typedResultPurge.js';
 import { JobScheduler } from './plugins/jobScheduler.js';
 import { MigrationRunner } from './plugins/migrationRunner.js';
@@ -2397,21 +2397,12 @@ async function main(): Promise<void> {
     return standard?.isToolGranted(toolId, owner) === true;
   };
   serviceRegistry.provide('agentToolInvoker', {
-    invoke: (toolId: string, input: unknown): Promise<string | undefined> => {
-      // ADR-0423 — a workflow step is no canvas action: answered as an
-      // unknown id (the registry does not hand it out), and logged.
-      if (nativeToolRegistry.isConductorOnly(toolId)) {
-        logConductorOnlyRefusal({
-          tool: toolId,
-          owner: nativeToolRegistry.getAction(toolId)?.agentId,
-          route: 'canvas_action',
-        });
-        return Promise.resolve(undefined);
-      }
-      return standardOrchestratorGrants(toolId)
-        ? invokePluginTool(nativeToolRegistry, toolId, input)
-        : Promise.resolve(undefined);
-    },
+    // ADR-0423 — a workflow step is no canvas action: answered as an
+    // unknown id, and logged.
+    invoke: (toolId: string, input: unknown): Promise<string | undefined> =>
+      invokeCanvasTool(nativeToolRegistry, toolId, input, standardOrchestratorGrants, (tool, owner) =>
+        logConductorOnlyRefusal({ tool, owner, route: 'canvas_action' }),
+      ),
     hasStream: (): boolean => false,
     invokeStream: (): AsyncGenerator<string> => (async function* () {})(),
   });
@@ -7137,10 +7128,7 @@ async function main(): Promise<void> {
               // action: another plugin's tool of the same name runs nothing.
               // `getAction` is the one lookup that finds a `conductor_only`
               // tool; its handler runs only inside this step's action scope.
-              deterministicActionRegistry.has(toolId) &&
-                nativeToolRegistry.getAction(toolId)?.agentId === deterministicActionRegistry.declaringPlugin(toolId)
-              ? invokePluginToolResult({ get: (name) => nativeToolRegistry.getAction(name) }, toolId, input)
-              : Promise.resolve(undefined),
+              invokeDeclaredAction(nativeToolRegistry, deterministicActionRegistry, toolId, input),
       declaringPluginOf: (toolId) => deterministicActionRegistry.declaringPlugin(toolId),
       actionOutputSchema: (toolId) => deterministicActionRegistry.outputSchema(toolId),
       listActions: async () => [

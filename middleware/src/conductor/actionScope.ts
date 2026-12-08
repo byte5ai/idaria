@@ -6,11 +6,12 @@
 // Set by the run executor around `invokeAction` only; nothing a plugin can
 // reach writes it. The scope ends when the step settles.
 
+export { currentConductorAction, outsideConductorAction } from '@idaria/orchestrator';
+// Not in the package index (ADR-0423 security review): imported from the
+// module of the same package instance the orchestrator's turn entries clear.
 export {
-  currentConductorAction,
   openConductorAction,
-  outsideConductorAction,
   runInConductorAction,
   type ConductorAction,
   type ConductorActionScope,
-} from '@idaria/orchestrator';
+} from '@idaria/orchestrator/dist/conductorActionScope.js';

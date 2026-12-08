@@ -250,3 +250,43 @@ describe('ADR-0423 · the run executor opens the scope', () => {
     assert.deepEqual(await Promise.all(late), [undefined, undefined, undefined], 'no scope after the step settled');
   });
 });
+
+describe('ADR-0423 · action path and canvas (pluginToolInvoker)', () => {
+  const declared = (byId: Record<string, string | undefined>) => ({
+    has: (id: string) => id in byId,
+    declaringPlugin: (id: string) => byId[id],
+  });
+
+  it('runs the action only with the tool of the declaring plugin', async () => {
+    const { invokeDeclaredAction } = await import('../src/platform/pluginToolInvoker.js');
+    const { registry, ran } = registryWithStep();
+    registry.register('kernel_tool', {
+      spec: { name: 'kernel_tool', description: 'k', input_schema: { type: 'object', properties: {} } },
+      handler: async () => 'kernel',
+    });
+    // Declared by PLEO, registered by PLEO: runs inside its step.
+    const ok = await runInConductorAction(step(), () => invokeDeclaredAction(registry, declared({ [TOOL]: PLEO }), TOOL, { n: 1 }));
+    assert.equal(ok?.text, 'sent');
+    // Declared by another plugin than the one that registered it: nothing runs.
+    assert.equal(await invokeDeclaredAction(registry, declared({ [TOOL]: '@other/plugin' }), TOOL, {}), undefined);
+    // Declared twice (ambiguous): nothing runs.
+    assert.equal(await invokeDeclaredAction(registry, declared({ [TOOL]: undefined }), TOOL, {}), undefined);
+    // Not declared: nothing runs.
+    assert.equal(await invokeDeclaredAction(registry, declared({}), TOOL, {}), undefined);
+    // A kernel tool (no owner) never matches a declaring plugin, not even an undefined one.
+    assert.equal(await invokeDeclaredAction(registry, declared({ kernel_tool: undefined }), 'kernel_tool', {}), undefined);
+    assert.deepEqual(ran, [{ n: 1 }]);
+  });
+
+  it('the canvas answers a conductor_only tool as unknown and reports it; other tools run when granted', async () => {
+    const { invokeCanvasTool } = await import('../src/platform/pluginToolInvoker.js');
+    const { registry, ran } = registryWithStep();
+    const reported: [string, string | undefined][] = [];
+    const onConductorOnly = (tool: string, owner: string | undefined) => reported.push([tool, owner]);
+    assert.equal(await invokeCanvasTool(registry, TOOL, {}, () => true, onConductorOnly), undefined);
+    assert.deepEqual(reported, [[TOOL, PLEO]]);
+    assert.deepEqual(ran, []);
+    assert.equal(await invokeCanvasTool(registry, 'pleo_attach_receipt', {}, () => true, onConductorOnly), 'attached');
+    assert.equal(await invokeCanvasTool(registry, 'pleo_attach_receipt', {}, () => false, onConductorOnly), undefined);
+  });
+});
