@@ -154,9 +154,10 @@ import { createOperatorMemoryContextsRouter } from './routes/operatorMemoryConte
 import { createMemberNameResolver } from './services/memberNames.js';
 import { createAgentBuilderRouter } from './routes/agentBuilder.js';
 import {
-  isMcpGrantBlocked,
+  isMcpGrantHiddenFromAgents,
   mcpDispatchDenial,
   refreshMcpGrantPolicy,
+  runtimeMcpCallDenial,
 } from './services/mcpGrantPolicy.js';
 import { rescanAllMcpServers } from './services/mcpRescan.js';
 import { createMcpConnectGuard } from './services/mcpOutboundHostGuard.js';
@@ -726,6 +727,10 @@ import {
   backfillMcpRegistryTokens,
 } from './services/mcpRegistrySecretService.js';
 import { AgentGraphStore } from '@idaria/orchestrator';
+import { McpCuratedCatalog } from './services/mcpCuratedCatalog.js';
+import { listWorkflowsUsingMcpServer } from './conductor/mcpServerUsage.js';
+import { createPluginMcpToolGrantStore } from './plugins/pluginMcpToolGrants.js';
+import type { McpServerSettingSource } from './plugins/mcpServerSetting.js';
 import { registerDbSubAgentTools } from './agents/subAgentToolHydration.js';
 import {
   DATA_DIR,
@@ -1092,6 +1097,38 @@ async function main(): Promise<void> {
   // send log of `operatorDirectSend@1`. Late-bound like the stores above.
   const directMessageGrantStore = createLazyDirectMessageGrantStore(() => serviceRegistry.get<Pool>('graphPool'));
   const operatorDirectSendLog = createLazySendLogStore(() => serviceRegistry.get<Pool>('graphPool'));
+  // ADR-0418 — plugin MCP grants with a tool list (consent route, missing[],
+  // update ingest) and the server registry behind `mcp_server` settings.
+  // Late-bound like the stores above; every write refreshes the call guard's
+  // reach policy before it resolves.
+  const lazyMcpGraph = (): AgentGraphStore | undefined => {
+    const pool = serviceRegistry.get<Pool>('graphPool');
+    return pool ? new AgentGraphStore(pool) : undefined;
+  };
+  const requireMcpGraph = (): AgentGraphStore => {
+    const graph = lazyMcpGraph();
+    if (!graph) throw new Error('MCP grants require a database — none is configured');
+    return graph;
+  };
+  const mcpToolGrantStore = createPluginMcpToolGrantStore(
+    {
+      listMcpServers: async () => (await lazyMcpGraph()?.listMcpServers()) ?? [],
+      listPluginMcpGrantsForPlugins: async (ids) => (await lazyMcpGraph()?.listPluginMcpGrantsForPlugins(ids)) ?? [],
+      upsertPluginMcpGrant: (pluginId, serverId, by, tools) =>
+        requireMcpGraph().upsertPluginMcpGrant(pluginId, serverId, by, tools),
+      deletePluginMcpGrant: (pluginId, serverId) => requireMcpGraph().deletePluginMcpGrant(pluginId, serverId),
+    },
+    async () => {
+      const graph = lazyMcpGraph();
+      if (graph) await refreshMcpGrantPolicy(graph);
+    },
+  );
+  const mcpServerSettingSource: McpServerSettingSource = {
+    listMcpServers: () => requireMcpGraph().listMcpServers(),
+  };
+  // ADR-0418 — the curated catalog reads the plugin registries' store list,
+  // which is built further down; the operator routes resolve it per request.
+  const mcpCuratedCatalogRef: { current?: McpCuratedCatalog } = {};
   // #2522 — a plugin's own sandbox (ADR-0407) is removed on uninstall and on
   // revoke of `kernel:sandbox`. Same lazy pool as the grant store.
   let pluginSandboxRegistry: { readonly pool: Pool; readonly registry: PostgresSandboxRegistry } | undefined;
@@ -2616,6 +2653,9 @@ async function main(): Promise<void> {
     sqlGrantStore,
     kernelCapabilityGrantStore,
     directMessageGrantStore,
+    // ADR-0418 — `missing[]` of declared MCP tools; `mcp_server` settings.
+    mcpToolGrantStore,
+    mcpServerSettingSource,
     tearDownPluginSandbox,
     agentPluginBindingStore,
     builtInOptOuts,
@@ -3977,8 +4017,9 @@ async function main(): Promise<void> {
           }
         : {}),
       // Dispatch-time policy gate (issue #454): fail-closed on unscanned or
-      // unacknowledged-risk tools, evaluated on every call.
-      guard: mcpDispatchDenial,
+      // unacknowledged-risk tools, evaluated on every call. ADR-0418 adds the
+      // reach check: a `pluginOnly` server answers only a plugin's listed tools.
+      guard: runtimeMcpCallDenial,
       ...(mcpOAuthService && mcpAuditStore
         ? {
             auth: {
@@ -4207,7 +4248,10 @@ async function main(): Promise<void> {
           hostIsCliProvider: providerId === 'claude-cli',
           cliModelAlias: (model: string): string =>
             model.replace(/-cli$/, '') || 'sonnet',
-          blockedMcpGrant: isMcpGrantBlocked,
+          // ADR-0418 — a `pluginOnly` server's tools never reach an agent's
+          // model context, whatever grant rows still exist; the call guard
+          // refuses them as well.
+          blockedMcpGrant: isMcpGrantHiddenFromAgents,
           // W2-2 (issue #543) — deferred sub-agent dispatch. Empty allowlist
           // (the default) leaves every sub-agent on today's inline path.
           longRunningSubAgentTools: longRunningSubAgentTools,
@@ -6276,6 +6320,11 @@ async function main(): Promise<void> {
           console.warn(`[middleware] mcp pool invalidation failed: ${String(err)}`);
         });
       },
+      // ADR-0418 — curated catalog + the workflows a `plugin_only` switch would break.
+      mcpCatalog: () => mcpCuratedCatalogRef.current,
+      ...(graphPool
+        ? { workflowsUsingMcpServer: (serverId: string) => listWorkflowsUsingMcpServer(graphPool, serverId) }
+        : {}),
       // W7 UX (issue #458): MCP-capable plugins + their manifest servers_hint,
       // for the operator grant surface. Read live from the catalog so a
       // freshly-installed plugin shows up without a restart.
@@ -7624,6 +7673,12 @@ async function main(): Promise<void> {
     registrySeedFromEnv(config.REGISTRY_URLS),
     (m) => console.log(m),
   );
+  // ADR-0418 — `/registry/mcp-catalog.json` of the same registries; only the
+  // idaria Hub's entries are vouched for (`mcpCuratedCatalog.ts`).
+  mcpCuratedCatalogRef.current = new McpCuratedCatalog({
+    listSources: () => registryConfigStore.list(),
+    log: (m) => console.log(m),
+  });
   const registryClient = new RegistryClient({
     registries: await registryConfigStore.list(),
     timeoutMs: config.REGISTRY_FETCH_TIMEOUT_MS,
@@ -7848,6 +7903,8 @@ async function main(): Promise<void> {
       kernelCapabilityGrantStore,
       // ADR-0420 — and narrows the direct-message grant to what both versions declare.
       directMessageGrantStore,
+      // ADR-0418 — and the MCP tools it no longer declares.
+      mcpToolGrantStore,
       tearDownPluginSandbox,
       catalog: pluginCatalog,
       packagesDir: uploadedPackagesDir,
@@ -8100,6 +8157,9 @@ async function main(): Promise<void> {
       },
       ...(directoryStore ? { knownPersonIds: (ids: readonly string[]) => directoryStore.existingIds(ids) } : {}),
       operatorDirectSendLog,
+      // ADR-0418 — MCP tool lists on the same surface; `mcp_server` settings.
+      mcpToolGrantStore,
+      mcpServerSettingSource,
       // #2522 — revoking `kernel:sandbox` removes the plugin's own sandbox.
       tearDownPluginSandbox,
       // #1347 — who opened or closed which path lands in admin_audit.

@@ -1,4 +1,4 @@
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 import { ConfigValidationError, validateModelRef } from './configStore.js';
 import { ofLiveAgent } from './tombstones.js';
@@ -229,6 +229,16 @@ export interface McpServerRow {
    *  `service` on pre-existing servers that already hold a token so installed
    *  deployments keep working; only new rows default to `per_user`. */
   readonly delegation: McpDelegation;
+  /** ADR-0418 — the curated catalog entry this server was created from
+   *  (`POST /mcp-servers/from-catalog`, endpoint checked against the entry).
+   *  `null` for manual and marketplace servers. Optional so hand-built
+   *  fixtures predating the field stay valid; the row mapper always sets it. */
+  readonly catalogId?: string | null;
+  /** ADR-0418 — the server is reserved for plugins holding a grant WITH a
+   *  tool list. No agent, helper or skill may hold or call its tools, and it
+   *  offers no `mcp:<serverId>:<tool>` Conductor action, also under `service`
+   *  delegation. Optional for fixtures; the row mapper always sets it. */
+  readonly pluginOnly?: boolean;
 }
 
 /** How an MCP server resolves the identity a call acts as (W0-1, D2).
@@ -305,6 +315,11 @@ export interface PluginMcpGrantRow {
   readonly mcpServerId: string;
   readonly grantedBy: string;
   readonly grantedAt: Date;
+  /** ADR-0418 — the tools the plugin may call on the server. `null` is a
+   *  pre-0141 server-wide grant: every tool, and refused on a `pluginOnly`
+   *  server. A tool outside a list is refused (fail closed). Optional so
+   *  fixtures stay valid; the row mapper always sets it. */
+  readonly tools?: readonly string[] | null;
 }
 
 export interface ScheduleRow {
@@ -379,6 +394,10 @@ export interface McpServerInput {
   readonly sourceUrl?: string | null;
   /** Epic #459 — config fields declared at import (from the registry). */
   readonly configSchema?: readonly McpConfigField[];
+  /** ADR-0418 — curated catalog entry the server is created from. */
+  readonly catalogId?: string | null;
+  /** ADR-0418 — reserved for plugins with a tool list from the start. */
+  readonly pluginOnly?: boolean;
 }
 
 /** One operator-performed skill-contract → MCP-tool binding (issue #456). */
@@ -526,6 +545,9 @@ interface McpServerDbRow {
   config?: Record<string, unknown>;
   // W0-1 delegation mode; absent on pre-0031 rows in tests.
   delegation?: McpDelegation;
+  // ADR-0418 (migration 0141); absent on older rows in tests.
+  catalog_id?: string | null;
+  plugin_only?: boolean;
 }
 
 interface McpRegistryDbRow {
@@ -644,6 +666,8 @@ interface PluginMcpGrantDbRow {
   mcp_server_id: string;
   granted_by: string;
   granted_at: Date;
+  // ADR-0418 (migration 0141); absent on older rows in tests.
+  tools?: string[] | null;
 }
 
 interface ScheduleDbRow {
@@ -869,6 +893,9 @@ function mapMcpServer(r: McpServerDbRow): McpServerRow {
     // Pre-0031 rows (and hand-built test fixtures) read as the safe mode; the
     // migration is what grandfathers real installed servers into 'service'.
     delegation: r.delegation === 'service' ? 'service' : 'per_user',
+    catalogId: r.catalog_id ?? null,
+    // Anything but an explicit `true` reads as open (the column is NOT NULL).
+    pluginOnly: r.plugin_only === true,
   };
 }
 
@@ -895,6 +922,7 @@ function mapPluginMcpGrant(r: PluginMcpGrantDbRow): PluginMcpGrantRow {
     mcpServerId: r.mcp_server_id,
     grantedBy: r.granted_by,
     grantedAt: r.granted_at,
+    tools: Array.isArray(r.tools) ? [...r.tools] : null,
   };
 }
 
@@ -1465,6 +1493,7 @@ export class AgentGraphStore {
     readonly toolName: string;
     readonly boundBy: string;
   }): Promise<void> {
+    await this.assertServerOpenToAgents(input.mcpServerId);
     await this.pool.query(
       `INSERT INTO skill_tool_bindings (skill_id, contract, mcp_server_id, tool_name, bound_by)
        VALUES ($1,$2,$3,$4,$5)
@@ -1891,19 +1920,34 @@ export class AgentGraphStore {
     return rows.map((r) => r.mcp_server_id);
   }
 
+  /** ADR-0418 — `tools` replaces the stored list. `null` writes a server-wide
+   *  grant for a new row but never widens an existing list: a server-wide
+   *  upsert on a row that names tools keeps the tools (narrowing is by list,
+   *  removal by delete). The route refuses `null` on a `pluginOnly` server. */
   async upsertPluginMcpGrant(
     pluginId: string,
     mcpServerId: string,
     grantedBy: string,
+    tools: readonly string[] | null = null,
   ): Promise<void> {
     await this.pool.query(
-      `INSERT INTO plugin_mcp_grants (plugin_id, mcp_server_id, granted_by)
-       VALUES ($1,$2,$3)
+      `INSERT INTO plugin_mcp_grants (plugin_id, mcp_server_id, granted_by, tools)
+       VALUES ($1,$2,$3,$4::text[])
        ON CONFLICT (plugin_id, mcp_server_id) DO UPDATE SET
          granted_by = EXCLUDED.granted_by,
+         tools = COALESCE(EXCLUDED.tools, plugin_mcp_grants.tools),
          granted_at = now()`,
-      [pluginId, mcpServerId, grantedBy],
+      [pluginId, mcpServerId, grantedBy, tools === null ? null : [...tools]],
     );
+  }
+
+  /** ADR-0418 — the grant row of one plugin on one server, or null. */
+  async getPluginMcpGrant(pluginId: string, mcpServerId: string): Promise<PluginMcpGrantRow | null> {
+    const { rows } = await this.pool.query<PluginMcpGrantDbRow>(
+      'SELECT * FROM plugin_mcp_grants WHERE plugin_id = $1 AND mcp_server_id = $2',
+      [pluginId, mcpServerId],
+    );
+    return rows[0] ? mapPluginMcpGrant(rows[0]) : null;
   }
 
   async deletePluginMcpGrant(pluginId: string, mcpServerId: string): Promise<boolean> {
@@ -1989,6 +2033,15 @@ export class AgentGraphStore {
   async setMcpServerPrivacyBypass(id: string, value: boolean): Promise<void> {
     await this.pool.query(
       `UPDATE mcp_servers SET privacy_bypass = $2, updated_at = now() WHERE id = $1`,
+      [id, value],
+    );
+  }
+
+  /** ADR-0418 — reserve a server for plugins with a tool list (or open it).
+   *  The route refuses `true` while agent grants exist; this is the write. */
+  async setMcpServerPluginOnly(id: string, value: boolean): Promise<void> {
+    await this.pool.query(
+      `UPDATE mcp_servers SET plugin_only = $2, updated_at = now() WHERE id = $1`,
       [id, value],
     );
   }
@@ -2474,8 +2527,8 @@ export class AgentGraphStore {
     try {
       const { rows } = await this.pool.query<McpServerDbRow>(
         `INSERT INTO mcp_servers
-           (name, transport, endpoint, headers, secret_ref, status, source, registry_id, license, author, source_url, config_schema)
-         VALUES ($1,$2,$3,COALESCE($4::jsonb,'{}'::jsonb),$5,COALESCE($6,'enabled'),COALESCE($7,'manual'),$8,$9,$10,$11,COALESCE($12::jsonb,'[]'::jsonb))
+           (name, transport, endpoint, headers, secret_ref, status, source, registry_id, license, author, source_url, config_schema, catalog_id, plugin_only)
+         VALUES ($1,$2,$3,COALESCE($4::jsonb,'{}'::jsonb),$5,COALESCE($6,'enabled'),COALESCE($7,'manual'),$8,$9,$10,$11,COALESCE($12::jsonb,'[]'::jsonb),$13,COALESCE($14,false))
          RETURNING *`,
         [
           input.name,
@@ -2490,6 +2543,8 @@ export class AgentGraphStore {
           input.author ?? null,
           input.sourceUrl ?? null,
           input.configSchema ? JSON.stringify(input.configSchema) : null,
+          input.catalogId ?? null,
+          input.pluginOnly ?? null,
         ],
       );
       return mapMcpServer(rows[0]!);
@@ -2595,6 +2650,9 @@ export class AgentGraphStore {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      // ADR-0418 — checked on the transaction client, so the gate and the
+      // writes see the same snapshot.
+      if (input.grantRefs.length > 0) await this.assertServerOpenToAgents(input.mcpServerId, client);
       for (const toolRef of input.grantRefs) {
         await client.query(
           `INSERT INTO agent_tool_grants
@@ -2627,6 +2685,9 @@ export class AgentGraphStore {
       throw new ConfigValidationError(
         'tool grant must target an agent or a sub-agent',
       );
+    }
+    if (input.toolKind === 'mcp' && input.mcpServerId) {
+      await this.assertServerOpenToAgents(input.mcpServerId);
     }
     const params = [
       input.agentId ?? null,
@@ -2677,6 +2738,30 @@ export class AgentGraphStore {
       throw new ConfigValidationError('tool grant could not be created');
     }
     return mapToolGrant(existing[0]);
+  }
+
+  /**
+   * ADR-0418 — the one store-level gate for every agent-side MCP write
+   * (toolbox edge, `PUT /mcp-grants`, skill binding, profile import): a server
+   * reserved for plugins takes no agent, helper or skill grant. Revokes do not
+   * pass here and stay possible. A grant racing the switch to `plugin_only`
+   * is still out of effect: hydration filters it and the call guard refuses it.
+   */
+  async assertServerOpenToAgents(
+    mcpServerId: string,
+    queryable: Pick<Pool, 'query'> | PoolClient = this.pool,
+  ): Promise<void> {
+    const { rows } = await queryable.query<{ name: string; plugin_only: boolean | null }>(
+      'SELECT name, plugin_only FROM mcp_servers WHERE id = $1',
+      [mcpServerId],
+    );
+    if (rows[0]?.plugin_only === true) {
+      throw new ConfigValidationError(
+        `mcp_server_plugin_only: server "${rows[0].name}" is reserved for plugins with a granted tool list; agents cannot hold its tools`,
+        'config.mcp_server_plugin_only',
+        { mcpServerId },
+      );
+    }
   }
 
   async deleteToolGrant(id: string): Promise<void> {
