@@ -157,6 +157,13 @@ export interface Dataset {
    *  (one record array + scalar metadata). Verb-derived datasets carry none:
    *  the origin's `count`/`truncated` would misdescribe a filtered result. */
   readonly envelope?: DatasetEnvelope;
+  /**
+   * Spec 2042 §5.10 — the row columns the producing tool declared as PII
+   * (`declaredPii.ts`), masked whatever the classifier says. Carried to every
+   * dataset a verb derives from this one, so a re-classification of the
+   * derived rows never clears them. Absent when nothing was declared.
+   */
+  readonly declaredPii?: readonly string[];
 }
 
 /** A pure function that classifies parsed rows into a `DatasetSchema`.

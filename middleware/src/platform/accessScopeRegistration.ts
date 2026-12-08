@@ -1,22 +1,44 @@
 /**
- * ADR 0424 — access scopes at registration, before the kernel enforces them.
+ * ADR 0424 — access scopes at registration.
  *
- * plugin-api 1.126.0 lets a plugin register a route with `scope` and a tool
- * with `accessScope`. This kernel has the types and not yet the check: no
- * scope catalogue, no bindings, no caller on the request. An option the
- * kernel ignored would leave that route or tool reachable by everyone the
- * auth mode or the agent's grant admits, while the plugin believes it is
- * restricted. So the registration is refused, and the activation fails where
- * an operator sees it.
- *
- * The change that brings the check replaces this refusal with it. Until then
- * `ctx.accessScopes` is not published either, which is the feature test
- * plugins are told to use.
+ * A route registered with `scope` and a tool registered with `accessScope`
+ * must name a scope the INSTALLED manifest declares
+ * (`permissions.access_scopes`); anything else throws, so the activation
+ * fails where an operator sees it instead of serving a route, or running a
+ * tool, whose check could never pass or could never mean what the plugin
+ * believes. The declaration is read once, from the catalogue entry the plugin
+ * was activated with.
  */
 
 export type AccessScopeRegistrationKind = 'route' | 'tool';
 
-/** Throws when a registration names an access scope. `undefined` passes. */
+/**
+ * The scope id a registration names, after checking it is declared;
+ * `undefined` when the registration names none. Throws otherwise.
+ */
+export function declaredRegistrationScope(
+  pluginId: string,
+  kind: AccessScopeRegistrationKind,
+  target: string,
+  scopeId: unknown,
+  declaredScopeIds: readonly string[],
+): string | undefined {
+  if (scopeId === undefined) return undefined;
+  const option = kind === 'route' ? 'scope' : 'accessScope';
+  if (typeof scopeId !== 'string' || !declaredScopeIds.includes(scopeId)) {
+    throw new Error(
+      `plugin '${pluginId}' registered ${kind} '${target}' with ${option} ${JSON.stringify(scopeId)}, ` +
+        'which its installed manifest does not declare in permissions.access_scopes (ADR 0424) — ' +
+        `declared: ${declaredScopeIds.length > 0 ? declaredScopeIds.join(', ') : 'none'}`,
+    );
+  }
+  return scopeId;
+}
+
+/**
+ * Tools: refused until the kernel checks tool scopes per call. Kept separate
+ * so the route check above cannot be mistaken for it.
+ */
 export function refuseUnenforcedAccessScope(
   pluginId: string,
   kind: AccessScopeRegistrationKind,

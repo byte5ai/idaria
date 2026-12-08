@@ -365,6 +365,8 @@ describe('a replayed MCP result is not ingested into the Knowledge Graph again',
         domainTools: [crm],
         knowledgeGraph,
         privacyGuard: () => privacy.service,
+        // ADR-0428 — the agent's automatic memory switch is on.
+        memoryExtractionAllowed: () => Promise.resolve(true),
       } as Partial<OrchestratorOptions>,
     });
 
