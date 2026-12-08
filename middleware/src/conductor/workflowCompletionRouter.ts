@@ -1,5 +1,6 @@
 import {
   evaluatePredicate,
+  isWorkflowTriggerPassKey,
   passPathRefusal,
   resolvePath,
   WORKFLOW_TRIGGER_MAX_DEPTH,
@@ -71,6 +72,14 @@ interface SourceRun {
   record: JsonObject;
 }
 
+/** A library workflow with every `workflow` trigger of its active version naming the source. */
+interface Candidate {
+  workflow: ConductorWorkflow;
+  graph: WorkflowGraph;
+  triggers: Trigger[];
+}
+
+/** A candidate with the trigger that fired: the first whose outcome and filter match. */
 interface Target {
   workflow: ConductorWorkflow;
   graph: WorkflowGraph;
@@ -110,11 +119,11 @@ export class ConductorWorkflowCompletionRouter {
     if (run.status !== 'completed' && run.status !== 'failed') return result;
     const source = await this.sourceOf(run, run.status);
     if (!source) return result;
-    for (const target of await this.targetsOf(source.workflow.slug)) {
+    for (const candidate of await this.targetsOf(source.workflow.slug)) {
       try {
-        await this.evaluate(source, target, result);
+        await this.evaluate(source, candidate, result);
       } catch (err) {
-        this.log(`run ${run.id} → '${target.workflow.slug}' failed: ${err instanceof Error ? err.message : String(err)}`);
+        this.log(`run ${run.id} → '${candidate.workflow.slug}' failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
     return result;
@@ -159,35 +168,46 @@ export class ConductorWorkflowCompletionRouter {
     return { eventId, addressedAgent: addressedAgent ?? null };
   }
 
-  /** Library workflows whose active version declares a `workflow` trigger naming `slug`. */
-  private async targetsOf(slug: string): Promise<Target[]> {
-    const targets: Target[] = [];
+  /** Library workflows whose active version declares `workflow` triggers naming `slug`
+   *  (all of them: one may follow `completed`, another `failed`). */
+  private async targetsOf(slug: string): Promise<Candidate[]> {
+    const candidates: Candidate[] = [];
     for (const workflow of await this.deps.workflowStore.list()) {
       if (!workflow.activeVersionId) continue;
       const version = await this.deps.workflowStore.getVersion(workflow.activeVersionId);
       if (!version) continue;
-      const trigger = (version.graph.triggers ?? []).find(
+      const triggers = (version.graph.triggers ?? []).filter(
         (tr) => tr.kind === 'workflow' && (tr.sourceWorkflows ?? []).includes(slug),
       );
-      if (trigger) targets.push({ workflow, graph: version.graph, trigger });
+      if (triggers.length > 0) candidates.push({ workflow, graph: version.graph, triggers });
     }
-    return targets;
+    return candidates;
   }
 
-  private async evaluate(source: SourceRun, target: Target, result: CompletionResult): Promise<void> {
-    const slug = target.workflow.slug;
+  /** The first trigger whose outcome and filter match, or why none did. */
+  private firingTrigger(source: SourceRun, candidate: Candidate): Trigger | 'outcome_not_listed' | 'filter_not_matched' {
+    const byOutcome = candidate.triggers.filter((tr) => workflowTriggerOutcomes(tr).includes(source.outcome));
+    if (byOutcome.length === 0) return 'outcome_not_listed';
+    const scope = { ctx: source.run.context, stepResult: source.record };
+    return byOutcome.find((tr) => !tr.filter || evaluatePredicate(tr.filter, scope)) ?? 'filter_not_matched';
+  }
+
+  private async evaluate(source: SourceRun, candidate: Candidate, result: CompletionResult): Promise<void> {
+    const slug = candidate.workflow.slug;
     const skip = (reason: string, detail: string): void => {
       result.skipped.push({ workflowSlug: slug, reason });
       this.log(`run ${source.run.id} did not start '${slug}' (${reason}): ${detail}`);
     };
-    if (!workflowTriggerOutcomes(target.trigger).includes(source.outcome)) {
-      skip('outcome_not_listed', `the trigger does not follow '${source.outcome}'`);
+    const trigger = this.firingTrigger(source, candidate);
+    if (trigger === 'outcome_not_listed') {
+      skip(trigger, `no workflow trigger follows '${source.outcome}'`);
       return;
     }
-    if (target.trigger.filter && !evaluatePredicate(target.trigger.filter, { ctx: source.run.context, stepResult: source.record })) {
-      skip('filter_not_matched', `the filter of trigger '${target.trigger.id}' is false`);
+    if (trigger === 'filter_not_matched') {
+      skip(trigger, 'the filter of every trigger following this outcome is false');
       return;
     }
+    const target: Target = { workflow: candidate.workflow, graph: candidate.graph, trigger };
     if (target.workflow.status !== 'enabled') {
       skip('workflow_disabled', 'suppressed: the workflow is disabled');
       return;
@@ -286,7 +306,15 @@ export class ConductorWorkflowCompletionRouter {
     };
   }
 
-  /** A bound held the follow-up back: logged, and an incident on the target (ADR 0419). */
+  /**
+   * A bound held the follow-up back: logged, and an incident on the target (ADR 0419).
+   *
+   * Recorded outside `admit` on purpose: no run row is written, so nothing under the
+   * advisory lock could show that an earlier evaluation of the same ending already
+   * reported it. In the double `notifyRunEnded` race (expire vs. cancel) a cycle or depth
+   * hit therefore counts twice on the incident (`last_run_id` is null). Accepted version-1
+   * residual: ADR 0435 has no evaluation mark; the reconciliation follow-up adds one.
+   */
   private async refuse(source: SourceRun, target: Target, code: ConductorRunErrorCode, result: CompletionResult): Promise<void> {
     result.refused.push({ workflowSlug: target.workflow.slug, code });
     this.log(
@@ -313,6 +341,12 @@ export class ConductorWorkflowCompletionRouter {
     const input: JsonObject = {};
     const scope: EvalScope = { ctx: source.run.context, stepResult: null };
     for (const [key, path] of Object.entries(trigger.pass)) {
+      // Defensive: publish refuses such keys; a stored graph from before must not
+      // write `__proto__` or a dotted key into the follow-up's context.
+      if (!isWorkflowTriggerPassKey(key)) {
+        this.log(`run ${source.run.id} → '${targetSlug}': pass key '${key}' left out (invalid_key)`);
+        continue;
+      }
       const refusal = passPathRefusal(path, source.graph);
       const value = refusal ? undefined : resolvePath(scope, `ctx.${path}`);
       const why = refusal ?? (value === undefined ? 'unresolved' : isPassableScalar(value) ? null : 'not_a_short_scalar');

@@ -18,6 +18,13 @@ export const WORKFLOW_TRIGGER_MAX_SOURCES = 10;
 export const WORKFLOW_TRIGGER_MAX_PASS = 10;
 /** A passed string value may be at most this long; a longer one is left out, never cut. */
 export const WORKFLOW_TRIGGER_PASS_MAX_CHARS = 1_000;
+/** A `pass` key: an identifier. No dots, no `__proto__`-style surprises in `ctx.input`. */
+const WORKFLOW_TRIGGER_PASS_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** True for a key `pass` may write into the follow-up's `input` (`__proto__` never). */
+export function isWorkflowTriggerPassKey(key: string): boolean {
+  return WORKFLOW_TRIGGER_PASS_KEY.test(key) && key !== '__proto__';
+}
 /** Follow-ups after the first run of a chain. A run at this depth starts none. */
 export const WORKFLOW_TRIGGER_MAX_DEPTH = 3;
 
@@ -129,6 +136,10 @@ function passErrors(trigger: Trigger): ValidationError[] {
   for (const [key, path] of entries) {
     if (key.trim() === '' || typeof path !== 'string' || path.trim() === '') {
       errors.push(invalid(`has an empty pass key or path ('${key}')`));
+      continue;
+    }
+    if (!isWorkflowTriggerPassKey(key)) {
+      errors.push(invalid(`has pass key '${key}'; a key is a plain name (letters, digits, '_', not starting with a digit)`));
       continue;
     }
     if (passPathRefusal(path) === 'transcript') {

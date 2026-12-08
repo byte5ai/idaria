@@ -81,6 +81,14 @@ describe('declared trigger kinds (ADR 0435)', () => {
     expect(codes(graphWith({ ...afterIntake, pass: { '': 'input.a' } }))).toEqual(['invalid_workflow_trigger']);
   });
 
+  it('takes plain names as pass keys only', () => {
+    for (const key of ['a.b', '1st', 'has space', '__proto__']) {
+      const pass = JSON.parse(`{${JSON.stringify(key)}: "steps.read.data.batchId"}`) as Record<string, string>;
+      expect(codes(graphWith({ ...afterIntake, pass }))).toEqual(['invalid_workflow_trigger']);
+    }
+    expect(codes(graphWith({ ...afterIntake, pass: { batch_Id2: 'steps.read.data.batchId' } }))).toEqual([]);
+  });
+
   it('refuses eventId, cron and timezone on a workflow trigger, once each', () => {
     expect(codes(graphWith({ ...afterIntake, eventId: 'invoice.done' }))).toEqual(['invalid_workflow_trigger']);
     expect(codes(graphWith({ ...afterIntake, cron: '0 8 * * 1' }))).toEqual(['invalid_workflow_trigger']);

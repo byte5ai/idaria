@@ -77,10 +77,13 @@ function harness(opts: {
   targets: Array<{ workflow: ConductorWorkflow; graph: WorkflowGraph }>;
   intake?: Partial<ConductorWorkflow>;
   addressedAgent?: string;
+  /** Older versions of the intake (a run may have run on one after a republish). */
+  intakeVersions?: ConductorVersion[];
 }): Harness {
   const intake = workflow(INTAKE_ID, 'invoice-intake', opts.intake);
   const workflows = new Map<string, ConductorWorkflow>([[intake.id, intake]]);
   const versions = new Map<string, ConductorVersion>([[`v-${INTAKE_ID}`, { id: `v-${INTAKE_ID}`, workflowId: INTAKE_ID, version: 1, graph: intakeGraph }]]);
+  for (const v of opts.intakeVersions ?? []) versions.set(v.id, v);
   for (const t of opts.targets) {
     workflows.set(t.workflow.id, t.workflow);
     versions.set(`v-${t.workflow.id}`, { id: `v-${t.workflow.id}`, workflowId: t.workflow.id, version: 1, graph: t.graph });
@@ -375,5 +378,76 @@ describe('workflow trigger — channel origin is sticky (ADR 0435 §3)', () => {
     await h.router.onRunEnded(endedRun());
     assert.equal(h.starts.length, 1);
     assert.equal((h.starts[0]!.triggerSource as JsonObject).origin, null);
+  });
+});
+
+describe('workflow trigger — several triggers on one target and republished sources', () => {
+  const twoTriggers = (filterFailed?: Trigger['filter']): WorkflowGraph => ({
+    ...reminderGraph(),
+    triggers: [
+      { id: 'on-done', kind: 'workflow', sourceWorkflows: ['invoice-intake'], pass: { kind: 'sourceRunId' } },
+      { id: 'on-error', kind: 'workflow', sourceWorkflows: ['invoice-intake'], outcomes: ['failed'], ...(filterFailed ? { filter: filterFailed } : {}) },
+    ],
+  });
+
+  it('fires the second trigger when only it follows the outcome', async () => {
+    const h = harness({ targets: [reminder(twoTriggers())] });
+    const result = await h.router.onRunEnded(endedRun({ status: 'failed', errorCode: 'effect_threw' }));
+    assert.equal(result.started.length, 1);
+    assert.equal((h.starts[0]!.triggerSource as JsonObject).triggerId, 'on-error');
+  });
+
+  it('skips a trigger whose filter is false and fires the next matching one', async () => {
+    const graph: WorkflowGraph = {
+      ...reminderGraph(),
+      triggers: [
+        { id: 'big', kind: 'workflow', sourceWorkflows: ['invoice-intake'], filter: { op: 'gt', path: 'ctx.steps.read.data.openCount', value: 99 } },
+        { id: 'any', kind: 'workflow', sourceWorkflows: ['invoice-intake'] },
+      ],
+    };
+    const h = harness({ targets: [reminder(graph)] });
+    await h.router.onRunEnded(endedRun());
+    assert.equal((h.starts[0]!.triggerSource as JsonObject).triggerId, 'any');
+  });
+
+  it('starts one follow-up when two triggers of the target match', async () => {
+    const graph: WorkflowGraph = {
+      ...reminderGraph(),
+      triggers: [
+        { id: 'first', kind: 'workflow', sourceWorkflows: ['invoice-intake'] },
+        { id: 'second', kind: 'workflow', sourceWorkflows: ['invoice-intake'], outcomes: ['completed', 'failed'] },
+      ],
+    };
+    const h = harness({ targets: [reminder(graph)] });
+    const result = await h.router.onRunEnded(endedRun());
+    assert.equal(h.starts.length, 1);
+    assert.equal(result.started.length, 1);
+    assert.equal((h.starts[0]!.triggerSource as JsonObject).triggerId, 'first');
+  });
+
+  it('checks pass paths against the version the source ran on, not the active one', async () => {
+    // v-old ran `draft` as an agent step; the active version made it an action.
+    const old: ConductorVersion = { id: 'v-old', workflowId: INTAKE_ID, version: 0, graph: intakeGraph };
+    const active = { ...intakeGraph, steps: [intakeGraph.steps[0]!, { id: 'draft', kind: 'action' as const, actionId: 'drafts.write' }] };
+    const h = harness({
+      targets: [reminder(reminderGraph({ pass: { answer: 'steps.draft.text', batchId: 'steps.read.data.batchId' } }))],
+      intakeVersions: [old, { id: `v-${INTAKE_ID}`, workflowId: INTAKE_ID, version: 2, graph: active }],
+    });
+    await h.router.onRunEnded(endedRun({ workflowVersionId: 'v-old' }));
+    assert.deepEqual(h.starts[0]!.payload.input, { batchId: 'B-2291' });
+
+    const current = harness({
+      targets: [reminder(reminderGraph({ pass: { answer: 'steps.draft.text' } }))],
+      intakeVersions: [{ id: `v-${INTAKE_ID}`, workflowId: INTAKE_ID, version: 2, graph: active }],
+    });
+    await current.router.onRunEnded(endedRun());
+    assert.deepEqual(current.starts[0]!.payload.input, { answer: 'Agent answer' });
+  });
+
+  it('leaves out a pass key that is no plain name, defensively at run time', async () => {
+    const h = harness({ targets: [reminder(reminderGraph({ pass: { 'a.b': 'batchId', __proto__x: 'batchId', ok_1: 'batchId' } }))] });
+    await h.router.onRunEnded(endedRun());
+    assert.deepEqual(h.starts[0]!.payload.input, { __proto__x: 'B-2291', ok_1: 'B-2291' });
+    assert.ok(h.logs.some((l) => l.includes("'a.b'") && l.includes('invalid_key')));
   });
 });

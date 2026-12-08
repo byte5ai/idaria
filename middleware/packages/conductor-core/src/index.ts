@@ -6,6 +6,7 @@ export { evaluatePredicate, resolvePath } from './predicate.js';
 export { conductorGraphSchema, validateGraphShape, type ShapeResult } from './schema.js';
 export { canonicalTimeZone, validate } from './validate.js';
 export {
+  isWorkflowTriggerPassKey,
   passPathRefusal,
   triggerKindErrors,
   workflowTriggerOutcomes,
