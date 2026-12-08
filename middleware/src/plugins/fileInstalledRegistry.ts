@@ -119,6 +119,16 @@ export class FileInstalledRegistry implements InstalledRegistry {
     await this.persist();
   }
 
+  async acceptConductorOnlyTools(id: AgentId, tools: readonly string[]): Promise<void> {
+    this.ensureLoaded();
+    const current = this.agents.get(id);
+    if (!current) return;
+    const sorted = [...tools].sort();
+    if (JSON.stringify(current.conductor_only_tools ?? null) === JSON.stringify(sorted)) return;
+    this.agents.set(id, { ...current, conductor_only_tools: sorted });
+    await this.persist();
+  }
+
   async clearActivationError(id: AgentId): Promise<void> {
     this.ensureLoaded();
     const current = this.agents.get(id);

@@ -142,7 +142,13 @@ src/
   `declaringPluginId`), den `realStepEffects.ts` öffnet und beim Ende des Schritts schließt.
 - `ctx.tools.invoke` ⇒ `ToolInvokePermissionError` mit `code: 'conductor_only'`; Canvas-Aktion ⇒
   wie unbekannte ID; Builder-Vorschau bietet das Tool nicht an. `Plugin.conductor_only_tools` im
-  Admin-API; Update-Grund `removes_conductor_only` (nur Paket-Upload).
+  Admin-API; Update-Grund `removes_conductor_only` im Ingest (Upload und Hub, verglichen mit Katalog ∪
+  gespeichertem Stand). Auf jedem anderen Pfad prüft die Aktivierung (Tool- und Kanal-Laufzeit,
+  `plugins/conductorOnlyAcceptance.ts`): `InstalledAgent.conductor_only_tools` hält die zuletzt
+  gelaufene oder bestätigte Deklaration; deklariert eine Version weniger, wird sie mit
+  `update_confirmation_required` gesperrt, bevor Plugin-Code geladen wird. Bestätigung:
+  `POST /api/v1/admin/runtime/installed/:id/confirm-update` mit `{ to_version }` (409
+  `runtime.version_mismatch` / `runtime.nothing_to_confirm`, Audit `plugin.conductor_only_removed`).
 
 
 ### Management-Layer, Speaker und Identity-Guard (Spec 2042, #2045 #2046 #2055 #2056 #1880)
@@ -5906,7 +5912,9 @@ Consent-Fläche `GET|PUT /api/v1/admin/runtime/installed/:id/grants` an Personen
 (`role:<key>`, Conductor-Rollen): Body `access_scopes: { "<scope>": [principals] }`
 als vollständige Menge, revisionsgeprüft, `granted_by` aus der Sitzung, Audit
 `access_scope.grant`/`.revoke` je Bindung; die Ansicht zeigt `declared`,
-`granted.access_scopes`, `orphaned_access_scopes`, `access_scopes_unreadable`.
+`granted.access_scopes`, `orphaned_access_scopes`, `access_scopes_unreadable`,
+`access_scopes_unavailable` (keine Datenbank: die UI sperrt das Bearbeiten, PUT = 503
+`runtime.access_scopes_unavailable`).
 Eine reine Bindungsänderung aktiviert das Plugin nicht neu. Speicher:
 `plugin_access_scope_grants` (Migration 0144, `accessScopes/accessScopeGrantStore.ts`),
 Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
@@ -5958,9 +5966,87 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
   Plugin-Route (`/p/<id>/ui/` bzw. ein `/p/…`-Href) einen Scope braucht, den der
   Aufrufer nicht hält; `GET /api/v1/auth/me` liefert `access_scopes`
   (`plugin`, `scope`, `via`).
-- **Noch nicht:** Tool-Scopes (`accessScope`) lehnt der Kernel weiter ab, und
-  `ctx.accessScopes` wird nicht veröffentlicht; beides kommt mit Kernel-Teil 2
-  (§13).
+- **Tools:** siehe „Zugriffsbereiche an Tool-Aufrufen“.
+
+### Zugriffsbereiche an Tool-Aufrufen (ADR 0424, Kernel-Teil 2)
+
+- **Ein Prüfpunkt:** `NativeToolRegistry` speichert für ein Tool mit `accessScope`
+  nur den Wrapper `scopedToolHandler` (`harness-orchestrator/src/toolAccessScope.ts`);
+  jeder Weg, der den Handler aus der Registry holt (Modell-Schleife, CLI-Loopback,
+  Public-MCP, `ctx.tools.invoke`, Conductor-Aktion, Trigger-Datenaktion), läuft
+  durch `checkToolAccessScope`. Ablehnung = fester Satz als Tool-Ergebnis
+  (`ACCESS_SCOPE_TOOL_REFUSAL`), Grund ins Server-Log.
+- **Für wen** (`callAudience.ts`, `turnCallAudience.ts`): beim Öffnen des
+  Agent-Turns (`openAgentTurn(…, callAudience)`, CLI: `publishAgentTurnAccess`)
+  — Web-Konto; 1:1-Absender (Direkt-Chat oder persönlicher Scope, nie ein
+  Gespräch vom Typ `group`); sonst das vollständige Roster (`completeRoster`),
+  je Aufruf neu gelesen; Entra-Ids nur in exakter GUID-Form; Konsultation erbt;
+  API-Key-Turn = unbeaufsichtigt `api_key`. Einstiegspunkte geben ihren Lauf an (`runWithCallAudience`):
+  Routine `schedule` (Urheber `routines.originator`, Routinen-Migration 0014),
+  Trigger `trigger` (`agent_triggers.originator`, Migration 0147; `on_event`
+  ohne Urheber), Conductor `workflow` (Urheber `published_by`, gesetzt beim
+  Publish) bzw. kanal-ausgelöst = Leser des Gesprächs je Aufruf über das
+  Roster (`accessScopes/conversationReaders.ts`), Public-MCP gibt den
+  API-Key-Lauf selbst an (`publicMcpServer.ts`, Urheber = der geprüfte Key). Ohne
+  Datensatz: `unattributed`. Authority und angegebener Lauf sind modulprivat
+  (kein globaler Schlüssel). Jeder Trigger-Erzeuger nennt den Urheber
+  (`TriggerEnvelope.originator` ist Pflicht): Trigger-Tool = Person des Turns,
+  Routine-Trigger = Urheber der Routine, Builder-Schedule und Batch-Job = `null`.
+  `originator`-Spalten haben einen CHECK „Objekt oder NULL“. Ein widerrufener
+  oder abgelaufener API-Key ist kein Urheber mehr; ebenso ein Konto (auch das des
+  Key-Besitzers), das nicht mehr aktiv ist oder die Session-Prüfung nicht mehr
+  besteht, und eine Teams-Person, die das Verzeichnis nicht mehr als aktiv führt
+  (gefragt im vom Kanal bestätigten Tenant, sonst im Entra-Sign-in-Tenant, wo eine
+  Quelle besteht; Lookup-Fehler = kein Urheber; `toolAuthority.ts`). Die
+  Vorabprüfung beim Anlegen eines Triggers fragt den Urheber außerhalb des Turns. Ein Workflow-Lauf läuft
+  außerhalb des Agent-Turns, aus dem er gestartet oder fortgesetzt wurde
+  (`runExecutor.driveFrom` → `outsideAgentTurn`; Aktionsschritte zusätzlich).
+- **Turn-Scope bleibt beim Kernel:** ein hochgeladenes Plugin, das kein Kanal
+  ist, bekommt den Dienst `turnContext` nur lesend
+  (`platform/readOnlyTurnContext.ts`: die `turnContext@1`-Fassade `turnId()`,
+  `isUnattended()`, `toolCall()` (ADR 0427), dazu die lesenden Brücken-Member
+  `current*()`, `current()` als eingefrorene Kopie ohne `discretion`, kein
+  `run*`/`enter`). Kanal-Plugins (Roster über
+  `runWithChatParticipants`; `kind` ist die Manifest-Angabe) und gebündelte Module
+  (nach `origin`, nicht nach Id) behalten den vollen Dienst. Kontrolle gegen
+  ehrlichen Übergriff unter ADR 0411, keine Grenze gegen Plugin-Code.
+- **Kernel-Antworten** (`accessScopes/toolAuthority.ts`, installiert per
+  `setToolAccessAuthority`): Konto = Admin, wenn aktiv und Allow-List (Entra);
+  Teams-Teilnehmer = Admin per OID nur mit `TurnOrigin.entraTenantId`
+  (channel-sdk 0.3.31, nur von `teams`-Origins); API-Key-Urheber über die
+  Konto-Id im Key-Record. `access_scope.unattended_use` vor dem Handler, je Lauf
+  und Scope, Akteur `system:access-scope`; ohne Audit-Speicher Ablehnung.
+- **Ergebnis-Label (P1):** der Wrapper hängt `access_scope` an das Turn-Label-Set.
+  Flow-Regel (`discretion/flowRule.ts`): an Personen/Agenten nur, wenn alle
+  Empfänger den Scope halten (`scopeEgressFor`); im unbeaufsichtigten Lauf ist
+  das vom Urheber festgelegte Ziel frei; jeder Plugin-/MCP-Tool-Aufruf (auch
+  CLI-Loopback und `ctx.tools.invoke`) passiert nur zurück in ein Tool mit
+  demselben Scope; ein verwaistes Label erreicht nur Admins. Turn-Records,
+  Memorables, Memory-Dateien und Prozess-Memory tragen das Label über das
+  vorhandene Label-Set; ein Turn mit Scope-Label wird im KG nur als
+  Session-Kontinuität gespeichert (`tailOnly`, keine Entitäten); das entscheidet
+  der Writer aus dem Diskretions-Zustand des Turns, den er schreibt
+  (`SessionLogEntry.accessScoped`, gesetzt von `TurnRecordWriter` bzw. dem
+  Fast-Path), nicht der Scope, in dem der Schreibvorgang läuft. Der Writer
+  schreibt einen solchen Turn wie bei ausgeschaltetem Auto-Memory (ADR 0428)
+  als `tailOnly`, und die Faktenextraktion lernt nichts aus ihm. Eine
+  Routine-Zustellung mit Scope-Daten (`carriedScopedData`) wird nicht als
+  Gesprächskontext (ADR-0279) wiederverwendet: Marker `accessScoped` im
+  Web-Chat-Dokument, Spalte `routine_runs.access_scoped` (Routinen-Migration 0014).
+  Workflow-Läufe lehnen Scope-Tools ab, bis ihr Run-State Labels trägt
+  (`RealStepEffectsDeps.scopedToolsInWorkflows`, aus). Canvas: der Refresh läuft durch den
+  Registry-Check, die Antwort durch die Personen-Prüfung; den gespeicherten Baum
+  hält das Canvas-Kanal-Plugin in eigenem Speicher (Grenze nach ADR 0424 §10).
+  Eine Trigger-Datenaktion läuft ohne Turn-Label-Set: ihr Ergebnis erreicht nur das
+  vom Urheber festgelegte Ziel. Am festen Ziel eines unbeaufsichtigten Laufs fragt
+  die Flow-Regel je Label, ob der Urheber den Scope **jetzt** hält (nicht die Leser
+  dort). `turnAudienceHolds` = `held` setzt das Label wie ein Scope-Tool
+  (`markScopedResult`). Konsultierte Agenten übernehmen die Zielgruppe aus dem
+  Kernel-Datensatz des fragenden Turns (der Broker gibt sie per
+  `runWithCallAudience` an).
+- **Fassade:** `ctx.accessScopes` (`accessScopes/facade.ts`) mit genau
+  `routeCallerHolds` (liest den kernel-eigenen Request-Datensatz) und
+  `turnAudienceHolds`; nur für Plugins mit deklariertem Scope.
 
 ### Plugin-Grenze, Modell-Gateway, Netz-Sandbox — Routen (Epic #2042 S3a)
 
@@ -8414,28 +8500,28 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   `@idaria/transcription-adapter-openai`) umstellen oder kernel-intern versorgen, (3) danach in
   `turnContextWithBridge` die Brückenhälfte streichen; der Dienst ist dann die Fassade allein
   (ADR 0408).
-- **Zugriffsbereiche für Plugin-Routen und Tools (ADR 0424) — Routen geprüft, Tools offen:**
-  `@idaria/plugin-api` 1.126.0 enthält den Vertrag. Der Kernel liest die Deklaration, bindet
-  auf der Consent-Fläche, setzt `req.idariaCaller` und prüft Routen-Scopes (Abschnitt
-  „Zugriffsbereiche an Plugin-Routen“). Tool-Registrierungen mit `accessScope` lehnt er weiter
-  ab und veröffentlicht kein `ctx.accessScopes`. Offen:
-  (1) Kernel-Teil 2: Tool-Prüfung je Aufruf
-  an **einer** Aufrufstelle der Tool-Registry (deckt Tool-Schleife, `ctx.tools.invoke`,
-  Tool-Server, Workflow-Schritte, Helfer): Leser der Unterhaltung bzw. beim unbeaufsichtigten
-  Lauf der Urheber (Ersteller von Routine/Trigger, Konto hinter Workflow-Version oder API-Key),
-  Audit-Zeile vorab; Leser oder Urheber nicht feststellbar: Ablehnung. Ergebnis eines
-  Scope-Tools trägt den Scope als Diskretions-Label (ADR 0019) und wird bei späterer Ausgabe
-  erneut geprüft (Label auch für Workflow-Run-State und Step-Outputs, KG-Capture, Canvas,
-  Routine-Zustellung, Turn-Records; Ausgaben an zur Laufzeit gewählte Empfänger eines
-  unbeaufsichtigten Laufs gegen diese Empfänger; Leser kanal-ausgelöster Läufe je Aufruf über
-  die mitgeführte Gesprächsreferenz; ein verwaistes Label lässt nur Administratoren durch),
-  Audit `.unattended_use`, Fassade `ctx.accessScopes`, `compat.core`-Hinweis.
-  Ebenfalls offen: der Tenant der verifizierten Teams-Aktivität steht nicht im Turn-Input,
-  Teams-Teilnehmer sind deshalb in Turn-Prüfungen nie Administrator (fail closed); die
-  Rollenquelle der Feldrechte (`fieldRightSources` in `index.ts`) ist weiter leer. (2) `idaria-admin`: Gruppen
-  und Scope-Zuweisung auf der Plugin-Seite, Navigation gefiltert. (3) Plugins mit
-  eingeschränkten Daten, Starter-Doku und Builder-Codegen. Eigene ADRs später: Entra-Gruppen
-  als Inhaber-Quelle, Konten ohne Administratorrechte, Leser für geplante Läufe.
+- **Zugriffsbereiche (ADR 0424) — Reste:** Routen und Tools werden geprüft (Abschnitte
+  „Zugriffsbereiche an Plugin-Routen“ und „… an Tool-Aufrufen“). Offen: (1) Labels im
+  Workflow-Run-State und in Step-Outputs, dann `scopedToolsInWorkflows` einschalten
+  (bis dahin lehnen Workflow-Läufe Scope-Tools ab). (2) Marker „von einer
+  Personennachricht ausgelöst“ für `on_event`-Trigger (bis dahin ohne Urheber, kein
+  Scope). (3) channel-teams setzt `TurnOrigin.entraTenantId` (bis dahin sind
+  Teams-Teilnehmer in Turn-Prüfungen nie Administrator). (4) Rollenquelle der Feldrechte
+  (`fieldRightSources` in `index.ts`) ist weiter leer. (5) `requireRouteScope` auf einer
+  Route ohne Kernel-Scope schreibt kein `admin_use` (Plugins nutzen dafür
+  `routeCallerHolds`). (6) `idaria-admin`: Gruppen und Scope-Zuweisung auf der
+  Plugin-Seite. (7) Plugins mit eingeschränkten Daten, Starter-Doku, Builder-Codegen.
+  (8) Diskretions-Labels im Kernel-Datensatz des Agent-Turns statt im Turn-Scope
+  (Restgrenze nach ADR 0411, Aufwand ca. 1–1,5 Tage: ~47 Lesestellen in 9 Dateien,
+  dazu Konsultation, Sub-Agenten, Verifier-Wiederholung und Generator-Turns).
+  (9) Entra-Konten (Urheber, Administrator) gegen das Verzeichnis prüfen: eine im
+  Verzeichnis deprovisionierte Person behält ihr aktives Konto, bis es deaktiviert
+  wird (wie beim Session-Gate). (10) Wenn `scopedToolsInWorkflows` eingeschaltet
+  wird: Turn-Scope (Labels) beim Workflow-Drive festlegen, heute läuft er nur
+  außerhalb des Agent-Turns. (11) `rawModelServiceAccess` in `pluginContext.ts`
+  entscheidet „gebündelt“ noch per `isBundledId` statt per `origin`.
+  Eigene ADRs später: Entra-Gruppen als Inhaber-Quelle, Konten ohne Administratorrechte,
+  Leser für geplante Läufe.
 - **Conductor-Störungen (ADR 0419) — Reste:** (1) User-Purge (ADR 0186) für
   `conductor_runs.error_message`, `conductor_run_steps.error_message` und
   `conductor_workflow_incidents.error_message` und `acknowledged_by` (`users.id`): braucht eine KG-Methode „Name, E-Mail,

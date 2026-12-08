@@ -8,6 +8,7 @@
 // reviewer on the single-tier operator API), 'private' ones only to their author.
 // Write paths (POST/PUT/DELETE) are author-only on user-source templates.
 
+import { publisherOf } from './workflowPublisher.js';
 import type { Request, RequestHandler, Response, Router } from 'express';
 
 import {
@@ -429,6 +430,8 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
       // would be the Power Automate footgun. Enforced ATOMICALLY by expectNew (no racy
       // pre-check): of two racing instantiates exactly one INSERT wins, the loser 409s.
       const out = await deps.workflowStore.createOrPublish({
+        // ADR 0424 §9 — the originator of the workflow's unattended runs.
+        publishedBy: publisherOf(req),
         slug,
         // Manifest fallbacks are localizable; the store persists plain strings → resolve to en.
         name: typeof body.name === 'string' && body.name.trim() ? body.name : resolveLocalizedText(resolved.manifest.name),

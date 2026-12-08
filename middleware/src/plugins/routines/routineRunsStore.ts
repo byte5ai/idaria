@@ -45,6 +45,8 @@ export interface InsertRoutineRunInput {
   toolCalls?: number | null;
   runTrace?: unknown;
   costUsd?: number | null;
+  /** ADR 0424 §10 — the run's output carries data of an access scope. */
+  accessScoped?: boolean;
 }
 
 export interface RoutineRunsStoreOptions {
@@ -143,10 +145,10 @@ export class RoutineRunsStore {
         `INSERT INTO routine_runs
            (routine_id, tenant, user_id, trigger,
             started_at, finished_at, duration_ms, status, error_message,
-            prompt, answer, iterations, tool_calls, run_trace, cost_usd)
+            prompt, answer, iterations, tool_calls, run_trace, cost_usd, access_scoped)
          VALUES ($1, $2, $3, $4,
                  $5, $6, $7, $8, $9,
-                 $10, $11, $12, $13, $14::jsonb, $15)
+                 $10, $11, $12, $13, $14::jsonb, $15, $16)
          RETURNING ${SELECT_COLUMNS}`,
         [
           input.routineId,
@@ -164,6 +166,7 @@ export class RoutineRunsStore {
           input.toolCalls ?? null,
           input.runTrace === undefined ? null : JSON.stringify(input.runTrace),
           input.costUsd ?? null,
+          input.accessScoped === true,
         ],
       );
       const row = result.rows[0];

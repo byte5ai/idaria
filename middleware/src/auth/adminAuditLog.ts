@@ -78,6 +78,8 @@ export type AuditAction =
   | 'provider.assignment_change'
   | 'plugin.config_change'
   | 'plugin.secret_change'
+  // ADR-0423 — an operator confirmed that a version no longer runs tools only as workflow steps.
+  | 'plugin.conductor_only_removed'
   // #330 round 4 — the operator terminated a live facilitation from the admin
   // lens. The lens is gone (#2067); the action stays for the rows it wrote.
   | 'conductor.facilitation_terminate'

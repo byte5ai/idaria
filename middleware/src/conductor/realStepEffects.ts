@@ -1,10 +1,14 @@
 import {
   assertArchetypeAllows,
+  outsideAgentTurn,
+  runWithCallAudience,
   runWithLiveTurnOrigin,
+  type CallAudience,
   today,
   turnContext,
   type LiveTurnOrigin,
   type OrchestratorRegistry,
+  type ReaderIdentity,
 } from '@idaria/orchestrator';
 import {
   addressedBotKey,
@@ -106,6 +110,18 @@ export interface RealStepEffectsDeps {
    *  (no database / no channel plugin) = agent dialogue degrades to silent
    *  turns: the run still works, nothing reaches the chat. */
   say?: ConductorSayService;
+  /**
+   * ADR 0424 §8 — the people of a channel conversation, enumerated again at
+   * every call (`undefined` when they cannot be read in full). A run a
+   * person's channel message set off is for them.
+   */
+  conversationReaders?: (channelType: string, conversationId: string) => Promise<readonly ReaderIdentity[] | undefined>;
+  /**
+   * ADR 0424 §10 — whether scoped tools may run in workflow steps. Off until
+   * a run's state and step outputs carry discretion labels; the audiences
+   * below are what a step gets once it is on.
+   */
+  scopedToolsInWorkflows?: boolean;
   log?: (msg: string) => void;
 }
 
@@ -129,6 +145,42 @@ export class RealStepEffects implements StepEffects {
 
   constructor(private readonly deps: RealStepEffectsDeps) {
     this.stepTimeoutMs = deps.stepTimeoutMs ?? DEFAULT_STEP_TIMEOUT_MS;
+  }
+
+  /**
+   * ADR 0424 §8/§9 — whom a step's tool calls are for. A run a person's
+   * channel message set off is for the readers of that conversation, read
+   * again at every call through the reference the run carries; without it
+   * nobody is. Any other run is unattended, and its originator is the account
+   * that saved the version.
+   */
+  private audienceOf(context: JsonObject, meta: StepMeta): CallAudience {
+    // ADR 0424 §10 — a step's output goes into the run's state, which carries
+    // no discretion labels yet: scoped data could reach later steps and
+    // `say` posts without its scope. Until labels travel with the run state,
+    // no scoped tool runs in a workflow (owner decision, 2026-12-08).
+    if (this.deps.scopedToolsInWorkflows !== true) {
+      return { kind: 'closed', why: 'workflow run state carries no labels' };
+    }
+    const eventId = meta.triggerEventId;
+    const channelTriggered =
+      (meta.triggerKind === 'event' || meta.triggerKind === 'webhook') && eventId !== undefined && isChannelEvent(eventId);
+    if (channelTriggered) {
+      const conversationId = typeof context['conversationId'] === 'string' ? context['conversationId'] : undefined;
+      const readersOf = this.deps.conversationReaders;
+      return {
+        kind: 'readers',
+        // The channel-event rule names Teams only (`isChannelEvent`).
+        readers: () =>
+          conversationId && readersOf ? readersOf('teams', conversationId) : Promise.resolve(undefined),
+      };
+    }
+    return {
+      kind: 'unattended',
+      run: 'workflow',
+      ref: meta.runId,
+      ...(meta.publishedBy ? { originator: { accountUserId: meta.publishedBy } } : {}),
+    };
   }
 
   async runAgentStep(step: Step, context: JsonObject, meta: StepMeta): Promise<StepExecution> {
@@ -222,7 +274,7 @@ export class RealStepEffects implements StepEffects {
     let answer;
     try {
       answer = await withTimeout(
-        runUnattendedStep(() => runWithLiveTurnOrigin(stepTurnOrigin(meta, participants !== undefined), () =>
+        runWithCallAudience(this.audienceOf(context, meta), () => runUnattendedStep(() => runWithLiveTurnOrigin(stepTurnOrigin(meta, participants !== undefined), () =>
           entry.built.bundle.agent.chat(
             // #2217 — a preview turn runs without tools and without a session
             // scope: no transcript row, no graph turn, no recall into a later
@@ -231,7 +283,7 @@ export class RealStepEffects implements StepEffects {
               ? { userMessage, toolsOff: true }
               : { userMessage, sessionScope: `conductor:${meta.runId}:${step.id}` },
           ),
-        )),
+        ))),
         this.stepTimeoutMs,
         `agent step '${step.id}'`,
       );
@@ -321,9 +373,10 @@ export class RealStepEffects implements StepEffects {
     // template text to whatever it talks to.
     const input = renderActionInput(step.input ?? {}, context);
     this.deps.log?.(`[conductor] action step '${step.id}' → tool '${toolId}' (run ${meta.runId})`);
-    // ADR-0420 — kernel services the action calls read run and step from here.
-    // ADR-0423 — and the gate of a `conductor_only` tool the action id and the
-    // declaring plugin. The scope ends when the step settles, timeout included.
+    // ADR-0420 / ADR-0423 — kernel services the action calls read run, step,
+    // action id and declaring plugin from here; the scope ends when the step
+    // settles, timeout included. ADR 0424 — the run's audience decides a
+    // scoped tool, outside any agent turn the run was driven from.
     const invoke = this.deps.invokeAction;
     const declaringPluginId = this.deps.declaringPluginOf?.(toolId);
     const action = openConductorAction({
@@ -332,9 +385,14 @@ export class RealStepEffects implements StepEffects {
       actionId: toolId,
       ...(declaringPluginId !== undefined ? { declaringPluginId } : {}),
     });
+    const audience = this.audienceOf(context, meta);
     let out: Awaited<ReturnType<typeof invoke>>;
     try {
-      out = await withTimeout(action.run(() => invoke(toolId, input)), this.stepTimeoutMs, `action step '${step.id}'`);
+      out = await withTimeout(
+        runWithCallAudience(audience, () => outsideAgentTurn(() => action.run(() => invoke(toolId, input)))),
+        this.stepTimeoutMs,
+        `action step '${step.id}'`,
+      );
     } finally {
       action.end();
     }

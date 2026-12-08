@@ -1,3 +1,4 @@
+import type { CallAudience } from './callAudience.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { NativeToolCallContext } from '@idaria/plugin-api';
 import type { LlmProvider } from '@idaria/llm-provider';
@@ -555,6 +556,11 @@ interface AgentTurnState {
    * binding set them ({@link publishAgentTurnGraphRead}). Unset until then.
    */
   graphRead?: AgentTurnGraphRead;
+  /**
+   * ADR 0424 — whom the turn's tool calls are for (`callAudience.ts`). Set at
+   * turn open, or once by {@link publishAgentTurnAccess}; never replaced.
+   */
+  access?: CallAudience;
   /** #2578 — the turn's id and tool call context, as the kernel stated them at turn start. */
   readonly record: AgentTurnRecord | undefined;
 }
@@ -760,12 +766,14 @@ export function openAgentTurn(
   grants: AgentTurnGrants,
   identity?: AgentTurnIdentity,
   record?: AgentTurnRecord,
+  access?: CallAudience,
 ): AgentTurn {
   const state: AgentTurnState = {
     grants,
     identity: identity !== undefined ? freezeAgentTurnIdentity(identity) : undefined,
     record: record !== undefined ? freezeAgentTurnRecord(record) : undefined,
     active: true,
+    ...(access !== undefined ? { access } : {}),
   };
   return {
     run: (fn) => agentTurnStorage.run(state, fn),
@@ -782,6 +790,24 @@ export function openAgentTurn(
  */
 export function outsideAgentTurn<T>(fn: () => T): T {
   return agentTurnStorage.run(null, fn);
+}
+
+/**
+ * ADR 0424 — records whom the tool calls of `owner`'s running turn are for,
+ * when the turn was opened without it (the subscription-CLI backend opens the
+ * turn before it computes the room). Kernel code only. The first record
+ * stays: a later call cannot replace it.
+ */
+export function publishAgentTurnAccess(owner: AgentTurnGrants, access: CallAudience): void {
+  const state = agentTurnStorage.getStore();
+  if (state === undefined || state === null || state.grants !== owner || state.access !== undefined) return;
+  state.access = access;
+}
+
+/** ADR 0424 — whom the running agent turn's tool calls are for, if recorded. */
+export function currentAgentTurnAccess(): CallAudience | undefined {
+  const state = agentTurnStorage.getStore();
+  return state?.active === true ? state.access : undefined;
 }
 
 /** The grant check and identity of the agent whose running turn the current call is in. */

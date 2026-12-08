@@ -10,6 +10,8 @@
 
 import type { LabelSet, Readers } from '@idaria/orchestrator';
 
+import type { RunOriginator } from '@idaria/orchestrator';
+
 export const TRIGGER_KINDS = ['on_event', 'wake_at', 'wake_every'] as const;
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 
@@ -121,6 +123,9 @@ export interface Trigger {
   readonly lastFingerprint: string | null;
   readonly createdBy: string;
   readonly createdAt: Date;
+  /** ADR 0424 §9 — who answers for the trigger's runs: the person whose turn
+   *  created it. Null: not on record, so the trigger holds no scope. */
+  readonly originator?: RunOriginator | null;
 }
 
 /** A validated request, ready to store. */
@@ -153,6 +158,8 @@ export interface NewTrigger {
   readonly budgetTotalUsd: number;
   readonly modelCallsPerFiring: number;
   readonly createdBy: string;
+  /** ADR 0424 §9 — see `Trigger.originator`. */
+  readonly originator?: RunOriginator | null;
 }
 
 export type OccurrenceState = 'pending' | 'leased' | 'done' | 'dropped';

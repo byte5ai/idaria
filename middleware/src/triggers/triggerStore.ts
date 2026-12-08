@@ -13,6 +13,7 @@
  * unknown and a duplicate reminder is worse than a missing one.
  */
 
+import { parseStoredOriginator } from '@idaria/orchestrator';
 import type { Pool, PoolClient } from 'pg';
 
 import { parseLabelSet, parseStoredReaders, serializeLabelSet, UNKNOWN_READERS } from '@idaria/orchestrator';
@@ -149,6 +150,8 @@ interface TriggerRowDb {
   last_fingerprint: string | null;
   created_by: string;
   created_at: Date;
+  /** ADR 0424 — migration 0147; absent on a database before it. */
+  originator?: unknown;
 }
 
 /**
@@ -238,6 +241,7 @@ const toTrigger = (r: TriggerRowDb): Trigger => ({
   lastError: r.last_error,
   lastFingerprint: r.last_fingerprint,
   createdBy: r.created_by,
+  originator: parseStoredOriginator(r.originator) ?? null,
   createdAt: r.created_at,
 });
 
@@ -334,9 +338,10 @@ export class TriggerStore {
            agent_id, agent_slug, kind, origin, owner_key, purpose, context_kind, context_id,
            delivery_channel, delivery_ref, target, labels, event_id, event_filter, fire_at,
            interval_seconds, cron, timezone, live_context, actions, delivery_class, until, max_runs,
-           budget_per_firing_usd, budget_total_usd, model_calls_per_firing, created_by, created_at)
+           budget_per_firing_usd, budget_total_usd, model_calls_per_firing, created_by, created_at,
+           originator)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12::jsonb,$13,$14::jsonb,$15,
-                 $16,$17,$18,$19,$20::jsonb,$21,$22,$23,$24,$25,$26,$27,$28)
+                 $16,$17,$18,$19,$20::jsonb,$21,$22,$23,$24,$25,$26,$27,$28,$29::jsonb)
          RETURNING *`,
         [
           input.agentId,
@@ -367,6 +372,7 @@ export class TriggerStore {
           input.modelCallsPerFiring,
           input.createdBy,
           at,
+          input.originator ? JSON.stringify(input.originator) : null,
         ],
       );
       const trigger = toTrigger(rows[0] as TriggerRowDb);

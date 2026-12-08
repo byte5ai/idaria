@@ -1224,6 +1224,8 @@ export function buildOrchestratorForAgent(
         : {}),
       // #1598 — and the per-Agent plugin assignment, for the same reason.
       isToolGranted: (name, agentId, scope) => orchestrator.isToolGranted(name, agentId, scope),
+      // ADR 0424 §10 — a scope label in the turn makes every tool call an egress.
+      scopeLabelEgress: (name, input) => orchestrator.guardScopeLabelsAtTool(name, input),
       // A channel turn's routine has to name this Agent, see `initRoutines`.
       agentSlug: config.agentId,
       // #1763 — a templated routine run captures raw tool results here too:

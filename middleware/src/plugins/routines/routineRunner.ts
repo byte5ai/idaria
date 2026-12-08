@@ -8,7 +8,16 @@ import type {
   TurnOrigin,
 } from '@idaria/channel-sdk';
 import { isChatTurnError, toSemanticAnswer } from '@idaria/channel-sdk';
-import { runWithLiveTurnOrigin, turnContext, today, turnFailureDetail, webAccountOrigin } from '@idaria/orchestrator';
+import {
+  carriedScopedData,
+  runWithCallAudience,
+  runWithLiveTurnOrigin,
+  turnContext,
+  today,
+  turnFailureDetail,
+  webAccountOrigin,
+  type CallAudience,
+} from '@idaria/orchestrator';
 
 import { redactRunErrorMessage } from '../../conductor/runError.js';
 import { meterUsageCost, runInExecutionContext } from '@idaria/usage-telemetry';
@@ -952,6 +961,7 @@ export class RoutineRunner {
     let status: RoutineRunStatus = 'ok';
     let errorMessage: string | null = null;
     let result: ChatTurnResult | null = null;
+    let accessScoped = false;
     let cardBody: readonly unknown[] | undefined;
     let prompt = routine.prompt;
     let tenant = routine.tenant;
@@ -1084,9 +1094,12 @@ export class RoutineRunner {
       // A withheld answer is a notice: the template's card must not go out
       // beside it (it carries the very data the notice withholds).
       if (isWithheld(answer)) cardBody = undefined;
+      accessScoped = lastRunCarriedScopedData(fresh);
       await sender.send({
         conversationRef: fresh.conversationRef,
         message: answer,
+        // ADR 0424 §10 — a delivery with scoped data is not context later.
+        ...(accessScoped ? { accessScoped: true } : {}),
         routine: {
           id: fresh.id,
           name: fresh.name,
@@ -1138,6 +1151,7 @@ export class RoutineRunner {
           toolCalls: countsKnown ? (result?.toolCalls ?? null) : null,
           runTrace: result?.runTrace ?? null,
           costUsd,
+          accessScoped,
         });
         if (trigger === 'manual' && costUsd !== null && costUsd > 0) {
           await this.bookManualRunCost?.(routine.id, costUsd).catch((err: unknown) => {
@@ -1263,7 +1277,7 @@ export class RoutineRunner {
       const plain = await routineTurnContext.outside(() =>
         turnContext.run(
           { ...routineTurnScope(routine), abortSignal: signal },
-          () => runAgentTurn(orchestrator, input(routine.prompt), routine.id),
+          () => runAgentTurn(orchestrator, input(routine.prompt), routine),
         ),
       );
       if (plain.result.degraded === true) return plain;
@@ -1296,7 +1310,7 @@ export class RoutineRunner {
             captureRawToolResult,
             abortSignal: signal,
           },
-          () => runAgentTurn(orchestrator, input(augmentedPrompt), routine.id),
+          () => runAgentTurn(orchestrator, input(augmentedPrompt), routine),
         ),
     ));
 
@@ -1463,23 +1477,43 @@ function isWithheld(answer: SemanticAnswer): boolean {
  * outside the kernel (subscription CLI), else `runTurn` on its orchestrator,
  * which keeps the run trace.
  */
+/** ADR 0424 §10 — the audience of each routine object's last run, so the
+ *  runner can tell whether the run's output carries scoped data. */
+const runAudiences = new WeakMap<object, CallAudience>();
+
+/** Whether the last run of `routine` brought scoped data into its output. */
+function lastRunCarriedScopedData(routine: object): boolean {
+  const audience = runAudiences.get(routine);
+  return audience !== undefined && carriedScopedData(audience);
+}
+
 async function runAgentTurn(
   orchestrator: OrchestratorLike,
   input: ChatTurnInput,
-  routineId: string,
+  routine: Pick<Routine, 'id' | 'originator'>,
 ): Promise<RoutineTurn> {
   // ADR 0376 — the routine states what starts the turn, also when it runs in
   // its owner's web room.
-  const origin = { kind: 'routine', ref: routineId } as const;
+  const origin = { kind: 'routine', ref: routine.id } as const;
+  // ADR 0424 §9 — a routine run is unattended in the web chat and on every
+  // channel alike: a scoped tool runs only when its creator holds the scope.
+  const audience: CallAudience = {
+    kind: 'unattended',
+    run: 'schedule',
+    ref: routine.id,
+    ...(routine.originator ? { originator: routine.originator } : {}),
+  };
+  runAudiences.set(routine, audience);
+  const stated = <T>(fn: () => T): T => runWithCallAudience(audience, () => runWithLiveTurnOrigin(origin, fn));
   const { chat } = orchestrator;
   if (!chat) {
-    const result = await runWithLiveTurnOrigin(origin, () => orchestrator.runTurn(input));
+    const result = await stated(() => orchestrator.runTurn(input));
     // ADR-0404 — the marker becomes the notice before anything reads it.
     return {
       result: result.degraded === true ? (orchestrator.expandDegraded?.(result, input) ?? result) : result,
     };
   }
-  const published = await runWithLiveTurnOrigin(origin, () => chat.call(orchestrator, input));
+  const published = await stated(() => chat.call(orchestrator, input));
   return {
     result: {
       answer: published.text,

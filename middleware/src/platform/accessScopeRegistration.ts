@@ -34,22 +34,3 @@ export function declaredRegistrationScope(
   }
   return scopeId;
 }
-
-/**
- * Tools: refused until the kernel checks tool scopes per call. Kept separate
- * so the route check above cannot be mistaken for it.
- */
-export function refuseUnenforcedAccessScope(
-  pluginId: string,
-  kind: AccessScopeRegistrationKind,
-  target: string,
-  scopeId: unknown,
-): void {
-  if (scopeId === undefined) return;
-  const option = kind === 'route' ? 'scope' : 'accessScope';
-  throw new Error(
-    `plugin '${pluginId}' registered ${kind} '${target}' with ${option} ${JSON.stringify(scopeId)}, ` +
-      'but this kernel does not enforce access scopes yet (ADR 0424) — ' +
-      'refusing instead of serving it unchecked. Register it only when ctx.accessScopes is present.',
-  );
-}
