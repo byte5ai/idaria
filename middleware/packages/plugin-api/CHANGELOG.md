@@ -10,6 +10,33 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 1.123.0 — 2026-12-08
+
+Additive: the contract of access scopes (ADR 0424), ahead of the kernel's enforcement. A plugin
+declares what needs protecting, the operator binds it to people and groups, the kernel checks
+it at routes and tool calls. This kernel does not enforce scopes yet: it refuses a registration
+that names one and publishes no `ctx.accessScopes`, so nothing a plugin marks as restricted is
+served unchecked.
+
+- `permissions.access_scopes` in the manifest: `AccessScopeDeclaration` (`id`, `label`,
+  `reason`), `AccessScopesPermission`, and the one reader `parseAccessScopesDeclaration` with
+  its limits (`ACCESS_SCOPE_ID_PATTERN`, `ACCESS_SCOPES_MAX_DECLARED`, …). An invalid entry is
+  left out and reported (`AccessScopeDeclarationProblem`), never repaired.
+- `accessScopeCapability` / `parseAccessScopeCapability`: the capability token of a scope,
+  `scope:<plugin id>:<scope id>`.
+- `RouteRegisterOptions.scope`: the scope a caller of a `session` or `teams-sso` route must
+  hold. The stack becomes deactivation guard → auth → scope → body parser → router; a caller
+  without the scope gets `403 access.scope_required` (`ACCESS_SCOPE_REQUIRED_CODE`).
+- `ToolRegistrationOptions.accessScope`: the scope everyone a turn's answer reaches must hold
+  before the kernel runs the tool; a turn without readers does not run it.
+- `RouteCaller` (`kind`, `principal`, `administrator`, `scopes` with `via: 'binding' |
+  'administrator'`): the caller the kernel states as `req.idariaCaller` on `session` and
+  `teams-sso` routes. `readRouteCaller`, `requireRouteScope` and the middleware
+  `routeScopeGuard` read it and refuse when the host stated none (`AccessScopeRequiredError`).
+- `PluginContext.accessScopes?` (`AccessScopesAccessor`: `routeCallerHolds`,
+  `turnAudienceHolds`, with `RouteScopeCheck`, `TurnScopeCheck`, `AccessScopeRefusalReason`): a
+  facade in the sense of ADR 0408. Its presence is the feature test for scoped registrations.
+
 ## 1.122.0 — 2026-12-08
 
 Additive: the contracts of three kernel services, ahead of their implementation (ADR 0415,

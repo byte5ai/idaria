@@ -2012,6 +2012,33 @@ Not part of this change: channel-teams still uses its own copy of the verifier
 "Expose an API" setup (`access_as_user` scope, Teams client pre-authorization)
 on the bot's app registration.
 
+## 5b-1a. Access scopes for plugin routes and tools (ADR-0424; contract only)
+
+Decided, with the types in `@idaria/plugin-api` 1.123.0; the kernel's checks follow in their
+own change.
+
+- **Model.** A plugin declares scopes in `permissions.access_scopes`; the operator binds each
+  to people (`user:<e-mail>`, as for availability) and groups (Conductor roles) on the plugin's
+  consent surface; the kernel checks a scope at a route registered with `{ scope }`
+  (`'session'`, `'teams-sso'`; after authentication, before the body parser) and at a tool
+  registered with `{ accessScope }`, per call, for everyone the turn's answer reaches.
+- **Administrators hold every scope.** Outside a browser session a caller counts as one only
+  when the Entra object id the kernel verified (Teams tab token) or the Teams channel attested
+  (a participant) is the `provider_user_id` of an active Entra account that passes the standing
+  check of a session, in the sign-in tenant. An e-mail or sign-in name match never makes an
+  administrator, and neither does an operator link of a channel account (§5b-2). A
+  local-password account is an administrator in the browser only.
+- **What it narrows today.** Teams tab routes and tool calls in channel conversations. A
+  `'session'` route with a scope stays open to every account, because every account is an
+  administrator (ADR-0113).
+- **Closed directions.** An unbound scope admits administrators only; a partial group lookup
+  confers no membership; a caller without a principal holds no binding; a turn without readers
+  does not run a scoped tool; `requireRouteScope` refuses when the host stated no caller; and
+  until the checks exist the kernel refuses a registration that names a scope
+  (`platform/accessScopeRegistration.ts`).
+- **Not a boundary against plugin code.** A plugin runs in the kernel process (ADR-0411) and
+  can ignore its own declaration.
+
 ## 5b-2. Channel accounts linked to idaria accounts (#1995, ADR-0225, ADR-0280)
 
 A linked channel account (Telegram today) runs its turns as the idaria account: the account's

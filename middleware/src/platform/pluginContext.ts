@@ -105,6 +105,7 @@ import { pluginLlmUsageSource, recordPluginLlmUsage } from './pluginLlmUsage.js'
 import { shieldPluginLlmCall } from './pluginLlmPrivacy.js';
 import { builtinClassDefault } from './builtinLlmProviders.js';
 import type { NativeToolRegistry } from '@idaria/orchestrator';
+import { refuseUnenforcedAccessScope } from './accessScopeRegistration.js';
 import type { PluginRouteRegistry } from './pluginRouteRegistry.js';
 import type { NotificationRouter } from './notificationRouter.js';
 import type { UiRouteCatalog } from './uiRouteCatalog.js';
@@ -769,6 +770,8 @@ export function createPluginContext(
   const tools: ToolsAccessor = {
     register(spec, handler, options) {
       assertMayRegisterToolName(agentId, spec.name, bundled, 'register');
+      // ADR 0424 — never run a tool unchecked that asked for a scope.
+      refuseUnenforcedAccessScope(agentId, 'tool', spec.name, options?.accessScope);
       // OB-77 — domain priority: spec-level override (rare, plugins
       // contributing tools across domains) > manifest-level (`ctx.domain`).
       // Always defined here because `domain` is non-optional on PluginContext.
@@ -825,6 +828,8 @@ export function createPluginContext(
       // call `nativeToolRegistry.registerHandler()` directly without an
       // agentId), so this only ever attaches a real plugin's own id.
       assertMayRegisterToolName(agentId, name, bundled, 'registerHandler');
+      // ADR 0424 — same refusal as `register()` above.
+      refuseUnenforcedAccessScope(agentId, 'tool', name, options?.accessScope);
       return opts.nativeToolRegistry.registerHandler(name, {
         handler,
         agentId,
@@ -948,6 +953,8 @@ export function createPluginContext(
   // session; undeclared is not registerable at all.
   const routes: RoutesAccessor = {
     register(prefix, router, options) {
+      // ADR 0424 — never serve a route unchecked that asked for a scope.
+      refuseUnenforcedAccessScope(agentId, 'route', prefix, options?.scope);
       const auth = options?.auth ?? 'session';
       const body = options?.body ?? 'json';
       if (auth !== 'session' || body === 'raw') {
