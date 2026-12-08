@@ -1,5 +1,5 @@
 import type { AdminAuditLog } from './adminAuditLog.js';
-import { foldLoginAccountId } from './loginAccount.js';
+import { isSameLoginAccount, loginDeviceAccountName } from './loginAccount.js';
 import { isValidLoginEmail } from './loginEmail.js';
 
 /** One audit row per (account, client) per this window. */
@@ -40,7 +40,7 @@ export interface LoginFailureReporter {
  *
  * Aggregated like `auth.login_rate_limited`: the FIRST failure of an
  * (account, client) pair in a one-minute window writes one row and one log
- * line; the rest of that window is counted by the limiter, not the table. A
+ * line (account = the address as it is looked up, not the limiter's fold); the rest of that window is counted by the limiter, not the table. A
  * brute force against one account is therefore visible (one row per minute
  * per client, plus the limiter's refusal rows once it trips) and cannot flood
  * the table.
@@ -82,19 +82,22 @@ export function createLoginFailureReporter(opts: {
   return {
     report(failure) {
       const t = now();
-      const folded = foldLoginAccountId(failure.accountId);
-      let key = `${failure.providerId}\u0000${folded ?? ''}\u0000${failure.clientKey}`;
+      // #2622 — keyed by the address as the account is looked up (trimmed,
+      // ASCII lower-cased), not by the limiter's fold: spellings that fold
+      // together are different accounts here, and each gets its own row.
+      const account = loginDeviceAccountName(failure.accountId);
+      let key = `${failure.providerId}\u0000${account ?? ''}\u0000${failure.clientKey}`;
       if (!windowStart.has(key) && windowStart.size >= LOGIN_FAILURE_MAX_TRACKED) {
         prune(t);
         if (windowStart.size >= LOGIN_FAILURE_MAX_TRACKED) key = OVERFLOW_KEY;
       }
       if (!opensWindow(key, t)) return;
 
-      void record(key === OVERFLOW_KEY ? undefined : failure, folded);
+      void record(key === OVERFLOW_KEY ? undefined : failure);
     },
   };
 
-  async function record(failure: LoginFailure | undefined, folded: string | undefined): Promise<void> {
+  async function record(failure: LoginFailure | undefined): Promise<void> {
     try {
       if (!failure) {
         opts.log(
@@ -108,7 +111,7 @@ export function createLoginFailureReporter(opts: {
         });
         return;
       }
-      const user = await resolveUser(failure.providerId, folded);
+      const user = await resolveUser(failure.providerId, failure.accountId);
       opts.log(
         `[auth] login failed (${failure.code}) provider=${failure.providerId} client=${failure.clientKey} user=${user?.id ?? '(no such user)'}`,
       );
@@ -132,12 +135,21 @@ export function createLoginFailureReporter(opts: {
     }
   }
 
-  /** The user a submitted account names — looked up only for a well-formed address. */
+  /**
+   * The user a submitted account names — looked up only for a well-formed
+   * address, and the way the sign-in itself looks it up (#2622): the trimmed
+   * address, then only a row in the same limiter bucket as the value as sent
+   * (`isSameLoginAccount`, exactly as `LocalPasswordProvider`). The limiter's
+   * fold strips diacritics (`x-ö` → `x-o`), so looking up by it named no
+   * account or another person's.
+   */
   async function resolveUser(
     providerId: string,
-    folded: string | undefined,
+    submitted: string | undefined,
   ): Promise<{ id: string; email: string } | undefined> {
-    if (!opts.resolveAccount || folded === undefined || !isValidLoginEmail(folded)) return undefined;
-    return opts.resolveAccount(providerId, folded);
+    const address = submitted?.trim();
+    if (!opts.resolveAccount || address === undefined || !isValidLoginEmail(address)) return undefined;
+    const user = await opts.resolveAccount(providerId, address);
+    return user && isSameLoginAccount(providerId, user.email, submitted ?? '') ? user : undefined;
   }
 }

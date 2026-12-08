@@ -168,6 +168,9 @@ export function world(mode: ContextMemoryMode = 'members'): World {
       const created = new Orchestrator({
         provider: model.provider(),
         model: 'test',
+        // ADR-0428 — the agent's automatic memory switch is on: its turns are
+        // knowledge, recallable across conversations.
+        memoryExtractionAllowed: () => Promise.resolve(true),
         maxTokens: 1024,
         maxToolIterations: 4,
         domainTools: [],

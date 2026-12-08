@@ -53,6 +53,8 @@ export type AuditAction =
   | 'agent.model_policy_change'
   | 'agent.identity_change'
   | 'agent.fast_lane_change'
+  // ADR-0428 — the per-agent automatic memory switch.
+  | 'agent.auto_memory_change'
   | 'agent.area_change'
   // ADR-0384 — a team member added or removed (once per agent of the edge).
   | 'agent.team_change'
@@ -329,7 +331,17 @@ export type AuditAction =
   | 'agent.context_memory_change'
   // #2066 — per-agent settings of the agent's archetype (a facilitator's
   // default methods and reminder policy).
-  | 'agent.archetype_settings_change';
+  | 'agent.archetype_settings_change'
+  // ADR 0424 — access scopes. `grant`/`revoke`: an operator bound or unbound
+  // one scope of one plugin to one person or group (`target` `plugin:<id>`,
+  // plugin, scope and principal in `before`/`after`). `admin_use`: an
+  // administrator's access rested on their status alone, one row per account,
+  // scope and UTC day. `unattended_use`: a scoped tool ran in a turn no
+  // person started, written before the tool runs (`system:access-scope`).
+  | 'access_scope.grant'
+  | 'access_scope.revoke'
+  | 'access_scope.admin_use'
+  | 'access_scope.unattended_use';
 
 /**
  * #1329 — the actions a PLUGIN may write via

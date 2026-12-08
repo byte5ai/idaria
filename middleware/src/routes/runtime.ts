@@ -47,6 +47,7 @@ import { extractFromJsonFile } from '../plugins/setupJsonFile.js';
 import type { JsonFileFailureCode, JsonFileFieldSpec } from '../plugins/setupJsonFile.js';
 import type { PublicPathGrantRegistry } from '../platform/publicPathGrants.js';
 import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
+import type { AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
 import type { DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
 import type { SendLogStore } from '../channels/operatorDirectSend/sendLog.js';
@@ -134,6 +135,8 @@ interface RuntimeDeps {
   sqlGrantStore?: PluginSqlGrantStore;
   /** ADR-0407 — operator grants of kernel capabilities without an agent. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** ADR 0424 — operator bindings of a plugin's access scopes. */
+  accessScopeGrantStore?: AccessScopeGrantStore;
   /** ADR-0420 — operator grants of direct messages, with their policy. */
   directMessageGrantStore?: DirectMessageGrantStore;
   /** ADR-0420 — see `DirectMessageGrantDeps.agentExists`. */
