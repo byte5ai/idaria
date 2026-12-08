@@ -405,7 +405,7 @@ that date.
 | 0418 | [Remote MCP servers are offered from a curated catalog on the Hub, and a plugin is granted named tools of a server closed to agents](0418-remote-mcp-servers-come-from-a-curated-hub-catalog-and-a-plugin-is-granted-named-tools.md) | Accepted | 2026-12-08 |
 | 0420 | [An operator process lets an agent write to directory people only on an operator grant](0420-an-operator-process-lets-an-agent-write-to-directory-people-on-an-operator-grant.md) | Accepted | 2026-12-08 |
 | 0421 | [CRM writes go through a preview draft bound to the asking person: create and internal notes only, no delete, off by default](0421-crm-writes-go-through-a-preview-draft-bound-to-the-asking-person.md) | Accepted; Superseded in part by 0429 | 2026-12-08 |
-| 0429 | [A CRM write names the person or a neutral phrase, never a principal; note texts of opportunities reach the model only on one scoped operator entry](0429-a-crm-write-names-a-person-or-a-neutral-phrase-and-note-texts-reach-the-model-on-an-operator-entry.md) | Proposed | 2026-12-08 |
+| 0429 | [A CRM write names the person or a neutral phrase, never a principal; note texts of opportunities reach the model only on one scoped operator entry](0429-a-crm-write-names-a-person-or-a-neutral-phrase-and-note-texts-reach-the-model-on-an-operator-entry.md) | Accepted | 2026-12-08 |
 
 ### The agent model (0012–0022)
 

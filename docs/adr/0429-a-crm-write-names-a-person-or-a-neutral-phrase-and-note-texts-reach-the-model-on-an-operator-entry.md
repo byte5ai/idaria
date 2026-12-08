@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-08
 - **Deciders:** Owner (byte5), decision of 2026-12-08: note texts may reach the model. The
@@ -12,8 +12,12 @@ Proposed
 - **Supersedes:** [ADR-0421](0421-crm-writes-go-through-a-preview-draft-bound-to-the-asking-person.md)
   **in part**: the caller line without a name (rule 1, "the display name the channel
   stated, else the principal"). Every other rule of ADR-0421 stays as written.
-- **Applies:** [ADR-0091](0091-non-personal-fields-scoped-entries-and-classification.md) to
-  one field, with a stated residual risk (rule 2).
+- **Deviates from:** [ADR-0091](0091-non-personal-fields-scoped-entries-and-classification.md)
+  and [ADR-0094](0094-privacy-shield-data-plane-boundary.md) in the purpose of
+  `non_personal_fields`, for one field. The setting is for fields that hold no personal
+  data, and free text of a result does not reach a model. Rule 2 lists one free-text
+  field that holds personal data. The mechanism of ADR-0091 (entry grammar, scope, what
+  still masks) applies unchanged; rule 2 states why the exception is taken.
 
 ## Context and Problem Statement
 
@@ -109,13 +113,16 @@ note, and the answer after the write.
   it, and only then.
 - **Unchanged:** a turn without a caller principal still gets no draft (ADR-0421 rule 2).
   The neutral phrase stands for a missing name, never for a missing person.
-- **Follow-up in the kernel:** state the account's display name for a web-chat turn, in
-  `callerUserRef` or a field of the same standing. The plugin then names the person in the
-  web chat without a change; until then the web chat writes the phrase.
+- **Follow-up in the kernel**
+  ([byte5ai/idaria#2593](https://github.com/byte5ai/idaria/issues/2593)): state the
+  account's display name for a web-chat turn, in `callerUserRef` or a field of the same
+  standing. The plugin then names the person in the web chat without a change; until then
+  the web chat writes the phrase.
 
 The contract comment on `callerUserRef.displayName` in `plugin-api` advises to "fall back
 to the id" when the name is absent. That fits a key or a view inside idaria. It does not fit
-text stored in another system, and this record decides that case for CRM writes.
+text stored in another system, and this record decides that case for CRM writes. Issue
+#2593 covers the wording of that comment as well.
 
 ### 2. Texts of internal log notes on opportunities may reach the model, on one scoped operator entry
 
@@ -126,8 +133,25 @@ text stored in another system, and this record decides that case for CRM writes.
   (ADR-0421 rule 1, W2). Messages to followers (`mail.mt_comment`), e-mail filed on the
   opportunity and Odoo's automatic entries are not readable: not their text, not their
   author, not for the person either. The plugin enforces this on every call, whatever
-  domain the model wrote; it is not a request in the tool description. Reading another
-  kind of message needs a record of its own.
+  domain the model wrote: it appends both conditions to the domain it sends to Odoo and
+  drops every returned row that is not such a note. It is not a request in the tool
+  description. Reading another kind of message needs a record of its own.
+- **A deviation, and why it is taken.** `non_personal_fields` exists for fields that hold
+  no personal data (ADR-0091); the help text of the setting says never to list a field
+  that can hold a person, and ADR-0094 keeps free text of a result away from the model.
+  `body` is free text about people. The entry is used all the same, because it is the
+  only mechanism today that clears one field of one model through one tool, by the
+  operator, off by default, listed in the receipt and switched off without a release. The
+  alternatives are wider (N3) or do not exist (N4). The entry does not state that `body`
+  is not personal. It states that this operator lets this text reach a model. The
+  exception covers this one field and is no precedent: listing another field that can
+  hold a person needs a record of its own.
+- **"The model" is every model of the turn.** The cleared text is part of the tool result,
+  which goes to the agent's model and to a fallback model that takes the turn over. What
+  the model writes from it goes on with the answer: to the kernel's memory extraction
+  (user message and answer) and, where the answer verifier is on, to its models
+  ([ADR-0099](0099-verifier-requests-run-under-the-turn-privacy-view.md)). Each of them
+  can be a model of another provider.
 - **How.** Two parts, and both are needed.
   - The plugin does **not** declare `body` in the tool's `piiFields`. A declared field is
     masked whatever an operator entry says (ADR-0091), so a declaration would take the
@@ -143,18 +167,33 @@ text stored in another system, and this record decides that case for CRM writes.
 - **Only the scoped entry.** A legacy entry (`body`, `*:body`, `odoo_crm_execute:body`)
   would clear a field of that name in other models or tools. It is not used for this, and
   the plugin's documentation names the scoped form only.
-- **Entered in the setting, not on the page.** The kernel's catalogue lists `mail.message`
-  as a person model, so the classification shows the field as `personal`: it is never
-  suggested, never auto-approved, and a confirm on the page is refused (409). The operator
-  writes the entry into the setting, and the page then shows the field as a conflict
-  (`confirmed_conflict`: cleared by the setting against the catalogue). That is deliberate:
-  the catalogue's verdict is right (a message is about people), and this entry is an
-  operator's override for one use, not a correction of the catalogue. The catalogue and
-  the page stay as they are; the automatic classification revokes only its own approvals
-  and leaves the entry alone.
+- **Entered in the setting, then confirmed on the page.** The kernel's catalogue lists
+  `mail.message` as a person model, so the classification shows the field as `personal`:
+  it is never suggested and never auto-approved, and in that status the page offers "keep
+  masked" only; a confirm is refused (409 `action_not_allowed`). The page therefore cannot
+  write the entry. The operator takes two steps, in this order:
+  1. Write the scoped entry into the setting. The page then shows the field as a conflict
+     (`confirmed_conflict`: cleared by the setting against the catalogue).
+  2. Confirm the field on the page. On a field the setting already covers, a confirm
+     changes no setting: it records the operator's decision and writes the audit row
+     `privacy.field_classification`, which names tool, model and field. The page shows
+     the field as `confirmed` from then on. When the field's fingerprint changes, the
+     conflict is shown again and is confirmed again.
+
+  Step 2 is possible only once the field is listed on the page: after a turn has read a
+  note through the tool and the classification has run (on plugin activation, every six
+  hours, or on demand). Until then the entry is in force on the audit row of the
+  configuration change alone (see "Trace"). The catalogue's verdict is right (a message
+  is about people), and this entry is an operator's override for one use, not a
+  correction of the catalogue. The catalogue stays as it is; the automatic classification
+  revokes only its own approvals and leaves the entry alone.
 - **What bounds the read** (plugin, `mail.message` in the CRM scope):
-  - only over the second connection of ADR-0421 rule 6, with the technical user's Odoo
-    rights, and only for an agent that holds the CRM grant (ADR-0393);
+  - only over the second connection of ADR-0421 rule 6, and only for an agent that holds
+    the CRM grant (ADR-0393). The Odoo rights of the technical user are the bound, not
+    rights of the asking person: that person needs no Odoo account and no Odoo rights of
+    their own. Whoever may talk to the agent reads, through it, the notes of every
+    opportunity the technical user may read, so who may talk to the agent is part of
+    the access decision;
   - only `search`, `search_read`, `search_count` and `fields_get`; no `read`, no
     `read_group`, no dotted paths;
   - every domain is a plain conjunction that pins `model = 'crm.lead'` and `res_id` to one
@@ -169,11 +208,16 @@ text stored in another system, and this record decides that case for CRM writes.
   id number) in any of them masks the whole `body` column of that result. The detector
   finds no names.
 - **Off switch.** Removing the entry masks `body` again from the next turn. No release and
-  no restart of the plugin is needed.
+  no restart of the plugin is needed. Removing the entry stops new reads; what earlier
+  turns read stays in history, answers and memory. The model was given the note texts
+  themselves, not a summary: a result of up to 25 rows reaches it with its cleared values
+  row by row.
 - **Trace.** The receipt of every turn in which the rule applied lists it
   (`operatorClearedFields`: tool and field, never a value). Saving the entry is recorded in
   the admin audit log as a configuration change of the privacy guard
-  (`plugin.config_change`); that row states that a setting changed, not the entry.
+  (`plugin.config_change`); that row states that a setting changed, not the entry. The
+  row that names the field is the one of the confirm on the page
+  (`privacy.field_classification`, step 2 above).
 - **This is the operator's decision per instance.** On byte5's instance the owner made it.
   Another instance that installs the plugin decides for itself: the plugin ships no entry
   and writes none.
@@ -201,8 +245,8 @@ are masked) is open as
 - 🟢 **Good:** The CRM agent can say what the notes of an opportunity contain and summarise
   them, which closes the gap between "add a note" and "work with notes".
 - 🟢 **Good:** The clearing is one line in one setting, scoped to one tool, one model and
-  one field, shown in the receipt of every turn that used it and undone by deleting the
-  line.
+  one field, shown in the receipt of every turn that used it and switched off for new
+  reads by deleting the line.
 - 🔴 **Bad:** In the web chat, Odoo alone no longer tells who a write was made for. The
   answer needs the plugin's log, and it is only as old as the log is kept. This ends with
   the kernel follow-up of rule 1.
@@ -211,20 +255,24 @@ are masked) is open as
   cannot see why.
 - 🔴 **Bad:** The agent does not see the correspondence of an opportunity. What a customer
   wrote in an e-mail is known to it only where somebody put it into a note.
-- 🔴 **Bad:** The entry is typed by hand, past the suggestion page. It gets no audit row
-  that names the field (the page writes one, a configuration change does not), a typing
-  error clears nothing or, as a legacy entry, too much, and the page lists the field as a
-  conflict for as long as the entry stands.
+- 🔴 **Bad:** The entry is typed by hand: a typing error clears nothing or, as a legacy
+  entry, too much. The audit row that names the field exists only after the confirm on
+  the page, and that needs a first read of a note.
+- 🔴 **Bad:** The off switch does not reach back. What was read while the entry stood stays
+  in conversation history, in answers and in memory.
 - 🔴 **Accepted residual risk — personal data in note texts reaches the model.** With the
   entry, everything people wrote into the internal log notes of an opportunity goes to the
   model in clear text unless the identity detector hits: names of contacts and colleagues,
   what a contact said, circumstances of a person, and contact data in a form the detector
   misses. A note the agent wrote ends with the caller line of rule 1, so the display name
-  of the person it was recorded for is part of that text. The model provider of the agent
-  receives all of it. Bounds: only internal log notes, no e-mail and no message to
-  followers; only opportunities the technical user may read, addressed by id; only one
-  agent; only after the operator's entry; the detector bound above; the entry can be
-  removed at any time. The owner accepted this for byte5's instance on 2026-12-08.
+  of the person it was recorded for is part of that text. Not only the agent's model and
+  its provider receive it (rule 2): a fallback model receives the same tool result, and
+  the memory extraction and, where it is on, the answer verifier receive what the answer
+  says of it. Bounds: only internal log notes,
+  no e-mail and no message to followers; only opportunities the technical user may read,
+  addressed by id, whatever the asking person could read in Odoo; only one agent; only
+  after the operator's entry; the detector bound above; the entry can be removed at any
+  time, for new reads. The owner accepted this for byte5's instance on 2026-12-08.
 - 🔴 **Accepted residual risk — a summary is the model's own text.** Once the model has
   read a note, what it writes about it is prose, not a rendered value. It reaches the
   person and everybody else in that conversation, the conversation history, and in a team
@@ -233,14 +281,33 @@ are masked) is open as
   item 5; without a name detector a name passes). The agent's instructions tell it to
   repeat contact data from notes only when the question needs it. That is a request to a
   model, not a bound.
+- 🔴 **Accepted residual risk — a note is text of other people that the model reads.**
+  Whoever can write an internal note on an opportunity in Odoo can write text that is
+  meant as an instruction to the agent (prompt injection): to add a note, to create an
+  opportunity, to repeat what it read. The shield does not look for that. Bounds: the
+  agent's only writes are a new opportunity and an internal note, and each one is shown
+  as a preview and needs the asking person's confirmation before it happens (ADR-0421,
+  ADR-0005); the read is bounded as in rule 2; filed e-mail and other text of people
+  outside the company is not read (M2), so only somebody with write access to the CRM can
+  place such text. Not bounded: the answer itself can be steered, towards a wrong summary
+  or towards content of another note of the same read.
 - 🔴 **Accepted residual risk — memory.** ADR-0421 rule 8 lets agent memory hold references
   at most. The kernel's memory extractor is not bound by an agent's instructions and kept
   note content in the test (finding B6). With note texts readable it has more to keep. A
   consulted member writes nothing to its memory (ADR-0018); a direct chat with the CRM
-  agent does. Open as a kernel follow-up; this record does not close it.
-- ⚪ **Neutral:** Follow-ups: the display name for web-chat turns (kernel, rule 1); #2588
-  for structural columns (kernel, rule 3); the memory extractor and rule 8 of ADR-0421
-  (kernel, finding B6).
+  agent does. This record does not close it. The follow-up is a kernel switch per agent
+  for automatic remembering, ADR-0428 (proposed, not merged when this record was
+  accepted).
+- ⚪ **Neutral:** Follow-ups:
+  - the display name for web-chat turns and the contract comment on
+    `callerUserRef.displayName` (kernel, rule 1):
+    [byte5ai/idaria#2593](https://github.com/byte5ai/idaria/issues/2593);
+  - a plugin-side declaration for structural columns (kernel, rule 3):
+    [byte5ai/idaria#2588](https://github.com/byte5ai/idaria/issues/2588);
+  - automatic remembering per agent, for finding B6 and rule 8 of ADR-0421 (kernel):
+    ADR-0428 (proposed);
+  - the help text of `non_personal_fields` in the privacy guard's manifest ("never list a
+    field that can hold a person") names the exception of this record. No issue yet.
 - ⚪ **Neutral:** No code change in this repository and no migration. The implementation is
   in `byte5ai/idaria-integration-odoo` (0.9.0).
 
@@ -282,8 +349,10 @@ are masked) is open as
 - 🟢 One field of one model through one tool; default masked; the operator decides, sees it
   in the receipt and can undo it; the identity detector stays above it.
 - 🔴 Names and what people wrote about people reach the model (accepted residual risk).
-- 🔴 The entry is typed into a setting by hand, past the page that would validate and
-  audit it.
+- 🔴 The entry is typed into a setting by hand. The page validates nothing at that point
+  and audits the field only with the later confirm.
+- 🔴 It uses a setting for non-personal fields for a field that is personal (the deviation
+  from ADR-0091 and ADR-0094 stated in rule 2).
 
 ### N3 — A privacy bypass for the CRM read tool
 
@@ -314,25 +383,36 @@ are masked) is open as
 
 ## More Information
 
-- Verified against `main` at `a7abe963f`: `callerUserRef` in
+- Verified against `main` at `bdf531e31`: `callerUserRef` in
   `middleware/packages/plugin-api/src/pluginContext.ts`; `classifyField` in
   `middleware/packages/harness-plugin-privacy-guard/src/v4/shapeClassifier.ts` (an operator
   rule clears a field as `label` only without a detector hit); `scopeOf` in
   `v4/datasetStore.ts` (for a tool named `odoo_*` the scope is the call's input `model`);
   entry grammar and `entryCovers` in `src/nonPersonalFields.ts`; `PERSON_MODEL_LIST` in
   `middleware/src/privacy/fieldClassification/modelCatalog.ts` and the `personal` verdict
-  for a field of a person scope in `engine.ts`; the refused confirm in `routes.ts`;
-  `plugin.config_change` in `middleware/src/routes/runtime.ts`; `operatorClearedFields` in
+  for a field of a person scope in `engine.ts`; in `routes.ts` of the same directory
+  `ALLOWED_ACTIONS` (`personal`: keep masked only; `confirmed_conflict`: confirm or
+  revert), the confirm on a covered field that writes no setting, and the audit row
+  `privacy.field_classification` with the field as its target; `resolveStatus` in
+  `engine.ts` (a confirm on the current fingerprint turns the conflict into `confirmed`);
+  the field observations the classification is fed from in `recompute.ts`;
+  `buildFieldDigest` in `harness-plugin-privacy-guard/src/v4/digest.ts` (values inline up
+  to `INLINE_VALUES_MAX_ROWS` = 25 rows); the help text of `non_personal_fields` in
+  `harness-plugin-privacy-guard/manifest.yaml`; `plugin.config_change` in
+  `middleware/src/routes/runtime.ts`; `operatorClearedFields` in
   `plugin-api/src/privacyReceipt.ts`.
-- Implementation: `byte5ai/idaria-integration-odoo` pull request 24 (`recordedForOf` in
-  `src/crm/crmCallContext.ts`; the `mail.message` pin in `src/odooCore.ts`, to which the
-  restriction to internal log notes is added in the same pull request;
-  `PII_FIELDS_BY_SCOPE.crm` in `src/odooToolkit.ts`; the entry and its bounds in
-  `INTEGRATION.md`), and the instructions in `byte5ai/idaria-agent-odoo-crm`.
+- Implementation: `byte5ai/idaria-integration-odoo` pull request 24, head `0f38048`
+  (`recordedForOf` in `src/crm/crmCallContext.ts`; the pin of a `mail.message` read to
+  `crm.lead` records in `checkMailMessageRequest` in `src/odooCore.ts`; the restriction to
+  internal log notes in `pinToNotes` in `src/crm/crmNotes.ts`; `PII_FIELDS_BY_SCOPE.crm`
+  in `src/odooToolkit.ts`; the entry and its bounds in `INTEGRATION.md`), and the
+  instructions in `byte5ai/idaria-agent-odoo-crm`.
 - Findings B2, B3, B4 and B6 come from the end-to-end test of the sales team on the local
   test instance, 2026-12-08, with kernel v0.277.3.
 - Related: ADR-0421 (CRM writes; this record supersedes its caller line without a name),
   ADR-0005 (two-phase confirmation: the preview shows the caller line as it will be
-  written), ADR-0032 (caller principal), ADR-0091 and ADR-0094 (privacy shield), ADR-0092
-  (bypass modes), ADR-0387 (what a lead reads of a member's answer), ADR-0393 (grants),
-  ADR-0116 (memory), ADR-0019 (discretion).
+  written), ADR-0032 (caller principal), ADR-0091 and ADR-0094 (privacy shield; this
+  record deviates from the purpose of `non_personal_fields` for one field), ADR-0092
+  (bypass modes), ADR-0099 (the verifier under the turn's privacy view), ADR-0387 (what a
+  lead reads of a member's answer), ADR-0393 (grants), ADR-0116 (memory), ADR-0019
+  (discretion), ADR-0428 (proposed: automatic remembering per agent).
