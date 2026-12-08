@@ -191,7 +191,7 @@ that date.
 | 0122 | [Profile state and its snapshots are bytes in Postgres; snapshots are immutable and content-addressed](0122-profile-state-and-snapshots-as-bytes-in-postgres.md) | Accepted | 2026-11-25 |
 | 0123 | [Scratch memory is a virtual `/memories` file tree behind one store port](0123-scratch-memory-is-a-virtual-file-tree.md) | Accepted | 2026-11-25 |
 | 0124 | [Storage capabilities ship as two sibling providers; bootstrap installs exactly one](0124-storage-capabilities-ship-as-sibling-providers.md) | Accepted | 2026-11-25 |
-| 0125 | [Conductor action steps: one flat id catalog, run in the operator's trust class](0125-conductor-action-steps-flat-ids-in-the-operator-trust-class.md) | Accepted | 2026-11-25 |
+| 0125 | [Conductor action steps: one flat id catalog, run in the operator's trust class](0125-conductor-action-steps-flat-ids-in-the-operator-trust-class.md) | Accepted; Superseded in part by 0419 | 2026-11-25 |
 | 0126 | [Agent discussions are relayed by the kernel: the transcript is the bus, the chat a projection](0126-conductor-agent-dialogue-is-relayed-by-the-kernel.md) | Accepted | 2026-11-25 |
 | 0127 | [Work started by a message to a bot runs as that bot's agent, or not at all](0127-conductor-channel-origin-binds-agent-steps.md) | Accepted | 2026-11-25 |
 | 0128 | [Conductor runs: a checkpoint per step, a fenced lease, reconcile as the resume path](0128-conductor-durable-runs-lease-fencing-and-reconcile.md) | Accepted | 2026-11-25 |

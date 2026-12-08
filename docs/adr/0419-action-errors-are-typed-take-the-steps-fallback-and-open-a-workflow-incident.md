@@ -92,11 +92,12 @@ Chosen: **E1a**, **E2a**, **E3a**.
   action the host cannot run throws `ActionUnavailableError`. The executor reads `name` and the
   status field, never `instanceof` across packages and never the message.
 - **A plugin action names its cause.** A plugin throws `ConductorActionError`
-  (`@idaria/plugin-api` 1.122.0) with one of `auth_required`, `unreachable`, `refused`,
+  (`@idaria/plugin-api`, from the release that carries this record) with one of `auth_required`, `unreachable`, `refused`,
   `tool_error`; the kernel reads it with `conductorActionErrorCode(err)` and maps it to
   `action_auth_required`, `action_unreachable`, `action_refused`, `action_tool_error`. Any
   other throw of a plugin action is `action_plugin_error`. A plugin that wraps an MCP server
-  thus reports an expired sign-in as what it is.
+  thus reports an expired sign-in as what it is. Reading a thrown value never fails the
+  executor: a value whose `name` or `code` cannot be read (a throwing getter) names no code.
 - **Unchanged codes.** A blown step budget stays `step_timeout`. A throw of `webhook.post`
   (guard rejection, oversized body, transport error) stays `effect_threw`; its non-2xx answer
   is still a result with a default postcondition (ADR-0125). Agent steps are not touched: an
@@ -107,8 +108,24 @@ Chosen: **E1a**, **E2a**, **E3a**.
   `human`, `workflow`, `step_failed`, `internal`, as an exhaustive record. The operator
   surface picks its wording and its remedy from the category; a re-classification needs no
   data migration.
-- **The message stays what it was:** redacted and truncated by `runError`, with no secret. It
-  is for the operator's detail view, not for a decision.
+- **Foreign text stays out of the run.** A cause has two texts, and they go to different
+  places:
+  - The **run context** (`steps.<id>.error.message`, below) carries the kernel's own fixed
+    sentence for the code and nothing else. A run context is read by later steps, agent steps
+    and so models included, and through templates by people; the error text of an outside
+    system (names, addresses, tokens in URLs) must not travel there. An error path branches on
+    `code` and `category`.
+  - The **step row and the incident** carry the message for the operator's detail view:
+    redacted and truncated by `runError` as before, and for a plugin's `ConductorActionError`
+    additionally bounded like a channel plugin's failure text
+    ([ADR-0406](0406-a-channel-plugin-reports-a-failure-as-a-code-and-a-fixed-sentence.md)):
+    one line, cut, and replaced by the kernel's sentence when it is exception-shaped or carries
+    a URL or a credential.
+  - The original goes to the server log only.
+  - The redaction recognises secrets, not personal data, so an operator-facing message can
+    still name a person. Run error messages and incident messages are therefore covered by the
+    user purge ([ADR-0186](0186-user-purge-erases-one-person.md)), and a resolved incident is
+    deleted 90 days after it was resolved.
 
 ### A throwing action takes the step's fallback
 
@@ -117,7 +134,8 @@ that transition, exactly as for an unmet postcondition:
 
 - The step's result in the run context is
   `{ ok: false, error: { code, category, message } }`, so the error path can branch on
-  `steps.<id>.error.category` without reading text.
+  `steps.<id>.error.category` without reading text. `message` is the kernel's fixed sentence
+  for the code (above), not the service's or the plugin's text.
 - The step row records the cause (and `fallbackTransitionId` in its detail) and the actor as
   failed, although the run continues, as `no_role_holder` already does.
 - The executor converts the throw into this result and records the step with postcondition
@@ -133,8 +151,13 @@ that transition, exactly as for an unmet postcondition:
 
 `conductor_workflow_incidents` (Conductor migration `0017`) holds at most one **open**
 incident per workflow: opened at, last failure, failure count, the last run, the trigger kind,
-the cause (code and redacted message), acknowledged at and by, resolved at and by which run.
-No run context and no step results are stored in it.
+the cause (code and redacted message), the failed step and its action id, acknowledged at and
+by, resolved at and by which run. No run context and no step results are stored in it.
+
+An incident names **where** it failed, so the operator surface can mark the step and offer the
+right remedy: `stepId` and `actionId` are stored (from the last step row that carries an
+error), and `mcpServerId` is derived when read from an action id of the form
+`mcp:<serverId>:<tool>`, never stored. For a failed scheduled start all three are `null`.
 
 - **What opens or updates it.** A real run (not a dry run) of a library workflow (not an
   agent-generated one) that was not started by hand and ends with a cause: `failed`, or
@@ -166,7 +189,8 @@ No run context and no step results are stored in it.
   reserved workflow slug.
 - `POST /conductors/:slug/incident/acknowledge`; 404 `conductor.incident_not_found` when there
   is none ([ADR-0038](0038-conductor-routes-check-id-shape-400-then-404.md)).
-- An incident carries its `category`, derived when read.
+- An incident carries its `category` and `mcpServerId`, both derived when read, and `stepId`
+  and `actionId`.
 - Without Postgres there is no incident store; the list carries `incident: null`.
 
 ### Consequences
@@ -186,7 +210,7 @@ No run context and no step results are stored in it.
   later decision.
 - 🔴 **Bad (accepted residual risk):** the incident write is best effort; one failure can go
   unrecorded when the process dies between the run's commit and the incident's.
-- ⚪ **Neutral:** A plugin action written before plugin-api 1.122.0 reports
+- ⚪ **Neutral:** A plugin action written before `ConductorActionError` existed reports
   `action_plugin_error` for every failure until it throws `ConductorActionError`.
 - ⚪ **Neutral:** The operator UI (badge in the list and on the canvas, counter in the
   navigation, acknowledge, a link to the connection for `auth`) is its own change in
