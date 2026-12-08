@@ -3885,7 +3885,11 @@ Graphen liefern, geben die Felder unverändert zurück.
 `invokePluginToolResult` (`platform/pluginToolInvoker.ts`) reicht `structured` an
 `RealStepEffects.runActionStep` durch; `typedActionResult.ts` prüft es (geschlossene
 Statuslisten, Längen- und Anzahlgrenzen, nur http(s)-Links, ≤ 256 KiB) und baut ein
-neues Objekt nur aus den benannten Feldern. Ein fehlendes oder ungültiges Ergebnis
+neues Objekt nur aus den benannten Feldern. Bezeichnungen (`summary[].label`,
+`fields[].label`, `link.label`) sind seit plugin-api 1.132.0 `WorkflowResultText` (ADR 0434):
+ein String oder eine Sprachen-Map mit Pflicht-`en`, Schlüssel nur Sprach-Tags, höchstens 16
+Sprachen, je 120 Zeichen; der Kernel speichert sie unverändert, die Operator-UI löst sie nach
+der Sprache des Lesers auf (Rückfall `en`). Ein fehlendes oder ungültiges Ergebnis
 wirft `ActionResultInvalidError` → Schrittfehler `action_result_invalid` (Kategorie
 `plugin`, `actionRunError`); mit Ersatzpfad nimmt der Lauf ihn (ADR 0419), sonst endet er
 `failed`. In `ctx.steps.<id>` landen nur `text`,

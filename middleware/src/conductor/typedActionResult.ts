@@ -20,6 +20,7 @@ import {
   type WorkflowResultItemField,
   type WorkflowResultMessage,
   type WorkflowResultSummaryEntry,
+  type WorkflowResultText,
 } from '@idaria/plugin-api';
 
 export { WORKFLOW_ACTION_RESULT_KIND };
@@ -47,6 +48,10 @@ const MAX_INSTANT = 40;
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 
 const LOWER_SNAKE = /^[a-z][a-z0-9_]{0,63}$/;
+/** A locale key of a display text: a language tag such as `en`, `de`, `pt-BR`. */
+const LOCALE_KEY = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
+/** Most locales one display text carries. */
+export const MAX_TEXT_LOCALES = 16;
 const TONES = ['success', 'warning', 'danger', 'neutral'] as const;
 const FIELD_KINDS = ['date', 'money', 'text'] as const;
 const MODES = ['report', 'live'] as const;
@@ -77,6 +82,27 @@ function text(value: unknown, where: string, max: number): string {
 
 function optionalText(value: unknown, where: string, max: number): string | undefined {
   return value === undefined ? undefined : text(value, where, max);
+}
+
+/**
+ * ADR 0434 — a label (`WorkflowResultText`): a non-empty string, or a locale map with a
+ * non-empty `en` and language-tag keys, every entry within `max`. The map is rebuilt
+ * from its entries; a key that is no language tag makes the result invalid instead
+ * of being stored, because a free key could carry a name past the retention. The
+ * problem never repeats a key or a value.
+ */
+function displayText(value: unknown, where: string, max: number): WorkflowResultText {
+  if (typeof value === 'string') return text(value, where, max);
+  if (!isRecord(value)) fail(`${where} must be a string or an { en, ... } locale map`);
+  const entries = Object.entries(value);
+  if (entries.length > MAX_TEXT_LOCALES) fail(`${where} has more than ${String(MAX_TEXT_LOCALES)} locales`);
+  if (!Object.hasOwn(value, 'en')) fail(`${where} must carry an 'en' entry`);
+  const map: Record<string, string> = {};
+  for (const [locale, entry] of entries) {
+    if (!LOCALE_KEY.test(locale)) fail(`${where} has a locale key that is no language tag`);
+    map[locale] = text(entry, `${where}.${locale}`, max);
+  }
+  return map as WorkflowResultText;
 }
 
 function code(value: unknown, where: string): string {
@@ -140,7 +166,7 @@ function parseSummary(value: unknown): WorkflowResultSummaryEntry[] {
     }
     return compact({
       key,
-      label: text(raw.label, `${where}.label`, MAX_LABEL),
+      label: displayText(raw.label, `${where}.label`, MAX_LABEL),
       value: numeric,
       tone: raw.tone === undefined ? undefined : oneOf(raw.tone, TONES, `${where}.tone`),
     });
@@ -151,7 +177,7 @@ function parseField(raw: unknown, where: string): WorkflowResultItemField {
   if (!isRecord(raw)) fail(`${where} must be an object`);
   return compact({
     key: code(raw.key, `${where}.key`),
-    label: text(raw.label, `${where}.label`, MAX_LABEL),
+    label: displayText(raw.label, `${where}.label`, MAX_LABEL),
     value: text(raw.value, `${where}.value`, MAX_FIELD_VALUE),
     kind: raw.kind === undefined ? undefined : oneOf(raw.kind, FIELD_KINDS, `${where}.kind`),
   });
@@ -190,7 +216,7 @@ function parseItem(raw: unknown, i: number): WorkflowResultItem {
   let link: WorkflowResultItem['link'];
   if (raw.link !== undefined) {
     if (!isRecord(raw.link)) fail(`${where}.link must be an object`);
-    link = { label: text(raw.link.label, `${where}.link.label`, MAX_LABEL), url: url(raw.link.url, `${where}.link.url`) };
+    link = { label: displayText(raw.link.label, `${where}.link.label`, MAX_LABEL), url: url(raw.link.url, `${where}.link.url`) };
   }
   return compact({
     id: text(raw.id, `${where}.id`, MAX_ID),

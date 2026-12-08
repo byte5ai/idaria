@@ -14,6 +14,7 @@ import { ConductorRunExecutor } from '../src/conductor/runExecutor.js';
 import type { ActionInvocationOutput } from '../src/conductor/stepEffects.js';
 import {
   MAX_ITEMS,
+  MAX_TEXT_LOCALES,
   parseWorkflowActionResult,
   removePersonFromResult,
   removePersonalData,
@@ -34,7 +35,7 @@ const valid: WorkflowActionResult = {
   mode: 'report',
   summary: [
     { key: 'open', label: 'offen', value: 3, tone: 'warning' },
-    { key: 'reminded', label: 'würde erinnern', value: 1 },
+    { key: 'reminded', label: { en: 'would remind', de: 'würde erinnern' }, value: 1 },
   ],
   items: [
     {
@@ -43,9 +44,9 @@ const valid: WorkflowActionResult = {
       status: 'reminded',
       statusAt: '2026-12-08T07:00:00Z',
       person: { name: 'Max Muster', email: 'max@example.com' },
-      fields: [{ key: 'amount', label: 'Betrag', value: '412,30 €', kind: 'money' }],
+      fields: [{ key: 'amount', label: { en: 'Amount', de: 'Betrag' }, value: '412,30 €', kind: 'money' }],
       history: [{ at: '2026-12-05T10:00:00Z', status: 'open', text: 'Ausgabe ohne Beleg erkannt' }],
-      link: { label: 'In Pleo öffnen', url: 'https://app.pleo.io/expenses/exp_123' },
+      link: { label: { en: 'Open in Pleo', de: 'In Pleo öffnen' }, url: 'https://app.pleo.io/expenses/exp_123' },
     },
     { id: 'exp_456', subject: 'Bahn · 89,00 €', status: 'unreachable', reason: 'user_not_found' },
   ],
@@ -82,6 +83,32 @@ describe('parseWorkflowActionResult', () => {
     assert.equal('iban' in (value?.items[0] ?? {}), false);
   });
 
+  it('keeps a plain string label and a locale map label as they are', () => {
+    const parsed = parseWorkflowActionResult({
+      summary: [
+        { key: 'open', label: 'open', value: 1 },
+        { key: 'reminded', label: { en: 'reminded', de: 'erinnert', 'pt-BR': 'lembrado' }, value: 2 },
+      ],
+      items: [],
+    });
+    assert.equal(parsed.ok, true);
+    assert.deepEqual(parsed.ok ? parsed.value.summary.map((entry) => entry.label) : null, [
+      'open',
+      { en: 'reminded', de: 'erinnert', 'pt-BR': 'lembrado' },
+    ]);
+  });
+
+  it('names no locale key or text of a rejected label map', () => {
+    const parsed = parseWorkflowActionResult({
+      summary: [{ key: 'a', label: { en: 'open', 'max@example.com': 'Max Muster' }, value: 1 }],
+      items: [],
+    });
+    assert.equal(parsed.ok, false);
+    const problem = parsed.ok ? '' : parsed.problem;
+    assert.equal(problem.includes('max@example.com'), false);
+    assert.equal(problem.includes('Max Muster'), false);
+  });
+
   const rejects: Array<[string, unknown]> = [
     ['a non-object', 'nope'],
     ['a missing summary', { items: [] }],
@@ -94,6 +121,15 @@ describe('parseWorkflowActionResult', () => {
     ['an unknown message outcome', { summary: [], items: [], messages: [{ to: 'x', channel: 'teams', at: '2026-12-08T07:00:00Z', outcome: 'sent' }] }],
     ['a bad instant', { summary: [], items: [{ id: 'a', subject: 's', status: 'open', statusAt: 'gestern' }] }],
     ['an empty subject', { summary: [], items: [{ id: 'a', subject: ' ', status: 'open' }] }],
+    ['a label map without en', { summary: [{ key: 'a', label: { de: 'offen' }, value: 1 }], items: [] }],
+    ['a label map with an empty locale', { summary: [{ key: 'a', label: { en: 'open', de: ' ' }, value: 1 }], items: [] }],
+    ['a label map with a non-string entry', { summary: [{ key: 'a', label: { en: 'open', de: 3 }, value: 1 }], items: [] }],
+    ['a label map with a key that is no language tag', { summary: [{ key: 'a', label: { en: 'open', 'max@example.com': 'x' }, value: 1 }], items: [] }],
+    ['a label map with a too long entry', { summary: [{ key: 'a', label: { en: 'open', de: 'x'.repeat(121) }, value: 1 }], items: [] }],
+    ['a label map with too many locales', { summary: [{ key: 'a', label: Object.fromEntries([['en', 'open'], ...Array.from({ length: MAX_TEXT_LOCALES }, (_, i) => [`x${String.fromCharCode(97 + i)}`, 'y'])]), value: 1 }], items: [] }],
+    ['a field label map without en', { summary: [], items: [{ id: 'a', subject: 's', status: 'open', fields: [{ key: 'amount', label: { de: 'Betrag' }, value: '1 €' }] }] }],
+    ['a link label map with a key that is no language tag', { summary: [], items: [{ id: 'a', subject: 's', status: 'open', link: { label: { en: 'Open', 'Max Muster': 'x' }, url: 'https://example.com' } }] }],
+    ['a label that is an array', { summary: [{ key: 'a', label: ['open'], value: 1 }], items: [] }],
     ['too many items', { summary: [], items: Array.from({ length: MAX_ITEMS + 1 }, (_, i) => ({ id: String(i), subject: 's', status: 'open' })) }],
   ];
   for (const [name, input] of rejects) {
