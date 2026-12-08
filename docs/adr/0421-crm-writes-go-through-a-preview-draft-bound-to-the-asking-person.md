@@ -1,14 +1,17 @@
-# 0421 — CRM writes go through a preview draft bound to the asking person: notes only, no delete, off by default
+# 0421 — CRM writes go through a preview draft bound to the asking person: create and internal notes only, no delete, off by default
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-08
 - **Deciders:** Owner (byte5); the write-target guard was decided by the idaria orchestrator
   on the owner's mandate (2026-12-08)
-- **Supersedes:** none. Makes [ADR-0005](0005-two-phase-confirmation-for-writes.md) concrete
-  for the CRM tools of `idaria-integration-odoo`.
+- **Supersedes:** none
+- **Refines:** [ADR-0005](0005-two-phase-confirmation-for-writes.md) for the CRM tools of
+  `idaria-integration-odoo`, with two stated deviations: the confirmation is enforced per
+  connector until a kernel gate exists (rule 9), and the draft of "draft-by-default" is the
+  preview draft in the plugin, not a lead in Odoo (rule 1).
 
 ## Context and Problem Statement
 
@@ -21,7 +24,10 @@ methods, and everything else "must never reach Odoo" (`odooCore.ts`). CRM models
 scope. The one credential belongs to a person.
 
 ADR-0005 demands that a human sees the exact change before an agent's write reaches a live
-system, and leaves the mechanism to each connector. The kernel adds no confirmation step.
+system, that the write lands as a draft where the target system has one, and that the
+platform enforces this uniformly across connectors. The platform does not do that yet. Read
+and write are typed in the contract (`writeCapabilities`, `side_effects`), but the kernel
+adds no confirmation step, and every connector builds its own.
 The only write tool in the plugin family, `dynamics_write` in `idaria-dynamics-crm`, asks
 the model in its description to "confirm intent with the user before calling". That is a
 request to a model. Nothing checks that a preview was shown, that the confirmed change is
@@ -47,9 +53,10 @@ the only one who can release it, and what bounds the write if that fails?
   A test instance must not be able to write into the productive Odoo.
 - What is written must be attributable in Odoo: to the agent as author, to the person it
   was written for.
-- No kernel change is a precondition. The rule rests on facts the kernel already states to
-  a tool ([ADR-0032](0032-tool-caller-principal-is-the-conversation-form.md),
-  [ADR-0409](0409-a-turns-identity-is-the-kernels.md)).
+- No kernel change is a precondition for the first release. The binding rests on facts the
+  kernel states to a tool in its call context
+  ([ADR-0032](0032-tool-caller-principal-is-the-conversation-form.md)). Where a rule needs
+  more than the call context, the dependency is named and fails closed (rule 3).
 
 ## Considered Options
 
@@ -86,6 +93,15 @@ values, never a method, a model name or a keyword argument.
 - Never offered and never sent: `mail.mt_comment` (it mails the followers), `write`,
   `unlink`, `action_*` methods, `message_post` on any other model, a create on any other
   model (no new partner), an x2many command the model wrote.
+- **An opportunity, not a lead.** ADR-0005 prefers an unpublished draft where the target
+  system has one. Odoo's candidates are `type = lead` and `active = false`. W1 creates an
+  opportunity all the same. The owner's mandate is that the agent creates opportunities
+  ("Chancen anlegen"); a lead is a working step only where the instance has switched on
+  Odoo's lead qualification; an archived record is not in the pipeline the person asked to
+  fill. What stands in for the native draft: the preview draft before the write, and after
+  it a record that is unassigned, in the first stage and tagged `idaria`. Creating a lead
+  that a person qualifies stays an option for an instance that works with leads; it is
+  added like the later stage.
 - The field allowlist is a constant next to the connection, not a setting. A release may add
   a descriptive scalar field of `crm.lead` and says so in its changelog. `stage_id`,
   `probability`, `active`, `user_id`, `team_id` and any other method stay out until a
@@ -128,15 +144,34 @@ partner or with a similar name, at most five), store a **draft** and return its 
 Draft ids never pass through a model.
 
 - `odoo_crm_confirm` executes the open draft **of the same key**: the same agent, in the
-  same conversation, called in a turn of the same person. Anybody else in a group chat has
-  no draft under their key and gets a refusal that says so. Nothing is written.
-- **Not in the turn that proposed.** The draft records the turn id it was created in
-  (`turnContext` service). A confirm in that turn, or in a turn without a turn id, is
-  refused: the person cannot have seen the preview yet.
-- **Not unattended.** In a turn the kernel marked unattended (routine, trigger firing;
-  `mcpUnattended` on the turn scope) propose and confirm are refused. Without the
-  `turnContext` service they are refused as well. The tools declare no
-  `deterministic_action`.
+  same conversation, called in a turn of the same person. A turn of anybody else in a group
+  chat finds no draft under its key and gets a refusal that says so. Nothing is written.
+  The key states whose turn calls confirm, not who wrote the yes (residual risk "whose
+  yes").
+- **Not in the turn that proposed.** The draft records the turn id it was created in. A
+  confirm in that turn, or in a turn without a turn id, is refused: the person cannot have
+  seen the preview yet.
+- **Not unattended.** In a turn the kernel marked unattended (routine, trigger firing)
+  propose and confirm are refused. The tools declare no `deterministic_action`.
+- **Where the turn id and the unattended mark come from.** Not from the call context:
+  `NativeToolCallContext` carries neither. The plugin reads them from the `turnContext`
+  service. That service is the kernel's turn scope handed out as it is, a bridge without an
+  SDK contract (`middleware/src/index.ts`, "Pre-S+8 bridge"), published for one reader of
+  the turn id.
+  [ADR-0408](0408-plugin-facing-kernel-services-are-contract-facades.md) wants such a
+  service to be a facade with exactly the members of its contract, and the kernel's own
+  answer to "is this turn unattended" is `kernelTurnIdentity()`, which
+  [ADR-0409](0409-a-turns-identity-is-the-kernels.md) keeps to kernel code. Neither record
+  gives a plugin these two facts, so this rule rests on the bridge, not on them.
+  - **Follow-up in the kernel:** a `turnContext@1` facade with three read-only members: the
+    turn id, the unattended mark as `kernelTurnIdentity()` states it, and the tool call the
+    turn is running.
+  - **Until then, fail closed.** The plugin only reads. A missing service, a missing
+    member, a value of another type or a reader that throws is a refusal of propose and
+    confirm, never a default. Where the scope states the running tool call, the plugin
+    compares it with the call context it was handed and refuses on a difference.
+  - **When ADR-0408 reaches the bridge** before the facade carries these members, CRM
+    writing stops with a refusal that says why. It does not go on unchecked.
 - **Used once.** The draft is taken out of the store before the request is sent. A failed
   request, or one whose outcome is unknown (timeout), does not reopen it. The answer says
   what is known and tells the person to look in Odoo; a new proposal shows a record that
@@ -157,20 +192,33 @@ the person who wrote there.
 - **The draft binds to the person who asked the lead**, not to the lead. The lead holds no
   CRM tool and cannot confirm. The person confirms through the lead (which asks its member
   again) or by addressing the member in the same conversation; both reach the same key.
+  Addressing the member needs the member's own availability for that person, except in a
+  room it came into with its lead (ADR-0387 item 4). Without it the way through the lead is
+  the only one.
+- **"The same conversation" is the kernel's conversation id.** In a Teams channel every
+  thread is a conversation of its own (`;messageid=<root>` in the id). A confirm in another
+  thread finds no draft and is refused. That is expected behaviour.
 - **One consultation per turn for a pair whose member can write.** A lead may consult a
   member twice in one of its own turns (the team default, ADR-0387 item 2). The member's
   two runs are two turns, so the rule "not in the turn that proposed" does not see a lead
   that has a draft proposed and confirmed without a new message of the person. The operator
   therefore gives such a pair a consultation grant with `max_calls_per_turn = 1`
-  (`PUT /operator/agents/<lead>/consultation/grants/<member>` with `maxCallsPerTurn: 1`).
-  A stored grant row replaces the team default, and the limit is compared with every
-  `consult` call the lead made in that turn, so its second call to this member is refused.
-  The sales team is set up this way, and the dev scenario writes the row. The plugin cannot
-  check this.
+  (`PUT /api/v1/operator/agents/<lead>/consultation/grants/<member>` with
+  `maxCallsPerTurn: 1`). A stored grant row replaces the team default, and the limit is
+  compared with every `consult` call the lead made in that turn, so its second call to this
+  member is refused. The count covers calls to other members too: with a limit of 1, a
+  consultation of another member earlier in the turn closes this member for that turn. A
+  lead with several members asks the CRM member first or in a turn of its own. The sales
+  team is set up this way, and the dev scenario writes the row. The plugin cannot check
+  this.
 - **Web chat.** A consulted turn on a channel without a channel user carries no caller
-  principal (the broker passes the user id only with `discreet` memory). Propose and
-  confirm are refused there. In the web chat a person writes by talking to the CRM agent
-  itself; through the lead it works on channels that state the speaker (Teams).
+  principal, because the broker passes the account's user id on only when the pair's grant
+  gives `discreet` memory. Propose and confirm are refused there. In the web chat a person
+  writes by talking to the CRM agent itself; through the lead it works on channels that
+  state the speaker (Teams). With a `discreet` grant the member's call does carry the
+  person (`user:<id>`), and writing through the lead works in the web chat too, without a
+  conversation id in the key (residual risk "a web chat without a conversation id"). The
+  sales team's grant sets the call limit only and gives no memory.
 - Discretion and masking are unchanged: the lead's model reads the member's answer masked
   (ADR-0387 item 5), the person reads the member's own message with the preview.
 
@@ -206,18 +254,29 @@ from the productive Odoo.
   Default **empty = no write**, whatever `odoo_crm_writes_enabled` says.
 - **Checked before every write call**, against the host of the CRM connection as it is
   configured at that moment, not as it was at activation or when the draft was made. The
-  request goes to that URL and follows no redirect: a redirect answer is a failed write.
+  request goes to that URL and follows no redirect. `ctx.http` follows a redirect by
+  itself, hop by hop, so the plugin sends every write call with `redirect: 'error'` (or
+  `'manual'`, and treats a redirect status as a failure). A redirect answer is a failed
+  write, also when it points to a listed host.
 - **Test mode and the same-host block.** An entry is *local* when it is `localhost`, a
   loopback address (`127.0.0.0/8`, `::1`), `host.docker.internal` or a host name without a
   dot (a container on a Docker network). A list whose entries are all local means test
   mode. In test mode a write is refused when the host of the CRM connection equals the host
   of the main connection (`odoo_url`), port ignored.
+- **What the block covers, and what not.** In test mode the CRM host is a local name, so
+  the block only fires when the main connection uses the same local name: a proxy, tunnel
+  or port forward on the machine through which the instance reads its main Odoo. It does
+  not see a local name that leads to the productive Odoo by another route: a host name
+  without a dot that a DNS search domain completes, an `extra_hosts` entry, a second tunnel
+  under another name. "Local" is a statement about the name, not about where it resolves
+  (residual risk "the host list is names").
 - **Production is a deliberate entry.** On byte5's instance the operator enters the
   productive host. The list then holds a host that is not local, test mode ends, and the
   same-host block does not apply: there the CRM and the main connection are the same Odoo.
-- `idaria-dev` lists local hosts only. Its CRM connection points to a local demo database,
-  its main connection keeps reading the productive Odoo, and no setting short of entering
-  the productive host by hand lets it write there.
+- `idaria-dev` lists local hosts only. Its CRM connection points to a local demo database
+  and its main connection keeps reading the productive Odoo under its public name. A write
+  there needs the productive host entered by hand, or a local name that was made to lead
+  there (above).
 
 ### 8. Odoo is the record, memory holds references
 
@@ -233,10 +292,15 @@ from the productive Odoo.
 
 ### 9. Enforcement
 
-All of this is the plugin's, as ADR-0005 records for every connector. The kernel contributes
-the facts (agent, conversation, caller, turn id, the unattended mark), the grant check and
-the write declaration. It inserts no confirmation step, and this record does not change
-that.
+All of this is enforced by the plugin. That deviates from ADR-0005, which wants one safety
+model that the platform enforces across connectors and that is not rebuilt per connector.
+The kernel contributes the typed write declaration, the grant check and the facts of the
+call (agent, conversation, caller), and over the bridge of rule 3 the turn id and the
+unattended mark. It inserts no confirmation step.
+
+This record refines ADR-0005 for one connector and holds until a kernel gate (option B) is
+decided in a record of its own. Such a gate can execute the same drafts. The other half of
+ADR-0005, draft-by-default, is answered in rule 1.
 
 ### Later stage
 
@@ -248,16 +312,21 @@ or an addition to this one; until then rule 1 excludes them.
 
 - 🟢 **Good:** The change that is executed is the stored draft the preview was built from.
   A model can ask for a confirmation; it cannot choose or alter what is confirmed.
-- 🟢 **Good:** In a group chat only the person who asked can release the write, also when
-  the request went through the lead.
+- 🟢 **Good:** In a group chat only a turn of the person who asked can release the write,
+  also when the request went through the lead. A turn of anybody else is refused by the
+  plugin, whatever the model concluded.
 - 🟢 **Good:** The worst confirmed mistake is one extra unassigned opportunity in the first
   stage, tagged `idaria`, or one internal note. No customer gets mail, nothing is deleted or
   moved.
-- 🟢 **Good:** Two switches and a host list stand between an install and the first write,
-  and a test instance cannot write to the productive Odoo by a wrong URL alone.
+- 🟢 **Good:** Two switches and a host list stand between an install and the first write.
+  A test instance whose list is local does not write to the Odoo it reads from under the
+  same host name. Names that lead elsewhere stay a residual risk (below).
 - 🔴 **Bad:** Every write takes two messages and at most 15 minutes. Bulk entry is not
   possible, by design (ADR-0005).
-- 🔴 **Bad:** Through the lead, writing does not work in the web chat (rule 4).
+- 🔴 **Bad:** Through the lead, writing does not work in the web chat, unless the pair's
+  grant gives discreet memory (rule 4).
+- 🔴 **Bad:** A confirm in another Teams thread than the one that showed the preview is
+  refused (rule 4).
 - 🔴 **Bad:** A created opportunity has no salesperson and its Odoo author is the technical
   user. Mapping the asking person to an Odoo user is not decided here.
 - 🔴 **Accepted residual risk — the model relays the preview.** The person reads the
@@ -266,7 +335,24 @@ or an addition to this one; until then rule 1 excludes them.
   draft, the answer after the write states it, rule 1 limits what it can be.
 - 🔴 **Accepted residual risk — the model reads the yes.** Whether a message means consent
   is a model's judgement. A model can call confirm on "looks fine, but change the amount".
-  The plugin guarantees who and which draft, not that the words meant yes.
+  The plugin guarantees whose turn and which draft, not that the words meant yes.
+- 🔴 **Accepted residual risk — whose yes.** The key binds a confirm to a turn of the
+  person who asked, not to the author of the words the model took for consent. The kernel
+  does not state a turn's inbound message to a tool. In a group chat B can write "yes,
+  confirm": B's turn is refused, the message stays in the conversation, and in A's next
+  turn, about anything, the model may call confirm on it. Text the agent read in the CRM (a
+  web form, a mail on a record) can ask for the same in a later turn of A. Bounds: A was
+  shown the preview, it takes a turn of A within 15 minutes, the answer in A's turn states
+  what was written, rule 1 limits what it can be. Closed by the kernel follow-up "the
+  person's inbound message for every turn" (below).
+- 🔴 **Accepted residual risk — turn id and unattended mark come over a bridge.**
+  `turnContext` has no SDK contract (rule 3). Its shape can change without a version; the
+  plugin answers that with a refusal. The bridge also hands out the scope's `run`, so code
+  in the kernel's process can open a scope with another turn id, without the unattended
+  mark or with another tool call, and the plugin's comparison then compares two values
+  that code controls. That is the trust model of ADR-0411 (a plugin is trusted code in the
+  kernel's process), which this record does not try to hold against. The `turnContext@1`
+  facade removes the bridge, not that trust model.
 - 🔴 **Accepted residual risk — a lead with two consultations per turn.** Where the operator
   did not set the pair to one call per turn, a careless or prompt-injected lead can have its
   member propose and confirm within one turn of the person. The person asked for something
@@ -285,11 +371,12 @@ or an addition to this one; until then rule 1 excludes them.
 - ⚪ **Neutral:** `idaria-dynamics-crm` does not meet this record: `dynamics_write` asks the
   model to confirm and shows no preview. It is opt-in and has no delete; bringing it to the
   draft pattern is a follow-up in its repository.
-- ⚪ **Neutral:** Follow-ups in the kernel, none a precondition: state the caller of a
-  consulted turn on channels without a channel user; state the person's inbound message for
-  every turn, consulted ones included, so that a confirm can require a later message of
-  the same person; a deterministic preview and a confirm button as an optional enhancement
-  (ADR-0021).
+- ⚪ **Neutral:** Follow-ups in the kernel, none a precondition for the first release: the
+  `turnContext@1` facade of rule 3, which becomes a precondition the day ADR-0408 is
+  applied to the bridge; state the caller of a consulted turn on channels without a channel
+  user; state the person's inbound message for every turn, consulted ones included, so that
+  a confirm can require a later message of the same person (closes "whose yes"); a
+  deterministic preview and a confirm button as an optional enhancement (ADR-0021).
 - ⚪ **Neutral:** A release of `idaria-integration-odoo` with these tools builds against
   the published SDK and carries its lower bound
   ([ADR-0405](0405-sdk-packages-are-published-to-npm-plugins-run-against-the-hosts-copy.md)).
@@ -298,10 +385,12 @@ or an addition to this one; until then rule 1 excludes them.
 
 ### A — A preview draft in the plugin, bound to agent, conversation and person
 
-- 🟢 Needs nothing from the kernel that is not there; follows ADR-0005 as written.
-- 🟢 The confirmed change is stored data, the confirming person a kernel fact.
-- 🔴 One connector's mechanism. The next write-capable connector builds it again or shares
-  the code.
+- 🟢 Needs no kernel change for a first release and gives ADR-0005's preview and human yes
+  now.
+- 🟢 The confirmed change is stored data, the person of the confirming turn a kernel fact.
+- 🔴 One connector's mechanism, where ADR-0005 wants a uniform one. The next write-capable
+  connector builds it again or shares the code.
+- 🔴 Turn id and unattended mark come over a bridge without a contract (rule 3).
 - 🔴 Preview and yes still pass through a model (residual risks above).
 
 ### B — A kernel gate
@@ -311,8 +400,9 @@ or an addition to this one; until then rule 1 excludes them.
 - 🔴 The kernel does not know what a tool call will change. It would need a preview
   contract every write tool implements, a pending-call store, and an answer path in every
   channel. That is a design of its own and a plugin-api change.
-- 🔴 ADR-0005 places the flow in the connector; moving it is a record that amends 0005, not
-  a step of this rollout. A is compatible with it: a later gate can execute the same drafts.
+- 🔴 It is what ADR-0005 aims at (the platform enforces, uniformly), but it is a kernel
+  design with a record of its own, not a step of this rollout. A is compatible with it: a
+  later gate can execute the same drafts.
 
 ### C — A request in the tool description
 
@@ -351,14 +441,21 @@ or an addition to this one; until then rule 1 excludes them.
   (`middleware/packages/harness-orchestrator/src/toolCallContext.ts`), `runColleague`
   (`middleware/src/consultation/consultationBroker.ts`), `webAccountOrigin`, redirect
   handling of `ctx.http` (`middleware/src/platform/httpRedirect.ts`), `mcpUnattended` in
-  `routineRunner.ts` and `triggers/kernelExecutors.ts`.
+  `routineRunner.ts` and `triggers/kernelExecutors.ts`. In the review of 2026-12-08,
+  against `8b46493c2`: the `turnContext` bridge (`middleware/src/index.ts`), the count of
+  `consult` calls per turn
+  (`middleware/packages/harness-orchestrator/src/consultation/consultTool.ts`), the grant
+  route (`middleware/src/routes/operatorConsultation.ts`), thread conversation ids
+  (`middleware/packages/harness-orchestrator/src/channelConversationId.ts`).
 - Precedent: `idaria-dynamics-crm` `src/writeTool.ts` (`enable_writes` default off, no
   delete, confirmation by description only).
 - Read-only state before this record: `idaria-integration-odoo` 0.8.0, `ALLOWED_METHODS`
   and `ALLOWED_MODELS` in `src/odooCore.ts`.
 - Related: ADR-0005 (two-phase confirmation), ADR-0012 to ADR-0022 (agent model), ADR-0032
   (caller principal), ADR-0384, ADR-0387 and ADR-0390 (teams), ADR-0393 (grants), ADR-0394
-  (personal credentials), ADR-0409 (turn identity), ADR-0091 and ADR-0094 (privacy shield),
+  (personal credentials), ADR-0408 (service facades), ADR-0409 (turn identity, kernel
+  code only), ADR-0411 (plugins run in the kernel's process), ADR-0091 and ADR-0094
+  (privacy shield),
   ADR-0116 and ADR-0167 (memory, entity writes).
 - Implementation: `byte5ai/idaria-integration-odoo` (CRM scope, second connection, drafts,
   write path, guard) and `byte5ai/idaria-agent-odoo-crm` (tools for the agent,
