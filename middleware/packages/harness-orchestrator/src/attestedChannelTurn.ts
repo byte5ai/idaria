@@ -12,12 +12,13 @@
  *
  * `uploadTurnFactsOf` records upload facts only when the turn's input matches
  * the attestation; without one there are none and `turnUploads@1` reads
- * nothing. A process-wide store, because this package can be loaded twice.
+ * nothing. The store is module-private: only the kernel's copy of this
+ * module attests or reads an attestation.
  */
 
 import type { ChatTurnInput } from '@idaria/channel-sdk';
 
-import { processWideStore } from './facilitatorAgent.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 export interface AttestedChannelTurn {
   readonly sessionScope: string;
@@ -25,7 +26,11 @@ export interface AttestedChannelTurn {
   readonly channelUserId: string;
 }
 
-const attested = processWideStore<AttestedChannelTurn | null>('idaria.attestedChannelTurn');
+// Module-private on purpose (security review): a store under a global key
+// (`Symbol.for`) could be entered by any code in the process, so a plugin
+// could attest a person turn of its own making. A second copy of this package
+// has its own store, which the kernel's copy never reads (fails closed).
+const attested = new AsyncLocalStorage<AttestedChannelTurn | null>();
 
 const nonEmpty = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() !== '' ? value : undefined;

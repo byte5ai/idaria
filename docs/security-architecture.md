@@ -1687,7 +1687,8 @@ an agent that holds the plugin, so the plugin can pass it to the system it conne
   dispatcher, not unattended, no consultation, no engine turn), whose agent holds the plugin, with
   no kernel code acting for another agent; never from the plugin-visible turn scope. The facts are
   recorded only for a turn the kernel attested for its room and channel user
-  (`attestedChannelTurn.ts`): the dispatcher's, or one a channel plugin states for its own channel
+  (`attestedChannelTurn.ts`, a module-private store no plugin can enter through a global key):
+  the dispatcher's, or one a channel plugin states for its own channel
   through `chatAgent@1` — channel kind, origin type and the channel named by the scope's leading
   segment (`teams-…`, `slack:…`, `<channel>::…`) must all be its own; a scope naming no channel
   (`personal:`, `group:`, an opaque id) attests nothing. Every other plugin-stated turn runs with the attestation cleared, so a

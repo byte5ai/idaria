@@ -42,4 +42,7 @@ declared within its size limit. `readByUrl` follows redirects by hand and refuse
 own object store or to an internal host. A channel plugin attests a turn through `chatAgent@1` only
 when the scope names its own channel. The two upload settings are cached for a minute; the
 14-day read retention comes from one constant in TypeScript and SQL. HEIC photos whose `ftyp` box
-names the generic brand `mif1` with `heic` as compatible brand are recognised as HEIC.
+names the generic brand `mif1` with `heic` as compatible brand are recognised as HEIC. The
+attestation of a person turn lives in a module-private store (not under a global `Symbol.for`
+key a plugin could enter), and the reach query takes the live agent's id from the kernel's
+registry instead of reading `agents`.
