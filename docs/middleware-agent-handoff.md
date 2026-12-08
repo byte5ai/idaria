@@ -8753,6 +8753,14 @@ einen minimalen HTML-Body statt JSON ausliefern — JSON-Form für API-Aufrufer
 bleibt —, oder `PluginUiFrame` einen lokalisierten „UI nicht verfügbar“-Zustand
 geben (zwei neue Keys in allen `web-ui/messages/*.json`).
 
+### Conductor: Spalte `is_dry_run` droppen (#2640)
+
+- Seit #2640 liest der Kernel `conductor_runs.is_dry_run` nicht mehr (nie gesetzt;
+  Previews speichern keinen Run, ADR 0043). Mit der nächsten Conductor-Migration:
+  Spalte droppen, die Teilindizes aus `0004`, `0007` und `0014` ohne das Prädikat
+  neu anlegen, dann die Prädikate `is_dry_run = false` in `runStore.ts`
+  (`claimResumableRuns`) und `webhookSubscriptionStore.ts` entfernen.
+
 ### Ephemere Runs: stiller TTL-Kill + Per-Caller-Service (nach 0012)
 
 - **TTL-Ablauf ist ein stiller Kill.** Läuft `expires_at` ab, cancelt der Reaper
