@@ -276,6 +276,8 @@ export type ValidationCode =
   | 'invalid_action_input'
   | 'unknown_event_ref'
   | 'invalid_cron_timezone'
+  // Kernel-side (publishValidation.ts, ADR 0240): checkCronSchedule refused the pattern.
+  | 'invalid_cron'
   | 'conflicting_cron_timezone'
   // Template-manifest integrity codes (checkTemplateManifest in template.ts).
   | 'template_missing_metadata'

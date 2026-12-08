@@ -1,0 +1,3 @@
+### Conductor publish refuses an invalid cron trigger (#2566)
+
+Publishing a workflow, or instantiating a template, now runs every cron trigger through `checkCronSchedule` (ADR 0240) in `publishValidation.ts` and refuses a pattern it rejects with `400 conductor.invalid_graph` and the new validation code `invalid_cron`. The message names the trigger and the refusal reason (`unsupported_syntax`, `question_mark`, `fires_at_most_once`, `too_frequent`, …). The minimum gap is one minute, the Conductor's poll interval. Before, `scheduleStore.reconcileOnClient` dropped a pattern `isValidCron` rejected without a word, so the workflow published and never ran, and it stored patterns the check refuses. Stored schedules are not touched.
