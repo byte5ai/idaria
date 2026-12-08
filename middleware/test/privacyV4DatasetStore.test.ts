@@ -46,7 +46,7 @@ function newStore(maxInternChars?: number) {
 
 const HR_LEAVE = [
   { employee: 'Marvin Vomberg', days: 24 },
-  { employee: 'Anna Rüsche', days: 30 },
+  { employee: 'Matthias Bärwald', days: 30 },
   { employee: 'Thomas Görres', days: 18 },
 ];
 
@@ -160,7 +160,7 @@ describe('parseToolResult', () => {
         truncated: false,
         records: [
           { id: 1, name: 'Marvin Vomberg', job_title: 'Dev', work_email: 'm@x.de', active: true },
-          { id: 2, name: 'Anna Rüsche', job_title: 'PM', work_email: 'a@x.de', active: true },
+          { id: 2, name: 'Matthias Bärwald', job_title: 'PM', work_email: 'a@x.de', active: true },
         ],
       }),
       100_000,
@@ -335,7 +335,7 @@ describe('createDatasetStore', () => {
     const store = newStore();
     const dataset: Dataset = {
       datasetId: 'ds_verb_1',
-      rows: [{ employee: 'Anna Rüsche', days: 30 }],
+      rows: [{ employee: 'Matthias Bärwald', days: 30 }],
       schema: { fields: [], rowCount: 1, shape: 'rows' },
       provenance: {
         toolName: 'sort',

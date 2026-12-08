@@ -24,7 +24,7 @@ import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeT
 const ROWS: DatasetRow[] = [
   { name: 'Paul Williams', department_id: [4, 'Research'], active: true },
   { name: 'Beth Evans', department_id: [2, 'Sales'], active: true },
-  { name: 'Anna Rüsche', department_id: [2, 'Sales'], active: false },
+  { name: 'Matthias Bärwald', department_id: [2, 'Sales'], active: false },
 ];
 
 function storeWith(config: string) {
