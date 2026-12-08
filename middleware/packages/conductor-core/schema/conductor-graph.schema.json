@@ -93,7 +93,8 @@
         "kind": { "enum": ["manual", "cron", "channel", "agent", "webhook", "workflow", "event"] },
         "eventId": { "type": "string" },
         "filter": { "$ref": "#/$defs/predicate" },
-        "cron": { "type": "string" }
+        "cron": { "type": "string" },
+        "timezone": { "type": "string" }
       }
     },
     "predicate": {
