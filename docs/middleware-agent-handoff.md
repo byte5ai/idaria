@@ -13355,7 +13355,20 @@ Spec 2042 §5.10, Kriterium 15. Branch `feat/2042-s3b-plugin-contract`.
   nur die Bäume aus `permissions.memory.trees` (`src/platform/memoryTrees.ts`). Das
   erste Plugin, das einen Baum benutzt, besitzt ihn (`/memories/_plugin-trees/<tree>.json`,
   privat). `core` ist für Plugins read-only. `pairings` gehört über eine datierte
-  Legacy-Zeile `@idaria/channel-telegram`.
+  Legacy-Zeile `@idaria/channel-telegram`. Seit #2637 behält eine Datei, die ein
+  Plugin über `memoryStore@1` oder `ctx.memory` in einem Turn mit Diskretionsstatus
+  schreibt, die Diskretions-Labels des Turns (dieselbe Schicht `LabelledMemoryStore` wie
+  die Notizen der Agenten, Subjekt `memory_file`, physischer Pfad), und ein Lesen fügt
+  sie dem Turn hinzu (`labelledPluginMemory` in `boundedGraphServices.ts`). Ohne
+  den Dienst `discretion` liest und schreibt ein Plugin in einem solchen Turn
+  keine Datei (fail closed); die Besitz-Records bleiben ungelabelt. Außerhalb eines
+  Turns (ADR 0436) bekommt ein nicht gebündeltes Plugin eine gelabelte Datei nicht
+  (`LabelledMemoryOutsideTurnError`, Code `memory.labelled_outside_turn`), ein
+  gebündeltes Modul liest sie mit Log-Eintrag (`refusesLabelledReadsOutsideTurn`).
+  Der Kanal-Zustandsbaum `pairings` bleibt ungelabelt (`UNLABELLED_PLUGIN_TREES`),
+  kein Umbenennen über diese Grenze. `discretion` steht in `BUNDLED_ONLY_SERVICE_NAMES`.
+  `@idaria/fast-path` lädt Answer-Cache und Learned Plans in `activate`. `list` und
+  `exists` bleiben ungelabelt wie in der Kernel-Schicht.
 - **Recall/Kuration (ADR-0257, #2231):** `BOUNDARY_ONLY_SERVICE_NAMES` in
   `pluginServiceGrants.ts` löst nur für `GRAPH_BOUNDARY_IMPLEMENTERS` auf
   (`graphBoundaryImplementers.ts`). `entityRefBus@1` ist für alle anderen Plugins
