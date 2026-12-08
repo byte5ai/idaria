@@ -1631,9 +1631,10 @@ Canvas-Orchestrator (PR-9, erster Consumer).
 > werden können. `canvas_publish_rows`/`_choice`/`_lumen` (Namen unverändert) registriert ab
 > `ui-orchestrator` 0.7.0 das Capability-Plugin `@idaria/canvas-publish` (kind `tool`, gleiches
 > Repo); es leitet an den Service `canvasPublish@1` des Helpers weiter, der Handler, Privacy-
-> Auflösung und Provenance hält. Der Agent eines Canvas braucht den Grant; fehlt
-> `canvas_publish_rows` in `offeredToolNames()` des Envelope-Agenten (nicht gegrantet oder
-> nicht aktiv), antwortet der Helper als Chat mit Hinweis statt leerem Canvas. `ctx.tools.register` eines
+> Auflösung und Provenance hält. Der Agent eines Canvas braucht den Grant; bietet
+> `offeredToolNames()` des Envelope-Agenten kein Canvas-Output-Tool an (nicht gegrantet oder
+> nicht aktiv), beantwortet der Helper eine neue Ansicht als Chat mit Hinweis statt leerem
+> Canvas; deterministische Aktionen anderer Plugins und Refresh laufen weiter. `ctx.tools.register` eines
 > System-Moduls bleibt registriert und wird einmal pro Plugin und Tool geloggt
 > (`src/platform/systemModuleTools.ts`).
 

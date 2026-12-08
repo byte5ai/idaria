@@ -72,10 +72,13 @@ leaves the base set of ADR-0366 as it is.
    `agentEnvelope@1` facade ([ADR-0408](0408-plugin-facing-kernel-services-are-contract-facades.md)).
    A tool is in that set only when it is registered, its plugin is ready and the agent holds the
    plugin; the instance default agent (ADR-0366) never has `canvas_publish_rows` in it. The
-   helper asks it before it composes a skeleton. When the set lacks `canvas_publish_rows`, the
-   turn runs as a plain chat answer and the canvas says that the agent needs
-   `@idaria/canvas-publish` installed and granted. When the member is absent, the helper
-   behaves as before. A dedicated `holdsPlugin` on the envelope was considered and dropped: it
+   helper asks it before it composes a new view. When the set holds no canvas-output tool
+   (neither `canvas_publish_rows` nor a tool another plugin declares with `canvas_output`),
+   no skeleton is composed: the turn runs as a plain chat answer and the canvas says that the
+   agent needs `@idaria/canvas-publish` installed and granted. Paths that need no model-facing
+   canvas tool keep working without it: deterministic actions of other plugins, refresh from
+   a recorded recipe, and in-place turns on a view that already exists. When the member is
+   absent, the helper behaves as before. A dedicated `holdsPlugin` on the envelope was considered and dropped: it
    answers only the grant, so a granted plugin that failed to activate would still leave an
    empty canvas, and it would have needed a plugin-api release before the plugin could ship.
 5. **The kernel names the registration; it does not refuse it.** Published

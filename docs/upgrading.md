@@ -371,8 +371,9 @@ can be granted to an agent, so a system module's tools reached no agent that cou
 - **Canvas operators.** Update `ui-orchestrator` to 0.7.0, install `@idaria/canvas-publish`,
   and grant it to every agent a canvas is bound to. The instance default agent holds the base
   modules only ([ADR-0366](adr/0366-the-instance-default-agent-holds-only-the-base-modules.md))
-  and cannot fill canvas views; bind the canvas to a named agent. An agent without the grant
-  answers a canvas turn as plain chat, and the canvas says which grant is missing. Grant rows
+  and cannot fill canvas views; bind the canvas to a named agent. An agent offered no
+  canvas-output tool answers a new canvas view as plain chat, and the canvas says which grant
+  is missing; deterministic actions of other plugins and refreshes keep working. Grant rows
   for `@idaria/ui-orchestrator` from before #2054 stop giving the tools once the helper is on
   0.7.0. Older helper versions keep working on the new kernel as before.
 - **Plugin authors.** A system module that calls `ctx.tools.register` still gets its tool
