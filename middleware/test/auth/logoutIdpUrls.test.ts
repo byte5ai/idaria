@@ -49,7 +49,7 @@ function stubLocal(): AuthProvider {
   return { id: 'local', displayName: 'Local', kind: 'password' } as unknown as AuthProvider;
 }
 
-function stubEntra(): OidcProvider {
+function stubEntra(logoutUrl: string | null = IDP_LOGOUT): OidcProvider {
   return {
     id: 'entra',
     displayName: 'Entra',
@@ -57,7 +57,7 @@ function stubEntra(): OidcProvider {
     beginLogin: () => Promise.resolve({ redirectUrl: 'http://idp.invalid', pendingState: '{}' }),
     handleCallback: () => Promise.reject(new Error('not used')),
     revalidateSession: () => Promise.resolve({ outcome: 'ok' }),
-    logoutUrl: () => IDP_LOGOUT,
+    logoutUrl: () => logoutUrl,
   };
 }
 
@@ -69,10 +69,18 @@ afterEach(async () => {
   await Promise.all(open.map((s) => new Promise<void>((resolve) => s.close(() => resolve()))));
 });
 
-async function start(): Promise<string> {
+async function start(
+  opts: { providers?: AuthProvider[]; entraVersion?: number } = {},
+): Promise<string> {
   const rows = [
     row({}),
-    row({ id: 'row-entra-1', email: ENTRA_EMAIL, provider: 'entra', providerUserId: ENTRA_SUB }),
+    row({
+      id: 'row-entra-1',
+      email: ENTRA_EMAIL,
+      provider: 'entra',
+      providerUserId: ENTRA_SUB,
+      sessionVersion: opts.entraVersion ?? 0,
+    }),
   ];
   const userStore = {
     findByProviderUserId: async (provider: string, sub: string) =>
@@ -81,7 +89,7 @@ async function start(): Promise<string> {
   } as unknown as UserStore;
 
   const registry = new ProviderRegistry();
-  registry.replaceActive([stubLocal(), stubEntra()]);
+  registry.replaceActive(opts.providers ?? [stubLocal(), stubEntra()]);
 
   const app = express();
   app.use(cookieParser());
@@ -110,7 +118,11 @@ async function logout(base: string, token?: string): Promise<unknown> {
   return res.json();
 }
 
-function session(provider: 'local' | 'entra', expiresAt?: number): Promise<string> {
+function session(
+  provider: 'local' | 'entra',
+  expiresAt?: number,
+  key: Uint8Array = KEY,
+): Promise<string> {
   const local = provider === 'local';
   return signSession(
     {
@@ -122,7 +134,7 @@ function session(provider: 'local' | 'entra', expiresAt?: number): Promise<strin
       sv: 0,
       uid: local ? 'row-local-1' : 'row-entra-1',
     },
-    KEY,
+    key,
     expiresAt,
   );
 }
@@ -147,6 +159,30 @@ describe('POST /api/v1/auth/logout — IdP sign-out URLs (#2621)', () => {
   it('names none for a password session', async () => {
     const base = await start();
     assert.deepEqual(await logout(base, await session('local')), { ok: true, logout_urls: [] });
+  });
+
+  it('names none for a token signed with another key that claims the IdP', async () => {
+    const base = await start();
+    const forged = await session('entra', undefined, new TextEncoder().encode('F'.repeat(64)));
+    assert.deepEqual(await logout(base, forged), { ok: true, logout_urls: [] });
+  });
+
+  it('names none when the IdP is no longer an active sign-in method', async () => {
+    const base = await start({ providers: [stubLocal()] });
+    assert.deepEqual(await logout(base, await session('entra')), { ok: true, logout_urls: [] });
+  });
+
+  it('names none when the IdP has no sign-out URL to offer', async () => {
+    const base = await start({ providers: [stubLocal(), stubEntra(null)] });
+    assert.deepEqual(await logout(base, await session('entra')), { ok: true, logout_urls: [] });
+  });
+
+  it("names the IdP's URL for a revoked but signed session from it (this browser used the IdP)", async () => {
+    const base = await start({ entraVersion: 1 });
+    assert.deepEqual(await logout(base, await session('entra')), {
+      ok: true,
+      logout_urls: [{ provider: 'entra', url: IDP_LOGOUT }],
+    });
   });
 
   it("names the IdP's URL for a session that came from it", async () => {
