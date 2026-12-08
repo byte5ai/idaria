@@ -37,6 +37,10 @@ import { ADMIN_TOKEN_PATH, mountAdminTokenSurface } from './routes/adminTokenMou
 import { adminTokenThrottleWarnings, createAdminTokenThrottle } from './routes/adminTokenThrottle.js';
 import { parseClientAddressPolicy } from './auth/clientAddress.js';
 import { createMemoryPurgeRouter } from './routes/memoryPurge.js';
+import { createPluginDataService } from './platform/pluginDataService.js';
+import { createPluginDataPreviewTokens } from './platform/pluginDataPreviewToken.js';
+import { hasSqlData } from './platform/pluginDataInventory.js';
+import type { ObjectDeleter } from './platform/pluginDataPurge.js';
 import { createMemoryOwnerlessRouter } from './routes/memoryOwnerless.js';
 import { runDurableRulesSync } from './services/durableRulesSync.js';
 import {
@@ -2664,10 +2668,32 @@ async function main(): Promise<void> {
     isInstalled: (pluginId) => installedRegistry.has(pluginId),
   });
 
+  // #2574 (ADR 0425) — what an uninstalled plugin left behind: inventory,
+  // preview and purge (routes under /api/v1/admin/runtime/plugin-data), and
+  // the leftover check of a first SQL grant. Everything resolved per call: the
+  // pool, the memory store and the attachment store are published later.
+  const pluginData = createPluginDataService({
+    pool: () => serviceRegistry.get<Pool>('graphPool'),
+    catalog: pluginCatalog,
+    installedRegistry,
+    sqlGrantStore,
+    builtInOptOuts,
+    memoryStore: () => serviceRegistry.get<MemoryStore>('memoryStore'),
+    objectStore: () => serviceRegistry.get<ObjectDeleter>('tigrisStore'),
+    // Only Teams attachment files are deleted with `teams_attachments` rows.
+    objectKeyPrefix: config.TEAMS_ATTACHMENT_KEY_PREFIX,
+  });
+  // The preview token is signed with a sub-key of the session signing key.
+  const pluginDataPreviewTokens = createPluginDataPreviewTokens(sessionSigningKey);
+
   const installService = new InstallService({
     catalog: pluginCatalog,
     registry: installedRegistry,
     vault: secretVault,
+    // #2574 — a missing SQL grant over leftover data says so in activation_state.
+    hasLeftoverSqlData: async (pluginId) =>
+      pluginData.available() &&
+      hasSqlData(await pluginData.inventory(pluginId, [], { sqlOnly: true }), (other) => other !== pluginId && installedRegistry.has(other)),
     // #478 — lazily resolved: the conductor's composite template catalog is
     // wired ~1400 LOC below (graphPool block). Undefined until then / on the
     // in-memory backend; the install-time template gate validates regardless.
@@ -8275,6 +8301,9 @@ async function main(): Promise<void> {
       tearDownPluginSandbox,
       // #1347 — who opened or closed which path lands in admin_audit.
       ...(adminAudit ? { audit: adminAudit } : {}),
+      // #2574 (ADR 0425) — plugin data inventory, preview and purge.
+      pluginData,
+      pluginDataPreviewTokens,
       // #1556 follow-up — the posture banner's open field count.
       ...(fieldClassificationStore
         ? {

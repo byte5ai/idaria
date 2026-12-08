@@ -1,0 +1,351 @@
+/**
+ * #2574 (ADR 0425, D1 + R1) — what a plugin id left in the database and in
+ * memory: the inventory a data purge previews and deletes.
+ *
+ *   relations             attributed by evidence, under the prefix (dropped)
+ *   named_outside_prefix  own evidence, no `plg_` prefix (kept unless included)
+ *   unattributed          `plg_<folded>_*` without evidence (kept unless included)
+ *   contested             may be another plugin's (kept, never includable)
+ *   archetype             schema and roles of the plugin (dropped)
+ *   kernel_tables         `PLUGIN_OWNED_KERNEL_RELATIONS[id]` (emptied, kept)
+ *   memory                the plugin's memory trees (deleted after the commit)
+ *
+ * Evidence rule (b) counts only the migration files the plugin's own ledger
+ * records as applied, read inside the caller's transaction (S1). The memory
+ * part is read BEFORE the transaction and handed in (S16): it is another
+ * store, and reading it under the locks would only lengthen them.
+ */
+
+import { createHash } from 'node:crypto';
+
+import type { MemoryStore } from '@idaria/plugin-api';
+import type { PoolClient } from 'pg';
+
+import { archetypeDatabaseNames } from './archetypeDatabase.js';
+import { PLUGIN_OWNED_KERNEL_RELATIONS } from './kernelSqlRelations.js';
+import {
+  attributeRelations,
+  idsSharingArchetypeNames,
+  pluginTablePrefix,
+  type AttributedRelation,
+  type AttributionWarning,
+  type ContestedRelation,
+  type CountedRelation,
+  type IncludableRelation,
+} from './pluginDataAttribution.js';
+import { counted, readArchetypeObjects, readLedger, relationsOf } from './pluginDataCatalogReads.js';
+import { messageOf } from './pluginDataErrors.js';
+import { readPluginMemoryTrees, type PluginMemoryTree } from './pluginDataMemory.js';
+import { createdBy, SHARED_SCHEMA, type EvidenceIndex, type MigrationScanWarning } from './pluginDataMigrationScan.js';
+
+/**
+ * Plugin-owned kernel tables whose rows point at a file in the attachment
+ * object store (ADR-0115). The files go after the commit with the rows.
+ */
+export const OBJECT_KEY_COLUMNS: Readonly<Record<string, string>> = Object.freeze({
+  teams_attachments: 'storage_key',
+});
+
+export interface KernelTableInventory {
+  readonly name: string;
+  readonly rows: number | null;
+  readonly estimated: boolean;
+  /** Its rows name files in the attachment object store. */
+  readonly holds_object_files?: true;
+}
+
+export interface ArchetypeInventory {
+  readonly schema: string;
+  readonly schema_exists: boolean;
+  readonly relations: readonly CountedRelation[];
+  /** The plugin's two roles that exist. */
+  readonly roles: readonly string[];
+  /** Other known ids that fold to the same names: schema and roles are then
+   *  not dropped. */
+  readonly shared_with: readonly string[];
+  /** R5 — the plugin delivered an archetype: agents of it stay disabled,
+   *  and their process data goes with the schema. */
+  readonly agents_stay_disabled: boolean;
+}
+
+export type InventoryWarning =
+  | MigrationScanWarning
+  | AttributionWarning
+  | { readonly code: 'memory_unavailable' }
+  | { readonly code: 'memory_tree_invalid'; readonly name: string }
+  | { readonly code: 'known_ids_incomplete' };
+
+/** The memory part, read before the transaction. */
+export interface MemoryReading {
+  readonly trees: readonly PluginMemoryTree[];
+  readonly invalid_claims: readonly string[];
+  readonly unavailable: boolean;
+}
+
+export interface PluginDataInventory {
+  readonly plugin_id: string;
+  readonly table_prefix: string;
+  readonly installed: boolean;
+  /** The catalog has no package for this id: nothing can be attributed by
+   *  evidence, every `plg_<folded>_` relation is unattributed. */
+  readonly package_missing: boolean;
+  /** The plugin's ledger table exists (shared schema or its own schema). */
+  readonly ledger_present: boolean;
+  /** A known-id source could not be read: collision flags may be missing,
+   *  and a purge is refused (S9). */
+  readonly known_ids_incomplete: boolean;
+  readonly relations: readonly AttributedRelation[];
+  readonly named_outside_prefix: readonly IncludableRelation[];
+  readonly unattributed: readonly IncludableRelation[];
+  readonly contested: readonly ContestedRelation[];
+  readonly archetype: ArchetypeInventory;
+  readonly kernel_tables: readonly KernelTableInventory[];
+  readonly memory: readonly PluginMemoryTree[];
+  /** The memory store could not be read: memory is neither listed nor deleted. */
+  readonly memory_unavailable: boolean;
+  /** Includable relations the operator selected for deletion. */
+  readonly include: readonly string[];
+  readonly warnings: readonly InventoryWarning[];
+}
+
+export interface InventoryContext {
+  readonly evidence: EvidenceIndex;
+  readonly knownIds: readonly string[];
+  /** False when a known-id source could not be read. */
+  readonly knownIdsComplete: boolean;
+  readonly isInstalled: (id: string) => boolean;
+  readonly catalogKind: (id: string) => string | undefined;
+  /** `statement_timeout` the surrounding transaction runs with. */
+  readonly statementTimeoutMs: number;
+  /** False: planner estimates only (the leftover listing). */
+  readonly exactCounts: boolean;
+}
+
+/** Read the memory part (never throws; the cause of a failure is logged). */
+export async function readPluginMemory(
+  store: MemoryStore | undefined,
+  pluginId: string,
+  log: (msg: string) => void,
+): Promise<MemoryReading> {
+  if (!store) {
+    log(`[plugin-data] no memory store: the memory of ${pluginId} is neither listed nor deleted`);
+    return { trees: [], invalid_claims: [], unavailable: true };
+  }
+  try {
+    const scan = await readPluginMemoryTrees(store, pluginId);
+    return { trees: scan.trees, invalid_claims: scan.invalid_claims, unavailable: false };
+  } catch (err) {
+    log(`[plugin-data] could not read the memory trees of ${pluginId}: ${messageOf(err)}`);
+    return { trees: [], invalid_claims: [], unavailable: true };
+  }
+}
+
+async function readKernelTables(
+  client: PoolClient,
+  pluginId: string,
+  ctx: InventoryContext,
+): Promise<KernelTableInventory[]> {
+  const owned = [...(PLUGIN_OWNED_KERNEL_RELATIONS[pluginId] ?? [])].sort();
+  if (owned.length === 0) return [];
+  const rows = (await relationsOf(client, SHARED_SCHEMA, { names: owned, prefix: '' })).filter(
+    (r) => r.relkind === 'r' || r.relkind === 'p',
+  );
+  const tables = await counted(client, SHARED_SCHEMA, rows, {
+    exact: ctx.exactCounts,
+    statementTimeoutMs: ctx.statementTimeoutMs,
+  });
+  return tables.map((t) => ({
+    name: t.name,
+    rows: t.rows,
+    estimated: t.estimated,
+    ...(OBJECT_KEY_COLUMNS[t.name] ? { holds_object_files: true as const } : {}),
+  }));
+}
+
+async function readArchetype(
+  client: PoolClient,
+  pluginId: string,
+  ctx: InventoryContext,
+): Promise<ArchetypeInventory> {
+  const names = archetypeDatabaseNames(pluginId);
+  const objects = await readArchetypeObjects(client, names.schema, [names.migrationRole, names.runtimeRole]);
+  const relations = objects.schemaExists
+    ? await counted(client, names.schema, await relationsOf(client, names.schema, { all: true }), {
+        exact: ctx.exactCounts,
+        statementTimeoutMs: ctx.statementTimeoutMs,
+      })
+    : [];
+  return {
+    schema: names.schema,
+    schema_exists: objects.schemaExists,
+    relations,
+    roles: objects.roles,
+    shared_with: idsSharingArchetypeNames(pluginId, ctx.knownIds),
+    agents_stay_disabled:
+      ctx.catalogKind(pluginId) === 'archetype' || objects.schemaExists || objects.roles.length > 0,
+  };
+}
+
+/** Read the inventory of `pluginId` on a client inside an open transaction. */
+export async function readPluginDataInventory(
+  client: PoolClient,
+  pluginId: string,
+  include: readonly string[],
+  ctx: InventoryContext,
+  memory: MemoryReading,
+): Promise<PluginDataInventory> {
+  const prefix = pluginTablePrefix(pluginId);
+  const evidence = ctx.evidence.get(pluginId);
+  const ledgerName = evidence?.ledger ?? null;
+  const ledger = await readLedger(client, ledgerName, archetypeDatabaseNames(pluginId).schema);
+  const ownNames = createdBy(evidence, ledger.applied);
+  if (ledgerName && ledger.schema === SHARED_SCHEMA) ownNames.add(ledgerName);
+  const publicRows = await relationsOf(client, SHARED_SCHEMA, { names: [...ownNames], prefix });
+  const attribution = attributeRelations({
+    pluginId,
+    ownNames,
+    ledger: ledgerName,
+    evidence: ctx.evidence,
+    knownIds: ctx.knownIds,
+    isInstalled: ctx.isInstalled,
+    relations: await counted(client, SHARED_SCHEMA, publicRows, {
+      exact: ctx.exactCounts,
+      statementTimeoutMs: ctx.statementTimeoutMs,
+    }),
+  });
+  const warnings: InventoryWarning[] = [
+    ...(evidence?.warnings ?? []),
+    ...attribution.warnings,
+    ...(ledger.unreadable && ledgerName ? [{ code: 'ledger_unreadable' as const, name: ledgerName }] : []),
+    ...(memory.unavailable ? [{ code: 'memory_unavailable' as const }] : []),
+    ...memory.invalid_claims.map((name) => ({ code: 'memory_tree_invalid' as const, name })),
+    ...(ctx.knownIdsComplete ? [] : [{ code: 'known_ids_incomplete' as const }]),
+  ];
+  return {
+    plugin_id: pluginId,
+    table_prefix: prefix,
+    installed: ctx.isInstalled(pluginId),
+    package_missing: ctx.catalogKind(pluginId) === undefined,
+    ledger_present: ledger.schema !== null,
+    known_ids_incomplete: !ctx.knownIdsComplete,
+    relations: attribution.relations,
+    named_outside_prefix: attribution.named_outside_prefix,
+    unattributed: attribution.unattributed,
+    contested: attribution.contested,
+    archetype: await readArchetype(client, pluginId, ctx),
+    kernel_tables: await readKernelTables(client, pluginId, ctx),
+    memory: memory.trees,
+    memory_unavailable: memory.unavailable,
+    include: [...new Set(include)].sort(),
+    warnings,
+  };
+}
+
+/** Relations the operator may include: unattributed and named outside the prefix. */
+export function includableOf(inv: PluginDataInventory): IncludableRelation[] {
+  return [...inv.unattributed, ...inv.named_outside_prefix];
+}
+
+/** Whether the archetype schema and roles are this plugin's to drop. */
+export function dropsArchetype(inv: PluginDataInventory): boolean {
+  return inv.archetype.shared_with.length === 0 && (inv.archetype.schema_exists || inv.archetype.roles.length > 0);
+}
+
+const hasKernelRows = (inv: PluginDataInventory): boolean =>
+  inv.kernel_tables.some((t) => t.rows === null || t.rows > 0);
+
+/**
+ * D4 — the SQL part a new grant would attach to. Leaves out what may be
+ * another installed plugin's (S14).
+ */
+export function existingSqlData(
+  inv: PluginDataInventory,
+  isInstalled: (id: string) => boolean,
+): { relations: CountedRelation[]; any: boolean } {
+  const mine = (r: IncludableRelation): boolean => !r.also_prefix_of.some((id) => isInstalled(id));
+  const relations: CountedRelation[] = [
+    ...inv.relations,
+    ...inv.unattributed.filter(mine),
+    ...inv.named_outside_prefix.filter(mine),
+  ];
+  return {
+    relations,
+    any: relations.length > 0 || inv.archetype.schema_exists || inv.archetype.roles.length > 0 || hasKernelRows(inv),
+  };
+}
+
+/** D4 convenience: any SQL leftover, nothing installed taken into account. */
+export function hasSqlData(inv: PluginDataInventory, isInstalled: (id: string) => boolean = () => false): boolean {
+  return existingSqlData(inv, isInstalled).any;
+}
+
+/**
+ * S1 — what `GET /plugin-data` lists: own-prefix relations, a ledger, an
+ * archetype schema or roles, owned kernel rows, memory trees. A package
+ * whose only link to data is rule (b) outside its prefix is not listed.
+ */
+export function hasLeftoverData(inv: PluginDataInventory): boolean {
+  return (
+    inv.relations.length > 0 ||
+    inv.unattributed.length > 0 ||
+    inv.ledger_present ||
+    inv.archetype.schema_exists ||
+    inv.archetype.roles.length > 0 ||
+    hasKernelRows(inv) ||
+    inv.memory.length > 0
+  );
+}
+
+/** The SQL part without row data: counts and names (409 `runtime.sql_existing_data`). */
+export function sqlDataSummary(
+  inv: PluginDataInventory,
+  isInstalled: (id: string) => boolean,
+): Record<string, unknown> {
+  return {
+    relations: existingSqlData(inv, isInstalled).relations.map((r) => ({
+      name: r.name,
+      kind: r.kind,
+      rows: r.rows,
+      estimated: r.estimated,
+    })),
+    archetype_schema: inv.archetype.schema_exists ? inv.archetype.schema : null,
+    archetype_relations: inv.archetype.relations.length,
+    archetype_roles: [...inv.archetype.roles],
+    kernel_tables: inv.kernel_tables.map((t) => ({ name: t.name, rows: t.rows, estimated: t.estimated })),
+  };
+}
+
+const rowsKey = (r: { rows: number | null; estimated: boolean }): number | string | null =>
+  r.estimated ? '~' : r.rows;
+
+const includableKey = (r: IncludableRelation): unknown[] => [r.name, r.kind, rowsKey(r), r.also_prefix_of];
+
+/**
+ * The canonical form a preview token binds. Names, kinds, exact row counts,
+ * roles, trees and the selection; an estimated count binds only as "≈",
+ * because the planner's estimate moves on its own.
+ */
+export function canonicalInventory(inv: PluginDataInventory): string {
+  return JSON.stringify({
+    v: 2,
+    id: inv.plugin_id,
+    include: inv.include,
+    ledger_present: inv.ledger_present,
+    relations: inv.relations.map((r) => [r.name, r.kind, rowsKey(r)]),
+    named_outside_prefix: inv.named_outside_prefix.map(includableKey),
+    unattributed: inv.unattributed.map(includableKey),
+    contested: inv.contested.map((r) => [r.name, r.reason, r.claimed_by]),
+    archetype: [
+      inv.archetype.schema_exists,
+      inv.archetype.roles,
+      inv.archetype.shared_with,
+      inv.archetype.relations.map((r) => [r.name, r.kind, rowsKey(r)]),
+    ],
+    kernel_tables: inv.kernel_tables.map((t) => [t.name, rowsKey(t)]),
+    memory: inv.memory.map((m) => [m.path, m.claim_record ?? null]),
+  });
+}
+
+export function inventoryDigest(inv: PluginDataInventory): string {
+  return createHash('sha256').update(canonicalInventory(inv), 'utf8').digest('base64url');
+}
