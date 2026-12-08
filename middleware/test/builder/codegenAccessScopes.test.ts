@@ -18,7 +18,8 @@ import { parse as parseYaml } from 'yaml';
 
 import { buildUiRouteArtifacts, ACCESS_SCOPES_MIN_CORE } from '../../src/plugins/builder/codegenUiRoute.js';
 import { parseAgentSpec, validateSpecForCodegen, type AgentSpec } from '../../src/plugins/builder/agentSpec.js';
-import { generate } from '../../src/plugins/builder/codegen.js';
+import { CodegenError, generate } from '../../src/plugins/builder/codegen.js';
+import { slotsRegisteringUnscoped } from '../../src/plugins/builder/slotScopeLint.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
 
 const SCOPE = {
@@ -267,5 +268,58 @@ describe('ADR 0424 — review follow-ups', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('ADR 0424 — slots of a plugin with access scopes do not register tools or routes', () => {
+  const REGISTERING = [
+    "ctx.routes.register('/p/x', router);",
+    "ctx?.tools.register(spec, handler);",
+    "ctx.tools?.register(spec, handler);",
+    "const c = ctx; c.tools.register(spec, handler);",
+    "const r = c.routes; r.register('/p/x', router);",
+    "const t = c.tools;\nt.register(spec, handler);",
+    "ctx['routes'].register('/p/x', router);",
+    'ctx[`tools`].register(spec, handler);',
+    'const { tools } = ctx;',
+    'const { routes: r } = ctx;',
+    'const { register } = c.routes;',
+    'mount(ctx.routes);',
+    '// ctx.routes.register is not used here',
+  ];
+  const OPEN = [
+    "const tools: ToolDescriptor<unknown, unknown>[] = [];\nreturn { tools, async close() {} };",
+    'const names = toolkit.tools.map((t) => t.spec.name);',
+    "const { log } = ctx;\nctx.uiRoutes.register({ routeId: 'x', path: '/x', title: 'X' });",
+    "const key = await ctx.secrets.require('API_TOKEN');",
+  ];
+
+  it('flags each way to reach the tool or route registry from a slot', () => {
+    for (const code of REGISTERING) {
+      assert.deepEqual(slotsRegisteringUnscoped(spec(), { 'activate-body': code }), ['activate-body'], code);
+    }
+  });
+
+  it('leaves ordinary slot code alone', () => {
+    for (const code of OPEN) {
+      assert.deepEqual(slotsRegisteringUnscoped(spec(), { 'activate-body': code }), [], code);
+    }
+  });
+
+  it('applies only to a plugin that declares access scopes', () => {
+    const unscoped = spec({ permissions: {}, tools: [{ id: 'count_items', description: 'Count items', input: {} }] });
+    assert.deepEqual(slotsRegisteringUnscoped(unscoped, { 'activate-body': REGISTERING[0]! }), []);
+  });
+
+  it('generate() refuses the slot with a code and the slot key', async () => {
+    const slots = { ...minimalSlots(), 'toolkit-impl': `${REGISTERING[1]!}\n${minimalSlots()['toolkit-impl']!}` };
+    await assert.rejects(generate({ spec: spec(), slots }), (err: unknown) => {
+      assert.ok(err instanceof CodegenError);
+      assert.ok(
+        err.issues.some((i) => i.code === 'spec_validation' && /slot_registers_unscoped: slot 'toolkit-impl'/.test(i.detail)),
+        JSON.stringify(err.issues),
+      );
+      return true;
+    });
   });
 });

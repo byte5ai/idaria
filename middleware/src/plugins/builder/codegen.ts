@@ -25,6 +25,7 @@ import {
 } from './codegenPlaceholders.js';
 import { deriveServiceRequires } from './codegenRequires.js';
 import { lookupServiceType } from './serviceTypeRegistry.js';
+import { slotRegistersUnscopedDetail, slotsRegisteringUnscoped } from './slotScopeLint.js';
 
 /**
  * CodegenEngine — turns an AgentSpec + slot map into a `Map<relPath, Buffer>`
@@ -1090,6 +1091,12 @@ export async function generate(
         detail: `Required slot '${slot.key}' missing for template '${manifest.id}'`,
       });
     }
+  }
+  // 3.1 ADR 0424 — in a plugin with access scopes only codegen registers
+  //     tools and routes, each with its scope. Checked on the slots as the
+  //     model wrote them, before codegen fills its own managed slots.
+  for (const key of slotsRegisteringUnscoped(spec, allSlots)) {
+    issues.push({ code: 'spec_validation', detail: slotRegistersUnscopedDetail(key) });
   }
   if (issues.length > 0) throw new CodegenError(issues);
 

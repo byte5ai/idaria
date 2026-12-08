@@ -532,6 +532,14 @@ Tool, auch eines dieses Plugins ohne oder mit anderem Scope, wird abgelehnt.
 Also andere Daten vorher holen. `external_reads[].access_scope` gibt es ebenso.
 Ein Tool mit Scope verschickt nichts selbst (Mail, Webhook).
 
+Hat das Plugin Zugriffsbereiche, registriert **nur Codegen** Tools und Routen.
+Ein Slot, der selbst `ctx.tools.register` oder `ctx.routes.register` ruft (auch
+über einen Alias, `ctx['routes']` oder Destructuring, auch in einem Kommentar),
+wird abgelehnt (`slot_registers_unscoped`). Das Tool gehört in `spec.tools`, die
+Seite in `spec.ui_routes`, jeweils mit `access_scope`. Die Vorschau prüft keine
+Zugriffsbereiche und registriert deshalb Tools und Seiten mit Scope gar nicht:
+Dort fehlen sie, im installierten Plugin sind sie da.
+
 Ohne Session erreichbar sein müssen nur Routen, die sich **selbst**
 authentifizieren — Webhooks (HMAC über `req.rawBody`), OAuth-Callbacks
 (`state` prüfen), signierte Download-Links. Dafür:

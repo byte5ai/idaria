@@ -154,6 +154,9 @@ Grenzen wie für `integration` (dort ausführlicher):
   `registerToolkit` registriert damit und lehnt die Aktivierung ab, wenn die
   Map ein Tool nennt, das das Toolkit nicht hat. Seiten mit Scope prüft der
   generierte Wächter je Aufruf über `ctx.accessScopes.routeCallerHolds`; eine
-  Seite liest nur Tools ihres Scopes oder ohne Scope (`__runToolFor`).
+  Seite liest nur Tools ihres Scopes oder ohne Scope (`__runToolFor`). Slots
+  registrieren in so einem Plugin keine Tools und Routen selbst
+  (`slot_registers_unscoped`). Die Vorschau prüft keine Zugriffsbereiche und
+  registriert Tools und Seiten mit Scope nicht.
 - **Recall- und Kurationsdienste (ADR-0257)** sind kernel-only;
   `entityRefBus` erlaubt nur `publish`.

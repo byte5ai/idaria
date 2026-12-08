@@ -2369,6 +2369,14 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   label set into the kernel's record is on the roadmap.
 - **Not a boundary against plugin code.** A plugin runs in the kernel process (ADR-0411) and
   can ignore its own declaration.
+- **Builder plugins.** In a builder plugin that declares access scopes, only codegen registers
+  tools and HTTP routes, each with the scope the spec names. Codegen refuses a slot whose text
+  reaches the tool or route registry itself (`slot_registers_unscoped`: `ctx.tools`/`ctx.routes`,
+  an alias, computed access, destructuring), on every path that generates the plugin (slot
+  check, preview, build, publish). The lint reads text and guards against the model's
+  mistakes; it is not a sandbox: slot code runs with the plugin's whole context, the limit
+  above. The builder preview checks no access scopes, so it registers neither scoped tools nor
+  scoped pages.
 
 ## 5b-2. Channel accounts linked to idaria accounts (#1995, ADR-0225, ADR-0280)
 

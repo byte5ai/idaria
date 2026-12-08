@@ -404,6 +404,11 @@ ctx.log('admin UI mounted at /api/<slug>/admin/ui/');
 `ctx.routes.register(prefix, router)` ist Teil der PluginContext-Surface
 (siehe `pluginContext.ts:74`). Auto-unmount bei `close()`, hot-uninstall-safe.
 
+In einem Plugin **mit** `permissions.access_scopes` gilt das nicht: Dort
+registriert nur Codegen Routen und Tools, je mit Scope. Ein Slot mit
+`ctx.routes.register` / `ctx.tools.register` lehnt Codegen ab
+(`slot_registers_unscoped`); die Seite gehört in `spec.ui_routes`.
+
 #### Der dritte Parameter: `auth` und `body`
 
 ```typescript
@@ -492,7 +497,9 @@ Codegen schreibt `accessScopes.ts` (`TOOL_ACCESS_SCOPES`, nicht von Hand
 damit und lehnt die Aktivierung ab, wenn die Map ein Tool nennt, das das
 Toolkit nicht hat. Seiten mit Scope prüft der generierte Wächter je Aufruf
 über `ctx.accessScopes.routeCallerHolds`; eine Seite liest nur Tools ihres
-Scopes oder ohne Scope.
+Scopes oder ohne Scope. Slots registrieren in so einem Plugin keine Tools und
+Routen selbst (`slot_registers_unscoped`). Die Vorschau prüft keine
+Zugriffsbereiche und registriert Tools und Seiten mit Scope nicht.
 
 > **Richtung der Prüfung:** Das **registrierte Prefix** muss **innerhalb** eines
 > deklarierten Pfads liegen — nicht umgekehrt. `public_paths:

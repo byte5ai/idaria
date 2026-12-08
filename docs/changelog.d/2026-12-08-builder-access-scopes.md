@@ -14,4 +14,6 @@ every request (`403 access.scope_required` otherwise), and a page runs only tool
 scope or none; on a host without `ctx.accessScopes` it registers neither. The boilerplate's type mirror gains
 `accessScopes`, `RouteRegisterOptions.scope` and `ToolRegistrationOptions.accessScope`. The builder
 prompt explains the fields and uses `res.partner` instead of an HR model in its `odoo.client`
-example. The builder preview still registers no routes and ignores tool options (follow-up).
+example. In a plugin with access scopes, codegen refuses a slot that registers a tool or route
+itself (`slot_registers_unscoped`). The builder preview checks no access scopes, so it registers
+neither scoped tools nor scoped pages; they appear in the installed plugin.
