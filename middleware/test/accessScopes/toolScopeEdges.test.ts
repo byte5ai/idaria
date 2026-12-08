@@ -289,18 +289,27 @@ void describe('ADR 0424 §10 — graph capture and the Teams tenant', () => {
     const ingests: Array<{ tailOnly?: boolean; entityRefs: unknown[] }> = [];
     const graph = { ingestTurn: async (t: { tailOnly?: boolean; entityRefs: unknown[] }) => void ingests.push(t) } as never;
     const logger = new SessionLogger(new InMemoryMemoryStore(), graph);
-    const writer = new TurnRecordWriter({ sessionLogger: logger, factExtractor: undefined });
+    const extracted: string[] = [];
+    const factExtractor = { extractAndIngest: async (input: { turnId: string }) => void extracted.push(input.turnId) } as never;
+    // Automatic memory on (ADR-0428): only the scope decides here.
+    const writer = new TurnRecordWriter({ sessionLogger: logger, factExtractor, memoryExtractionAllowed: async () => true });
     const ref = [{ system: 'odoo', model: 'hr.leave', id: 1 }];
     const scopedTurn = createDiscretionTurnState({ initial: label });
     const plainTurn = createDiscretionTurnState({});
     // The writer decides by the state of the turn it writes, not by the scope
     // the write runs in: a deferred write (verifier) can run in another one.
-    await turnContext.run({ turnId: 'other', turnDate: 'd', discretion: plainTurn }, () =>
+    const scopedId = await turnContext.run({ turnId: 'other', turnDate: 'd', discretion: plainTurn }, () =>
       writer.writeRow({ scope: 's1', userMessage: 'q', assistantAnswer: 'a', entityRefs: ref as never }, 'test', scopedTurn),
     );
-    await turnContext.run({ turnId: 'other', turnDate: 'd', discretion: scopedTurn }, () =>
+    const plainId = await turnContext.run({ turnId: 'other', turnDate: 'd', discretion: scopedTurn }, () =>
       writer.writeRow({ scope: 's2', userMessage: 'q', assistantAnswer: 'a', entityRefs: ref as never }, 'test', plainTurn),
     );
+    // No fact is learned from the scoped turn; the plain one is extracted as before.
+    const facts = { userMessage: 'q', assistantAnswer: 'a' };
+    writer.startFactExtraction(scopedId, facts, []);
+    writer.startFactExtraction(plainId, facts, []);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(extracted, [plainId]);
     // A row nobody marked is knowledge as before, whatever scope it is logged in.
     await turnContext.run({ turnId: 't', turnDate: 'd', discretion: scopedTurn }, () =>
       logger.log({ scope: 's3', userMessage: 'q', assistantAnswer: 'a', entityRefs: ref as never }),

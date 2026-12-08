@@ -5885,7 +5885,9 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
   Session-Kontinuität gespeichert (`tailOnly`, keine Entitäten); das entscheidet
   der Writer aus dem Diskretions-Zustand des Turns, den er schreibt
   (`SessionLogEntry.accessScoped`, gesetzt von `TurnRecordWriter` bzw. dem
-  Fast-Path), nicht der Scope, in dem der Schreibvorgang läuft. Eine
+  Fast-Path), nicht der Scope, in dem der Schreibvorgang läuft. Der Writer
+  schreibt einen solchen Turn wie bei ausgeschaltetem Auto-Memory (ADR 0428)
+  als `tailOnly`, und die Faktenextraktion lernt nichts aus ihm. Eine
   Routine-Zustellung mit Scope-Daten (`carriedScopedData`) wird nicht als
   Gesprächskontext (ADR-0279) wiederverwendet: Marker `accessScoped` im
   Web-Chat-Dokument, Spalte `routine_runs.access_scoped` (Routinen-Migration 0014).

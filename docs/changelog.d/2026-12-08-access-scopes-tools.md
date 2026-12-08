@@ -37,7 +37,8 @@ returned keeps the scope. `ctx.accessScopes` is published (the one feature test,
   Teams person the directory no longer lists as active. A workflow run is driven outside the
   agent turn it was started from. A group conversation is never read by one person,
   and Entra ids count only in their GUID form. Whether a written turn is session continuity only
-  is decided from the state of the turn being written. An uploaded plugin that is not a channel
+  is decided from the state of the turn being written, and no fact extraction learns from a
+  scoped turn. An uploaded plugin that is not a channel
   gets the `turnContext` service read-only (no `run*`, no label state) — a control against
   honest over-reach under ADR-0411, not a boundary against plugin code.
 - **Consent view without a database:** the grants view says `access_scopes_unavailable: true` when
