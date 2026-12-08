@@ -241,3 +241,18 @@ export * from './recallQuery.js';
 // ADR 0405 decision 2 — the `tigrisStore` service contract and its not-found
 // check, moved from `@idaria/diagrams` so plugins compile against the SDK.
 export * from './objectStore.js';
+
+// ADR 0420 — an operator process lets an agent write a first private message
+// to a directory person (`operatorDirectSend@1`), inside an operator grant.
+export * from './operatorDirectSend.js';
+
+// ADR 0415 — a plugin tool reads the uploads bound to its turn's conversation
+// (`turnUploads@1`); the bytes never reach a model.
+export * from './turnUploads.js';
+
+// ADR 0416 — mail addresses to people of the kernel's directory
+// (`directoryPeople@1`), a facade in the sense of ADR 0408.
+export * from './directoryPeople.js';
+
+// ADR 0419 — a plugin's Conductor action names the cause of its failure.
+export * from './conductorActionError.js';

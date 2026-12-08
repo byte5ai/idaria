@@ -404,6 +404,20 @@ export type UnretireOutcome = 'unretired' | 'not_found' | 'no_person_owner';
 export declare const BULK_PROMOTION_SERVICE_NAME = "bulkPromotion";
 export declare const BULK_PROMOTION_CAPABILITY = "bulkPromotion@1";
 
+// ===== conductorActionError.d.ts =====
+export type ConductorActionErrorCode =
+'auth_required'
+| 'unreachable'
+| 'refused'
+| 'tool_error';
+export declare const CONDUCTOR_ACTION_ERROR_CODES: readonly ConductorActionErrorCode[];
+export declare const CONDUCTOR_ACTION_ERROR_NAME = "ConductorActionError";
+export declare class ConductorActionError extends Error {
+readonly code: ConductorActionErrorCode;
+constructor(code: ConductorActionErrorCode, message: string);
+}
+export declare function conductorActionErrorCode(err: unknown): ConductorActionErrorCode | undefined;
+
 // ===== conductorApproval.d.ts =====
 export interface ApprovalReminder {
 awaitId: string;
@@ -835,6 +849,52 @@ export declare function normalizeDecisionBatch(req: Pick<DecisionBatchRequest, '
 answers?: unknown;
 model?: unknown;
 }): DecisionBatchResult;
+
+// ===== directoryPeople.d.ts =====
+export declare const DIRECTORY_PEOPLE_SERVICE_NAME = "directoryPeople";
+export declare const DIRECTORY_RESOLVE_MAX_EMAILS = 200;
+export interface DirectoryPersonRef {
+readonly personId: string;
+readonly tenantId: string;
+readonly objectId: string;
+readonly displayName: string;
+}
+export type DirectoryMatchField =
+'mail'
+| 'upn';
+export type DirectoryUnresolvedReason =
+'not_found'
+| 'ambiguous'
+| 'inactive'
+| 'invalid_email';
+export type DirectoryEmailResolution = {
+readonly outcome: 'resolved';
+readonly email: string;
+readonly person: DirectoryPersonRef;
+readonly matchedOn: DirectoryMatchField;
+} | {
+readonly outcome: 'unresolved';
+readonly email: string;
+readonly reason: DirectoryUnresolvedReason;
+};
+export type DirectoryUnavailableCode =
+'not_declared'
+| 'no_directory'
+| 'never_synced'
+| 'invalid_request'
+| 'failed';
+export type DirectoryResolveResult = {
+readonly outcome: 'answered';
+readonly results: readonly DirectoryEmailResolution[];
+readonly syncedAt: string;
+} | {
+readonly outcome: 'unavailable';
+readonly code: DirectoryUnavailableCode;
+readonly message: string;
+};
+export interface DirectoryPeopleService {
+resolveByEmail(emails: readonly string[]): Promise<DirectoryResolveResult>;
+}
 
 // ===== embeddingClient.d.ts =====
 export interface EmbeddingClient {
@@ -1332,6 +1392,10 @@ export * from './agentDirectory.js';
 export * from './batchJobs.js';
 export * from './recallQuery.js';
 export * from './objectStore.js';
+export * from './operatorDirectSend.js';
+export * from './turnUploads.js';
+export * from './directoryPeople.js';
+export * from './conductorActionError.js';
 
 // ===== knowledgeGraph.d.ts =====
 import type { EntityRef } from './entityRef.js';
@@ -2497,6 +2561,106 @@ delete?(key: string): Promise<void>;
 }
 export declare function isNotFound(err: unknown): boolean;
 
+// ===== operatorDirectSend.d.ts =====
+export declare const OPERATOR_DIRECT_SEND_SERVICE_NAME = "operatorDirectSend";
+export declare const OPERATOR_DIRECT_SEND_MAX_TEXT_LENGTH = 4000;
+export declare const OPERATOR_DIRECT_SEND_MAX_IDEMPOTENCY_KEY_LENGTH = 200;
+export interface OperatorDirectSendCorrelation {
+readonly runId?: string;
+readonly stepId?: string;
+readonly purpose?: string;
+}
+export interface OperatorDirectSendRequest {
+readonly agentSlug: string;
+readonly channelType: string;
+readonly personId: string;
+readonly message: {
+readonly text: string;
+};
+readonly idempotencyKey: string;
+readonly dryRun?: boolean;
+readonly correlation?: OperatorDirectSendCorrelation;
+}
+export type OperatorDirectSendRefusalCode =
+'not_granted'
+| 'agent_not_allowed'
+| 'recipient_not_allowed'
+| 'no_identity'
+| 'in_model_turn'
+| 'invalid_request'
+| 'idempotency_conflict'
+| 'unavailable';
+export type OperatorDirectSendDeferralCode =
+'outside_window'
+| 'daily_limit';
+export type OperatorDirectSendUnreachableCode =
+'person_not_found'
+| 'person_inactive'
+| 'user_not_found'
+| 'app_not_installed'
+| 'blocked'
+| 'channel_error';
+export type OperatorDirectSendOutcome = {
+readonly outcome: 'delivered';
+readonly messageId?: string;
+readonly conversationId?: string;
+readonly deliveredAt: string;
+readonly replayed: boolean;
+}
+| {
+readonly outcome: 'would_deliver';
+} | {
+readonly outcome: 'deferred';
+readonly code: OperatorDirectSendDeferralCode;
+readonly notBefore: string;
+readonly message: string;
+} | {
+readonly outcome: 'refused';
+readonly code: OperatorDirectSendRefusalCode;
+readonly message: string;
+} | {
+readonly outcome: 'unreachable';
+readonly code: OperatorDirectSendUnreachableCode;
+readonly message: string;
+};
+export type OperatorDirectSendWeekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export interface OperatorDirectSendWindow {
+readonly timezone: string;
+readonly weekdays: readonly OperatorDirectSendWeekday[];
+readonly from: string;
+readonly until: string;
+}
+export type OperatorDirectSendRecipients =
+{
+readonly mode: 'list';
+readonly personIds: readonly string[];
+}
+| {
+readonly mode: 'directory';
+};
+export interface OperatorDirectSendPolicy {
+readonly channelTypes: readonly string[];
+readonly agentSlugs: readonly string[];
+readonly recipients: OperatorDirectSendRecipients;
+readonly dailyLimitPerRecipient: number;
+readonly window: OperatorDirectSendWindow;
+}
+export interface OperatorDirectSendRecord {
+readonly id: string;
+readonly agentSlug: string;
+readonly channelType: string;
+readonly personId: string;
+readonly at: string;
+readonly outcome: 'delivered' | 'deferred' | 'refused' | 'unreachable';
+readonly code?: OperatorDirectSendDeferralCode | OperatorDirectSendRefusalCode | OperatorDirectSendUnreachableCode;
+readonly messageId?: string;
+readonly correlation?: OperatorDirectSendCorrelation;
+}
+export interface OperatorDirectSendService {
+send(request: OperatorDirectSendRequest): Promise<OperatorDirectSendOutcome>;
+policy(): Promise<OperatorDirectSendPolicy | undefined>;
+}
+
 // ===== palaiaExcerpt.d.ts =====
 import type { EntryType, MemorableKind } from './knowledgeGraph.js';
 export interface PalaiaExcerpt {
@@ -2677,6 +2841,7 @@ readonly kind: string;
 readonly id: string;
 readonly displayName?: string;
 };
+readonly replyToMessageId?: string;
 }
 export type NativeToolAttachmentSink = () => NativeToolAttachment[] | undefined;
 export interface NativeToolAttachment {
@@ -4280,6 +4445,50 @@ readonly receipt: PrivacyReceipt;
 }
 export interface TurnReceiptStore {
 record(entry: TurnReceiptRecordInput): Promise<void>;
+}
+
+// ===== turnUploads.d.ts =====
+export declare const TURN_UPLOADS_SERVICE_NAME = "turnUploads";
+export declare const TURN_UPLOAD_MAX_BYTES: number;
+export interface TurnUpload {
+readonly uploadId: string;
+readonly fileName: string;
+readonly mediaType: string;
+readonly sizeBytes: number;
+readonly uploadedAt: string;
+readonly inCurrentTurn: boolean;
+readonly replyToMessageId?: string;
+}
+export type TurnUploadReadFailure =
+'not_found'
+| 'too_large'
+| 'media_type_not_declared'
+| 'media_type_mismatch'
+| 'not_permitted'
+| 'unavailable';
+export type TurnUploadReadResult = {
+readonly ok: true;
+readonly upload: TurnUpload;
+readonly bytes: Uint8Array;
+readonly sha256: string;
+} | {
+readonly ok: false;
+readonly reason: TurnUploadReadFailure;
+};
+export type TurnUploadReleaseReason =
+'delivered'
+| 'discarded';
+export type TurnUploadReleaseResult =
+{
+readonly ok: true;
+} | {
+readonly ok: false;
+readonly reason: 'not_found' | 'not_permitted' | 'unavailable';
+};
+export interface TurnUploadsService {
+list(): Promise<readonly TurnUpload[]>;
+read(uploadId: string): Promise<TurnUploadReadResult>;
+release(uploadId: string, reason: TurnUploadReleaseReason): Promise<TurnUploadReleaseResult>;
 }
 
 // ===== writeCapabilities.d.ts =====
