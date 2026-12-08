@@ -127,9 +127,9 @@ labels of the current conversation, not labels from recall.** In detail:
      reports.
    - The people egress of the member's own message checks the room as before.
    - A consulted member writes no memory through the kernel's `memory` tool (ADR-0018).
-     Whatever its run stores all the same (a process or note through a plugin's
-     `processMemory@1` / `memoryStore@1`, a memorable, a trigger's seed) keeps the dropped
-     labels as well: they travel as `keptLabels` on the consultation scope into the run's
+     Whatever its run stores with labels all the same (a process through a plugin's
+     `processMemory@1`, a note of the labelled memory store, a memorable, a trigger's seed)
+     keeps the dropped labels as well: they travel as `keptLabels` on the consultation scope into the run's
      `DiscretionTurnState`, and every path that stores labels takes `labelsToKeep` (the
      turn's labels plus these). The egress checks of the run do not see them. So a later
      turn that reuses what the member stored is checked as strictly as before.
@@ -244,4 +244,6 @@ to any other egress, and it is no precedent for dropping labels elsewhere.
   `guardIntegrationEgress` in `.../discretion/toolFlow.ts`.
 - Tests: `middleware/test/consultation/consultationBroker.test.ts` ("ADR-0431: a member that can
   write starts with this conversation's labels"), `middleware/test/discretion/toolEffects.test.ts`
-  (`pluginMayWrite`), `middleware/test/discretion/keptLabels.test.ts` (what the member stores).
+  (`pluginMayWrite`), `middleware/test/discretion/keptLabels.test.ts` (what the member stores),
+  `middleware/test/consultation/consultationEnvelope.test.ts` ("ADR-0431 …", the scope's kept
+  labels reach the member run's state).
