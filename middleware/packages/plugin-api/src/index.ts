@@ -264,3 +264,5 @@ export * from './workflowActionResult.js';
 // the kernel checks it at routes and tool calls. Declaration reader, the
 // caller of a route, the fail-closed helpers and `ctx.accessScopes`.
 export * from './accessScopes.js';
+// ADR-0423 — a capability the kernel runs only as a Conductor action step.
+export * from './conductorOnly.js';

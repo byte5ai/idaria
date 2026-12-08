@@ -184,6 +184,7 @@ import {
   setTeamRoomAccess,
   speakerFor,
   speakerOf,
+  logConductorOnlyRefusal,
 } from '@idaria/orchestrator';
 import type {
   ConfigStore as MultiOrchestratorConfigStore,
@@ -2384,10 +2385,21 @@ async function main(): Promise<void> {
     return standard?.isToolGranted(toolId, owner) === true;
   };
   serviceRegistry.provide('agentToolInvoker', {
-    invoke: (toolId: string, input: unknown): Promise<string | undefined> =>
-      standardOrchestratorGrants(toolId)
+    invoke: (toolId: string, input: unknown): Promise<string | undefined> => {
+      // ADR-0423 — a workflow step is no canvas action: answered as an
+      // unknown id (the registry does not hand it out), and logged.
+      if (nativeToolRegistry.isConductorOnly(toolId)) {
+        logConductorOnlyRefusal({
+          tool: toolId,
+          owner: nativeToolRegistry.getAction(toolId)?.agentId,
+          route: 'canvas_action',
+        });
+        return Promise.resolve(undefined);
+      }
+      return standardOrchestratorGrants(toolId)
         ? invokePluginTool(nativeToolRegistry, toolId, input)
-        : Promise.resolve(undefined),
+        : Promise.resolve(undefined);
+    },
     hasStream: (): boolean => false,
     invokeStream: (): AsyncGenerator<string> => (async function* () {})(),
   });
@@ -7109,14 +7121,20 @@ async function main(): Promise<void> {
             : // S3c — only what `listActions` offers: a plugin tool that declares
               // `deterministic_action: true`. Any other id runs nothing.
               // ADR 0417 — the handler's `structured` result travels with its text.
-              deterministicActionRegistry.has(toolId)
-              ? invokePluginToolResult(nativeToolRegistry, toolId, input)
+              // ADR-0423 — and only the tool of the plugin that declared the
+              // action: another plugin's tool of the same name runs nothing.
+              // `getAction` is the one lookup that finds a `conductor_only`
+              // tool; its handler runs only inside this step's action scope.
+              deterministicActionRegistry.has(toolId) &&
+                nativeToolRegistry.getAction(toolId)?.agentId === deterministicActionRegistry.declaringPlugin(toolId)
+              ? invokePluginToolResult({ get: (name) => nativeToolRegistry.getAction(name) }, toolId, input)
               : Promise.resolve(undefined),
+      declaringPluginOf: (toolId) => deterministicActionRegistry.declaringPlugin(toolId),
       actionOutputSchema: (toolId) => deterministicActionRegistry.outputSchema(toolId),
       listActions: async () => [
         WEBHOOK_POST_ACTION_ID,
         ...deterministicActionRegistry.list().map((id) => {
-          const requiredInputs = nativeToolRegistry.get(id)?.spec?.input_schema.required;
+          const requiredInputs = nativeToolRegistry.getAction(id)?.spec?.input_schema.required;
           const outputSchema = deterministicActionRegistry.outputSchema(id);
           return requiredInputs?.length || outputSchema
             ? { id, ...(requiredInputs?.length ? { requiredInputs } : {}), ...(outputSchema ? { outputSchema } : {}) }
@@ -7993,6 +8011,15 @@ async function main(): Promise<void> {
     });
     packageUploadService = new PackageUploadService({
       store: uploadedPackageStore,
+      // ADR-0423 — the agents a `removes_conductor_only` update would hand the tools.
+      agentsHoldingPlugin: async (pluginId) => {
+        const snapshot = await agentPluginBindingStore()?.loadSnapshot();
+        if (!snapshot) return [];
+        const holders = new Set(
+          snapshot.agentPlugins.filter((row) => row.enabled && row.pluginId === pluginId).map((row) => row.agentId),
+        );
+        return snapshot.agents.filter((agent) => holders.has(agent.id)).map((agent) => agent.slug);
+      },
       // ADR-0407 — an update prunes the kernel-capability grants it no longer declares.
       kernelCapabilityGrantStore,
       // ADR 0424 — and the access-scope bindings of scopes it does not keep.

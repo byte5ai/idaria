@@ -13,7 +13,7 @@ import {
 import type { SemanticAnswer } from '@idaria/channel-sdk';
 import type { JsonObject, JsonValue, Step } from '@idaria/conductor-core';
 
-import { runInConductorAction } from './actionScope.js';
+import { openConductorAction } from './actionScope.js';
 import { renderActionInput, renderAgentPrompt, renderAgentRef } from './runInterpolation.js';
 import type { ConductorSayOutcome, ConductorSayService } from './sayService.js';
 import type { ActionInvocationOutput, StepEffects, StepExecution, StepMeta } from './stepEffects.js';
@@ -93,6 +93,8 @@ export interface RealStepEffectsDeps {
   defaultChannelBotKey?: DefaultChannelBotKey;
   /** invoke a deterministic-action / connector tool by id (a plugin-registered tool). */
   invokeAction?: (toolId: string, input: unknown) => Promise<ActionInvocationOutput | undefined>;
+  /** ADR-0423 — the plugin whose manifest declares an action id (the action scope carries it). */
+  declaringPluginOf?: (toolId: string) => string | undefined;
   /** ADR 0417 — the result schema an action's capability declares (`output_schema`),
    *  `undefined` when it declares none. Absent: no action has a typed result. */
   actionOutputSchema?: (toolId: string) => string | undefined;
@@ -318,12 +320,22 @@ export class RealStepEffects implements StepEffects {
     const input = renderActionInput(step.input ?? {}, context);
     this.deps.log?.(`[conductor] action step '${step.id}' → tool '${toolId}' (run ${meta.runId})`);
     // ADR-0420 — kernel services the action calls read run and step from here.
+    // ADR-0423 — and the gate of a `conductor_only` tool the action id and the
+    // declaring plugin. The scope ends when the step settles, timeout included.
     const invoke = this.deps.invokeAction;
-    const out = await withTimeout(
-      runInConductorAction({ runId: meta.runId, stepId: step.id }, () => invoke(toolId, input)),
-      this.stepTimeoutMs,
-      `action step '${step.id}'`,
-    );
+    const declaringPluginId = this.deps.declaringPluginOf?.(toolId);
+    const action = openConductorAction({
+      runId: meta.runId,
+      stepId: step.id,
+      actionId: toolId,
+      ...(declaringPluginId !== undefined ? { declaringPluginId } : {}),
+    });
+    let out: Awaited<ReturnType<typeof invoke>>;
+    try {
+      out = await withTimeout(action.run(() => invoke(toolId, input)), this.stepTimeoutMs, `action step '${step.id}'`);
+    } finally {
+      action.end();
+    }
     if (out === undefined) {
       throw new ActionUnavailableError(`action '${toolId}' is not registered or returned nothing`);
     }

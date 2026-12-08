@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promises as fs } from 'node:fs';
+import { readConductorOnlyDeclarations } from '@idaria/plugin-api';
 
 import { createPluginContext } from '../platform/pluginContext.js';
 import { MIGRATION_TIMEOUT_MS, readSqlGrant, runDeclaredSqlBoot, withTimeout } from './pluginSqlBoot.js';
@@ -220,6 +221,19 @@ export interface ToolPluginRuntimeDeps {
 }
 
 
+/**
+ * ADR-0423 — refuse a plugin whose manifest declares `conductor_only` in a
+ * way the kernel cannot enforce (not a boolean, without
+ * `deterministic_action: true`, with `canvas_output: true`). The message names
+ * the capability, where the operator sees it.
+ */
+export function assertConductorOnlyDeclarations(agentId: string, manifest: unknown): void {
+  const { errors } = readConductorOnlyDeclarations(manifest);
+  if (errors.length > 0) {
+    throw new Error(`tool-runtime: cannot activate '${agentId}' — ${errors.join('; ')} (ADR-0423)`);
+  }
+}
+
 export class ToolPluginRuntime {
   private readonly active = new Map<string, ActiveEntry>();
 
@@ -389,6 +403,9 @@ export class ToolPluginRuntime {
       throw new Error(`tool-runtime: ${agentId} not in plugin catalog`);
     }
     assertStartable(catalogEntry.plugin);
+    // ADR-0423 — an invalid `conductor_only` declaration would otherwise be
+    // dropped, which drops a restriction: refuse the activation instead.
+    assertConductorOnlyDeclarations(agentId, catalogEntry.manifest);
     // OB-29-5 — a builder-reference plugin (now a capability plugin, spec
     // 2042 §5.10) is a read_reference pattern source only; it never runs.
     if (catalogEntry.plugin.is_reference_only === true) {

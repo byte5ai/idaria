@@ -456,6 +456,7 @@ import {
   type TurnContextValue,
   type GraphReadScope,
 } from './turnContext.js';
+import { outsideConductorAction, outsideConductorActionGenerator } from './conductorActionScope.js';
 import {
   crossScopeRecallRefused,
   guardContextRecall,
@@ -5409,6 +5410,12 @@ export class Orchestrator {
    * `runTurn()` directly.
    */
   async chat(input: ChatTurnInput): Promise<SemanticAnswer> {
+    // ADR-0423 — a turn entry clears the Conductor action scope: a turn a
+    // plugin starts from inside its action step runs without it.
+    return outsideConductorAction(() => this.chatOutsideAction(input));
+  }
+
+  private async chatOutsideAction(input: ChatTurnInput): Promise<SemanticAnswer> {
     const turn = await this.runTurn(input);
     // ADR-0404 — a throw while the answer is prepared for delivery reaches the
     // channel branded as well; the turn itself already ended.
@@ -8553,7 +8560,12 @@ export class Orchestrator {
    * (or `error`) event — callers should not expect further events after
    * either. Session-logging + EntityRef capture work identically to `chat`.
    */
-  async *chatStream(
+  chatStream(input: ChatTurnInput, observer?: AskObserver): AsyncGenerator<ChatStreamEvent> {
+    // ADR-0423 — as `chat`: the turn runs outside every action step.
+    return outsideConductorActionGenerator(() => this.chatStreamOutsideAction(input, observer));
+  }
+
+  private async *chatStreamOutsideAction(
     input: ChatTurnInput,
     observer?: AskObserver,
   ): AsyncGenerator<ChatStreamEvent> {

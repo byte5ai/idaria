@@ -31,9 +31,12 @@ import {
  * unchanged; callers that need to tell it apart match on `name`.
  */
 export class ToolInvokePermissionError extends Error {
-  constructor(message: string) {
+  /** ADR-0423 — `conductor_only` when the tool runs only as a workflow action step. */
+  readonly code?: string;
+  constructor(message: string, code?: string) {
     super(message);
     this.name = 'ToolInvokePermissionError';
+    if (code !== undefined) this.code = code;
   }
 }
 

@@ -187,7 +187,8 @@ export {
   type ToolsAccessor,
   type UiRoutesAccessor,
 } from '@idaria/plugin-api';
-import { nativeToolResultText } from '@idaria/plugin-api';
+import { CONDUCTOR_ONLY_REFUSAL_CODE, nativeToolResultText, readConductorOnlyDeclarations } from '@idaria/plugin-api';
+import { logConductorOnlyRefusal } from '@idaria/orchestrator';
 import {
   ToolInvokePermissionError,
   createToolInvokeGate,
@@ -772,6 +773,14 @@ export function createPluginContext(
   // still free (the kernel registers its own tools only when the first agent
   // is built). Only a bundled module registers one, by design (`memory`).
   const bundled = catalogEntry?.origin === 'bundled';
+  // ADR-0423 — the capabilities this plugin's INSTALLED manifest declares
+  // `conductor_only`. Read before `activate()`; the plugin cannot switch it.
+  // An invalid declaration already failed the activation (toolPluginRuntime).
+  const conductorOnlyIds: ReadonlySet<string> = new Set(
+    readConductorOnlyDeclarations(catalogEntry?.manifest).ids,
+  );
+  const conductorOnlyFlag = (name: string): { conductorOnly?: true } =>
+    conductorOnlyIds.has(name) ? { conductorOnly: true } : {};
 
   // Tools accessor: funnel plugin-contributed tool registrations into the
   // kernel's NativeToolRegistry. Plugin captures the returned dispose handle
@@ -826,6 +835,8 @@ export function createPluginContext(
         ...(options?.isAvailable !== undefined
           ? { isAvailable: options.isAvailable }
           : {}),
+        // ADR-0423 — stamped from the manifest, on both registration calls.
+        ...conductorOnlyFlag(spec.name),
       });
       // ADR 0413 — a system module's model-facing tool can be granted to no
       // agent; name it once it is registered.
@@ -874,9 +885,25 @@ export function createPluginContext(
         ...(options?.isAvailable !== undefined
           ? { isAvailable: options.isAvailable }
           : {}),
+        // ADR-0423 — stamped from the manifest, on both registration calls.
+        ...conductorOnlyFlag(name),
       });
     },
     async invoke(name, input, options) {
+      // ADR-0423 — a workflow step is never a `tools.invoke` target: ahead of
+      // the grant check, for the owning plugin too, inside an action step too.
+      if (isConductorOnlyTool(opts.nativeToolRegistry, name)) {
+        logConductorOnlyRefusal({
+          tool: name,
+          owner: opts.nativeToolRegistry.getAction?.(name)?.agentId,
+          route: 'tools_invoke',
+          caller: agentId,
+        });
+        throw new ToolInvokePermissionError(
+          `tools.invoke: plugin '${agentId}' may not invoke '${name}' — it runs only as a workflow action step`,
+          CONDUCTOR_ONLY_REFUSAL_CODE,
+        );
+      }
       // ADR-0393 — who may name an agent is decided before any tool is looked
       // at, `memory` included.
       toolInvokeGate.assertMayNameAgent(name, options?.agentId);
@@ -2510,4 +2537,12 @@ function createScratchAccessor(agentId: string): ScratchDirAccessor {
       return dir;
     },
   };
+}
+
+/**
+ * ADR-0423 — is `name` a `conductor_only` tool? Asked of the kernel's registry;
+ * a registry without the question (a test double) has none.
+ */
+function isConductorOnlyTool(registry: Partial<Pick<NativeToolRegistry, 'isConductorOnly'>>, name: string): boolean {
+  return typeof registry.isConductorOnly === 'function' && registry.isConductorOnly(name);
 }
