@@ -84,9 +84,12 @@ void describe('ADR 0424 — verification labels reach the later passes of a requ
 
   void it('the orchestrator keeps the pass\'s verification context, keyed on the caller\'s input', async () => {
     const { orchestrator, input } = await labelsSeenInPass(undefined);
-    const context = orchestrator.verificationContextFor(input as never);
+    const context = orchestrator.takeVerificationContext(input as never);
     assert.ok(context, 'a context exists for the pass');
     assert.ok(context.discretion, 'with the pass\'s label state');
-    assert.equal(orchestrator.verificationContextFor({ userMessage: 'other' } as never), undefined);
+    assert.equal(context.turn.agentSlug, orchestrator.agentId);
+    assert.equal(typeof context.turn.turnId, 'string');
+    assert.equal(orchestrator.takeVerificationContext(input as never), undefined, 'handed out once');
+    assert.equal(orchestrator.takeVerificationContext({ userMessage: 'other' } as never), undefined);
   });
 });

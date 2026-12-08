@@ -7,6 +7,7 @@ import type {
   OdooRecordRef,
 } from './claimTypes.js';
 import { SOFT_ANCHOR_REF_FIELDS, hasOdooRecordAnchor } from './claimTypes.js';
+import { scopedReading, type ScopedReading } from './scopedReading.js';
 import { matchesRecord, type RecordHandle } from './entityHandle.js';
 import {
   claimNamesPeriod,
@@ -82,25 +83,6 @@ export interface CheckContext {
    * models are not read, and a claim that needs them stays unverified.
    */
   readonly hrReader?: OdooReader;
-}
-
-/** ADR 0424 — models whose records are HR data: read only through `hrReader`. */
-export function isHrRecordModel(model: string): boolean {
-  return model.startsWith('hr.') || model.startsWith('resource.');
-}
-
-/** An HR read without a reader for it. */
-class HrRecordsUnavailableError extends Error {
-  constructor() {
-    super('hr records need the access scope of the asking people');
-    this.name = 'HrRecordsUnavailableError';
-  }
-}
-
-/** The reader of one check, and whether it read HR records. */
-interface ScopedReading {
-  readonly reader: OdooReader | undefined;
-  hr: boolean;
 }
 
 export interface DeterministicCheckerOptions {
@@ -213,25 +195,7 @@ export class DeterministicChecker {
    */
   private async scoped<T extends ClaimVerdict>(ctx: CheckContext, run: () => Promise<T>): Promise<T> {
     if (this.readings.getStore()) return run();
-    const base = this.odoo;
-    const hr = ctx.hrReader;
-    const reading: ScopedReading = {
-      reader:
-        base || hr
-          ? {
-              execute: async (req) => {
-                if (isHrRecordModel(req.model)) {
-                  reading.hr = true;
-                  if (!hr) throw new HrRecordsUnavailableError();
-                  return hr.execute(req);
-                }
-                if (!base) throw new Error('no odoo reader configured');
-                return base.execute(req);
-              },
-            }
-          : undefined,
-      hr: false,
-    };
+    const reading = scopedReading(this.odoo, ctx.hrReader);
     const verdict = await this.readings.run(reading, run);
     return reading.hr && verdict.status === 'contradicted' ? { ...verdict, scoped: true } : verdict;
   }

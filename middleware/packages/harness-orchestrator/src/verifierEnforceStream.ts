@@ -208,7 +208,7 @@ async function streamRetry(
         return { ...deliver(host, runId, input, first, 0), useRetry: false };
       }
       const second =
-        (await host.judge.verdictFor(runId, input, done, egress)) ?? privacyShieldVerdict();
+        (await host.judge.verdictFor(runId, input, done, egress, retryInput)) ?? privacyShieldVerdict();
       return {
         ...deliver(host, runId, input, second, 1, mergeBadges(first, second)),
         useRetry: true,

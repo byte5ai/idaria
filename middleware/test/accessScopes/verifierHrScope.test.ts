@@ -13,6 +13,8 @@ import type { ChatStreamEvent } from '../../packages/harness-channel-sdk/src/cha
 import type { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import { VerifierService } from '../../packages/harness-orchestrator/src/verifierService.js';
 import { addTurnLabels } from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
+import { createVerifierHarness } from '../_helpers/verifierServiceHarness.js';
+import { approved, blocked } from '../_helpers/verifierVerdictFixtures.js';
 
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import {
@@ -22,6 +24,7 @@ import {
 } from '../../packages/harness-orchestrator/src/toolAccessScope.js';
 import { createDiscretionTurnState } from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
 import { ToolReplayLedger } from '../../packages/harness-orchestrator/src/toolReplayLedger.js';
+import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
 import {
   HR_RECORDS_TOOL,
   ScopedReadUnavailableError,
@@ -139,6 +142,7 @@ function registryWithHrTool(calls: unknown[]): NativeToolRegistry {
     accessScope: 'hr.records',
     spec: { name: HR_RECORDS_TOOL, description: 'hr', input_schema: { type: 'object', properties: {} } },
     handler: async (input: unknown) => {
+      seenTurn.push(turnContext.current()?.turnId);
       calls.push(input);
       return JSON.stringify(LEAVES);
     },
@@ -150,8 +154,11 @@ function context(): VerificationContext {
   return {
     audience: { kind: 'readers', readers: async () => [{ principal: 'user:erika.mustermann@example.test' }] },
     discretion: createDiscretionTurnState({}),
+    turn: { turnId: 'turn-1', agentSlug: 'hr', turnDate: '2026-12-08' },
   };
 }
+
+const seenTurn: unknown[] = [];
 
 const leaveQuery = { model: 'hr.leave', method: 'search_read', positionalArgs: [[]], kwargs: { fields: ['number_of_days'] } };
 
@@ -166,6 +173,34 @@ describe('ADR 0424 — the kernel reads HR records for the verifier through the 
     assert.deepEqual(rows, LEAVES);
     assert.deepEqual(calls, [{ model: 'hr.leave', method: 'search_read', positional_args: [[]], kwargs: { fields: ['number_of_days'] } }]);
     assert.deepEqual(accessScopeLabels(labelsOf(ctx)).labels, [{ kind: 'access_scope', plugin: HR_PLUGIN, scope: 'hr.records' }]);
+  });
+
+  it('runs the read in the checked pass\'s turn (id, agent, clock)', async () => {
+    setToolAccessAuthority(authority(true));
+    seenTurn.length = 0;
+    await runInVerificationContext(context(), () => scopedHrReader(registryWithHrTool([])).execute(leaveQuery));
+    assert.deepEqual(seenTurn, ['turn-1']);
+  });
+
+  it('reads nothing from a tool under that name that is not the HR plugin\'s scoped one', async () => {
+    setToolAccessAuthority(authority(true));
+    for (const registration of [
+      { agentId: '@acme/other', accessScope: 'hr.records' },
+      { agentId: HR_PLUGIN },
+      { agentId: HR_PLUGIN, accessScope: 'hr.absences' },
+    ]) {
+      const registry = new NativeToolRegistry();
+      registry.register(HR_RECORDS_TOOL, {
+        ...registration,
+        spec: { name: HR_RECORDS_TOOL, description: 'hr', input_schema: { type: 'object', properties: {} } },
+        handler: async () => JSON.stringify(LEAVES),
+      } as never);
+      await assert.rejects(
+        runInVerificationContext(context(), () => scopedHrReader(registry).execute(leaveQuery)),
+        (err: unknown) => err instanceof ScopedReadUnavailableError && err.reason === 'no_tool',
+        JSON.stringify(registration),
+      );
+    }
   });
 
   it('reads nothing when a reader lacks the scope', async () => {
@@ -229,7 +264,7 @@ describe('ADR 0424 — VerifierService hands HR records to the pipeline only for
     const orchestrator = {
       agentId: 'hr',
       offeredToolNames: () => new Set(opts.offered),
-      verificationContextFor: () => (opts.withContext ? ctx : undefined),
+      takeVerificationContext: () => (opts.withContext ? ctx : undefined),
       scopedHrReader: () => reader,
       keepVerificationLabels: (_input: unknown, labels: unknown) => void kept.push(labels),
       async *chatStream(): AsyncGenerator<ChatStreamEvent> {
@@ -266,5 +301,42 @@ describe('ADR 0424 — VerifierService hands HR records to the pipeline only for
   it('passes none without a known pass', async () => {
     const { seen } = await run({ offered: [HR_RECORDS_TOOL], withContext: false });
     assert.equal(seen[0]?.hrReader, undefined);
+  });
+});
+
+describe('ADR 0424 — each pass is verified under its own context', () => {
+  const ANSWER = 'Der Umsatz beträgt 1.234,56 €.';
+  it('chat: the correction retry is verified under the retry pass\'s context', async () => {
+    const h = createVerifierHarness({
+      mode: 'enforce',
+      verificationContexts: true,
+      results: [
+        { answer: ANSWER, toolCalls: 1, iterations: 1, turnId: 't1' },
+        { answer: 'Der Umsatz beträgt 4.100.000 €.', toolCalls: 1, iterations: 1, turnId: 't2' },
+      ],
+      verdicts: [blocked(), approved()],
+    });
+    await h.service.chat({ userMessage: 'Umsatz?', sessionScope: 's' });
+    assert.equal(h.runTurnInputs.length, 2, 'the retry ran');
+    assert.equal(h.takenContexts.length, 2);
+    assert.equal(h.takenContexts[0], h.runTurnInputs[0]);
+    assert.equal(h.takenContexts[1], h.runTurnInputs[1], 'the retry\'s own input, not the first');
+  });
+
+  it('stream: the correction retry is verified under the retry pass\'s context', async () => {
+    const h = createVerifierHarness({
+      mode: 'enforce',
+      verificationContexts: true,
+      streams: [
+        [{ type: 'done', answer: ANSWER, toolCalls: 1, iterations: 1 }],
+        [{ type: 'done', answer: 'Der Umsatz beträgt 4.100.000 €.', toolCalls: 1, iterations: 1 }],
+      ],
+      verdicts: [blocked(), approved()],
+    });
+    await h.stream({ userMessage: 'Umsatz?', sessionScope: 's' });
+    assert.equal(h.streamCalls.length, 2, 'the retry ran');
+    assert.equal(h.takenContexts.length, 2);
+    assert.equal(h.takenContexts[0], h.streamCalls[0]!.input);
+    assert.equal(h.takenContexts[1], h.streamCalls[1]!.input);
   });
 });

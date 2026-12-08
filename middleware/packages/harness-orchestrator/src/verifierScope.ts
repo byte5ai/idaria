@@ -21,18 +21,27 @@ import type { CallAudience } from './callAudience.js';
 import type { DiscretionTurnState } from './discretion/turnLabels.js';
 import type { NativeToolRegistry } from './nativeToolRegistry.js';
 import { ACCESS_SCOPE_TOOL_REFUSAL, runWithCallAudience } from './toolAccessScope.js';
-import { turnContext } from './turnContext.js';
+import { turnContext, type TurnContextValue } from './turnContext.js';
 import { EMPTY_LABEL_SET, type LabelSet } from './discretion/labels.js';
 
 /** What one pass leaves for its verification. Kernel only. */
 export interface VerificationContext {
   readonly audience: CallAudience;
   readonly discretion: DiscretionTurnState | undefined;
+  /** The pass's own turn fields: its id, agent and clock (ADR 0424 §12,
+   *  ADR-0350), so what a scoped tool does in the verification is the pass's. */
+  readonly turn: Pick<TurnContextValue, 'turnId' | 'agentSlug' | 'turnDate' | 'turnStartedAt' | 'turnTimeZone'>;
 }
 
 /** The HR plugin's tool for HR records, registered with `accessScope:
  *  'hr.records'` (idaria-agent-odoo-hr ≥ 0.6.0). */
 export const HR_RECORDS_TOOL = 'odoo_hr_execute';
+
+/** The plugin that registers {@link HR_RECORDS_TOOL}, and its scope. The
+ *  verifier names one plugin on purpose: it checks Odoo HR figures, and these
+ *  come from that plugin's tool alone (ADR 0424, coupling noted in the PR). */
+export const HR_RECORDS_PLUGIN = '@idaria/agent-odoo-hr';
+export const HR_RECORDS_SCOPE = 'hr.records';
 
 /** The shape the verifier's Odoo reader takes (`@idaria/verifier` `OdooReader`). */
 export interface ScopedOdooReader {
@@ -54,16 +63,13 @@ export class ScopedReadUnavailableError extends Error {
 
 /**
  * Runs `fn` for the audience of the verified pass, with the pass's label
- * state in scope. The turn scope carries the label state only; the ids are
- * placeholders (no tool here audits under them).
+ * state, turn id, agent and clock in scope.
  */
 export function runInVerificationContext<T>(context: VerificationContext, fn: () => Promise<T>): Promise<T> {
   return runWithCallAudience(context.audience, () =>
     turnContext.run(
       {
-        turnId: '',
-        turnIdIsPlaceholder: true,
-        turnDate: new Date().toISOString().slice(0, 10),
+        ...context.turn,
         ...(context.discretion ? { discretion: context.discretion } : {}),
       },
       fn,
@@ -91,8 +97,14 @@ export function accessScopeLabels(labels: LabelSet): LabelSet {
 export function scopedHrReader(registry: NativeToolRegistry): ScopedOdooReader {
   return {
     async execute(req) {
-      const handler = registry.get(HR_RECORDS_TOOL)?.handler;
-      if (!handler) throw new ScopedReadUnavailableError('no_tool');
+      // Only the HR plugin's tool, and only as it registered with its scope:
+      // the scope check is what makes this read the readers' own. Anything
+      // else under the name is no source here.
+      const entry = registry.get(HR_RECORDS_TOOL);
+      const handler = entry?.handler;
+      if (!handler || entry.agentId !== HR_RECORDS_PLUGIN || entry.accessScope !== HR_RECORDS_SCOPE) {
+        throw new ScopedReadUnavailableError('no_tool');
+      }
       const raw = await handler({
         model: req.model,
         method: req.method,

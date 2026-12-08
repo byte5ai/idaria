@@ -2363,6 +2363,23 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   again, and the bindings decide. An Entra **account** (as originator or as administrator) is
   judged by the account's status and the allow-list, as the session gate judges it; a person
   deprovisioned in the directory keeps an active account until it is disabled.
+- **The verifier reads scoped data on behalf of the checked turn.** The verifier checks an
+  answer after the agent turn ended, as kernel code. It reads HR records (`hr.*`,
+  `resource.*`) only through the HR plugin's tool `odoo_hr_execute`, and only when the registry
+  holds that name as `@idaria/agent-odoo-hr`'s tool registered with `hr.records`: through the
+  handler the registry hands out, so the same check point (`scopedToolHandler`) decides as for
+  the agent's own call. The orchestrator keeps each pass's audience, label state, turn id, agent
+  and clock (`takeVerificationContext`, handed out once, keyed on the pass's input); the
+  verification of that pass, a correction retry included, runs under them, so the readers of
+  that pass decide and the read labels that pass, and later passes of the request start with
+  the label. The verifier reads HR records only when the checked agent holds the tool itself.
+  Without the tool, the scope or a known pass nothing is read and the claim stays unverified;
+  every other consumer of `odoo.client`, the verifier included, gets no HR records from the
+  integration. A contradiction that rests on an HR read keeps its values in the verdict only:
+  `verifier_contradictions` stores no claim text, claimed value, found value or detail for it.
+  Known gap: in shadow mode and without a re-entry ledger the pass's turn row is written before
+  the verification, so a label the verification adds does not reach that row; the verdict
+  there produces no output. The ADR placement of this kernel call after the turn is pending.
 - **Residual limit (ADR-0411).** The turn's label set lives in the turn scope, not in the
   kernel's record of the agent turn. Through the published service, kernel code, bundled
   modules and channel plugins open a turn scope; other installed plugins do not. Moving the

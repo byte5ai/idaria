@@ -5910,9 +5910,12 @@ export class Orchestrator {
 
   /** The continuation a held turn handed over, once. See
    *  {@link markPrivacyFinalizeHeld}. */
-  /** ADR 0424 — the verification context of the pass `input` started (kernel only). */
-  verificationContextFor(input: ChatTurnInput): VerificationContext | undefined {
-    return this.verificationContexts.get(input);
+  /** ADR 0424 — the verification context of the pass `input` started, handed
+   *  out once: a later pass of the same input records its own (kernel only). */
+  takeVerificationContext(input: ChatTurnInput): VerificationContext | undefined {
+    const context = this.verificationContexts.get(input);
+    this.verificationContexts.delete(input);
+    return context;
   }
 
   /** ADR 0424 — HR records through the HR plugin's scoped tool, for the verifier (kernel only). */
@@ -6641,14 +6644,19 @@ export class Orchestrator {
       this.discretionTurnFields(input, parent, resolvedIdariaUserId, floorFields.audienceFloor, boundLedger),
       input,
     );
+    const passClock = turnClock(new Date(), input.userTimeZone);
     // ADR 0424 — what a verification of this pass runs under (`verifierScope.ts`).
-    this.verificationContexts.set(callerInput, { audience: callAudience, discretion: discretionFields.discretion });
+    this.verificationContexts.set(callerInput, {
+      audience: callAudience,
+      discretion: discretionFields.discretion,
+      turn: { turnId, agentSlug: this.agentId, ...passClock },
+    });
     const core = await agentTurn.run(async () => turnContext.run(
       {
         turnId,
         // #2376 — date and start instant frozen from one reading; #2379 /
         // ADR-0350 — in the speaker's zone when the channel reported one.
-        ...turnClock(new Date(), input.userTimeZone),
+        ...passClock,
         mcpConnectRequests: new Map(),
         // #2043 — what this turn's tool handlers are told about their caller.
         toolCall,
@@ -8861,6 +8869,7 @@ export class Orchestrator {
       // ADR-0415 — conversation, sender and message of a turn that answers a person.
       ...uploadTurnFieldOf(input, parent?.mcpUnattended === true),
     }, { turnId, toolCall }, callAudience);
+    const streamClock = turnClock(new Date(), input.userTimeZone);
     const streamDiscretionFields = await this.withTeamRoom(
       this.discretionTurnFields(input, parent, resolvedIdariaUserId, streamFloorFields.audienceFloor, boundLedger),
       input,
@@ -8868,7 +8877,7 @@ export class Orchestrator {
     const context: TurnContextValue = {
       turnId,
       // #2376 / #2379 (ADR-0350) — one reading, in the speaker's zone if known.
-      ...turnClock(new Date(), input.userTimeZone),
+      ...streamClock,
       mcpConnectRequests: new Map(),
       toolCall,
       // #2085 — read back by `attachSideChannelData` on the `done` event.
@@ -8918,7 +8927,11 @@ export class Orchestrator {
       ...streamDiscretionFields,
     };
     // ADR 0424 — what a verification of this pass runs under (`verifierScope.ts`).
-    this.verificationContexts.set(callerInput, { audience: callAudience, discretion: streamDiscretionFields.discretion });
+    this.verificationContexts.set(callerInput, {
+      audience: callAudience,
+      discretion: streamDiscretionFields.discretion,
+      turn: { turnId, agentSlug: this.agentId, ...streamClock },
+    });
     // `input` is re-bound above (envelope normalisation); capture the final
     // value so the body cannot observe the pre-normalisation message.
     const turnInput = input;

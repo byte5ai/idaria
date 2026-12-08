@@ -47,8 +47,8 @@ export interface VerifierJudgeOptions {
   /** The tools the answering agent holds: a claim about what it cannot reach
    *  is a self-description unless it names one of their systems. */
   readonly offeredToolNames?: () => ReadonlySet<string> | undefined;
-  /** ADR 0424 — the verification context of the pass `input` started. */
-  readonly verificationContextFor?: (input: ChatTurnInput) => VerificationContext | undefined;
+  /** ADR 0424 — the verification context of the pass `input` started, once. */
+  readonly takeVerificationContext?: (input: ChatTurnInput) => VerificationContext | undefined;
   /** ADR 0424 — HR records through the HR plugin's scoped tool. */
   readonly scopedHrReader?: () => ScopedOdooReader;
   /** ADR 0424 — hands the scope labels a verification added to the request's
@@ -140,6 +140,10 @@ export class VerifierJudge {
     input: ChatTurnInput,
     turn: Pick<ChatTurnResult, 'answer' | 'runTrace' | 'answerSource'> & { readonly textWithoutData?: string },
     egress: PrivacyEgressContinuation | undefined,
+    /** The input of the checked pass, when it is not `input` (a correction
+     *  retry runs on its own input): its verification context is looked up
+     *  by it. */
+    passInput: ChatTurnInput = input,
   ): Promise<VerifierVerdict | undefined> {
     const run = this.noteRun(runId, turn);
     const gate = verifierGate(turn.answerSource, egress, this.opts.host);
@@ -164,7 +168,7 @@ export class VerifierJudge {
     // pass, through the HR plugin's scoped tool, and only when the agent holds
     // that tool itself (it could have read them in its turn). Outside a known
     // pass nothing is read; the claim stays unverified.
-    const context = this.opts.verificationContextFor?.(input);
+    const context = this.opts.takeVerificationContext?.(passInput);
     const hrReader =
       context !== undefined && this.offeredTools()?.includes(HR_RECORDS_TOOL) === true
         ? this.opts.scopedHrReader?.()
