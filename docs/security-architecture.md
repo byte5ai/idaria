@@ -8254,7 +8254,8 @@ be a `ws://` URL on exactly the deployments that declared HTTPS.
 
 ## 10q. Danger-Zone memory purge: complete, previewed, attributed (#1333–#1336)
 
-The memory purge (`/api/v1/admin/memory/purge`, page `/admin/danger-zone`) is
+The memory purge (`/api/v1/admin/memory/purge`; in the admin UI the section
+"memory purge" on the Storage page, `/system/storage#memory-purge`) is
 the operator's tool for erasure requests, so it has to delete what it says and
 leave a record of who did it.
 
