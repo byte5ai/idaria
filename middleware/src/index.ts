@@ -7389,6 +7389,15 @@ async function main(): Promise<void> {
       SETTING_AUTH_ACTIVE_PROVIDERS,
     );
     const activeIds = resolveActiveProviderIds(providerCatalog, storedActive);
+    if (
+      storedActive &&
+      storedActive.length > 0 &&
+      !storedActive.some((id) => providerCatalog.has(id))
+    ) {
+      console.warn(
+        `[auth] stored active sign-in methods (${storedActive.join(', ')}) are not available — all allowed methods are active (#2619)`,
+      );
+    }
     const providerRegistry = new ProviderRegistry();
     authProviderRegistryRef.current = providerRegistry;
     providerRegistry.replaceActive(

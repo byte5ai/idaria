@@ -138,6 +138,19 @@ describe('resolveActiveProviderIds', () => {
       ['local'],
     );
   });
+
+  it('falls back to "all whitelisted" when nothing stored is whitelisted any more (#2619)', () => {
+    // Stored `["entra"]`, then the Entra secrets were removed: the catalog
+    // only holds `local`. Boot must not end with no sign-in method.
+    const localOnly = new ProviderCatalog();
+    localOnly.add(fakePassword);
+    assert.deepEqual(resolveActiveProviderIds(localOnly, ['entra']), ['local']);
+    assert.deepEqual(resolveActiveProviderIds(catalog(), ['google']), ['local', 'entra']);
+  });
+
+  it('stays empty only when the catalog itself is empty', () => {
+    assert.deepEqual(resolveActiveProviderIds(new ProviderCatalog(), ['entra']), []);
+  });
 });
 
 /**

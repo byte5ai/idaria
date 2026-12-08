@@ -111,17 +111,20 @@ export class ProviderCatalog {
  * Filter a stored "active subset" against the catalog. Anything not in
  * the catalog is silently dropped — protects against an old override
  * referencing a provider the env-var no longer whitelists.
+ *
+ * A subset that names no catalog provider at all counts as no subset: all
+ * whitelisted providers become active (#2619). Otherwise a stored `["entra"]`
+ * whose secrets were removed would boot a kernel nobody can sign in to,
+ * which the admin API never allows at runtime (`last_active_provider`).
  */
 export function resolveActiveProviderIds(
   catalog: ProviderCatalog,
   storedActive: string[] | null | undefined,
 ): string[] {
-  if (!storedActive || storedActive.length === 0) {
-    // No override → all whitelisted providers are active by default.
-    return catalog.ids();
-  }
   const allowed = new Set(catalog.ids());
-  return storedActive.filter((id) => allowed.has(id));
+  const active = (storedActive ?? []).filter((id) => allowed.has(id));
+  // No usable override → all whitelisted providers are active by default.
+  return active.length > 0 ? active : catalog.ids();
 }
 
 /**
