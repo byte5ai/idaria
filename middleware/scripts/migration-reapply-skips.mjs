@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Which migration files cannot be re-applied once a later file renamed a
- * column they name.
+ * Which migration files cannot be re-applied once a later file renamed or
+ * dropped a column they name.
  *
  * THE PROBLEM
  * -----------
@@ -22,6 +22,12 @@
  * names `<old>` as a whole word is superseded: it is skipped on re-apply.
  * A new rename only needs its declaration; no list to maintain.
  *
+ * A migration that drops a column declares it the same way, and the files that
+ * name it are skipped for the same reason (conductor 0020 dropped `is_dry_run`,
+ * which the partial indexes of 0004, 0007 and 0014 named):
+ *
+ *   -- drops-column: <table>.<column>
+ *
  *   node scripts/migration-reapply-skips.mjs <migrations-dir>...
  *
  * prints the superseded files, one path per line, as given plus file name.
@@ -31,6 +37,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const DECLARATION = /^--\s*renames-column:\s*([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*)\s+([a-z_][a-z0-9_]*)\s*$/gim;
+const DROP_DECLARATION = /^--\s*drops-column:\s*([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*)\s*$/gim;
 
 /** Superseded file names (not paths) of one migrations directory, sorted. */
 export function supersededMigrations(dir) {
@@ -38,7 +45,11 @@ export function supersededMigrations(dir) {
   const texts = new Map(files.map((f) => [f, readFileSync(path.join(dir, f), 'utf8')]));
   const superseded = new Set();
   for (const [declaring, text] of texts) {
-    for (const [, , oldName] of text.matchAll(DECLARATION)) {
+    const gone = [
+      ...[...text.matchAll(DECLARATION)].map((m) => m[2]),
+      ...[...text.matchAll(DROP_DECLARATION)].map((m) => m[2]),
+    ];
+    for (const oldName of gone) {
       const word = new RegExp(`\\b${oldName}\\b`, 'i');
       for (const f of files) {
         if (f < declaring && word.test(texts.get(f))) superseded.add(f);

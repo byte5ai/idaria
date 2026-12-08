@@ -231,10 +231,8 @@ function toStep(r: StepRow): ConductorRunStep {
   };
 }
 
-// #2640 — `is_dry_run` is not read: no path ever created a dry run (a preview
-// stores nothing, ADR 0043). The column and its partial indexes stay until the
-// next conductor migration drops them; the `is_dry_run = false` predicates below
-// remain so the planner keeps using those indexes.
+// #2640 — there is no `is_dry_run`: no path ever created a dry run (a preview
+// stores nothing, ADR 0043); conductor migration 0020 dropped the column.
 const RUN_COL_NAMES = [
   'id', 'workflow_version_id', 'status', 'current_step_id', 'context', 'trigger_kind', 'trigger_source',
   'started_at', 'ended_at', 'cancel_requested_by', 'cancel_requested_at', 'error_code', 'error_message',
@@ -491,7 +489,6 @@ export class ConductorRunStore {
         WHERE id IN (
           SELECT id FROM conductor_runs
            WHERE status = 'running'
-             AND is_dry_run = false
              AND (claimed_at IS NULL OR claimed_at < now() - (interval '1 millisecond' * $2))
            ORDER BY started_at ASC
            LIMIT $3

@@ -227,7 +227,7 @@ void describe('ADR 0424 §8/§9 — workflow steps and event triggers', () => {
     const graph = { entryStepId: 'a', steps: [{ id: 'a', kind: 'action', actionId: 'hr_absences' }], transitions: [] } as never;
     const run: Record<string, unknown> = {
       id: 'run1', workflowVersionId: 'v1', status: 'running', currentStepId: 'a', context: {}, triggerKind: 'manual',
-      triggerSource: null, isDryRun: false, startedAt: new Date(0), endedAt: null, cancelRequestedBy: null,
+      triggerSource: null, startedAt: new Date(0), endedAt: null, cancelRequestedBy: null,
       cancelRequestedAt: null, errorCode: null, errorMessage: null,
     };
     const insideTurn: boolean[] = [];

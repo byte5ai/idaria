@@ -140,6 +140,36 @@ export class ConductorWorkflowStore {
     return r.rows.map(toWorkflow);
   }
 
+  /**
+   * ADR 0435 / #2669 — the library workflows whose ACTIVE version declares a `workflow`
+   * trigger naming `sourceSlug`, with that version's graph. One query per run end
+   * instead of `list()` plus a `getVersion` per workflow. Same library filter as
+   * `list()`: ephemeral and removed workflows are never a target.
+   */
+  async listWorkflowTriggerTargets(sourceSlug: string): Promise<Array<{ workflow: ConductorWorkflow; graph: WorkflowGraph }>> {
+    const r = await this.pool.query<WorkflowRow & { graph: WorkflowGraph }>(
+      `SELECT ${WORKFLOW_COLS},
+              (SELECT v.graph FROM conductor_workflow_versions v
+                WHERE v.id = conductor_workflows.active_version_id) AS graph
+         FROM conductor_workflows
+        WHERE origin = 'manual' AND reaped_at IS NULL
+          AND EXISTS (
+                SELECT 1
+                  FROM conductor_workflow_versions v,
+                       jsonb_array_elements(
+                         CASE WHEN jsonb_typeof(v.graph->'triggers') = 'array' THEN v.graph->'triggers' ELSE '[]'::jsonb END
+                       ) t
+                 WHERE v.id = conductor_workflows.active_version_id
+                   AND t->>'kind' = 'workflow'
+                   AND jsonb_typeof(t->'sourceWorkflows') = 'array'
+                   AND t->'sourceWorkflows' ? $1
+              )
+        ORDER BY created_at DESC`,
+      [sourceSlug],
+    );
+    return r.rows.map((row) => ({ workflow: toWorkflow(row), graph: row.graph }));
+  }
+
   /** #330 round 4 — the operator lens over live facilitations: every not-yet-
    *  reaped ephemeral workflow. Deliberately a separate method: the library
    *  list() above stays user-authored-only by contract. */

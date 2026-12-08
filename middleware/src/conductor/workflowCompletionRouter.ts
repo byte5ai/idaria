@@ -17,6 +17,7 @@ import { WorkflowDisabledError, WorkflowNotFoundError, WorkflowNotPublishedError
 import type { ConductorRunExecutor } from './runExecutor.js';
 import { RunAdmissionRefusedError, type ConductorRun, type RunAdmission } from './runStore.js';
 import type { WorkflowTriggerLedger } from './workflowTriggerLedger.js';
+import type { WorkflowTriggerEvaluationMarks } from './workflowTriggerMarks.js';
 import {
   readWorkflowTriggerSource,
   type WorkflowTriggerOrigin,
@@ -28,6 +29,18 @@ import type { ConductorWorkflow, ConductorWorkflowStore } from './workflowStore.
 export const WORKFLOW_TRIGGER_MAX_STARTS = 60;
 /** ADR 0435 — the rolling window of the rate bound. */
 export const WORKFLOW_TRIGGER_RATE_WINDOW_MS = 60 * 60 * 1000;
+/** #2669 — how far back the reconciliation pass looks for owed evaluations (the
+ *  outbound webhooks' window). */
+export const WORKFLOW_TRIGGER_RECONCILE_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** #2669 — a claim older than this was lost (process kill, failed evaluation). */
+export const WORKFLOW_TRIGGER_CLAIM_STALE_MS = 5 * 60 * 1000;
+/** #2669 — a run that ended this recently still belongs to its inline hook. */
+export const WORKFLOW_TRIGGER_RECONCILE_GRACE_MS = 30 * 1000;
+/** #2669 — owed evaluations taken per pass. */
+const RECONCILE_BATCH = 50;
+
+/** The unique key of migration 0020: one follow-up per (source run, target workflow). */
+const FOLLOW_UP_UNIQUE_INDEX = 'conductor_runs_workflow_follow_up_uniq';
 
 /** The admission guard's refusal reasons (`RunAdmissionRefusedError.reason`). */
 const ALREADY_STARTED = 'follow_up_exists';
@@ -45,14 +58,19 @@ export interface CompletionResult {
 }
 
 export interface WorkflowCompletionRouterDeps {
-  workflowStore: Pick<ConductorWorkflowStore, 'list' | 'getVersion' | 'getById'>;
+  workflowStore: Pick<ConductorWorkflowStore, 'listWorkflowTriggerTargets' | 'getVersion' | 'getById'>;
   executor: Pick<ConductorRunExecutor, 'startRun'>;
   ledger: WorkflowTriggerLedger;
+  /** #2669 — claim and done marks on the source run. Absent: every call evaluates
+   *  (no reconciliation; tests that look at one evaluation). */
+  marks?: WorkflowTriggerEvaluationMarks;
+  /** #2669 — loads an owed run for the reconciliation pass. */
+  loadRun?: (runId: string) => Promise<ConductorRun | null>;
   incidents: Pick<ConductorIncidentRecorder, 'onStartWithoutRun'>;
   /** The agent a channel event was addressed to (`addressedAgentForEvent`); undefined
    *  when it does not resolve. Absent: no channel origin can be established. */
   addressedAgent?: (eventId: string, payload: JsonObject) => string | undefined;
-  limits?: { maxDepth?: number; maxStarts?: number; windowMs?: number };
+  limits?: { maxDepth?: number; maxStarts?: number; windowMs?: number; claimStaleMs?: number; reconcileWindowMs?: number; reconcileGraceMs?: number };
   log?: (msg: string) => void;
 }
 
@@ -89,44 +107,94 @@ interface Target {
 /**
  * ADR 0435 — a workflow starts when a run of another workflow ends.
  *
- * Called once from the executor's `notifyRunEnded` hook, in the process that ended the
- * run, after its terminal row is committed. An internal source of the conductor, not an
- * event id on `ConductorEventRouter` (ADR 0042: an id there could be emitted by anyone).
+ * Called from the executor's `notifyRunEnded` hook, in the process that ended the run,
+ * after its terminal row is committed, and from the reconciliation pass (`reconcile`) for
+ * a run whose evaluation that hook never finished. An internal source of the conductor,
+ * not an event id on `ConductorEventRouter` (ADR 0042: an id there could be emitted by anyone).
  *
  * A run that `completed` or `failed` is matched against the active version of every
  * library workflow whose `workflow` trigger names its slug; `cancelled`, previews (never
  * stored, never notified) and ephemeral workflows start nothing. Per target: outcome and
  * filter, enabled, the cycle and depth bounds, the sticky channel origin, then the start —
  * whose INSERT transaction holds the advisory locks, looks for an existing follow-up of
- * this source run (at most once, version 1) and counts the pair's starts (rate bound).
+ * this source run and counts the pair's starts (rate bound); the unique key of migration
+ * 0020 is the second line behind that lookup.
  *
- * Version 1 is at most once: an evaluation lost to a process kill between the commit
- * and this hook starts nothing, and nothing records that it was missed.
+ * Exactly once (#2669): the evaluation claims the source run first and marks it done
+ * after every target was evaluated. A claim that never gets its done mark (process kill,
+ * a target that failed unexpectedly) goes stale and the reconciliation pass evaluates
+ * the run again; targets already started are found by the lookup and not started twice.
  */
 export class ConductorWorkflowCompletionRouter {
   private readonly maxDepth: number;
   private readonly maxStarts: number;
   private readonly windowMs: number;
+  private readonly claimStaleMs: number;
+  private readonly reconcileWindowMs: number;
+  private readonly reconcileGraceMs: number;
 
   constructor(private readonly deps: WorkflowCompletionRouterDeps) {
     this.maxDepth = deps.limits?.maxDepth ?? WORKFLOW_TRIGGER_MAX_DEPTH;
     this.maxStarts = deps.limits?.maxStarts ?? WORKFLOW_TRIGGER_MAX_STARTS;
     this.windowMs = deps.limits?.windowMs ?? WORKFLOW_TRIGGER_RATE_WINDOW_MS;
+    this.claimStaleMs = deps.limits?.claimStaleMs ?? WORKFLOW_TRIGGER_CLAIM_STALE_MS;
+    this.reconcileWindowMs = deps.limits?.reconcileWindowMs ?? WORKFLOW_TRIGGER_RECONCILE_WINDOW_MS;
+    this.reconcileGraceMs = deps.limits?.reconcileGraceMs ?? WORKFLOW_TRIGGER_RECONCILE_GRACE_MS;
   }
 
   async onRunEnded(run: ConductorRun): Promise<CompletionResult> {
     const result: CompletionResult = { started: [], refused: [], skipped: [] };
     if (run.status !== 'completed' && run.status !== 'failed') return result;
+    const { marks } = this.deps;
+    // Someone else evaluates (or did): the double hook call, or the pass and the hook.
+    if (marks && !(await marks.claim(run.id, this.claimStaleMs))) return result;
     const source = await this.sourceOf(run, run.status);
-    if (!source) return result;
-    for (const candidate of await this.targetsOf(source.workflow.slug)) {
-      try {
-        await this.evaluate(source, candidate, result);
-      } catch (err) {
-        this.log(`run ${run.id} → '${candidate.workflow.slug}' failed: ${err instanceof Error ? err.message : String(err)}`);
+    let complete = true;
+    if (source) {
+      for (const candidate of await this.targetsOf(source.workflow.slug)) {
+        try {
+          await this.evaluate(source, candidate, result);
+        } catch (err) {
+          complete = false;
+          this.log(`run ${run.id} → '${candidate.workflow.slug}' failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
     }
+    // A target that failed unexpectedly leaves the claim to go stale: the pass retries
+    // the run, and the targets started meanwhile are found by the follow-up lookup.
+    if (marks && complete) await marks.markEvaluated(run.id);
     return result;
+  }
+
+  /**
+   * #2669 — evaluate the runs whose evaluation was lost: ended `completed`/`failed` in
+   * the last 24 hours, never marked done, claim missing or stale. Returns how many runs
+   * it evaluated. A no-op without marks.
+   */
+  async reconcile(): Promise<number> {
+    const { marks, loadRun } = this.deps;
+    if (!marks || !loadRun) return 0;
+    const owed = await marks.listOwed({
+      windowMs: this.reconcileWindowMs,
+      graceMs: this.reconcileGraceMs,
+      staleMs: this.claimStaleMs,
+      limit: RECONCILE_BATCH,
+    });
+    let evaluated = 0;
+    for (const runId of owed) {
+      try {
+        const run = await loadRun(runId);
+        if (!run) continue;
+        const result = await this.onRunEnded(run);
+        evaluated += 1;
+        if (result.started.length > 0 || result.refused.length > 0) {
+          this.log(`reconciled run ${runId}: ${String(result.started.length)} started, ${String(result.refused.length)} refused`);
+        }
+      } catch (err) {
+        this.log(`reconciling run ${runId} failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return evaluated;
   }
 
   private async sourceOf(run: ConductorRun, outcome: Outcome): Promise<SourceRun | null> {
@@ -169,17 +237,15 @@ export class ConductorWorkflowCompletionRouter {
   }
 
   /** Library workflows whose active version declares `workflow` triggers naming `slug`
-   *  (all of them: one may follow `completed`, another `failed`). */
+   *  (all of them: one may follow `completed`, another `failed`). One query (#2669); the
+   *  triggers are matched again here, the query only narrows. */
   private async targetsOf(slug: string): Promise<Candidate[]> {
     const candidates: Candidate[] = [];
-    for (const workflow of await this.deps.workflowStore.list()) {
-      if (!workflow.activeVersionId) continue;
-      const version = await this.deps.workflowStore.getVersion(workflow.activeVersionId);
-      if (!version) continue;
-      const triggers = (version.graph.triggers ?? []).filter(
+    for (const { workflow, graph } of await this.deps.workflowStore.listWorkflowTriggerTargets(slug)) {
+      const triggers = (graph.triggers ?? []).filter(
         (tr) => tr.kind === 'workflow' && (tr.sourceWorkflows ?? []).includes(slug),
       );
-      if (triggers.length > 0) candidates.push({ workflow, graph: version.graph, triggers });
+      if (triggers.length > 0) candidates.push({ workflow, graph, triggers });
     }
     return candidates;
   }
@@ -255,6 +321,7 @@ export class ConductorWorkflowCompletionRouter {
       sourceRunId: source.run.id,
       sourceWorkflowId: source.workflow.id,
       sourceWorkflowSlug: source.workflow.slug,
+      targetWorkflowId: target.workflow.id,
       outcome: source.outcome,
       triggerId: target.trigger.id,
       depth: source.position.depth + 1,
@@ -284,7 +351,7 @@ export class ConductorWorkflowCompletionRouter {
     };
     if (err instanceof RunAdmissionRefusedError && err.reason === RATE_LIMITED) {
       await this.refuse(source, target, 'trigger_rate_limited', result);
-    } else if (err instanceof RunAdmissionRefusedError && err.reason === ALREADY_STARTED) {
+    } else if ((err instanceof RunAdmissionRefusedError && err.reason === ALREADY_STARTED) || isFollowUpUniqueViolation(err)) {
       skip('already_started', 'this run already started a follow-up of the workflow');
     } else if (err instanceof WorkflowDisabledError || err instanceof WorkflowNotFoundError || err instanceof WorkflowNotPublishedError) {
       // Disabled, removed or unpublished between the match and the start (FR-009).
@@ -311,9 +378,9 @@ export class ConductorWorkflowCompletionRouter {
    *
    * Recorded outside `admit` on purpose: no run row is written, so nothing under the
    * advisory lock could show that an earlier evaluation of the same ending already
-   * reported it. In the double `notifyRunEnded` race (expire vs. cancel) a cycle or depth
-   * hit therefore counts twice on the incident (`last_run_id` is null). Accepted version-1
-   * residual: ADR 0435 has no evaluation mark; the reconciliation follow-up adds one.
+   * reported it. The double `notifyRunEnded` call (expire vs. cancel) is held off by the
+   * evaluation claim (#2669); only a run evaluated again after a lost claim can count a
+   * cycle or depth hit twice on the incident (`last_run_id` is null).
    */
   private async refuse(source: SourceRun, target: Target, code: ConductorRunErrorCode, result: CompletionResult): Promise<void> {
     result.refused.push({ workflowSlug: target.workflow.slug, code });
@@ -362,6 +429,45 @@ export class ConductorWorkflowCompletionRouter {
   private log(msg: string): void {
     this.deps.log?.(`[conductor] workflow trigger: ${msg}`);
   }
+}
+
+/** #2669 — how often the reconciliation pass looks for owed evaluations. */
+const RECONCILE_INTERVAL_MS = 60 * 1000;
+
+/**
+ * #2669 — the periodic reconciliation pass of the `workflow` trigger, like the outbound
+ * webhooks' pass: a run whose follow-ups a process kill left unevaluated is evaluated
+ * on the next tick of any process, within 24 hours of its end.
+ */
+export function startWorkflowTriggerReconcile(opts: {
+  router: Pick<ConductorWorkflowCompletionRouter, 'reconcile'>;
+  intervalMs?: number;
+  log?: (msg: string) => void;
+}): { stop: () => void } {
+  const log = opts.log ?? ((): void => undefined);
+  let running = false;
+  const tick = async (): Promise<void> => {
+    if (running) return;
+    running = true;
+    try {
+      await opts.router.reconcile();
+    } catch (err) {
+      log(`[conductor] workflow trigger reconciliation failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      running = false;
+    }
+  };
+  const timer = setInterval(() => void tick(), opts.intervalMs ?? RECONCILE_INTERVAL_MS);
+  if (typeof timer.unref === 'function') timer.unref();
+  void tick();
+  return { stop: () => clearInterval(timer) };
+}
+
+/** The INSERT of a follow-up hit migration 0020's unique key: another evaluation started it. */
+function isFollowUpUniqueViolation(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const { code, constraint } = err as { code?: unknown; constraint?: unknown };
+  return code === '23505' && constraint === FOLLOW_UP_UNIQUE_INDEX;
 }
 
 function isPassableScalar(value: JsonValue): boolean {
