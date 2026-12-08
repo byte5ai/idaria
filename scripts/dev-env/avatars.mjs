@@ -74,6 +74,30 @@ const AVATARS = {
     ...face('#F4D2B5'),
     [all(circle(HEAD.cx, HEAD.cy - 0.02, HEAD.r + 0.02), (x, y) => y <= 0.3 + Math.abs(x - 0.42) * 0.25), '#7A3B2E'],
   ],
+  // Orange blazer, white blouse, warm smile, dark ponytail.
+  vertrieb: [
+    [() => true, '#F6DFCB'],
+    [all(ellipse(0.5, 0.45, 0.22, 0.27), not(rect(0, 0.72, 1, 1))), '#3B2A20'],
+    [circle(0.72, 0.52, 0.06), '#3B2A20'],
+    [SHOULDERS, '#C2571A'],
+    [triangle(0.4, 0.72, 0.6, 0.72, 0.5, 0.92), '#FFFFFF'],
+    ...face('#EFC3A0'),
+    [all(circle(HEAD.cx, HEAD.cy - 0.02, HEAD.r + 0.02), (x, y) => y <= 0.3 + Math.abs(x - 0.58) * 0.25), '#3B2A20'],
+  ],
+  // Teal pullover, short dark curls, square glasses.
+  chancenbert: [
+    [() => true, '#D3EBEE'],
+    [SHOULDERS, '#1B7F8C'],
+    [triangle(0.42, 0.72, 0.58, 0.72, 0.5, 0.8), '#EAF6F7'],
+    [all(circle(HEAD.cx, HEAD.cy - 0.035, HEAD.r + 0.028), (_x, y) => y <= 0.34), '#221A17'],
+    ...face('#C99068'),
+    [rect(0.395, 0.355, 0.485, 0.425), '#1B1B1B'],
+    [rect(0.405, 0.365, 0.475, 0.415), '#C99068'],
+    [rect(0.515, 0.355, 0.605, 0.425), '#1B1B1B'],
+    [rect(0.525, 0.365, 0.595, 0.415), '#C99068'],
+    [circle(0.44, 0.39, 0.016), '#2B2B2B'],
+    [circle(0.56, 0.39, 0.016), '#2B2B2B'],
+  ],
 };
 
 function render(layers) {
