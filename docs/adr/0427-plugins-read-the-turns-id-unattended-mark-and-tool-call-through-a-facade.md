@@ -53,7 +53,7 @@ Chosen option: **A**, because it is the only one where what a plugin reads about
 comes from a store the plugin API hands to no plugin, and it applies ADR-0408 and ADR-0409 as
 they stand.
 
-1. **Contract.** `TurnContextService` (`@idaria/plugin-api` 1.124.0,
+1. **Contract.** `TurnContextService` (`@idaria/plugin-api` 1.126.0,
    `TURN_CONTEXT_SERVICE_NAME = 'turnContext'`, capability `turnContext@1`):
    - `turnId(): string | undefined`
    - `isUnattended(): boolean`

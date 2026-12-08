@@ -10,7 +10,7 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
-## 1.124.0 — 2026-12-08
+## 1.126.0 — 2026-12-08
 
 Additive: the contract of `turnContext@1` (ADR 0427).
 
@@ -29,6 +29,23 @@ Additive: the contract of `turnContext@1` (ADR 0427).
 - The other members the resolved object still carries (`current`, `currentTurnId`, `run`, …)
   are the kernel's turn scope accessor, kept for existing readers. They are not part of the
   contract and will be removed; read the three members above instead.
+
+## 1.125.0 — 2026-12-08
+
+Additive types (ADR 0417): the typed result of a workflow action.
+
+- `WorkflowActionResult` with `WorkflowResultSummaryEntry`, `WorkflowResultItem`
+  (`WorkflowResultItemField`, `WorkflowResultHistoryEntry`) and `WorkflowResultMessage`.
+- `WORKFLOW_ACTION_RESULT_KIND` (`"workflowActionResult@1"`), `WORKFLOW_ITEM_STATUSES`
+  (`open`, `reminded`, `second_reminder`, `escalated`, `resolved`, `unreachable`, `no_receipt`)
+  and `WORKFLOW_MESSAGE_OUTCOMES` (the outcomes of ADR 0420's direct send plus `would_deliver`).
+- A capability with `deterministic_action: true` opts in with `output_schema:
+  "workflowActionResult@1"` in its manifest and returns `structured: { kind, data }` from its
+  handler. The kernel keeps it with the run step and puts only its counts and mode into the run
+  context; without the declaration `structured` is ignored as before. A declared action that
+  returns no valid result fails its step (`action_result_invalid`). Person fields are removed
+  after the workflow's retention (default 90 days) and by a user purge. A plugin that relies on
+  this declares `compat.core: ">=1.125.0"`.
 
 ## 1.123.0 — 2026-12-08
 

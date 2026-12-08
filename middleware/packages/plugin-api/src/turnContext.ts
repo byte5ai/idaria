@@ -17,7 +17,7 @@
  * The kernel publishes the service; no plugin provides or replaces it.
  * Declare it as `optional_requires: ["turnContext@1"]`.
  *
- * Kernels before plugin-api 1.124.0 publish an untyped object under the same
+ * Kernels before plugin-api 1.126.0 publish an untyped object under the same
  * name (the turn scope itself, without these members). A plugin that also runs
  * on such a kernel checks `typeof service.turnId === 'function'` before it
  * calls a member, and treats a service without it as "no turn". Members that

@@ -2,7 +2,7 @@
 
 A plugin that decides by the turn it runs in (first reader: the CRM write confirmation of
 ADR 0421) had only the kernel's turn scope accessor to ask, handed out without a contract and
-with `run`, so the values it read could be stated by plugin code. `@idaria/plugin-api` 1.124.0
+with `run`, so the values it read could be stated by plugin code. `@idaria/plugin-api` 1.126.0
 adds `TurnContextService` with three read-only members: `turnId()`, `isUnattended()` and
 `toolCall()` (agent slug, channel type, conversation id, caller principal). The kernel answers
 them from its own record of the agent turn: `openAgentTurn` now takes the turn's id and tool

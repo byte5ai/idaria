@@ -10,7 +10,12 @@
  * own native tools are not, they belong to a turn.
  */
 
-import { nativeToolResultText, type NativeToolOutput } from '@idaria/plugin-api';
+import {
+  nativeToolResultText,
+  normalizeNativeToolResult,
+  type NativeToolOutput,
+  type NormalizedNativeToolResult,
+} from '@idaria/plugin-api';
 
 /** The slice of a native tool registration the invoker reads. */
 export interface PluginToolEntry {
@@ -41,4 +46,19 @@ export async function invokePluginTool(
   const entry = tools.get(toolId);
   if (entry?.agentId === undefined || entry.handler === undefined) return undefined;
   return nativeToolResultText(await entry.handler(input));
+}
+
+/**
+ * ADR 0417 — like {@link invokePluginTool}, but keeps the handler's
+ * `structured` result next to its text, for a caller that reads it (the
+ * Conductor's action steps). `undefined` when no plugin registered the id.
+ */
+export async function invokePluginToolResult(
+  tools: PluginToolLookup,
+  toolId: string,
+  input: unknown,
+): Promise<NormalizedNativeToolResult | undefined> {
+  const entry = tools.get(toolId);
+  if (entry?.agentId === undefined || entry.handler === undefined) return undefined;
+  return normalizeNativeToolResult(await entry.handler(input));
 }
