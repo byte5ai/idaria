@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-08
 - **Deciders:** Owner (byte5), decision of 2026-12-08 on the plan "Pleo receipts follow-up"
