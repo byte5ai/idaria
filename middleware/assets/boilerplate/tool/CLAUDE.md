@@ -124,5 +124,24 @@ Grenzen wie für `integration` (dort ausführlicher):
   Laufzeit. In `onMigrate` gilt kein Grant: der Hook läuft beim Update, bevor
   der Operator die neue Version bestätigt hat, und ein Kernel-Tool wird dort
   abgelehnt.
+- **Zugriffsbereiche (ADR-0424), noch nicht verwenden:** der Vertrag steht in
+  `@idaria/plugin-api` 1.126.0, der Kernel prüft Scopes aber noch nicht und
+  lehnt eine Registrierung mit `scope` bzw. `accessScope` ab (die Aktivierung
+  scheitert). Sobald der Kernel sie prüft: Daten nur für einen Teil der
+  Organisation bekommen einen Scope in `permissions.access_scopes` (`id`,
+  `label`, `reason`); Route `ctx.routes.register(prefix, router, { auth, scope })`
+  (`session`, `teams-sso`), feiner im Handler mit `requireRouteScope(req, id)`
+  bzw. `routeScopeGuard(id)`; Tool `ctx.tools.register(spec, handler,
+  { accessScope })`. Nur registrieren, wenn `ctx.accessScopes` vorhanden ist.
+  Wer Zugriff bekommt, bindet der Betreiber; das Plugin nennt nie Personen.
+  Administratoren halten jeden Scope. In einem unbeaufsichtigten Lauf
+  (Routine, Trigger, Workflow, API-Key) muss der Urheber des Laufs den Scope
+  halten; ein Tool, dessen Daten dort nie fließen dürfen, fragt
+  `ctx.accessScopes.turnAudienceHolds(id)` und bricht bei `by: 'originator'` ab.
+  Das Ergebnis behält den Scope als Diskretions-Label; danach lässt der
+  Kernel im selben Turn nur noch Tools mit demselben Scope und Systeme mit
+  deklarierter Leserschaft zu. Ein Scope-Tool arbeitet im eigenen Backend und
+  versendet nichts auf eigenem Weg (Mail, Webhook): Versand an Personen läuft
+  über die Sende-Dienste des Kernels.
 - **Recall- und Kurationsdienste (ADR-0257)** sind kernel-only;
   `entityRefBus` erlaubt nur `publish`.

@@ -452,6 +452,18 @@ Prefix pro Router: der Kernel löst einen freigegebenen Pfad auf **einen**
 Routen-Eintrag auf, mehrere Router unter demselben Prefix also zu einem
 zusammenfassen.
 
+**Zugriffsbereiche (ADR-0424), noch nicht verwenden.** `'teams-sso'` lässt
+jedes Mitglied des Tenants durch, `'session'` jedes Konto. Eine Route nur für
+einen Teil der Organisation bekommt künftig einen Scope: deklariert in
+`permissions.access_scopes` (`id`, `label`, `reason`), registriert mit
+`{ auth, scope }`, gebunden an Personen und Gruppen durch den Betreiber. Der
+Vertrag steht in `@idaria/plugin-api` 1.126.0 (`RouteCaller`,
+`requireRouteScope`, `routeScopeGuard`, `ctx.accessScopes`); der Kernel prüft
+Scopes aber noch nicht und **lehnt eine Registrierung mit `scope` ab** (die
+Aktivierung scheitert). Bis dahin: keinen `scope` setzen, und eine Seite mit
+Daten, die nicht jedes Tenant-Mitglied sehen darf, nicht als Teams-Tab
+ausliefern.
+
 > **Richtung der Prüfung:** Das **registrierte Prefix** muss **innerhalb** eines
 > deklarierten Pfads liegen — nicht umgekehrt. `public_paths:
 > ['/api/plugins/acme/hooks']` erlaubt `register('/api/plugins/acme/hooks', …,
