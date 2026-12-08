@@ -117,7 +117,7 @@ import {
   type ModelVerdictSummary,
 } from './engine.js';
 import { NON_PERSONAL_FIELDS_KEY, readNonPersonalFieldsConfig } from './guardConfig.js';
-import { baseOf, cachedVerdicts, fieldVisitorKey, liveStatus, subjectOf } from './live.js';
+import { baseOf, cachedVerdicts, fieldVisitorKey, isRatedPersonal, liveStatus, subjectOf } from './live.js';
 import { PREVIEW_LIMIT, fieldKeyOf, type RecomputeResult } from './recompute.js';
 import type { CandidateDecision, FieldCandidate, FieldClassificationStore } from './store.js';
 
@@ -217,6 +217,9 @@ export interface FieldClassificationItem {
   readonly fingerprint: string;
   /** ADR 0430 — the plugin whose tool declares this column not personal. */
   readonly declaredBy: string | null;
+  /** ADR 0430 — the field is rated personal: `confirm` only with
+   *  `override: true` ("release anyway"). */
+  readonly overridable: boolean;
   /** `by` is the admin's e-mail (or users.id), or `system:auto-classifier`;
    *  `batchId` the bulk accept the decision belongs to. */
   readonly decision: {
@@ -257,6 +260,7 @@ export function toItem(
   candidate: FieldCandidate,
   shown: { status: FieldStatus; reasons: readonly FieldReason[] },
   declarations?: DeclarationLookup,
+  overridable = false,
 ): FieldClassificationItem {
   return {
     id: candidate.id,
@@ -271,6 +275,7 @@ export function toItem(
     configEntry: configEntryOf(candidate),
     fingerprint: candidate.fingerprint,
     declaredBy: declaringPluginOf(candidate, declarations),
+    overridable,
     decision:
       candidate.decision !== null
         ? {
@@ -386,7 +391,7 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
           newSinceLastVisit += 1;
         }
         if (parsed.data.status === undefined || parsed.data.status === shown.status) {
-          items.push(toItem(candidate, shown, declarations));
+          items.push(toItem(candidate, shown, declarations, isRatedPersonal(shown.status, candidate, verdicts)));
         }
       }
       await deps.store.markVisit(actor, now());
@@ -647,9 +652,7 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
       const shownBefore = shownOf(candidate, rawConfig(), verdicts);
       // A field rated personal: `personal`, or a revoked auto-approval of a
       // field that is personal now. Confirm only with the override.
-      const ratedPersonal =
-        shownBefore.status === 'personal' ||
-        (shownBefore.status === 'auto_revoked' && baseOf(candidate, verdicts).status === 'personal');
+      const ratedPersonal = isRatedPersonal(shownBefore.status, candidate, verdicts);
       if (override && !ratedPersonal) {
         res.status(409).json({ error: 'override_not_applicable', status: shownBefore.status });
         return;
@@ -752,7 +755,9 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
       });
 
       const updated = (await deps.store.get(id)) ?? candidate;
-      res.json({ item: toItem(updated, shownAfter, declarations) });
+      res.json({
+        item: toItem(updated, shownAfter, declarations, isRatedPersonal(shownAfter.status, updated, verdicts)),
+      });
     } catch (err) {
       if (err instanceof ConfigEditConflict) {
         res.status(409).json(err.body);

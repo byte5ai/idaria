@@ -3622,7 +3622,8 @@ Feld `declaredBy` am Item. `declaredRoutes.ts`: `GET /declared` (je Plugin `open
 über `applyConfirmBatch` aus `bulk.ts`, nur Live-Status `suggested`/`needs_clarification`,
 Entscheidung `confirm` mit `decision_basis = 'plugin_declared'`, Audit mit `declaredBy`;
 übersprungen mit Grund: `personal`, `detector_hit` (Near-Miss), abgedeckt, `admin_decided`
-(reject/keep/revert/Drift), `auto_revoked`, `not_declared`; Undo wie jeder Batch). `POST /:id/decision` nimmt `override: true` (nur mit
+(reject/keep/revert/Drift), `auto_revoked`, `not_declared`; Undo wie jeder Batch). Jedes Listen-Item trägt `overridable` (Feld personenbezogen eingestuft, `isRatedPersonal` in
+`live.ts`), damit die UI die Regel nicht nachbaut. `POST /:id/decision` nimmt `override: true` (nur mit
 `confirm`, nur bei `personal` bzw. `auto_revoked` + personal): schreibt den Eintrag, Basis
 `operator_override`, Audit `privacy.field_override` (`before.reasons` = Grund-Codes); ohne Flag
 409 `action_not_allowed` mit `overridable: true`, Flag an anderem Feld 409

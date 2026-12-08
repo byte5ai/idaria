@@ -51,7 +51,7 @@ import {
   type FieldStatus,
   type ModelVerdictSummary,
 } from './engine.js';
-import { baseOf, cachedVerdicts, liveStatus } from './live.js';
+import { cachedVerdicts, isRatedPersonal, liveStatus } from './live.js';
 import type { FieldCandidate } from './store.js';
 
 /** Live statuses a take-over applies. */
@@ -150,9 +150,7 @@ async function classifyAll(ctx: DeclaredRouteContext, onlyPlugin?: string): Prom
       status: shown.status,
       reasons: shown.reasons,
       declared: declaration.fields.has(candidate.fieldPath),
-      ratedPersonal:
-        shown.status === 'personal' ||
-        (shown.status === 'auto_revoked' && baseOf(candidate, verdicts).status === 'personal'),
+      ratedPersonal: isRatedPersonal(shown.status, candidate, verdicts),
     };
   });
 }

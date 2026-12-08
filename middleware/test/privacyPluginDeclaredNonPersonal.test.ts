@@ -187,6 +187,7 @@ async function json<T = Record<string, unknown>>(res: Response): Promise<T> {
 
 interface ListItem {
   id: string;
+  overridable: boolean;
   fieldPath: string;
   status: string;
   declaredBy: string | null;
@@ -248,6 +249,7 @@ describe('ADR 0430 — declared columns are a proposal', () => {
     assert.equal(list.get('code')?.declaredBy, PLUGIN_ID);
     assert.ok(list.get('code')?.reasons.some((r) => r.code === 'plugin_declared' && r.pluginId === PLUGIN_ID));
     assert.equal(list.get('code')?.status, 'needs_clarification', 'the status stays the classifier’s');
+    assert.equal(list.get('code')?.overridable, false);
     assert.equal(list.get('contact')?.declaredBy, null);
     assert.equal(npf(), '');
     const seen = shieldSees(npf());
@@ -415,6 +417,7 @@ describe('ADR 0430 — override of a personal rating', () => {
     await sourceVerdict('personal');
     const status = await seed('status');
     assert.equal((await items()).get('status')?.status, 'personal');
+    assert.equal((await items()).get('status')?.overridable, true);
 
     const plain = await post(`/${status.id}/decision`, { action: 'confirm', fingerprint: status.fingerprint });
     assert.equal(plain.status, 409);
