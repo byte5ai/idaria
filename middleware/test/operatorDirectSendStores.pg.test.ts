@@ -15,6 +15,8 @@ import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 
 import { PostgresDirectMessageGrantStore } from '../src/channels/operatorDirectSend/grantStore.js';
+import { createOperatorDirectSendService } from '../src/channels/operatorDirectSend/service.js';
+import { TargetedSendRegistry } from '../src/channels/targetedSendRegistry.js';
 import type { DirectMessagePolicy } from '../src/channels/operatorDirectSend/policy.js';
 import { PostgresSendLogStore, type NewSendRow } from '../src/channels/operatorDirectSend/sendLog.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
@@ -145,13 +147,18 @@ describe('operator direct send stores (pg, migration 0140)', { skip: !pgAvailabl
     assert.equal(held?.code, 'outcome_unknown');
   });
 
-  it('counts only key-holding rows, per recipient, per plugin and per minute', async () => {
+  it('counts key-holding rows per recipient and day, and every channel call per minute', async () => {
     const person = randomUUID();
     const other = randomUUID();
     await log.record(row({ pluginId: '@t/count', personId: person, outcome: 'delivered', keyHeld: true }));
     await log.record(row({ pluginId: '@t/count', personId: other, outcome: 'delivered', keyHeld: true }));
     await log.record(row({ pluginId: '@t/count', personId: person, outcome: 'deferred', keyHeld: false }));
     await log.record(row({ pluginId: '@t/count', personId: person, agentSlug: 'other', outcome: 'delivered', keyHeld: true }));
+    // #2590 — a send the channel answered costs the rate, not the daily limits;
+    // a dry run and a refusal before the channel cost nothing.
+    await log.record(row({ pluginId: '@t/count', personId: person, outcome: 'unreachable', code: 'blocked', keyHeld: false }));
+    await log.record(row({ pluginId: '@t/count', personId: person, outcome: 'would_deliver', code: undefined, dryRun: true }));
+    await log.record(row({ pluginId: '@t/count', personId: person, outcome: 'refused', code: 'in_flight', keyHeld: false }));
     const counts = await log.counts({
       pluginId: '@t/count',
       agentSlug: 'belegbert',
@@ -159,7 +166,7 @@ describe('operator direct send stores (pg, migration 0140)', { skip: !pgAvailabl
       dayStart: new Date(Date.now() - 3_600_000),
       minuteStart: new Date(Date.now() - 60_000),
     });
-    assert.deepEqual(counts, { recipientToday: 1, totalToday: 3, lastMinute: 3 });
+    assert.deepEqual(counts, { recipientToday: 1, totalToday: 3, lastMinute: 4 });
     const later = await log.counts({
       pluginId: '@t/count',
       agentSlug: 'belegbert',
@@ -182,9 +189,70 @@ describe('operator direct send stores (pg, migration 0140)', { skip: !pgAvailabl
     assert.equal('text' in (listed[1] ?? {}), false);
     const paged = await log.list('@t/list', { limit: 10, before: new Date(listed[0]!.at) });
     assert.ok(paged.every((r) => r.at < listed[0]!.at));
+    assert.equal(await log.countForPeople([person]), 1);
     assert.equal(await log.deleteForPeople([person]), 1);
     assert.equal(await log.deleteForPeople([]), 0);
     assert.ok((await log.pruneDecidedBefore(new Date(Date.now() + 60_000))) >= 1);
     assert.equal((await log.list('@t/list', { limit: 10 })).length, 0);
+  });
+
+  it('#2590: a deleted agent leaves every grant; a grant left without agents goes', async () => {
+    await grants.put('@t/agents-a', { ...POLICY, agentSlugs: ['belegbert', 'mahnbert'] }, 'op@example.test');
+    await grants.put('@t/agents-b', { ...POLICY, agentSlugs: ['belegbert'] }, 'op@example.test');
+    await grants.put('@t/agents-c', { ...POLICY, agentSlugs: ['mahnbert'] }, 'op@example.test');
+    assert.deepEqual(await grants.removeAgent('belegbert'), ['@t/agents-a', '@t/agents-b']);
+    assert.deepEqual((await grants.get('@t/agents-a'))?.policy?.agentSlugs, ['mahnbert']);
+    assert.equal(await grants.get('@t/agents-b'), undefined);
+    assert.deepEqual((await grants.get('@t/agents-c'))?.policy?.agentSlugs, ['mahnbert']);
+    assert.deepEqual(await grants.removeAgent('belegbert'), []);
+  });
+
+  it('#2590: two sends with different keys race for the last message of the day; one goes', async () => {
+    const plugin = '@t/daily-race';
+    const anna = randomUUID();
+    const ben = randomUUID();
+    await grants.put(
+      plugin,
+      { ...POLICY, channelTypes: ['teams'], recipients: { mode: 'list', personIds: [anna, ben] }, dailyLimitTotal: 1 },
+      'op@example.test',
+    );
+    let calls = 0;
+    const providers = new TargetedSendRegistry();
+    providers.register('@t/teams', {
+      channelType: 'teams',
+      supports: { asChannelKey: true },
+      sendToUser: async () => {
+        calls++;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return { outcome: 'delivered', messageId: `m-${String(calls)}` };
+      },
+    });
+    const service = createOperatorDirectSendService(
+      {
+        grants,
+        sendLog: log,
+        declarationOf: (id: string) => (id === plugin ? { channels: ['teams'], reason: 'r' } : null),
+        findPerson: (id: string) => Promise.resolve({ id, externalId: `aad-${id}`, status: 'active', accountEnabled: true }),
+        providers,
+        identityFor: () => ({ channelKey: 'bot' }),
+        inModelTurn: () => false,
+        conductorAction: () => undefined,
+        now: () => new Date('2026-12-08T09:00:00Z'),
+        log: () => undefined,
+      } as never,
+      plugin,
+    );
+    const ask = (personId: string) =>
+      service.send({
+        agentSlug: 'belegbert',
+        channelType: 'teams',
+        personId,
+        message: { text: 'Beleg fehlt' },
+        idempotencyKey: `k-${personId}`,
+      });
+    const outcomes = await Promise.all([ask(anna), ask(ben)]);
+    const codes = outcomes.map((o) => ('code' in o ? o.code : o.outcome)).sort();
+    assert.deepEqual(codes, ['daily_limit_total', 'delivered']);
+    assert.equal(calls, 1);
   });
 });

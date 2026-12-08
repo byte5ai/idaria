@@ -12,6 +12,8 @@ import { describe, it } from 'node:test';
 import type { TargetedDeliveryOutcome, TargetedMessage, TargetedSendProvider } from '@idaria/channel-sdk';
 import { InMemoryDisclosureSeenStore } from '@idaria/channel-sdk';
 
+import { ConversationSendRegistry } from '../src/channels/conversationSendRegistry.js';
+import { createConversationSendService } from '../src/channels/conversationSendService.js';
 import type { DirectMessageGrantStore } from '../src/channels/operatorDirectSend/grantStore.js';
 import type { DirectMessagePolicy } from '../src/channels/operatorDirectSend/policy.js';
 import {
@@ -601,5 +603,36 @@ describe('operatorDirectSend@1 · review follow-ups (#2590)', () => {
       ['delivered', null, false],
       ['refused', 'idempotency_conflict', false],
     ]);
+  });
+
+  it('opens no other way to write: the conversation it went into still refuses a conversationSend', async () => {
+    const h = harness();
+    const outcome = await createOperatorDirectSendService(h.deps, PLUGIN).send(request());
+    assert.equal(outcome.outcome, 'delivered');
+    assert.deepEqual(Object.keys(outcome).sort(), ['conversationId', 'deliveredAt', 'messageId', 'outcome', 'replayed']);
+    const posted: string[] = [];
+    const conversations = new ConversationSendRegistry();
+    conversations.register('@test/teams', {
+      channelType: 'teams',
+      supports: { asChannelKey: true },
+      sendToConversation: (conversationId, message) => {
+        posted.push(`${conversationId}:${message.text}`);
+        return Promise.resolve({ outcome: 'delivered' });
+      },
+    });
+    const conversationSend = createConversationSendService({
+      providers: conversations,
+      ownIdentity: { identityFor: () => ({ channelKey: 'bot-belegbert' }) },
+      log: () => undefined,
+    });
+    // A direct send leaves no execution scope and no subscription behind, so
+    // a later post into the same conversation has no ground to stand on.
+    const conversationId = outcome.outcome === 'delivered' ? (outcome.conversationId ?? '') : '';
+    const followUp = await conversationSend.sendToConversation(
+      { agentSlug: 'belegbert', channelType: 'teams', conversationId, message: { text: 'Noch etwas' } },
+      undefined as never,
+    );
+    assert.equal(followUp.outcome === 'unreachable' ? followUp.code : '', 'not_permitted');
+    assert.deepEqual(posted, []);
   });
 });

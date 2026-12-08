@@ -30,3 +30,10 @@ days and is purged with the person in the user purge. An update that newly decla
 the grant narrows to what the installed version declares and is deleted on uninstall. Migration
 `0140_operator_direct_sends.sql` (`plugin_direct_message_grants`, `operator_direct_sends`). No new
 environment variable. Open: the policy editor and the send list in `idaria-admin`.
+
+Review follow-ups (#2590): the service name is reserved for the kernel before plugins activate;
+the sent text has Markdown and mention characters escaped and bidi/zero-width characters
+removed; an unreadable stored policy answers `unavailable`; the rate per minute counts every send
+the channel answered; replays, `in_flight` and `idempotency_conflict` are logged (the send list
+marks a replay `replayed`); the consent surface fails closed without an agent check; deleting an
+agent removes it from every grant; the user purge counts and reports `directSends`.
