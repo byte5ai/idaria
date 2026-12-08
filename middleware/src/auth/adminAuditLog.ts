@@ -37,6 +37,8 @@ export type AuditAction =
   | 'conductor.template_submitted'
   | 'conductor.template_approved'
   | 'conductor.template_rejected'
+  // ADR 0419 — an operator marked a workflow incident as seen.
+  | 'conductor.incident_acknowledged'
   // #330 C2a — plugin-driven conversation bind/unbind: a binding decides
   // which Agent answers a group, so the auto-bind lifecycle belongs in the
   // same trail as the role batons.

@@ -242,6 +242,8 @@ export * from './recallQuery.js';
 // check, moved from `@idaria/diagrams` so plugins compile against the SDK.
 export * from './objectStore.js';
 
+// ADR 0419 — a plugin's Conductor action names the cause of its failure.
+export * from './conductorActionError.js';
 // ADR 0420 — an operator process lets an agent write a first private message
 // to a directory person (`operatorDirectSend@1`), inside an operator grant.
 export * from './operatorDirectSend.js';
