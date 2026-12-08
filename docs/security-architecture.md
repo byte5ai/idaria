@@ -1073,6 +1073,26 @@ routine turn (`userId`, `canTargetOthers`), registering a proactive sender,
 moving a routine's delivery ref and pressing its card buttons are refused
 unless the caller is a channel plugin that holds the channel (ADR-0302 claim,
 ADR-0409 rule 4); `web` (the browser chat's routines) and `http` are nobody's.
+
+#2578 / ADR-0427 — `turnContext@1` has a contract (`TurnContextService`,
+plugin-api 1.128.0): `turnId()`, `isUnattended()`, `toolCall()`, read-only and
+without an argument that selects a turn. The facade
+(`platform/turnContextService.ts`) answers from the kernel's record of the
+agent turn (`AgentTurnRecord` on `openAgentTurn`, read by `kernelTurnRecord()`),
+not from the turn scope: a scope a plugin opens moves neither the id nor the
+tool call, and it can add the unattended mark but not lift it. No turn id
+outside an agent turn, after it ended, where the kernel acts for another agent
+than the turn's, or in a handler a plugin started through `ctx.tools.invoke`
+(`runAsPluginInvokedHandler`; one plugin cannot run another's confirming tool
+and have it read the turn as its own);
+an entry point's placeholder id (`http-chat-<scope>`) is never answered. The
+name is decorated with an empty provider list, so no plugin provides or
+replaces it. Residual, until the readers moved (`idaria-integration-odoo`,
+knowledge graph, diagrams, orchestrator-extras, transcription adapter): the
+object a plugin resolves still carries the turn scope accessor's members
+(`current`, `run`, …) beside the contract's; they are not part of the contract.
+`test/turnContextFacade.test.ts` holds the facade to its three members and
+checks each answer against a forged scope.
 A holding channel plugin still states `canTargetOthers` from its own
 governance (the trust ADR-0302 places in it). Refusals are `[security-audit]`
 log lines.

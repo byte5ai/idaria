@@ -1512,6 +1512,10 @@ export class CliChatAgent implements ChatAgent {
     // snapshot predates it, so binding outside would be overwritten.
     const toolCall = buildToolCallContext(this.deps.dispatch.agentSlug ?? 'default', input);
     const scope: CapturedTurnContext['scope'] = {};
+    // #2578 / ADR-0427 — generated here so the kernel's record of the turn
+    // carries it. The scope's `turnId` may be the asking turn's instead (audit
+    // attribution, see `beginDiscretion`); the record always names this turn.
+    const cliTurnId = randomUUID();
     // ADR-0393 — with a grant check of its own this turn is this agent's,
     // also inside another agent's turn (a consulted agent on this backend).
     // Without one (a CLI sub-agent) it stays in the turn it was called in.
@@ -1527,6 +1531,7 @@ export class CliChatAgent implements ChatAgent {
               snapshot(() => turnContextStore.current()),
               input.userId,
             ),
+            { turnId: cliTurnId, toolCall },
           )
         : undefined;
     const inAgentTurn = <T>(fn: () => T): T => (agentTurn !== undefined ? agentTurn.run(fn) : fn());
@@ -1540,7 +1545,6 @@ export class CliChatAgent implements ChatAgent {
         ),
       );
     const guard = this.deps.turnOwnerGuard?.(input);
-    const cliTurnId = randomUUID();
     // ADR-0195 — the turn's own shield first; a sub-agent falls back to the
     // handle of the turn that asked it. A shield that fails to build counts as
     // missing (fail closed below).
