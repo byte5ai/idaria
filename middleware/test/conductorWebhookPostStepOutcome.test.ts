@@ -126,7 +126,7 @@ function makeHarness(graph: WorkflowGraph, actionOut: string) {
   const recorded: RecordedStep[] = [];
   const run: Record<string, unknown> = {
     id: 'run1', workflowVersionId: 'v1', status: 'running', currentStepId: graph.entryStepId,
-    context: {}, triggerKind: 'manual', triggerSource: null, isDryRun: false,
+    context: {}, triggerKind: 'manual', triggerSource: null,
     startedAt: new Date(0), endedAt: null, cancelRequestedBy: null, cancelRequestedAt: null,
   };
 

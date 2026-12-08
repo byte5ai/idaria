@@ -10,7 +10,7 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
-## 1.129.0 — 2026-12-08
+## 1.136.0 — 2026-12-08
 
 Additive (#2598, ADR 0432): the model view of a server-rendered answer.
 
@@ -20,6 +20,36 @@ Additive (#2598, ADR 0432): the model view of a server-rendered answer.
   model. The kernel hands it to the lead of a team consultation as the member's readable
   wording; the person always gets `text`. A provider that does not set it keeps the old
   behaviour: the lead reads the model's own closing text.
+
+## 1.131.0 — 2026-12-08
+
+Additive (ADR 0423): `conductor_only: true` on a manifest capability. The kernel runs such a tool
+only as the action of a Conductor step; every other route (agents, `ctx.tools.invoke`, the
+canvas action path, tool servers, the Builder preview) treats it as unknown or refuses it with
+code `conductor_only`. `readConductorOnlyDeclarations(manifest)` reads the declarations and
+names the invalid ones (not a boolean, without `deterministic_action: true`, with
+`canvas_output: true`); the kernel refuses to activate a plugin with any.
+`CONDUCTOR_ONLY_REFUSAL_CODE` is the refusal code. A plugin that declares it sets `compat` to a
+kernel that enforces it.
+## 1.128.0 — 2026-12-08
+
+Additive: the contract of `turnContext@1` (ADR 0427).
+
+- `TurnContextService` (`TURN_CONTEXT_SERVICE_NAME`): `turnId()`, `isUnattended()` and
+  `toolCall()` (`TurnContextToolCall`: agent slug, channel type, conversation id, caller
+  principal) for the agent turn the calling code runs in, answered from the kernel's record of
+  that turn. Read-only: no member opens a scope or selects another turn. Outside an agent turn,
+  after it ended and in a handler another plugin started through `ctx.tools.invoke`, `turnId()`
+  and `toolCall()` are `undefined`; a placeholder id of an entry point is never answered.
+- The kernel publishes the service from this version on and no plugin provides or replaces
+  the name. Older kernels publish an untyped object under the same name without these members:
+  check `typeof service.turnId === 'function'` and treat its absence as "no turn".
+- `NativeToolCallContext.callerUserRef.displayName`: the comment no longer advises falling back
+  to the id. Without a display name, a plugin that writes into an external system uses a neutral
+  wording, never the id or the principal id (ADR-0429, #2593). Comment only.
+- The other members the resolved object still carries (`current`, `currentTurnId`, `run`, …)
+  are the kernel's turn scope accessor, kept for existing readers. They are not part of the
+  contract and will be removed; read the three members above instead.
 
 ## 1.127.0 — 2026-12-08
 

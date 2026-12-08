@@ -71,6 +71,19 @@ Das Skript setzt `MIDDLEWARE_URL` nur für den Prozess; die `.env.local` des Wor
 unberührt. Fehlt `node_modules`, läuft vorher `npm ci`. Laufen zwei Sessions im selben
 Worktree `next dev`, stören sie sich am gemeinsamen `.next`; dann einen eigenen Worktree nehmen.
 
+## Schwere Läufe auf diesem Rechner
+
+`npm test`, `npm run test:pg` und `npm run build` in `middleware/` teilen sich zwei Plätze über alle
+Worktrees (`scripts/heavy-run.mjs`, Lock-Dateien in `~/.cache/idaria-heavy-run/`). Ein dritter Lauf
+meldet „warte auf Slot“ und startet, sobald ein Platz frei ist; Plätze toter Prozesse und solche
+älter als zwei Stunden werden übernommen. In der CI (`CI=true`) gibt es keine Sperre, und der
+Docker-Build ruft `npm run build:unlocked` auf (das Sperr-Skript liegt nicht im Build-Kontext).
+
+| Befehl bzw. Variable | Wirkung |
+|---|---|
+| `npm run test:file -- <testdateien>` | nur diese Testdateien, ohne Sperre (Postgres-Suiten mit `IDARIA_TEST_CONCURRENCY=1`) |
+| `IDARIA_TEST_CONCURRENCY=4 npm test` | Zahl paralleler Testdateien lokal (Standard 2, höchstens 4; `test:pg` bleibt seriell) |
+
 ## Seed „Belegschaft“
 
 `scripts/dev-env/seed.mjs` legt alles über die Operator-API an (kein SQL) und ist idempotent.
@@ -97,8 +110,10 @@ Zwei Eigenheiten des Kernels, die der Seed berücksichtigt:
   deshalb Standard für den Kanal `teams`, nicht für die ganze Instanz.
 - **Routinen** haben keine Anlege-Route; ein Agent legt sie mit `manage_routine` an. Der Seed
   bittet Karen in einem Web-Chat darum (ein LLM-Turn). Den Chat `idaria-dev-seed`, in den die
-  Routine liefert, legt der Seed vorher an; eine pausierte Routine setzt er wieder aktiv. Ohne
-  LLM-Key: `seed --skip-routine`.
+  Routine liefert, legt der Seed vorher an; eine pausierte Routine setzt er wieder aktiv.
+  `seed --skip-routine` lässt nur diesen einen LLM-Turn aus. Einen LLM-Key braucht der Seed
+  trotzdem: jeder seiner Schritte nutzt die Agenten-Routen, und ohne Provider bricht er sofort
+  ab, bevor er etwas anlegt.
 
 Die Agenten-Routen antworten ohne LLM-Key mit 503. Ein Key, der erst nach dem ersten Start in
 `dev.env` landet, erreicht den Agenten-Laufzeit-Vault nicht von selbst; `seed` speichert ihn

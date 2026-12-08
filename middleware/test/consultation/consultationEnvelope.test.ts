@@ -26,7 +26,12 @@ import { buildForAgent } from '../../packages/harness-orchestrator/src/registry/
 import { runAsConsultation } from '../../packages/harness-orchestrator/src/consultation/consultationScope.js';
 import type { ConsultationPort } from '../../packages/harness-orchestrator/src/consultation/consultTool.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
-import { createDiscretionTurnState } from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
+import {
+  createDiscretionTurnState,
+  currentDiscretion,
+  labelsToKeep,
+  resolvedTurnLabels,
+} from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
 import { EVERYONE, labelId, readersOf } from '../../packages/harness-orchestrator/src/discretion/labels.js';
 import type {
   DiscretionAuditEntry,
@@ -400,5 +405,60 @@ describe('consultation envelope on the subscription-CLI dispatcher', () => {
         assert.equal(orch.isToolGranted('memory', undefined), false);
       },
     );
+  });
+});
+
+describe('ADR-0431: a writing member\'s run is spared the recalled labels, what it stores keeps them', () => {
+  it('the scope\'s kept labels reach the run\'s state: not in its checks, in what it stores', async () => {
+    const port: DiscretionPort = {
+      declarationOf: async () => undefined,
+      labelsOf: async () => new Map(),
+      persistLabels: async () => undefined,
+      audit: () => undefined,
+    };
+    const earlier = { kind: 'context' as const, key: 'teams:19:weekly@thread.tacv2', readers: readersOf(['u-1']) };
+    const seen: { checked?: readonly string[]; kept?: readonly string[] } = {};
+    const probe = {
+      name: 'probe_labels',
+      domain: 'test.domain',
+      agentId: '@idaria/probe',
+      spec: { name: 'probe_labels', description: 'probe', input_schema: { type: 'object', properties: {}, required: [] } },
+      handle: async () => {
+        const state = currentDiscretion();
+        seen.checked = (await resolvedTurnLabels(state)).labels.map(labelId);
+        seen.kept = (await labelsToKeep(state)).labels.map(labelId);
+        return 'ok';
+      },
+    };
+    const model = scriptedModel([toolCalls(['probe_labels', {}]), text('Notiert.')]);
+    const orchestrator = new Orchestrator({
+      provider: model.provider,
+      model: 'test',
+      maxTokens: 1024,
+      maxToolIterations: 2,
+      domainTools: [probe],
+      nativeToolRegistry: new NativeToolRegistry(),
+      agentId: 'crm',
+      discretion: port,
+    } as unknown as OrchestratorOptions);
+    const origin = { channelType: 'teams', channelConversationId: '19:room@thread.tacv2', scope: { kind: 'channel', id: 'room' } };
+    const scope = {
+      agentSlug: 'crm',
+      fromAgentSlug: 'lead',
+      fromTurnId: 't-a',
+      callId: 'c-1',
+      allowedPluginIds: new Set<string>(['@idaria/probe']),
+      memoryAccess: 'none' as const,
+      initialLabels: { labels: [] },
+      keptLabels: { labels: [earlier] },
+      readers: readersOf(['u-1']),
+      result: {},
+    };
+    await runAsConsultation(scope as never, () =>
+      orchestrator.chat({ userMessage: 'Lege die Chance an.', sessionScope: 'consult-c-1', origin } as never),
+    );
+    assert.ok(seen.kept, 'the probe ran inside the member\'s turn');
+    assert.equal(seen.checked?.includes(labelId(earlier)), false, 'the egress checks do not see it');
+    assert.equal(seen.kept.includes(labelId(earlier)), true, 'what the run stores keeps it');
   });
 });

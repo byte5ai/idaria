@@ -551,6 +551,14 @@ export interface ConductorAwaitResolver {
 resolve(awaitId: string, responderId: string, approved: boolean): Promise<ConductorAwaitOutcome>;
 }
 
+// ===== conductorOnly.d.ts =====
+export declare const CONDUCTOR_ONLY_REFUSAL_CODE: "conductor_only";
+export interface ConductorOnlyDeclarations {
+readonly ids: readonly string[];
+readonly errors: readonly string[];
+}
+export declare function readConductorOnlyDeclarations(manifest: unknown): ConductorOnlyDeclarations;
+
 // ===== conversation.d.ts =====
 export interface ConversationTurn {
 userMessage: string;
@@ -1513,8 +1521,10 @@ export * from './conductorActionError.js';
 export * from './operatorDirectSend.js';
 export * from './turnUploads.js';
 export * from './directoryPeople.js';
+export * from './turnContext.js';
 export * from './workflowActionResult.js';
 export * from './accessScopes.js';
+export * from './conductorOnly.js';
 
 // ===== knowledgeGraph.d.ts =====
 import type { EntityRef } from './entityRef.js';
@@ -4563,6 +4573,20 @@ readonly onMinutesMetered?: (agentKey: string, minutes: number, providerId: stri
 readonly now?: () => number;
 }
 export declare function withTranscriptionGuardrails(inner: TranscriptionService, options?: TranscriptionGuardrailOptions): TranscriptionService;
+
+// ===== turnContext.d.ts =====
+export declare const TURN_CONTEXT_SERVICE_NAME = "turnContext";
+export interface TurnContextToolCall {
+readonly agentSlug: string;
+readonly channelType?: string;
+readonly conversationId?: string;
+readonly callerPrincipalId?: string;
+}
+export interface TurnContextService {
+turnId(): string | undefined;
+isUnattended(): boolean;
+toolCall(): TurnContextToolCall | undefined;
+}
 
 // ===== turnReceiptStore.d.ts =====
 import type { PrivacyReceipt } from './privacyReceipt.js';

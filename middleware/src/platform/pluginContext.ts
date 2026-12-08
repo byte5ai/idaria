@@ -105,7 +105,7 @@ import { pluginLlmUsageSource, recordPluginLlmUsage } from './pluginLlmUsage.js'
 import { shieldPluginLlmCall } from './pluginLlmPrivacy.js';
 import { builtinClassDefault } from './builtinLlmProviders.js';
 import type { NativeToolRegistry } from '@idaria/orchestrator';
-import { refuseUnenforcedAccessScope } from './accessScopeRegistration.js';
+import { declaredRegistrationScope, refuseUnenforcedAccessScope } from './accessScopeRegistration.js';
 import type { PluginRouteRegistry } from './pluginRouteRegistry.js';
 import type { NotificationRouter } from './notificationRouter.js';
 import type { UiRouteCatalog } from './uiRouteCatalog.js';
@@ -187,7 +187,8 @@ export {
   type ToolsAccessor,
   type UiRoutesAccessor,
 } from '@idaria/plugin-api';
-import { nativeToolResultText } from '@idaria/plugin-api';
+import { CONDUCTOR_ONLY_REFUSAL_CODE, nativeToolResultText, readConductorOnlyDeclarations } from '@idaria/plugin-api';
+import { logConductorOnlyRefusal } from '@idaria/orchestrator';
 import {
   ToolInvokePermissionError,
   createToolInvokeGate,
@@ -772,6 +773,19 @@ export function createPluginContext(
   // still free (the kernel registers its own tools only when the first agent
   // is built). Only a bundled module registers one, by design (`memory`).
   const bundled = catalogEntry?.origin === 'bundled';
+  // ADR-0423 — the capabilities this plugin's INSTALLED manifest declares
+  // `conductor_only`. Read before `activate()`; the plugin cannot switch it.
+  // An invalid declaration refuses the context, for every runtime (tool,
+  // channel, …): dropping it would drop a restriction.
+  const conductorOnlyDeclarations = readConductorOnlyDeclarations(catalogEntry?.manifest);
+  if (conductorOnlyDeclarations.errors.length > 0) {
+    throw new Error(
+      `plugin '${agentId}' cannot start — ${conductorOnlyDeclarations.errors.join('; ')} (ADR-0423)`,
+    );
+  }
+  const conductorOnlyIds: ReadonlySet<string> = new Set(conductorOnlyDeclarations.ids);
+  const conductorOnlyFlag = (name: string): { conductorOnly?: true } =>
+    conductorOnlyIds.has(name) ? { conductorOnly: true } : {};
 
   // Tools accessor: funnel plugin-contributed tool registrations into the
   // kernel's NativeToolRegistry. Plugin captures the returned dispose handle
@@ -826,6 +840,8 @@ export function createPluginContext(
         ...(options?.isAvailable !== undefined
           ? { isAvailable: options.isAvailable }
           : {}),
+        // ADR-0423 — stamped from the manifest, on both registration calls.
+        ...conductorOnlyFlag(spec.name),
       });
       // ADR 0413 — a system module's model-facing tool can be granted to no
       // agent; name it once it is registered.
@@ -874,9 +890,25 @@ export function createPluginContext(
         ...(options?.isAvailable !== undefined
           ? { isAvailable: options.isAvailable }
           : {}),
+        // ADR-0423 — stamped from the manifest, on both registration calls.
+        ...conductorOnlyFlag(name),
       });
     },
     async invoke(name, input, options) {
+      // ADR-0423 — a workflow step is never a `tools.invoke` target: ahead of
+      // the grant check, for the owning plugin too, inside an action step too.
+      if (isConductorOnlyTool(opts.nativeToolRegistry, name)) {
+        logConductorOnlyRefusal({
+          tool: name,
+          owner: opts.nativeToolRegistry.getAction?.(name)?.agentId,
+          route: 'tools_invoke',
+          caller: agentId,
+        });
+        throw new ToolInvokePermissionError(
+          `tools.invoke: plugin '${agentId}' may not invoke '${name}' — it runs only as a workflow action step`,
+          CONDUCTOR_ONLY_REFUSAL_CODE,
+        );
+      }
       // ADR-0393 — who may name an agent is decided before any tool is looked
       // at, `memory` included.
       toolInvokeGate.assertMayNameAgent(name, options?.agentId);
@@ -947,6 +979,11 @@ export function createPluginContext(
   // disagree about what was declared.
   const declaredPublicPaths: readonly string[] =
     catalog.get(agentId)?.plugin.permissions_summary?.public_paths ?? [];
+  // ADR 0424 — the access scopes the installed manifest declares, read once
+  // like the public paths above.
+  const declaredAccessScopeIds: readonly string[] = (
+    catalog.get(agentId)?.plugin.permissions_summary?.access_scopes ?? []
+  ).map((scope) => scope.id);
 
   // Routes accessor: append to the kernel's route queue. The kernel mounts
   // after all plugins have activated.
@@ -972,8 +1009,9 @@ export function createPluginContext(
   // session; undeclared is not registerable at all.
   const routes: RoutesAccessor = {
     register(prefix, router, options) {
-      // ADR 0424 — never serve a route unchecked that asked for a scope.
-      refuseUnenforcedAccessScope(agentId, 'route', prefix, options?.scope);
+      // ADR 0424 — a route scope must be one the installed manifest declares;
+      // the route registry then checks it per request, after authentication.
+      declaredRegistrationScope(agentId, 'route', prefix, options?.scope, declaredAccessScopeIds);
       const auth = options?.auth ?? 'session';
       const body = options?.body ?? 'json';
       if (auth !== 'session' || body === 'raw') {
@@ -2504,4 +2542,12 @@ function createScratchAccessor(agentId: string): ScratchDirAccessor {
       return dir;
     },
   };
+}
+
+/**
+ * ADR-0423 — is `name` a `conductor_only` tool? Asked of the kernel's registry;
+ * a registry without the question (a test double) has none.
+ */
+function isConductorOnlyTool(registry: Partial<Pick<NativeToolRegistry, 'isConductorOnly'>>, name: string): boolean {
+  return typeof registry.isConductorOnly === 'function' && registry.isConductorOnly(name);
 }

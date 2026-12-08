@@ -13,8 +13,10 @@ import { describe, it } from 'node:test';
 import type { ChatTurnInput, SemanticAnswer } from '@idaria/channel-sdk';
 
 import {
+  checkFlow,
   consultationAllowsTool,
   currentConsultation,
+  labelSummary,
   readersOf,
   runAsRoutedSender,
   turnContext,
@@ -27,6 +29,7 @@ import {
 import {
   consultationEnvelope,
   createConsultationBroker,
+  WRITE_MEMBER_CURRENT_CONVERSATION,
   type ConsultRegistryEntry,
   type ConsultationBrokerStore,
 } from '../../src/consultation/consultationBroker.js';
@@ -44,6 +47,8 @@ interface Seen {
   memoryAccess: string;
   input: ChatTurnInput;
   initialLabels: LabelSet | undefined;
+  /** ADR-0431 — what B's run was spared and what it stores keeps. */
+  keptLabels: LabelSet | undefined;
   readers: Readers | undefined;
   /** The audience floor B's run sees (the asking turn's, carried by the broker). */
   audienceFloor: unknown;
@@ -55,6 +60,8 @@ function colleague(opts: {
   slug: string;
   name?: string;
   plugins?: string[];
+  /** Plugins granted but switched off for this agent. */
+  disabledPlugins?: string[];
   archetype?: string;
   labels?: (attempt: number, memoryAccess: string) => DiscretionLabel[];
   answer?: (attempt: number) => string;
@@ -76,7 +83,10 @@ function colleague(opts: {
       ...(opts.archetype ? { archetype: opts.archetype } : {}),
       identityLanguage: 'en',
     },
-    plugins: (opts.plugins ?? []).map((pluginId) => ({ pluginId, enabled: true })),
+    plugins: [
+      ...(opts.plugins ?? []).map((pluginId) => ({ pluginId, enabled: true })),
+      ...(opts.disabledPlugins ?? []).map((pluginId) => ({ pluginId, enabled: false })),
+    ],
     built: {
       bundle: {
         agent: {
@@ -89,6 +99,7 @@ function colleague(opts: {
               memoryAccess: scope.memoryAccess,
               input,
               initialLabels: scope.initialLabels,
+              keptLabels: scope.keptLabels,
               readers: scope.readers,
               audienceFloor: turnContext.current()?.audienceFloor,
             });
@@ -904,17 +915,24 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
     available?: (agentId: string, sender: Sender) => boolean;
     /** ADR-0389 — who was given which agent in which room. Default: nobody. */
     roomAccess?: (agentId: string, sender: Sender) => boolean;
+    /** ADR-0431 — which plugins may write. Absent = the dependency is not wired. */
+    pluginMayWrite?: (pluginId: string) => boolean;
+    /** The members' grants besides the ledger. */
+    memberPlugins?: string[];
+    /** The members' grants that are switched off. */
+    memberDisabledPlugins?: string[];
   } = {}) {
     const seen: Seen[] = [];
     const asked: Array<[string, string]> = [];
     const leadOf = new Map([['b', 'm'], ['h', 'm'], ['c', 'b']]);
-    const audits: Array<{ target: string | undefined; allowed: boolean; violations: readonly string[] }> = [];
+    const audits: Array<{ target: string | undefined; allowed: boolean; labels: readonly string[]; violations: readonly string[] }> = [];
     const member = (id: string, slug: string) =>
       colleague({
         id,
         slug,
         name: slug,
-        plugins: [LEDGER],
+        plugins: [LEDGER, ...(opts.memberPlugins ?? [])],
+        ...(opts.memberDisabledPlugins ? { disabledPlugins: opts.memberDisabledPlugins } : {}),
         seen,
         labels: () => [ledgerRead],
         answer: () => '68 invoices are open.',
@@ -945,7 +963,8 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
       isAvailableTo: opts.available ?? ((agentId, sender) => agentId === 'm' && sender.principal === PERSON.principal),
       ...(opts.roomAccess ? { hasRoomAccess: opts.roomAccess } : {}),
       baseModuleSystems: () => new Set([MEMORY]),
-      audit: (entry) => audits.push({ target: entry.target, allowed: entry.allowed, violations: entry.violations ?? [] }),
+      audit: (entry) =>
+        audits.push({ target: entry.target, allowed: entry.allowed, labels: entry.labels, violations: entry.violations ?? [] }),
       ...(opts.lookup === 'none'
         ? {}
         : {
@@ -961,6 +980,7 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
             ],
           }),
       ...(opts.leadReads !== undefined ? { leadReadsMemberAnswer: opts.leadReads } : {}),
+      ...(opts.pluginMayWrite ? { pluginMayWrite: opts.pluginMayWrite } : {}),
     });
     const inContext = <T,>(
       fn: () => Promise<T>,
@@ -1440,6 +1460,115 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
       const out = await t.ask({ ...DIRECT, toAgentSlug: 'hr', labels: unionLabels([salesLabel, memoryRead]), request: LEAD_ASKS });
       assert.ok(out.kind === 'answered', refusedAs(out));
       assert.match(t.seen[0]!.input.userMessage, /Given the 68 open invoices/);
+    });
+  });
+
+  // #2607 / ADR-0431 (finding B10 of the sales-team E2E): the lead recalled an
+  // earlier conversation of the sales people; the member's CRM write then had
+  // to be readable by everyone of that conversation, and was always refused.
+  describe('ADR-0431: a member that can write starts with this conversation\'s labels', () => {
+    /** An earlier chat of the same people, recalled by the lead: the room may know it. */
+    const earlierChat: DiscretionLabel = { kind: 'context', key: 'teams:19:sales-weekly@thread.v2', readers: salesReaders };
+    /** The CRM's declared readership: the sales chat plus one more reader. */
+    const crmReadership = {
+      readers: readersOf(['u-sales-1', 'u-sales-2', 'u-sales-3']),
+      acceptsSystems: [] as string[],
+      acceptsClassifications: [] as string[],
+    };
+    const crmWrite = (labels: LabelSet | undefined) =>
+      checkFlow(labels ?? { labels: [] }, {
+        kind: 'integration',
+        system: LEDGER,
+        readership: crmReadership,
+        currentContextKey: SALES_CHAT,
+      }).allowed;
+    const LEAD_ASKS = 'Please create the opportunity the person described.';
+    const writes = (pluginId: string) => pluginId === LEDGER;
+
+    it('the member\'s write is no longer refused for what the lead recalled; source labels stay', async () => {
+      const t = team({ pluginMayWrite: writes });
+      const lead = unionLabels([salesLabel, earlierChat, ledgerRead]);
+      assert.equal(crmWrite(lead), false, 'with the lead\'s labels the write would be refused');
+      const out = await t.ask({ ...DIRECT, labels: lead, request: LEAD_ASKS });
+      assert.ok(out.kind === 'answered', refusedAs(out));
+      const run = t.seen[0]!;
+      assert.match(run.input.userMessage, /create the opportunity/, 'the member gets the lead\'s wording');
+      assert.deepEqual(
+        run.initialLabels?.labels,
+        unionLabels([salesLabel, ledgerRead]).labels,
+        'this conversation and the source, not the recalled conversation',
+      );
+      assert.equal(crmWrite(run.initialLabels), true);
+      assert.deepEqual(run.keptLabels?.labels, [earlierChat], 'what the member stores keeps the recalled conversation');
+      const dropped = t.audits.filter((a) => a.violations.includes(WRITE_MEMBER_CURRENT_CONVERSATION));
+      assert.deepEqual(
+        dropped.map((a) => [a.target, a.allowed, a.labels]),
+        [['accounting', true, labelSummary({ labels: [earlierChat] })]],
+        'what the member did not get is audited, label ids only',
+      );
+    });
+
+    it('a member whose plugins only read keeps every label the lead carried', async () => {
+      const t = team({ pluginMayWrite: () => false });
+      const out = await t.ask({ ...DIRECT, labels: unionLabels([salesLabel, earlierChat]), request: LEAD_ASKS });
+      assert.ok(out.kind === 'answered', refusedAs(out));
+      assert.ok(t.seen[0]!.initialLabels?.labels.some((l) => l.kind === 'context' && l.key === earlierChat.key));
+      assert.equal(t.audits.some((a) => a.violations.includes(WRITE_MEMBER_CURRENT_CONVERSATION)), false);
+      assert.equal(t.seen[0]!.keptLabels, undefined);
+    });
+
+    it('a writing plugin whose grant is switched off does not make the member a writer', async () => {
+      const CRM = '@idaria/integration-crm';
+      const t = team({ pluginMayWrite: (pluginId) => pluginId === CRM, memberDisabledPlugins: [CRM] });
+      const out = await t.ask({ ...DIRECT, labels: unionLabels([salesLabel, earlierChat]), request: LEAD_ASKS });
+      assert.ok(out.kind === 'answered', refusedAs(out));
+      assert.ok(t.seen[0]!.initialLabels?.labels.some((l) => l.kind === 'context' && l.key === earlierChat.key));
+    });
+
+    it('a base module that may write does not make the member a writer', async () => {
+      // The member holds the memory plugin too, but it is a base module.
+      const t = team({ pluginMayWrite: (pluginId) => pluginId === MEMORY, memberPlugins: [MEMORY] });
+      const out = await t.ask({ ...DIRECT, labels: unionLabels([salesLabel, earlierChat]), request: LEAD_ASKS });
+      assert.ok(out.kind === 'answered', refusedAs(out));
+      assert.ok(t.seen[0]!.initialLabels?.labels.some((l) => l.kind === 'context' && l.key === earlierChat.key));
+    });
+
+    it('without the dependency nothing changes (the stricter rule)', async () => {
+      const t = team();
+      const out = await t.ask({ ...DIRECT, labels: unionLabels([salesLabel, earlierChat]), request: LEAD_ASKS });
+      assert.ok(out.kind === 'answered', refusedAs(out));
+      assert.ok(t.seen[0]!.initialLabels?.labels.some((l) => l.kind === 'context' && l.key === earlierChat.key));
+    });
+
+    it('outside a team the member keeps every label, writer or not', async () => {
+      const t = team({ lookup: 'none', available: () => true, grant: {}, pluginMayWrite: writes });
+      t.state.switches = { m: { consultable: true, mayConsult: true }, b: { consultable: true, mayConsult: true }, c: OFF } as never;
+      const out = await t.ask({ ...DIRECT, labels: unionLabels([salesLabel, earlierChat]), request: LEAD_ASKS });
+      assert.ok(out.kind === 'answered', refusedAs(out));
+      assert.ok(t.seen[0]!.initialLabels?.labels.some((l) => l.kind === 'context' && l.key === earlierChat.key));
+    });
+
+    it('the inbound check still reads the lead\'s full set: a conversation the room may not know refuses', async () => {
+      const t = team({ pluginMayWrite: writes });
+      const out = await t.ask({ ...DIRECT, labels: unionLabels([salesLabel, hrMemory]), request: LEAD_ASKS });
+      assert.equal(refusedAs(out), 'discretion');
+      assert.equal(t.seen.length, 0);
+    });
+
+    it('a member that also lacks a source gets the person\'s message and the conversation only (ADR-0387 item 7)', async () => {
+      const t = team({ pluginMayWrite: () => true });
+      const out = await t.ask({
+        ...DIRECT,
+        toAgentSlug: 'hr',
+        labels: unionLabels([salesLabel, earlierChat, ledgerRead]),
+        request: LEAD_ASKS,
+        personMessage: 'Create the opportunity for the trade fair lead.',
+      });
+      assert.ok(out.kind === 'answered', refusedAs(out));
+      assert.match(t.seen[0]!.input.userMessage, /The person's message:/);
+      assert.deepEqual(t.seen[0]!.initialLabels?.labels, [salesLabel]);
+      assert.equal(t.seen[0]!.keptLabels, undefined, 'item 7 is unchanged');
+      assert.equal(t.audits.some((a) => a.violations.includes(WRITE_MEMBER_CURRENT_CONVERSATION)), false);
     });
   });
 });

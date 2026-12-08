@@ -43,7 +43,7 @@ open http://localhost:3333
 
 `docker compose up -d` pulls exactly three services and nothing else. Open the UI,
 create the first admin with the setup token, connect your LLM under
-**Admin → LLM access**, and run your first agent team. Diagrams, embeddings, and
+**System → LLM access** (`/system/llm`), and run your first agent team. Diagrams, embeddings, and
 object storage are opt-in (see [Optional features](#optional-features)). Prefer
 to choose the token yourself? Set `ADMIN_SETUP_TOKEN` (16+ characters) in
 `middleware/.env` before the first start.
@@ -54,12 +54,21 @@ images from source instead of pulling:
 
 ```bash
 IDARIA_VERSION=v0.3.0 docker compose up -d                              # pin a release
-docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build  # build locally
+
+# build locally: fetch the admin UI source first, then build both images
+node scripts/admin-ui-checkout.mjs
+docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build
 ```
+
+The admin UI source is not part of this repository: it lives in
+[`byte5ai/idaria-admin`](https://github.com/byte5ai/idaria-admin).
+`node scripts/admin-ui-checkout.mjs` (needs Node and `git`) clones it into
+`./web-ui` at the commit pinned in `admin-ui.json`. Without that directory the
+build stops with `unable to prepare context: path ".../web-ui" not found`.
 
 > **Pull fails with `manifest unknown`?** The GHCR images publish on each
 > release, so a brand-new checkout can briefly predate the first published
-> image. Build from source with the `--build` line above until a release lands.
+> image. Build from source with the two build lines above until a release lands.
 
 ## No Docker? Let your AI assistant install it
 
@@ -102,11 +111,11 @@ for it:
 What the Privacy Shield, the answer verifier and the receipts cover, and where
 they stop, is listed in [Trust & privacy](trust-and-privacy.md).
 
-**Users are all administrators.** Every account you add under `/admin/users`
+**Users are all administrators.** Every account you add under **Access → Users** (`/access/users`)
 gets full access: user management, API keys and the danger zone included.
 Role-based permissions are not available yet, and the user API refuses any
 other role (`400 admin_users.invalid_role`). Who did what is recorded in the
-admin audit trail under `/admin/audit`.
+admin audit trail under **Access → Audit log** (`/access/audit`).
 
 ## Optional features
 

@@ -37,6 +37,10 @@ import { ADMIN_TOKEN_PATH, mountAdminTokenSurface } from './routes/adminTokenMou
 import { adminTokenThrottleWarnings, createAdminTokenThrottle } from './routes/adminTokenThrottle.js';
 import { parseClientAddressPolicy } from './auth/clientAddress.js';
 import { createMemoryPurgeRouter } from './routes/memoryPurge.js';
+import { createPluginDataService } from './platform/pluginDataService.js';
+import { createPluginDataPreviewTokens } from './platform/pluginDataPreviewToken.js';
+import { hasSqlData } from './platform/pluginDataInventory.js';
+import type { ObjectDeleter } from './platform/pluginDataPurge.js';
 import { createMemoryOwnerlessRouter } from './routes/memoryOwnerless.js';
 import { runDurableRulesSync } from './services/durableRulesSync.js';
 import {
@@ -178,11 +182,13 @@ import {
   ManagementRouter,
   BASE_MODULE_TOOL_NAMES,
   emitterOf,
+  setPrincipalRoles,
   setRoleMembership,
   setRoomAccess,
   setTeamRoomAccess,
   speakerFor,
   speakerOf,
+  logConductorOnlyRefusal,
 } from '@idaria/orchestrator';
 import type {
   ConfigStore as MultiOrchestratorConfigStore,
@@ -467,6 +473,7 @@ import {
   ProviderRegistry,
   parseAuthProvidersEnv,
   resolveActiveProviderIds,
+  storedActiveSubsetIsVoid,
   shouldWarnEmptyAdminAllowlist,
 } from './auth/providerRegistry.js';
 import { createBootPasswordPolicy } from './auth/passwordPolicyBoot.js';
@@ -514,7 +521,7 @@ import {
   PendingFlowStore,
 } from './plugins/oauth/index.js';
 import { blockRetiredAgentPlugins, noRuntimeError } from './plugins/retiredAgentPlugins.js';
-import { invokePluginTool, invokePluginToolResult, pluginToolOwner } from './platform/pluginToolInvoker.js';
+import { invokeCanvasTool, invokeDeclaredAction, pluginToolOwner } from './platform/pluginToolInvoker.js';
 import { createWorkflowResultPurge, type WorkflowResultPurge } from './conductor/typedResultPurge.js';
 import { JobScheduler } from './plugins/jobScheduler.js';
 import { MigrationRunner } from './plugins/migrationRunner.js';
@@ -639,6 +646,11 @@ import { PromptContributionRegistry } from './platform/promptContributionRegistr
 import { installProcessGuards } from './platform/processGuards.js';
 import { PluginRouteRegistry } from './platform/pluginRouteRegistry.js';
 import { PublicPathGrantRegistry } from './platform/publicPathGrants.js';
+import { createAccessScopeResolver, listHeldScopes, type RoleMembershipReader } from './accessScopes/accessScopeResolver.js';
+import { createAdminUseRecorder } from './accessScopes/adminUseRecorder.js';
+import { sessionCallerPerson, type AccessScopeIdentityDeps } from './accessScopes/callerIdentity.js';
+import { createRouteAccess, type RouteAccess } from './accessScopes/routeAccess.js';
+import { createLazyAccessScopeGrantStore } from './accessScopes/accessScopeGrantStore.js';
 import { createLazyPublicPathGrantStore } from './platform/publicPathGrantStore.js';
 import { createLazyKernelCapabilityGrantStore } from './platform/pluginKernelCapabilityGrantStore.js';
 import { createLazyDirectMessageGrantStore } from './channels/operatorDirectSend/grantStore.js';
@@ -670,6 +682,7 @@ import { CanvasOutputRegistry } from './platform/canvasOutputRegistry.js';
 import { EventCatalogRegistry } from './platform/eventCatalogRegistry.js';
 import { DeterministicActionRegistry } from './platform/deterministicActionRegistry.js';
 import { ServiceRegistry, KERNEL_SERVICE_CALLER } from './platform/serviceRegistry.js';
+import { provideTurnContextService } from './platform/turnContextService.js';
 import {
   createLateBoundAttachmentBindingStore,
   createLateBoundGrantStore,
@@ -1018,7 +1031,16 @@ async function main(): Promise<void> {
   // (de)activation; the ui-orchestrator derives its LLM-free dispatch set from
   // it lazily. The `deterministic_action_tools` config field stays as override.
   const deterministicActionRegistry = new DeterministicActionRegistry();
-  serviceRegistry.provide('deterministicActionRegistry', deterministicActionRegistry);
+  // ADR-0423 — plugins get a read-only view: the registry decides which
+  // plugin declared an action (`declaringPlugin`), so no plugin may
+  // `register`/`unregister` in it. The kernel uses the instance directly.
+  serviceRegistry.provide(
+    'deterministicActionRegistry',
+    Object.freeze({
+      has: (name: string): boolean => deterministicActionRegistry.has(name),
+      list: (): string[] => deterministicActionRegistry.list(),
+    }),
+  );
   // Event-catalog autodiscovery (US4 Conductor Surface): plugins declaring `event_emit: true`
   // capabilities resolve into this registry on (de)activation from BOTH runtimes (dynamic + tool),
   // so the Designer can list emittable events and ctx.events.emit enforces deny-by-default.
@@ -1057,9 +1079,16 @@ async function main(): Promise<void> {
   const teamsSsoGateRef: {
     current?: (source: string) => RequestHandler;
   } = {};
+  // ADR 0424 — the caller and scope step of `'session'`/`'teams-sso'`
+  // routes, assigned right before `toolPluginRuntime.activateAllInstalled()`.
+  // The registry also resolves it per request, so an entry registered before
+  // the assignment still states its caller (and a scoped one refuses with 503
+  // until then) instead of running without the step.
+  const routeAccessRef: { current?: RouteAccess } = {};
   const pluginRouteRegistry = new PluginRouteRegistry({
     sessionAuth: () => kernelRequireAuthRef.current,
     teamsSsoAuth: (source) => teamsSsoGateRef.current?.(source),
+    routeAccess: () => routeAccessRef.current,
   });
   // Epic #470 C4 / H1 — who owns which unauthenticated URL prefix, and which of
   // those the operator has consented to. The registry decides routing; the
@@ -1091,6 +1120,12 @@ async function main(): Promise<void> {
   // (write), the install service (purge on uninstall) and the ingest (prune
   // on update). Late-bound like the two above.
   const kernelCapabilityGrantStore = createLazyKernelCapabilityGrantStore(() =>
+    serviceRegistry.get<Pool>('graphPool'),
+  );
+  // ADR 0424 — operator bindings of plugins' access scopes. One store for the
+  // consent route (write), the scope checks (read per check), the install
+  // service (purge) and the ingest (prune). Late-bound like the stores above.
+  const accessScopeGrantStore = createLazyAccessScopeGrantStore(() =>
     serviceRegistry.get<Pool>('graphPool'),
   );
   // ADR-0420 — operator grants of direct messages (policy per plugin) and the
@@ -1349,12 +1384,13 @@ async function main(): Promise<void> {
   // via late-resolve below, after `toolPluginRuntime.activateAllInstalled()`.
   // The Pre-S+8.5 bridge that used to live here is gone.
 
-  // Pre-S+8 bridge: publish the kernel-owned `turnContext` AsyncLocalStorage
-  // accessor so the KG plugin's EntityRefBus can read the active turn id
-  // (per-turn EntityRef correlation). Plugin uses a narrow shim — only
-  // currentTurnId() is consumed. Bridge goes away when turnContext itself
-  // moves into a shared platform package.
-  serviceRegistry.provide('turnContext', turnContext);
+  // #2578 / ADR-0427 — `turnContext@1`: plugins get the facade (turn id,
+  // unattended mark, tool call, from the kernel's record of the turn). The
+  // pre-S+8 bridge stays beside it for now: the same object still carries the
+  // members of the kernel's turn scope accessor, which the KG plugins'
+  // EntityRefBus (`currentTurnId`), the transcription adapter and
+  // idaria-integration-odoo 0.9.0 read. It goes once they ask the facade.
+  provideTurnContextService(serviceRegistry, turnContext);
 
   // KG + EntityRefBus + embedding-backfill construction moved into
   // @idaria/knowledge-graph's activate() (S+8 sub-commit 2b). The
@@ -1547,6 +1583,10 @@ async function main(): Promise<void> {
   // ADR-0225 — the users table for the channel-account links, late-bound for
   // the same reason (attached where the UserStore is constructed).
   const linkableUsers: { current?: UserStore } = {};
+  // ADR 0424 — group membership for access scopes: the Conductor's role
+  // snapshot, the one availability reads. Set once the Conductor is wired;
+  // until then a group binding admits nobody (`unknown`).
+  const accessScopeMembershipRef: { current?: RoleMembershipReader } = {};
   const operatorAuth = createOperatorAuthAccessor({
     signingKey: sessionSigningKey,
     whitelist: emailWhitelist,
@@ -2003,6 +2043,8 @@ async function main(): Promise<void> {
       ),
     getRegistry: () => serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
     audit: (entry) => discretionStore.audit(entry),
+    // ADR-0431 — a member that can write starts with this conversation's labels.
+    pluginMayWrite: (pluginId) => discretionStore.pluginMayWrite(pluginId),
     log: (m) => console.log(m),
   });
   serviceRegistry.provide('discretion', discretionStore);
@@ -2361,10 +2403,12 @@ async function main(): Promise<void> {
     return standard?.isToolGranted(toolId, owner) === true;
   };
   serviceRegistry.provide('agentToolInvoker', {
+    // ADR-0423 — a workflow step is no canvas action: answered as an
+    // unknown id, and logged.
     invoke: (toolId: string, input: unknown): Promise<string | undefined> =>
-      standardOrchestratorGrants(toolId)
-        ? invokePluginTool(nativeToolRegistry, toolId, input)
-        : Promise.resolve(undefined),
+      invokeCanvasTool(nativeToolRegistry, toolId, input, standardOrchestratorGrants, (tool, owner) =>
+        logConductorOnlyRefusal({ tool, owner, route: 'canvas_action' }),
+      ),
     hasStream: (): boolean => false,
     invokeStream: (): AsyncGenerator<string> => (async function* () {})(),
   });
@@ -2638,10 +2682,32 @@ async function main(): Promise<void> {
     isInstalled: (pluginId) => installedRegistry.has(pluginId),
   });
 
+  // #2574 (ADR 0425) — what an uninstalled plugin left behind: inventory,
+  // preview and purge (routes under /api/v1/admin/runtime/plugin-data), and
+  // the leftover check of a first SQL grant. Everything resolved per call: the
+  // pool, the memory store and the attachment store are published later.
+  const pluginData = createPluginDataService({
+    pool: () => serviceRegistry.get<Pool>('graphPool'),
+    catalog: pluginCatalog,
+    installedRegistry,
+    sqlGrantStore,
+    builtInOptOuts,
+    memoryStore: () => serviceRegistry.get<MemoryStore>('memoryStore'),
+    objectStore: () => serviceRegistry.get<ObjectDeleter>('tigrisStore'),
+    // Only Teams attachment files are deleted with `teams_attachments` rows.
+    objectKeyPrefix: config.TEAMS_ATTACHMENT_KEY_PREFIX,
+  });
+  // The preview token is signed with a sub-key of the session signing key.
+  const pluginDataPreviewTokens = createPluginDataPreviewTokens(sessionSigningKey);
+
   const installService = new InstallService({
     catalog: pluginCatalog,
     registry: installedRegistry,
     vault: secretVault,
+    // #2574 — a missing SQL grant over leftover data says so in activation_state.
+    hasLeftoverSqlData: async (pluginId) =>
+      pluginData.available() &&
+      hasSqlData(await pluginData.inventory(pluginId, [], { sqlOnly: true }), (other) => other !== pluginId && installedRegistry.has(other)),
     // #478 — lazily resolved: the conductor's composite template catalog is
     // wired ~1400 LOC below (graphPool block). Undefined until then / on the
     // in-memory backend; the install-time template gate validates regardless.
@@ -2652,6 +2718,8 @@ async function main(): Promise<void> {
     publicPathGrantStore,
     sqlGrantStore,
     kernelCapabilityGrantStore,
+    accessScopeGrantStore,
+    audit: () => pluginAdminAudit.current,
     directMessageGrantStore,
     // ADR-0418 — `missing[]` of declared MCP tools; `mcp_server` settings.
     mcpToolGrantStore,
@@ -3176,6 +3244,41 @@ async function main(): Promise<void> {
       humanNames: () => humanNameDirectory.snapshot(),
     }),
   );
+  // ADR 0424 — access scopes: who holds a plugin's scope (bindings, the
+  // Conductor's groups, administrators) and who the caller of a route is.
+  // Every source is read per call through a late-bound getter, so this is
+  // built here, BEFORE plugins activate (their route registrations bind the
+  // caller step), although the user store, the directory and the Conductor
+  // come further down.
+  const accessScopeIdentity: AccessScopeIdentityDeps = {
+    // ADR 0424 §4 — only an instance whose Entra sign-in is active has a
+    // tenant whose members can be administrators outside the browser.
+    entraSignInTenant: () =>
+      authProviderRegistryRef.current?.get('entra') ? config.MICROSOFT_APP_TENANT_ID : undefined,
+    findEntraAccount: async (oid) => {
+      const users = linkableUsers.current;
+      if (!users) return null;
+      const row = await users.findByProviderUserId('entra', oid);
+      return row ? { id: row.id, email: row.email, status: row.status } : null;
+    },
+    isAllowListed: (email) => emailWhitelist.isAllowed(email),
+    directoryHasSource: (tenantId) =>
+      directoryService
+        .registeredSources()
+        .some((source) => source.source === 'entra' && source.tenantId.toLowerCase() === tenantId.toLowerCase()),
+    findDirectoryPerson: async (tenantId, oid) => {
+      const person = await directoryStore?.findByExternalId('entra', tenantId, oid);
+      return person ? { mail: person.mail, upn: person.upn, status: person.status } : null;
+    },
+  };
+  const accessScopeResolver = createAccessScopeResolver({
+    catalog: () => pluginCatalog,
+    store: accessScopeGrantStore,
+    membership: () => accessScopeMembershipRef.current,
+    adminUse: createAdminUseRecorder({ audit: () => pluginAdminAudit.current }),
+  });
+  routeAccessRef.current = createRouteAccess({ resolver: accessScopeResolver, identity: accessScopeIdentity });
+
   await toolPluginRuntime.activateAllInstalled();
   console.log(
     `[middleware] tool plugin runtime: ${toolPluginRuntime.activeIds().length} tool/extension/integration package(s) active`,
@@ -3666,6 +3769,7 @@ async function main(): Promise<void> {
       dailyLimit: () => readDailyLimit(directoryResolveSettings, (m) => console.warn(m)),
     }),
   );
+
   // #2324 — account status and directory people for the turn owner, read per
   // turn by the orchestrator (`optional_requires`).
   // Handed only to the orchestrator: other plugins learn nothing about who is
@@ -5108,6 +5212,17 @@ async function main(): Promise<void> {
       catalog: uiRouteCatalog,
       supportedLocales: WEB_UI_LOCALES,
       defaultLocale: WEB_UI_DEFAULT_LOCALE,
+      // ADR 0424 §13 — an entry whose plugin route needs a scope the caller
+      // does not hold is left out. The route behind a plugin-UI entry is the
+      // plugin's own route owning `/p/<id>/ui/`; a literal `/p/…` href names
+      // its route directly; any other href names no plugin route.
+      isVisible: async (req, entry) => {
+        const path = entry.pluginUi ? `/p/${entry.pluginId}/ui/` : entry.href.startsWith('/p/') ? entry.href : undefined;
+        const scope = path !== undefined ? pluginRouteRegistry.scopeAt(entry.pluginId, path) : undefined;
+        if (scope === undefined) return true;
+        const answer = await accessScopeResolver.holds(entry.pluginId, scope, sessionCallerPerson(req.session));
+        return answer.outcome === 'held';
+      },
     }),
   );
   console.log('[middleware] ui navigation endpoint ready at /api/v1/ui/navigation');
@@ -7037,14 +7152,17 @@ async function main(): Promise<void> {
             : // S3c — only what `listActions` offers: a plugin tool that declares
               // `deterministic_action: true`. Any other id runs nothing.
               // ADR 0417 — the handler's `structured` result travels with its text.
-              deterministicActionRegistry.has(toolId)
-              ? invokePluginToolResult(nativeToolRegistry, toolId, input)
-              : Promise.resolve(undefined),
+              // ADR-0423 — and only the tool of the plugin that declared the
+              // action: another plugin's tool of the same name runs nothing.
+              // `getAction` is the one lookup that finds a `conductor_only`
+              // tool; its handler runs only inside this step's action scope.
+              invokeDeclaredAction(nativeToolRegistry, deterministicActionRegistry, toolId, input),
+      declaringPluginOf: (toolId) => deterministicActionRegistry.declaringPlugin(toolId),
       actionOutputSchema: (toolId) => deterministicActionRegistry.outputSchema(toolId),
       listActions: async () => [
         WEBHOOK_POST_ACTION_ID,
         ...deterministicActionRegistry.list().map((id) => {
-          const requiredInputs = nativeToolRegistry.get(id)?.spec?.input_schema.required;
+          const requiredInputs = nativeToolRegistry.getAction(id)?.spec?.input_schema.required;
           const outputSchema = deterministicActionRegistry.outputSchema(id);
           return requiredInputs?.length || outputSchema
             ? { id, ...(requiredInputs?.length ? { requiredInputs } : {}), ...(outputSchema ? { outputSchema } : {}) }
@@ -7195,6 +7313,14 @@ async function main(): Promise<void> {
     // Spec 2042 §5.3 — availability entries `role:<key>` are answered by the
     // same registry, from the Conductor's role snapshot (every router asks it).
     setRoleMembership(conductorWiring.roleMembership.hasRole);
+    // ADR 0424 — and access-scope group bindings and the audience floor's
+    // role source, from the same snapshot: one membership source.
+    accessScopeMembershipRef.current = conductorWiring.roleMembership.membership;
+    // Installed once the snapshot has loaded: before that every lookup is
+    // partial and would close the floor of every shared room for the boot.
+    void conductorWiring.roleMembership
+      .whenLoaded()
+      .then(() => setPrincipalRoles(conductorWiring.roleMembership.rolesOf));
     targetedBindingLookup = (principalIds, channelType) =>
       conductorWiring.channelBindingStore.getMany(principalIds, channelType);
     // #478 — plugin-borne workflow templates: hand the composite catalog's
@@ -7389,6 +7515,13 @@ async function main(): Promise<void> {
       SETTING_AUTH_ACTIVE_PROVIDERS,
     );
     const activeIds = resolveActiveProviderIds(providerCatalog, storedActive);
+    if (storedActiveSubsetIsVoid(providerCatalog, storedActive)) {
+      console.warn(
+        providerCatalog.size() > 0
+          ? `[auth] none of the stored active sign-in methods is available — all allowed methods are active until one of them is configured again (#2619)`
+          : `[auth] none of the stored active sign-in methods is available, and no allowed method is configured either`,
+      );
+    }
     const providerRegistry = new ProviderRegistry();
     authProviderRegistryRef.current = providerRegistry;
     providerRegistry.replaceActive(
@@ -7426,6 +7559,13 @@ async function main(): Promise<void> {
         registry: providerRegistry,
         userStore,
         signingKey: sessionSigningKey,
+        // ADR 0424 §13 — the scopes the signed-in account holds.
+        accessScopesOf: (session) =>
+          listHeldScopes(
+            accessScopeResolver,
+            installedRegistry.list().map((entry) => entry.id),
+            sessionCallerPerson(session),
+          ),
         publicBaseUrl: config.PUBLIC_BASE_URL,
         defaultReturnPath: config.AUTH_DEFAULT_RETURN_PATH,
         setupAllowed: bootstrapResult.setupRequired,
@@ -7772,7 +7912,14 @@ async function main(): Promise<void> {
       ...(adminAudit ? { audit: adminAudit } : {}),
       grantsOf: (pluginId) =>
         readGrantSnapshot(
-          { publicPathGrantStore, sqlGrantStore, installedRegistry, kernelCapabilityGrantStore, directMessageGrantStore },
+          {
+            publicPathGrantStore,
+            sqlGrantStore,
+            installedRegistry,
+            kernelCapabilityGrantStore,
+            directMessageGrantStore,
+            accessScopeGrantStore,
+          },
           pluginId,
         ),
       // #1463 — a capability the local catalog cannot provide may be provided
@@ -7899,8 +8046,20 @@ async function main(): Promise<void> {
     });
     packageUploadService = new PackageUploadService({
       store: uploadedPackageStore,
+      // ADR-0423 — the agents a `removes_conductor_only` update would hand the tools.
+      agentsHoldingPlugin: async (pluginId) => {
+        const snapshot = await agentPluginBindingStore()?.loadSnapshot();
+        if (!snapshot) return [];
+        const holders = new Set(
+          snapshot.agentPlugins.filter((row) => row.enabled && row.pluginId === pluginId).map((row) => row.agentId),
+        );
+        return snapshot.agents.filter((agent) => holders.has(agent.id)).map((agent) => agent.slug);
+      },
       // ADR-0407 — an update prunes the kernel-capability grants it no longer declares.
       kernelCapabilityGrantStore,
+      // ADR 0424 — and the access-scope bindings of scopes it does not keep.
+      accessScopeGrantStore,
+      audit: () => pluginAdminAudit.current,
       // ADR-0420 — and narrows the direct-message grant to what both versions declare.
       directMessageGrantStore,
       // ADR-0418 — and the MCP tools it no longer declares.
@@ -8150,6 +8309,8 @@ async function main(): Promise<void> {
       sqlGrantStore,
       // ADR-0407 — the third grant of the consent surface.
       kernelCapabilityGrantStore,
+      // ADR 0424 — access-scope bindings, on the same surface.
+      accessScopeGrantStore,
       // ADR-0420 — direct messages with a policy, and whom they reached.
       directMessageGrantStore,
       agentExists: (agentSlug: string) => {
@@ -8166,6 +8327,9 @@ async function main(): Promise<void> {
       tearDownPluginSandbox,
       // #1347 — who opened or closed which path lands in admin_audit.
       ...(adminAudit ? { audit: adminAudit } : {}),
+      // #2574 (ADR 0425) — plugin data inventory, preview and purge.
+      pluginData,
+      pluginDataPreviewTokens,
       // #1556 follow-up — the posture banner's open field count.
       ...(fieldClassificationStore
         ? {
@@ -8869,7 +9033,8 @@ async function main(): Promise<void> {
       schedule: (userEmail: string, draftId: string) =>
         builderRebuildScheduler.schedule(userEmail, draftId),
     },
-    catalogToolNames: () => nativeToolRegistry.list(),
+    // ADR-0423 — a name is taken by a `conductor_only` tool too.
+    catalogToolNames: () => nativeToolRegistry.allNames(),
     knownPluginIds: () => pluginCatalog.list().map((entry) => entry.plugin.id),
     slotTypechecker: builderSlotTypechecker,
     // Theme G (2026-05-04): the catalog used to be a hardcoded map in

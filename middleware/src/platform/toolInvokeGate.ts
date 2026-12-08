@@ -10,6 +10,7 @@ import {
   currentActingAgent,
   currentAgentTurn,
   kernelTurnIdentity,
+  runAsPluginInvokedHandler,
   runForNoAgent,
   runWithKernelIdentity,
 } from '@idaria/orchestrator';
@@ -31,9 +32,12 @@ import {
  * unchanged; callers that need to tell it apart match on `name`.
  */
 export class ToolInvokePermissionError extends Error {
-  constructor(message: string) {
+  /** ADR-0423 — `conductor_only` when the tool runs only as a workflow action step. */
+  readonly code?: string;
+  constructor(message: string, code?: string) {
     super(message);
     this.name = 'ToolInvokePermissionError';
+    if (code !== undefined) this.code = code;
   }
 }
 
@@ -175,7 +179,10 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
         toolInvokeRefusalMessage(pluginId, toolName, 'naming_an_agent_not_allowed'),
       );
     },
-    runHandler(namedAgentId, via, fn) {
+    runHandler(namedAgentId, via, handler) {
+      // #2578 / ADR-0427 — a plugin started this handler, not the turn's tool
+      // loop: `turnContext@1` answers it no turn id and no tool call.
+      const fn = () => runAsPluginInvokedHandler(handler);
       if (via === 'declared_dependency' || via === 'operator_grant') {
         return runForNoAgent(() => runWithKernelIdentity(undefined, fn));
       }

@@ -31,6 +31,8 @@ import type {
   WriteCapability,
 } from '@idaria/plugin-api';
 
+import { conductorOnlyHandler } from './conductorOnlyGate.js';
+
 export interface NativeToolRegistration {
   readonly name: string;
   /** Present iff the tool was registered with a handler (plugin-contributed
@@ -124,6 +126,14 @@ export interface NativeToolRegistration {
    */
   readonly modelDispatchOnly?: boolean;
   /**
+   * ADR-0423 — the manifest capability declares `conductor_only: true`: the
+   * tool runs only as the action of a Conductor step. Stamped by the kernel
+   * from the manifest of the registering plugin. Such an entry is hidden from
+   * every ordinary lookup of the registry and its `handler` is the gate of
+   * `conductorOnlyGate.ts`; only {@link NativeToolRegistry.getAction} finds it.
+   */
+  readonly conductorOnly?: boolean;
+  /**
    * #1346 — per-turn availability (`ToolRegistrationOptions.isAvailable`).
    * Read through {@link isOfferedThisTurn}, never directly. Absent ⇒ offered.
    */
@@ -191,6 +201,8 @@ export interface NativeToolRegistrationOptions {
   kernelSystem?: string | ((input: unknown) => string);
   /** #2319 — see `NativeToolRegistration.modelDispatchOnly`. */
   modelDispatchOnly?: boolean;
+  /** ADR-0423 — see `NativeToolRegistration.conductorOnly`. Set by the kernel only. */
+  conductorOnly?: boolean;
   /** #1346 — see `NativeToolRegistration.isAvailable`. */
   isAvailable?: () => boolean;
 }
@@ -223,9 +235,19 @@ export interface NativeToolHandlerRegistrationOptions {
   nonPersonalFields?: readonly string[];
   /** #2338 — see `NativeToolRegistration.sideEffects`. */
   sideEffects?: 'read' | 'write' | 'none';
+  /** ADR-0423 — see `NativeToolRegistration.conductorOnly`. Set by the kernel only. */
+  conductorOnly?: boolean;
   /** #1346 — see `NativeToolRegistration.isAvailable`. Gates the promptDoc
    *  on this path (there is no spec to hide). */
   isAvailable?: () => boolean;
+}
+
+/** ADR-0423 — a `conductor_only` handler is stored behind the gate, never bare. */
+function gatedHandler(
+  name: string,
+  options: { readonly handler: NativeToolHandler; readonly agentId?: string; readonly conductorOnly?: boolean },
+): NativeToolHandler {
+  return options.conductorOnly === true ? conductorOnlyHandler(name, options.agentId, options.handler) : options.handler;
 }
 
 export class NativeToolRegistry {
@@ -252,7 +274,7 @@ export class NativeToolRegistry {
     const entry: NativeToolRegistration = options
       ? {
           name,
-          handler: options.handler,
+          handler: gatedHandler(name, options),
           spec: options.spec,
           ...(options.promptDoc !== undefined
             ? { promptDoc: options.promptDoc }
@@ -276,6 +298,7 @@ export class NativeToolRegistry {
           ...(options.sideEffects !== undefined ? { sideEffects: options.sideEffects } : {}),
           ...(options.kernelSystem !== undefined ? { kernelSystem: options.kernelSystem } : {}),
           ...(options.modelDispatchOnly === true ? { modelDispatchOnly: true } : {}),
+          ...(options.conductorOnly === true ? { conductorOnly: true } : {}),
           ...(options.isAvailable !== undefined
             ? { isAvailable: options.isAvailable }
             : {}),
@@ -310,7 +333,7 @@ export class NativeToolRegistry {
     }
     const entry: NativeToolRegistration = {
       name,
-      handler: options.handler,
+      handler: gatedHandler(name, options),
       ...(options.promptDoc !== undefined
         ? { promptDoc: options.promptDoc }
         : {}),
@@ -324,6 +347,7 @@ export class NativeToolRegistry {
       ...(options.piiFields !== undefined ? { piiFields: options.piiFields } : {}),
       ...(options.nonPersonalFields !== undefined ? { nonPersonalFields: options.nonPersonalFields } : {}),
       ...(options.sideEffects !== undefined ? { sideEffects: options.sideEffects } : {}),
+      ...(options.conductorOnly === true ? { conductorOnly: true } : {}),
       ...(options.isAvailable !== undefined
         ? { isAvailable: options.isAvailable }
         : {}),
@@ -353,19 +377,55 @@ export class NativeToolRegistry {
     return removed;
   }
 
+  /**
+   * ADR-0423 — every ordinary lookup below sees only what an agent, a plugin,
+   * a canvas or a tool server may reach: a `conductor_only` entry is not
+   * there. The Conductor's action path uses {@link getAction}.
+   */
+  private visible(name: string): NativeToolRegistration | undefined {
+    const entry = this.entries.get(name);
+    return entry?.conductorOnly === true ? undefined : entry;
+  }
+
+  private visibleEntries(): NativeToolRegistration[] {
+    return Array.from(this.entries.values()).filter((e) => e.conductorOnly !== true);
+  }
+
   has(name: string): boolean {
-    return this.entries.has(name);
+    return this.visible(name) !== undefined;
   }
 
   /** Name-only list — kept for API compatibility with the v1 consumer in
    *  the orchestrator's existing dispatch bookkeeping. */
   list(): readonly string[] {
+    return this.visibleEntries().map((e) => e.name);
+  }
+
+  /** Full entry for a given name, or undefined (also for a `conductor_only` tool). */
+  get(name: string): NativeToolRegistration | undefined {
+    return this.visible(name);
+  }
+
+  /**
+   * ADR-0423 — the entry for a Conductor action step, `conductor_only` tools
+   * included. Kernel code of the run executor only; its handler still runs
+   * the plugin's code only inside that step's action scope.
+   */
+  getAction(name: string): NativeToolRegistration | undefined {
+    return this.entries.get(name);
+  }
+
+  /**
+   * ADR-0423 — every registered name, `conductor_only` tools included: for a
+   * check whether a new name is still free (the Builder's collision lint).
+   */
+  allNames(): readonly string[] {
     return Array.from(this.entries.keys());
   }
 
-  /** Full entry for a given name, or undefined. */
-  get(name: string): NativeToolRegistration | undefined {
-    return this.entries.get(name);
+  /** ADR-0423 — is `name` registered as a `conductor_only` tool? */
+  isConductorOnly(name: string): boolean {
+    return this.entries.get(name)?.conductorOnly === true;
   }
 
   /**
@@ -375,7 +435,7 @@ export class NativeToolRegistry {
    * that intentionally don't carry a domain.
    */
   getDomain(name: string): string | undefined {
-    return this.entries.get(name)?.domain;
+    return this.visible(name)?.domain;
   }
 
   /**
@@ -385,16 +445,16 @@ export class NativeToolRegistry {
    * kernel entries.
    */
   getAgentId(name: string): string | undefined {
-    return this.entries.get(name)?.agentId;
+    return this.visible(name)?.agentId;
   }
 
   /** All entries, in registration order. */
   listEntries(): readonly NativeToolRegistration[] {
-    return Array.from(this.entries.values());
+    return this.visibleEntries();
   }
 
   /** Entries that carry a handler (registered with full options). */
   listWithHandler(): readonly NativeToolRegistration[] {
-    return Array.from(this.entries.values()).filter((e) => !!e.handler);
+    return this.visibleEntries().filter((e) => !!e.handler);
   }
 }

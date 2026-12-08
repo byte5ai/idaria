@@ -42,7 +42,7 @@ export class ConductorIncidentRecorder {
   ) {}
 
   async onRunEnded(run: ConductorRun): Promise<void> {
-    if (run.isDryRun || (run.status !== 'failed' && run.status !== 'completed')) return;
+    if (run.status !== 'failed' && run.status !== 'completed') return;
     const workflow = await this.libraryWorkflowOf(run);
     if (!workflow) return;
     const unattended = run.triggerKind !== 'manual';

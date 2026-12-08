@@ -1073,6 +1073,26 @@ routine turn (`userId`, `canTargetOthers`), registering a proactive sender,
 moving a routine's delivery ref and pressing its card buttons are refused
 unless the caller is a channel plugin that holds the channel (ADR-0302 claim,
 ADR-0409 rule 4); `web` (the browser chat's routines) and `http` are nobody's.
+
+#2578 / ADR-0427 — `turnContext@1` has a contract (`TurnContextService`,
+plugin-api 1.128.0): `turnId()`, `isUnattended()`, `toolCall()`, read-only and
+without an argument that selects a turn. The facade
+(`platform/turnContextService.ts`) answers from the kernel's record of the
+agent turn (`AgentTurnRecord` on `openAgentTurn`, read by `kernelTurnRecord()`),
+not from the turn scope: a scope a plugin opens moves neither the id nor the
+tool call, and it can add the unattended mark but not lift it. No turn id
+outside an agent turn, after it ended, where the kernel acts for another agent
+than the turn's, or in a handler a plugin started through `ctx.tools.invoke`
+(`runAsPluginInvokedHandler`; one plugin cannot run another's confirming tool
+and have it read the turn as its own);
+an entry point's placeholder id (`http-chat-<scope>`) is never answered. The
+name is decorated with an empty provider list, so no plugin provides or
+replaces it. Residual, until the readers moved (`idaria-integration-odoo`,
+knowledge graph, diagrams, orchestrator-extras, transcription adapter): the
+object a plugin resolves still carries the turn scope accessor's members
+(`current`, `run`, …) beside the contract's; they are not part of the contract.
+`test/turnContextFacade.test.ts` holds the facade to its three members and
+checks each answer against a forged scope.
 A holding channel plugin still states `canTargetOthers` from its own
 governance (the trust ADR-0302 places in it). Refusals are `[security-audit]`
 log lines.
@@ -1514,6 +1534,18 @@ of the turn carries all of it.
 | Persistence | a written turn keeps its label set | `onTurnWritten` |
 | Memory write | another conversation's knowledge only into a tier whose readers may all know it (members: the owners; context-bound: the room; else the agent's memory, readers unknown, which only the turn's own conversation may enter). Notes keep the union of their writers' labels by canonical physical path, stored before the content (no labels, no write); directory renames and deletes take the labels along; session transcripts keep every turn's labels; memorables (auto-promotion, MCP→KG ingestion, durable rules) keep them too; reading, recalling or replaying them (verifier re-entry) adds them back. The members index is kept out of the label layer (read for every room) | `guardMemoryEgress`, `LabelledMemoryStore`, `maybePromoteTurn` |
 | Write to an integration | its declared readership (`integration_readerships`) covers every label; undeclared integrations get nothing from foreign contexts, restricted sources or classified fields. Effect of a tool: `write` (manifest `capabilities[].side_effects: write`, `writeCapabilities`, MCP without `readOnlyHint`) is checked against every label; `read`/`none` is not checked; a tool that declared nothing is `unknown` and checked like a write, against every label (since the contract step, S3b). A tool whose input and output leave the instance only with the answer (Office `create_xlsx`/`create_docx`) declares `none`: the answer's people egress gates its file (#2338, ADR-0298). Diagrams declares its effect at activation (`ToolRegistrationOptions.sideEffects`, ADR-0299): `none` only while its Kroki endpoint is internal (private address or name, or the setup field `kroki_internal`; never `kroki.io`), else checked like a write, since the source and chart data go to Kroki. A streamed tool output goes out live only while the egress check, with the labels collected so far, would let the answer through; otherwise it is held, and a withheld answer never sends it (#2342, ADR-0316) | `guardIntegrationEgress`, before the call runs |
+
+**Exception for a writing team member (ADR-0431, owner decision).** In a team
+consultation (ADR-0387) a member whose plugin declares a tool with `side_effects: write`
+starts its run with the lead's labels minus the `context` labels of other conversations
+the lead recalled; it is still asked with the lead's wording. The inbound check reads
+the lead's full set first (every reader of the room may know it), `source` and
+`classification` labels stay, and whatever the member's run stores keeps the dropped
+labels (`keptLabels`). The broker audits the dropped label ids with the marker
+`write_member_current_conversation`. Accepted residual risk: knowledge the lead recalled
+from another conversation can be written into an integration whose readers are wider
+than that conversation's; bounded by the inbound check and, for CRM writes, by the
+preview the person confirms (ADR-0421).
 
 A refused flow is never redacted afterwards. The agent gets a structured refusal;
 at disclosure level `none` a consultation is regenerated without memory and without
@@ -2171,10 +2203,25 @@ Not part of this change: channel-teams still uses its own copy of the verifier
 "Expose an API" setup (`access_as_user` scope, Teams client pre-authorization)
 on the bot's app registration.
 
-## 5b-1a. Access scopes for plugin routes and tools (ADR-0424; contract only)
+## 5b-1a. Access scopes for plugin routes and tools (ADR-0424; routes enforced, tools follow)
 
-Decided, with the types in `@idaria/plugin-api` 1.126.0; the kernel's checks follow in their
-own change.
+Decided, with the types in `@idaria/plugin-api` 1.126.0. The kernel enforces route scopes
+(declaration, bindings, the caller on the request, the check in the route stack); tool scopes
+and `ctx.accessScopes` follow in a second kernel change, and until then a tool registration
+that names a scope is refused.
+
+- **Where it is enforced today.** `accessScopes/routeAccess.ts` states the caller and checks a
+  route's scope after authentication and before the route's body parser and handler (the
+  global JSON parser has read a JSON body by then; the handler sees it only after the check);
+  the caller property is a
+  kernel accessor (not writable, not configurable) that reads the kernel's own record of the
+  request, and every plugin route clears it first. Bindings live in
+  `plugin_access_scope_grants` (migration 0144), written only by the consent surface; group
+  membership comes from the Conductor's role snapshot, the same one availability and the
+  audience floor read. A Teams caller's person and administrator status are cached for 30 s
+  per `oid`: a disabled account or a removed allow-list entry takes effect there up to 30 s
+  later, like the group snapshot. `scope` with `body: 'raw'` is refused at registration: a raw body is
+  buffered before authentication.
 
 - **Model.** A plugin declares scopes in `permissions.access_scopes`; the operator binds each
   to people (`user:<e-mail>`, as for availability) and groups (Conductor roles) on the plugin's
@@ -2194,10 +2241,13 @@ own change.
 - **Closed directions.** An unbound scope admits administrators only; a partial group lookup
   confers no membership; a caller without a principal holds no binding (on a `'teams-sso'`
   route the principal comes from the directory by `oid`, never from the sign-in name in the
-  token); readers the kernel cannot establish do not run a scoped tool, also when the operator
-  switched the audience floor off; `requireRouteScope` refuses when the host stated no caller;
-  and until the checks exist the kernel refuses a registration that names a scope
-  (`platform/accessScopeRegistration.ts`).
+  token, and without a directory source for the tenant there is none); readers the kernel cannot
+  establish do not run a scoped tool, also when the operator switched the audience floor off;
+  `requireRouteScope` refuses when the host stated no caller; a scope the installed manifest
+  does not declare fails the registration; and until tool checks exist the kernel refuses a
+  tool registration that names a scope (`platform/accessScopeRegistration.ts`).
+- **Known gap (fail closed).** The tenant of the Teams activity is not yet part of a turn's
+  input, so a Teams participant is never an administrator in a turn check until it is.
 - **One call site for a scoped tool.** The kernel calls the handler from one function at the
   tool registry, which checks first, so the model's tool loop, `ctx.tools.invoke`, the tool
   servers, workflow steps and helpers cannot differ. A call with nobody on record (a plugin
@@ -6174,6 +6224,9 @@ itself still current: a revoked copy reaching the public `/logout` route gets
 its own cookie cleared and changes nothing server-side. When the version cannot
 be read or written, `/logout` answers 503 `auth.logout_revocation_failed` and
 keeps the cookie instead of reporting a sign-out that did not happen (§10k).
+`/logout` acts only on requests from idaria's own site: a request the browser
+marks `Sec-Fetch-Site: cross-site` gets 403 `auth.cross_site_refused` and
+changes nothing, and the route clears only the cookies the request carried.
 
 Re-signing carries `sv` and `sid` over together with `auth_time`: a renewed
 token belongs to the same sign-in of the same account version, so a later
@@ -7604,11 +7657,14 @@ was tried. It is per episode rather than per request, so a refusal flood cannot
 become a log or database write flood.
 
 A sign-in that fails verification (#1315) is recorded the same way: the first
-failure of an (account, client) pair per minute writes one log line
+failure of an (account, client) pair per minute writes one log line (the
+account is the address as the sign-in looks it up, trimmed and ASCII
+lower-cased, not the limiter's fold, #2622)
 (`[auth] login failed (<code>) provider=<id> client=<key> user=<uuid>`) and one
 `admin_audit` row (`auth.login_failed`, system actor, target
 `login-client:<key>`). The account is recorded only as the `users` row a
-well-formed address resolves to (`account_user_id` plus that row's email);
+well-formed address resolves to, looked up like the sign-in itself
+(`account_user_id` plus that row's email);
 anything else, an address-shaped password such as `Summer@2024` included, is
 recorded as `null`, and the log line names the user id, never the typed text.
 The password never reaches the reporter. The reporter
@@ -8198,7 +8254,8 @@ be a `ws://` URL on exactly the deployments that declared HTTPS.
 
 ## 10q. Danger-Zone memory purge: complete, previewed, attributed (#1333–#1336)
 
-The memory purge (`/api/v1/admin/memory/purge`, page `/admin/danger-zone`) is
+The memory purge (`/api/v1/admin/memory/purge`; in the admin UI the section
+"memory purge" on the Storage page, `/system/storage#memory-purge`) is
 the operator's tool for erasure requests, so it has to delete what it says and
 leave a record of who did it.
 
@@ -9048,6 +9105,57 @@ from known fields, and a provider that throws is never quoted; the original goes
 word, so a plugin that passes foreign text still breaks the rule; review and a marker test per
 plugin are the check. Residual: the role-source aggregation in `@idaria/channel-sdk`
 (`safeRolesFor`) still quotes a throwing source.
+
+## 10zg. A workflow step is no agent tool: `conductor_only` (ADR-0423, 2026-12-08)
+
+A capability that declares `conductor_only: true` (with `deterministic_action: true`, never with
+`canvas_output: true`; anything else fails the activation) runs only as the action of a Conductor
+step. The kernel decides it from its own facts, never from what the plugin passes:
+
+- **Registry.** The flag is stamped from the INSTALLED manifest of the registering plugin on
+  `register` and `registerHandler`. `NativeToolRegistry.get`, `has`, `list`, `listEntries`,
+  `listWithHandler`, `getDomain` and `getAgentId` do not return such a tool, so agent hydration,
+  the model's tool loop (unknown tool), helpers (`holdsNativeTool` is false), trigger data
+  actions, tool servers (public MCP, CLI loopback), setup option resolvers and the canvas action
+  path find nothing. Only the run executor's `getAction` finds it.
+- **Handler gate.** The stored handler is `conductorOnlyHandler`: it runs the plugin's code only
+  inside the Conductor action scope of this action id of the declaring plugin (`runId`,
+  `stepId`, `actionId`, `declaringPluginId`, opened by `realStepEffects.ts`). The scope ends when
+  the step settles (timeout included) and every turn entry (`Orchestrator.chat`/`chatStream`,
+  the CLI runtime) clears it. A refusal here is a kernel defect and logged as an error each time.
+- **Explicit refusals.** `ctx.tools.invoke` throws `ToolInvokePermissionError` with `code:
+  'conductor_only'` ahead of every grant (owning plugin and running action step included); the
+  canvas action path answers as for an unknown id; the Builder preview offers such a tool to no
+  model and refuses the direct run. Each refusal writes one `[security-audit] conductor-only`
+  line (tool, owning plugin, route, caller; never the input), folded per tool, route and caller
+  for an hour.
+- **Update.** A version that drops the flag (or the tool) needs the update confirmation
+  (`removes_conductor_only`, with the tools and the agents holding the plugin). Package upload and
+  Hub install/update share the ingest and ask there (inactive and errored installed plugins
+  included). The bundled reconcile at boot asks no one yet (follow-up PR).
+- **The scope has no global key.** The action scope is a module-private `AsyncLocalStorage` of
+  `@idaria/orchestrator` (not a `Symbol.for` store), and opening one is not in the package index
+  (the run executor imports the module itself). This is no hard boundary: an uploaded plugin
+  resolves `@idaria/orchestrator` to the kernel's module instance and can import the module.
+  ADR-0423 holds anyway (no dispatcher gets a `conductor_only` handler), but such code can forge
+  the `runId`/`stepId` ADR-0420 services read, as before this change; a boot-time handle is a
+  follow-up issue. Plugins get the
+  `deterministicActionRegistry` service as a read-only view (`has`, `list`): who declared an
+  action decides which plugin's tool a step runs. An invalid `conductor_only` declaration
+  refuses the plugin context, so every runtime (tool, channel) fails closed.
+- **Refusal lines** are written where a route answers: `tools_invoke`, `canvas_action`,
+  `builder_preview`, `model_loop` (unknown tool in the agent's loop), `tool_server` (public MCP,
+  CLI loopback) and `handler_gate`. Routes that only list tools (hydration, helpers, trigger data
+  actions, setup resolvers) do not see the tool and write no line.
+- **Two plugins declare the same action id:** the step runs nothing (`declaringPlugin` is
+  ambiguous), flagged or not.
+- **Residual risks.** On an older kernel the property is silent: the plugin's `compat` minimum and
+  its own refusal cover that. A person's text can reach an action's input through a workflow the
+  operator built that way. A plugin's other code can call the logic behind its own action
+  directly; that is a review rule (boilerplate checklist). Code in the process that imports the
+  scope module can open an action scope (see above). A plugin that registers the
+  name of a hidden `conductor_only` tool gets "duplicate native-tool name", which reveals that
+  the name is taken (no takeover: the name stays the declaring plugin's).
 
 ## 11. Reviewer checklist
 

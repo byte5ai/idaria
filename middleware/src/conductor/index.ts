@@ -49,7 +49,7 @@ import type { ConductorTemplateStore } from './templateStore.js';
 import { createConductorRouter } from './routes.js';
 import type { ConductorRouterDeps } from './routes.js';
 import { UserStore } from '../auth/userStore.js';
-import { actionCatalogId, type ActionCatalogEntry } from './mcpActionInvoker.js';
+import { actionCatalogId, requiredActionInputsOf, type ActionCatalogEntry } from './mcpActionInvoker.js';
 import type { PublishKnownRefs } from './publishValidation.js';
 import { ConductorDiscussionAdmin } from './discussionAdmin.js';
 import { ConductorSayService } from './sayService.js';
@@ -263,6 +263,8 @@ export async function wireConductor(deps: {
   defaultChannelBotKey?: DefaultChannelBotKey;
   /** invokes a deterministic-action / connector tool by id for action steps. */
   invokeAction?: (toolId: string, input: unknown) => Promise<ActionInvocationOutput | undefined>;
+  /** ADR-0423 — the plugin whose manifest declares an action id. */
+  declaringPluginOf?: (toolId: string) => string | undefined;
   /** ADR 0417 — the `output_schema` an action's capability declares, if any. */
   actionOutputSchema?: (toolId: string) => string | undefined;
   /** lists registered deterministic-action / tool ids (incl. `mcp:<serverId>:<tool>`) for the
@@ -510,6 +512,7 @@ export async function wireConductor(deps: {
       getRegistry: deps.getRegistry,
       ...(deps.defaultChannelBotKey ? { defaultChannelBotKey: deps.defaultChannelBotKey } : {}),
       ...(deps.invokeAction ? { invokeAction: deps.invokeAction } : {}),
+      ...(deps.declaringPluginOf ? { declaringPluginOf: deps.declaringPluginOf } : {}),
       ...(deps.actionOutputSchema ? { actionOutputSchema: deps.actionOutputSchema } : {}),
       // The agent-dialogue seam: a `say` step's answer reaches the chat through
       // here. Absent providers = silent turns, never a failing run.
@@ -704,9 +707,7 @@ export async function wireConductor(deps: {
   // One live catalog for publish, template resolution and builder proposal prefills.
   const templateKnownRefs = async (): Promise<PublishKnownRefs> => {
     const actions = (await deps.listActions?.()) ?? [];
-    const requiredActionInputs = new Map(actions.flatMap((entry) =>
-      typeof entry === 'string' || !entry.requiredInputs?.length ? [] : [[entry.id, entry.requiredInputs] as const],
-    ));
+    const requiredActionInputs = requiredActionInputsOf(actions);
     return {
       agentIds: (deps.getRegistry()?.list() ?? []).map((a) => a.agent.slug),
       actionIds: actions.map(actionCatalogId),
@@ -718,10 +719,10 @@ export async function wireConductor(deps: {
   const users = new UserStore(deps.pool);
 
   // Conversational builder agent (US7) — drives draft co-design via a registry Agent turn. Known
-  // refs are sourced live from the event catalog so the builder + validate can flag unknown events.
+  // refs are sourced live from the event catalog so the builder + validatePublishGraph can flag unknown events.
   // #478 B4: the viewer-scoped composite catalog feeds its prompt digest + proposal allowlist.
   // Known actions/agents feed the PROMPT and the missing-capability signal, deliberately NOT
-  // validate(): an `unknown_action_ref` would make the self-correction retry delete the very
+  // validatePublishGraph: an `unknown_action_ref` would make the self-correction retry delete the very
   // placeholder step the operator needs to see ("connector missing → connect it inline").
   const builderAgent = new ConductorBuilderAgent({
     getRegistry: deps.getRegistry,
@@ -731,6 +732,7 @@ export async function wireConductor(deps: {
     ...(deps.searchPeople ? { searchPeople: deps.searchPeople } : {}),
     templateCatalog,
     templateKnownRefs,
+    isOperatorAccountId: async (id) => (await users.findById(id)) !== null,
     log,
   });
 

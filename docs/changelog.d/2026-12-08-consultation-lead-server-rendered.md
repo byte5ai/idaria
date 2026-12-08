@@ -4,7 +4,7 @@ When a team member answered through the Privacy Shield render (`v4_render_answer
 model got only the closing line the member's model wrote after the render ("the values are in
 the table above"), never the table or the sentence with the values that the person saw. The
 built-in privacy guard (0.17.0) now reports the render's model view with every rendered answer
-(`PrivacyRenderedAnswer.modelText`, plugin-api 1.129.0): the same answer with `safe-cleartext`
+(`PrivacyRenderedAnswer.modelText`, plugin-api 1.136.0): the same answer with `safe-cleartext`
 cells as rendered and every `sensitive-masked` cell as `[masked]`. A consultation run hands that
 model view to the broker as its readable wording; the surrogate check and the lead's detectors of
 ADR-0387 run over it as before. A rendered failure or a shield without the field keeps the closing

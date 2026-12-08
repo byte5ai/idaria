@@ -124,6 +124,12 @@ export interface TranscribeRecordingToolDeps {
   readonly makeSessionLogger: (
     agentSlug: string | undefined,
   ) => SessionLogger | undefined;
+  /**
+   * #2582 / ADR-0428 — the turn's agent's automatic memory switch. Not `true`
+   * (or absent, or rejecting) → the transcript turns are written tail-only:
+   * kept for the conversation, not recalled in other conversations.
+   */
+  readonly rememberTurns?: (agentSlug: string | undefined) => Promise<boolean>;
 }
 
 export class TranscribeRecordingTool {
@@ -215,6 +221,9 @@ export class TranscribeRecordingTool {
     if (!logger) return 0;
     const scope = turn?.sessionScope ?? `transcript-${sanitizeKey(storageKey)}`;
     const userId = turn?.resolvedIdariaUserId ?? turn?.userId;
+    // Read once per recording: its utterances are written in one go.
+    const remembered =
+      (await this.deps.rememberTurns?.(turn?.agentSlug).catch(() => false)) === true;
 
     // Per-utterance timestamps: ingest time + the utterance's offset into the
     // recording. `turnNodeId` is millisecond-keyed, so same-ms entries would
@@ -248,6 +257,7 @@ export class TranscribeRecordingTool {
           // utterances stay out of cross-session recall like any unprotected
           // turn. The session's own tail keeps them.
           unprotected: true,
+          ...(remembered ? {} : { tailOnly: true }),
         });
         written += 1;
       }

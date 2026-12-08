@@ -160,6 +160,22 @@ setup:
 Beim Speichern lehnt der Kernel ab mit `mcp_server_unavailable`,
 `mcp_server_not_found` oder `mcp_server_catalog_mismatch`.
 
+**Workflow-Schritte, die kein Agent nutzen darf (ADR-0423).** Eine Aktion, die nur ein
+veröffentlichter Workflow ausführen soll (z. B. firmenweite Register lesen, Erinnerungen
+verschicken), deklariert im Manifest `conductor_only: true` neben `deterministic_action: true`
+(nie mit `canvas_output: true`). Der Kernel führt sie dann nur als Aktionsschritt aus; Agenten,
+`ctx.tools.invoke`, Canvas und Tool-Server sehen sie nicht. Setze `compat` auf einen Kernel mit
+plugin-api ≥ 1.131.0 und behalte die eigene Prüfung im Handler, bis nur noch solche Kernel laufen.
+Review-Regel: Die Agent-Tools des Plugins rufen die Logik hinter einer `conductor_only`-Aktion nie
+direkt auf.
+
+```yaml
+capabilities:
+  - id: "acme_send_reminders"
+    deterministic_action: true
+    conductor_only: true
+```
+
 ### 7. Kein System-Prompt
 Ein Capability-Plugin hat keine Rolle und keinen Tonfall. Was ein Agent
 wissen muss, steht in den **Tool-Beschreibungen** (was das Tool tut, welche
@@ -452,17 +468,23 @@ Prefix pro Router: der Kernel löst einen freigegebenen Pfad auf **einen**
 Routen-Eintrag auf, mehrere Router unter demselben Prefix also zu einem
 zusammenfassen.
 
-**Zugriffsbereiche (ADR-0424), noch nicht verwenden.** `'teams-sso'` lässt
-jedes Mitglied des Tenants durch, `'session'` jedes Konto. Eine Route nur für
-einen Teil der Organisation bekommt künftig einen Scope: deklariert in
-`permissions.access_scopes` (`id`, `label`, `reason`), registriert mit
-`{ auth, scope }`, gebunden an Personen und Gruppen durch den Betreiber. Der
-Vertrag steht in `@idaria/plugin-api` 1.126.0 (`RouteCaller`,
-`requireRouteScope`, `routeScopeGuard`, `ctx.accessScopes`); der Kernel prüft
-Scopes aber noch nicht und **lehnt eine Registrierung mit `scope` ab** (die
-Aktivierung scheitert). Bis dahin: keinen `scope` setzen, und eine Seite mit
-Daten, die nicht jedes Tenant-Mitglied sehen darf, nicht als Teams-Tab
-ausliefern.
+**Zugriffsbereiche (ADR-0424) an Routen.** `'teams-sso'` lässt jedes Mitglied
+des Tenants durch, `'session'` jedes Konto. Eine Route nur für einen Teil der
+Organisation bekommt einen Scope: deklariert in `permissions.access_scopes`
+(`id`, `label`, `reason`), registriert mit `{ auth, scope }` (nur `'session'`
+und `'teams-sso'`, nie mit `body: 'raw'`), gebunden an Personen und Gruppen
+durch den Betreiber. Der Kernel prüft nach der Authentifizierung und antwortet
+ohne Scope `403 access.scope_required`; der Handler liest den Aufrufer aus
+`req.idariaCaller` (`readRouteCaller`, `requireRouteScope`, `routeScopeGuard`).
+Administratoren halten jeden Scope; auf einer `'session'`-Route schränkt ein
+Scope deshalb heute nichts ein, auf einem Teams-Tab schon. **Ein
+Feature-Test:** eine Route mit Scope nur registrieren, wenn `ctx.accessScopes`
+vorhanden ist. Dieser Kernel prüft Routen-Scopes schon, veröffentlicht
+`ctx.accessScopes` aber erst mit der Prüfung der Tool-Scopes; bis dahin
+registriert ein Plugin, das dem Test folgt, keine Scope-Route und liefert eine
+Seite mit Daten, die nicht jedes Tenant-Mitglied sehen darf, nicht als
+Teams-Tab aus. `compat.core` auf `>=1.126.0`: ein Kernel ohne die Prüfung
+lehnt die Registrierung ab, die Aktivierung scheitert sichtbar.
 
 > **Richtung der Prüfung:** Das **registrierte Prefix** muss **innerhalb** eines
 > deklarierten Pfads liegen — nicht umgekehrt. `public_paths:

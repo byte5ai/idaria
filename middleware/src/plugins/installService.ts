@@ -25,6 +25,8 @@ import type {
 import { isInstallableKind } from '../api/admin-v1.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
+import { cleanUpBindings, type AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
+import type { AdminAuditLog } from '../auth/adminAuditLog.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
 import type { DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
 import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
@@ -169,11 +171,20 @@ export interface InstallServiceDeps {
   /** ADR-0407 — kernel capabilities granted without an agent; purged on
    *  uninstall so a reinstall is asked again. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** ADR 0424 — access-scope bindings; purged on uninstall and dropped before
+   *  a fresh install, so a reinstall is bound again. */
+  accessScopeGrantStore?: AccessScopeGrantStore;
+  /** ADR 0424 — where a removed binding is recorded (late-bound). */
+  audit?: () => Pick<AdminAuditLog, 'record'> | undefined;
   /** ADR-0420 — removed at uninstall and before a fresh install. */
   directMessageGrantStore?: DirectMessageGrantStore;
   /** #2522 — removes the plugin's own sandbox (`plugin:<id>`, ADR-0407) on a
    *  real uninstall. Best effort; never throws. */
   tearDownPluginSandbox?: PluginSandboxTeardown;
+  /** #2574 (ADR 0425, D4) — whether an earlier installation of the plugin
+   *  left SQL data. Marks a missing SQL grant in `activation_state` with
+   *  `existing_data: true`, so the grant is known to need `adopt_existing_data`. */
+  hasLeftoverSqlData?: (pluginId: string) => Promise<boolean>;
   /** OM-95 — late-resolved orchestrator config store. Bindings are purged only
    *  on real uninstall; `onUninstall` also runs during `reactivate()`. */
   agentPluginBindingStore?: () => AgentPluginBindingStore | undefined;
@@ -566,6 +577,10 @@ export class InstallService {
       // whatever an earlier install under this id left behind (a purge at
       // uninstall is best effort). Strict: a failure fails the install.
       await this.deps.kernelCapabilityGrantStore?.revokeAllExcept(job.plugin_id, []);
+      // ADR 0424 — nor with bindings of an earlier install under this id.
+      if (this.deps.accessScopeGrantStore) {
+        await cleanUpBindings(this.deps.accessScopeGrantStore, job.plugin_id, [], 'install', this.deps.audit?.());
+      }
       // ADR-0420 — and with no direct-message grant either.
       await this.deps.directMessageGrantStore?.revoke(job.plugin_id);
       // #2522 — and with no sandbox of an earlier install under this id.
@@ -757,6 +772,7 @@ export class InstallService {
         err instanceof Error ? err.message : err,
       );
     }
+    missing = await this.markExistingSqlData(pluginId, missing);
 
     return {
       state,
@@ -774,6 +790,26 @@ export class InstallService {
             : (hookError?.code ?? 'unknown'),
       missing,
     };
+  }
+
+  /** #2574 — a missing SQL grant over data an earlier installation left says
+   *  so. A failed read leaves `missing` as it is: this is a hint, never a
+   *  reason to fail an install. */
+  private async markExistingSqlData(
+    pluginId: string,
+    missing: InstallActivationState['missing'],
+  ): Promise<InstallActivationState['missing']> {
+    if (!this.deps.hasLeftoverSqlData || !missing.some((m) => m.kind === 'sql')) return missing;
+    try {
+      if (!(await this.deps.hasLeftoverSqlData(pluginId))) return missing;
+    } catch (err) {
+      console.error(
+        `[install] leftover-data read failed for ${pluginId}:`,
+        err instanceof Error ? err.message : err,
+      );
+      return missing;
+    }
+    return missing.map((m) => (m.kind === 'sql' ? { ...m, existing_data: true as const } : m));
   }
 
   // -------------------------------------------------------------------------
@@ -1142,6 +1178,19 @@ export class InstallService {
     } catch (err) {
       console.error(
         `[install] direct-message grant purge failed for ${agentId}:`,
+        err instanceof Error ? err.message : err,
+      );
+    }
+    try {
+      const removed = this.deps.accessScopeGrantStore
+        ? await cleanUpBindings(this.deps.accessScopeGrantStore, agentId, [], 'uninstall', this.deps.audit?.())
+        : 0;
+      if (removed) {
+        console.log(`[install] removed ${String(removed)} access-scope binding(s) for ${agentId}`);
+      }
+    } catch (err) {
+      console.error(
+        `[install] access-scope binding purge failed for ${agentId}:`,
         err instanceof Error ? err.message : err,
       );
     }
