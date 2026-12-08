@@ -3,6 +3,12 @@ import { pathToFileURL } from 'node:url';
 import { promises as fs } from 'node:fs';
 import { readConductorOnlyDeclarations } from '@idaria/plugin-api';
 
+import {
+  assertConductorOnlyAccepted,
+  recordConductorOnlyAccepted,
+  UpdateConfirmationRequiredError,
+} from './conductorOnlyAcceptance.js';
+
 import { createPluginContext } from '../platform/pluginContext.js';
 import { MIGRATION_TIMEOUT_MS, readSqlGrant, runDeclaredSqlBoot, withTimeout } from './pluginSqlBoot.js';
 import { canvasOutputToolIds } from '../platform/canvasOutputRegistry.js';
@@ -221,6 +227,9 @@ export interface ToolPluginRuntimeDeps {
 }
 
 
+// ADR-0423 — shared with the channel runtime.
+export { UpdateConfirmationRequiredError } from './conductorOnlyAcceptance.js';
+
 /**
  * ADR-0423 — refuse a plugin whose manifest declares `conductor_only` in a
  * way the kernel cannot enforce (not a boolean, without
@@ -368,6 +377,11 @@ export class ToolPluginRuntime {
             await this.deps.registry.markActivationBlocked(id, describeActivationFailure(err));
             continue;
           }
+          // ADR-0423 — waits for the operator, not for three boots.
+          if (err instanceof UpdateConfirmationRequiredError) {
+            await this.deps.registry.markActivationBlocked(id, describeActivationFailure(err));
+            continue;
+          }
           // #2088 — a plugin without its database does not run, and waiting
           // for three failed boots would show it as active meanwhile. Recorded
           // at once; the next boot tries again (see retryErroredPlugins).
@@ -406,6 +420,12 @@ export class ToolPluginRuntime {
     // ADR-0423 — an invalid `conductor_only` declaration would otherwise be
     // dropped, which drops a restriction: refuse the activation instead.
     assertConductorOnlyDeclarations(agentId, catalogEntry.manifest);
+    // ADR-0423 — a version that stops declaring a tool `conductor_only` hands
+    // that tool to the agents holding the plugin: it does not start until an
+    // operator confirmed it, on every path that changed the version (upload
+    // and Hub confirm in the ingest; a bundled reconcile or anything else
+    // confirms through `POST /installed/:id/confirm-update`).
+    assertConductorOnlyAccepted(this.deps.registry, agentId, catalogEntry.plugin);
     // OB-29-5 — a builder-reference plugin (now a capability plugin, spec
     // 2042 §5.10) is a read_reference pattern source only; it never runs.
     if (catalogEntry.plugin.is_reference_only === true) {
@@ -716,6 +736,8 @@ export class ToolPluginRuntime {
 
     try {
       await this.deps.registry.markActivationSucceeded(agentId);
+      // ADR-0423 — what runs now is what the next version is compared with.
+      await recordConductorOnlyAccepted(this.deps.registry, agentId, catalogEntry.plugin);
     } catch (err) {
       log(
         `[tool-runtime] registry markActivationSucceeded FAILED for ${agentId}: ${err instanceof Error ? err.message : String(err)}`,

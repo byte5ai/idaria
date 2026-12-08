@@ -129,7 +129,13 @@ src/
   `declaringPluginId`), den `realStepEffects.ts` öffnet und beim Ende des Schritts schließt.
 - `ctx.tools.invoke` ⇒ `ToolInvokePermissionError` mit `code: 'conductor_only'`; Canvas-Aktion ⇒
   wie unbekannte ID; Builder-Vorschau bietet das Tool nicht an. `Plugin.conductor_only_tools` im
-  Admin-API; Update-Grund `removes_conductor_only` (nur Paket-Upload).
+  Admin-API; Update-Grund `removes_conductor_only` im Ingest (Upload und Hub, verglichen mit Katalog ∪
+  gespeichertem Stand). Auf jedem anderen Pfad prüft die Aktivierung (Tool- und Kanal-Laufzeit,
+  `plugins/conductorOnlyAcceptance.ts`): `InstalledAgent.conductor_only_tools` hält die zuletzt
+  gelaufene oder bestätigte Deklaration; deklariert eine Version weniger, wird sie mit
+  `update_confirmation_required` gesperrt, bevor Plugin-Code geladen wird. Bestätigung:
+  `POST /api/v1/admin/runtime/installed/:id/confirm-update` mit `{ to_version }` (409
+  `runtime.version_mismatch` / `runtime.nothing_to_confirm`, Audit `plugin.conductor_only_removed`).
 
 ### Management-Layer, Speaker und Identity-Guard (Spec 2042, #2045 #2046 #2055 #2056 #1880)
 

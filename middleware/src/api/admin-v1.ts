@@ -1222,6 +1222,9 @@ export type ActivationErrorCode =
   // runs no such plugin; a newer version of a capability or template kind
   // replaces it.
   | 'kind_retired'
+  // ADR-0423 — the version would stop declaring a tool `conductor_only` (its
+  // tool would reach agents) and no operator confirmed that yet.
+  | 'update_confirmation_required'
   | 'unknown';
 
 /**
