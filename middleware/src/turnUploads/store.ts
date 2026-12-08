@@ -79,6 +79,10 @@ export interface TurnUploadStore {
   /** Mark released by key (the sweep); `true` when this call released it. */
   releaseByKey(storageKey: string, reason: string): Promise<boolean>;
   expired(readRetentionCutoff: Date, boundRetentionCutoff: Date | null, limit: number): Promise<ExpiredUploadRow[]>;
+  /** Mark the object of every binding with this key deleted. */
+  markObjectDeleted(storageKey: string): Promise<void>;
+  /** Storage keys of released bindings whose object was not deleted yet (the sweep retries). */
+  releasedWithObject(limit: number): Promise<string[]>;
   audit(row: TurnUploadAuditRow): Promise<void>;
   /** User purge: the live and released storage keys of these senders. */
   storageKeysOfSenders(principals: readonly string[]): Promise<string[]>;
@@ -248,6 +252,25 @@ export class PostgresTurnUploadStore implements TurnUploadStore {
       senderPrincipal: row.sender_principal,
       pluginRead: row.plugin_read,
     }));
+  }
+
+  async markObjectDeleted(storageKey: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE attachment_scope_bindings SET object_deleted_at = now()
+        WHERE storage_key = $1 AND object_deleted_at IS NULL`,
+      [storageKey],
+    );
+  }
+
+  async releasedWithObject(limit: number): Promise<string[]> {
+    const result = await this.pool.query<{ storage_key: string }>(
+      `SELECT storage_key FROM attachment_scope_bindings
+        WHERE released_at IS NOT NULL AND object_deleted_at IS NULL
+        ORDER BY released_at
+        LIMIT $1`,
+      [limit],
+    );
+    return result.rows.map((row) => row.storage_key);
   }
 
   async audit(row: TurnUploadAuditRow): Promise<void> {

@@ -217,8 +217,39 @@ function attestationFor(input: ChatTurnInput, pluginId: string, rules: PluginTur
   const type = input.origin?.channelType;
   if (typeof kind !== 'string' || kind === '' || !rules.mayState(pluginId, kind)) return null;
   if (typeof type !== 'string' || type === '' || !rules.mayState(pluginId, type)) return null;
+  // The room must be one of the held channel too: a channel plugin cannot
+  // attest a turn in another channel's room (security review of #2649, S4).
+  const room = scopeChannelOf(input.sessionScope);
+  if (room === undefined || !sameChannel(room, kind, type) || !rules.mayState(pluginId, room)) return null;
   return attestationOf(input);
 }
+
+/**
+ * ADR-0415 — the channel a session scope names in its leading segment, as
+ * every channel spells its rooms (`teams-<id>`, `slack:<id>`, `telegram:<id>`,
+ * `<channel>::<id>`); `undefined` when the scope names none (`personal:`,
+ * `group:`, `org:`, an opaque id). Without a named channel nothing is attested.
+ */
+export function scopeChannelOf(sessionScope: unknown): string | undefined {
+  if (typeof sessionScope !== 'string') return undefined;
+  const match = /^([a-z0-9][a-z0-9_.]*?)(?:::|:|-)./i.exec(sessionScope.trim());
+  const channel = match?.[1]?.toLowerCase();
+  if (channel === undefined || NON_CHANNEL_SCOPE_PREFIXES.has(channel)) return undefined;
+  return channel;
+}
+
+/** Leading segments of scopes that name no channel (`scopeId.ts`). */
+const NON_CHANNEL_SCOPE_PREFIXES: ReadonlySet<string> = new Set([
+  'personal',
+  'group',
+  'org',
+  'routine',
+  'schedule',
+  'conductor',
+]);
+
+const sameChannel = (room: string, kind: string, type: string): boolean =>
+  room === kind.toLowerCase() || room === type.toLowerCase();
 
 function pluginStatedTurnScope(pluginId: string, rules: PluginTurnRules): TurnCallScope {
   return {

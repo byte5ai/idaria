@@ -22,6 +22,7 @@ import {
 import { KERNEL_SERVICE_CALLER, type ServiceRegistry } from '../platform/serviceRegistry.js';
 import {
   createTurnUploadsService,
+  deleteReleasedObject,
   PLUGIN_READ_RETENTION_DAYS,
   type TurnUploadSettings,
   type TurnUploadsDeps,
@@ -72,6 +73,31 @@ export async function readTurnUploadSettings(
     else log(`[turn-uploads] platform setting ${SETTING_CHAT_UPLOAD_RETENTION_DAYS} must be ${String(RETENTION_MIN_DAYS)}..${String(RETENTION_MAX_DAYS)} — unset`);
   }
   return { windowMinutes, chatRetentionDays };
+}
+
+/** How long {@link cachedTurnUploadSettings} keeps the settings it read. */
+export const TURN_UPLOAD_SETTINGS_TTL_MS = 60_000;
+
+/**
+ * `read` cached for {@link TURN_UPLOAD_SETTINGS_TTL_MS}: the binding store asks
+ * on every attachment read. A failed read is not cached.
+ */
+export function cachedTurnUploadSettings(
+  read: () => Promise<TurnUploadSettings>,
+  now: () => number = Date.now,
+): () => Promise<TurnUploadSettings> {
+  let cached: { readonly at: number; readonly value: Promise<TurnUploadSettings> } | undefined;
+  return () => {
+    const at = now();
+    if (cached !== undefined && at - cached.at < TURN_UPLOAD_SETTINGS_TTL_MS) return cached.value;
+    const value = read();
+    const entry = { at, value };
+    cached = entry;
+    value.catch(() => {
+      if (cached === entry) cached = undefined;
+    });
+    return value;
+  };
 }
 
 /**
@@ -144,7 +170,8 @@ export interface TurnUploadSweepDeps {
  * Release every live upload past a retention: 14 days after a plugin first
  * read it, and every upload `chat_upload_retention_days` after it was bound
  * when the operator set that. Marks the binding released (unreadable for
- * every reader), deletes the object where the store can. Never throws.
+ * every reader), deletes the object where the store can, and deletes again
+ * the objects of released rows an earlier delete failed for. Never throws.
  */
 export async function sweepTurnUploads(deps: TurnUploadSweepDeps): Promise<number> {
   const store = deps.store();
@@ -160,11 +187,7 @@ export async function sweepTurnUploads(deps: TurnUploadSweepDeps): Promise<numbe
       for (const row of rows) {
         if (!(await store.releaseByKey(row.storageKey, 'retention'))) continue;
         released++;
-        try {
-          await deps.objects()?.delete?.(row.storageKey);
-        } catch (err) {
-          deps.log(`[turn-uploads] retention: object delete failed (binding released): ${err instanceof Error ? err.message : String(err)}`);
-        }
+        await deleteReleasedObject(store, deps.objects(), row.storageKey, deps.log);
         if (row.pluginRead && row.uploadId !== null && row.senderPrincipal !== null) {
           try {
             await store.audit({
@@ -182,6 +205,12 @@ export async function sweepTurnUploads(deps: TurnUploadSweepDeps): Promise<numbe
         }
       }
       if (rows.length < SWEEP_BATCH) break;
+    }
+    // Released earlier, object still there (a delete failed): try again.
+    if (deps.objects()?.delete !== undefined) {
+      for (const key of await store.releasedWithObject(SWEEP_BATCH)) {
+        await deleteReleasedObject(store, deps.objects(), key, deps.log);
+      }
     }
     if (released > 0) deps.log(`[turn-uploads] retention: released ${String(released)} upload(s)`);
   } catch (err) {

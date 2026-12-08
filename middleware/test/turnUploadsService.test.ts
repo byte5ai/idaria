@@ -62,6 +62,7 @@ interface Harness {
   readonly firstReads: string[];
   readonly released: string[];
   readonly deleted: string[];
+  readonly markedDeleted: string[];
 }
 
 function harness(options: {
@@ -70,6 +71,7 @@ function harness(options: {
   readonly declaration?: TurnUploadsDeclaration | null;
   readonly auditFails?: boolean;
   readonly noStore?: boolean;
+  readonly deleteFails?: boolean;
 } = {}): Harness {
   const rows = options.rows ?? [row()];
   const queries: ReachQuery[] = [];
@@ -77,6 +79,7 @@ function harness(options: {
   const firstReads: string[] = [];
   const released: string[] = [];
   const deleted: string[] = [];
+  const markedDeleted: string[] = [];
   const store: TurnUploadStore = {
     listReadable: (query) => {
       queries.push(query);
@@ -96,6 +99,11 @@ function harness(options: {
     },
     releaseByKey: () => Promise.resolve(true),
     expired: () => Promise.resolve([]),
+    markObjectDeleted: (key) => {
+      markedDeleted.push(key);
+      return Promise.resolve();
+    },
+    releasedWithObject: () => Promise.resolve([]),
     audit: (entry) => {
       if (options.auditFails) return Promise.reject(new Error('audit down'));
       audits.push(entry);
@@ -111,6 +119,7 @@ function harness(options: {
       getStream: () =>
         Promise.resolve({ stream: Readable.from([options.bytes ?? PDF]), contentType: undefined, contentLength: undefined }),
       delete: (key: string) => {
+        if (options.deleteFails) return Promise.reject(new Error('store down'));
         deleted.push(key);
         return Promise.resolve();
       },
@@ -121,7 +130,7 @@ function harness(options: {
     now: () => new Date('2026-12-08T10:00:00Z'),
     log: () => undefined,
   };
-  return { deps, queries, audits, firstReads, released, deleted };
+  return { deps, queries, audits, firstReads, released, deleted, markedDeleted };
 }
 
 /** Runs `fn` inside an open agent turn of the kernel. */
@@ -199,6 +208,19 @@ describe('ADR-0415 · turnUploads@1 reach', () => {
     assert.equal(query.windowStart, null, 'no window by default');
     assert.equal(query.boundRetentionCutoff, null, 'no general retention by default');
     assert.equal(query.readRetentionCutoff.toISOString(), '2026-11-24T10:00:00.000Z', '14 days before now');
+  });
+
+  it('lists only uploads of a declared type within the size limit (nit)', async () => {
+    const h = harness({
+      rows: [
+        row(),
+        row({ uploadId: 'b1f0f6a0-0000-4a6e-9f39-1a2b3c4d5e6f', mediaType: 'image/png' }),
+        row({ uploadId: 'c1f0f6a0-0000-4a6e-9f39-1a2b3c4d5e6f', sizeBytes: 4096 }),
+      ],
+    });
+    const service = createTurnUploadsService(h.deps, PLUGIN);
+    const listed = await inTurn(() => service.list());
+    assert.deepEqual(listed.map((u) => u.uploadId), [UPLOAD_ID]);
   });
 
   it('answers unavailable without a store (no Postgres)', async () => {
@@ -290,8 +312,27 @@ describe('ADR-0415 · turnUploads@1 release', () => {
     assert.deepEqual(await inTurn(() => service.release(UPLOAD_ID, 'delivered')), { ok: true });
     assert.deepEqual(h.released, [UPLOAD_ID]);
     assert.deepEqual(h.deleted, ['teams-attachments/t/conv/receipt.pdf']);
+    assert.deepEqual(h.markedDeleted, ['teams-attachments/t/conv/receipt.pdf']);
     assert.equal(h.audits[0]?.action, 'release');
     assert.equal(h.audits[0]?.reason, 'delivered');
+  });
+
+  it('a failed object delete releases the binding but leaves it unmarked for the sweep (S1)', async () => {
+    const h = harness({ deleteFails: true });
+    const service = createTurnUploadsService(h.deps, PLUGIN);
+    assert.deepEqual(await inTurn(() => service.release(UPLOAD_ID, 'delivered')), { ok: true });
+    assert.deepEqual(h.released, [UPLOAD_ID]);
+    assert.deepEqual(h.markedDeleted, []);
+  });
+
+  it('releases nothing of an undeclared type or past the size limit (S2)', async () => {
+    for (const rows of [[row({ mediaType: 'image/png' })], [row({ sizeBytes: 4096 })]]) {
+      const h = harness({ rows });
+      const service = createTurnUploadsService(h.deps, PLUGIN);
+      assert.deepEqual(await inTurn(() => service.release(UPLOAD_ID, 'discarded')), { ok: false, reason: 'not_found' });
+      assert.deepEqual(h.released, []);
+      assert.deepEqual(h.deleted, []);
+    }
   });
 
   it('releases only what the same call could read, and only for the two reasons', async () => {

@@ -1688,7 +1688,9 @@ an agent that holds the plugin, so the plugin can pass it to the system it conne
   no kernel code acting for another agent; never from the plugin-visible turn scope. The facts are
   recorded only for a turn the kernel attested for its room and channel user
   (`attestedChannelTurn.ts`): the dispatcher's, or one a channel plugin states for its own channel
-  through `chatAgent@1`. Every other plugin-stated turn runs with the attestation cleared, so a
+  through `chatAgent@1` — channel kind, origin type and the channel named by the scope's leading
+  segment (`teams-…`, `slack:…`, `<channel>::…`) must all be its own; a scope naming no channel
+  (`personal:`, `group:`, an opaque id) attests nothing. Every other plugin-stated turn runs with the attestation cleared, so a
   plugin cannot start a "person turn" of its own, also not from inside a real one.
 - **What is readable.** The sender's live uploads of the same conversation that came with this
   turn's message, answered a message this plugin delivered through this agent in the same
@@ -1704,19 +1706,28 @@ an agent that holds the plugin, so the plugin can pass it to the system it conne
   that fails withholds them. That the bytes reach no model, log or memory is a rule for plugin
   code (boilerplate checklist), not enforced by the kernel.
 - **Retention.** `release` and the hourly sweep mark the binding released (unreadable for every
-  reader, `read_attachment` included) and delete the object. A plugin-read upload ends 14 days
-  after the first read; `chat_upload_retention_days` (unset by default) ends every binding. Bindings
-  and audit rows go with the person in the user purge (`turnUploads`).
+  reader, `read_attachment` included) and delete the object. A failed delete leaves
+  `object_deleted_at` unset and the sweep deletes again. A plugin-read upload ends 14 days
+  (`PLUGIN_READ_RETENTION_DAYS`) after the first read; `chat_upload_retention_days` (unset by
+  default) ends every binding. `release` and `list` reach only uploads of a declared type within the
+  plugin's size limit (a plugin cannot delete what it may not read). Bindings and audit rows go
+  with the person in the user purge (`turnUploads`), found by `sender_principal`.
 - **Kernel-held name.** Reserved before any plugin activates, like `operatorDirectSend@1`.
 - **Related hardening (ADR-0178).** `render_diagram` reads a brand-asset key only when the kernel's
   `attachmentKeyCheck` confirms it as an upload of the conversation the kernel recorded for the
   open turn (a plugin-made scope naming another room reads nothing); the attachment reader's
-  `readByUrl` refuses URLs of the instance's own object store and non-HTTP URLs. Both service
-  names are reserved for the kernel. A released or expired binding is refused on every read.
+  `readByUrl` refuses URLs of the instance's own object store and non-HTTP URLs, and follows
+  redirects by hand (at most 5), refusing any hop into the own store or to an internal host
+  (`urlNamesInternalHost`, the C13 predicate, literal host only). Both service names are reserved
+  for the kernel. A released or expired binding is refused on every read.
 - **Accepted residual risks.** The conversation principal carries no channel kind (ADR-0032), so
   two channels with the same raw user id share it; channel adapters are first-party. A channel
   that re-stores a quoted file under a new key makes the quoting person its sender (adapters must
-  reuse the key). The bytes rule for plugin code is a review rule (ADR-0411).
+  reuse the key). The bytes rule for plugin code is a review rule (ADR-0411). The user purge
+  reaches no binding without a recorded sender: those written before migration 0148 and those of
+  turns without upload facts (web chat, consultation); they end with their chat (ADR-0310) or
+  `chat_upload_retention_days`. The redirect check of `readByUrl` does not resolve DNS: a public
+  name that resolves to an internal address is followed (the first URL is the channel's, as before).
 
 ### A plugin's MCP grant names tools; a server can be reserved for plugins (ADR-0418)
 

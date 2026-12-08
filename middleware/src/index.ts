@@ -45,6 +45,7 @@ import { parseClientAddressPolicy } from './auth/clientAddress.js';
 import { createMemoryPurgeRouter } from './routes/memoryPurge.js';
 import { createMemoryOwnerlessRouter } from './routes/memoryOwnerless.js';
 import { runDurableRulesSync } from './services/durableRulesSync.js';
+import { urlNamesInternalHost } from './services/ssrfGuard.js';
 import {
   createGeneratedObjectsRegistry,
   InMemoryGeneratedObjectStore,
@@ -654,6 +655,7 @@ import {
   countTurnUploadsOfUser,
   publishTurnUploadsService,
   purgeTurnUploadsOfUser,
+  cachedTurnUploadSettings,
   readTurnUploadSettings,
   reserveTurnUploadsName,
   startTurnUploadSweep,
@@ -3133,8 +3135,12 @@ async function main(): Promise<void> {
   // ADR-0178 / ADR-0415 — the URLs of the instance's own object store. The
   // orchestrator's reader refuses to fetch them by URL: an upload is read by
   // storage key, through its conversation binding.
+  // A redirect target is also refused when it names an internal host (the
+  // SSRF predicate of C13): a channel link must not bounce the fetch inward.
+  const isOwnStoreUrl = ownStoreUrlMatcher(attachmentStore.backend === 's3' ? config.AWS_ENDPOINT_URL_S3 : undefined);
   serviceRegistry.provide(ATTACHMENT_STORE_URLS_SERVICE, {
-    isOwnStoreUrl: ownStoreUrlMatcher(attachmentStore.backend === 's3' ? config.AWS_ENDPOINT_URL_S3 : undefined),
+    isOwnStoreUrl,
+    refusesRedirectTo: (url: string) => isOwnStoreUrl(url) || urlNamesInternalHost(url),
   } satisfies AttachmentStoreUrls);
 
   // enrich_company tool is now contributed by the Odoo integration plugin's
@@ -3372,10 +3378,11 @@ async function main(): Promise<void> {
   generatedObjectStoreRef = graphPool
     ? new PostgresGeneratedObjectStore(graphPool)
     : (generatedObjectStoreRef ?? new InMemoryGeneratedObjectStore());
-  // ADR-0415 — the two upload settings (`platform_settings`), read per use.
+  // ADR-0415 — the two upload settings (`platform_settings`), cached a minute.
   const turnUploadSettings = graphPool ? new PlatformSettingsStore(graphPool) : undefined;
-  const readUploadSettings = (): Promise<TurnUploadSettings> =>
-    readTurnUploadSettings(turnUploadSettings, (m) => console.warn(m));
+  const readUploadSettings: () => Promise<TurnUploadSettings> = cachedTurnUploadSettings(() =>
+    readTurnUploadSettings(turnUploadSettings, (m) => console.warn(m)),
+  );
   attachmentBindingStoreRef = graphPool
     ? new PostgresAttachmentBindingStore(graphPool, async () => (await readUploadSettings()).chatRetentionDays)
     : (attachmentBindingStoreRef ?? new InMemoryAttachmentBindingStore());

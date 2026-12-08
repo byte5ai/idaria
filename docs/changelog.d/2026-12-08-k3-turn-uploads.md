@@ -32,3 +32,14 @@ recorded for the open turn); without the kernel check it reads none. A logo kept
 for the logo to be sent there (prompt rule 13 says so). The attachment reader's `readByUrl` no longer fetches URLs of the
 instance's own object store or non-HTTP URLs, so a signed link copied from another chat reads
 nothing past the binding.
+
+### Fixed — security review of `turnUploads@1` (ADR-0415) (2026-12-08)
+
+A failed object delete after a release no longer leaves the file in the store for good: migration
+`0148_turn_uploads` adds `object_deleted_at`, and the hourly sweep deletes the objects of released
+bindings again until it is set. `release` and `list` reach only uploads of a type the plugin
+declared within its size limit. `readByUrl` follows redirects by hand and refuses a hop into the
+own object store or to an internal host. A channel plugin attests a turn through `chatAgent@1` only
+when the scope names its own channel. The two upload settings are cached for a minute; the
+14-day read retention comes from one constant in TypeScript and SQL. HEIC photos whose `ftyp` box
+names the generic brand `mif1` with `heic` as compatible brand are recognised as HEIC.

@@ -245,6 +245,18 @@ describe('ADR-0415 · reach query (real PG)', () => {
     assert.equal(binding?.released, true, 'read_attachment sees the release too');
   });
 
+  it('a released upload whose object was not deleted stays listed for the sweep until marked (S1)', async (t) => {
+    if (!pool) return t.skip('no test database');
+    const store = new PostgresTurnUploadStore(pool);
+    const upload = facts();
+    await bind('k-del', upload);
+    assert.deepEqual(await store.releasedWithObject(50), [], 'a live upload is not listed');
+    await store.release(upload.uploadId, 'delivered');
+    assert.deepEqual(await store.releasedWithObject(50), ['k-del']);
+    await store.markObjectDeleted('k-del');
+    assert.deepEqual(await store.releasedWithObject(50), []);
+  });
+
   it('retention: 14 days after the first plugin read, and every upload past chat_upload_retention_days', async (t) => {
     if (!pool) return t.skip('no test database');
     const store = new PostgresTurnUploadStore(pool);

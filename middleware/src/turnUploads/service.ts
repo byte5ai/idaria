@@ -107,7 +107,47 @@ function toTurnUpload(row: ReadableUploadRow, sizeBytes?: number): TurnUpload {
   });
 }
 
+/**
+ * The plugin declared the upload's stated type and the size the channel
+ * stated (if any) fits its limit. `read` answers the two cases apart; `list`
+ * and `release` treat an undeclared upload as absent.
+ */
+function declares(declaration: TurnUploadsDeclaration, row: ReadableUploadRow): boolean {
+  const limit = Math.min(declaration.max_bytes, TURN_UPLOAD_MAX_BYTES);
+  if (row.sizeBytes !== null && row.sizeBytes > limit) return false;
+  return declaration.media_types.includes(canonicalMediaType(row.mediaType));
+}
+
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/**
+ * Delete the object of a released binding and mark it deleted. An object the
+ * store no longer has counts as deleted. A failure is logged and left for the
+ * sweep (`object_deleted_at` stays unset). `true` when the object is gone.
+ */
+export async function deleteReleasedObject(
+  store: Pick<TurnUploadStore, 'markObjectDeleted'>,
+  objects: Pick<TigrisStore, 'delete'> | undefined,
+  storageKey: string,
+  log: (line: string) => void,
+): Promise<boolean> {
+  const remove = objects?.delete;
+  if (remove === undefined) return false;
+  try {
+    await remove.call(objects, storageKey);
+  } catch (err) {
+    if (!isNotFound(err)) {
+      log(`[turn-uploads] object delete failed after release (retried by the sweep): ${errorText(err)}`);
+      return false;
+    }
+  }
+  try {
+    await store.markObjectDeleted(storageKey);
+  } catch (err) {
+    log(`[turn-uploads] object deleted, mark failed (the sweep deletes again): ${errorText(err)}`);
+  }
+  return true;
+}
 
 export function createTurnUploadsService(deps: TurnUploadsDeps, pluginId: string): TurnUploadsService {
   const now = deps.now ?? (() => new Date());
@@ -149,7 +189,8 @@ export function createTurnUploadsService(deps: TurnUploadsDeps, pluginId: string
       if (!ready.ok) return [];
       try {
         const rows = await ready.store.listReadable(await reachQuery(ready.reach), TURN_UPLOAD_LIST_LIMIT);
-        return Object.freeze(rows.map((row) => toTurnUpload(row)));
+        // Only types the plugin declared: it learns nothing of the others.
+        return Object.freeze(rows.filter((row) => declares(ready.declaration, row)).map((row) => toTurnUpload(row)));
       } catch (err) {
         deps.log(`[turn-uploads] list failed for plugin '${pluginId}': ${errorText(err)}`);
         return [];
@@ -230,26 +271,25 @@ export function createTurnUploadsService(deps: TurnUploadsDeps, pluginId: string
       if (!ready.ok) return ready;
       if (typeof uploadId !== 'string' || uploadId === '') return { ok: false, reason: 'not_found' };
       if (reason !== 'delivered' && reason !== 'discarded') return { ok: false, reason: 'not_found' };
-      const { store, reach } = ready;
+      const { store, reach, declaration } = ready;
       let storageKey: string | undefined;
       let row: ReadableUploadRow | undefined;
       try {
         row = await store.findReadable(await reachQuery(reach), uploadId);
-        if (row === undefined) return { ok: false, reason: 'not_found' };
+        // A plugin releases only what it may read: an undeclared type or a
+        // size past its limit is `not_found`, as in `list`.
+        if (row === undefined || !declares(declaration, row)) return { ok: false, reason: 'not_found' };
         storageKey = await store.release(row.uploadId, reason);
       } catch (err) {
         deps.log(`[turn-uploads] release failed for plugin '${pluginId}': ${errorText(err)}`);
         return { ok: false, reason: 'unavailable' };
       }
       if (storageKey === undefined) return { ok: false, reason: 'not_found' };
-      // The binding is released either way; a store without `delete` keeps the
-      // object for its own lifecycle rule, and a failed delete is logged — the
-      // object is unreadable through every path once released.
-      try {
-        await deps.objects()?.delete?.(storageKey);
-      } catch (err) {
-        deps.log(`[turn-uploads] object delete failed after release (binding released): ${errorText(err)}`);
-      }
+      // The binding is released either way (unreadable through every path).
+      // A failed delete leaves `object_deleted_at` unset and the retention
+      // sweep tries again; a store without `delete` keeps the object for its
+      // own lifecycle rule.
+      await deleteReleasedObject(store, deps.objects(), storageKey, deps.log);
       try {
         await store.audit({
           action: 'release',

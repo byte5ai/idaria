@@ -90,14 +90,21 @@ function fileNameFromKey(key: string): string | undefined {
  * without a row being written that would bind the handle to a room that was
  * never allowed to see it.
  *
- * `readByUrl` is deliberately untouched: a URL is not a storage key, carries no
- * binding, and its own reachability is the channel's business.
+ * `readByUrl` carries no binding: a URL is not a storage key. It only refuses a
+ * URL of the instance's own store, at the start and on every redirect hop
+ * (ADR-0415), so a link cannot read an upload past its binding.
  */
 /** Kernel service naming the URLs of the instance's own object store. */
 export const ATTACHMENT_STORE_URLS_SERVICE = 'attachmentStoreUrls';
 
 export interface AttachmentStoreUrls {
   isOwnStoreUrl(url: string): boolean;
+  /**
+   * ADR-0415 — `true` for a redirect target `readByUrl` must not follow: the
+   * own store, or an internal host (the SSRF predicate of the kernel). Absent
+   * = only {@link isOwnStoreUrl} is checked on each hop.
+   */
+  refusesRedirectTo?(url: string): boolean;
 }
 
 export interface GuardedReaderOptions {
@@ -316,9 +323,50 @@ export function ownStoreUrlMatcher(endpoint: string | undefined): (url: string) 
  * Unguarded on its own — `plugin.ts` wraps it in
  * {@link audienceGuardedAttachmentReader} at the single construction site.
  */
+export interface AttachmentReaderOptions {
+  /**
+   * ADR-0415 — `true` for a redirect target that must not be followed. Every
+   * redirect is followed by hand and checked here, so a channel URL cannot
+   * bounce `readByUrl` into the instance's own store or an internal host.
+   */
+  readonly refusesRedirectTo?: (url: string) => boolean;
+}
+
+/** Most redirects one `readByUrl` follows. */
+export const ATTACHMENT_URL_MAX_REDIRECTS = 5;
+const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * Fetch `url`, following at most {@link ATTACHMENT_URL_MAX_REDIRECTS}
+ * redirects by hand; every target must be http(s) and pass `refuses`.
+ * `undefined` for a refused hop, a missing `Location` or too many hops.
+ */
+async function fetchFollowingCheckedRedirects(
+  url: string,
+  refuses: (url: string) => boolean,
+): Promise<Response | undefined> {
+  let current = url;
+  for (let hop = 0; hop <= ATTACHMENT_URL_MAX_REDIRECTS; hop++) {
+    const res = await fetch(current, { redirect: 'manual' });
+    if (!REDIRECT_STATUSES.has(res.status)) return res;
+    const location = res.headers.get('location');
+    if (location === null) return undefined;
+    const next = new URL(location, current).toString();
+    if (!isFetchableUrl(next) || refuses(next)) {
+      console.warn('[harness-orchestrator] attachment fetch refused: redirect to a refused target (own object store, internal host or not http)');
+      return undefined;
+    }
+    current = next;
+  }
+  console.warn('[harness-orchestrator] attachment fetch refused: too many redirects');
+  return undefined;
+}
+
 export function createAttachmentReader(
   store: AttachmentByteStore | undefined,
+  options: AttachmentReaderOptions = {},
 ): AttachmentReader {
+  const refuses = options.refusesRedirectTo ?? (() => false);
   return {
     async readByStorageKey(storageKey) {
       if (!store) return undefined;
@@ -343,8 +391,8 @@ export function createAttachmentReader(
     },
     async readByUrl(url) {
       try {
-        const res = await fetch(url);
-        if (!res.ok) return undefined;
+        const res = await fetchFollowingCheckedRedirects(url, refuses);
+        if (res === undefined || !res.ok) return undefined;
         const buf = Buffer.from(await res.arrayBuffer());
         const contentType = res.headers.get('content-type') ?? undefined;
         return { bytes: buf, ...(contentType ? { contentType } : {}) };

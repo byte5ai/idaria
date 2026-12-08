@@ -25,6 +25,8 @@
 
 import type { Pool } from 'pg';
 
+import { PLUGIN_READ_RETENTION_DAYS } from '../turnUploads/service.js';
+
 import type {
   AttachmentBindingStore,
   AttachmentScopeBinding,
@@ -33,8 +35,9 @@ import type {
 
 /**
  * ADR-0415 — `chat_upload_retention_days` as the kernel reads it (1–365), or
- * `null` when unset. Read on every `get`, so a binding past a retention is
- * unreadable at once, not only after the next sweep.
+ * `null` when unset. Asked on every `get` (the kernel caches the setting for
+ * a minute), so a binding past a retention is unreadable without waiting for
+ * the next sweep.
  */
 export type ChatUploadRetention = () => Promise<number | null>;
 
@@ -45,16 +48,16 @@ export class PostgresAttachmentBindingStore implements AttachmentBindingStore {
   ) {}
 
   async get(storageKey: string): Promise<AttachmentScopeBinding | undefined> {
-    // Released, or past a retention the sweep has not reached yet: 14 days
-    // after a plugin's first read, and `chat_upload_retention_days` after
+    // Released, or past a retention the sweep has not reached yet:
+    // `PLUGIN_READ_RETENTION_DAYS` after a plugin's first read, and `chat_upload_retention_days` after
     // the binding (ADR-0415).
     const result = await this.pool.query<{ scope_kind: string; scope_ref: string; released: boolean }>(
       `SELECT scope_kind, scope_ref,
               (released_at IS NOT NULL
-               OR (first_plugin_read_at IS NOT NULL AND first_plugin_read_at <= now() - interval '14 days')
+               OR (first_plugin_read_at IS NOT NULL AND first_plugin_read_at <= now() - make_interval(days => $3::int))
                OR ($2::int IS NOT NULL AND bound_at <= now() - make_interval(days => $2::int))) AS released
          FROM attachment_scope_bindings WHERE storage_key = $1`,
-      [storageKey, await this.chatRetentionDays()],
+      [storageKey, await this.chatRetentionDays(), PLUGIN_READ_RETENTION_DAYS],
     );
     const row = result.rows[0];
     if (!row) return undefined;

@@ -12,10 +12,13 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import {
+  ATTACHMENT_URL_MAX_REDIRECTS,
   audienceGuardedAttachmentReader,
   createAttachmentKeyCheck,
+  createAttachmentReader,
   ownStoreUrlMatcher,
 } from '../packages/harness-orchestrator/src/attachmentReaderFactory.js';
+import { urlNamesInternalHost } from '../src/services/ssrfGuard.js';
 import {
   cleanUploadFileName,
   normaliseMediaType,
@@ -35,7 +38,12 @@ import { updateConfirmationReasons } from '../src/plugins/archetypeUpdateConfirm
 import { addsTurnUploads, parseTurnUploadsDeclaration } from '../src/turnUploads/declaration.js';
 import { canonicalMediaType, detectMediaType } from '../src/turnUploads/mediaSignature.js';
 import type { ExpiredUploadRow, TurnUploadAuditRow, TurnUploadStore } from '../src/turnUploads/store.js';
-import { readTurnUploadSettings, sweepTurnUploads } from '../src/turnUploads/wiring.js';
+import {
+  cachedTurnUploadSettings,
+  readTurnUploadSettings,
+  sweepTurnUploads,
+  TURN_UPLOAD_SETTINGS_TTL_MS,
+} from '../src/turnUploads/wiring.js';
 import type { Plugin } from '../src/api/admin-v1.js';
 
 const SCOPE = 'personal:teams-user-1';
@@ -239,6 +247,38 @@ describe('ADR-0178 · key check and URL reads', () => {
     assert.deepEqual(spy.reads, ['https://smba.trafficmanager.net/files/abc']);
   });
 
+  it('readByUrl checks every redirect hop: no own store, no internal host (S3)', async () => {
+    const own = ownStoreUrlMatcher('https://fly.storage.tigris.dev');
+    const reader = createAttachmentReader(undefined, {
+      refusesRedirectTo: (url) => own(url) || urlNamesInternalHost(url),
+    });
+    const routes: Record<string, Response> = {};
+    const redirect = (to: string): Response => new Response(null, { status: 302, headers: { location: to } });
+    const realFetch = globalThis.fetch;
+    const fetched: string[] = [];
+    globalThis.fetch = ((input: string | URL, init?: RequestInit) => {
+      assert.equal(init?.redirect, 'manual');
+      const url = String(input);
+      fetched.push(url);
+      return Promise.resolve(routes[url] ?? new Response('bytes', { status: 200 }));
+    }) as typeof fetch;
+    try {
+      routes['https://files.example/a'] = redirect('https://bucket.fly.storage.tigris.dev/teams-attachments/x.pdf');
+      assert.equal(await reader.readByUrl('https://files.example/a'), undefined);
+      routes['https://files.example/b'] = redirect('http://169.254.169.254/latest/meta-data');
+      assert.equal(await reader.readByUrl('https://files.example/b'), undefined);
+      routes['https://files.example/c'] = redirect('/next');
+      const followed = await reader.readByUrl('https://files.example/c');
+      assert.equal(Buffer.from(followed?.bytes ?? []).toString(), 'bytes');
+      routes['https://loop.example/x'] = redirect('https://loop.example/x');
+      fetched.length = 0;
+      assert.equal(await reader.readByUrl('https://loop.example/x'), undefined);
+      assert.equal(fetched.length, ATTACHMENT_URL_MAX_REDIRECTS + 1);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it('the matcher matches nothing without an endpoint', () => {
     assert.equal(ownStoreUrlMatcher(undefined)('https://anything.example/x'), false);
     assert.equal(ownStoreUrlMatcher('not a url')('https://anything.example/x'), false);
@@ -287,6 +327,17 @@ describe('ADR-0415 · signatures', () => {
     assert.equal(detectMediaType(Buffer.from('GIF89a')), 'image/gif');
     assert.equal(detectMediaType(Buffer.from([0, 0, 0, 24, ...Buffer.from('ftypheic')])), 'image/heic');
     assert.equal(detectMediaType(Buffer.from('hello')), undefined);
+    // iPhone: generic HEIF major brand, HEIC as compatible brand; AVIF stays unknown.
+    const ftyp = (major: string, ...compatible: string[]): Buffer => {
+      const body = Buffer.from(`ftyp${major}\0\0\0\0${compatible.join('')}`, 'latin1');
+      const size = Buffer.alloc(4);
+      size.writeUInt32BE(body.length + 4);
+      return Buffer.concat([size, body]);
+    };
+    assert.equal(detectMediaType(ftyp('mif1', 'mif1', 'heic')), 'image/heic');
+    assert.equal(detectMediaType(ftyp('mif1', 'mif1', 'avif')), undefined);
+    assert.equal(detectMediaType(ftyp('mif1', 'mif1', 'heic', 'avif')), undefined);
+    assert.equal(detectMediaType(ftyp('mif1', 'mif1')), undefined);
     assert.equal(canonicalMediaType('image/jpg'), 'image/jpeg');
   });
 });
@@ -324,6 +375,8 @@ describe('ADR-0415 · settings and retention sweep', () => {
         return Promise.resolve(expired.splice(0));
       },
       releaseByKey: () => Promise.resolve(true),
+      markObjectDeleted: () => Promise.resolve(),
+      releasedWithObject: () => Promise.resolve(['k-failed-earlier']),
       audit: (row: TurnUploadAuditRow) => {
         audits.push(row);
         return Promise.resolve();
@@ -337,10 +390,28 @@ describe('ADR-0415 · settings and retention sweep', () => {
       now: () => new Date('2026-12-31T00:00:00Z'),
     });
     assert.equal(released, 2);
-    assert.deepEqual(deleted, ['k-read', 'k-old']);
+    assert.deepEqual(deleted, ['k-read', 'k-old', 'k-failed-earlier'], 'a failed earlier delete is retried (S1)');
     assert.equal(audits.length, 1);
     assert.equal(audits[0]?.reason, 'retention');
     assert.equal(cutoffs?.[0].toISOString(), '2026-12-17T00:00:00.000Z');
     assert.equal(cutoffs?.[1]?.toISOString(), '2026-12-01T00:00:00.000Z');
+  });
+  it('caches the settings for a minute and does not cache a failure', async () => {
+    let calls = 0;
+    let fail = false;
+    let at = 0;
+    const read = cachedTurnUploadSettings(() => {
+      calls++;
+      return fail ? Promise.reject(new Error('db down')) : Promise.resolve({ windowMinutes: 0, chatRetentionDays: null });
+    }, () => at);
+    await read();
+    await read();
+    assert.equal(calls, 1);
+    at = TURN_UPLOAD_SETTINGS_TTL_MS;
+    fail = true;
+    await assert.rejects(read());
+    fail = false;
+    await read();
+    assert.equal(calls, 3, 'a failed read is asked again');
   });
 });

@@ -25,6 +25,9 @@
 --                        retention or by `chat_upload_retention_days`. A released
 --                        row is unreadable for every reader, `read_attachment`
 --                        included.
+--   object_deleted_at    the object of a released row is gone from the store;
+--                        unset after a failed delete, so the retention sweep
+--                        deletes it again
 --
 -- A binding written before this migration has no sender and is not readable
 -- through `turnUploads@1` (ADR-0415); `read_attachment` reads it as before.
@@ -48,7 +51,8 @@ ALTER TABLE attachment_scope_bindings
   ADD COLUMN IF NOT EXISTS size_bytes           BIGINT,
   ADD COLUMN IF NOT EXISTS first_plugin_read_at TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS released_at          TIMESTAMPTZ,
-  ADD COLUMN IF NOT EXISTS released_reason      TEXT;
+  ADD COLUMN IF NOT EXISTS released_reason      TEXT,
+  ADD COLUMN IF NOT EXISTS object_deleted_at    TIMESTAMPTZ;
 
 CREATE UNIQUE INDEX IF NOT EXISTS attachment_scope_bindings_upload_idx
   ON attachment_scope_bindings (upload_id)
@@ -67,6 +71,11 @@ CREATE INDEX IF NOT EXISTS attachment_scope_bindings_first_read_idx
 CREATE INDEX IF NOT EXISTS attachment_scope_bindings_live_bound_idx
   ON attachment_scope_bindings (bound_at)
   WHERE released_at IS NULL;
+
+-- The sweep's retry of a failed delete: released rows whose object is not gone.
+CREATE INDEX IF NOT EXISTS attachment_scope_bindings_undeleted_idx
+  ON attachment_scope_bindings (released_at)
+  WHERE released_at IS NOT NULL AND object_deleted_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS turn_upload_audit (
   id               UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -91,4 +100,4 @@ CREATE INDEX IF NOT EXISTS turn_upload_audit_sender_idx
 CREATE INDEX IF NOT EXISTS turn_upload_audit_plugin_idx
   ON turn_upload_audit (plugin_id, at DESC);
 
--- rollback: DROP TABLE turn_upload_audit; ALTER TABLE attachment_scope_bindings DROP COLUMN upload_id, DROP COLUMN sender_principal, DROP COLUMN turn_key, DROP COLUMN message_id, DROP COLUMN reply_to_message_id, DROP COLUMN channel_conversation_id, DROP COLUMN file_name, DROP COLUMN media_type, DROP COLUMN size_bytes, DROP COLUMN first_plugin_read_at, DROP COLUMN released_at, DROP COLUMN released_reason;
+-- rollback: DROP TABLE turn_upload_audit; ALTER TABLE attachment_scope_bindings DROP COLUMN upload_id, DROP COLUMN sender_principal, DROP COLUMN turn_key, DROP COLUMN message_id, DROP COLUMN reply_to_message_id, DROP COLUMN channel_conversation_id, DROP COLUMN file_name, DROP COLUMN media_type, DROP COLUMN size_bytes, DROP COLUMN first_plugin_read_at, DROP COLUMN released_at, DROP COLUMN released_reason, DROP COLUMN object_deleted_at;

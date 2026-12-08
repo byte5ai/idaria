@@ -19,14 +19,19 @@ import {
   type AttestedChannelTurn,
 } from '@idaria/orchestrator';
 
-import { createOriginTypeCheck, guardChatAgent, type PluginTurnRules } from '../src/channels/turnOriginGuard.js';
+import {
+  createOriginTypeCheck,
+  guardChatAgent,
+  scopeChannelOf,
+  type PluginTurnRules,
+} from '../src/channels/turnOriginGuard.js';
 
 const TEAMS_PLUGIN = '@idaria/channel-teams';
 const OTHER_PLUGIN = '@acme/integration-expenses';
 
 const TURN = {
   userMessage: 'hier der Beleg',
-  sessionScope: 'personal:teams-user-1',
+  sessionScope: 'teams-conv-1',
   channelIdentity: { channelKind: 'teams', channelUserId: 'teams-user-1' },
   origin: { channelType: 'teams', scope: { kind: 'personal', userId: 'teams-user-1' }, messageId: 'm-1' },
 } as unknown as ChatTurnInput;
@@ -93,6 +98,26 @@ describe('ADR-0415 · attestation of a person turn', () => {
     } as unknown as ChatTurnInput;
     await facade.chat(foreign);
     assert.deepEqual(seen, [undefined]);
+  });
+
+  it("a channel plugin stating another channel's room attests nothing (S4)", async () => {
+    const { agent, seen } = recordingAgent();
+    const facade = guardChatAgent(agent, TEAMS_PLUGIN, rules, () => undefined);
+    for (const sessionScope of ['telegram:123', 'slack::C1', 'personal:teams-user-1', 'group:g-1', 'opaque-id']) {
+      await facade.chat({ ...TURN, sessionScope } as unknown as ChatTurnInput);
+    }
+    assert.deepEqual(seen, [undefined, undefined, undefined, undefined, undefined]);
+  });
+
+  it('scopeChannelOf names the channel of every channel spelling, and none otherwise', () => {
+    assert.equal(scopeChannelOf('teams-28:abc-19:conv'), 'teams');
+    assert.equal(scopeChannelOf('slack:C1:1700.1'), 'slack');
+    assert.equal(scopeChannelOf('telegram:-100'), 'telegram');
+    assert.equal(scopeChannelOf('whatsapp::123'), 'whatsapp');
+    assert.equal(scopeChannelOf('personal:teams-1'), undefined);
+    assert.equal(scopeChannelOf('conductor:run-1'), undefined);
+    assert.equal(scopeChannelOf('opaque'), undefined);
+    assert.equal(scopeChannelOf(undefined), undefined);
   });
 
   it('the dispatcher helper attests every advance of the stream', async () => {

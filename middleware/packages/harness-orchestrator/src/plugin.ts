@@ -754,7 +754,10 @@ export async function activate(
   // `readByUrl` refuses them (an upload is read by key, through its binding).
   const attachmentStoreUrls = ctx.services.get<AttachmentStoreUrls>(ATTACHMENT_STORE_URLS_SERVICE);
   const attachmentReader = audienceGuardedAttachmentReader(
-    createAttachmentReader(attachmentByteStore),
+    createAttachmentReader(attachmentByteStore, {
+      refusesRedirectTo: (url) =>
+        attachmentStoreUrls?.refusesRedirectTo?.(url) ?? attachmentStoreUrls?.isOwnStoreUrl(url) ?? false,
+    }),
     attachmentBindings,
     attachmentStoreUrls ? { isOwnStoreUrl: (url) => attachmentStoreUrls.isOwnStoreUrl(url) } : {},
   );
