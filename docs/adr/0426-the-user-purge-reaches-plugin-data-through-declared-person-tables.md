@@ -102,18 +102,41 @@ permissions:
   migrations create (ADR-0425 rule (b)), or a name outside every `plg_` prefix. Never a
   kernel relation, never a name under another plugin's prefix, never a name another
   plugin's evidence or declaration claims (then it is *contested* and no purge touches it).
+  **Prefix of a prefix:** a name under the plugin's own prefix that also sits under a longer
+  prefix of another plugin the kernel knows (`plg_acme_tool_x_votes` for `@acme/tool` once
+  `@acme/tool-x` is known; known = catalog, SQL grants, stored declarations, the kernel's own
+  declarations) is the other plugin's: refused at activation (`foreign_prefix`), `contested` at
+  plan time. The longest matching prefix owns a name.
   For a plugin that owns its database (ADR-0166) unqualified names are tables of its schema.
+  They belong to the plugin's migration role, of which the kernel is a member
+  `WITH SET TRUE, INHERIT FALSE`: the kernel counts and writes them under
+  `SET LOCAL ROLE <migration role>` and `RESET ROLE` afterwards, and repeats the grant before
+  the purge's statements as ADR-0425's purge does.
 - **Keys.** `column` (identifier, `^[a-z_][a-z0-9_]{0,62}$`), optional `json_path` (a list of
   object keys, at most one `"*"` for an array level), and a `form` from the closed list in
-  D3. A row matches when any key matches.
+  D3. A row matches when any key matches. A key on a json/jsonb column needs a `json_path`
+  (the column's text is JSON and never equals a value: `json_column_without_path`); a key on
+  an array column is not matched (`array_column`). Both are found at plan time (D4).
 - **Actions.** `delete` removes the row. `anonymize` keeps it and applies `set` to named
   columns: `null`, `{ value: "<text>" }` (bound as a parameter) or `pseudonym`. Under
   `anonymize` every key column needs a `set` entry; a declaration without it is invalid. A
   key with a `json_path` is replaced as a whole column only (`null` or a value): the kernel
   does not rewrite inside jsonb.
-- **`pseudonym`** is one random value per purge run (`purged:<random>`), the same in every
-  table of that run, so a person's rows in group data still belong together. It is written
-  nowhere else: not to the audit row, not to a log.
+- **`pseudonym`** is one random value per purge run (`purged:<random>`, 29 characters), the
+  same in every table of that run, so a person's rows in group data still belong together. It
+  is written nowhere else: not to the audit row, not to a log.
+- **What `set` must fit**, checked at plan time against the live table, else the table is
+  unreachable for this purge (D4):
+  - a replacement longer than a `varchar(n)`/`char(n)` column → `set_too_long`;
+  - a unique index (primary key, unique constraint) over a column `set` writes a fixed
+    `{ value }` into — or a `null` under `NULLS NOT DISTINCT` — and over no pseudonym column →
+    `set_unique_conflict`: the second person anonymised into the same group collides
+    (23505), whatever this run holds;
+  - a unique index over a pseudonym column collides only when two of this run's matched rows
+    agree on its other columns (a person matched once by principal and once by e-mail in the
+    same meeting); the plan checks that on the data and reports `set_unique_conflict` for that
+    purge only. The common case — one row per person and group — runs. Expression parts of an
+    index are not evaluated; a collision there still fails the purge with 23505 and the table.
 - **`free_text`** names columns that hold prose. The kernel does not search them (D3).
 - **Statement order is the order of the list.** The kernel does not sort by foreign keys;
   the author lists child tables first.
@@ -123,8 +146,9 @@ permissions:
   this ADR. A manifest that names one of them is refused.
 - **Validation.** The shape is validated when the manifest is loaded; a malformed
   declaration fails the activation with a reason for the author, like a malformed handoff
-  plan (ADR-0050). Whether tables and columns exist is checked when a purge is planned
-  (runtime-created tables do not exist before the first run).
+  plan (ADR-0050). The registry records it with the activation code `person_data_invalid`, so
+  readiness and the admin UI show it. Whether tables and columns exist is checked when a purge
+  is planned (runtime-created tables do not exist before the first run).
 - **No effect on old kernels.** A kernel before this ADR ignores the key.
 
 ### D2 — Where the declaration lives
@@ -136,6 +160,13 @@ plugin version that declared it and `withdrawn_since`.
 - **Written at activation**, after the plugin's migrations ran and before `activate()`, for
   every plugin with a declaration. Not at grant time: bundled plugins on the dated ramp have
   no grant row, and the grant row is deleted with the uninstall.
+- **Before the database is bound.** The kernel's pool is published by a plugin; one that
+  activates earlier finds no database. The write is then kept (the latest per plugin) and
+  runs on the store's first call with a database — the next activation or the purge's read,
+  which writes the kept ones first. The log says `NOT stored yet` (WARN), never "stored". The
+  store cannot tell "not yet" from "no database at all", so failing the activation instead
+  would break every declaring plugin on a boot without Postgres, where there are no plugin
+  tables to reach.
 - **It survives the uninstall.** Only the plugin data purge of ADR-0425 deletes a plugin's
   rows from it, in its transaction.
 - **Versions.** The version activated last wins, per target. A target a newer version no
@@ -183,19 +214,35 @@ form; a key matches by equality against its set (`= ANY($n)`), e-mail without ca
 - **One plan.** `planPurge` gains a plugin part: per plugin and table the action and the
   number of matching rows, the object keys behind them, the memory paths, and the list of
   what cannot be reached (D6). The preview returns it; the delete resolves it again
-  (ADR-0120). Counts are exact, under a short `statement_timeout`.
+  (ADR-0120). Counts are exact, each under a `statement_timeout` of 5 s
+  (`PLUGIN_PURGE_COUNT_TIMEOUT_MS`). A count that fails (the budget, a privilege) is `null`
+  and named — warning `plugin_count_failed` with plugin, table and SQLSTATE class, in the
+  preview (`countFailed`) and the audit row (`pluginCountFailed`); the delete still runs that
+  table.
+- **Preview and result.** The preview's `pluginData` block: `rowCount`, `tables` (plugin,
+  table, action, rows, `withdrawn`), `unreachable`, `undeclared`, `countFailed`, `freeText`
+  (plugin, table, columns), `fileCount`, `memoryPathCount`, `memoryPaths` (per plugin). The
+  delete's `pluginData`: `rowsDeleted`, `rowsAnonymized`, `tables`, `unreachable`,
+  `undeclared`, `filesDeleted`, `filesLeft` (a count), `memoryPathsDeleted`.
 - **Audit first, unchanged.** The `started` row carries the planned plugin counts; the final
   row the deleted and anonymised counts per plugin and table and the unreachable list. No
-  value, no pseudonym.
+  value, no pseudonym, no object key (files left are a count: keys carry conversation ids).
+  The memory paths count as deleted only after the scratch step deleted them.
 - **The plugin layer runs first and in one transaction** over all plugins and tables, with
-  the lock of ADR-0425 D3 per plugin and the timeouts of the migration runner. If a
-  statement fails (a foreign key, a timeout), the transaction rolls back, the purge stops
-  with nothing deleted in any layer, and the audit row says `failed` with the table. The
+  the lock of ADR-0425 D3 per plugin and the timeouts of the migration runner. The
+  transaction holds the locks of several plugins, always taken in plugin-id order, so two
+  purges wait for each other but never in a cycle. (ADR-0425 D3 says no path waits for
+  another plugin's lock; this one holds several — K5 adds the note there.) If a statement
+  fails (a foreign key, a timeout), the transaction rolls back, the purge stops with nothing
+  deleted in any layer — HTTP 500 `plugin_data_purge_failed` — and the audit row says
+  `failed` with the plugin, the table or step (lock, role, object references) and the
+  SQLSTATE, never a value. A lock held elsewhere (`lock_timeout`, 55P03) answers HTTP 409
+  `plugin_data_busy`, naming the plugin and the lock: nothing was deleted, try again. The
   purge can be repeated.
 - **What is known to be unreachable at plan time** (table contested, declared column
-  missing, declaration withdrawn and no longer fitting) does not block the purge. It is
-  listed in the preview, skipped, and recorded in the audit row. One broken plugin must not
-  block an erasure.
+  missing, a key or `set` the column cannot take, a unique-index conflict, declaration
+  withdrawn and no longer fitting) does not block the purge. It is listed in the preview,
+  skipped, and recorded in the audit row. One broken plugin must not block an erasure.
 - **A running plugin is not told.** It may hold the person in process memory and write a row
   again. Accepted for now (see Consequences).
 
@@ -206,6 +253,11 @@ form; a key matches by equality against its set (`= ANY($n)`), e-mail without ca
   of D3. Matching files and subtrees join the scratch targets of the plan, so preview and
   delete count them. Delete only. A file that holds several people (one `members.json`) is
   not reachable and belongs in a per-person file or a table.
+- **Placeholder rules.** At least two segments; exactly one placeholder, never in the first
+  segment (that is the tree); no `.`/`..` or empty segment. The values of the case-insensitive
+  forms (`email`, `aad_object_id`, `principal`, `routing_principal`) are filled in
+  **lower-case**: a plugin writes those paths in lower case, or the purge does not find them.
+  A value that is no plain path segment (`/`, `\`, control characters) is skipped.
 - **Object-store files.** Only the kernel's own declaration of `teams_attachments` names a
   key column (`storage_key`). The keys of the matching rows are collected inside the
   transaction and deleted after the commit, with the rules of ADR-0425 D1: only keys under
@@ -225,6 +277,12 @@ form; a key matches by equality against its set (`= ANY($n)`), e-mail without ca
   declares once, or by deleting its data (ADR-0425).
 - Declarations for the Hub plugins are follow-up work in their repositories, not part of
   this ADR.
+- **Until K5, only the prefix is evidence here.** This ADR's code knows a plugin's tables by
+  its `plg_` prefix or schema. Tables its migrations create outside the prefix (channel-teams'
+  `teams_question_cards`) need ADR-0425's evidence (b), which reads the applied migration
+  files; it is not on `main` yet. Until K5 reads it, such a table is neither reached nor named
+  in `plugin_data_undeclared`. Re-implementing the migration-file reading here would
+  duplicate ADR-0425's inventory.
 
 ### Consequences
 
@@ -239,6 +297,9 @@ form; a key matches by equality against its set (`= ANY($n)`), e-mail without ca
   data behind that the preview reports as reached. Starter docs and a contract test in the
   plugin repositories are the mitigation.
 - 🔴 **Bad:** Free text that names the person in other people's rows stays.
+- 🔴 **Bad:** A table whose `set` a column or unique index cannot take (length, a fixed value
+  in a unique index, two of the run's rows colliding) is skipped for that purge and only
+  reported; the author fixes the declaration or the schema.
 - 🔴 **Bad:** Until each Hub plugin ships its declaration, the purge only warns for it.
 - 🔴 **Bad:** No conditions per row. The kernel's declaration deletes a
   `teams_conversation_refs` row whose reference names the person, also for a group
@@ -302,8 +363,19 @@ form; a key matches by equality against its set (`= ANY($n)`), e-mail without ca
   Entra object id, or the lower-cased e-mail of a local sign-in) or the raw turn user id of a
   chat job (AAD object id, idaria user id, channel user id); the kernel matches all four forms
   and anonymises (owner decision 3). For the Entra case the purge adds the Entra object ids of
-  the person's accounts to the `aad_object_id` set. A malformed declaration fails the
-  activation with `plugin.person_data_invalid`.
+  the person's accounts to the `aad_object_id` set. `dev_repos.allowed_launchers` holds role
+  keys, not people (dev-platform's `isPermittedLauncher` matches the caller's role only);
+  `dev_job_events.payload` and `dev_job_artifacts.content` are prose without a person key and
+  are named in `plugin_free_text_not_searched`. A malformed declaration fails the activation
+  with `person_data_invalid`.
+- **K5 — integration with ADR-0425 (once #2648 lands; the ADR-0425 links here are valid
+  from then on):** (a) a declared table becomes evidence (e) of the ADR-0425 inventory;
+  (b) ADR-0425's plugin data purge deletes the plugin's rows of
+  `plugin_person_data_declarations` in its transaction (D2); (c) D6 for tables outside the
+  prefix, from evidence (b), so `plugin_data_undeclared` names them; (d) a note on ADR-0425
+  D3: the user purge's plugin layer holds the locks of several plugins, in id order (D4).
 - Follow-ups outside this ADR: declarations in agent-facilitator, integration-pleo,
   channel-teams, dev-platform (plugin tables only), integration-notion; channel-telegram's
-  pairings as per-person files; the token finding in idaria-x.
+  pairings as per-person files; the token finding in idaria-x; the admin UI's copy for the
+  activation code `person_data_invalid` and the warnings `plugin_count_failed`,
+  `plugin_data_busy`.
