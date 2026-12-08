@@ -20,6 +20,8 @@ import { InMemoryMemoryStore } from '@idaria/memory';
 // scope is that copy's.
 import {
   createDiscretionTurnState as pkgDiscretionState,
+  NativeToolRegistry as PkgNativeToolRegistry,
+  openAgentTurn as pkgOpenAgentTurn,
   runWithCallAudience as pkgRunWithCallAudience,
   setToolAccessAuthority as pkgSetAuthority,
   turnContext as pkgTurnContext,
@@ -183,6 +185,39 @@ void describe('ADR 0424 §8/§9 — workflow steps and event triggers', () => {
     const meta = { runId: 'run-1', triggerKind: 'cron' as const, publishedBy: ACCOUNT };
     const closed = await new RealStepEffects(deps).runActionStep(step, {}, meta);
     assert.equal((closed.result as { text: string }).text, ACCESS_SCOPE_TOOL_REFUSAL);
+    assert.deepEqual(calls, []);
+  });
+
+  void it('refuses a scoped tool in a workflow step even when the run is driven from inside an agent turn', async () => {
+    // Kernel code (RealStepEffects) reaches the package build: registry,
+    // authority and agent turn are that module's.
+    pkgSetAuthority(authority(['user:a@example.com']));
+    const calls: string[] = [];
+    const registry = new PkgNativeToolRegistry();
+    registry.register('hr_absences', {
+      spec: { name: 'hr_absences', description: 'd', input_schema: { type: 'object', properties: {} } },
+      agentId: PLUGIN,
+      accessScope: SCOPE,
+      handler: async () => {
+        calls.push('ran');
+        return 'rows';
+      },
+    });
+    const deps = {
+      getRegistry: () => undefined,
+      invokeAction: async (toolId: string) => String(await registry.get(toolId)!.handler!({})),
+    };
+    const step = { id: 's1', type: 'action', actionId: 'hr_absences' } as never;
+    const meta = { runId: 'run-1', triggerKind: 'manual' as const, publishedBy: ACCOUNT };
+    // A turn whose readers all hold the scope: the step must not borrow them.
+    const grants = { isToolGranted: () => true, holdsPlugin: () => true };
+    const turn = pkgOpenAgentTurn(grants, undefined, {
+      kind: 'readers',
+      readers: async () => [{ principal: 'user:a@example.com' }],
+    });
+    const out = await turn.run(() => new RealStepEffects(deps).runActionStep(step, {}, meta));
+    pkgSetAuthority(undefined);
+    assert.equal((out.result as { text: string }).text, ACCESS_SCOPE_TOOL_REFUSAL);
     assert.deepEqual(calls, []);
   });
 

@@ -12,6 +12,11 @@
  * without its label state.
  *
  * Bundled modules import `@idaria/orchestrator` directly and are not affected.
+ *
+ * A control against honest over-reach under ADR-0411, not a boundary: plugin
+ * code runs in the kernel process and could reach the orchestrator module by
+ * other means. The copy is frozen one level deep; objects the turn holds
+ * (handles, providers) are the turn's own, as before.
  */
 
 import type { turnContext as TurnContextModule } from '@idaria/orchestrator';

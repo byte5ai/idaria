@@ -119,7 +119,7 @@ void describe('ADR 0424 — whom a turn’s tool calls are for', () => {
   });
 });
 
-function kernel(opts: { accounts?: Record<string, AccountRecord>; owners?: Record<string, { userId?: string; email: string }>; rows?: AuditEntryInput[]; noAudit?: boolean; allow?: string[] } = {}) {
+function kernel(opts: { accounts?: Record<string, AccountRecord>; owners?: Record<string, { userId?: string; email: string }>; rows?: AuditEntryInput[]; noAudit?: boolean; allow?: string[]; directory?: Record<string, string> } = {}) {
   const store = new InMemoryAccessScopeGrantStore();
   const resolver = createAccessScopeResolver({ catalog: () => catalog, store, log: () => undefined });
   const authority = createToolAccessAuthority({
@@ -128,6 +128,13 @@ function kernel(opts: { accounts?: Record<string, AccountRecord>; owners?: Recor
       entraSignInTenant: () => TENANT,
       findEntraAccount: async (oid) => (oid === 'aad-admin' ? { id: ACCOUNT, email: 'admin@example.com', status: 'active' } : null),
       isAllowListed: (email) => (opts.allow ?? ['admin@example.com']).includes(email),
+      ...(opts.directory
+        ? {
+            directoryHasSource: (tenant: string) => tenant === TENANT,
+            findDirectoryPerson: async (_tenant: string, oid: string) =>
+              opts.directory?.[oid] ? { mail: `${oid}@example.com`, upn: null, status: opts.directory[oid] } : null,
+          }
+        : {}),
       log: () => undefined,
     },
     findAccount: async (id) => opts.accounts?.[id] ?? null,
@@ -168,6 +175,40 @@ void describe('ADR 0424 — the kernel’s answers', () => {
     assert.equal((await off.authority.forOriginator(PLUGIN, 'hr.absences', { accountUserId: ACCOUNT })).outcome, 'refused');
     const unlisted = kernel({ accounts: { [ACCOUNT]: admin }, allow: [] });
     assert.equal((await unlisted.authority.forOriginator(PLUGIN, 'hr.absences', { accountUserId: ACCOUNT })).outcome, 'refused');
+  });
+
+  void it('lets no binding carry a run for an originator who no longer stands (§9)', async () => {
+    const bound = 'user:erika.musterfrau@example.com';
+    const erika: AccountRecord = { id: ACCOUNT, email: 'erika.musterfrau@example.com', provider: 'local', status: 'active' };
+    const active = kernel({ accounts: { [ACCOUNT]: erika }, owners: { k1: { userId: ACCOUNT, email: erika.email } } });
+    await active.store.bind(PLUGIN, 'hr.absences', bound, 'op');
+    assert.equal((await active.authority.forOriginator(PLUGIN, 'hr.absences', { accountUserId: ACCOUNT, principal: bound })).outcome, 'held');
+    assert.equal((await active.authority.forOriginator(PLUGIN, 'hr.absences', { apiKeyId: 'k1' })).outcome, 'held');
+
+    const standings: Record<string, AccountRecord>[] = [{ [ACCOUNT]: { ...erika, status: 'disabled' } }, {}];
+    for (const accounts of standings) {
+      const gone = kernel({ accounts, owners: { k1: { userId: ACCOUNT, email: erika.email } } });
+      await gone.store.bind(PLUGIN, 'hr.absences', bound, 'op');
+      assert.deepEqual(await gone.authority.forOriginator(PLUGIN, 'hr.absences', { accountUserId: ACCOUNT, principal: bound }), {
+        outcome: 'refused',
+        reason: 'no_originator',
+      });
+      assert.deepEqual(await gone.authority.forOriginator(PLUGIN, 'hr.absences', { apiKeyId: 'k1' }), { outcome: 'refused', reason: 'no_originator' });
+      assert.equal(await gone.authority.labelReachesOriginator(PLUGIN, 'hr.absences', { accountUserId: ACCOUNT, principal: bound }), false);
+    }
+  });
+
+  void it('asks the directory again for a Teams originator, where the tenant has a source', async () => {
+    const oid = '1f0e2d3c-4b5a-4968-8776-a5b4c3d2e1f0';
+    const teamsOriginator = { principal: 'user:erika.musterfrau@example.com', entraObjectId: oid, entraTenantId: TENANT };
+    for (const [status, outcome] of [['active', 'held'], ['deprovisioned', 'refused']] as const) {
+      const k = kernel({ directory: { [oid]: status } });
+      await k.store.bind(PLUGIN, 'hr.absences', teamsOriginator.principal, 'op');
+      assert.equal((await k.authority.forOriginator(PLUGIN, 'hr.absences', teamsOriginator)).outcome, outcome, status);
+    }
+    const unlisted = kernel({ directory: {} });
+    await unlisted.store.bind(PLUGIN, 'hr.absences', teamsOriginator.principal, 'op');
+    assert.equal((await unlisted.authority.forOriginator(PLUGIN, 'hr.absences', teamsOriginator)).outcome, 'refused', 'gone from the directory');
   });
 
   void it('writes unattended_use as the kernel, and throws without an audit store', async () => {

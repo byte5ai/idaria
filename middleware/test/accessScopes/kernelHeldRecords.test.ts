@@ -25,7 +25,7 @@ import type { CallAudience } from '../../packages/harness-orchestrator/src/callA
 
 type CtxOpts = Parameters<typeof createPluginContext>[0];
 
-function catalogWith(id: string, kind: string, origin: 'installed' | 'bundled'): PluginCatalog {
+function catalogWith(id: string, kind: string, origin: 'installed' | 'bundled', bundledId = origin === 'bundled'): PluginCatalog {
   const entry = {
     plugin: {
       id,
@@ -48,18 +48,23 @@ function catalogWith(id: string, kind: string, origin: 'installed' | 'bundled'):
   return {
     list: () => [entry],
     get: (q: string) => (q === id ? entry : undefined),
-    isBundledId: () => origin === 'bundled',
+    isBundledId: () => bundledId,
   } as unknown as PluginCatalog;
 }
 
-function turnContextFor(id: string, kind: string, origin: 'installed' | 'bundled' = 'installed'): Record<string, unknown> {
+function turnContextFor(
+  id: string,
+  kind: string,
+  origin: 'installed' | 'bundled' = 'installed',
+  bundledId = origin === 'bundled',
+): Record<string, unknown> {
   const serviceRegistry = new ServiceRegistry();
   serviceRegistry.provide('turnContext', turnContext, 'kernel');
   const ctx = createPluginContext({
     agentId: id,
     vault: { get: async () => undefined, listKeys: async () => [] },
     registry: { has: () => true, list: () => [], get: () => undefined },
-    catalog: catalogWith(id, kind, origin),
+    catalog: catalogWith(id, kind, origin, bundledId),
     serviceRegistry,
     nativeToolRegistry: { register: () => () => {}, registerHandler: () => () => {} },
     routeRegistry: { register: () => () => undefined, list: () => [], disposeBySource: () => 0 },
@@ -88,6 +93,10 @@ void describe('ADR 0424 — the turn scope stays the kernel’s', () => {
   void it('keeps the full service for a channel and for a bundled module', () => {
     assert.equal(typeof turnContextFor('acme-channel', 'channel')['runWithChatParticipants'], 'function');
     assert.equal(typeof turnContextFor('@idaria/bundled', 'integration', 'bundled')['run'], 'function');
+  });
+
+  void it('judges an upload that shadows a bundled id as an upload', () => {
+    assert.equal(turnContextFor('@idaria/bundled', 'integration', 'installed', true)['run'], undefined);
   });
 
   void it('reads nothing outside a turn', () => {

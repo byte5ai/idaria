@@ -2256,15 +2256,27 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   hold every scope. Delivery to people goes through the kernel's send services; the
   write-back case (a scope label passing into the declaring plugin's tool with the same scope)
   rests on the plugin trust of ADR-0411 and is to be decided again when that trust ends.
-- **Whom a call is for stays the kernel's record.** The audience of a turn or run and the
-  check that decides it are held in kernel modules with no global handle. An uploaded plugin
-  that is not a channel reads the running turn but cannot open one: its `turnContext` service
-  has no way to run work, and its copy of the turn carries no label state. A channel plugin
-  sets its conversation's roster, as it delivers the conversation anyway.
+- **Whom a call is for stays the kernel's record (a control, not a boundary).** The audience
+  of a turn or run and the check that decides it live in kernel modules, not under a global
+  key, and nothing a plugin is handed through `PluginContext` sets them. An installed plugin
+  that is not a bundled module and whose manifest does not say `kind: channel` gets the
+  `turnContext` service read-only: no way to run work in a turn scope, and its copy of the turn
+  carries no label state. A channel plugin sets its conversation's roster, as it delivers the
+  conversation anyway. The kind is the manifest's own statement. These are controls against
+  honest over-reach: plugin code runs in the kernel process (ADR-0411) and can reach the
+  orchestrator module by other means, so none of this holds against a plugin that sets out to
+  get around it.
+- **Unattended runs stay unattended.** A workflow run is driven outside the agent turn it was
+  started or resumed from, so its steps are judged by the run, never by that turn's readers.
+- **An originator who no longer stands carries nothing.** An originator's account (or a key
+  owner's) must still be active and pass the standing check a session of it passes; a Teams
+  originator must still be an active directory person where the tenant has a directory
+  source. Known gaps: without a directory source, and for an originator named only by a
+  routing principal (other channels), the kernel cannot ask again, and the bindings decide.
 - **Residual limit (ADR-0411).** The turn's label set lives in the turn scope, not in the
-  kernel's record of the agent turn. Kernel code, bundled modules and channel plugins can open
-  a turn scope; uploaded plugins of other kinds cannot. Moving the label set into the kernel's
-  record is on the roadmap.
+  kernel's record of the agent turn. Through the published service, kernel code, bundled
+  modules and channel plugins open a turn scope; other installed plugins do not. Moving the
+  label set into the kernel's record is on the roadmap.
 - **Not a boundary against plugin code.** A plugin runs in the kernel process (ADR-0411) and
   can ignore its own declaration.
 

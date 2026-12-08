@@ -450,13 +450,15 @@ export function createPluginContext(
           ? inboundProcessing(name, found, agentId)
           : found;
       // ADR 0424 — only a channel opens a turn's outer scope; any other
-      // uploaded plugin reads the turn and never runs work in one it made.
+      // installed plugin reads the turn and never runs work in one it made.
+      // `kind` is the manifest's own statement (ADR-0411 trusts it); a bundled
+      // module is one by its origin, not by its id, so an upload that shadows
+      // a bundled id is judged as an upload.
       if (
         resolved !== undefined &&
         name === TURN_CONTEXT_SERVICE &&
         catalogEntry?.plugin.kind !== 'channel' &&
-        catalogEntry?.origin !== 'bundled' &&
-        !catalog.isBundledId(agentId)
+        catalogEntry?.origin !== 'bundled'
       ) {
         return readOnlyTurnContext(resolved as unknown as Parameters<typeof readOnlyTurnContext>[0]) as T;
       }

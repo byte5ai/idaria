@@ -5845,12 +5845,19 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
   (`TriggerEnvelope.originator` ist Pflicht): Trigger-Tool = Person des Turns,
   Routine-Trigger = Urheber der Routine, Builder-Schedule und Batch-Job = `null`.
   `originator`-Spalten haben einen CHECK „Objekt oder NULL“. Ein widerrufener
-  oder abgelaufener API-Key ist kein Urheber mehr.
+  oder abgelaufener API-Key ist kein Urheber mehr; ebenso ein Konto (auch das des
+  Key-Besitzers), das nicht mehr aktiv ist oder die Session-Prüfung nicht mehr
+  besteht, und eine Teams-Person, die das Verzeichnis (bei vorhandener Quelle)
+  nicht mehr als aktiv führt (`toolAuthority.ts`). Ein Workflow-Lauf läuft
+  außerhalb des Agent-Turns, aus dem er gestartet oder fortgesetzt wurde
+  (`runExecutor.driveFrom` → `outsideAgentTurn`; Aktionsschritte zusätzlich).
 - **Turn-Scope bleibt beim Kernel:** ein hochgeladenes Plugin, das kein Kanal
   ist, bekommt den Dienst `turnContext` nur lesend
   (`platform/readOnlyTurnContext.ts`: `current*()`, `current()` als eingefrorene
   Kopie ohne `discretion`, kein `run*`/`enter`). Kanal-Plugins (Roster über
-  `runWithChatParticipants`) und gebündelte Module behalten den vollen Dienst.
+  `runWithChatParticipants`; `kind` ist die Manifest-Angabe) und gebündelte Module
+  (nach `origin`, nicht nach Id) behalten den vollen Dienst. Kontrolle gegen
+  ehrlichen Übergriff unter ADR 0411, keine Grenze gegen Plugin-Code.
 - **Kernel-Antworten** (`accessScopes/toolAuthority.ts`, installiert per
   `setToolAccessAuthority`): Konto = Admin, wenn aktiv und Allow-List (Entra);
   Teams-Teilnehmer = Admin per OID nur mit `TurnOrigin.entraTenantId`

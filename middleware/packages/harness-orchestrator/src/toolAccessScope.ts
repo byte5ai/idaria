@@ -63,8 +63,9 @@ export interface ToolAccessAuthority {
 }
 
 /**
- * Held in this module only: nothing outside the kernel's own import of this
- * package can reach or replace it (no global key a plugin could write).
+ * Held in this module only, not under a global key. The setter is exported
+ * for the kernel; a plugin runs in the same process (ADR-0411), so this keeps
+ * honest code off it rather than fencing hostile code out.
  */
 let authorityHolder: ToolAccessAuthority | undefined;
 
@@ -78,7 +79,7 @@ function installedAuthority(): ToolAccessAuthority | undefined {
 }
 
 /** Runs a kernel entry point stated around work that opens no agent turn.
- *  Module-private, like the agent-turn record: no global key to reach it by. */
+ *  Module-private, like the agent-turn record: not under a global key. */
 const runAudiences = new AsyncLocalStorage<CallAudience>();
 
 /**

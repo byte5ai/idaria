@@ -1,5 +1,6 @@
 import {
   assertArchetypeAllows,
+  outsideAgentTurn,
   runWithCallAudience,
   runWithLiveTurnOrigin,
   type CallAudience,
@@ -373,7 +374,9 @@ export class RealStepEffects implements StepEffects {
     const invokeAction = this.deps.invokeAction;
     const out = await withTimeout(
       runWithCallAudience(this.audienceOf(context, meta), () =>
-        runInConductorAction({ runId: meta.runId, stepId: step.id }, () => invokeAction(toolId, input)),
+        outsideAgentTurn(() =>
+          runInConductorAction({ runId: meta.runId, stepId: step.id }, () => invokeAction(toolId, input)),
+        ),
       ),
       this.stepTimeoutMs,
       `action step '${step.id}'`,

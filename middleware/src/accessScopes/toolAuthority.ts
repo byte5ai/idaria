@@ -83,6 +83,16 @@ export function createToolAccessAuthority(deps: ToolAuthorityDeps): ToolAccessAu
     }
   }
 
+  /**
+   * ADR 0424 §9 — an originator carries a run only while they still stand:
+   *  - an account (or a key's owner) that is no longer active, or no longer
+   *    passes the standing check a session of it passes, originates nothing;
+   *  - a Teams person whose tenant has a directory source must still be an
+   *    active person there (a deprovisioned one originates nothing). Without
+   *    a directory source the kernel cannot ask (known gap, documented);
+   *  - a person named only by a routing principal has no record the kernel
+   *    could ask again: the bindings decide (known gap, documented).
+   */
   async function personOfOriginator(originator: RunOriginator): Promise<ScopePerson | undefined> {
     if ('apiKeyId' in originator) {
       const owner = await deps.apiKeyOwner?.(originator.apiKeyId).catch(() => undefined);
@@ -90,11 +100,26 @@ export function createToolAccessAuthority(deps: ToolAuthorityDeps): ToolAccessAu
       // By the account id the key record names, never by its address: an
       // address can belong to accounts of two sign-in providers (§4, K3).
       const account = owner.userId && UUID.test(owner.userId) ? ((await deps.findAccount?.(owner.userId)) ?? null) : null;
-      if (!account) return undefined;
+      if (!(await standingAccount(account))) return undefined;
       return personOfAccount(account, undefined);
     }
+    if (originator.accountUserId) {
+      const account = UUID.test(originator.accountUserId) ? ((await deps.findAccount?.(originator.accountUserId)) ?? null) : null;
+      if (!(await standingAccount(account))) return undefined;
+      return personOfAccount(account, originator.principal);
+    }
+    if (originator.entraObjectId && originator.entraTenantId && !(await directoryStillLists(originator))) return undefined;
     const person = await personOfReader(originator);
     return person.principal !== undefined || person.administrator ? person : undefined;
+  }
+
+  /** A Teams originator is still an active directory person, where the
+   *  tenant has a directory source; `true` where the kernel cannot ask. */
+  async function directoryStillLists(originator: { readonly entraObjectId?: string; readonly entraTenantId?: string }): Promise<boolean> {
+    const { entraObjectId: oid, entraTenantId: tenant } = originator;
+    if (!oid || !tenant || !deps.identity.directoryHasSource?.(tenant)) return true;
+    const person = await deps.identity.findDirectoryPerson?.(tenant, oid);
+    return person?.status === 'active';
   }
 
   /**
