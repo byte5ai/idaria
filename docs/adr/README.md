@@ -393,7 +393,7 @@ that date.
 | 0406 | [A channel plugin reports a failure as a code and a fixed sentence](0406-a-channel-plugin-reports-a-failure-as-a-code-and-a-fixed-sentence.md) | Accepted | 2026-12-07 |
 | 0407 | [A plugin runs a kernel capability without an agent only on an operator grant](0407-a-plugin-runs-a-kernel-capability-without-an-agent-only-on-an-operator-grant.md) | Accepted | 2026-12-07 |
 | 0408 | [Plugin-facing kernel services are facades with exactly their SDK contract](0408-plugin-facing-kernel-services-are-contract-facades.md) | Accepted | 2026-12-07 |
-| 0409 | [A turn's identity is the kernel's: the agent turn carries it, and a plugin names the user only for a channel it holds](0409-a-turns-identity-is-the-kernels.md) | Proposed | 2026-12-07 |
+| 0409 | [A turn's identity is the kernel's: the agent turn carries it, and a plugin names the user only for a channel it holds](0409-a-turns-identity-is-the-kernels.md) | Accepted | 2026-12-07 |
 | 0410 | [A default-agent confirmation binds its entry; the broad-reach lock stays per process](0410-a-default-agent-confirmation-binds-its-entry-and-the-gate-lock-stays-per-process.md) | Accepted | 2026-12-07 |
 | 0411 | [Plugins run in the kernel process until the Hub opens to third-party publishers](0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md) | Accepted | 2026-12-07 |
 | 0412 | [The Microsoft operator UI stays in the core UI; an instance without Teams offers one "Connect Microsoft Teams" card](0412-microsoft-operator-ui-stays-in-the-core-ui-and-offers-a-connect-teams-card.md) | Accepted | 2026-12-07 |
