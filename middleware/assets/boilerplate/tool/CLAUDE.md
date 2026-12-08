@@ -79,6 +79,9 @@ Grenzen wie für `integration` (dort ausführlicher):
 - **`memoryStore@1` (ADR-0256):** liest `core` und `_*`, ändert nur Bäume aus
   `permissions.memory.trees` (im Manifest standardmäßig `[]`). Das erste Plugin,
   das einen Baum benutzt, besitzt ihn.
+- **`directoryPeople@1` (ADR-0416):** `optional_requires: [directoryPeople@^1]`
+  plus `permissions.directory: { resolve: [email] }`; bestätigt Adressen, listet
+  nichts, Antwort nur Ids. Absender des Turns über `currentTurnPerson()`.
 - **`graphPool` (ADR-0255):** nur mit `permissions.sql` und Operator-Grant,
   und nur für die eigenen Tabellen; Kernel-Tabellen wirft `SqlTableRefusedError`.
 - **Kernel-Capabilities ohne Agent (ADR-0407):** `permissions.kernel_capabilities`
