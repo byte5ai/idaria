@@ -29,7 +29,7 @@ import {
 } from '@idaria/plugin-api';
 
 import type { TurnUploadsDeclaration } from './declaration.js';
-import { canonicalMediaType, detectMediaType } from './mediaSignature.js';
+import { canonicalMediaType, detectMediaType, SIGNATURE_MEDIA_TYPES } from './mediaSignature.js';
 import type { ReachQuery, ReadableUploadRow, TurnUploadStore } from './store.js';
 
 /** How long an upload a plugin read and did not release stays (ADR-0415). */
@@ -94,6 +94,7 @@ async function drainCapped(stream: Readable, limit: number): Promise<Buffer | un
   return Buffer.concat(chunks);
 }
 
+/** `sizeBytes` is 0 when the channel stated no size and the bytes were not read yet. */
 function toTurnUpload(row: ReadableUploadRow, sizeBytes?: number): TurnUpload {
   return Object.freeze({
     uploadId: row.uploadId,
@@ -189,6 +190,11 @@ export function createTurnUploadsService(deps: TurnUploadsDeps, pluginId: string
 
       const detected = detectMediaType(bytes);
       if (detected !== undefined && detected !== stated) return { ok: false, reason: 'media_type_mismatch' };
+      // A type the kernel knows a signature for must show it: an HTML page
+      // stated as `application/pdf` is not passed on as a PDF.
+      if (detected === undefined && (SIGNATURE_MEDIA_TYPES as readonly string[]).includes(stated)) {
+        return { ok: false, reason: 'media_type_mismatch' };
+      }
 
       const sha256 = createHash('sha256').update(bytes).digest('hex');
       try {
@@ -253,6 +259,7 @@ export function createTurnUploadsService(deps: TurnUploadsDeps, pluginId: string
           scopeRef: reach.scopeRef,
           senderPrincipal: reach.senderPrincipal,
           uploadId: row.uploadId,
+          ...(row.sizeBytes !== null ? { sizeBytes: row.sizeBytes } : {}),
           mediaType: canonicalMediaType(row.mediaType),
           ...(fileExtensionOf(row.fileName) !== undefined ? { fileExtension: fileExtensionOf(row.fileName) } : {}),
           reason,

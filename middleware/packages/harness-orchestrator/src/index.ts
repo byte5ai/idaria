@@ -1112,6 +1112,13 @@ export type {
 } from './attachmentBinding.js';
 // ADR-0415 — the kernel's record of a turn that answers a person.
 export { uploadTurnFactsOf } from './uploadTurnFacts.js';
+export {
+  attestationOf,
+  currentAttestedChannelTurn,
+  runGeneratorWithChannelAttestation,
+  runWithChannelAttestation,
+} from './attestedChannelTurn.js';
+export type { AttestedChannelTurn } from './attestedChannelTurn.js';
 export type { UploadTurnFacts } from './turnContext.js';
 export {
   QUERY_DATASET_TOOL_NAME,

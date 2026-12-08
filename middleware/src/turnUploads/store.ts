@@ -106,14 +106,18 @@ interface ReadableDbRow {
  *  $9 plugin id  $10 agent slug  $11 channel conversation id
  * The assignment of the plugin to the agent is an enabled `agent_plugins`
  * row of the live agent with that slug; without one nothing is readable.
+ * Its `created_at` is kept when an operator disables and re-enables the
+ * plugin (upsert), so uploads of a disabled stretch count as after the
+ * assignment: the agent held the plugin before them, and the person's
+ * answer was to that agent.
  */
 const READABLE = `
   SELECT b.upload_id::text AS upload_id, b.storage_key, b.file_name, b.media_type, b.size_bytes,
          b.bound_at, b.reply_to_message_id, b.first_plugin_read_at,
-         (b.turn_key = $4 OR (b.message_id IS NOT NULL AND b.message_id = $5)) AS in_current_turn
+         COALESCE(b.turn_key = $4 OR (b.message_id IS NOT NULL AND b.message_id = $5), false) AS in_current_turn
     FROM attachment_scope_bindings b
     JOIN agent_plugins ap ON ap.plugin_id = $9 AND ap.enabled
-    JOIN agents a ON a.id = ap.agent_id AND a.slug = $10
+    JOIN agents a ON a.id = ap.agent_id AND a.slug = $10 AND (to_jsonb(a) ->> 'deleted_at') IS NULL
    WHERE b.scope_kind = $1 AND b.scope_ref = $2
      AND b.sender_principal = $3
      AND b.upload_id IS NOT NULL

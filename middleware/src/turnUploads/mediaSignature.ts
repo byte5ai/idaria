@@ -11,8 +11,9 @@ const startsWith = (bytes: Uint8Array, prefix: readonly number[], offset = 0): b
 
 const ascii = (text: string): number[] => Array.from(text, (char) => char.charCodeAt(0));
 
-/** HEIF brands that mean HEIC (an `ftyp` box at offset 4). */
-const HEIC_BRANDS: ReadonlySet<string> = new Set(['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'mif1', 'msf1']);
+/** Major brands that mean HEIC (an `ftyp` box at offset 4). The generic HEIF
+ *  brands `mif1`/`msf1` are left out: AVIF uses them too. */
+const HEIC_BRANDS: ReadonlySet<string> = new Set(['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx']);
 
 /** The media type the leading bytes show, or `undefined` for none the kernel knows. */
 export function detectMediaType(bytes: Uint8Array): string | undefined {

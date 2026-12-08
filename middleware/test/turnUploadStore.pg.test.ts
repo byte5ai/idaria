@@ -266,6 +266,19 @@ describe('ADR-0415 · reach query (real PG)', () => {
     assert.equal(await store.releaseByKey('k-web', 'retention'), false);
   });
 
+  it('read_attachment sees a retention at once, before the sweep', async (t) => {
+    if (!pool) return t.skip('no test database');
+    await bind('k-read', facts());
+    await bind('k-old', facts());
+    await pool.query(`UPDATE attachment_scope_bindings SET first_plugin_read_at = now() - interval '15 days' WHERE storage_key = 'k-read'`);
+    await pool.query(`UPDATE attachment_scope_bindings SET bound_at = now() - interval '40 days' WHERE storage_key = 'k-old'`);
+    const unset = new PostgresAttachmentBindingStore(pool);
+    assert.equal((await unset.get('k-read'))?.released, true, '14 days after the first plugin read');
+    assert.equal((await unset.get('k-old'))?.released, undefined, 'no general retention by default');
+    const thirtyDays = new PostgresAttachmentBindingStore(pool, () => Promise.resolve(30));
+    assert.equal((await thirtyDays.get('k-old'))?.released, true);
+  });
+
   it('audit rows and the user purge of a sender', async (t) => {
     if (!pool) return t.skip('no test database');
     const store = new PostgresTurnUploadStore(pool);

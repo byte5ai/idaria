@@ -166,15 +166,19 @@ export async function sweepTurnUploads(deps: TurnUploadSweepDeps): Promise<numbe
           deps.log(`[turn-uploads] retention: object delete failed (binding released): ${err instanceof Error ? err.message : String(err)}`);
         }
         if (row.pluginRead && row.uploadId !== null && row.senderPrincipal !== null) {
-          await store.audit({
-            action: 'release',
-            pluginId: KERNEL_SERVICE_CALLER.pluginId,
-            scopeKind: row.scopeKind,
-            scopeRef: row.scopeRef,
-            senderPrincipal: row.senderPrincipal,
-            uploadId: row.uploadId,
-            reason: 'retention',
-          });
+          try {
+            await store.audit({
+              action: 'release',
+              pluginId: KERNEL_SERVICE_CALLER.pluginId,
+              scopeKind: row.scopeKind,
+              scopeRef: row.scopeRef,
+              senderPrincipal: row.senderPrincipal,
+              uploadId: row.uploadId,
+              reason: 'retention',
+            });
+          } catch (err) {
+            deps.log(`[turn-uploads] retention: audit row failed (upload released): ${err instanceof Error ? err.message : String(err)}`);
+          }
         }
       }
       if (rows.length < SWEEP_BATCH) break;
@@ -216,16 +220,23 @@ export async function countTurnUploadsOfUser(input: TurnUploadsOfUserInput): Pro
   return input.store.countForSenders(await sendersOf(input));
 }
 
-/** Deletes the objects first (best effort), then the rows; returns the rows deleted. */
+/**
+ * Deletes the objects first, then the rows; returns the rows deleted. When an
+ * object cannot be deleted the rows stay and the purge reports the layer as
+ * failed: deleting the rows would orphan the object where no sweep finds it.
+ */
 export async function purgeTurnUploadsOfUser(input: TurnUploadsOfUserInput): Promise<number> {
   const senders = await sendersOf(input);
   if (senders.length === 0) return 0;
+  let failed = 0;
   for (const key of await input.store.storageKeysOfSenders(senders)) {
     try {
       await input.objects?.delete?.(key);
     } catch (err) {
+      failed++;
       input.log(`[turn-uploads] purge: object delete failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
+  if (failed > 0) throw new Error(`${String(failed)} upload object(s) could not be deleted; the rows are kept for a retry`);
   return input.store.deleteForSenders(senders);
 }

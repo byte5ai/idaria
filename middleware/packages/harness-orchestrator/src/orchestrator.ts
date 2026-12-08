@@ -2930,7 +2930,7 @@ Regeln:
     - **Graphviz**: \`node [image="brand://logo", label=""]\`
     - **PlantUML**: \`<img src="brand://logo" width="120">\` in Note/Header
     - **Mermaid**: eingeschränkt, im Zweifel ohne Logo rendern.
-    Tool-Call-Shape: \`render_diagram({kind: "vegalite", source: "<spec mit brand://logo>", brand_logo_storage_key: "<aus memory>"})\`. Ohne den Parameter bleibt \`brand://logo\` ungeändert — Kroki rendert das Bild-Feld dann leer.
+    Tool-Call-Shape: \`render_diagram({kind: "vegalite", source: "<spec mit brand://logo>", brand_logo_storage_key: "<aus memory>"})\`. Ohne den Parameter bleibt \`brand://logo\` ungeändert — Kroki rendert das Bild-Feld dann leer. Das Logo lässt sich nur in dem Chat einsetzen, in dem es hochgeladen wurde; meldet das Tool, dass es hier nicht verfügbar ist, bitte den User, das Logo in diesem Chat zu schicken.
 
 **Konvergenz — keine Tool-Schleifen:** Rufe denselben Tool **nicht** wiederholt mit identischen Argumenten auf, wenn das Ergebnis sich nicht ändert. Bringt ein Tool-Aufruf keinen neuen Erkenntnisgewinn, wechsle die Strategie (andere Argumente, anderer Tool) oder gib mit den vorhandenen Informationen die bestmögliche Endantwort. Du hast pro Turn ein begrenztes Tool-Budget — arbeite zielgerichtet darauf hin, die Frage zu beantworten, statt im Kreis zu laufen.${fileGenerationBlock}`;
 }

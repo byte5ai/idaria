@@ -52,13 +52,13 @@ const PRODUCER_ID = '@idaria/diagrams';
 
 const SYSTEM_PROMPT_DOC = `\`render_diagram\`: Erzeugt ein Diagramm und gibt eine signierte PNG-URL zurück. Wähle das Format passend zum Inhalt: **Mermaid** für Flow/Sequenz/State/Gantt, **Graphviz** für dichte gerichtete Graphen, **PlantUML** für klassische UML, **Vega-Lite** für quantitative Charts (Bar/Line/Pie/Scatter/Area aus Zahlen eines Fach-Werkzeugs). Nutze es, wenn der Nutzer Visualisierung anfragt (Flow, Org-Chart, Chart, "zeig mir als Balken/Kurve") **oder** wenn Ergebnisse von Fach-Werkzeugen als Bild deutlich klarer werden (Umsatz-Chart, Top-Kunden-Balken, Team-Struktur, Rechnungs-Workflow). Die Antwort enthält eine signierte URL — Teams + Web-UI rendern das Bild automatisch. **Zitiere die URL nicht** im Antworttext; formuliere stattdessen einen kurzen deutschen Satz wie "Hier das Diagramm:" und lass die Card das Bild anhängen.`;
 
-/** The one member of the kernel's `turnContext` service this plugin reads. */
 /** ADR-0178 — the kernel's binding check (`attachmentKeyCheck`), structurally. */
 const ATTACHMENT_KEY_CHECK_SERVICE = 'attachmentKeyCheck';
 interface AttachmentKeyCheck {
   isReadableHere(storageKey: string): Promise<boolean>;
 }
 
+/** The one member of the kernel's `turnContext` service this plugin reads. */
 interface TurnIdSource {
   currentTurnId(): string | undefined;
 }

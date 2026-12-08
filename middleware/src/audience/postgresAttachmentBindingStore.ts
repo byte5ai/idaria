@@ -31,14 +31,30 @@ import type {
   AttachmentUploadFacts,
 } from '@idaria/orchestrator';
 
+/**
+ * ADR-0415 — `chat_upload_retention_days` as the kernel reads it (1–365), or
+ * `null` when unset. Read on every `get`, so a binding past a retention is
+ * unreadable at once, not only after the next sweep.
+ */
+export type ChatUploadRetention = () => Promise<number | null>;
+
 export class PostgresAttachmentBindingStore implements AttachmentBindingStore {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly chatRetentionDays: ChatUploadRetention = () => Promise.resolve(null),
+  ) {}
 
   async get(storageKey: string): Promise<AttachmentScopeBinding | undefined> {
+    // Released, or past a retention the sweep has not reached yet: 14 days
+    // after a plugin's first read, and `chat_upload_retention_days` after
+    // the binding (ADR-0415).
     const result = await this.pool.query<{ scope_kind: string; scope_ref: string; released: boolean }>(
-      `SELECT scope_kind, scope_ref, released_at IS NOT NULL AS released
+      `SELECT scope_kind, scope_ref,
+              (released_at IS NOT NULL
+               OR (first_plugin_read_at IS NOT NULL AND first_plugin_read_at <= now() - interval '14 days')
+               OR ($2::int IS NOT NULL AND bound_at <= now() - make_interval(days => $2::int))) AS released
          FROM attachment_scope_bindings WHERE storage_key = $1`,
-      [storageKey],
+      [storageKey, await this.chatRetentionDays()],
     );
     const row = result.rows[0];
     if (!row) return undefined;

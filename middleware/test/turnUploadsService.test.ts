@@ -269,6 +269,13 @@ describe('ADR-0415 · turnUploads@1 read', () => {
     assert.deepEqual(await inTurn(() => service.read(UPLOAD_ID)), { ok: false, reason: 'media_type_mismatch' });
   });
 
+  it('refuses bytes without the signature of the stated known type (HTML stated as PDF)', async () => {
+    const h = harness({ bytes: Buffer.from('<html><script>alert(1)</script></html>') });
+    const service = createTurnUploadsService(h.deps, PLUGIN);
+    assert.deepEqual(await inTurn(() => service.read(UPLOAD_ID)), { ok: false, reason: 'media_type_mismatch' });
+    assert.deepEqual(h.audits, []);
+  });
+
   it('withholds the bytes when the audit cannot be written', async () => {
     const h = harness({ auditFails: true });
     const service = createTurnUploadsService(h.deps, PLUGIN);

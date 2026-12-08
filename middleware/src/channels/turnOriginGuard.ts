@@ -13,10 +13,14 @@
 import type { ChannelBindingResolver, ChatAgent, ChatTurnInput, ChannelUserKind } from '@idaria/channel-sdk';
 import type { ServiceCaller } from '@idaria/plugin-api';
 import {
+  attestationOf,
   runGeneratorInTurnScope,
+  runGeneratorWithChannelAttestation,
   runInTurnScope,
+  runWithChannelAttestation,
   scopeWithoutIdentity,
   turnContext,
+  type AttestedChannelTurn,
 } from '@idaria/orchestrator';
 
 import { KERNEL_SERVICE_CALLER } from '../platform/serviceRegistry.js';
@@ -201,17 +205,38 @@ export function guardPluginStatedTurn<T extends ChatTurnInput>(
  * the kernel accepts (`orchestrator.ts` inherits `mcpUserKey` from the scope it
  * is called in).
  */
-const pluginStatedTurnScope: TurnCallScope = {
-  call: (fn) => runInTurnScope(scopeWithoutIdentity(turnContext.current()), fn),
-  callStream: (make) => {
-    // called by the facade at the stream's first advance (#2550)
-    const scope = scopeWithoutIdentity(turnContext.current());
-    // started in that scope (the subscription-CLI agent captures its context
-    // at the call, #1016), and advanced in it
-    const inner = runInTurnScope(scope, make);
-    return runGeneratorInTurnScope(scope, () => inner);
-  },
-};
+/**
+ * ADR-0415 — a channel plugin attests the turn it states for its own channel
+ * (room and channel user, `attestedChannelTurn.ts`); any other plugin's turn
+ * runs with the attestation cleared, also inside a real person turn, so it
+ * never counts as one that answers a person.
+ */
+function attestationFor(input: ChatTurnInput, pluginId: string, rules: PluginTurnRules): AttestedChannelTurn | null {
+  if (!rules.isChannelPlugin(pluginId)) return null;
+  const kind: string | undefined = input.channelIdentity?.channelKind;
+  const type = input.origin?.channelType;
+  if (typeof kind !== 'string' || kind === '' || !rules.mayState(pluginId, kind)) return null;
+  if (typeof type !== 'string' || type === '' || !rules.mayState(pluginId, type)) return null;
+  return attestationOf(input);
+}
+
+function pluginStatedTurnScope(pluginId: string, rules: PluginTurnRules): TurnCallScope {
+  return {
+    call: (fn, input) =>
+      runWithChannelAttestation(attestationFor(input, pluginId, rules), () =>
+        runInTurnScope(scopeWithoutIdentity(turnContext.current()), fn),
+      ),
+    callStream: (make, input) => {
+      const attestation = attestationFor(input, pluginId, rules);
+      // called by the facade at the stream's first advance (#2550)
+      const scope = scopeWithoutIdentity(turnContext.current());
+      // started in that scope (the subscription-CLI agent captures its context
+      // at the call, #1016), and advanced in it
+      const inner = runWithChannelAttestation(attestation, () => runInTurnScope(scope, make));
+      return runGeneratorWithChannelAttestation(attestation, () => runGeneratorInTurnScope(scope, () => inner));
+    },
+  };
+}
 
 /**
  * A `ChatAgent` whose `chat` / `chatStream` take from a turn only what
@@ -225,7 +250,11 @@ export function guardChatAgent(
   log: Log,
 ): ChatAgent {
   const full = rulesOf(rules);
-  return chatAgentFacade(agent, (input) => guardPluginStatedTurn(input, pluginId, full, log), pluginStatedTurnScope);
+  return chatAgentFacade(
+    agent,
+    (input) => guardPluginStatedTurn(input, pluginId, full, log),
+    pluginStatedTurnScope(pluginId, full),
+  );
 }
 
 const isKernel = (caller: ServiceCaller): boolean => caller.pluginId === KERNEL_SERVICE_CALLER.pluginId;

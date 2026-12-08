@@ -26,6 +26,11 @@ import {
 import { freezeAgentTurnIdentity, openAgentTurn, turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
 import type { AttachmentReader } from '../packages/harness-orchestrator/src/tools/readAttachmentTool.js';
 import { uploadTurnFactsOf } from '../packages/harness-orchestrator/src/uploadTurnFacts.js';
+import {
+  attestationOf,
+  runWithChannelAttestation,
+} from '../packages/harness-orchestrator/src/attestedChannelTurn.js';
+import { runAsConsultation } from '../packages/harness-orchestrator/src/consultation/consultationScope.js';
 import { updateConfirmationReasons } from '../src/plugins/archetypeUpdateConfirmation.js';
 import { addsTurnUploads, parseTurnUploadsDeclaration } from '../src/turnUploads/declaration.js';
 import { canonicalMediaType, detectMediaType } from '../src/turnUploads/mediaSignature.js';
@@ -45,6 +50,11 @@ const CHANNEL_INPUT = {
     channelConversationId: 'a:conv-1',
   },
 } as unknown as Parameters<typeof uploadTurnFactsOf>[0];
+
+/** The facts of `input` in a turn the kernel attested for CHANNEL_INPUT's room and user. */
+const attested = <T>(fn: () => T): T => runWithChannelAttestation(attestationOf(CHANNEL_INPUT), fn);
+const factsOf = (input: Parameters<typeof uploadTurnFactsOf>[0], unattended = false) =>
+  attested(() => uploadTurnFactsOf(input, unattended));
 
 function memoryBindings(): {
   store: AttachmentBindingStore;
@@ -68,6 +78,13 @@ const inScope = <T>(scope: string, fn: () => Promise<T>): Promise<T> =>
 
 const grants = { isToolGranted: () => true, holdsPlugin: () => true };
 
+/** Inside a kernel agent turn whose recorded conversation is `scope`, with that scope. */
+const inKernelRoom = <T>(scope: string, fn: () => Promise<T>): Promise<T> =>
+  openAgentTurn(grants, {
+    agentSlug: 'a',
+    uploadTurn: { sessionScope: scope, senderPrincipal: 'user:x', turnKey: 'k' },
+  }).run(() => inScope(scope, fn));
+
 function spyReader(): { reader: AttachmentReader; reads: string[] } {
   const reads: string[] = [];
   return {
@@ -87,7 +104,7 @@ function spyReader(): { reader: AttachmentReader; reads: string[] } {
 
 describe('ADR-0415 · upload facts of a turn', () => {
   it('records conversation, sender (channel identity), message, reply and conversation id', () => {
-    const facts = uploadTurnFactsOf(CHANNEL_INPUT, false);
+    const facts = factsOf(CHANNEL_INPUT);
     assert.ok(facts);
     assert.equal(facts.sessionScope, SCOPE);
     assert.equal(facts.senderPrincipal, 'user:teams-user-1');
@@ -98,15 +115,37 @@ describe('ADR-0415 · upload facts of a turn', () => {
   });
 
   it('records nothing for an unattended turn, a turn without channel identity or origin, or an unaddressable room', () => {
-    assert.equal(uploadTurnFactsOf(CHANNEL_INPUT, true), undefined);
-    assert.equal(uploadTurnFactsOf({ ...CHANNEL_INPUT, unattended: true }, false), undefined);
-    assert.equal(uploadTurnFactsOf({ ...CHANNEL_INPUT, channelIdentity: undefined }, false), undefined);
-    assert.equal(uploadTurnFactsOf({ ...CHANNEL_INPUT, origin: undefined }, false), undefined);
-    assert.equal(uploadTurnFactsOf({ ...CHANNEL_INPUT, sessionScope: 'http-default' }, false), undefined);
+    assert.equal(factsOf(CHANNEL_INPUT, true), undefined);
+    assert.equal(factsOf({ ...CHANNEL_INPUT, unattended: true }), undefined);
+    assert.equal(factsOf({ ...CHANNEL_INPUT, channelIdentity: undefined }), undefined);
+    assert.equal(factsOf({ ...CHANNEL_INPUT, origin: undefined }), undefined);
+    assert.equal(factsOf({ ...CHANNEL_INPUT, sessionScope: 'http-default' }), undefined);
+  });
+
+  it('records nothing without the kernel attestation, or for another room or user than attested', () => {
+    assert.equal(uploadTurnFactsOf(CHANNEL_INPUT, false), undefined, 'no attestation (a plugin-stated turn)');
+    assert.equal(runWithChannelAttestation(null, () => uploadTurnFactsOf(CHANNEL_INPUT, false)), undefined);
+    const otherUser = { ...CHANNEL_INPUT, channelIdentity: { channelKind: 'teams', channelUserId: 'teams-user-2' } };
+    assert.equal(attested(() => uploadTurnFactsOf(otherUser as typeof CHANNEL_INPUT, false)), undefined);
+    assert.equal(attested(() => uploadTurnFactsOf({ ...CHANNEL_INPUT, sessionScope: 'personal:teams-user-2' }, false)), undefined);
+  });
+
+  it('records nothing in a consultation', () => {
+    const scope = {
+      agentSlug: 'b',
+      fromAgentSlug: 'a',
+      fromTurnId: 't',
+      callId: 'c',
+      allowedPluginIds: new Set<string>(),
+      memoryAccess: 'none' as const,
+      readers: { kind: 'unknown' } as never,
+      result: {},
+    };
+    assert.equal(attested(() => runAsConsultation(scope, () => uploadTurnFactsOf(CHANNEL_INPUT, false))), undefined);
   });
 
   it('keeps the facts on the frozen kernel record', () => {
-    const identity = freezeAgentTurnIdentity({ agentSlug: 'a', uploadTurn: uploadTurnFactsOf(CHANNEL_INPUT, false) });
+    const identity = freezeAgentTurnIdentity({ agentSlug: 'a', uploadTurn: factsOf(CHANNEL_INPUT) });
     assert.ok(Object.isFrozen(identity.uploadTurn));
     assert.equal(identity.uploadTurn?.senderPrincipal, 'user:teams-user-1');
   });
@@ -118,7 +157,7 @@ describe('ADR-0415 · binding of a stated upload', () => {
   it('records the upload facts inside a person turn of the same room', async () => {
     const { store, rows } = memoryBindings();
     const reader = audienceGuardedAttachmentReader(spyReader().reader, store);
-    const facts = uploadTurnFactsOf(CHANNEL_INPUT, false);
+    const facts = factsOf(CHANNEL_INPUT);
     await openAgentTurn(grants, { agentSlug: 'belegbert', ...(facts ? { uploadTurn: facts } : {}) }).run(() =>
       inScope(SCOPE, async () => reader.bindToCurrentConversation?.('k1', stated)),
     );
@@ -136,7 +175,7 @@ describe('ADR-0415 · binding of a stated upload', () => {
     const { store, rows } = memoryBindings();
     const reader = audienceGuardedAttachmentReader(spyReader().reader, store);
     await inScope(SCOPE, async () => reader.bindToCurrentConversation?.('k-no-turn', stated));
-    const facts = uploadTurnFactsOf(CHANNEL_INPUT, false);
+    const facts = factsOf(CHANNEL_INPUT);
     await openAgentTurn(grants, { agentSlug: 'b', ...(facts ? { uploadTurn: facts } : {}) }).run(() =>
       inScope('personal:someone-else', async () => reader.bindToCurrentConversation?.('k-other-room', stated)),
     );
@@ -154,7 +193,7 @@ describe('ADR-0415 · binding of a stated upload', () => {
     const reader = audienceGuardedAttachmentReader(spy.reader, store);
     assert.equal(await inScope(SCOPE, () => reader.readByStorageKey('k1')), undefined);
     assert.deepEqual(spy.reads, []);
-    assert.equal(await inScope(SCOPE, () => createAttachmentKeyCheck(store).isReadableHere('k1')), false);
+    assert.equal(await inKernelRoom(SCOPE, () => createAttachmentKeyCheck(store).isReadableHere('k1')), false);
   });
 
   it('cleans file names and media types', () => {
@@ -173,10 +212,19 @@ describe('ADR-0178 · key check and URL reads', () => {
     await store.bindIfAbsent('mine', { scopeKind: 'personal', scopeRef: SCOPE });
     await store.bindIfAbsent('theirs', { scopeKind: 'personal', scopeRef: 'personal:other' });
     const check = createAttachmentKeyCheck(store);
-    assert.equal(await inScope(SCOPE, () => check.isReadableHere('mine')), true);
-    assert.equal(await inScope(SCOPE, () => check.isReadableHere('theirs')), false);
-    assert.equal(await inScope(SCOPE, () => check.isReadableHere('never-bound')), false);
+    assert.equal(await inKernelRoom(SCOPE, () => check.isReadableHere('mine')), true);
+    assert.equal(await inKernelRoom(SCOPE, () => check.isReadableHere('theirs')), false);
+    assert.equal(await inKernelRoom(SCOPE, () => check.isReadableHere('never-bound')), false);
     assert.equal(await createAttachmentKeyCheck(undefined).isReadableHere('mine'), false);
+  });
+
+  it('the key check refuses outside a kernel turn and under a scope a plugin made for another room', async () => {
+    const { store } = memoryBindings();
+    await store.bindIfAbsent('theirs', { scopeKind: 'personal', scopeRef: 'personal:other' });
+    const check = createAttachmentKeyCheck(store);
+    assert.equal(await inScope('personal:other', () => check.isReadableHere('theirs')), false, 'no kernel turn');
+    // The kernel's turn is SCOPE's; a plugin runs code under a scope naming the other room.
+    assert.equal(await inKernelRoom(SCOPE, () => inScope('personal:other', () => check.isReadableHere('theirs'))), false);
   });
 
   it('readByUrl refuses links into the own object store and non-http URLs', async () => {

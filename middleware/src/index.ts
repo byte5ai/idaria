@@ -927,6 +927,10 @@ async function main(): Promise<void> {
   //   ADR-0415 — `turnUploads@1` (a wrapper would see every other plugin's
   //   uploads; published further below).
   reserveTurnUploadsName(serviceRegistry);
+  //   ADR-0178 — the binding check of `render_diagram` and the URLs of the
+  //   own object store (a replacement would open every upload).
+  serviceRegistry.decorateOnProvide(ATTACHMENT_KEY_CHECK_SERVICE, (impl) => impl, { providers: [] });
+  serviceRegistry.decorateOnProvide(ATTACHMENT_STORE_URLS_SERVICE, (impl) => impl, { providers: [] });
   const turnHookRegistry = new TurnHookRegistry();
   const backgroundJobRegistry = new BackgroundJobRegistry();
   const chatAgentWrapRegistry = new ChatAgentWrapRegistry<ChatAgent>();
@@ -3368,16 +3372,17 @@ async function main(): Promise<void> {
   generatedObjectStoreRef = graphPool
     ? new PostgresGeneratedObjectStore(graphPool)
     : (generatedObjectStoreRef ?? new InMemoryGeneratedObjectStore());
+  // ADR-0415 — the two upload settings (`platform_settings`), read per use.
+  const turnUploadSettings = graphPool ? new PlatformSettingsStore(graphPool) : undefined;
+  const readUploadSettings = (): Promise<TurnUploadSettings> =>
+    readTurnUploadSettings(turnUploadSettings, (m) => console.warn(m));
   attachmentBindingStoreRef = graphPool
-    ? new PostgresAttachmentBindingStore(graphPool)
+    ? new PostgresAttachmentBindingStore(graphPool, async () => (await readUploadSettings()).chatRetentionDays)
     : (attachmentBindingStoreRef ?? new InMemoryAttachmentBindingStore());
   // ADR-0415 — the reach, first-read, release, retention and purge queries of
   // `turnUploads@1` over the attachment bindings. Without Postgres there are
   // no upload facts and the service answers `unavailable`.
   const turnUploadStore: TurnUploadStore | undefined = graphPool ? new PostgresTurnUploadStore(graphPool) : undefined;
-  const turnUploadSettings = graphPool ? new PlatformSettingsStore(graphPool) : undefined;
-  const readUploadSettings = (): Promise<TurnUploadSettings> =>
-    readTurnUploadSettings(turnUploadSettings, (m) => console.warn(m));
 
   /**
    * Team display-name lookup, feature-detected per call against whatever

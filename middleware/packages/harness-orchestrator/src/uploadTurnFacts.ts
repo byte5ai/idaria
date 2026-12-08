@@ -15,13 +15,17 @@
  *  - a turn without a channel identity: that is the one the dispatcher mints
  *    from the adapter's authenticated user (`orchestratorDispatcher.ts`); a
  *    web-chat or HTTP turn has none;
- *  - a turn whose conversation is not addressable (ADR-0178).
+ *  - a turn whose conversation is not addressable (ADR-0178);
+ *  - a turn the kernel did not attest for this room and channel user: a
+ *    plugin that is not the turn's channel states turns with the
+ *    attestation cleared (`attestedChannelTurn.ts`).
  */
 
 import { randomUUID } from 'node:crypto';
 
 import type { ChatTurnInput } from '@idaria/channel-sdk';
 
+import { matchesAttestedChannelTurn } from './attestedChannelTurn.js';
 import { bindingForRawScope } from './attachmentBinding.js';
 import { currentConsultation } from './consultation/consultationScope.js';
 import { conversationPrincipal } from './conversationPrincipal.js';
@@ -43,6 +47,9 @@ export function uploadTurnFactsOf(
   if (unattended || input.unattended === true) return undefined;
   if (currentConsultation() !== undefined || currentEngineTurn() !== undefined) return undefined;
   if (input.origin === undefined) return undefined;
+  // Only a turn the kernel attested for this room and channel user: the
+  // dispatcher's, or a channel plugin's own channel (`attestedChannelTurn.ts`).
+  if (!matchesAttestedChannelTurn(input)) return undefined;
   const senderPrincipal = conversationPrincipal(nonEmpty(input.channelIdentity?.channelUserId));
   if (senderPrincipal === undefined) return undefined;
   const sessionScope = nonEmpty(input.sessionScope);

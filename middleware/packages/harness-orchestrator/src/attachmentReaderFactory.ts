@@ -29,6 +29,7 @@ import {
   type AttachmentUploadFacts,
   type StatedUpload,
 } from './attachmentBinding.js';
+import { kernelGraphReadView } from './kernelTurnIdentity.js';
 import { currentAgentTurn, turnContext } from './turnContext.js';
 
 /** Minimal structural view of the kernel's `tigrisStore` service. */
@@ -168,9 +169,9 @@ export const ATTACHMENT_KEY_CHECK_SERVICE = 'attachmentKeyCheck';
 
 export interface AttachmentKeyCheck {
   /**
-   * `true` only when the audience floor lets this room read attachments and
-   * the key is a live upload bound to the conversation of the current turn —
-   * the same answer `read_attachment` gets. For kernel tools that read the
+   * `true` only inside an open agent turn whose kernel-recorded conversation
+   * is the current scope's, when the audience floor lets this room read
+   * attachments and the key is a live upload bound to that conversation. For kernel tools that read the
    * object store by a key a model names (`render_diagram`'s brand asset).
    */
   isReadableHere(storageKey: string): Promise<boolean>;
@@ -183,6 +184,14 @@ export function createAttachmentKeyCheck(bindings: AttachmentBindingStore | unde
       if (typeof storageKey !== 'string' || storageKey === '') return false;
       // Without a binding store nothing is bound, so nothing is readable here.
       if (!bindings) return false;
+      // ADR-0409 — the room is the one the kernel recorded for the open agent
+      // turn; a scope a plugin runs code under (`turnContext.run` with another
+      // conversation) must name the same room, or nothing is read.
+      const kernelRoom = bindingForRawScope(
+        kernelGraphReadView()?.sessionScope ?? currentAgentTurn()?.identity?.uploadTurn?.sessionScope,
+      );
+      const scopeRoom = bindingForRawScope(turnContext.current()?.sessionScope);
+      if (kernelRoom === undefined || scopeRoom === undefined || !bindingsEqual(kernelRoom, scopeRoom)) return false;
       if ((await guardAttachmentRead()) !== undefined) return false;
       return (await enforceScopeBinding(bindings, storageKey)) === undefined;
     },
@@ -283,7 +292,7 @@ function isFetchableUrl(url: string): boolean {
 export function ownStoreUrlMatcher(endpoint: string | undefined): (url: string) => boolean {
   let host: string | undefined;
   try {
-    host = endpoint ? new URL(endpoint).hostname.toLowerCase() : undefined;
+    host = endpoint ? new URL(endpoint).hostname.toLowerCase().replace(/\.+$/, '') : undefined;
   } catch {
     host = undefined;
   }
@@ -291,7 +300,7 @@ export function ownStoreUrlMatcher(endpoint: string | undefined): (url: string) 
   const storeHost = host;
   return (url) => {
     try {
-      const candidate = new URL(url).hostname.toLowerCase();
+      const candidate = new URL(url).hostname.toLowerCase().replace(/\.+$/, '');
       return candidate === storeHost || candidate.endsWith(`.${storeHost}`);
     } catch {
       return false;
