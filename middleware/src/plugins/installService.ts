@@ -26,6 +26,7 @@ import { isInstallableKind } from '../api/admin-v1.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import type { DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
 import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
 import type { SecretVault } from '../secrets/vault.js';
 import {
@@ -58,6 +59,9 @@ import {
   compileSetupPattern,
 } from './setupFieldPattern.js';
 import { enumOption, normalizeLocalized, resolveLocalized } from './manifestLocalized.js';
+import { readSetupCatalogId } from './mcpDependencies.js';
+import { checkMcpServerSetting, UUID_RE, type McpServerSettingSource } from './mcpServerSetting.js';
+import type { PluginMcpToolGrantStore } from './pluginMcpToolGrants.js';
 
 export interface AgentPluginBindingStore {
   deleteAgentPluginsForPlugin(pluginId: string): Promise<number>;
@@ -165,6 +169,8 @@ export interface InstallServiceDeps {
   /** ADR-0407 — kernel capabilities granted without an agent; purged on
    *  uninstall so a reinstall is asked again. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** ADR-0420 — removed at uninstall and before a fresh install. */
+  directMessageGrantStore?: DirectMessageGrantStore;
   /** #2522 — removes the plugin's own sandbox (`plugin:<id>`, ADR-0407) on a
    *  real uninstall. Best effort; never throws. */
   tearDownPluginSandbox?: PluginSandboxTeardown;
@@ -188,6 +194,11 @@ export interface InstallServiceDeps {
    * Tests pin it.
    */
   hostPluginApiVersion?: string;
+  /** ADR-0418 — server registry for `mcp_server` setup fields. Absent: such
+   *  a field accepts no value (fail closed). */
+  mcpServerSettingSource?: McpServerSettingSource;
+  /** ADR-0418 — plugin MCP grants with a tool list, for `missing[]`. */
+  mcpToolGrantStore?: PluginMcpToolGrantStore;
 }
 
 /**
@@ -502,7 +513,7 @@ export class InstallService {
       }
     }
 
-    const validated = await validateValues(schema, values);
+    const validated = await validateValues(schema, values, this.deps.mcpServerSettingSource);
     if (validated.errors.length > 0) {
       this.rejectInput(job, {
         code: 'install.validation_failed',
@@ -559,6 +570,8 @@ export class InstallService {
       // whatever an earlier install under this id left behind (a purge at
       // uninstall is best effort). Strict: a failure fails the install.
       await this.deps.kernelCapabilityGrantStore?.revokeAllExcept(job.plugin_id, []);
+      // ADR-0420 — and with no direct-message grant either.
+      await this.deps.directMessageGrantStore?.revoke(job.plugin_id);
       // #2522 — and with no sandbox of an earlier install under this id.
       await this.deps.tearDownPluginSandbox?.(job.plugin_id, 'install');
       if (Object.keys(secrets).length > 0) {
@@ -1147,6 +1160,16 @@ export class InstallService {
         err instanceof Error ? err.message : err,
       );
     }
+    try {
+      if (await this.deps.directMessageGrantStore?.revoke(agentId)) {
+        console.log(`[install] removed the direct-message grant for ${agentId}`);
+      }
+    } catch (err) {
+      console.error(
+        `[install] direct-message grant purge failed for ${agentId}:`,
+        err instanceof Error ? err.message : err,
+      );
+    }
   }
 
   private findDependents(parentId: string): string[] {
@@ -1377,6 +1400,11 @@ export function extractSetupSchema(
         field.pattern_unavailable = true;
       }
     }
+    if (type === 'mcp_server') {
+      // ADR-0418 — same reader as the catalog projection (manifestLoader).
+      const catalogId = readSetupCatalogId(f['catalog_id'], `install/${key}`);
+      if (catalogId) field.catalog_id = catalogId;
+    }
     if ((type === 'string' || type === 'secret') && f['multiline'] === true) {
       field.multiline = true;
     }
@@ -1548,6 +1576,7 @@ interface ValidationResult {
 async function validateValues(
   schema: InstallSetupSchema,
   incoming: Record<string, unknown>,
+  mcpServerSettingSource?: McpServerSettingSource,
 ): Promise<ValidationResult> {
   const values: Record<string, unknown> = {};
   const errors: InstallFieldError[] = [];
@@ -1599,6 +1628,19 @@ async function validateValues(
         ...(coerced.error.params ? { params: coerced.error.params } : {}),
       });
       continue;
+    }
+    if (field.type === 'mcp_server' && typeof coerced.value === 'string') {
+      // ADR-0418 — the server must exist (and come from the field's catalog entry).
+      const refusal = await checkMcpServerSetting(field, coerced.value, mcpServerSettingSource);
+      if (refusal) {
+        errors.push({
+          key: field.key,
+          code: refusal.code,
+          message: refusal.message,
+          ...(refusal.params ? { params: { ...refusal.params } } : {}),
+        });
+        continue;
+      }
     }
 
     if (typeof coerced.value === 'string') {
@@ -1691,6 +1733,17 @@ export function coerceSetupFieldValue(
           message: `"${label}" wird hochgeladen, nicht eingegeben — es kann nicht direkt gesetzt werden.`,
         },
       };
+    case 'mcp_server':
+      // ADR-0418 — the id of a connected server. Existence and catalog match
+      // need the registry and are checked by the caller (`checkMcpServerSetting`).
+      return typeof raw === 'string' && UUID_RE.test(raw)
+        ? { value: raw.toLowerCase() }
+        : {
+            error: {
+              code: 'wrong_type',
+              message: `"${label}" muss die ID eines verbundenen MCP-Servers sein.`,
+            },
+          };
     case 'string':
     case 'secret':
       return typeof raw === 'string'
@@ -1869,6 +1922,8 @@ const SUPPORTED_TYPES = new Set<string>([
   // HERE does not error: `isSupportedType` simply skips the field, so the upload
   // disappears from the install wizard with no diagnostic at all.
   'json_file',
+  // ADR-0418 — the id of a connected MCP server.
+  'mcp_server',
 ]);
 
 function isSupportedType(t: string): t is InstallSetupField['type'] {

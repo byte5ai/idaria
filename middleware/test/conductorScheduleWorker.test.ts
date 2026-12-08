@@ -4,6 +4,7 @@ import { strict as assert } from 'node:assert';
 import { ConductorScheduleWorker } from '../src/conductor/scheduleWorker.js';
 import type { ConductorSchedule, ConductorScheduleStore } from '../src/conductor/scheduleStore.js';
 import type { ConductorRunExecutor } from '../src/conductor/runExecutor.js';
+import { WorkflowDisabledError, WorkflowNotFoundError, WorkflowNotPublishedError } from '../src/conductor/runExecutor.js';
 
 // Conductor US4 (cron) — the schedule worker fires workflows on their cron triggers.
 // Tick logic exercised with fakes (no Postgres); per-minute exactly-once lives in the SQL claim.
@@ -93,5 +94,55 @@ describe('ConductorScheduleWorker.tick', () => {
     await worker.tick();
     assert.deepEqual(fired, ['zoned:cron']);
     assert.match(logs.find((entry) => entry.includes('missed_slots_expired')) ?? '', /Europe\/Berlin.*matchingSlots=3/);
+  });
+});
+
+// ADR 0419 — a scheduled start that fails before any run exists opens the
+// workflow's incident; a disabled or unknown workflow is a suppression, not one.
+describe('ConductorScheduleWorker — failed starts report to the incident hook (ADR 0419)', () => {
+  async function fireWith(startError: Error): Promise<Array<{ schedule: string; message: string }>> {
+    const reported: Array<{ schedule: string; message: string }> = [];
+    const { store } = fakes({ schedules: [sched('s1', 'pleo-belege', '0 12 * * *')] });
+    const executor = {
+      async startRun() {
+        throw startError;
+      },
+    } as unknown as ConductorRunExecutor;
+    const worker = new ConductorScheduleWorker({
+      scheduleStore: store,
+      executor,
+      onStartFailed: async (schedule, err) => {
+        reported.push({ schedule: schedule.id, message: err instanceof Error ? err.message : String(err) });
+      },
+    });
+    await worker.tick();
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+    return reported;
+  }
+
+  it('reports a start that threw', async () => {
+    const reported = await fireWith(new WorkflowNotPublishedError("workflow 'pleo-belege' has no active version"));
+    assert.deepEqual(reported, [{ schedule: 's1', message: "workflow 'pleo-belege' has no active version" }]);
+  });
+
+  it('does not report a disabled or unknown workflow', async () => {
+    assert.deepEqual(await fireWith(new WorkflowDisabledError('disabled')), []);
+    assert.deepEqual(await fireWith(new WorkflowNotFoundError('gone')), []);
+  });
+
+  it('survives a failing hook', async () => {
+    const { store } = fakes({ schedules: [sched('s1', 'wf', '0 12 * * *')] });
+    const logs: string[] = [];
+    const worker = new ConductorScheduleWorker({
+      scheduleStore: store,
+      executor: { async startRun() { throw new Error('db down'); } } as unknown as ConductorRunExecutor,
+      onStartFailed: async () => { throw new Error('incident store down'); },
+      log: (l) => logs.push(l),
+    });
+    await worker.tick();
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+    assert.ok(logs.some((l) => /incident for failed cron start 'wf' not recorded/.test(l)), logs.join('\n'));
   });
 });

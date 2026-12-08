@@ -1,6 +1,122 @@
 // Golden API snapshot for @idaria/plugin-api — generated, do not hand-edit.
 // Regenerate deliberately: npm run api:update -w packages/plugin-api
 
+// ===== accessScopes.d.ts =====
+export declare const ACCESS_SCOPE_ID_PATTERN: RegExp;
+export declare const ACCESS_SCOPE_ID_MAX_LENGTH = 64;
+export declare const ACCESS_SCOPES_MAX_DECLARED = 16;
+export declare const ACCESS_SCOPE_LABEL_MAX_LENGTH = 80;
+export declare const ACCESS_SCOPE_REASON_MAX_LENGTH = 400;
+export declare const ACCESS_SCOPE_CAPABILITY_PREFIX = "scope:";
+export declare const ACCESS_SCOPE_REQUIRED_CODE = "access.scope_required";
+export declare const ACCESS_SCOPE_REQUIRED_STATUS = 403;
+export declare const ROUTE_CALLER_REQUEST_KEY = "idariaCaller";
+export type AccessScopeText = string | Readonly<Record<string, string>>;
+export interface AccessScopeDeclaration {
+readonly id: string;
+readonly label: AccessScopeText;
+readonly reason: AccessScopeText;
+}
+export interface DeclaredAccessScope {
+readonly id: string;
+readonly label: Readonly<Record<string, string>>;
+readonly reason: Readonly<Record<string, string>>;
+}
+export type AccessScopeDeclarationProblem =
+'not_a_list'
+| 'not_an_entry'
+| 'invalid_id'
+| 'duplicate_id'
+| 'invalid_label'
+| 'invalid_reason'
+| 'too_many';
+export interface RejectedAccessScope {
+readonly index: number;
+readonly id?: string;
+readonly problem: AccessScopeDeclarationProblem;
+}
+export interface ParsedAccessScopes {
+readonly scopes: readonly DeclaredAccessScope[];
+readonly rejected: readonly RejectedAccessScope[];
+}
+export declare function isAccessScopeId(id: unknown): id is string;
+export declare function parseAccessScopesDeclaration(raw: unknown): ParsedAccessScopes;
+export declare function accessScopeCapability(pluginId: string, scopeId: string): string;
+export declare function parseAccessScopeCapability(capability: string): {
+readonly pluginId: string;
+readonly scopeId: string;
+} | undefined;
+export type RouteCallerKind = 'session' | 'teams-sso';
+export type AccessScopeHolding = 'binding' | 'administrator';
+export interface HeldAccessScope {
+readonly id: string;
+readonly via: AccessScopeHolding;
+}
+export interface RouteCaller {
+readonly kind: RouteCallerKind;
+readonly principal?: string;
+readonly administrator: boolean;
+readonly scopes: readonly HeldAccessScope[];
+}
+export declare function readRouteCaller(req: unknown): RouteCaller | undefined;
+export type RouteScopeRefusal =
+'no_caller'
+| 'not_held';
+export declare class AccessScopeRequiredError extends Error {
+readonly status = 403;
+readonly code = "access.scope_required";
+readonly refusal: RouteScopeRefusal;
+readonly scopeId: string;
+constructor(scopeId: string, refusal: RouteScopeRefusal);
+toResponseBody(): {
+readonly code: string;
+readonly message: string;
+};
+}
+export declare function requireRouteScope(req: unknown, scopeId: string): RouteCaller;
+export interface RouteScopeGuardResponse {
+status(code: number): {
+json(body: unknown): unknown;
+};
+}
+export declare function routeScopeGuard(scopeId: string): (req: unknown, res: RouteScopeGuardResponse, next: (err?: unknown) => void) => void;
+export type AccessScopeRefusalReason =
+'unknown_scope'
+| 'no_caller'
+| 'unattributed'
+| 'no_originator'
+| 'not_held'
+| 'unavailable';
+export type UnattendedRunKind =
+'schedule'
+| 'trigger'
+| 'workflow'
+| 'api_key';
+export type RouteScopeCheck = {
+readonly outcome: 'held';
+readonly via: AccessScopeHolding;
+} | {
+readonly outcome: 'refused';
+readonly reason: AccessScopeRefusalReason;
+};
+export type TurnScopeCheck =
+{
+readonly outcome: 'held';
+readonly by: 'readers';
+}
+| {
+readonly outcome: 'held';
+readonly by: 'originator';
+readonly run: UnattendedRunKind;
+} | {
+readonly outcome: 'refused';
+readonly reason: AccessScopeRefusalReason;
+};
+export interface AccessScopesAccessor {
+routeCallerHolds(req: unknown, scopeId: string): Promise<RouteScopeCheck>;
+turnAudienceHolds(scopeId: string): Promise<TurnScopeCheck>;
+}
+
 // ===== agentDirectory.d.ts =====
 export declare const AGENT_DIRECTORY_SERVICE_NAME = "agentDirectory";
 export interface AgentDirectoryRequest {
@@ -403,6 +519,20 @@ readonly agentSlug?: string;
 export type UnretireOutcome = 'unretired' | 'not_found' | 'no_person_owner';
 export declare const BULK_PROMOTION_SERVICE_NAME = "bulkPromotion";
 export declare const BULK_PROMOTION_CAPABILITY = "bulkPromotion@1";
+
+// ===== conductorActionError.d.ts =====
+export type ConductorActionErrorCode =
+'auth_required'
+| 'unreachable'
+| 'refused'
+| 'tool_error';
+export declare const CONDUCTOR_ACTION_ERROR_CODES: readonly ConductorActionErrorCode[];
+export declare const CONDUCTOR_ACTION_ERROR_NAME = "ConductorActionError";
+export declare class ConductorActionError extends Error {
+readonly code: ConductorActionErrorCode;
+constructor(code: ConductorActionErrorCode, message: string);
+}
+export declare function conductorActionErrorCode(err: unknown): ConductorActionErrorCode | undefined;
 
 // ===== conductorApproval.d.ts =====
 export interface ApprovalReminder {
@@ -1379,9 +1509,12 @@ export * from './agentDirectory.js';
 export * from './batchJobs.js';
 export * from './recallQuery.js';
 export * from './objectStore.js';
+export * from './conductorActionError.js';
 export * from './operatorDirectSend.js';
 export * from './turnUploads.js';
 export * from './directoryPeople.js';
+export * from './workflowActionResult.js';
+export * from './accessScopes.js';
 
 // ===== knowledgeGraph.d.ts =====
 import type { EntityRef } from './entityRef.js';
@@ -2699,6 +2832,7 @@ import type { Socket } from 'node:net';
 import type { ToolPIIField } from './piiAnnotation.js';
 import type { WriteCapability } from './writeCapabilities.js';
 import type { NativeToolOutput } from './nativeToolResult.js';
+import type { AccessScopesAccessor } from './accessScopes.js';
 import type { EntityCapturedTurnsHit, EntityCapturedTurnsOptions, EntityIngest, EntityIngestResult, FactIngest, FactIngestResult, GraphNode, GraphStats, SearchTurnsOptions, TurnSearchHit } from './knowledgeGraph.js';
 export interface PluginContext {
 readonly agentId: string;
@@ -2725,6 +2859,7 @@ readonly mcp?: McpAccessor;
 readonly flows?: FlowsAccessor;
 readonly oauthTokens?: OAuthTokensAccessor;
 readonly operatorAuth?: OperatorAuthAccessor;
+readonly accessScopes?: AccessScopesAccessor;
 readonly status: StatusAccessor;
 log(...args: unknown[]): void;
 }
@@ -2855,6 +2990,8 @@ readonly promptDoc?: string;
 readonly attachmentSink?: NativeToolAttachmentSink;
 readonly writeCapabilities?: readonly WriteCapability[];
 readonly piiFields?: readonly ToolPIIField[];
+readonly accessScope?: string;
+readonly nonPersonalFields?: readonly string[];
 readonly sideEffects?: 'read' | 'write' | 'none';
 readonly isAvailable?: () => boolean;
 }
@@ -2870,6 +3007,7 @@ export interface RouteRegisterOptions {
 readonly auth?: RouteAuthMode;
 readonly body?: RouteBodyMode;
 readonly bodyLimit?: string;
+readonly scope?: string;
 }
 export interface RoutesAccessor {
 register(prefix: string, router: unknown, options?: RouteRegisterOptions): () => void;
@@ -4485,6 +4623,65 @@ export interface TurnUploadsService {
 list(): Promise<readonly TurnUpload[]>;
 read(uploadId: string): Promise<TurnUploadReadResult>;
 release(uploadId: string, reason: TurnUploadReleaseReason): Promise<TurnUploadReleaseResult>;
+}
+
+// ===== workflowActionResult.d.ts =====
+export declare const WORKFLOW_ACTION_RESULT_KIND = "workflowActionResult@1";
+export declare const WORKFLOW_ITEM_STATUSES: readonly ["open", "reminded", "second_reminder", "escalated", "resolved", "unreachable", "no_receipt"];
+export type WorkflowItemStatus = (typeof WORKFLOW_ITEM_STATUSES)[number];
+export declare const WORKFLOW_MESSAGE_OUTCOMES: readonly ["delivered", "would_deliver", "deferred", "refused", "unreachable"];
+export type WorkflowMessageOutcome = (typeof WORKFLOW_MESSAGE_OUTCOMES)[number];
+export interface WorkflowResultSummaryEntry {
+readonly key: string;
+readonly label: string;
+readonly value: number;
+readonly tone?: 'success' | 'warning' | 'danger' | 'neutral';
+}
+export interface WorkflowResultItemField {
+readonly key: string;
+readonly label: string;
+readonly value: string;
+readonly kind?: 'date' | 'money' | 'text';
+}
+export interface WorkflowResultHistoryEntry {
+readonly at: string;
+readonly status?: WorkflowItemStatus;
+readonly text?: string;
+}
+export interface WorkflowResultItem {
+readonly id: string;
+readonly subject: string;
+readonly status: WorkflowItemStatus;
+readonly statusAt?: string;
+readonly reason?: string;
+readonly person?: {
+readonly name?: string;
+readonly email?: string;
+};
+readonly fields?: readonly WorkflowResultItemField[];
+readonly history?: readonly WorkflowResultHistoryEntry[];
+readonly link?: {
+readonly label: string;
+readonly url: string;
+};
+}
+export interface WorkflowResultMessage {
+readonly id?: string;
+readonly to: string;
+readonly channel: string;
+readonly agent?: string;
+readonly at: string;
+readonly outcome: WorkflowMessageOutcome;
+readonly code?: string;
+readonly notBefore?: string;
+readonly text?: string;
+readonly itemIds?: readonly string[];
+}
+export interface WorkflowActionResult {
+readonly mode?: 'report' | 'live';
+readonly summary: readonly WorkflowResultSummaryEntry[];
+readonly items: readonly WorkflowResultItem[];
+readonly messages?: readonly WorkflowResultMessage[];
 }
 
 // ===== writeCapabilities.d.ts =====

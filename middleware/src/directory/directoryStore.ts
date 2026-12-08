@@ -182,6 +182,24 @@ export class DirectoryStore {
     return res.rows[0] ? toPerson(res.rows[0]) : null;
   }
 
+  /** ADR-0420 — which of these ids the directory holds (any status). */
+  async existingIds(ids: readonly string[]): Promise<ReadonlySet<string>> {
+    const valid = ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+    if (valid.length === 0) return new Set<string>();
+    const res = await this.pool.query<{ id: string }>(`SELECT id FROM directory_people WHERE id = ANY($1::uuid[])`, [valid]);
+    return new Set(res.rows.map((row) => row.id.toLowerCase()));
+  }
+
+  /** ADR-0420 — the ids of the people with these object ids (any tenant, any status). */
+  async idsOfExternalIds(externalIds: readonly string[]): Promise<string[]> {
+    if (externalIds.length === 0) return [];
+    const res = await this.pool.query<{ id: string }>(
+      `SELECT id FROM directory_people WHERE source = 'entra' AND external_id = ANY($1::text[])`,
+      [[...externalIds]],
+    );
+    return res.rows.map((row) => row.id);
+  }
+
   async findByExternalId(source: DirectorySourceKind, tenantId: string, externalId: string): Promise<DirectoryPerson | null> {
     const res = await this.pool.query<PersonRow>(
       `SELECT ${PERSON_COLUMNS} FROM directory_people WHERE source = $1 AND LOWER(tenant_id) = LOWER($2) AND external_id = $3`,
@@ -199,6 +217,42 @@ export class DirectoryStore {
       [externalId],
     );
     return res.rows[0] ? toPerson(res.rows[0]) : null;
+  }
+
+  /**
+   * ADR-0416 — every person of the given tenants (active or deprovisioned)
+   * whose mail or UPN is one of `addresses`. `addresses` must already be
+   * trimmed and lowercased; the comparison lowercases the stored value.
+   */
+  async findByAddresses(
+    source: DirectorySourceKind,
+    tenantIds: readonly string[],
+    addresses: readonly string[],
+  ): Promise<DirectoryPerson[]> {
+    if (tenantIds.length === 0 || addresses.length === 0) return [];
+    const res = await this.pool.query<PersonRow>(
+      `SELECT ${PERSON_COLUMNS} FROM directory_people
+        WHERE source = $1 AND LOWER(tenant_id) = ANY($2::text[])
+          AND (LOWER(mail) = ANY($3::text[]) OR LOWER(upn) = ANY($3::text[]))`,
+      [source, tenantIds.map((t) => t.toLowerCase()), [...addresses]],
+    );
+    return res.rows.map(toPerson);
+  }
+
+  /**
+   * ADR 0186 / ADR 0417 — mail and UPN of the people with these object ids, in
+   * any tenant and any status (a deprovisioned person is purged too). Lower-cased,
+   * without duplicates; for the user purge, which matches typed workflow results
+   * by address.
+   */
+  async addressesByObjectIds(externalIds: readonly string[]): Promise<string[]> {
+    if (externalIds.length === 0) return [];
+    const res = await this.pool.query<{ upn: string | null; mail: string | null }>(
+      `SELECT upn, mail FROM directory_people WHERE source = 'entra' AND external_id = ANY($1::text[])`,
+      [externalIds.map((id) => id.toLowerCase())],
+    );
+    const addresses = res.rows.flatMap((r) => [r.upn, r.mail]).filter((a): a is string => typeof a === 'string' && a.includes('@'));
+    return [...new Set(addresses.map((a) => a.trim().toLowerCase()))];
   }
 
   /** Active people of a tenant that the full read `runId` did not contain. */

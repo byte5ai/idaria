@@ -126,6 +126,40 @@ an, denen der Operator das Plugin gewährt hat.
 Das Plugin baut **keinen** eigenen LLM-Client, keine eigene Anthropic-SDK-
 Instanz, keine eigene Tool-Loop.
 
+**Remote-MCP-Dienste (ADR-0418):** Ein Plugin, das Tools eines MCP-Servers
+aus dem kuratierten Hub-Katalog ruft, deklariert sie im Manifest (braucht
+`permissions.mcp`):
+
+```yaml
+permissions:
+  mcp: true
+mcp_dependencies:
+  - catalog_id: pleo
+    tools: [pleo_search_company_expenses, pleo_get_employees]
+```
+
+`mcp_dependencies` nennt die Katalog-Dienste und die exakten Tool-Namen, die
+das Plugin ruft. Es gewährt selbst nichts: der Operator vergibt eine Tool-Liste
+auf der Zustimmungsfläche des Plugins (`PUT /api/v1/admin/runtime/installed/:id/grants`,
+`mcp_tools`), nie mehr als deklariert. Auf einem Server, der Plugins vorbehalten
+ist (`plugin_only`), ist die Deklaration Pflicht; jedes nicht gelistete Tool wird
+abgelehnt (fail closed). Ein Update, das ein Tool streicht, entzieht dessen Grant.
+
+Welchen verbundenen Server das Plugin nutzt, wählt der Operator über ein
+Setup-Feld vom Typ `mcp_server` (auch das gewährt nichts):
+
+```yaml
+setup:
+  fields:
+    - key: expenses_server
+      type: mcp_server
+      catalog_id: pleo   # nur Server, die aus diesem Katalog-Eintrag entstanden sind
+      label: { en: "Expense server", de: "Spesen-Server" }
+```
+
+Beim Speichern lehnt der Kernel ab mit `mcp_server_unavailable`,
+`mcp_server_not_found` oder `mcp_server_catalog_mismatch`.
+
 ### 7. Kein System-Prompt
 Ein Capability-Plugin hat keine Rolle und keinen Tonfall. Was ein Agent
 wissen muss, steht in den **Tool-Beschreibungen** (was das Tool tut, welche
@@ -418,6 +452,18 @@ Prefix pro Router: der Kernel löst einen freigegebenen Pfad auf **einen**
 Routen-Eintrag auf, mehrere Router unter demselben Prefix also zu einem
 zusammenfassen.
 
+**Zugriffsbereiche (ADR-0424), noch nicht verwenden.** `'teams-sso'` lässt
+jedes Mitglied des Tenants durch, `'session'` jedes Konto. Eine Route nur für
+einen Teil der Organisation bekommt künftig einen Scope: deklariert in
+`permissions.access_scopes` (`id`, `label`, `reason`), registriert mit
+`{ auth, scope }`, gebunden an Personen und Gruppen durch den Betreiber. Der
+Vertrag steht in `@idaria/plugin-api` 1.126.0 (`RouteCaller`,
+`requireRouteScope`, `routeScopeGuard`, `ctx.accessScopes`); der Kernel prüft
+Scopes aber noch nicht und **lehnt eine Registrierung mit `scope` ab** (die
+Aktivierung scheitert). Bis dahin: keinen `scope` setzen, und eine Seite mit
+Daten, die nicht jedes Tenant-Mitglied sehen darf, nicht als Teams-Tab
+ausliefern.
+
 > **Richtung der Prüfung:** Das **registrierte Prefix** muss **innerhalb** eines
 > deklarierten Pfads liegen — nicht umgekehrt. `public_paths:
 > ['/api/plugins/acme/hooks']` erlaubt `register('/api/plugins/acme/hooks', …,
@@ -626,6 +672,21 @@ fine — `ctx.services.get(...)` mehrfach pro `activate()` ist OK.
 > benutzt, besitzt ihn; jedes andere bekommt `MemoryPathError`. Private
 > Bäume (`orchestrators`, `agents`, `contexts`, `sessions`, `chat-sessions`,
 > `ui-prefs`), `core` und `_*`-Namen sind nicht deklarierbar.
+>
+> **`directoryPeople@1` (ADR-0416)**: Mail-Adressen aus dem angebundenen
+> System gegen das Entra-Verzeichnis bestätigen. Manifest:
+> `optional_requires: [directoryPeople@^1]` **und**
+> `permissions.directory: { resolve: [email] }` (ohne die zweite Zeile:
+> `unavailable: not_declared`). `resolveByEmail` nimmt bis 200 Adressen und
+> antwortet je Adresse `resolved` (`personId`, `tenantId`, `objectId`, sonst
+> nichts) oder einen Grund (`not_found`, `ambiguous`, `inactive`,
+> `invalid_email`); `unavailable` heißt „das Verzeichnis kann nichts sagen“,
+> nie „gibt es nicht“. Verschiedene Adressen je Tag sind begrenzt
+> (`quota_exceeded`): dieselben Leute wiederholt fragen kostet nichts, das
+> Verzeichnis durchprobieren schon. `syncedAt` prüfen: Ist der Stand alt
+> (Sync gescheitert, z. B. Zustimmung entzogen), kann eine ausgeschiedene Person noch
+> `resolved` sein — vor einem Versand in den Bericht damit. Den Absender eines Turns liefert
+> `currentTurnPerson()`; nie aus `callerUserRef` oder Modell-Eingaben ableiten.
 >
 > **`graphPool` (ADR-0255)**: Der geliehene Pool (nur mit `permissions.sql`
 > und Operator-Grant) gilt für die eigenen Tabellen. Ein Statement, das eine

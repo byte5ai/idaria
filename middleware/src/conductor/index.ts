@@ -29,6 +29,8 @@ import { ConductorAwaitWorker } from './awaitWorker.js';
 import type { ProactiveSenderLike } from './awaitWorker.js';
 import { ConductorRunResumeWorker } from './runResumeWorker.js';
 import { ConductorScheduleWorker } from './scheduleWorker.js';
+import { ConductorIncidentStore, startIncidentRetention } from './incidentStore.js';
+import { ConductorIncidentRecorder } from './incidentRecorder.js';
 import { ConductorEventRouter } from './eventRouter.js';
 import { RealStepEffects } from './realStepEffects.js';
 import { ConductorBuilderAgent } from './builderAgent.js';
@@ -62,6 +64,7 @@ import { ConductorWebhookRetryWorker } from './webhookRetryWorker.js';
 import { assertOutboundUrlAllowed } from './webhookOutbound.js';
 import { projectRunEventPayload } from './webhookPayload.js';
 import { resolveRetentionWindows, startWebhookPayloadRetention } from './webhookRetention.js';
+import { startTypedResultRetention } from './typedResultRetention.js';
 import type { ConductorWebhookInboundDeps } from '../routes/conductorWebhooksInbound.js';
 
 /** Issue #437 — the run-lifecycle (`run.completed`/`run.failed`/`run.cancelled`,
@@ -98,12 +101,16 @@ export { ConductorRunExecutor, AwaitNotFoundError, AwaitNotPendingError, AwaitRe
 export { ConductorAwaitWorker } from './awaitWorker.js';
 export { ConductorRunResumeWorker } from './runResumeWorker.js';
 export { ConductorScheduleWorker } from './scheduleWorker.js';
+export { ConductorIncidentStore } from './incidentStore.js';
+export type { ConductorWorkflowIncident } from './incidentStore.js';
+export { ConductorIncidentRecorder } from './incidentRecorder.js';
 export { ConductorScheduleStore } from './scheduleStore.js';
 export { ConductorChannelBindingStore } from './channelBindingStore.js';
 export { ConductorEventRouter } from './eventRouter.js';
 export { StubStepEffects } from './stepEffects.js';
 export { RealStepEffects } from './realStepEffects.js';
-export type { StepEffects, StepExecution, StepMeta } from './stepEffects.js';
+export type { ActionInvocationOutput, StepEffects, StepExecution, StepMeta } from './stepEffects.js';
+import type { ActionInvocationOutput } from './stepEffects.js';
 export { ConductorBuilderAgent, ConductorBuilderUnavailableError } from './builderAgent.js';
 export type { ConductorBuilderTurnInput, ConductorBuilderTurnResult, BuilderChatMessage, TemplateProposal } from './builderAgent.js';
 export { applyGraphPatches, emptyGraph } from './graphPatch.js';
@@ -255,7 +262,9 @@ export async function wireConductor(deps: {
    *  (`channelBotOwnership.ts`). Absent: provisioned bots only. */
   defaultChannelBotKey?: DefaultChannelBotKey;
   /** invokes a deterministic-action / connector tool by id for action steps. */
-  invokeAction?: (toolId: string, input: unknown) => Promise<string | undefined>;
+  invokeAction?: (toolId: string, input: unknown) => Promise<ActionInvocationOutput | undefined>;
+  /** ADR 0417 — the `output_schema` an action's capability declares, if any. */
+  actionOutputSchema?: (toolId: string) => string | undefined;
   /** lists registered deterministic-action / tool ids (incl. `mcp:<serverId>:<tool>`) for the
    *  Designer's action-step picker and the builder's capability check. May be async. */
   listActions?: () => ActionCatalogEntry[] | Promise<ActionCatalogEntry[]>;
@@ -371,6 +380,11 @@ export async function wireConductor(deps: {
   void roleMembership.refresh();
   roleMembership.start();
   const scheduleStore = new ConductorScheduleStore(deps.pool);
+  // ADR 0419 — unattended runs that failed open a workflow incident the operator UI shows.
+  const incidentStore = new ConductorIncidentStore(deps.pool);
+  const incidentRecorder = new ConductorIncidentRecorder({ incidentStore, workflowStore, log });
+  // ADR 0419 — resolved incidents are deleted 90 days after they were resolved.
+  startIncidentRetention({ store: incidentStore, log });
   const channelBindingStore = new ConductorChannelBindingStore(deps.pool);
 
   // Issue #437 — webhooks. Built before the executor so `notifyRunEnded` can dispatch
@@ -446,6 +460,9 @@ export async function wireConductor(deps: {
     deliveryRetentionDays: deps.webhookDeliveryRetentionDays ?? 180,
   });
   startWebhookPayloadRetention({ store: webhookSubscriptions, ...webhookRetentionDays, log });
+  // ADR 0417 — person fields of typed action results leave a run after the
+  // workflow's retention (default 90 days); the counts stay.
+  startTypedResultRetention({ store: runStore, log });
 
   // #330 — ephemeral lifecycle store, built before the executor so the terminal
   // hook below can dispose of an agent-generated workflow the moment its run ends
@@ -493,6 +510,7 @@ export async function wireConductor(deps: {
       getRegistry: deps.getRegistry,
       ...(deps.defaultChannelBotKey ? { defaultChannelBotKey: deps.defaultChannelBotKey } : {}),
       ...(deps.invokeAction ? { invokeAction: deps.invokeAction } : {}),
+      ...(deps.actionOutputSchema ? { actionOutputSchema: deps.actionOutputSchema } : {}),
       // The agent-dialogue seam: a `say` step's answer reaches the chat through
       // here. Absent providers = silent turns, never a failing run.
       ...(deps.conversationSendProviders
@@ -537,6 +555,11 @@ export async function wireConductor(deps: {
       // recovered by the reaper's poll, never lost.
       void reapIfEphemeral(run.workflowVersionId).catch((err: unknown) => {
         log(`[conductor] ephemeral reap after run ${run.id} failed: ${err instanceof Error ? err.message : String(err)}`);
+      });
+      // ADR 0419 — open, update or close the workflow's incident. Best-effort
+      // like the webhook dispatch; the run row keeps its cause either way.
+      void incidentRecorder.onRunEnded(run).catch((err: unknown) => {
+        log(`[conductor] incident update after run ${run.id} failed: ${err instanceof Error ? err.message : String(err)}`);
       });
     },
     log,
@@ -591,7 +614,12 @@ export async function wireConductor(deps: {
   resumeWorker.start();
 
   // Schedule worker — fires workflows on their cron triggers (US4 cron).
-  const scheduleWorker = new ConductorScheduleWorker({ scheduleStore, executor, log });
+  const scheduleWorker = new ConductorScheduleWorker({
+    scheduleStore,
+    executor,
+    onStartFailed: (schedule, err) => incidentRecorder.onScheduledStartFailed(schedule, err),
+    log,
+  });
   scheduleWorker.start();
 
   // #330 — curated pattern catalog + the create/start seam agents get via the
@@ -744,6 +772,7 @@ export async function wireConductor(deps: {
       isOperatorAccountId: async (id) => (await users.findById(id)) !== null,
       hasOtherActiveOperator: (actor, subject) => users.hasOtherActiveOperator(actor.id, actor.email ?? subject),
       ...(deps.auditGovernanceChange ? { auditGovernanceChange: deps.auditGovernanceChange } : {}),
+      incidentStore,
       webhookEndpoints,
       webhookSubscriptions,
       ...(deps.auditRoleChange ? { auditRoleChange: deps.auditRoleChange } : {}),

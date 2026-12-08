@@ -20,7 +20,7 @@ const EMPLOYEES = {
   truncated: false,
   records: [
     { id: 1, name: 'Marvin Vomberg', birthday: '1990-11-03', department: 'Sales' },
-    { id: 2, name: 'Anna Rüsche', birthday: '1985-04-12', department: 'IT' },
+    { id: 2, name: 'Matthias Bärwald', birthday: '1985-04-12', department: 'IT' },
     { id: 3, name: 'Thomas Görres', birthday: '1979-11-20', department: 'IT' },
   ],
 };
@@ -154,7 +154,7 @@ const ODOO_ENVELOPE = {
   truncated: false,
   records: [
     { id: 1, name: 'Marvin Vomberg', job_title: 'Developer', work_email: 'marvin@example.com', active: true },
-    { id: 2, name: 'Anna Rüsche', job_title: 'Project Manager', work_email: 'anna@example.com', active: true },
+    { id: 2, name: 'Matthias Bärwald', job_title: 'Project Manager', work_email: 'anna@example.com', active: true },
   ],
 };
 const RECORD_FIELDS = ['id', 'name', 'job_title', 'work_email', 'active'];
