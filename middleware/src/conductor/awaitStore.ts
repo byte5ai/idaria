@@ -36,8 +36,12 @@ export interface ConductorAwait {
   deadlineAt: Date | null;
   fallbackTransitionId: string | null;
   status: AwaitStatus;
-  /** true when the last reminder found no reachable holder (no channel binding) — operator signal. */
+  /** true when the last open notice or reminder found no reachable holder (no current holder, or no
+   *  channel binding) — operator signal. */
   unreachable: boolean;
+  /** #2569 (ADR 0422) — when the open notice was claimed; null = still owed. Set at
+   *  creation for a step with `notifyOnOpen: false` and for every timer await. */
+  notifiedAt: Date | null;
   createdAt: Date;
 }
 
@@ -65,6 +69,7 @@ interface AwaitRow {
   fallback_transition_id: string | null;
   status: AwaitStatus;
   unreachable: boolean;
+  notified_at: Date | null;
   created_at: Date;
   /** The run's context, joined in by every SELECT below — see {@link storedMessage}.
    *  Absent on an INSERT ... RETURNING row, which needs no rendering. */
@@ -72,7 +77,7 @@ interface AwaitRow {
 }
 
 const COLS = `id, run_id, step_id, principal_kind, principal_ref, channel_type, message, quorum,
-  reminder_interval_ms, deadline_at, fallback_transition_id, status, unreachable, created_at`;
+  reminder_interval_ms, deadline_at, fallback_transition_id, status, unreachable, notified_at, created_at`;
 
 // #1709 — the same columns for a READ, plus the run's context, so a row written before
 // the interpolation fix can be rendered on the way out (`storedMessage`). One join here
@@ -80,7 +85,7 @@ const COLS = `id, run_id, step_id, principal_kind, principal_ref, channel_type, 
 // approval card), and no per-row extra query.
 const SELECT_COLS = `a.id, a.run_id, a.step_id, a.principal_kind, a.principal_ref, a.channel_type,
   a.message, a.quorum, a.reminder_interval_ms, a.deadline_at, a.fallback_transition_id, a.status,
-  a.unreachable, a.created_at, r.context AS run_context`;
+  a.unreachable, a.notified_at, a.created_at, r.context AS run_context`;
 const SELECT_FROM = `conductor_awaits a LEFT JOIN conductor_runs r ON r.id = a.run_id`;
 
 /**
@@ -115,6 +120,7 @@ function toAwait(r: AwaitRow): ConductorAwait {
     fallbackTransitionId: r.fallback_transition_id,
     status: r.status,
     unreachable: r.unreachable,
+    notifiedAt: r.notified_at,
     createdAt: r.created_at,
   };
 }
@@ -134,20 +140,24 @@ export class ConductorAwaitStore {
     reminderIntervalMs: number | null;
     deadlineAt: Date | null;
     fallbackTransitionId: string | null;
+    /** #2569 (ADR 0422) — owe the holders an open notice. `false` writes the row as
+     *  already notified, so the worker never picks it up (timer awaits, opted-out steps). */
+    notifyOnOpen: boolean;
   }): Promise<ConductorAwait> {
     // Idempotent against a crash-and-resume: if an open await already exists for this
     // (run, step), the partial unique index makes the insert a no-op and we return the
-    // existing row — never a duplicate await (and so never a duplicate reminder later).
+    // existing row — never a duplicate await, and so never a second open notice.
     const r = await this.pool.query<AwaitRow>(
       `INSERT INTO conductor_awaits
          (run_id, step_id, principal_kind, principal_ref, channel_type, message, quorum,
-          reminder_interval_ms, deadline_at, fallback_transition_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+          reminder_interval_ms, deadline_at, fallback_transition_id, notified_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, CASE WHEN $11::boolean THEN NULL ELSE now() END)
        ON CONFLICT (run_id, step_id) WHERE status = 'waiting' DO NOTHING
        RETURNING ${COLS}`,
       [
         input.runId, input.stepId, input.principalKind, input.principalRef, input.channelType,
         input.message, input.quorum, input.reminderIntervalMs, input.deadlineAt, input.fallbackTransitionId,
+        input.notifyOnOpen,
       ],
     );
     if (r.rows[0]) return toAwait(r.rows[0]);
@@ -227,20 +237,18 @@ export class ConductorAwaitStore {
 
   /**
    * Candidate awaits whose reminder interval has elapsed (and whose deadline has not yet passed).
-   * The interval counts from `COALESCE(last_reminder_at, created_at)`, so the FIRST reminder waits a
-   * full interval after the await opened rather than firing on the next tick.
-   *
-   * #2563 — nothing notifies the holder when the await opens: `openHumanAwait` only writes this row,
-   * so the first channel message is this first reminder, and a step without `reminderInterval` is
-   * visible only to operators (inbox and run trace). Spec 005 US5 asks for a notification on open; that is
-   * tracked as #2569 and not built yet.
+   * The interval counts from `COALESCE(last_reminder_at, notified_at, created_at)`: the FIRST reminder
+   * waits a full interval after the open notice ({@link listOpenNoticesDue}, #2569) went out, so a
+   * short interval or a late worker tick cannot send the notice and `Reminder:` in the same tick.
+   * Backfilled rows (`notified_at = created_at`) and opted-out steps (`notified_at` set at creation)
+   * keep the old cadence; a notice still owed falls back to `created_at`.
    */
   async listRemindersDue(now: Date): Promise<ConductorAwait[]> {
     const r = await this.pool.query<AwaitRow>(
       `SELECT ${SELECT_COLS} FROM ${SELECT_FROM}
         WHERE a.status = 'waiting'
           AND a.reminder_interval_ms IS NOT NULL
-          AND COALESCE(a.last_reminder_at, a.created_at) + (a.reminder_interval_ms * interval '1 millisecond') <= $1
+          AND COALESCE(a.last_reminder_at, a.notified_at, a.created_at) + (a.reminder_interval_ms * interval '1 millisecond') <= $1
           AND (a.deadline_at IS NULL OR a.deadline_at > $1)
         ORDER BY a.created_at ASC LIMIT 100`,
       [now],
@@ -261,8 +269,48 @@ export class ConductorAwaitStore {
         WHERE id = $1
           AND status = 'waiting'
           AND reminder_interval_ms IS NOT NULL
-          AND COALESCE(last_reminder_at, created_at) + (reminder_interval_ms * interval '1 millisecond') <= $2
+          AND COALESCE(last_reminder_at, notified_at, created_at) + (reminder_interval_ms * interval '1 millisecond') <= $2
           AND (deadline_at IS NULL OR deadline_at > $2)`,
+      [awaitId, now],
+    );
+    return (r.rowCount ?? 0) > 0;
+  }
+
+  /**
+   * #2569 (ADR 0422) — waiting human awaits that still owe their holders the open notice. A timer
+   * await is written as notified and is excluded here as well (NOT isTimerAwait), so it can never
+   * be listed. An await whose deadline has already passed is left to the deadline path: telling
+   * someone about a step that is closing on this very tick would only be noise. An await that
+   * already sent a reminder is skipped too: a row written by an older image without `notified_at`
+   * (rollback after the migration, or a rolling deploy) must not get a late "opened" message after
+   * its holders were already reminded.
+   */
+  async listOpenNoticesDue(now: Date): Promise<ConductorAwait[]> {
+    const r = await this.pool.query<AwaitRow>(
+      `SELECT ${SELECT_COLS} FROM ${SELECT_FROM}
+        WHERE a.status = 'waiting'
+          AND a.notified_at IS NULL
+          AND a.last_reminder_at IS NULL
+          AND a.principal_kind <> 'timer' -- NOT isTimerAwait
+          AND (a.deadline_at IS NULL OR a.deadline_at > $1)
+        ORDER BY a.created_at ASC LIMIT 100`,
+      [now],
+    );
+    return r.rows.map(toAwait);
+  }
+
+  /**
+   * Atomically claim the open notice: set `notified_at` ONLY while the await is waiting and the
+   * notice is still owed. Returns true iff this caller won. Claim-THEN-send, as with reminders:
+   * two replicas cannot both send it, and a crash or a failed send after the claim loses the notice
+   * rather than repeating it (at most once, ADR 0422). The step's first reminder, if it has a
+   * `reminderInterval`, follows one interval later; a step without one is left to the operator
+   * inbox and the `unreachable` signal.
+   */
+  async claimOpenNotice(awaitId: string, now: Date): Promise<boolean> {
+    const r = await this.pool.query(
+      `UPDATE conductor_awaits SET notified_at = $2
+        WHERE id = $1 AND status = 'waiting' AND notified_at IS NULL AND last_reminder_at IS NULL`,
       [awaitId, now],
     );
     return (r.rowCount ?? 0) > 0;

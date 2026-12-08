@@ -10,6 +10,7 @@ import type {
   ValidationWarning,
   WorkflowGraph,
 } from './types.js';
+import { responseSchemaProblem } from './responseSchema.js';
 import { validateGraphShape } from './schema.js';
 import { isTemplateExpression } from './runTokens.js';
 import { unguardedHappyTransitions } from './transitions.js';
@@ -193,6 +194,16 @@ export function validate(graph: WorkflowGraph, knownRefs?: KnownRefs): Validatio
 
     if (s.kind === 'human' && s.human && s.human.deadline != null && s.fallbackTransitionId === undefined) {
       errors.push({ code: 'deadline_without_fallback', message: `human step '${s.id}' has a deadline but no fallbackTransitionId`, nodeIds: [s.id] });
+    }
+    if (s.kind === 'human' && s.human?.responseSchema !== undefined) {
+      const problem = responseSchemaProblem(s.human.responseSchema);
+      if (problem !== undefined) {
+        errors.push({
+          code: 'human_response_schema_invalid',
+          message: `human step '${s.id}': responseSchema is not a valid JSON Schema (${problem})`,
+          nodeIds: [s.id],
+        });
+      }
     }
     if (s.kind === 'human' && s.human) {
       for (const field of ['deadline', 'reminderInterval'] as const) {

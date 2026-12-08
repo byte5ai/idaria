@@ -1,26 +1,17 @@
-// ADR-0420 — which Conductor run and step a deterministic action runs for, as
-// the kernel knows it. A kernel service a plugin action calls (the operator
-// direct send) reads the correlation from here instead of trusting what the
-// plugin states, so a plugin cannot attribute its send to another run.
+// ADR-0420 / ADR-0423 — which Conductor run, step and action a deterministic
+// action runs for, as the kernel knows it. The store lives in
+// `@idaria/orchestrator` (`conductorActionScope.ts`) because the turn entries
+// there clear it; this module is the kernel's import point.
 //
 // Set by the run executor around `invokeAction` only; nothing a plugin can
-// reach writes it.
+// reach writes it. The scope ends when the step settles.
 
-import { AsyncLocalStorage } from 'node:async_hooks';
-
-export interface ConductorActionScope {
-  readonly runId: string;
-  readonly stepId: string;
-}
-
-const storage = new AsyncLocalStorage<ConductorActionScope>();
-
-/** Run `fn` as the action step `scope`. Kernel code only. */
-export function runInConductorAction<T>(scope: ConductorActionScope, fn: () => T): T {
-  return storage.run(Object.freeze({ ...scope }), fn);
-}
-
-/** The action step the current call runs for, `undefined` outside one. */
-export function currentConductorAction(): ConductorActionScope | undefined {
-  return storage.getStore();
-}
+export { currentConductorAction, outsideConductorAction } from '@idaria/orchestrator';
+// Not in the package index (ADR-0423 security review): imported from the
+// module of the same package instance the orchestrator's turn entries clear.
+export {
+  openConductorAction,
+  runInConductorAction,
+  type ConductorAction,
+  type ConductorActionScope,
+} from '@idaria/orchestrator/dist/conductorActionScope.js';

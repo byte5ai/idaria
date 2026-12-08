@@ -124,6 +124,7 @@ export const conductorGraphSchema = {
         quorum: { enum: ['any', 'all'] },
         responseSchema: { type: 'object' },
         strictApproval: { type: 'boolean' },
+        notifyOnOpen: { type: 'boolean' },
       },
     },
     transition: {

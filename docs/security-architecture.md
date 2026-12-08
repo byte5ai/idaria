@@ -1535,6 +1535,18 @@ of the turn carries all of it.
 | Memory write | another conversation's knowledge only into a tier whose readers may all know it (members: the owners; context-bound: the room; else the agent's memory, readers unknown, which only the turn's own conversation may enter). Notes keep the union of their writers' labels by canonical physical path, stored before the content (no labels, no write); directory renames and deletes take the labels along; session transcripts keep every turn's labels; memorables (auto-promotion, MCP→KG ingestion, durable rules) keep them too; reading, recalling or replaying them (verifier re-entry) adds them back. The members index is kept out of the label layer (read for every room) | `guardMemoryEgress`, `LabelledMemoryStore`, `maybePromoteTurn` |
 | Write to an integration | its declared readership (`integration_readerships`) covers every label; undeclared integrations get nothing from foreign contexts, restricted sources or classified fields. Effect of a tool: `write` (manifest `capabilities[].side_effects: write`, `writeCapabilities`, MCP without `readOnlyHint`) is checked against every label; `read`/`none` is not checked; a tool that declared nothing is `unknown` and checked like a write, against every label (since the contract step, S3b). A tool whose input and output leave the instance only with the answer (Office `create_xlsx`/`create_docx`) declares `none`: the answer's people egress gates its file (#2338, ADR-0298). Diagrams declares its effect at activation (`ToolRegistrationOptions.sideEffects`, ADR-0299): `none` only while its Kroki endpoint is internal (private address or name, or the setup field `kroki_internal`; never `kroki.io`), else checked like a write, since the source and chart data go to Kroki. A streamed tool output goes out live only while the egress check, with the labels collected so far, would let the answer through; otherwise it is held, and a withheld answer never sends it (#2342, ADR-0316) | `guardIntegrationEgress`, before the call runs |
 
+**Exception for a writing team member (ADR-0431, owner decision).** In a team
+consultation (ADR-0387) a member whose plugin declares a tool with `side_effects: write`
+starts its run with the lead's labels minus the `context` labels of other conversations
+the lead recalled; it is still asked with the lead's wording. The inbound check reads
+the lead's full set first (every reader of the room may know it), `source` and
+`classification` labels stay, and whatever the member's run stores keeps the dropped
+labels (`keptLabels`). The broker audits the dropped label ids with the marker
+`write_member_current_conversation`. Accepted residual risk: knowledge the lead recalled
+from another conversation can be written into an integration whose readers are wider
+than that conversation's; bounded by the inbound check and, for CRM writes, by the
+preview the person confirms (ADR-0421).
+
 A refused flow is never redacted afterwards. The agent gets a structured refusal;
 at disclosure level `none` a consultation is regenerated without memory and without
 tools (so no write runs twice) so the visible answer does not reveal that something
@@ -8242,7 +8254,8 @@ be a `ws://` URL on exactly the deployments that declared HTTPS.
 
 ## 10q. Danger-Zone memory purge: complete, previewed, attributed (#1333–#1336)
 
-The memory purge (`/api/v1/admin/memory/purge`, page `/admin/danger-zone`) is
+The memory purge (`/api/v1/admin/memory/purge`; in the admin UI the section
+"memory purge" on the Storage page, `/system/storage#memory-purge`) is
 the operator's tool for erasure requests, so it has to delete what it says and
 leave a record of who did it.
 
@@ -9093,6 +9106,57 @@ word, so a plugin that passes foreign text still breaks the rule; review and a m
 plugin are the check. Residual: the role-source aggregation in `@idaria/channel-sdk`
 (`safeRolesFor`) still quotes a throwing source.
 
+## 10zg. A workflow step is no agent tool: `conductor_only` (ADR-0423, 2026-12-08)
+
+A capability that declares `conductor_only: true` (with `deterministic_action: true`, never with
+`canvas_output: true`; anything else fails the activation) runs only as the action of a Conductor
+step. The kernel decides it from its own facts, never from what the plugin passes:
+
+- **Registry.** The flag is stamped from the INSTALLED manifest of the registering plugin on
+  `register` and `registerHandler`. `NativeToolRegistry.get`, `has`, `list`, `listEntries`,
+  `listWithHandler`, `getDomain` and `getAgentId` do not return such a tool, so agent hydration,
+  the model's tool loop (unknown tool), helpers (`holdsNativeTool` is false), trigger data
+  actions, tool servers (public MCP, CLI loopback), setup option resolvers and the canvas action
+  path find nothing. Only the run executor's `getAction` finds it.
+- **Handler gate.** The stored handler is `conductorOnlyHandler`: it runs the plugin's code only
+  inside the Conductor action scope of this action id of the declaring plugin (`runId`,
+  `stepId`, `actionId`, `declaringPluginId`, opened by `realStepEffects.ts`). The scope ends when
+  the step settles (timeout included) and every turn entry (`Orchestrator.chat`/`chatStream`,
+  the CLI runtime) clears it. A refusal here is a kernel defect and logged as an error each time.
+- **Explicit refusals.** `ctx.tools.invoke` throws `ToolInvokePermissionError` with `code:
+  'conductor_only'` ahead of every grant (owning plugin and running action step included); the
+  canvas action path answers as for an unknown id; the Builder preview offers such a tool to no
+  model and refuses the direct run. Each refusal writes one `[security-audit] conductor-only`
+  line (tool, owning plugin, route, caller; never the input), folded per tool, route and caller
+  for an hour.
+- **Update.** A version that drops the flag (or the tool) needs the update confirmation
+  (`removes_conductor_only`, with the tools and the agents holding the plugin). Package upload and
+  Hub install/update share the ingest and ask there (inactive and errored installed plugins
+  included). The bundled reconcile at boot asks no one yet (follow-up PR).
+- **The scope has no global key.** The action scope is a module-private `AsyncLocalStorage` of
+  `@idaria/orchestrator` (not a `Symbol.for` store), and opening one is not in the package index
+  (the run executor imports the module itself). This is no hard boundary: an uploaded plugin
+  resolves `@idaria/orchestrator` to the kernel's module instance and can import the module.
+  ADR-0423 holds anyway (no dispatcher gets a `conductor_only` handler), but such code can forge
+  the `runId`/`stepId` ADR-0420 services read, as before this change; a boot-time handle is a
+  follow-up issue. Plugins get the
+  `deterministicActionRegistry` service as a read-only view (`has`, `list`): who declared an
+  action decides which plugin's tool a step runs. An invalid `conductor_only` declaration
+  refuses the plugin context, so every runtime (tool, channel) fails closed.
+- **Refusal lines** are written where a route answers: `tools_invoke`, `canvas_action`,
+  `builder_preview`, `model_loop` (unknown tool in the agent's loop), `tool_server` (public MCP,
+  CLI loopback) and `handler_gate`. Routes that only list tools (hydration, helpers, trigger data
+  actions, setup resolvers) do not see the tool and write no line.
+- **Two plugins declare the same action id:** the step runs nothing (`declaringPlugin` is
+  ambiguous), flagged or not.
+- **Residual risks.** On an older kernel the property is silent: the plugin's `compat` minimum and
+  its own refusal cover that. A person's text can reach an action's input through a workflow the
+  operator built that way. A plugin's other code can call the logic behind its own action
+  directly; that is a review rule (boilerplate checklist). Code in the process that imports the
+  scope module can open an action scope (see above). A plugin that registers the
+  name of a hidden `conductor_only` tool gets "duplicate native-tool name", which reveals that
+  the name is taken (no takeover: the name stays the declaring plugin's).
+
 ## 10zh. An agent can keep uploads from its model (ADR-0433, 2026-12-08)
 
 `agents.upload_ingest` (migration 0143, `on` by default) is read when a turn's message arrives
@@ -9124,6 +9188,7 @@ database means no setting (`on`); a failing read means `off`. With `off`:
   tool results, the setting in the channel adapter's agent resolution, template export, the
   channel-teams copy of the block builder, `requires_upload_ingest_off`/`model_ingest_on` in
   `turnUploads@1` (after #2649).
+
 
 ## 11. Reviewer checklist
 
