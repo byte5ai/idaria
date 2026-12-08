@@ -407,7 +407,7 @@ that date.
 | 0420 | [An operator process lets an agent write to directory people only on an operator grant](0420-an-operator-process-lets-an-agent-write-to-directory-people-on-an-operator-grant.md) | Accepted | 2026-12-08 |
 | 0421 | [CRM writes go through a preview draft bound to the asking person: create and internal notes only, no delete, off by default](0421-crm-writes-go-through-a-preview-draft-bound-to-the-asking-person.md) | Accepted | 2026-12-08 |
 | 0422 | [A Conductor human step notifies its holders when it opens](0422-a-human-step-notifies-its-holders-when-it-opens.md) | Proposed | 2026-12-08 |
->>>>>>> origin/main
+| 0423 | [A plugin capability can be `conductor_only`: the kernel runs it as a workflow action step and through nothing else](0423-a-plugin-capability-can-be-conductor-only.md) | Accepted | 2026-12-08 |
 | 0424 | [A plugin declares access scopes; the operator binds them to people and groups, and the kernel checks them at routes and tool calls](0424-a-plugin-declares-access-scopes-the-operator-binds-them-to-people-and-groups.md) | Accepted | 2026-12-08 |
 | 0425 | [Plugin data outlives the uninstall; deleting it is a separate, previewed and audited operator action](0425-plugin-data-outlives-the-uninstall-deleting-it-is-a-separate-audited-action.md) | Proposed | 2026-12-08 |
 | 0427 | [Plugins read the turn's id, unattended mark and tool call through the `turnContext@1` facade](0427-plugins-read-the-turns-id-unattended-mark-and-tool-call-through-a-facade.md) | Proposed | 2026-12-08 |
