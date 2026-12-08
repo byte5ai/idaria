@@ -143,6 +143,8 @@ export async function readLedger(
   client: PoolClient,
   ledger: string | null,
   archetypeSchema: string,
+  /** Tests of the user purge run in a schema of their own. */
+  sharedSchema: string = SHARED_SCHEMA,
 ): Promise<LedgerReading> {
   const none: LedgerReading = { schema: null, applied: new Set(), unreadable: false };
   if (!ledger) return none;
@@ -150,7 +152,7 @@ export async function readLedger(
     `SELECT n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE c.relname = $1 AND c.relkind IN ('r', 'p') AND n.nspname = ANY($2::text[])
       ORDER BY n.nspname = $3 DESC`,
-    [ledger, [SHARED_SCHEMA, archetypeSchema], SHARED_SCHEMA],
+    [ledger, [sharedSchema, archetypeSchema], sharedSchema],
   );
   const schema = where.rows[0]?.nspname;
   if (!schema) return none;

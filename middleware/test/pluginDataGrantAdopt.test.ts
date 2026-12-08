@@ -203,7 +203,7 @@ describe('#2574 D4 — SQL grant over leftover data', () => {
     const h = await harness(false, {
       alsoInstalled: ['@acme/notes-extra'],
       inventory: leftover(false, {
-        unattributed: [{ name: 'plg_acme_notes_extra_t', kind: 'table', rows: 1, estimated: false, also_prefix_of: ['@acme/notes-extra'] }],
+        unattributed: [{ name: 'plg_acme_notes_extra_t', kind: 'table', rows: 1, estimated: false, also_prefix_of: ['@acme/notes-extra'], evidence: null }],
       }),
     });
     try {

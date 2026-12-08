@@ -7,6 +7,10 @@
  * Table existence and columns are checked here, at plan time, and not at
  * activation: a table a plugin creates at runtime does not exist before its
  * first run. A missing table is skipped without a note (nothing to erase).
+ *
+ * D6 knows a plugin's tables by its `plg_` prefix or schema and — through
+ * ADR 0425's evidence (b), the migration files its ledger records as applied
+ * — by name outside every prefix (channel-teams' `teams_question_cards`).
  */
 
 import type { PoolClient } from 'pg';
@@ -18,8 +22,17 @@ import {
 import { archetypeDatabaseNames } from '../platform/archetypeDatabase.js';
 import { KERNEL_PERSON_DATA_DECLARATIONS, type KernelTableDeclaration } from '../platform/kernelPersonData.js';
 import { KERNEL_SQL_RELATIONS } from '../platform/kernelSqlRelations.js';
+import { sqlstateOf } from '../platform/pluginDataErrors.js';
 import type { StoredDeclarations } from '../platform/personDataDeclarationStore.js';
-import { PLUGIN_LEDGER_NAMESPACE, sanitizedPluginPrefix } from '../platform/pluginSqlGrants.js';
+import { pluginTablePrefix, prefixClaimantsOf } from '../platform/pluginDataAttribution.js';
+import { readLedger, type LedgerReading } from '../platform/pluginDataCatalogReads.js';
+import {
+  SHARED_SCHEMA,
+  createdBy,
+  hasUnreadableMigrations,
+  namesOf,
+  type EvidenceIndex,
+} from '../platform/pluginDataMigrationScan.js';
 import {
   columnMismatch,
   uniqueIndexRisks,
@@ -29,13 +42,15 @@ import {
   type UniqueRisk,
 } from './pluginPersonDataSql.js';
 
-/** Where unqualified names of a plugin on the shared pool live. */
-export const SHARED_SCHEMA = 'public';
+/** Where unqualified names of a plugin on the shared pool live (ADR 0425's constant). */
+export { SHARED_SCHEMA };
 
 export type UnreachableReason =
   | ColumnMismatch
-  /** More than one plugin claims the table, or the name sits under a longer
-   *  `plg_` prefix of another plugin; no purge touches it. */
+  /** More than one plugin claims the table, another catalog package's
+   *  migration files create it (or, outside the prefix, their evidence could
+   *  not be read), or the name sits under a longer `plg_` prefix of another
+   *  plugin; no purge touches it. */
   | 'contested'
   /** The stored declaration no longer passes the shape reader. */
   | 'invalid_declaration'
@@ -87,11 +102,22 @@ export interface FreeTextNote {
   readonly columns: readonly string[];
 }
 
+/** A catalog plugin whose ledger the plan could not read (D6). */
+export interface LedgerUnreadable {
+  readonly pluginId: string;
+  /** The SQLSTATE class (`55` lock, `57` timeout, `42` privilege or a
+   *  dropped table, …); never a value. */
+  readonly sqlStateClass: string;
+}
+
 export interface PluginDataReach {
   readonly targets: readonly PluginTableTarget[];
   readonly unreachable: readonly UnreachableTable[];
   readonly undeclared: readonly UndeclaredPlugin[];
   readonly freeText: readonly FreeTextNote[];
+  /** Ledgers D6 could not read: those plugins' tables outside every prefix
+   *  are missing from `undeclared` (`plugin_ledger_unreadable`). */
+  readonly ledgerUnreadable: readonly LedgerUnreadable[];
 }
 
 /** A plugin the kernel knows holds or held a database (catalog, grant). */
@@ -132,25 +158,6 @@ function kernelEntries(kernel: Readonly<Record<string, readonly KernelTableDecla
   );
 }
 
-/** The `plg_` prefix of a plugin on the shared pool. */
-export function pluginTablePrefix(pluginId: string): string {
-  return `${PLUGIN_LEDGER_NAMESPACE}${sanitizedPluginPrefix(pluginId)}_`;
-}
-
-/**
- * The plugin whose prefix a name sits under: the LONGEST matching prefix wins,
- * so `plg_acme_tool_x_votes` is `@acme/tool-x`'s and not `@acme/tool`'s
- * (ADR 0426 D1, prefix of a prefix).
- */
-export function prefixOwner(name: string, pluginIds: Iterable<string>): string | undefined {
-  let owner: { id: string; length: number } | undefined;
-  for (const id of pluginIds) {
-    const prefix = pluginTablePrefix(id);
-    if (name.startsWith(prefix) && prefix.length > (owner?.length ?? 0)) owner = { id, length: prefix.length };
-  }
-  return owner?.id;
-}
-
 /** Why a stored row cannot be used at all, before the live catalog is read. */
 function storedRowProblem(
   row: StoredDeclarations['tables'][number],
@@ -169,8 +176,10 @@ function storedRowProblem(
   // never had database access, and its declaration must not lend it any.
   if (row.ledger === null) return 'sql_not_declared';
   if (KERNEL_SQL_RELATIONS.has(row.table)) return 'kernel_relation';
-  const owner = prefixOwner(row.table, knownIds);
-  return owner !== undefined && owner !== row.pluginId ? 'contested' : undefined;
+  // ADR 0426 D1: the longest prefix owns a name. Another plugin's prefix
+  // takes it when the name is outside the declaring plugin's own prefix, or
+  // under it when the other prefix is at least as long — never a shorter one.
+  return prefixClaimantsOf(row.table, row.pluginId, [...knownIds]).length > 0 ? 'contested' : undefined;
 }
 
 /** Stored plugin rows, re-read through the shape reader (the row is data,
@@ -298,31 +307,147 @@ async function grantedPlugins(client: PoolClient): Promise<KnownSqlPlugin[]> {
   return res.rows.map((r) => ({ id: r.plugin_id, ledger: r.ledger }));
 }
 
-/** Plugins with tables (prefix or own schema) that are not declared. */
+/** `lock_timeout` of one ledger read of D6: a ledger another transaction
+ *  holds locked is skipped quickly instead of holding up the erasure. */
+export const LEDGER_READ_LOCK_TIMEOUT_MS = 500;
+
+const sqlStateClassOf = (err: unknown): string => (sqlstateOf(err) ?? 'XX000').slice(0, 2);
+
+/**
+ * One plugin's ledger, read in a savepoint of its own under a short
+ * `lock_timeout`. ANY failure (a lock held elsewhere, the plan's statement
+ * timeout, a dropped or altered ledger, a privilege) skips this plugin and
+ * returns its SQLSTATE class: D6 is a warning, and one broken ledger must not
+ * fail the erasure (D4). The savepoint is rolled back on success too, which
+ * also undoes the `SET LOCAL`.
+ */
+async function readLedgerGuarded(
+  client: PoolClient,
+  pluginId: string,
+  ledger: string,
+  shared: string,
+): Promise<LedgerReading | { readonly sqlStateClass: string }> {
+  await client.query('SAVEPOINT plugin_purge_ledger');
+  let outcome: LedgerReading | { readonly sqlStateClass: string };
+  try {
+    await client.query(`SET LOCAL lock_timeout = '${String(LEDGER_READ_LOCK_TIMEOUT_MS)}ms'`);
+    outcome = await readLedger(client, ledger, archetypeDatabaseNames(pluginId).schema, shared);
+  } catch (err) {
+    outcome = { sqlStateClass: sqlStateClassOf(err) };
+  }
+  await client.query('ROLLBACK TO SAVEPOINT plugin_purge_ledger');
+  await client.query('RELEASE SAVEPOINT plugin_purge_ledger');
+  return outcome;
+}
+
+/**
+ * ADR 0425 evidence (b) for D6: per catalog plugin, the shared-schema names
+ * the migration files its own ledger records as applied create. Kernel
+ * relations are never a plugin's. Read-only; each ledger is read by
+ * {@link readLedgerGuarded}. A ledger in the shared schema the kernel may not
+ * read (42501) is reported as well; an archetype ledger it may not read is
+ * not (the kernel holds its role without INHERIT; that plugin's tables are
+ * its schema's).
+ */
+async function appliedMigrationNames(
+  client: PoolClient,
+  evidence: EvidenceIndex | undefined,
+  shared: string,
+): Promise<{ names: Map<string, Set<string>>; unreadable: LedgerUnreadable[] }> {
+  const names = new Map<string, Set<string>>();
+  const unreadable: LedgerUnreadable[] = [];
+  for (const [id, ev] of [...(evidence ?? [])].sort(([a], [b]) => a.localeCompare(b))) {
+    if (!ev.ledger || ev.files.size === 0) continue;
+    const ledger = await readLedgerGuarded(client, id, ev.ledger, shared);
+    if ('sqlStateClass' in ledger) {
+      unreadable.push({ pluginId: id, sqlStateClass: ledger.sqlStateClass });
+      continue;
+    }
+    if (ledger.unreadable && ledger.schema === shared) unreadable.push({ pluginId: id, sqlStateClass: '42' });
+    const created = [...createdBy(ev, ledger.applied)].filter((n) => !KERNEL_SQL_RELATIONS.has(n));
+    if (created.length > 0) names.set(id, new Set(created));
+  }
+  return { names, unreadable };
+}
+
+/**
+ * ADR 0426 D1 — another plugin's migration evidence contests a plugin's
+ * declared table, as in ADR 0425's attribution (`claimantsOf`): a name any
+ * other catalog package's migration files create (applied or not — no ledger
+ * read, so nothing here can fail open) is not the declaring plugin's to
+ * erase from. Outside the declaring plugin's prefix, evidence nobody could
+ * read is treated as a claim (fail closed): the catalog evidence could not be
+ * built at all, or another package with database access has migration files
+ * the scanner cannot read. The cost is a table named unreachable, never a
+ * blocked erasure. Kernel declarations and own-schema tables are not
+ * checked: the kernel knows its tables, and a schema is the plugin's alone.
+ */
+function contestedByEvidence(e: Entry, input: ReachInput, shared: string): boolean {
+  if (e.declaredBy !== 'plugin' || e.schema !== shared || e.person === 'none') return false;
+  const outsidePrefix = !e.table.startsWith(pluginTablePrefix(e.pluginId));
+  if (input.evidenceUnavailable === true && outsidePrefix) return true;
+  for (const [id, ev] of input.evidence ?? []) {
+    if (id === e.pluginId) continue;
+    if (namesOf(ev).has(e.table)) return true;
+    if (outsidePrefix && ev.ledger && hasUnreadableMigrations(ev)) return true;
+  }
+  return false;
+}
+
+interface Owner {
+  readonly id: string;
+  readonly prefix: string;
+  readonly schema: string;
+  readonly ledger: string | null;
+}
+
+/**
+ * Whose table a live relation is, for D6: the plugin whose own schema it is
+ * in; in the shared schema the plugin with the LONGEST matching prefix; a name
+ * outside every known prefix belongs to each plugin whose applied migrations
+ * create it (evidence b).
+ */
+function ownersOf(
+  schema: string,
+  name: string,
+  owners: readonly Owner[],
+  migrationNames: ReadonlyMap<string, ReadonlySet<string>>,
+  shared: string,
+): string[] {
+  const bySchema = owners.find((o) => o.schema === schema);
+  if (bySchema) return [bySchema.id];
+  if (schema !== shared) return [];
+  const byPrefix = owners.filter((o) => name.startsWith(o.prefix)).sort((a, b) => b.prefix.length - a.prefix.length)[0];
+  if (byPrefix) return [byPrefix.id];
+  return [...migrationNames].filter(([, names]) => names.has(name)).map(([id]) => id);
+}
+
+/** Plugins with tables (prefix, own schema, or named by their applied
+ *  migrations outside every prefix) that are not declared. */
 function undeclaredPlugins(
   tables: ReadonlySet<string>,
   candidates: ReadonlyMap<string, string | null>,
   declared: ReadonlySet<string>,
   shared: string,
+  migrationNames: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
 ): UndeclaredPlugin[] {
-  const owners = [...candidates.keys()].map((id) => ({
+  const owners: Owner[] = [...candidates.keys()].map((id) => ({
     id,
     prefix: pluginTablePrefix(id),
     schema: archetypeDatabaseNames(id).schema,
     ledger: candidates.get(id) ?? null,
   }));
+  const ledgers = new Map(owners.map((o) => [o.id, o.ledger]));
   const counts = new Map<string, number>();
   for (const key of tables) {
     const dot = key.indexOf('.');
     const schema = key.slice(0, dot);
     const name = key.slice(dot + 1);
-    const owner =
-      owners.find((o) => o.schema === schema) ??
-      (schema === shared
-        ? owners.filter((o) => name.startsWith(o.prefix)).sort((a, b) => b.prefix.length - a.prefix.length)[0]
-        : undefined);
-    if (!owner || name === owner.ledger || declared.has(`${owner.id}|${key}`)) continue;
-    counts.set(owner.id, (counts.get(owner.id) ?? 0) + 1);
+    if (schema === shared && KERNEL_SQL_RELATIONS.has(name)) continue;
+    for (const id of ownersOf(schema, name, owners, migrationNames, shared)) {
+      if (name === ledgers.get(id) || declared.has(`${id}|${key}`)) continue;
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
   }
   return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([pluginId, n]) => ({ pluginId, tables: n }));
 }
@@ -331,6 +456,13 @@ export interface ReachInput {
   readonly stored: StoredDeclarations;
   readonly kernel?: Readonly<Record<string, readonly KernelTableDeclaration[]>>;
   readonly knownPlugins?: readonly KnownSqlPlugin[];
+  /** ADR 0425's evidence of the catalog packages: D6 outside the prefix,
+   *  and other packages' migration names contest a declared table (D1).
+   *  Absent: no catalog is wired (no evidence to weigh). */
+  readonly evidence?: EvidenceIndex;
+  /** The catalog evidence could not be built: every plugin-declared table
+   *  outside its plugin's prefix is `contested` (fail closed, D1). */
+  readonly evidenceUnavailable?: boolean;
   /** Defaults to {@link SHARED_SCHEMA}; tests run in a schema of their own. */
   readonly sharedSchema?: string;
 }
@@ -380,6 +512,7 @@ export async function resolvePluginDataReach(client: PoolClient, input: ReachInp
     const key = relKey(e.schema, e.table);
     claims.set(key, (claims.get(key) ?? new Set()).add(e.pluginId));
   }
+  const byEvidence = new Set(entries.filter((e) => contestedByEvidence(e, input, shared)));
   const tables = await liveTables(client);
   const present = entries.filter((e) => tables.has(relKey(e.schema, e.table)));
   const active = present.filter((e) => e.person !== 'none');
@@ -394,7 +527,7 @@ export async function resolvePluginDataReach(client: PoolClient, input: ReachInp
       continue;
     }
     const key = relKey(e.schema, e.table);
-    if ((claims.get(key)?.size ?? 0) > 1) {
+    if ((claims.get(key)?.size ?? 0) > 1 || byEvidence.has(e)) {
       unreachable.push({ pluginId: e.pluginId, table: e.table, reason: 'contested' });
       continue;
     }
@@ -411,5 +544,13 @@ export async function resolvePluginDataReach(client: PoolClient, input: ReachInp
     if (note) freeText.push(note);
   }
   const declared = new Set(entries.map((e) => `${e.pluginId}|${relKey(e.schema, e.table)}`));
-  return { targets, unreachable, undeclared: undeclaredPlugins(tables, candidates, declared, shared), freeText };
+  const migration = await appliedMigrationNames(client, input.evidence, shared);
+  for (const id of migration.names.keys()) if (!candidates.has(id)) candidates.set(id, input.evidence?.get(id)?.ledger ?? null);
+  return {
+    targets,
+    unreachable,
+    undeclared: undeclaredPlugins(tables, candidates, declared, shared, migration.names),
+    freeText,
+    ledgerUnreadable: migration.unreadable,
+  };
 }

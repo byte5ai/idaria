@@ -95,6 +95,9 @@ function messageForPurgeError(code: string): string {
     return 'the database did not confirm the purge; it may or may not have run — reload the inventory';
   }
   if (code === 'plugin_data.known_ids_incomplete') return 'not every known plugin id could be read; nothing was deleted, try again';
+  if (code === 'plugin_data.declarations_pending') {
+    return "the plugin's person-data declaration is not stored yet; nothing was deleted, try again";
+  }
   return NOTHING_DELETED;
 }
 

@@ -3,8 +3,9 @@
  * use: known ids, read-only inventories, the leftover listing and the purge.
  *
  * Known ids (for prefix flags, contested names and the listing): the catalog,
- * the installed registry, `plugin_sql_grants`, the built-in opt-outs and the
- * keys of `PLUGIN_OWNED_KERNEL_RELATIONS`.
+ * the installed registry, `plugin_sql_grants`, the built-in opt-outs, the
+ * keys of `PLUGIN_OWNED_KERNEL_RELATIONS` and — ADR 0426 D2 — the plugins
+ * with a stored person-data declaration, whose tables are evidence (e).
  */
 
 import type { MemoryStore } from '@idaria/plugin-api';
@@ -15,7 +16,8 @@ import type { InstalledRegistry } from '../plugins/installedRegistry.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import { archetypeDatabaseNames } from './archetypeDatabase.js';
 import { PLUGIN_OWNED_KERNEL_RELATIONS } from './kernelSqlRelations.js';
-import { pluginTablePrefix } from './pluginDataAttribution.js';
+import type { PersonDataDeclarationStore, StoredDeclarations } from './personDataDeclarationStore.js';
+import { pluginTablePrefix, type DeclarationIndex } from './pluginDataAttribution.js';
 import { messageOf } from './pluginDataErrors.js';
 import {
   hasLeftoverData,
@@ -36,6 +38,9 @@ export interface PluginDataServiceDeps {
   readonly installedRegistry: Pick<InstalledRegistry, 'has' | 'list'>;
   readonly sqlGrantStore?: Pick<PluginSqlGrantStore, 'listAll'>;
   readonly builtInOptOuts?: Pick<BuiltInOptOutStore, 'list'>;
+  /** ADR 0426 D2 — stored person-data declarations: evidence (e) and a
+   *  known-id source. A read that fails marks the known ids incomplete. */
+  readonly personDataDeclarations?: Pick<PersonDataDeclarationStore, 'list'>;
   readonly memoryStore: () => MemoryStore | undefined;
   readonly objectStore: () => ObjectDeleter | undefined;
   /** `TEAMS_ATTACHMENT_KEY_PREFIX`; default `teams-attachments`. */
@@ -69,6 +74,8 @@ export interface LeftoverPlugin {
   readonly owned_rows: number;
   readonly kernel_tables_with_rows: number;
   readonly memory_trees: number;
+  /** Rows of `plugin_person_data_declarations` (ADR 0426 D2). */
+  readonly person_data_declarations: number;
 }
 
 export interface UnknownNamespace {
@@ -137,6 +144,7 @@ export function summaryOf(inv: PluginDataInventory): LeftoverPlugin {
     owned_rows: sumRows(inv.kernel_tables),
     kernel_tables_with_rows: inv.kernel_tables.filter((t) => t.rows === null || t.rows > 0).length,
     memory_trees: inv.memory.length,
+    person_data_declarations: inv.person_data_declarations,
   };
 }
 
@@ -151,13 +159,17 @@ const NAMESPACE_SQL = `
   SELECT 'role', rolname FROM pg_roles WHERE left(rolname, 11) = 'idaria_plg_'
   ORDER BY 1, 2`;
 
-/** The `plg_` names no known id accounts for (by prefix, evidence or archetype names). */
+/** The `plg_` names no known id accounts for (by prefix, evidence, a
+ *  declaration or archetype names). */
 export function unknownNamespaces(
   rows: readonly UnknownNamespace[],
-  ctx: Pick<InventoryContext, 'knownIds' | 'evidence'>,
+  ctx: Pick<InventoryContext, 'knownIds' | 'evidence' | 'declarations'>,
 ): UnknownNamespace[] {
   const prefixes = ctx.knownIds.map(pluginTablePrefix);
-  const named = new Set([...ctx.evidence.values()].flatMap((ev) => [...namesOf(ev)]));
+  const named = new Set([
+    ...[...ctx.evidence.values()].flatMap((ev) => [...namesOf(ev)]),
+    ...[...(ctx.declarations?.values() ?? [])].flatMap((tables) => [...tables]),
+  ]);
   const schemas = new Set<string>();
   const roles = new Set<string>();
   for (const id of ctx.knownIds) {
@@ -173,6 +185,32 @@ export function unknownNamespaces(
   });
 }
 
+/**
+ * Evidence (e) from the stored declarations. Every stored table declaration
+ * counts, `person: none` and withdrawn ones included: for ADR 0425 (a DROP)
+ * any declaration claims its table, so failing closed is the safe side (ADR
+ * 0426 D2). The row count is not taken from here: the inventory counts the
+ * rows inside its transaction, with the purge's own predicate.
+ *
+ * `ownOnly`: only rows with a SQL ledger — a plugin's OWN evidence. A row
+ * without one (a plugin without database access, `sql_not_declared` in ADR
+ * 0426 D1) still claims its table against others but names nothing of its
+ * own.
+ */
+export function declarationEvidence(
+  stored: StoredDeclarations,
+  opts: { readonly ownOnly?: boolean } = {},
+): DeclarationIndex {
+  const index = new Map<string, Set<string>>();
+  for (const t of stored.tables) {
+    // A table in the plugin's own schema (ADR 0166) goes with that schema.
+    if (t.schemaName !== null) continue;
+    if (opts.ownOnly && t.ledger === null) continue;
+    index.set(t.pluginId, (index.get(t.pluginId) ?? new Set<string>()).add(t.table));
+  }
+  return index;
+}
+
 export function createPluginDataService(deps: PluginDataServiceDeps): PluginDataService {
   const log = deps.log ?? ((msg: string) => console.log(msg));
   const requirePool = (): Pool => {
@@ -181,10 +219,23 @@ export function createPluginDataService(deps: PluginDataServiceDeps): PluginData
     return pool;
   };
 
+  /** ADR 0426 D2 — the stored declarations; `null` when they could not be read. */
+  const readDeclarations = async (): Promise<StoredDeclarations | null> => {
+    if (!deps.personDataDeclarations) return { tables: [], paths: [] };
+    try {
+      return await deps.personDataDeclarations.list();
+    } catch (err) {
+      log(`[plugin-data] could not read the person-data declarations: ${messageOf(err)}`);
+      return null;
+    }
+  };
+
   /** S9 — every known-id source, and whether all of them could be read. */
-  const knownIds = async (): Promise<{ ids: string[]; complete: boolean }> => {
+  const knownIds = async (stored: StoredDeclarations | null): Promise<{ ids: string[]; complete: boolean }> => {
     const ids = new Set<string>(Object.keys(PLUGIN_OWNED_KERNEL_RELATIONS));
-    let complete = true;
+    for (const row of [...(stored?.tables ?? []), ...(stored?.paths ?? [])]) ids.add(row.pluginId);
+    // Unread declarations may hide a claim (evidence e): fail closed.
+    let complete = stored !== null;
     const sources: Array<[string, () => Promise<readonly string[]> | readonly string[]]> = [
       ['catalog', () => deps.catalog.list().map((e) => e.plugin.id)],
       ['installed registry', () => deps.installedRegistry.list().map((e) => e.id)],
@@ -203,9 +254,13 @@ export function createPluginDataService(deps: PluginDataServiceDeps): PluginData
   };
 
   const context = async (exactCounts = true): Promise<InventoryContext> => {
-    const known = await knownIds();
+    const stored = await readDeclarations();
+    const known = await knownIds(stored);
     return {
       evidence: await buildEvidenceIndex(deps.catalog),
+      declarations: declarationEvidence(stored ?? { tables: [], paths: [] }),
+      ownDeclarations: declarationEvidence(stored ?? { tables: [], paths: [] }, { ownOnly: true }),
+      declarationsPending: stored?.pending ?? [],
       knownIds: known.ids,
       knownIdsComplete: known.complete,
       isInstalled: (id) => deps.installedRegistry.has(id),

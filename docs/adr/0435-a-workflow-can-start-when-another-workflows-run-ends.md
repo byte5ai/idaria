@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-08
 - **Amended:** 2026-12-08, version 2 (#2669): exactly once through evaluation marks, a

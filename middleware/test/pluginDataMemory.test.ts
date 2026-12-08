@@ -160,6 +160,7 @@ describe('#2574 listing summary (S16)', () => {
       owned_rows: 4,
       kernel_tables_with_rows: 1,
       memory_trees: 1,
+      person_data_declarations: 0,
     });
   });
 });

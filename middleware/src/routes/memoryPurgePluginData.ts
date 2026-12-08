@@ -70,6 +70,16 @@ export async function planPluginLayer(
   return { values, data, memoryTargets: memory.targets, memoryPerPlugin: memory.perPlugin };
 }
 
+/** What the plan could not read or store: pending declarations, unreadable
+ *  ledgers, missing migration evidence (all warnings, never a stop). */
+function evidenceGaps(data: PluginDataPlan): Partial<MemoryPurgeCounts> {
+  return {
+    ...(data.pendingDeclarations.length > 0 ? { pluginDeclarationsPending: [...data.pendingDeclarations] } : {}),
+    ...(data.ledgerUnreadable.length > 0 ? { pluginLedgerUnreadable: [...data.ledgerUnreadable] } : {}),
+    ...(data.evidenceUnavailable ? { pluginEvidenceUnavailable: true as const } : {}),
+  };
+}
+
 /** The planned counts of the plugin layer, for the preview and the audit row. */
 export function plannedPluginCounts(plan: PluginLayerPlan | null): Partial<MemoryPurgeCounts> {
   if (!plan) return {};
@@ -82,7 +92,7 @@ export function plannedPluginCounts(plan: PluginLayerPlan | null): Partial<Memor
     pluginUnreachable: [...data.unreachable],
     pluginUndeclared: [...data.undeclared],
     ...(data.countFailures.length > 0 ? { pluginCountFailed: [...data.countFailures] } : {}),
-    ...(data.pendingDeclarations.length > 0 ? { pluginDeclarationsPending: [...data.pendingDeclarations] } : {}),
+    ...evidenceGaps(data),
     pluginFiles: data.counts
       .filter((c) => data.targets.some((t) => t.objectKeyColumn && t.table === c.table && t.pluginId === c.pluginId))
       .reduce((sum, c) => sum + (c.rows ?? 0), 0),
@@ -107,7 +117,7 @@ export function executedPluginCounts(
     pluginUnreachable: [...plan.data.unreachable],
     pluginUndeclared: [...plan.data.undeclared],
     ...(plan.data.countFailures.length > 0 ? { pluginCountFailed: [...plan.data.countFailures] } : {}),
-    ...(plan.data.pendingDeclarations.length > 0 ? { pluginDeclarationsPending: [...plan.data.pendingDeclarations] } : {}),
+    ...evidenceGaps(plan.data),
     pluginFiles: outcome.filesDeleted,
     ...(outcome.filesLeft > 0 ? { pluginFilesLeft: outcome.filesLeft } : {}),
   };
@@ -120,7 +130,9 @@ export interface PluginWarning {
     | 'plugin_free_text_not_searched'
     | 'plugin_files_left'
     | 'plugin_count_failed'
-    | 'plugin_data_declarations_pending';
+    | 'plugin_data_declarations_pending'
+    | 'plugin_ledger_unreadable'
+    | 'plugin_evidence_unavailable';
   params: Record<string, string>;
 }
 
@@ -175,6 +187,19 @@ export function pluginWarnings(counts: MemoryPurgeCounts, plan: PluginLayerPlan 
       params: { count: String(pending.length), plugins: pending.join(', ') },
     });
   }
+  // D6 is incomplete for these plugins: one unreadable ledger (a lock, a
+  // timeout, a dropped table) must not fail the erasure (D4).
+  const ledgers = counts.pluginLedgerUnreadable ?? [];
+  if (ledgers.length > 0) {
+    warnings.push({
+      code: 'plugin_ledger_unreadable',
+      params: {
+        count: String(ledgers.length),
+        plugins: ledgers.map((l) => `${l.pluginId} (SQLSTATE class ${l.sqlStateClass})`).join(', '),
+      },
+    });
+  }
+  if (counts.pluginEvidenceUnavailable === true) warnings.push({ code: 'plugin_evidence_unavailable', params: {} });
   if ((counts.pluginFilesLeft ?? 0) > 0) {
     warnings.push({ code: 'plugin_files_left', params: { count: String(counts.pluginFilesLeft ?? 0) } });
   }
@@ -192,6 +217,8 @@ export function pluginPreviewBody(counts: MemoryPurgeCounts, plan: PluginLayerPl
       undeclared: counts.pluginUndeclared ?? [],
       countFailed: counts.pluginCountFailed ?? [],
       declarationsPending: counts.pluginDeclarationsPending ?? [],
+      ledgerUnreadable: counts.pluginLedgerUnreadable ?? [],
+      evidenceUnavailable: counts.pluginEvidenceUnavailable === true,
       freeText: plan.data?.freeText ?? [],
       fileCount: counts.pluginFiles ?? 0,
       memoryPathCount: plan.memoryTargets.length,

@@ -30,7 +30,7 @@ function inventory(id: string, include: readonly string[], installed: boolean): 
     table_prefix: 'plg_acme_old_',
     installed,
     relations: [{ name: 'plg_acme_old_t', kind: 'table', rows: 2, estimated: false, evidence: 'ledger' }],
-    unattributed: [{ name: 'plg_acme_old_stray', kind: 'table', rows: 1, estimated: false, also_prefix_of: ['@acme/old-stray'] }],
+    unattributed: [{ name: 'plg_acme_old_stray', kind: 'table', rows: 1, estimated: false, also_prefix_of: ['@acme/old-stray'], evidence: null }],
     include: [...include].sort(),
   });
 }
