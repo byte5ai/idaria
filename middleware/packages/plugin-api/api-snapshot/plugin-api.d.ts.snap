@@ -633,7 +633,8 @@ export type ConversationSendOutcome =
 outcome: 'delivered';
 messageId?: string;
 cardMessageId?: string;
-} | {
+}
+| {
 outcome: 'unreachable';
 code: string;
 message: string;
@@ -4095,7 +4096,8 @@ export type TargetedSendDeliveryOutcome =
 outcome: 'delivered';
 messageId?: string;
 conversationId?: string;
-} | {
+}
+| {
 outcome: 'unreachable';
 code: string;
 message: string;
