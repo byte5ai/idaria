@@ -71,6 +71,41 @@ und ein fester, selbst geschriebener Satz, nie `err.message` oder ein
 Antwort-Body einer Fremd-API; das Original geht ins Log (`ctx.log`). Für
 Kanal-Plugins ist das Vertrag (ADR 0406).
 
+## Remote-MCP-Dienste
+ADR-0418: Ein Plugin, das Tools eines MCP-Servers
+aus dem kuratierten Hub-Katalog ruft, deklariert sie im Manifest (braucht
+`permissions.mcp`):
+
+```yaml
+permissions:
+  mcp: true
+mcp_dependencies:
+  - catalog_id: pleo
+    tools: [pleo_search_company_expenses, pleo_get_employees]
+```
+
+`mcp_dependencies` nennt die Katalog-Dienste und die exakten Tool-Namen, die
+das Plugin ruft. Es gewährt selbst nichts: der Operator vergibt eine Tool-Liste
+auf der Zustimmungsfläche des Plugins (`PUT /api/v1/admin/runtime/installed/:id/grants`,
+`mcp_tools`), nie mehr als deklariert. Auf einem Server, der Plugins vorbehalten
+ist (`plugin_only`), ist die Deklaration Pflicht; jedes nicht gelistete Tool wird
+abgelehnt (fail closed). Ein Update, das ein Tool streicht, entzieht dessen Grant.
+
+Welchen verbundenen Server das Plugin nutzt, wählt der Operator über ein
+Setup-Feld vom Typ `mcp_server` (auch das gewährt nichts):
+
+```yaml
+setup:
+  fields:
+    - key: expenses_server
+      type: mcp_server
+      catalog_id: pleo   # nur Server, die aus diesem Katalog-Eintrag entstanden sind
+      label: { en: "Expense server", de: "Spesen-Server" }
+```
+
+Beim Speichern lehnt der Kernel ab mit `mcp_server_unavailable`,
+`mcp_server_not_found` oder `mcp_server_catalog_mismatch`.
+
 ## Kernel-Services und Speicher
 
 Ein Tool-Plugin braucht selten Kernel-Services. Wenn doch, gelten dieselben
@@ -89,5 +124,24 @@ Grenzen wie für `integration` (dort ausführlicher):
   Laufzeit. In `onMigrate` gilt kein Grant: der Hook läuft beim Update, bevor
   der Operator die neue Version bestätigt hat, und ein Kernel-Tool wird dort
   abgelehnt.
+- **Zugriffsbereiche (ADR-0424), noch nicht verwenden:** der Vertrag steht in
+  `@idaria/plugin-api` 1.126.0, der Kernel prüft Scopes aber noch nicht und
+  lehnt eine Registrierung mit `scope` bzw. `accessScope` ab (die Aktivierung
+  scheitert). Sobald der Kernel sie prüft: Daten nur für einen Teil der
+  Organisation bekommen einen Scope in `permissions.access_scopes` (`id`,
+  `label`, `reason`); Route `ctx.routes.register(prefix, router, { auth, scope })`
+  (`session`, `teams-sso`), feiner im Handler mit `requireRouteScope(req, id)`
+  bzw. `routeScopeGuard(id)`; Tool `ctx.tools.register(spec, handler,
+  { accessScope })`. Nur registrieren, wenn `ctx.accessScopes` vorhanden ist.
+  Wer Zugriff bekommt, bindet der Betreiber; das Plugin nennt nie Personen.
+  Administratoren halten jeden Scope. In einem unbeaufsichtigten Lauf
+  (Routine, Trigger, Workflow, API-Key) muss der Urheber des Laufs den Scope
+  halten; ein Tool, dessen Daten dort nie fließen dürfen, fragt
+  `ctx.accessScopes.turnAudienceHolds(id)` und bricht bei `by: 'originator'` ab.
+  Das Ergebnis behält den Scope als Diskretions-Label; danach lässt der
+  Kernel im selben Turn nur noch Tools mit demselben Scope und Systeme mit
+  deklarierter Leserschaft zu. Ein Scope-Tool arbeitet im eigenen Backend und
+  versendet nichts auf eigenem Weg (Mail, Webhook): Versand an Personen läuft
+  über die Sende-Dienste des Kernels.
 - **Recall- und Kurationsdienste (ADR-0257)** sind kernel-only;
   `entityRefBus` erlaubt nur `publish`.

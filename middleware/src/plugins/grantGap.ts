@@ -5,6 +5,7 @@ import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelC
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
 import type { PluginCatalog } from './manifestLoader.js';
+import { mcpToolGap, type PluginMcpToolGrantStore } from './pluginMcpToolGrants.js';
 
 /**
  * Epic #470 C16 (issue #825) — the ONE derivation of "what did the manifest ask
@@ -42,6 +43,8 @@ export interface GrantGapDeps {
   sqlGrantStore?: PluginSqlGrantStore;
   /** ADR-0407 — operator grants of kernel capabilities without an agent. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** ADR-0418 — plugin MCP grants with a tool list. */
+  mcpToolGrantStore?: PluginMcpToolGrantStore;
 }
 
 /** Everything the consent surfaces read, resolved once. */
@@ -130,6 +133,10 @@ export async function readGrantGap(
       missing.push({ kind: 'kernel_capability', capability });
     }
   }
+  // ADR-0418 — declared MCP tools without an operator grant.
+  missing.push(
+    ...(await mcpToolGap(deps.mcpToolGrantStore, id, deps.catalog?.get(id)?.plugin.mcp_dependencies ?? [])),
+  );
 
   return {
     declaredSql,

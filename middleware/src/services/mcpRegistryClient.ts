@@ -194,6 +194,12 @@ function pickRemoteCandidate(remotes: readonly unknown[]): RemoteCandidate | nul
   );
 }
 
+/** ADR-0418 — the curated catalog (`mcpCuratedCatalog.ts`) vets its entries'
+ *  remotes with the same untrusted-remote rule as a registry browse. */
+export function normalizeMcpCatalogServer(raw: Record<string, unknown>): McpCatalogEntry | null {
+  return normalizeEntry(raw);
+}
+
 function normalizeEntry(raw: Record<string, unknown>): McpCatalogEntry | null {
   // Official API wraps the server.json under `server`; accept both.
   const server = (raw['server'] ?? raw) as Record<string, unknown>;

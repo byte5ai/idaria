@@ -76,6 +76,16 @@ export function liveStatus(
   return resolveStatus(base, candidate.fingerprint, configCoverage(rawConfig, candidate), decision);
 }
 
+/** Rated personal (ADR 0430): `personal`, or a revoked auto-approval of a
+ *  field that is personal now — the fields only an override releases. */
+export function isRatedPersonal(
+  status: FieldStatus,
+  candidate: FieldCandidate,
+  verdicts: ReadonlyMap<string, ModelVerdictSummary>,
+): boolean {
+  return status === 'personal' || (status === 'auto_revoked' && baseOf(candidate, verdicts).status === 'personal');
+}
+
 /** A stored candidate as the auto-approval planner sees it (dry run). */
 export function subjectOf(
   candidate: FieldCandidate,

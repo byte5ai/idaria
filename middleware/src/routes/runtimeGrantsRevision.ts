@@ -30,6 +30,8 @@ export interface RevisionedGrants {
   readonly kernel_capabilities?: readonly string[];
   /** ADR-0420 — the direct-message policy on record (snake_case view). */
   readonly direct_messages?: unknown;
+  /** ADR-0418 — MCP grants with a tool list. */
+  readonly mcp_tools?: readonly { readonly server_id: string; readonly tools: readonly string[] }[];
 }
 
 const REVISION_LENGTH = 16;
@@ -47,6 +49,15 @@ export function grantsRevision(snapshot: RevisionedGrants): string {
     // Absent keeps the canonical form (and so the revision) of plugins
     // without a direct-message grant as it was.
     ...(snapshot.direct_messages !== undefined ? { direct_messages: snapshot.direct_messages } : {}),
+    // Only when present, so the revision of a plugin without MCP grants is
+    // the one it had before ADR-0418.
+    ...((snapshot.mcp_tools ?? []).length > 0
+      ? {
+          mcp_tools: [...(snapshot.mcp_tools ?? [])]
+            .map((g) => ({ server_id: g.server_id, tools: [...g.tools].sort() }))
+            .sort((a, b) => a.server_id.localeCompare(b.server_id)),
+        }
+      : {}),
   });
   return createHash('sha256').update(canonical, 'utf8').digest('hex').slice(0, REVISION_LENGTH);
 }

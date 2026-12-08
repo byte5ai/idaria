@@ -35,7 +35,11 @@ describe('#1556 field classification store against a real Postgres', { skip: !pg
     await bootstrap.query(`CREATE SCHEMA ${SCHEMA}`);
     await bootstrap.end();
     pool = new Pool({ connectionString: PG_URL, max: 2, options: `-c search_path=${SCHEMA},public` });
-    for (const file of ['0065_privacy_field_classification.sql', '0066_privacy_field_auto_approve.sql']) {
+    for (const file of [
+      '0065_privacy_field_classification.sql',
+      '0066_privacy_field_auto_approve.sql',
+      '0146_privacy_field_decision_basis.sql',
+    ]) {
       const sql = await readFile(resolve(MIGRATIONS_DIR, file), 'utf8');
       await pool.query(sql);
       await pool.query(sql);
@@ -286,5 +290,30 @@ describe('#1556 field classification store against a real Postgres', { skip: !pg
     assert.equal((await store.get(row.id))?.decision?.action, 'reject');
     // Without an expectation: unconditional, as before.
     assert.equal(await store.saveDecision(row.id, null, 'suggested'), true);
+  });
+
+  it('0146: a confirm keeps its basis (ADR 0430); other decisions carry none', async () => {
+    await store.upsertObservation({
+      toolName: 'crm_write',
+      scope: '-',
+      fieldPath: 'code',
+      valueShape: 'text',
+      seenCount: 1,
+      firstSeenAt: '2026-12-08T08:00:00.000Z',
+      lastSeenAt: '2026-12-08T08:00:00.000Z',
+    });
+    const row = (await store.list({ toolName: 'crm_write' }))[0];
+    assert.ok(row);
+    const confirm = { action: 'confirm' as const, fingerprint: row.fingerprint, byId: null, byEmail: 'admin@example.com' };
+    await store.saveDecision(row.id, { ...confirm, at: '2026-12-08T09:00:00.000Z', basis: 'plugin_declared' }, 'confirmed');
+    assert.equal((await store.get(row.id))?.decision?.basis, 'plugin_declared');
+    await store.saveDecision(row.id, { ...confirm, at: '2026-12-08T09:01:00.000Z', basis: 'operator_override' }, 'confirmed');
+    assert.equal((await store.get(row.id))?.decision?.basis, 'operator_override');
+    await store.saveDecision(row.id, { ...confirm, at: '2026-12-08T09:02:00.000Z' }, 'confirmed');
+    assert.equal((await store.get(row.id))?.decision?.basis, null);
+    await assert.rejects(
+      pool.query(`UPDATE privacy_field_candidates SET decision_basis = 'plugin_says_so' WHERE id = $1`, [row.id]),
+      /decision_basis_check/,
+    );
   });
 });
