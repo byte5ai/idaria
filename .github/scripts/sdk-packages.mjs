@@ -170,6 +170,15 @@ export function interpretView({ status, stdout, stderr }, spec) {
   throw new Error(`npm view ${spec} failed (exit ${status}): ${stderr.trim() || stdout.trim()}`);
 }
 
+/**
+ * True when `npm publish` failed because the version is already there or staged:
+ * npm answers a second publish of one version with E409 ("Cannot publish over
+ * previously staged version") before `npm view` shows it (ADR 0405).
+ */
+export function isVersionConflict({ stdout = '', stderr = '' }) {
+  return /\bE409\b|cannot publish over (the )?previously (published|staged) version/i.test(`${stdout}\n${stderr}`);
+}
+
 /** -1, 0 or 1 for two plain x.y.z versions. */
 export function compareVersions(a, b) {
   const pa = a.split('.').map(Number);
@@ -345,9 +354,17 @@ function main(argv) {
       console.log(`publishing ${name}@${version} (dist-tag ${tag})`);
       const result = npm(
         ['publish', path.join(out, file), '--access', 'public', '--provenance', '--tag', tag, '--ignore-scripts'],
-        { stdio: 'inherit' },
+        { stdio: ['inherit', 'inherit', 'pipe'] },
       );
+      if (result.stderr) process.stderr.write(result.stderr);
       if (result.status === 0) continue;
+      // E409: the same version was published or staged by a parallel release
+      // run, and `npm view` may not show it yet. Skip it, loudly; any other
+      // publish error still fails the job below.
+      if (isVersionConflict(result)) {
+        console.log(`= ${name}@${version} already on npm, skipping (npm answered E409 to the publish)`);
+        continue;
+      }
       // Releases build in parallel (ADR 0370): a second run of the same version
       // may have published it a moment ago. The content check of `pack` and of
       // CI guarantees that a version has one content, so that counts as done.
