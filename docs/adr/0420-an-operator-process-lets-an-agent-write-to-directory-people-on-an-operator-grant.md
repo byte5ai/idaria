@@ -157,7 +157,10 @@ A dry run (`dryRun: true`) makes checks 1–6, sends nothing, counts nothing, an
 closed union (`OperatorDirectSendDeferralCode`, `…RefusalCode`, `…UnreachableCode`). `send`
 never throws for one of them. The codes are what a workflow's run view and a plugin's register
 show per person ("not reachable: app not installed"), so adding one is a change of the
-contract, and a provider code the kernel does not know is reported as `channel_error`.
+contract, and a provider code the kernel does not know is reported as `channel_error`. The
+`message` beside a code is the kernel's own sentence or the channel plugin's bounded one
+([ADR-0406](0406-a-channel-plugin-reports-a-failure-as-a-code-and-a-fixed-sentence.md)), never
+platform text.
 
 `delivered.messageId` is the id a reply of the person carries as `replyToMessageId`
 ([ADR-0030](0030-kernel-bounds-closing-scopes-and-the-deadline-wait.md), ADR-0415), which is
