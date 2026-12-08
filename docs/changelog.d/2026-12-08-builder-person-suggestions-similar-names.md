@@ -13,3 +13,7 @@ the whole name (per word, in any order), marked `similar`. The turn answers with
 the history. Each query is searched once per turn and counts against the operator's `/people`
 rate limit. Nothing is applied without the operator's choice. The turn route accepts an optional
 `locale` for the question. No migration, no new environment variable.
+
+The same change replaces a real employee's name in code comments, a builder prompt example and test
+fixtures with fictional ones; `@idaria/channel-sdk` 0.3.30 carries the corrected comments (no type
+or behaviour change).
