@@ -2387,6 +2387,22 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   Known gap: in shadow mode and without a re-entry ledger the pass's turn row is written before
   the verification, so a label the verification adds does not reach that row; the verdict
   there produces no output. The record for this kernel call after the turn is ADR-0439.
+- **Personnel data in Odoo has one way out (ADR-0440).** `@idaria/integration-odoo`
+  serves HR records and payroll to `@idaria/agent-odoo-hr` only, which serves them behind
+  `hr.records`. Its generic read tools, the accounting and CRM toolkits, the entity sync and
+  `odoo.client` for every other plugin and for the kernel (a read-only facade) do not. The
+  accounting scope leaves out payroll accounts and journals (named by the operator in the
+  plugin's setup and always recognised by name as well; a notice on the plugin page while no
+  codes are set), every journal entry on them with its lines and payments, private employee
+  contacts (Odoo 16 and older), every entry in a bank or cash journal that names an employee's
+  work contact (payments to and from employees; the contact itself stays readable, for
+  example as a customer), timesheet lines that name an employee, and totals Odoo computes
+  over all journal items of a partner or cost centre. So accounting figures read through an
+  agent are figures without payroll. Requests are accepted only in known, checked forms; a
+  reference to another record is judged by the model it leads to, and a record outside the
+  scope is named by identifier and name only; whatever cannot be established is refused.
+  Countries, states and currencies stay readable. This is the integration's rule, with no
+  kernel mechanism behind it. The accepted limits are in ADR-0440.
 - **Residual limit (ADR-0411).** The turn's label set lives in the turn scope, not in the
   kernel's record of the agent turn. Through the published service, kernel code, bundled
   modules and channel plugins open a turn scope; other installed plugins do not. Moving the
