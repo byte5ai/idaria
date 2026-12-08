@@ -86,6 +86,7 @@ Chosen: **E1a**, **E2a**, **E3a**.
 | `action_refused` | the call did not go out or was not allowed (MCP `blocked`, `input_required`; server missing, disabled, not service-delegated, denied by the scan policy; no action registered under the id) | `refused` |
 | `action_tool_error` | the service answered with an error (MCP `tool_error`) | `service` |
 | `action_plugin_error` | a plugin's action threw without naming a cause | `plugin` |
+| `action_result_invalid` | an action's result does not match its declared shape (ADR-0417) | `plugin` |
 | `start_failed` | a scheduled start failed before a run existed | `workflow` |
 
 - **Typed at the source.** The MCP action throws `McpActionError` with the call's status; an
@@ -123,9 +124,12 @@ Chosen: **E1a**, **E2a**, **E3a**.
     a URL or a credential.
   - The original goes to the server log only.
   - The redaction recognises secrets, not personal data, so an operator-facing message can
-    still name a person. Run error messages and incident messages are therefore covered by the
-    user purge ([ADR-0186](0186-user-purge-erases-one-person.md)), and a resolved incident is
-    deleted 90 days after it was resolved.
+    still name a person. A resolved incident is deleted 90 days after it was resolved.
+    **Follow-up:** run error messages and incident messages join the user purge
+    ([ADR-0186](0186-user-purge-erases-one-person.md)) through a knowledge-graph method that
+    names a person's name, e-mail and channel ids, so the purge can find them in free text.
+    Until then the kernel's sentence in the run context, the ADR-0406 bound on a plugin's
+    sentence and the 90 days limit the risk.
 
 ### A throwing action takes the step's fallback
 

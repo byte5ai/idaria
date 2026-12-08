@@ -196,6 +196,19 @@ export class ConductorIncidentStore {
     return r.rows[0] ? toIncident(r.rows[0]) : null;
   }
 
+  /**
+   * ADR 0419 — delete incidents resolved more than `days` ago. An open
+   * incident is never deleted, however old. Returns the number removed.
+   */
+  async deleteResolvedOlderThan(days: number): Promise<number> {
+    const r = await this.pool.query(
+      `DELETE FROM conductor_workflow_incidents
+        WHERE resolved_at IS NOT NULL AND resolved_at < now() - make_interval(days => $1::int)`,
+      [days],
+    );
+    return r.rowCount ?? 0;
+  }
+
   /** Every open incident of a library workflow, newest failure first. */
   async listOpen(): Promise<ConductorWorkflowIncident[]> {
     const r = await this.pool.query<IncidentRow>(`${SELECT_OPEN} ORDER BY i.last_failed_at DESC`);
@@ -243,4 +256,34 @@ export interface StepFailure {
   stepId: string;
   actionId: string | null;
   error: ConductorRunError;
+}
+
+/** ADR 0419 — how long a resolved incident is kept. */
+export const RESOLVED_INCIDENT_RETENTION_DAYS = 90;
+
+/**
+ * Sweep resolved incidents past {@link RESOLVED_INCIDENT_RETENTION_DAYS}, at
+ * start and every `intervalMs` (default 6 h, like the webhook retention).
+ * A failed sweep is logged and tried again on the next tick.
+ */
+export function startIncidentRetention(opts: {
+  store: Pick<ConductorIncidentStore, 'deleteResolvedOlderThan'>;
+  days?: number;
+  intervalMs?: number;
+  log?: (msg: string) => void;
+}): { stop: () => void } {
+  const days = opts.days ?? RESOLVED_INCIDENT_RETENTION_DAYS;
+  const log = opts.log ?? ((): void => undefined);
+  const tick = async (): Promise<void> => {
+    try {
+      const deleted = await opts.store.deleteResolvedOlderThan(days);
+      if (deleted > 0) log(`[conductor] incident retention deleted ${String(deleted)} resolved incident(s) past ${String(days)}d`);
+    } catch (err) {
+      log(`[conductor] incident retention sweep failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  const timer = setInterval(() => void tick(), opts.intervalMs ?? 6 * 60 * 60 * 1000);
+  if (typeof timer.unref === 'function') timer.unref();
+  void tick();
+  return { stop: () => clearInterval(timer) };
 }

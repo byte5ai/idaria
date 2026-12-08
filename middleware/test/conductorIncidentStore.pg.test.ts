@@ -194,6 +194,18 @@ describe('ConductorIncidentStore (pg)', { skip: !pgAvailable }, () => {
     assert.equal(open?.mcpServerId, '2f1c7a10-0000-4000-8000-000000000001');
   });
 
+  it('deletes resolved incidents past the retention, never open ones', async () => {
+    const wf = await newWorkflow();
+    await store.recordFailure({ workflowId: wf.id, runId: randomUUID(), triggerKind: 'cron', error: auth, failedAt: new Date('2025-01-01T00:00:00Z') });
+    await store.resolve(wf.id, randomUUID(), new Date('2025-01-02T00:00:00Z'));
+    await pool.query(`UPDATE conductor_workflow_incidents SET resolved_at = now() - interval '91 days' WHERE workflow_id = $1`, [wf.id]);
+    const open = await newWorkflow();
+    await store.recordFailure({ workflowId: open.id, runId: randomUUID(), triggerKind: 'cron', error: auth, failedAt: new Date('2025-01-01T00:00:00Z') });
+    assert.ok((await store.deleteResolvedOlderThan(90)) >= 1);
+    const left = await pool.query(`SELECT count(*)::int AS n FROM conductor_workflow_incidents WHERE workflow_id = ANY($1::uuid[])`, [[wf.id, open.id]]);
+    assert.equal(left.rows[0]?.n, 1, 'the old open incident stays');
+  });
+
   it('removes incidents with a physically deleted workflow', async () => {
     const wf = await newWorkflow();
     await store.recordFailure({ workflowId: wf.id, runId: null, triggerKind: 'cron', error: auth, failedAt: new Date() });

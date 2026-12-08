@@ -15,6 +15,7 @@ import {
   runError,
   runErrorCategory,
   runErrorFromThrow,
+  runErrorSentence,
   stepNotInGraphError,
   timerMisconfiguredError,
   type ActionKind,
@@ -1012,13 +1013,13 @@ function actionKindOf(actionId: string | undefined): ActionKind {
 
 /**
  * ADR 0419 — the result a failed action leaves in `ctx.steps.<id>` when its
- * fallback runs: the cause in the same redacted form the step row stores, so an
- * error path can branch on `error.category` (e.g. tell the operator to sign in
- * again) without reading text.
+ * fallback runs: code, category and the KERNEL's fixed sentence for the code,
+ * never the service's or the plugin's text (the context reaches later agent
+ * steps). The step row keeps the redacted message for the operator.
  */
 function actionFailureResult(cause: ConductorRunError): JsonObject {
   return {
     ok: false,
-    error: { code: cause.code, category: runErrorCategory(cause.code), message: cause.message },
+    error: { code: cause.code, category: runErrorCategory(cause.code), message: runErrorSentence(cause.code) },
   };
 }

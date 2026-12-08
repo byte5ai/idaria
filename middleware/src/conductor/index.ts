@@ -29,7 +29,7 @@ import { ConductorAwaitWorker } from './awaitWorker.js';
 import type { ProactiveSenderLike } from './awaitWorker.js';
 import { ConductorRunResumeWorker } from './runResumeWorker.js';
 import { ConductorScheduleWorker } from './scheduleWorker.js';
-import { ConductorIncidentStore } from './incidentStore.js';
+import { ConductorIncidentStore, startIncidentRetention } from './incidentStore.js';
 import { ConductorIncidentRecorder } from './incidentRecorder.js';
 import { ConductorEventRouter } from './eventRouter.js';
 import { RealStepEffects } from './realStepEffects.js';
@@ -379,6 +379,8 @@ export async function wireConductor(deps: {
   // ADR 0419 — unattended runs that failed open a workflow incident the operator UI shows.
   const incidentStore = new ConductorIncidentStore(deps.pool);
   const incidentRecorder = new ConductorIncidentRecorder({ incidentStore, workflowStore, log });
+  // ADR 0419 — resolved incidents are deleted 90 days after they were resolved.
+  startIncidentRetention({ store: incidentStore, log });
   const channelBindingStore = new ConductorChannelBindingStore(deps.pool);
 
   // Issue #437 — webhooks. Built before the executor so `notifyRunEnded` can dispatch

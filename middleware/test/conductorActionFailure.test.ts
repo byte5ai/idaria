@@ -11,6 +11,7 @@ import {
   actionRunError,
   asRunErrorCode,
   runErrorCategory,
+  runErrorSentence,
   startFailedError,
   type ConductorRunError,
   type ConductorRunErrorCode,
@@ -18,6 +19,7 @@ import {
 import { createMcpActionInvoker, McpActionError } from '../src/conductor/mcpActionInvoker.js';
 import { ActionUnavailableError } from '../src/conductor/realStepEffects.js';
 import { ConductorIncidentRecorder } from '../src/conductor/incidentRecorder.js';
+import { startIncidentRetention } from '../src/conductor/incidentStore.js';
 import type { ConductorIncidentStore, ConductorWorkflowIncident, IncidentFailureInput } from '../src/conductor/incidentStore.js';
 import type { ConductorRun } from '../src/conductor/runStore.js';
 import type { ConductorSchedule } from '../src/conductor/scheduleStore.js';
@@ -72,6 +74,31 @@ describe('actionRunError — the cause of a failed action is typed (ADR 0419)', 
     assert.equal(actionRunError(typed('refused'), 'plugin').code, 'action_refused');
     assert.equal(actionRunError(typed('tool_error'), 'plugin').code, 'action_tool_error');
     assert.equal(actionRunError(typed('something_new'), 'plugin').code, 'action_plugin_error');
+  });
+
+  it("bounds a ConductorActionError sentence like a channel plugin's (ADR 0406)", () => {
+    const typed = (message: string) => Object.assign(new Error(message), { name: 'ConductorActionError', code: 'auth_required' });
+    const plain = actionRunError(typed('Pleo sign-in expired; connect the server again.'), 'plugin');
+    assert.equal(plain.message, 'Pleo sign-in expired; connect the server again.', 'no class prefix, no rewrite');
+    assert.equal(plain.detail?.pluginCode, 'auth_required');
+    const url = actionRunError(typed('GET https://api.pleo.io/v1/expenses?token=abc failed'), 'plugin');
+    assert.equal(url.message, runErrorSentence('action_auth_required'));
+    const stack = actionRunError(typed('TypeError: x is undefined\n    at fn (/app/x.js:1:1)'), 'plugin');
+    assert.equal(stack.message, runErrorSentence('action_auth_required'));
+    const long = actionRunError(typed('a'.repeat(400)), 'plugin');
+    assert.equal(long.message?.length, 300);
+  });
+
+  it('never fails on a thrown value whose fields throw', () => {
+    const hostile = new Error('x');
+    Object.defineProperty(hostile, 'name', { get() { throw new Error('getter'); } });
+    assert.equal(actionRunError(hostile, 'plugin').code, 'action_plugin_error');
+  });
+
+  it('keeps action_result_invalid (ADR 0417) for a result that fails its shape', () => {
+    const err = Object.assign(new Error('result.counts missing'), { name: 'ActionResultInvalidError' });
+    assert.equal(actionRunError(err, 'plugin').code, 'action_result_invalid');
+    assert.equal(runErrorCategory('action_result_invalid'), 'plugin');
   });
 
   it('types an action the host cannot run as refused', () => {
@@ -230,6 +257,9 @@ describe('ConductorRunExecutor — a failed action takes its fallback (ADR 0419)
     assert.equal(result.ok, false);
     assert.deepEqual((result.error as JsonObject).code, 'action_auth_required');
     assert.deepEqual((result.error as JsonObject).category, 'auth');
+    // The context carries the kernel's sentence, never the service's text (ADR 0419).
+    assert.equal((result.error as JsonObject).message, runErrorSentence('action_auth_required'));
+    assert.match(String(failed.error?.message), /auth_required/, 'the step row keeps the redacted message');
 
     assert.deepEqual(ranActions, ['fetch', 'alert'], 'the error path ran, the happy path did not');
     assert.equal(run.status, 'completed');
@@ -440,5 +470,21 @@ describe('incident routes (ADR 0419)', () => {
 
   it("reserves the 'incidents' slug", () => {
     assert.equal(reservedWorkflowSlugCode('incidents'), 'conductor.reserved_slug');
+  });
+});
+
+describe('incident retention (ADR 0419)', () => {
+  it('sweeps resolved incidents past 90 days and logs failures', async () => {
+    const asked: number[] = [];
+    const lines: string[] = [];
+    const handle = startIncidentRetention({
+      store: { deleteResolvedOlderThan: async (days: number) => { asked.push(days); return 2; } },
+      log: (l) => lines.push(l),
+      intervalMs: 3_600_000,
+    });
+    await new Promise((r) => setImmediate(r));
+    handle.stop();
+    assert.deepEqual(asked, [90]);
+    assert.match(lines[0] ?? '', /deleted 2 resolved incident/);
   });
 });

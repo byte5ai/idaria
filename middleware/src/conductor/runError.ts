@@ -1,9 +1,11 @@
 import { isChatTurnError } from '@idaria/channel-sdk';
 import type { JsonObject, StuckCode } from '@idaria/conductor-core';
+import { conductorActionErrorCode, type ConductorActionErrorCode } from '@idaria/plugin-api';
 import { turnFailureDetail } from '@idaria/orchestrator';
 
 import { redactSecrets } from '../services/secretRedaction.js';
 import { redactProviderInternals } from '../services/providerInternalsRedaction.js';
+import { looksLikeForeignFailureText } from '../channels/channelErrorText.js';
 
 /**
  * #1699 — why a run (or a recovered step) did not complete normally.
@@ -51,6 +53,9 @@ export type ConductorRunErrorCode =
   | 'action_tool_error'
   /** A plugin's deterministic action threw. */
   | 'action_plugin_error'
+  /** An action returned a result that does not match its declared shape
+   *  (ADR 0417, `ActionResultInvalidError`). */
+  | 'action_result_invalid'
   /** A scheduled start failed before a run existed (no published version, a database error). */
   | 'start_failed';
 
@@ -82,6 +87,7 @@ const RUN_ERROR_CODES: Record<ConductorRunErrorCode, true> = {
   action_refused: true,
   action_tool_error: true,
   action_plugin_error: true,
+  action_result_invalid: true,
   // scheduler (ADR 0419)
   start_failed: true,
 };
@@ -134,6 +140,7 @@ const RUN_ERROR_CATEGORIES: Record<ConductorRunErrorCode, ConductorRunErrorCateg
   action_refused: 'refused',
   action_tool_error: 'service',
   action_plugin_error: 'plugin',
+  action_result_invalid: 'plugin',
   start_failed: 'workflow',
 };
 
@@ -244,9 +251,13 @@ export function startFailedError(err: unknown, detail?: JsonObject): ConductorRu
  * executor must not import (same reason `StepTimeoutError` is told apart by name).
  */
 function mcpActionStatus(err: unknown): string | null {
-  if (!(err instanceof Error) || err.name !== 'McpActionError') return null;
-  const status = (err as Error & { mcpStatus?: unknown }).mcpStatus;
-  return typeof status === 'string' ? status : null;
+  try {
+    if (!(err instanceof Error) || err.name !== 'McpActionError') return null;
+    const status = (err as Error & { mcpStatus?: unknown }).mcpStatus;
+    return typeof status === 'string' ? status : null;
+  } catch {
+    return null;
+  }
 }
 
 const MCP_STATUS_CODES: Readonly<Record<string, ConductorRunErrorCode>> = {
@@ -259,24 +270,34 @@ const MCP_STATUS_CODES: Readonly<Record<string, ConductorRunErrorCode>> = {
   refused: 'action_refused',
 };
 
-/**
- * ADR 0419 — a plugin action may say why it failed by throwing plugin-api's
- * `ConductorActionError` (`code`: `auth_required`, `unreachable`, `refused`,
- * `tool_error`). Read structurally by `name` and `code`, like the MCP status:
- * the class lives in the plugin's own copy of plugin-api.
- */
-function pluginActionCode(err: unknown): ConductorRunErrorCode | null {
-  if (!(err instanceof Error) || err.name !== 'ConductorActionError') return null;
-  const code = (err as Error & { code?: unknown }).code;
-  return typeof code === 'string' ? (PLUGIN_ACTION_CODES[code] ?? null) : null;
-}
-
-const PLUGIN_ACTION_CODES: Readonly<Record<string, ConductorRunErrorCode>> = {
+const PLUGIN_ACTION_CODES: Readonly<Record<ConductorActionErrorCode, ConductorRunErrorCode>> = {
   auth_required: 'action_auth_required',
   unreachable: 'action_unreachable',
   refused: 'action_refused',
   tool_error: 'action_tool_error',
 };
+
+/** Longest `ConductorActionError` sentence the kernel stores (ADR 0406's bound). */
+export const PLUGIN_ACTION_MESSAGE_MAX = 300;
+
+/**
+ * ADR 0419 / ADR 0406 — a plugin's `ConductorActionError` sentence as the
+ * kernel stores it on the step row and the incident: one line, cut, and
+ * replaced by the kernel's sentence for the code when it looks like foreign
+ * text (an exception, a URL, a credential, an HTML page). Credentials are
+ * redacted first in any case.
+ */
+function boundPluginActionMessage(err: unknown, code: ConductorRunErrorCode): string {
+  let raw: string;
+  try {
+    raw = err instanceof Error ? err.message : '';
+  } catch {
+    raw = '';
+  }
+  const line = redactRunErrorMessage(raw);
+  if (line === '' || looksLikeForeignFailureText(raw)) return runErrorSentence(code);
+  return line.length <= PLUGIN_ACTION_MESSAGE_MAX ? line : `${line.slice(0, PLUGIN_ACTION_MESSAGE_MAX - 1)}…`;
+}
 
 /** Where an action id points; decides the code of a throw that carries no type. */
 export type ActionKind = 'mcp' | 'webhook' | 'plugin';
@@ -292,12 +313,31 @@ export type ActionKind = 'mcp' | 'webhook' | 'plugin';
  * oversized body, a transport error — ADR 0125) keeps `effect_threw`.
  */
 export function actionRunError(err: unknown, kind: ActionKind, detail?: JsonObject): ConductorRunError {
+  // The thrown value may be a plugin's object with throwing getters: reading
+  // it must never fail the executor's error path.
+  try {
+    return classifyActionThrow(err, kind, detail);
+  } catch {
+    const code: ConductorRunErrorCode =
+      kind === 'plugin' ? 'action_plugin_error' : kind === 'mcp' ? 'action_unreachable' : 'effect_threw';
+    return runError(code, 'the action threw a value that could not be read', detail);
+  }
+}
+
+function classifyActionThrow(err: unknown, kind: ActionKind, detail?: JsonObject): ConductorRunError {
   const base = runErrorFromThrow(err, detail);
   if (base.code === 'step_timeout') return base;
   const status = mcpActionStatus(err);
   const mcpCode = status !== null ? MCP_STATUS_CODES[status] : undefined;
   const unavailable = err instanceof Error && err.name === 'ActionUnavailableError';
-  const pluginCode = kind === 'plugin' ? pluginActionCode(err) : null;
+  // ADR 0417 — a result that fails its declared shape keeps its own code.
+  if (err instanceof Error && err.name === 'ActionResultInvalidError') {
+    return { ...base, code: 'action_result_invalid' };
+  }
+  // Read by `name`/`code` inside a `try` (plugin-api): the thrown value is the
+  // plugin's object, and reading it must never fail this error path.
+  const pluginActionCode = kind === 'plugin' ? conductorActionErrorCode(err) : undefined;
+  const pluginCode = pluginActionCode ? PLUGIN_ACTION_CODES[pluginActionCode] : undefined;
   const code: ConductorRunErrorCode | undefined = mcpCode
     ?? pluginCode
     ?? (unavailable ? 'action_refused' : undefined)
@@ -306,8 +346,50 @@ export function actionRunError(err: unknown, kind: ActionKind, detail?: JsonObje
   return {
     ...base,
     code,
-    detail: { ...(base.detail ?? {}), ...(status !== null ? { mcpStatus: status } : {}) },
+    // A plugin's own sentence is bounded like a channel plugin's (ADR 0406);
+    // every other message stays redacted and truncated by `runError`.
+    ...(pluginCode ? { message: boundPluginActionMessage(err, code) } : {}),
+    detail: {
+      ...(base.detail ?? {}),
+      ...(status !== null ? { mcpStatus: status } : {}),
+      ...(pluginActionCode ? { pluginCode: pluginActionCode } : {}),
+    },
   };
+}
+
+/**
+ * ADR 0419 — the kernel's own sentence for every cause. This, and never the
+ * service's or the plugin's text, is what the RUN CONTEXT carries
+ * (`steps.<id>.error.message`): the context flows into later agent steps and,
+ * through templates, to people. An exhaustive record, so a new code needs its
+ * sentence before it builds.
+ */
+const RUN_ERROR_SENTENCES: Record<ConductorRunErrorCode, string> = {
+  unknown_step: 'The workflow named a step it does not contain.',
+  postcondition_unmet_no_fallback: "The step's result did not meet its condition and the step has no fallback.",
+  no_transition_no_fallback: 'No transition matched and the step has no fallback.',
+  ambiguous_guards: 'More than one transition matched.',
+  fallback_transition_missing: "The step's fallback transition does not exist.",
+  approval_rejected_no_transition: 'The approval was rejected and no transition handles a rejection.',
+  step_not_in_graph: 'The run points at a step the published workflow does not contain.',
+  timer_misconfigured: 'The timer step has no valid duration or no on-expiry transition.',
+  no_role_holder: 'Nobody holds the role this step asks.',
+  await_timed_out: 'Nobody answered before the deadline.',
+  effect_threw: 'The step failed.',
+  step_timeout: 'The step took longer than its time budget.',
+  resume_no_current_step: 'The run could not be resumed.',
+  max_steps_exceeded: 'The run exceeded its step budget.',
+  action_auth_required: 'The service needs a new sign-in.',
+  action_unreachable: 'The service did not answer.',
+  action_refused: 'The call was refused before it reached the service.',
+  action_tool_error: 'The service answered with an error.',
+  action_plugin_error: 'The plugin action failed.',
+  action_result_invalid: 'The action returned a result that does not match its declared shape.',
+  start_failed: 'The scheduled start failed.',
+};
+
+export function runErrorSentence(code: ConductorRunErrorCode): string {
+  return RUN_ERROR_SENTENCES[code];
 }
 
 /**
