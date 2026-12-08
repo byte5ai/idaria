@@ -61,8 +61,9 @@ export type WorkflowMessageOutcome = (typeof WORKFLOW_MESSAGE_OUTCOMES)[number];
 /**
  * ADR 0434 — a label in a result, in the shape of ADR-0132's `LocalizedText`: a plain
  * string, which reads as English, or a locale map with a required `en` entry,
- * e.g. `{ en: 'reminded', de: 'erinnert' }`. Keys are language tags (`de`,
- * `pt-BR`); the operator UI shows the reader's locale and falls back to `en`.
+ * e.g. `{ en: 'reminded', de: 'erinnert' }`. Keys are language tags of language,
+ * optional script and optional region (`de`, `pt-BR`, `zh-Hant-TW`, `es-419`);
+ * the operator UI shows the reader's locale and falls back to `en`.
  */
 export type WorkflowResultText = string | WorkflowResultTextMap;
 

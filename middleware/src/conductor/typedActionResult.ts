@@ -48,8 +48,9 @@ const MAX_INSTANT = 40;
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 
 const LOWER_SNAKE = /^[a-z][a-z0-9_]{0,63}$/;
-/** A locale key of a display text: a language tag such as `en`, `de`, `pt-BR`. */
-const LOCALE_KEY = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
+/** A locale key of a label: language, optional script, optional region (`en`, `de`,
+ *  `pt-BR`, `zh-Hant-TW`, `es-419`); at most 12 characters, so a key carries no data. */
+const LOCALE_KEY = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|\d{3}))?$/;
 /** Most locales one display text carries. */
 export const MAX_TEXT_LOCALES = 16;
 const TONES = ['success', 'warning', 'danger', 'neutral'] as const;
@@ -96,12 +97,13 @@ function displayText(value: unknown, where: string, max: number): WorkflowResult
   if (!isRecord(value)) fail(`${where} must be a string or an { en, ... } locale map`);
   const entries = Object.entries(value);
   if (entries.length > MAX_TEXT_LOCALES) fail(`${where} has more than ${String(MAX_TEXT_LOCALES)} locales`);
-  if (!Object.hasOwn(value, 'en')) fail(`${where} must carry an 'en' entry`);
   const map: Record<string, string> = {};
-  for (const [locale, entry] of entries) {
+  entries.forEach(([locale, entry], index) => {
     if (!LOCALE_KEY.test(locale)) fail(`${where} has a locale key that is no language tag`);
-    map[locale] = text(entry, `${where}.${locale}`, max);
-  }
+    map[locale] = text(entry, `${where} locale ${String(index + 1)}`, max);
+  });
+  // Checked on the rebuilt map: a non-enumerable `en` on the input would not be in it.
+  if (!Object.hasOwn(map, 'en')) fail(`${where} must carry an 'en' entry`);
   return map as WorkflowResultText;
 }
 
@@ -158,7 +160,7 @@ function parseSummary(value: unknown): WorkflowResultSummaryEntry[] {
     const where = `summary[${String(i)}]`;
     if (!isRecord(raw)) fail(`${where} must be an object`);
     const key = code(raw.key, `${where}.key`);
-    if (keys.has(key)) fail(`${where}.key '${key}' is not unique`);
+    if (keys.has(key)) fail(`${where}.key is not unique`);
     keys.add(key);
     const numeric = raw.value;
     if (typeof numeric !== 'number' || !Number.isFinite(numeric) || numeric < 0) {

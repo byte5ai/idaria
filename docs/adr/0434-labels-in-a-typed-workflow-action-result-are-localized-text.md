@@ -46,20 +46,29 @@ one thing, and is the shape the graph labels of ADR-0417 already have.
   `WorkflowResultText` (`@idaria/plugin-api`): a plain string, or a locale map
   (`WorkflowResultTextMap`) such as `{ en: 'would remind', de: 'würde erinnern' }`. A plain
   string reads as English and is shown unchanged in every locale.
-- **Bounds of a map.** A non-empty `en` entry is required. Keys are language tags
-  (`/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/`, for example `de`, `pt-BR`), as in the locale maps
-  of [ADR-0424](0424-a-plugin-declares-access-scopes-the-operator-binds-them-to-people-and-groups.md).
+- **Bounds of a map.** A non-empty `en` entry is required. Keys are language tags of at
+  most language, script and region (`/^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|\d{3}))?$/`,
+  for example `de`, `pt-BR`, `zh-Hant-TW`, `es-419`; at most 12 characters). This is stricter
+  than the locale maps of
+  [ADR-0424](0424-a-plugin-declares-access-scopes-the-operator-binds-them-to-people-and-groups.md)
+  on purpose: summary labels outlive the retention, so a key must not be able to carry data
+  (an open-ended tag such as `en-DE89-3704…` could hold an account number).
   At most 16 locales. Every entry is non-empty and at most 120 characters: the label bound of
   ADR-0417, now per locale.
 - **Validation.** The kernel rebuilds the map from its entries. A key that is no language
   tag, a missing `en`, an empty or too long entry, or more than 16 locales make the whole
   result invalid: the step fails with `action_result_invalid`, as for any other invalid result
   (ADR-0417, [ADR-0419](0419-action-errors-are-typed-take-the-steps-fallback-and-open-a-workflow-incident.md)).
-  A label is never truncated or repaired. The problem text never repeats a locale key or a
-  label text, because a free key could carry a name past the retention.
+  A label is never truncated or repaired. The problem text never repeats a locale key, a
+  label text or a summary key (it names an entry by its position), because the problem is
+  stored with the run and no retention or purge reaches it.
 - **Resolution.** The kernel stores and returns labels unchanged and never resolves them. The
-  operator UI picks the reader's locale and falls back to `en`, as it already does for step,
-  phase and transition labels.
+  operator UI picks the reader's locale and falls back to `en`, as it does for step, phase and
+  transition labels.
+- **Landing order.** An operator UI that reads result labels as strings only drops an entry
+  whose label is a map (the count disappears) and shows a link's URL instead of its label. So
+  the UI that resolves maps ships (idaria-admin change plus a pin bump in `admin-ui.json`)
+  before any plugin sends a map; a plugin raises its plugin-api compat to 1.132.0 when it does.
 - **Retention.** Unchanged: summary labels stay; field and link labels leave with their
   person fields.
 - **Contract.** plugin-api 1.132.0, additive: the change widens a field a plugin produces, so

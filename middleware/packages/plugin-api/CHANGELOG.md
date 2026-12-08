@@ -16,7 +16,7 @@ Additive (ADR 0434, amends ADR 0417): every label in a `workflowActionResult@1` 
 `WorkflowResultSummaryEntry.label`, `WorkflowResultItemField.label`, `WorkflowResultItem.link.label`
 — is `WorkflowResultText`: a plain string (read as English, still valid) or a locale map
 `WorkflowResultTextMap` with a required `en`, e.g. `{ en: 'would remind', de: 'würde erinnern' }`.
-Keys are language tags, at most 16 locales, at most 120 characters per locale. The kernel stores
+Keys are language tags of language, optional script and optional region (`de`, `pt-BR`, `zh-Hant-TW`, `es-419`), at most 16 locales, at most 120 characters per locale. The kernel stores
 the map as it is and the operator UI shows the reader's locale, falling back to `en`; a map
 without `en`, with a key that is no language tag or an empty or too long entry fails the step
 like any invalid result. A plugin that reads its own labels back as `string` narrows first.
