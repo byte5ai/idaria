@@ -36,6 +36,7 @@ import {
 } from '../platform/httpRateLimit.js';
 import { isKernelReservedSystem } from '../platform/kernelNodeNamespaces.js';
 import { parseKernelCapabilitiesDeclaration } from '../platform/pluginKernelCapabilityGrants.js';
+import { readAccessScopesDeclaration } from '../accessScopes/declaration.js';
 import { parseDirectMessagesDeclaration } from '../channels/operatorDirectSend/policy.js';
 import { parseTurnUploadsDeclaration } from '../turnUploads/declaration.js';
 import { isDeclarableMemoryTree } from '../platform/memoryTrees.js';
@@ -312,6 +313,11 @@ async function loadManifestV1Entries(
 const PLUGIN_ID_PATTERN = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 /** npm's own package-name cap, including the scope. */
 const PLUGIN_ID_MAX_LENGTH = 214;
+/** Whether `id` is a plugin id the loader would accept (`identity.id`).
+ *  #2574 — the plugin-data routes validate the id from the URL with it. */
+export function isValidPluginId(id: string): boolean {
+  return id.length > 0 && id.length <= PLUGIN_ID_MAX_LENGTH && PLUGIN_ID_PATTERN.test(id);
+}
 /** `identity.version` — semver `x.y.z` with optional prerelease/build. */
 const PLUGIN_VERSION_PATTERN =
   /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -337,6 +343,25 @@ function warnManifestI18nGaps(id: string, version: string, doc: unknown): void {
     gaps.length > I18N_WARN_MAX_PATHS ? ` (+${gaps.length - I18N_WARN_MAX_PATHS} more)` : '';
   console.warn(
     `[catalog] plugin '${id}' ${version}: ${gaps.length} visible text(s) are not {en, de} maps and show as written in every UI language: ${shown}${more}. Loaded anyway (#1401).`,
+  );
+}
+
+/** Plugin ids already told that `lifecycle.uninstall_policy` is deprecated. */
+const uninstallPolicyWarned = new Set<string>();
+
+/**
+ * #2574 (ADR 0425, D5) — `lifecycle.uninstall_policy` is accepted and never
+ * evaluated: an uninstall keeps a plugin's data, and deleting it is a
+ * separate operator action. Said once per plugin and process.
+ */
+function warnDeprecatedUninstallPolicy(id: string, doc: Record<string, unknown>): void {
+  const lifecycle = doc['lifecycle'];
+  if (typeof lifecycle !== 'object' || lifecycle === null) return;
+  if ((lifecycle as Record<string, unknown>)['uninstall_policy'] === undefined) return;
+  if (uninstallPolicyWarned.has(id)) return;
+  uninstallPolicyWarned.add(id);
+  console.warn(
+    `[catalog] plugin '${id}': lifecycle.uninstall_policy is deprecated and ignored (ADR 0425). An uninstall keeps the plugin's data; an operator deletes it under plugin data. Remove the field from the manifest.`,
   );
 }
 
@@ -764,6 +789,7 @@ export function adaptManifestV1(
   }
   // Last, so only a manifest that actually loads is reported (#1401).
   warnManifestI18nGaps(id, version, doc);
+  warnDeprecatedUninstallPolicy(id, doc);
   return result;
 }
 
@@ -1159,6 +1185,11 @@ export function extractPermissions(
     // it resolves people. A declaration, not a grant: the install and update
     // steps show it, the service reads it on each call.
     directory_resolve: parseDirectoryDeclaration(permissions?.['directory'], pluginId),
+    // ADR 0424 — the access scopes the plugin names. A declaration grants
+    // nothing; the operator binds a scope on the consent surface. An entry
+    // that is not valid is dropped with a warning, and a route or tool that
+    // names it then fails to register: the closed direction.
+    access_scopes: readAccessScopesDeclaration(permissions?.['access_scopes'], pluginId),
     // ADR-0420 — the plugin ASKS to let agents write to directory people.
     // A request only: the operator answers with a policy on the consent
     // surface. Malformed = dropped with a warning (the safe direction).
@@ -1206,6 +1237,8 @@ function parseDirectoryDeclaration(raw: unknown, pluginId: string): DirectoryRes
  * schema. It is now VISIBLE, which is the part that was missing.
  */
 const KNOWN_PERMISSION_KEYS: ReadonlySet<string> = new Set([
+  // ADR 0424 — access scopes the operator binds to people and groups.
+  'access_scopes',
   // ADR-0416 — `directoryPeople@1` (resolve directory people by mail).
   'directory',
   // ADR-0420 — operator-granted direct messages to directory people.

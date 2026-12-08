@@ -325,6 +325,103 @@ describe('ConductorBuilderAgent.runTurn', () => {
     assert.equal(res.graph.steps.length, 1);
   });
 
+  it('#2586 — a draft the publish would refuse goes back into self-correction (webhook input)', async () => {
+    const draft = (url: string) => JSON.stringify({
+      reply: `posts to ${url}`,
+      patches: [
+        { op: 'add_step', step: { id: 's1', kind: 'action', actionId: 'webhook.post', input: { url } } },
+        { op: 'set_trigger', trigger: { id: 'tr', kind: 'manual' } },
+      ],
+    });
+    const { registry, calls } = stubRegistry([draft('/relative'), draft('https://hooks.example.com/in')]);
+    const agent = new ConductorBuilderAgent({ getRegistry: () => registry });
+    const res = await agent.runTurn({ message: 'post to our hook' });
+    assert.equal(calls(), 2, 'the publish-only refusal triggered the correction attempt');
+    assert.equal(res.validation.ok, true);
+    assert.equal(res.reply, 'posts to https://hooks.example.com/in');
+  });
+
+  it('#2586 — reports an operator account UUID as a human principal like the publish does', async () => {
+    const ref = '55197aac-0332-4978-9b11-bbae73fc2994';
+    const { registry } = stubRegistry([
+      JSON.stringify({
+        reply: 'asks the operator',
+        patches: [
+          { op: 'add_step', step: { id: 's1', kind: 'human', human: { principal: { kind: 'user', ref }, channel: 'teams', message: 'Approve?' } } },
+          { op: 'set_trigger', trigger: { id: 'tr', kind: 'manual' } },
+        ],
+      }),
+    ]);
+    const agent = new ConductorBuilderAgent({ getRegistry: () => registry, isOperatorAccountId: async (id) => id === ref });
+    const res = await agent.runTurn({ message: 'let me approve' });
+    assert.equal(res.validation.ok, false);
+    assert.ok(res.validation.errors.some((e) => e.code === 'invalid_user_ref'));
+  });
+
+  it('#2586 — a missing required input of a known action reaches the correction, without an invented value', async () => {
+    const draft = (input: Record<string, unknown>) => JSON.stringify({
+      reply: 'creates the lead',
+      patches: [
+        { op: 'add_step', step: { id: 's1', kind: 'action', actionId: 'mcp:crm:create_lead', input } },
+        { op: 'set_trigger', trigger: { id: 'tr', kind: 'manual' } },
+      ],
+    });
+    const { registry, calls, prompts } = stubRegistry([draft({}), draft({ name: '{{ctx.leadName}}' })]);
+    const agent = new ConductorBuilderAgent({
+      getRegistry: () => registry,
+      listActions: () => [{ id: 'mcp:crm:create_lead', serverName: 'CRM', requiredInputs: ['name'] }],
+    });
+    const res = await agent.runTurn({ message: 'create a lead' });
+    assert.equal(calls(), 2, 'invalid_action_input triggered the correction attempt');
+    assert.match(prompts[1] ?? '', /invalid_action_input/);
+    assert.match(prompts[1] ?? '', /do not invent a URL or any other value/);
+    assert.equal(res.validation.ok, true);
+  });
+
+  it('#2586 — a placeholder step for a missing connector still survives (no unknown_action_ref)', async () => {
+    const { registry, calls } = stubRegistry([
+      JSON.stringify({
+        reply: 'needs a connector',
+        patches: [
+          { op: 'add_step', step: { id: 's1', kind: 'action', actionId: 'mcp:erp:book_invoice', input: {} } },
+          { op: 'set_trigger', trigger: { id: 'tr', kind: 'manual' } },
+        ],
+      }),
+    ]);
+    const agent = new ConductorBuilderAgent({
+      getRegistry: () => registry,
+      listActions: () => [{ id: 'mcp:crm:create_lead', serverName: 'CRM', requiredInputs: ['name'] }],
+      // The live catalog knows its action ids; validating against it would flag the placeholder.
+      templateKnownRefs: () => ({ actionIds: ['mcp:crm:create_lead'] }),
+    });
+    const res = await agent.runTurn({ message: 'book the invoice' });
+    assert.equal(calls(), 1);
+    assert.equal(res.validation.ok, true);
+    assert.equal(res.graph.steps.length, 1, 'the placeholder step is kept');
+  });
+
+  it('#2586 — a failing account lookup does not fail the builder turn', async () => {
+    const logs: string[] = [];
+    const ref = '55197aac-0332-4978-9b11-bbae73fc2994';
+    const { registry } = stubRegistry([
+      JSON.stringify({
+        reply: 'asks someone',
+        patches: [
+          { op: 'add_step', step: { id: 's1', kind: 'human', human: { principal: { kind: 'user', ref }, channel: 'teams', message: 'Approve?' } } },
+          { op: 'set_trigger', trigger: { id: 'tr', kind: 'manual' } },
+        ],
+      }),
+    ]);
+    const agent = new ConductorBuilderAgent({
+      getRegistry: () => registry,
+      isOperatorAccountId: () => Promise.reject(new Error('connection terminated')),
+      log: (m) => logs.push(m),
+    });
+    const res = await agent.runTurn({ message: 'let someone approve' });
+    assert.equal(res.validation.ok, true);
+    assert.ok(logs.some((l) => l.includes('account lookup failed')), logs.join('\n'));
+  });
+
   it('#2241 — maps a CLI privacy refusal of the default agent to ConductorBuilderUnavailableError', async () => {
     const { registry, calls } = stubRegistry([CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_DE]);
     const agent = new ConductorBuilderAgent({ getRegistry: () => registry });

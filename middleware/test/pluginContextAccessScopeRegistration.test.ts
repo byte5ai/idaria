@@ -1,13 +1,7 @@
 /**
- * ADR 0424 — a registration that names an access scope is refused while the
- * kernel does not enforce scopes.
- *
- * plugin-api 1.126.0 added `RouteRegisterOptions.scope` and
- * `ToolRegistrationOptions.accessScope`. A kernel that took the options and
- * did nothing with them would serve the route, or run the tool, for everyone
- * the auth mode or the agent's grant admits. This suite pins the closed
- * direction: nothing reaches the route registry or the tool registry, and the
- * feature test plugins are told to use (`ctx.accessScopes`) reads absent.
+ * ADR 0424 — a registration that names an access scope must name one the
+ * installed manifest declares; the route registry then checks it per request
+ * (`test/accessScopes/routeAccess.test.ts`).
  */
 
 import { strict as assert } from 'node:assert';
@@ -40,6 +34,7 @@ function makeCatalog(): PluginCatalog {
       graph_writes: [],
       network_outbound: [],
       public_paths: [PUBLIC_PREFIX],
+      access_scopes: [{ id: 'hr.absences', label: { en: 'Absences' }, reason: { en: 'r' } }],
     },
     depends_on: [],
     provides: [],
@@ -59,7 +54,7 @@ function makeCatalog(): PluginCatalog {
 }
 
 function makeCtx() {
-  const routes: string[] = [];
+  const routes: Array<string | [string, unknown]> = [];
   const tools: string[] = [];
   const ctx = createPluginContext({
     agentId: PLUGIN_ID,
@@ -78,8 +73,8 @@ function makeCtx() {
       },
     },
     routeRegistry: {
-      register: (prefix: string) => {
-        routes.push(prefix);
+      register: (prefix: string, _router: unknown, _source: string, options?: { scope?: string }) => {
+        routes.push(options?.scope !== undefined ? [prefix, options.scope] : prefix);
         return () => undefined;
       },
       list: () => [],
@@ -97,26 +92,29 @@ const spec = (name: string) => ({
   input_schema: { type: 'object' as const, properties: {} },
 });
 
-describe('ADR 0424 — scope registrations before the kernel enforces scopes', () => {
+describe('ADR 0424 — scope registrations', () => {
   it('publishes no ctx.accessScopes, so the feature test reads absent', () => {
     assert.equal(makeCtx().ctx.accessScopes, undefined);
   });
 
-  it("refuses a 'session' route registered with a scope and mounts nothing", () => {
+  it('hands a declared route scope to the route registry, which checks it per request', () => {
     const { ctx, routes } = makeCtx();
-    assert.throws(
-      () => ctx.routes.register('/p/acme/admin', Router(), { scope: 'hr.absences' }),
-      /does not enforce access scopes yet \(ADR 0424\)/,
-    );
-    assert.deepEqual(routes, []);
+    ctx.routes.register('/p/acme/admin', Router(), { scope: 'hr.absences' });
+    ctx.routes.register(PUBLIC_PREFIX, Router(), { auth: 'teams-sso', scope: 'hr.absences' });
+    assert.deepEqual(routes, [
+      ['/p/acme/admin', 'hr.absences'],
+      [PUBLIC_PREFIX, 'hr.absences'],
+    ]);
   });
 
-  it("refuses a 'teams-sso' route registered with a scope and mounts nothing", () => {
+  it('refuses a route scope the manifest does not declare, or a malformed one, and mounts nothing', () => {
     const { ctx, routes } = makeCtx();
-    assert.throws(
-      () => ctx.routes.register(PUBLIC_PREFIX, Router(), { auth: 'teams-sso', scope: 'hr.absences' }),
-      /does not enforce access scopes yet/,
-    );
+    for (const scope of ['hr.salaries', '', '*', 7]) {
+      assert.throws(
+        () => ctx.routes.register('/p/acme/admin', Router(), { scope: scope as string }),
+        /does not declare in permissions.access_scopes \(ADR 0424\)/,
+      );
+    }
     assert.deepEqual(routes, []);
   });
 

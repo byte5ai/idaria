@@ -46,7 +46,7 @@ and an admin password reset clears the mark
   admin UI, and Postgres (pgvector), and generates `VAULT_KEY` and
   `CREDENTIAL_KEYCHAIN_KEY`. On first boot the middleware log shows the one-time
   setup token the first-admin `/setup` wizard asks for; your LLM is connected
-  afterwards under **Admin → LLM access**. Runs on paid instance types (the
+  afterwards under **System → LLM access** (`/system/llm`). Runs on paid instance types (the
   middleware needs a persistent disk).
 
   [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/byte5ai/idaria)

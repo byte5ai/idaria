@@ -44,7 +44,8 @@ interface ProviderRow {
  *     admin with a valid session.
  *   - `platform_settings.auth.active_providers` is the **runtime
  *     override** — a subset of the catalog the admin has marked active.
- *     Empty / null = "all whitelisted providers active" (boot default).
+ *     Empty / null, or none of it whitelisted any more (#2619) = "all
+ *     whitelisted providers active" (boot default).
  *
  * Toggle persists immediately and mutates the in-memory registry, so
  * the next /api/v1/auth/providers call reflects the new state without

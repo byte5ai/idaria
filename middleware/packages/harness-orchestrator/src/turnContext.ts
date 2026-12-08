@@ -555,6 +555,58 @@ interface AgentTurnState {
    * binding set them ({@link publishAgentTurnGraphRead}). Unset until then.
    */
   graphRead?: AgentTurnGraphRead;
+  /** #2578 — the turn's id and tool call context, as the kernel stated them at turn start. */
+  readonly record: AgentTurnRecord | undefined;
+}
+
+/**
+ * #2578 / ADR-0427 — what the kernel stated about an agent turn when it opened
+ * it: the id it generated for the turn and the tool call context it built
+ * from the turn input. Frozen. `TurnContextValue.turnId` and `.toolCall` are
+ * the turn scope's copies, which plugins can read and run code under; the
+ * `turnContext@1` facade answers from this record.
+ */
+export interface AgentTurnRecord {
+  /** The id the kernel generated for this turn. Never an entry point's placeholder. */
+  readonly turnId?: string;
+  /** Where a tool call of this turn comes from (`buildToolCallContext`). */
+  readonly toolCall?: NativeToolCallContext;
+}
+
+const TOOL_CALL_TEXT_FIELDS = [
+  'agentSlug',
+  'channelType',
+  'conversationId',
+  'inboundEventId',
+  'callerPrincipalId',
+  'replyToMessageId',
+] as const satisfies ReadonlyArray<keyof NativeToolCallContext>;
+
+const nonEmptyText = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
+
+/** A frozen copy of a tool call context: its text fields only, read once. */
+function freezeToolCall(call: NativeToolCallContext): NativeToolCallContext {
+  const copy: Record<string, unknown> = {};
+  for (const field of TOOL_CALL_TEXT_FIELDS) {
+    const value = nonEmptyText(call[field]);
+    if (value !== undefined) copy[field] = value;
+  }
+  const ref = call.callerUserRef;
+  const kind = nonEmptyText(ref?.kind);
+  const id = nonEmptyText(ref?.id);
+  if (kind !== undefined && id !== undefined) {
+    const displayName = nonEmptyText(ref?.displayName);
+    copy.callerUserRef = Object.freeze({ kind, id, ...(displayName !== undefined ? { displayName } : {}) });
+  }
+  return Object.freeze(copy) as NativeToolCallContext;
+}
+
+function freezeAgentTurnRecord(record: AgentTurnRecord): AgentTurnRecord {
+  const turnId = nonEmptyText(record.turnId);
+  return Object.freeze({
+    ...(turnId !== undefined ? { turnId } : {}),
+    ...(record.toolCall !== undefined ? { toolCall: freezeToolCall(record.toolCall) } : {}),
+  });
 }
 
 /**
@@ -704,10 +756,15 @@ export interface AgentTurn {
  * (#2507). Kernel code only: this is not a method of the published
  * `turnContext` service.
  */
-export function openAgentTurn(grants: AgentTurnGrants, identity?: AgentTurnIdentity): AgentTurn {
+export function openAgentTurn(
+  grants: AgentTurnGrants,
+  identity?: AgentTurnIdentity,
+  record?: AgentTurnRecord,
+): AgentTurn {
   const state: AgentTurnState = {
     grants,
     identity: identity !== undefined ? freezeAgentTurnIdentity(identity) : undefined,
+    record: record !== undefined ? freezeAgentTurnRecord(record) : undefined,
     active: true,
   };
   return {
@@ -733,6 +790,19 @@ export function currentAgentTurn():
   | undefined {
   const state = agentTurnStorage.getStore();
   return state?.active === true ? { grants: state.grants, identity: state.identity } : undefined;
+}
+
+/**
+ * #2578 — the record of the agent turn the current call is in, with that
+ * turn's grant check. `undefined` outside every agent turn, once the turn
+ * ended, and for a turn opened without a record.
+ */
+export function currentAgentTurnRecord():
+  | { readonly grants: AgentTurnGrants; readonly record: AgentTurnRecord }
+  | undefined {
+  const state = agentTurnStorage.getStore();
+  if (state?.active !== true || state.record === undefined) return undefined;
+  return { grants: state.grants, record: state.record };
 }
 
 /**
