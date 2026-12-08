@@ -8107,6 +8107,8 @@ async function main(): Promise<void> {
         ...(adminAudit ? { audit: adminAudit } : {}),
         recompute: () => fieldClassificationScheduler.runNow(),
         editor: nonPersonalFieldsEditor,
+        // ADR 0430 — the columns plugins declare not personal, read live.
+        declaringTools: nativeToolRegistry,
       }),
     );
     console.log(

@@ -440,12 +440,12 @@ describe('field-classification routes', () => {
     assert.equal(harness.audits.length, 4);
   });
 
-  it('a personal field can only be kept masked', async () => {
+  it('a personal field can only be kept masked without an override (ADR 0430)', async () => {
     harness = await makeHarness();
     const { id, fingerprint } = await seed(harness.store, 'partner_id', 'res.partner');
     const res = await decide(id, 'confirm', fingerprint);
     assert.equal(res.status, 409);
-    assert.deepEqual(await res.json(), { error: 'action_not_allowed', status: 'personal' });
+    assert.deepEqual(await res.json(), { error: 'action_not_allowed', status: 'personal', overridable: true });
     assert.equal(npf(), undefined);
   });
 
