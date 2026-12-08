@@ -951,11 +951,16 @@ export { actingAgent, currentActingAgent, currentActingIdentity, runForNoAgent }
 // #2507 / ADR-0409 — the identity the kernel established for the work in progress.
 export {
   kernelTurnIdentity,
+  // #2551 — the graph read boundary of the work in progress, from the kernel's record.
+  kernelGraphReadView,
   turnIdentityOf,
   scopeWithIdentity,
   scopeWithoutIdentity,
   runWithKernelIdentity,
 } from './kernelTurnIdentity.js';
+export type { KernelGraphReadView } from './kernelTurnIdentity.js';
+// #2551 — whether the current turn is shielded (kernel record, or the scope adds one).
+export { currentTurnIsShielded } from './turnProtection.js';
 // The fast lane's wrapper, the one place that states an acting agent.
 export { wrapChatAgentWithFastPath } from './fastPathAgent.js';
 export type { FastPathAgentDeps, FastPathTriagePort } from './fastPathAgent.js';
@@ -976,6 +981,8 @@ export {
   currentAgentTurn,
   currentAgentTurnKey,
   runGeneratorInAgentTurn,
+  // #2551 — kernel-only: the agent turn's graph read boundary and shield.
+  publishAgentTurnGraphRead,
   // #2525 / ADR-0409 — kernel-only: run a plugin-stated turn outside the plugin's scope.
   runInTurnScope,
   runGeneratorInTurnScope,
@@ -984,6 +991,7 @@ export {
 export type {
   AgentTurn,
   AgentTurnGrants,
+  AgentTurnGraphRead,
   AgentTurnIdentity,
   SubAgentMemoryHandler,
   TurnClock,

@@ -441,9 +441,11 @@ function messagesCarryImages(messages: ReadonlyArray<{ content: unknown }>): boo
   );
 }
 import { steeringBus } from './steeringBus.js';
+import { kernelGraphReadView } from './kernelTurnIdentity.js';
 import { MEMORY_TOOL_NAME } from './registry/subAgentMemoryTool.js';
 import {
   openAgentTurn,
+  publishAgentTurnGraphRead,
   runGeneratorInAgentTurn,
   turnClock,
   turnContext,
@@ -3318,6 +3320,13 @@ function abortGuardedObserver(
   };
 }
 
+/** #2551 — what the kernel knows of its own turn when it binds the turn's memory. */
+interface KernelTurnFacts {
+  readonly turnId?: string;
+  readonly sessionScope?: string;
+  readonly privacyHandle?: PrivacyTurnHandle;
+}
+
 export class Orchestrator {
   /** The Agent (orchestrator instance) this object serves. */
   readonly agentId: string;
@@ -6156,12 +6165,31 @@ export class Orchestrator {
    * front of it. Only a turn that carries an `origin` can be context-bound, so
    * no other turn pays for the lookup.
    */
-  private async bindTurnMemoryForTurn(input: ChatTurnInput): Promise<TurnMemoryBinding> {
+  private async bindTurnMemoryForTurn(
+    input: ChatTurnInput,
+    kernelTurn?: KernelTurnFacts,
+  ): Promise<TurnMemoryBinding> {
     const binding = await this.resolveTurnMemory(input);
     // Publish the graph boundary for reads outside the kernel's own recall
     // (`TurnContextValue.graphReadScope` names the readers).
-    const box = turnContext.current()?.graphReadScope;
-    if (box) box.value = this.graphReadScopeFor(binding, input);
+    const scope = turnContext.current();
+    const boundary = this.graphReadScopeFor(binding, input);
+    if (scope?.graphReadScope) scope.graphReadScope.value = boundary;
+    // #2551 / ADR-0409 — and on the kernel's record of this agent's turn,
+    // which the boundary readers ask (the scope is the plugins' copy). The
+    // in-process turn hands its own values; the subscription-CLI path binds
+    // from the scope it captured, whose first record stands (the record keeps
+    // turn id, conversation and handle of the first binding).
+    const facts: KernelTurnFacts = kernelTurn ?? {
+      ...(scope?.turnId ? { turnId: scope.turnId } : {}),
+      ...((input.sessionScope ?? scope?.sessionScope) ? { sessionScope: input.sessionScope ?? scope?.sessionScope } : {}),
+      ...(scope?.privacyHandle ? { privacyHandle: scope.privacyHandle } : {}),
+    };
+    publishAgentTurnGraphRead(this, {
+      boundary,
+      shielded: facts.privacyHandle !== undefined,
+      ...facts,
+    });
     return binding;
   }
 
@@ -6539,7 +6567,11 @@ export class Orchestrator {
         // `input` is final here: the MCP-envelope normalisation and the
         // inbound-screening gate above have both already re-bound it, so the
         // origin the binding is derived from is the origin the turn ran with.
-        const turnMemory = await this.bindTurnMemoryForTurn(input);
+        const turnMemory = await this.bindTurnMemoryForTurn(input, {
+          turnId,
+          sessionScope: sessionId,
+          ...(privacyHandle ? { privacyHandle } : {}),
+        });
         // Commit-on-delivery: the request's `onAfterTurn` runs in the first
         // run's hook context, whichever pass the verifier delivers.
         this.bindRequestAfterTurn(boundLedger, turnId, input);
@@ -8836,7 +8868,11 @@ export class Orchestrator {
       // `chatStream`). A binding lost that way would not fail; it would
       // quietly fall back to the agent-global tree.
       // Bound before `onBeforeTurn`: the recall below needs it first.
-      const turnMemory = await this.bindTurnMemoryForTurn(input);
+      const turnMemory = await this.bindTurnMemoryForTurn(input, {
+        turnId,
+        sessionScope: sessionId,
+        ...(privacyHandle ? { privacyHandle } : {}),
+      });
       // The prior-context recall overlaps `onBeforeTurn` (see
       // `startPriorContextRecall`); `chatStreamInner` awaits it. The user-
       // message mask here reuses the pre-hook mask's surrogate map, so on a
@@ -11330,7 +11366,9 @@ export class Orchestrator {
             : { audienceOwners: isolation.audience, agentScopePrefix: agentScopePrefix(this.agentId) },
         );
       }
-      const bound = turnContext.current()?.graphReadScope?.value;
+      // #2551 — the boundary from the kernel's record of this turn, not the
+      // scope's box, which a plugin handler earlier in the turn can rewrite.
+      const bound = kernelGraphReadView()?.boundary;
       return this.knowledgeGraphTool.handle(
         input,
         bound?.kind === 'user'

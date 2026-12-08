@@ -165,32 +165,54 @@ describe('ADR-0255 borrowPool with the table guard', () => {
     assert.ok(err instanceof SqlTableRefusedError);
   });
 
-  it('hides the listeners, the connection options and the internals', async () => {
-    const { pool } = fakePool();
+  it('#2527 / ADR-0408 · hands out a facade: exactly query, connect and end; a client with query and release', async () => {
+    const { pool, released, ended } = fakePool();
     Object.assign(pool, { on: () => pool, options: { password: 'secret' }, _clients: [], Client: class {} });
-    const borrowed = guarded(pool) as unknown as Record<string, unknown>;
-    for (const member of ['on', 'once', 'addListener', 'options', '_clients', 'Client']) {
-      assert.throws(() => borrowed[member], PoolLifecycleError, member);
+    const borrowed = guarded(pool);
+    assert.deepEqual(Reflect.ownKeys(borrowed).sort(), ['connect', 'end', 'query']);
+    for (const member of ['on', 'once', 'addListener', 'options', '_clients', 'Client', 'totalCount', 'removeAllListeners']) {
+      assert.equal((borrowed as unknown as Record<string, unknown>)[member], undefined, member);
     }
-    const client = (await guarded(pool).connect()) as unknown as Record<string, unknown>;
-    for (const member of ['connection', 'connectionParameters', 'password', '_queryable']) {
-      assert.throws(() => client[member], PoolLifecycleError, member);
+    assert.equal(Object.getPrototypeOf(borrowed), Object.prototype);
+    assert.throws(() => borrowed.end(), PoolLifecycleError);
+    assert.equal(ended(), false);
+    const client = await borrowed.connect();
+    assert.deepEqual(Reflect.ownKeys(client).sort(), ['query', 'release']);
+    for (const member of ['pool', 'connection', 'connectionParameters', 'password', 'on', '_queryable']) {
+      assert.equal((client as unknown as Record<string, unknown>)[member], undefined, member);
     }
+    client.release();
+    assert.equal(released(), true);
   });
 
-  it('hides the same members from reflection and refuses writes', async () => {
+  it('#2527 · a released client is closed for the borrower; callback-style connect is served', async () => {
     const { pool } = fakePool();
-    Object.assign(pool, { options: { password: 'secret' }, _clients: [] });
+    let releases = 0;
+    const client = await guarded(Object.assign(pool, {
+      connect: () => Promise.resolve({ query: () => Promise.resolve({ rows: [] }), release: () => void (releases += 1) }),
+    }) as unknown as Pool).connect();
+    client.release();
+    client.release();
+    assert.equal(releases, 1, 'released once');
+    await assert.rejects(() => client.query('SELECT 1'), PoolLifecycleError);
+    const viaCallback = await new Promise<PoolClient | undefined>((resolve, reject) => {
+      (guarded(pool).connect as unknown as (cb: (e: unknown, c?: PoolClient) => void) => void)((err, c) =>
+        err ? reject(err) : resolve(c),
+      );
+    });
+    assert.deepEqual(Reflect.ownKeys(viaCallback!).sort(), ['query', 'release']);
+  });
+
+  it('#2527 · reaches no pg object and refuses writes', async () => {
+    const { pool } = fakePool();
     const borrowed = guarded(pool);
-    assert.equal(Object.getOwnPropertyDescriptor(borrowed, 'options'), undefined);
-    assert.equal(Object.getOwnPropertyDescriptor(borrowed, '_clients'), undefined);
-    assert.equal('options' in borrowed, false);
-    assert.ok(!Reflect.ownKeys(borrowed).includes('options'));
-    assert.throws(() => Object.assign(borrowed, { query: () => undefined }), PoolLifecycleError);
-    assert.throws(() => (borrowed as unknown as { constructor: unknown }).constructor, PoolLifecycleError);
     const client = await borrowed.connect();
-    Object.assign(client, {});
-    assert.throws(() => (client as unknown as { on: unknown }).on, PoolLifecycleError);
+    const values = [borrowed, client].flatMap((o) => Reflect.ownKeys(o).map((k) => (o as unknown as Record<PropertyKey, unknown>)[k]));
+    assert.equal(values.includes(pool), false);
+    assert.equal(Object.isFrozen(borrowed), true);
+    assert.equal(Object.isFrozen(client), true);
+    assert.throws(() => Object.assign(borrowed, { query: () => undefined }), TypeError);
+    assert.throws(() => Object.assign(client, { release: () => undefined }), TypeError);
   });
 
   it('passes the checked copy to pg, not the plugin’s object', async () => {

@@ -82,10 +82,14 @@ export function chatAgentFacade(agent: ChatAgent, guard: TurnInputGuard, scope?:
       // checked here, like the kernel call it stands for; the plugin iterates
       // a generator of its own, not the kernel's
       const checked = guard(snapshotTurnInput(input));
-      const inner = scope
-        ? scope.callStream(() => agent.chatStream(checked, observer))
-        : agent.chatStream(checked, observer);
+      // #2550 — the kernel call starts at the first advance, in the scope
+      // current then, as an in-process agent's generator body does. A caller
+      // that fills its scope right after the call (the canvas helper sets
+      // `canvasSentinelSink` once `chatStream` returned) reaches the turn.
       return (async function* () {
+        const inner = scope
+          ? scope.callStream(() => agent.chatStream(checked, observer))
+          : agent.chatStream(checked, observer);
         return yield* inner;
       })();
     },

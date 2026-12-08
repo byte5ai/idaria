@@ -421,6 +421,7 @@ import { AGENT_RUNTIME_PLUGIN_ID } from './plugins/capabilityPlugins.js';
 import {
   channelResolverFor,
   chatAgentBundleFor,
+  guardChatAgent,
   createOriginTypeCheck,
   type PluginTurnRules,
 } from './channels/turnOriginGuard.js';
@@ -741,6 +742,7 @@ import { ExpressRouteRegistry } from './channels/routeRegistry.js';
 import { WebSocketRegistry } from './channels/webSocketRegistry.js';
 import { createCoreApi } from './channels/coreApi.js';
 import { createAttachmentByteReader, loopbackOriginFor } from './channels/attachmentByteReader.js';
+import { routinesIntegrationFor } from './plugins/routines/scopedRoutinesIntegration.js';
 import { createCoreRoutineTurnScope } from './plugins/routines/coreRoutineTurnScope.js';
 import { agentEndedText, resolveRoutineAgent } from './plugins/routines/routineAgentBinding.js';
 import { WEB_CHAT_DELETED_PAUSE } from './plugins/routines/webChatProactiveSender.js';
@@ -3195,10 +3197,14 @@ async function main(): Promise<void> {
   // Spec 2042 §5.2 — one agent's envelope for a system module working on its
   // behalf (the canvas presentation helper): a lookup in the live agent
   // registry, resolved per call (the registry is rebuilt on reactivation).
+  // #2550 / ADR-0408 / ADR-0409 — the envelope's agent is a facade with the
+  // `ChatAgent` contract, and its turns follow the rules of `chatAgent@1`.
   serviceRegistry.provide(
     AGENT_ENVELOPE_SERVICE_NAME,
-    agentEnvelopeService(kindOfPlugin, () =>
-      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
+    agentEnvelopeService<ChatAgent>(
+      kindOfPlugin,
+      () => serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
+      (agent, caller) => guardChatAgent(agent, caller.agentId, pluginTurnRules, logOriginGuard),
     ),
   );
   // Spec 2042 §5.3 / criterion 40 — the agents a person may address in a
@@ -4405,7 +4411,30 @@ async function main(): Promise<void> {
           .catch(() => undefined);
       }
     }, graphTenantId);
-    serviceRegistry.provide(ROUTINES_INTEGRATION_SERVICE_NAME, routinesIntegration);
+    // #2552 / ADR-0409 — per calling plugin: only a channel plugin that holds
+    // the channel files routine turns, registers a sender, moves a delivery
+    // ref or presses a card button for it. The kernel keeps the service.
+    const kernelRoutines = routinesIntegration;
+    const routinesHandleForScope = routinesHandle;
+    serviceRegistry.provide(
+      ROUTINES_INTEGRATION_SERVICE_NAME,
+      perCallerService((caller) =>
+        caller.pluginId === KERNEL_SERVICE_CALLER.pluginId
+          ? kernelRoutines
+          : routinesIntegrationFor(
+          kernelRoutines,
+          caller,
+          {
+            isChannelPlugin: (pluginId) => pluginCatalog.get(pluginId)?.plugin.kind === 'channel',
+            holdsChannelType: (pluginId, channelType) =>
+              (channelRegistryRef as DefaultChannelRegistry | undefined)?.claimChannelType?.(pluginId, channelType) ??
+              false,
+            routineChannelOf: async (routineId) => (await routinesHandleForScope.store.get(routineId))?.channel,
+          },
+          (m) => console.warn(m),
+        ),
+      ),
+    );
     console.log(
       '[middleware] routines feature ready (manage_routine tool registered, routinesIntegration published, chat agent resolved live per run)',
     );

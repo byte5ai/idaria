@@ -204,9 +204,10 @@ export function guardPluginStatedTurn<T extends ChatTurnInput>(
 const pluginStatedTurnScope: TurnCallScope = {
   call: (fn) => runInTurnScope(scopeWithoutIdentity(turnContext.current()), fn),
   callStream: (make) => {
+    // called by the facade at the stream's first advance (#2550)
     const scope = scopeWithoutIdentity(turnContext.current());
-    // started now, in that scope (the agent captures its context at the call,
-    // #1016), and advanced in it
+    // started in that scope (the subscription-CLI agent captures its context
+    // at the call, #1016), and advanced in it
     const inner = runInTurnScope(scope, make);
     return runGeneratorInTurnScope(scope, () => inner);
   },

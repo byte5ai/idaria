@@ -9,7 +9,7 @@ import {
   type SessionSummary,
   type SessionView,
 } from '@idaria/plugin-api';
-import { turnContext } from './turnContext.js';
+import { currentTurnIsShielded } from './turnProtection.js';
 
 const KnowledgeGraphInputSchema = z.object({
   query: z.enum([
@@ -413,7 +413,6 @@ function truncateForOutput(s: string, max: number): string {
  * result's masking only catches detector-visible spans.
  */
 function shieldedSearch(): { excludeUnprotected?: true } {
-  return turnContext.current()?.privacyHandle !== undefined
-    ? { excludeUnprotected: true }
-    : {};
+  // #2551 — the turn's shield as the kernel recorded it; a scope may add one.
+  return currentTurnIsShielded() ? { excludeUnprotected: true } : {};
 }

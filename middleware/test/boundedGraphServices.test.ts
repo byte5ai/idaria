@@ -8,7 +8,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import { InMemoryMemoryStore } from '@idaria/memory';
-import { turnContext, type GraphReadScope } from '@idaria/orchestrator';
+import { runForNoAgent, type GraphReadScope } from '@idaria/orchestrator';
 import {
   GraphServiceRefusedError,
   KgEntityNamespaceError,
@@ -27,12 +27,13 @@ import {
   boundProcessMemory,
   boundTopicClustering,
 } from '../src/platform/boundedGraphServices.js';
+import { inKernelAgentTurn } from './_helpers/kernelAgentTurn.js';
 
 const PLUGIN = '@test/plugin';
 const ATLAS = 'atlas::';
 
 function inTurn<T>(bound: GraphReadScope | undefined, fn: () => Promise<T>, extra: Record<string, unknown> = {}): Promise<T> {
-  return turnContext.run(
+  return inKernelAgentTurn(
     { turnId: 't-1', turnDate: '2026-11-25', agentSlug: 'atlas', graphReadScope: bound ? { value: bound } : {}, ...extra },
     fn,
   );
@@ -199,6 +200,15 @@ describe('ADR-0044 · bounded knowledgeGraph@1', () => {
     // One batched neighbour read for every hit, not one per hit (N+1).
     assert.equal(calls.filter((c) => c === 'getNeighborsOfType').length, 1);
     assert.equal(calls.includes('getNeighbors'), false);
+  });
+
+  it('#2551: inside a turn without the kernel’s boundary (own account) no captured entity leaks; outside every turn all', async () => {
+    const { kg } = fakeGraph();
+    const bounded = boundKnowledgeGraph(kg, PLUGIN);
+    const ownAccount = await inTurn(STRICT_BOUND, () => runForNoAgent(() => bounded.findEntities({ model: 'res.partner' })));
+    assert.deepEqual(ownAccount.map((n) => n.id), ['e-synced']);
+    const outside = await bounded.findEntities({ model: 'res.partner' });
+    assert.deepEqual(outside.map((n) => n.id).sort(), ['e-captured', 'e-synced']);
   });
 
   it('findEntities falls back to getNeighbors per hit for a provider without the batched read', async () => {
