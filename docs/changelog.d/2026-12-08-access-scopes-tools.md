@@ -2,7 +2,7 @@
 
 A tool registered with `accessScope` now runs only for people who hold the scope, and what it
 returned keeps the scope. `ctx.accessScopes` is published (the one feature test, plugin-api
-1.130.0).
+1.135.0).
 
 - **One call site:** the tool registry stores only a checking wrapper for a scoped tool, so the
   model's tool loop, the subscription-CLI loopback, the public tool server, `ctx.tools.invoke`,
@@ -46,5 +46,5 @@ returned keeps the scope. `ctx.accessScopes` is published (the one feature test,
   that answers 503 `runtime.access_scopes_unavailable`.
 
 Migrations: core **0147** (`agent_triggers.originator`), routines **0014**
-(`routines.originator`, `routine_runs.access_scoped`). `@idaria/plugin-api` 1.130.0 (no type change), `@idaria/channel-sdk`
+(`routines.originator`, `routine_runs.access_scoped`). `@idaria/plugin-api` 1.135.0 (no type change), `@idaria/channel-sdk`
 0.3.31 (additive). No new environment variable.

@@ -160,6 +160,22 @@ setup:
 Beim Speichern lehnt der Kernel ab mit `mcp_server_unavailable`,
 `mcp_server_not_found` oder `mcp_server_catalog_mismatch`.
 
+**Workflow-Schritte, die kein Agent nutzen darf (ADR-0423).** Eine Aktion, die nur ein
+veröffentlichter Workflow ausführen soll (z. B. firmenweite Register lesen, Erinnerungen
+verschicken), deklariert im Manifest `conductor_only: true` neben `deterministic_action: true`
+(nie mit `canvas_output: true`). Der Kernel führt sie dann nur als Aktionsschritt aus; Agenten,
+`ctx.tools.invoke`, Canvas und Tool-Server sehen sie nicht. Setze `compat` auf einen Kernel mit
+plugin-api ≥ 1.131.0 und behalte die eigene Prüfung im Handler, bis nur noch solche Kernel laufen.
+Review-Regel: Die Agent-Tools des Plugins rufen die Logik hinter einer `conductor_only`-Aktion nie
+direkt auf.
+
+```yaml
+capabilities:
+  - id: "acme_send_reminders"
+    deterministic_action: true
+    conductor_only: true
+```
+
 ### 7. Kein System-Prompt
 Ein Capability-Plugin hat keine Rolle und keinen Tonfall. Was ein Agent
 wissen muss, steht in den **Tool-Beschreibungen** (was das Tool tut, welche
@@ -463,9 +479,9 @@ ohne Scope `403 access.scope_required`; der Handler liest den Aufrufer aus
 Administratoren halten jeden Scope; auf einer `'session'`-Route schränkt ein
 Scope deshalb heute nichts ein, auf einem Teams-Tab schon. **Ein
 Feature-Test:** eine Route mit Scope nur registrieren, wenn `ctx.accessScopes`
-vorhanden ist (Kernel mit plugin-api ab 1.130.0); sonst keine Seite mit Daten,
+vorhanden ist (Kernel mit plugin-api ab 1.135.0); sonst keine Seite mit Daten,
 die nicht jedes Tenant-Mitglied sehen darf, als Teams-Tab ausliefern.
-`compat.core` auf `>=1.130.0`: ein Kernel von 1.126.0 bis 1.129.x lehnt die
+`compat.core` auf `>=1.135.0`: ein Kernel von 1.126.0 bis 1.134.x lehnt die
 Registrierung ab, die Aktivierung scheitert sichtbar.
 
 > **Richtung der Prüfung:** Das **registrierte Prefix** muss **innerhalb** eines

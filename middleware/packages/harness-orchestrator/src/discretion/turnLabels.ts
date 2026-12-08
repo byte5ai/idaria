@@ -43,6 +43,12 @@ export interface DiscretionTurnState {
   readonly resolveReachableSystems: () => Promise<ReadonlySet<string>>;
   /** Set when reuse left something out because its team basis is gone. */
   teamKnowledgeLeftOut?: boolean;
+  /**
+   * ADR-0431 — labels the turn's egress checks do not see but everything the
+   * turn stores keeps (a writing team member's run: the context labels of
+   * other conversations its lead had recalled). Never shrinks the stored set.
+   */
+  readonly keptLabels?: LabelSet;
 }
 
 export function createDiscretionTurnState(opts: {
@@ -51,9 +57,12 @@ export function createDiscretionTurnState(opts: {
   readonly resolveFieldClasses?: () => Promise<FieldClassAllowance>;
   readonly resolveReachableSystems?: () => Promise<ReadonlySet<string>>;
   readonly initial?: LabelSet;
+  /** ADR-0431 — see {@link DiscretionTurnState.keptLabels}. */
+  readonly kept?: LabelSet;
 }): DiscretionTurnState {
   return {
     labels: opts.initial ?? EMPTY_LABEL_SET,
+    ...(opts.kept !== undefined && opts.kept.labels.length > 0 ? { keptLabels: opts.kept } : {}),
     ...(opts.contextKey !== undefined ? { contextKey: opts.contextKey } : {}),
     resolveReaders: opts.resolveReaders ?? (() => Promise.resolve(UNKNOWN_READERS)),
     resolveFieldClasses: opts.resolveFieldClasses ?? (() => Promise.resolve(NO_FIELD_CLASS)),
@@ -88,6 +97,17 @@ export async function resolvedTurnLabels(state: DiscretionTurnState | undefined)
   if (state.contextKey === undefined) return state.labels;
   const readers = await state.resolveReaders();
   return unionLabels(state.labels, [{ kind: 'context', key: state.contextKey, readers }]);
+}
+
+/**
+ * What a subject the turn stores keeps (a turn record, a memorable, a process,
+ * a note, a trigger's seed): the full label set plus the labels the turn's
+ * egress checks were spared (ADR-0431), so what a stored subject keeps is
+ * never narrower than what the turn was handed.
+ */
+export async function labelsToKeep(state: DiscretionTurnState | undefined): Promise<LabelSet> {
+  const labels = await resolvedTurnLabels(state);
+  return state?.keptLabels ? unionLabels(labels, state.keptLabels) : labels;
 }
 
 /**

@@ -19,7 +19,7 @@ import {
 import type { SemanticAnswer } from '@idaria/channel-sdk';
 import type { JsonObject, JsonValue, Step } from '@idaria/conductor-core';
 
-import { runInConductorAction } from './actionScope.js';
+import { openConductorAction } from './actionScope.js';
 import { renderActionInput, renderAgentPrompt, renderAgentRef } from './runInterpolation.js';
 import type { ConductorSayOutcome, ConductorSayService } from './sayService.js';
 import type { ActionInvocationOutput, StepEffects, StepExecution, StepMeta } from './stepEffects.js';
@@ -99,6 +99,8 @@ export interface RealStepEffectsDeps {
   defaultChannelBotKey?: DefaultChannelBotKey;
   /** invoke a deterministic-action / connector tool by id (a plugin-registered tool). */
   invokeAction?: (toolId: string, input: unknown) => Promise<ActionInvocationOutput | undefined>;
+  /** ADR-0423 — the plugin whose manifest declares an action id (the action scope carries it). */
+  declaringPluginOf?: (toolId: string) => string | undefined;
   /** ADR 0417 — the result schema an action's capability declares (`output_schema`),
    *  `undefined` when it declares none. Absent: no action has a typed result. */
   actionOutputSchema?: (toolId: string) => string | undefined;
@@ -371,18 +373,29 @@ export class RealStepEffects implements StepEffects {
     // template text to whatever it talks to.
     const input = renderActionInput(step.input ?? {}, context);
     this.deps.log?.(`[conductor] action step '${step.id}' → tool '${toolId}' (run ${meta.runId})`);
-    // ADR-0420 — kernel services the action calls read run and step from here.
-    // ADR 0424 — and the run's audience decides a scoped tool.
-    const invokeAction = this.deps.invokeAction;
-    const out = await withTimeout(
-      runWithCallAudience(this.audienceOf(context, meta), () =>
-        outsideAgentTurn(() =>
-          runInConductorAction({ runId: meta.runId, stepId: step.id }, () => invokeAction(toolId, input)),
-        ),
-      ),
-      this.stepTimeoutMs,
-      `action step '${step.id}'`,
-    );
+    // ADR-0420 / ADR-0423 — kernel services the action calls read run, step,
+    // action id and declaring plugin from here; the scope ends when the step
+    // settles, timeout included. ADR 0424 — the run's audience decides a
+    // scoped tool, outside any agent turn the run was driven from.
+    const invoke = this.deps.invokeAction;
+    const declaringPluginId = this.deps.declaringPluginOf?.(toolId);
+    const action = openConductorAction({
+      runId: meta.runId,
+      stepId: step.id,
+      actionId: toolId,
+      ...(declaringPluginId !== undefined ? { declaringPluginId } : {}),
+    });
+    const audience = this.audienceOf(context, meta);
+    let out: Awaited<ReturnType<typeof invoke>>;
+    try {
+      out = await withTimeout(
+        runWithCallAudience(audience, () => outsideAgentTurn(() => action.run(() => invoke(toolId, input)))),
+        this.stepTimeoutMs,
+        `action step '${step.id}'`,
+      );
+    } finally {
+      action.end();
+    }
     if (out === undefined) {
       throw new ActionUnavailableError(`action '${toolId}' is not registered or returned nothing`);
     }

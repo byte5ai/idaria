@@ -22,6 +22,7 @@ import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-a
 import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
 import { kernelCapabilityGrantId } from '../packages/harness-orchestrator/src/kernelCapabilities.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { runInConductorAction } from '../packages/harness-orchestrator/src/conductorActionScope.js';
 import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
 import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import type { Plugin } from '../src/api/admin-v1.js';
@@ -46,6 +47,7 @@ const QUERY_KNOWLEDGE_GRAPH = 'query_knowledge_graph';
 const DELIVER_DATA = 'deliver_data';
 const MEMORY = 'memory';
 const MODEL_ONLY_TOOL = 'credential_request';
+const CONDUCTOR_ONLY_TOOL = 'caller_send_reminders';
 const DEFAULT_SLUG = 'empfang';
 const RUNTIME = {
   model: 'm',
@@ -232,6 +234,16 @@ function harness(
   tool(QUERY_KNOWLEDGE_GRAPH);
   // The provider's root-bound handler: `invoke('memory')` must never reach it.
   tool(MEMORY);
+  // ADR-0423 — the calling plugin's own workflow step: no tools.invoke route reaches it.
+  nativeToolRegistry.register(CONDUCTOR_ONLY_TOOL, {
+    spec: { name: CONDUCTOR_ONLY_TOOL, description: CONDUCTOR_ONLY_TOOL, input_schema: { type: 'object', properties: {} } },
+    handler: async () => {
+      ran.push(CONDUCTOR_ONLY_TOOL);
+      return 'stepped';
+    },
+    agentId: CALLER,
+    conductorOnly: true,
+  });
   // A tool only the model's own tool loop may run (#2319).
   nativeToolRegistry.register(MODEL_ONLY_TOOL, {
     spec: { name: MODEL_ONLY_TOOL, description: MODEL_ONLY_TOOL, input_schema: { type: 'object', properties: {} } },
@@ -895,3 +907,29 @@ describe('ADR 0413 — a system module brings no model-facing tools', () => {
     assert.deepEqual(warnings.filter((l) => /ADR 0413/.test(l)), []);
   });
 });
+
+describe('ADR-0423 · a conductor_only tool is never a tools.invoke target', () => {
+  it('refuses it with code conductor_only: own plugin, in a turn, for a named agent, inside its action step', async () => {
+    const h = harness({ dependsOn: [ODOO] });
+    const refusedAsStep = async (run: () => Promise<string>): Promise<void> => {
+      const before = h.ran.length;
+      await assert.rejects(run, (err: Error & { code?: string }) => {
+        assert.equal(err.name, 'ToolInvokePermissionError');
+        assert.equal(err.code, 'conductor_only');
+        assert.match(err.message, /runs only as a workflow action step/);
+        return true;
+      });
+      assert.equal(h.ran.length, before, 'a refused call must not reach the handler');
+    };
+    await refusedAsStep(() => h.invoke(CONDUCTOR_ONLY_TOOL));
+    await refusedAsStep(() => h.inTurn('dev', () => h.invoke(CONDUCTOR_ONLY_TOOL)));
+    await refusedAsStep(() => h.invoke(CONDUCTOR_ONLY_TOOL, idOf('dev')));
+    await refusedAsStep(() =>
+      runInConductorAction(
+        { runId: 'r', stepId: 's', actionId: CONDUCTOR_ONLY_TOOL, declaringPluginId: CALLER },
+        () => h.invoke(CONDUCTOR_ONLY_TOOL),
+      ),
+    );
+  });
+});
+

@@ -54,12 +54,21 @@ images from source instead of pulling:
 
 ```bash
 IDARIA_VERSION=v0.3.0 docker compose up -d                              # pin a release
-docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build  # build locally
+
+# build locally: fetch the admin UI source first, then build both images
+node scripts/admin-ui-checkout.mjs
+docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build
 ```
+
+The admin UI source is not part of this repository: it lives in
+[`byte5ai/idaria-admin`](https://github.com/byte5ai/idaria-admin).
+`node scripts/admin-ui-checkout.mjs` (needs Node and `git`) clones it into
+`./web-ui` at the commit pinned in `admin-ui.json`. Without that directory the
+build stops with `unable to prepare context: path ".../web-ui" not found`.
 
 > **Pull fails with `manifest unknown`?** The GHCR images publish on each
 > release, so a brand-new checkout can briefly predate the first published
-> image. Build from source with the `--build` line above until a release lands.
+> image. Build from source with the two build lines above until a release lands.
 
 ## No Docker? Let your AI assistant install it
 

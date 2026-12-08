@@ -22,7 +22,7 @@ import { turnContext } from '../turnContext.js';
 import { checkFlow, violationSummary } from './flowRule.js';
 import { EMPTY_LABEL_SET, labelSummary, unionLabels, UNKNOWN_READERS, type DiscretionLabel, type LabelSet, type Readers } from './labels.js';
 import type { DiscretionPort, LabelSubjectKind } from './port.js';
-import { addTurnLabels, currentDiscretion, resolvedTurnLabels } from './turnLabels.js';
+import { addTurnLabels, currentDiscretion, labelsToKeep, resolvedTurnLabels } from './turnLabels.js';
 
 /** What a tool declared it does to its system (`unknown`: nothing declared). */
 export type ToolEffect = 'read' | 'write' | 'none' | 'unknown';
@@ -228,7 +228,7 @@ export async function labelSubjectWithTurn(
 ): Promise<void> {
   const state = currentDiscretion();
   if (!port || !state) return;
-  const labels = unionLabels(await resolvedTurnLabels(state), extra);
+  const labels = unionLabels(await labelsToKeep(state), extra);
   if (labels.labels.length === 0) return;
   await port.persistLabels(kind, id, agentSlug, labels).catch((err: unknown) => {
     console.error(`[discretion] persisting the labels of ${kind} ${id} failed:`, err);
@@ -293,7 +293,7 @@ export async function mergeSubjectWithTurn(
 ): Promise<void> {
   const state = currentDiscretion();
   if (!port || !state) return;
-  const labels = await resolvedTurnLabels(state);
+  const labels = await labelsToKeep(state);
   if (labels.labels.length === 0) return;
   await mergeSubjectLabels(port, kind, id, agentSlug, labels).catch((err: unknown) => {
     console.error(`[discretion] adding to the labels of ${kind} ${id} failed:`, err);

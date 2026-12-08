@@ -355,6 +355,7 @@ import {
   createDiscretionTurnState,
   currentDiscretion,
   currentTurnLabels,
+  labelsToKeep,
   resolvedTurnLabels,
   type DiscretionTurnState,
 } from './discretion/turnLabels.js';
@@ -462,6 +463,8 @@ import {
   type TurnContextValue,
   type GraphReadScope,
 } from './turnContext.js';
+import { outsideConductorAction, outsideConductorActionGenerator } from './conductorActionScope.js';
+import { logConductorOnlyRefusal } from './conductorOnlyGate.js';
 import {
   crossScopeRecallRefused,
   guardContextRecall,
@@ -3646,7 +3649,7 @@ export class Orchestrator {
                 'turn',
                 turnId,
                 this.agentId,
-                await resolvedTurnLabels(discretion),
+                await labelsToKeep(discretion),
               );
             },
           }
@@ -5433,6 +5436,12 @@ export class Orchestrator {
    * `runTurn()` directly.
    */
   async chat(input: ChatTurnInput): Promise<SemanticAnswer> {
+    // ADR-0423 — a turn entry clears the Conductor action scope: a turn a
+    // plugin starts from inside its action step runs without it.
+    return outsideConductorAction(() => this.chatOutsideAction(input));
+  }
+
+  private async chatOutsideAction(input: ChatTurnInput): Promise<SemanticAnswer> {
     const turn = await this.runTurn(input);
     // ADR-0404 — a throw while the answer is prepared for delivery reaches the
     // channel branded as well; the turn itself already ended.
@@ -6100,7 +6109,13 @@ export class Orchestrator {
     }
   }
 
-  async runTurn(input: ChatTurnInput): Promise<ChatTurnResult> {
+  runTurn(input: ChatTurnInput): Promise<ChatTurnResult> {
+    // ADR-0423 — every caller of `runTurn` (chat, the verifier, routines)
+    // starts its turn outside every Conductor action step.
+    return outsideConductorAction(() => this.runTurnOutsideAction(input));
+  }
+
+  private async runTurnOutsideAction(input: ChatTurnInput): Promise<ChatTurnResult> {
     let result: ChatTurnResult;
     try {
       result = await this.runTurnCore(input);
@@ -8605,7 +8620,12 @@ export class Orchestrator {
    * (or `error`) event — callers should not expect further events after
    * either. Session-logging + EntityRef capture work identically to `chat`.
    */
-  async *chatStream(
+  chatStream(input: ChatTurnInput, observer?: AskObserver): AsyncGenerator<ChatStreamEvent> {
+    // ADR-0423 — as `chat`: the turn runs outside every action step.
+    return outsideConductorActionGenerator(() => this.chatStreamOutsideAction(input, observer));
+  }
+
+  private async *chatStreamOutsideAction(
     input: ChatTurnInput,
     observer?: AskObserver,
   ): AsyncGenerator<ChatStreamEvent> {
@@ -11575,6 +11595,15 @@ export class Orchestrator {
         Promise.resolve(domainTool.handle(input, observer)),
       );
     }
+    // ADR-0423 — a workflow step is unknown here; the refusal is logged.
+    if (this.nativeTools.isConductorOnly(name)) {
+      logConductorOnlyRefusal({
+        tool: name,
+        owner: this.nativeTools.getAction(name)?.agentId,
+        route: 'model_loop',
+        caller: this.agentId,
+      });
+    }
     return refuse(`Error: unknown tool \`${name}\`.`);
   }
 
@@ -12528,6 +12557,8 @@ export class Orchestrator {
     const consultation = currentConsultation();
     const consulted = consultation?.agentSlug === this.agentId ? consultation.initialLabels : undefined;
     const initial = seed ? unionLabels(seed.labels, consulted ?? []) : consulted;
+    // ADR-0431 — what a writing member's run was spared, kept by what it stores.
+    const kept = consultation?.agentSlug === this.agentId ? consultation.keptLabels : undefined;
     const resolveReaders = once(async (): Promise<Readers> => {
       if (seed) return seed.readers;
       // A consultation run answers into the consulting turn's room.
@@ -12543,6 +12574,7 @@ export class Orchestrator {
       discretion: createDiscretionTurnState({
         ...(contextKey !== undefined ? { contextKey } : {}),
         ...(initial !== undefined ? { initial } : {}),
+        ...(kept !== undefined ? { kept } : {}),
         resolveReaders,
         resolveFieldClasses: () => fieldClassesForTurn(audienceFloor, seed),
         // ADR-0387 item 9 — asked only when something read through the team
