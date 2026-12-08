@@ -6448,6 +6448,40 @@ Kein Auflisten, keine Namenssuche, kein Graph-Aufruf.
   eigene Identität des Agenten, v1 nur Teams. Migration `0140` (`plugin_direct_message_grants`,
   `operator_direct_sends`, partieller Unique-Index über `key_held`). Keine neue ENV-Variable.
 
+- **Gebundene Uploads für Plugin-Tools (`turnUploads@1`, ADR-0415).** Kernel-Dienst in
+  `src/turnUploads/` (`service.ts` Antwortreihenfolge und Bytes, `store.ts` Reichweiten-SQL,
+  Release, Sweep, Audit, Purge, `wiring.ts` Veröffentlichung pro Aufrufer, Einstellungen,
+  stündlicher Sweep, `declaration.ts` Manifest, `mediaSignature.ts` PDF/JPEG/PNG/GIF/HEIC).
+  Die Reichweite kommt aus dem Kernel-Register des offenen Turns
+  (`AgentTurnIdentity.uploadTurn`, gesetzt in `openAgentTurn` über
+  `harness-orchestrator/src/uploadTurnFacts.ts`, nur für Turns mit Kanal-Identität, nicht
+  unbeaufsichtigt, keine Konsultation, keine Engine-Runde), nie aus dem Plugin-Scope. Zusätzlich
+  braucht der Turn die Kernel-Attestierung (`attestedChannelTurn.ts`): Der Dispatcher attestiert
+  seine Turns, die `chatAgent@1`-Fassade nur Turns, die ein Kanal-Plugin für seinen eigenen Kanal
+  angibt (`turnOriginGuard.ts`); jeder andere Plugin-Turn läuft mit gelöschter Attestierung, auch
+  innerhalb eines echten Personen-Turns. Die Bindung
+  (`attachment_scope_bindings`, Migration `0148`) hält beim ersten Sehen Upload-Handle, Absender
+  (`user:<Kanal-User-Id>`), Turn-Schlüssel, Nachricht, Antwort-Id, Kanal-Unterhaltung, Datei;
+  dazu erste Plugin-Lesung und Freigabe. Lesbar: Upload dieses Turns (Turn-Schlüssel oder
+  Nachrichten-Id), Antwort auf eine zugestellte Nachricht dieses Plugins über diesen Agenten
+  (`operator_direct_sends`, gleiche Kanal-Unterhaltung) oder im Operator-Fenster; nie vor der
+  Zuweisung (`agent_plugins.created_at`), nie freigegeben, nie über eine Aufbewahrung. Manifest:
+  `permissions.turn_uploads: { media_types, max_bytes }` (≤ 25 MiB), Update-Grund
+  `adds_turn_uploads`. Instanz-Einstellungen in `platform_settings`:
+  `turn_upload_window_minutes` (0–1440, Standard 0), `chat_upload_retention_days` (1–365,
+  Standard ungesetzt); noch ohne Route/UI. Audit-Tabelle `turn_upload_audit` (ohne Dateinamen),
+  Nutzer-Purge-Schicht `turnUploads` (`turnUploadCount`/`turnUploadsDeleted`). Ohne Postgres:
+  `unavailable`. `NativeToolCallContext.replyToMessageId` wird jetzt gefüllt.
+- **Härtung ADR-0178 (aus dem Review von #2625).** `render_diagram` liest einen Marken-Key nur,
+  wenn der Kernel-Dienst `attachmentKeyCheck` ihn als Upload dieser Unterhaltung bestätigt
+  (`@idaria/diagrams` 0.2.7; ohne Dienst kein Logo). `readByUrl` des Anhang-Lesers ruft keine
+  URLs des eigenen Objektspeichers (Host von `AWS_ENDPOINT_URL_S3` und Subdomains) und keine
+  Nicht-HTTP-URLs mehr ab (Dienst `attachmentStoreUrls`). Beide Dienstnamen sind für den Kernel
+  reserviert; der Key-Check nimmt den Raum aus dem Kernel-Register des offenen Turns. Eine
+  freigegebene oder abgelaufene Bindung liest auch `read_attachment` nicht mehr (beide Fristen
+  werden bei jedem Lesen geprüft, nicht erst beim Sweep). Folge: Ein Logo aus `/memories/_brand/`
+  lässt sich nur im Chat einsetzen, in dem es hochgeladen wurde (Prompt-Regel 13).
+
 ## 4. Migration Managed Agents → Lokal
 
 ### Warum migriert
@@ -8434,11 +8468,14 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   Verzeichnisdaten (heute nur Log-Warnung); `directoryPersonKey` auch in Fast
   Lane und Abo-CLI (`turnIdentityOf`), bis dahin antwortet `currentTurnPerson()` dort
   `undefined`; Indizes auf `LOWER(mail)`/`LOWER(upn)`, sobald ein Verzeichnis groß wird.
-  (3) `turnUploads@1` (ADR 0415): Absender, tragende Nachricht und Freigabe an
-  `attachment_bindings`, Sweep, `NativeToolCallContext.replyToMessageId` füllen, Erklärung
-  `permissions.turn_uploads`, Hinweis „liest Dateien, die Personen diesem Agenten schicken“ im
-  Zuweisungsdialog; der Schalter „Uploads nicht ans Modell“ pro Agent ist in ADR 0433
-  entschieden (`upload_ingest`, Status Proposed), Umsetzung offen (siehe unten).
+  (3) `turnUploads@1` (ADR 0415): Kernel-Dienst gebaut (§3 „Gebundene Uploads für
+  Plugin-Tools“, Migration 0148). Offen: Route/UI für `turn_upload_window_minutes` und
+  `chat_upload_retention_days` (heute nur per SQL in `platform_settings`), Hinweis „liest
+  Dateien, die Personen diesem Agenten schicken“ im Zuweisungsdialog, Anzeige des Update-Grunds
+  `adds_turn_uploads`, Purge-Zähler `turnUploads` im UI; Uploads des Web-Chats tragen keinen
+  Absender und sind für den Dienst nicht lesbar. Der Schalter „Uploads nicht ans Modell“ pro
+  Agent ist in ADR 0433 entschieden (`upload_ingest`, Status Proposed), Umsetzung offen (siehe
+  unten).
   (4) Wert-Slots für Vorlagen (ADR 0416, `conductor-core/src/templateValueSlots.ts`): `values`
   in `TemplateSlots`/`TemplateSlotMapping`, Substitution, `checkTemplateManifest`, Formular; bis
   dahin erklärt kein Manifest Wert-Slots. (5) Boilerplate-Checkliste

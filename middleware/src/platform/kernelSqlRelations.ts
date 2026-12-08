@@ -202,6 +202,8 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'teams_conversation_refs',
   'token_usage',
   'turn_receipts',
+  // ADR-0415 — reads and releases through `turnUploads@1`.
+  'turn_upload_audit',
   'turn_receipts_forbid_update',
   'update_audit',
   'users',

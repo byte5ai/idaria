@@ -387,6 +387,13 @@ export interface PluginPermissionsSummary {
    */
   direct_messages?: { readonly channels: readonly string[]; readonly reason: string } | null;
   /**
+   * ADR-0415 (`permissions.turn_uploads`): the media types and the largest
+   * size the plugin reads from files people hand an agent that holds it
+   * (`turnUploads@1`). A declaration, not a grant: assigning the plugin to an
+   * agent is the consent. `null` (or absent) = the plugin reads none.
+   */
+  turn_uploads?: { readonly media_types: readonly string[]; readonly max_bytes: number } | null;
+  /**
    * ADR 0426 — what a user purge does to the plugin's data: its tables with
    * their person keys (`permissions.sql.tables`) and its per-person memory
    * files (`permissions.memory.person_paths`). `issues` lists what the shape
