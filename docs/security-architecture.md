@@ -1639,15 +1639,18 @@ moderate); those rules are unchanged.
   person ids or the whole `directory`), per-recipient daily limit (1, at most 5), total per day
   (required for `directory`), rate per minute (30, at most 120), delivery window. Nothing in a
   request widens it. A stored policy the kernel cannot parse grants nothing (`unavailable`).
-- **Kernel-held name.** `operatorDirectSend@1` is reserved before plugins activate
-  (`decorateOnProvide` with no providers): no plugin can provide, wrap or replace it.
+- **Kernel-held name.** `operatorDirectSend@1` (like `directoryPeople@1`) is reserved where the
+  service registry is built, before any plugin is activated (`decorateOnProvide` with no
+  providers): no plugin can provide, wrap or replace it, and a plugin that asks at boot is
+  refused instead of making the kernel's own `provide` fail on a duplicate.
 - **Fail closed, list first.** No grant, an agent not named, an agent without its own channel
   identity, a person not on the list (checked before the directory is asked, so an unknown
   person on a list grant gets the same answer as a known one), outside the window, over a
   limit: nothing is sent. The plugin id is the kernel's caller id, never a request field. A
   grant whose stored policy cannot be read answers `unavailable`. The consent surface treats
   every agent as unknown when it cannot check agents, and a deleted agent leaves every grant
-  (a grant left with no agent is deleted). The rate per minute counts every send the channel
+  first (a grant left with no agent is deleted); when that fails, nothing is deleted (503,
+  audit row). The rate per minute counts every send the channel
   answered (also `blocked`, `app_not_installed`, `channel_error`); the daily limits count only
   sends that may have arrived.
 - **Not from a model turn — a brake, not the boundary.** A call inside an agent turn or a turn
@@ -1659,10 +1662,12 @@ moderate); those rules are unchanged.
   races. A `sending` row older than 10 minutes becomes `outcome_unknown` and is never resent:
   a lost result is reported, not repeated. A key reused for another request is
   `idempotency_conflict`, compared by SHA-256, never by stored text.
-- **What goes out.** Plain text only: control characters, bidirectional overrides and
-  zero-width characters are stripped, every Markdown and `<at>` mention character is escaped
-  (no masked link, emphasis or mention even where Teams renders Markdown), no cards or
-  attachments; as the agent's own identity, with the AI disclosure. A send opens no
+- **What goes out.** Plain text only: control characters and invisible or reordering
+  characters (bidi marks and isolates, zero-width characters, soft hyphen, line/paragraph
+  separators, tag characters) are stripped; `&`, `<`, `>` go out as HTML entities and every
+  Markdown character is escaped (no masked link, emphasis, tag or `<at>` mention, whether
+  Teams reads HTML or Markdown first); a bare web address stays as typed so it remains a link.
+  No cards or attachments; as the agent's own identity, with the AI disclosure. A send opens no
   subscription, scope or membership; a later message is again a `send` under the policy.
 - **What is kept.** The send log holds ids, outcome, code and hashes, never the message text;
   `runId`/`stepId` are taken from the Conductor action the call runs in. Replays, `in_flight`

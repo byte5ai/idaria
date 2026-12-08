@@ -3175,6 +3175,40 @@ export function createOperatorAgentsRouter(
       // every list and from routing. The hard delete is `POST
       // /deleted/:id/purge`.
       const actor = auditActorFromRequest(req);
+      // ADR-0420 — first, and fail closed: no direct-message grant may keep
+      // naming the agent (a later agent under the same slug would inherit
+      // it). When that cannot be done, nothing is deleted.
+      if (options.removeAgentFromDirectMessageGrants) {
+        let changed: string[];
+        try {
+          changed = await options.removeAgentFromDirectMessageGrants(existing.slug);
+        } catch (err) {
+          const cause = err instanceof Error ? err.message : String(err);
+          console.error(`[operator-agents] could not remove '${existing.slug}' from direct-message grants:`, cause);
+          await recordAudit({
+            actor,
+            action: 'agent.delete',
+            target: `agent:${existing.id}`,
+            before: { slug: existing.slug },
+            after: { refused: 'direct_message_grants_cleanup_failed' },
+          });
+          res.status(503).json({
+            error: 'direct_message_grants_cleanup_failed',
+            slug: existing.slug,
+            message: `could not remove "${existing.slug}" from the direct-message grants; nothing was deleted, try again`,
+          });
+          return;
+        }
+        if (changed.length > 0) {
+          await recordAudit({
+            actor,
+            action: 'plugin.grants_change',
+            target: `agent:${existing.id}`,
+            before: { direct_messages_agent: existing.slug, plugins: changed },
+            after: { direct_messages_agent: null },
+          });
+        }
+      }
       // ADR-0386 — while its bots are still known: the rooms it led a team
       // into, or came along into, end, and the bots the kernel brought go.
       try {
@@ -3195,25 +3229,6 @@ export function createOperatorAgentsRouter(
         after: { tombstone: true, deleted_at: tombstone?.deletedAt ?? null },
       });
       await live.registry.reload();
-      // ADR-0420 — no grant may keep naming a deleted agent: a new agent
-      // under the same slug must be granted anew.
-      try {
-        const changed = (await options.removeAgentFromDirectMessageGrants?.(existing.slug)) ?? [];
-        if (changed.length > 0) {
-          await recordAudit({
-            actor,
-            action: 'plugin.grants_change',
-            target: `agent:${existing.id}`,
-            before: { direct_messages_agent: existing.slug, plugins: changed },
-            after: { direct_messages_agent: null },
-          });
-        }
-      } catch (err) {
-        console.error(
-          `[operator-direct-send] could not remove deleted agent '${existing.slug}' from direct-message grants:`,
-          err instanceof Error ? err.message : err,
-        );
-      }
       // #1881 (ADR-0218) — after the reload, so no runtime of the agent
       // writes under the old slug any more: its memory moves under the
       // tombstone's placeholder slug, its MCP key bindings go.

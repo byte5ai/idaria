@@ -892,6 +892,15 @@ async function main(): Promise<void> {
   // every createPluginContext call) — the others are infrastructure waiting
   // for Phase 1+ consumers (KG, Verifier, uploaded tool/extension packages).
   const serviceRegistry = new ServiceRegistry();
+  // Kernel-held facades (ADR-0408): no plugin may provide, wrap or replace
+  // these names. Reserved before ANY plugin is activated — a plugin that
+  // took the name at boot would make the kernel's own `provide` throw on the
+  // duplicate and end `main()` (review of #2590).
+  //   ADR-0416 — `directoryPeople@1` (a wrapper would see every other
+  //   plugin's addresses).
+  serviceRegistry.decorateOnProvide(DIRECTORY_PEOPLE_SERVICE_NAME, (impl) => impl, { providers: [] });
+  //   ADR-0420 — `operatorDirectSend@1` (published further below).
+  reserveOperatorDirectSendName(serviceRegistry);
   const turnHookRegistry = new TurnHookRegistry();
   const backgroundJobRegistry = new BackgroundJobRegistry();
   const chatAgentWrapRegistry = new ChatAgentWrapRegistry<ChatAgent>();
@@ -3594,14 +3603,11 @@ async function main(): Promise<void> {
   // ADR-0416 — `directoryPeople@1`: a plugin that declares
   // `permissions.directory.resolve: [email]` confirms mail addresses it holds
   // against the synced directory. Per caller, a frozen facade (ADR-0408);
-  // reads the store only. Kernel-held: no plugin may provide or wrap the name
-  // (a wrapper would see every other plugin's addresses). The daily bound of
+  // reads the store only. Kernel-held: the name is reserved where the
+  // registry is built, before any plugin runs. The daily bound of
   // distinct addresses is counted in Postgres (migration 0142) and read from
   // the instance setting `directory_resolve_daily_limit` (platform_settings).
   const directoryResolveSettings = graphPool ? new PlatformSettingsStore(graphPool) : undefined;
-  serviceRegistry.decorateOnProvide(DIRECTORY_PEOPLE_SERVICE_NAME, (impl) => impl, { providers: [] });
-  // ADR-0420 — likewise kernel-held; the service itself is published below.
-  reserveOperatorDirectSendName(serviceRegistry);
   serviceRegistry.provide(
     DIRECTORY_PEOPLE_SERVICE_NAME,
     directoryPeopleService({

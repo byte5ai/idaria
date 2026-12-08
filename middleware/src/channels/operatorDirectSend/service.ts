@@ -49,11 +49,23 @@ const PURPOSE_SHAPE = new RegExp(OPERATOR_DIRECT_SEND_PURPOSE_PATTERN);
 /** Control characters except tab and line feed. */
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b-\u001f\u007f]/g;
-/** Zero-width and bidirectional formatting characters (U+200B–200F,
- *  U+202A–202E, U+2066–2069). */
-const INVISIBLE_FORMATTING = /[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g;
-/** What Markdown or Teams' mention markup could read as formatting. */
-const MARKUP_CHARACTERS = /[\\`*_~[\]()#<>|!]/g;
+/**
+ * Invisible and reordering characters: soft hyphen (U+00AD), Arabic letter
+ * mark (U+061C), Mongolian vowel separator (U+180E), zero-width and
+ * directional marks (U+200B–200F), line/paragraph separators and
+ * bidirectional embeddings (U+2028–202E), word joiner and invisible operators
+ * (U+2060–2064), bidirectional isolates (U+2066–2069), tag characters
+ * (U+E0000–E007F).
+ */
+const INVISIBLE_FORMATTING =
+  /[\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\u{e0000}-\u{e007f}]/gu;
+/** What Markdown could read as formatting (HTML is handled by entities). */
+const MARKDOWN_CHARACTERS = /[\\`*_~[\]()#|!]/g;
+/** HTML that Teams may read before Markdown (`<at>` mentions, tags). */
+const HTML_ENTITIES: Readonly<Record<string, string>> = { '&': '&amp;', '<': '&lt;', '>': '&gt;' };
+/** A bare web address, left as typed so it stays a working link. No `<`,
+ *  `>`, `[` or `]`: those end it and are encoded like any other text. */
+const BARE_URL = /https?:\/\/[A-Za-z0-9\-._~:/?#@!$&'()*+,;=%]+/g;
 
 type RefusalCode = Extract<OperatorDirectSendOutcome, { outcome: 'refused' }>['code'];
 type UnreachableCode = Extract<OperatorDirectSendOutcome, { outcome: 'unreachable' }>['code'];
@@ -142,13 +154,24 @@ function plainText(text: string): string {
 }
 
 /**
- * The text as the channel gets it: every character Markdown (and Teams'
- * `<at>` mention markup) reads is escaped, so the channel shows the text as
- * written — no masked link, no emphasis, no mention — even where it renders
- * Markdown by default.
+ * The text as the channel gets it: `&`, `<` and `>` as HTML entities (no
+ * `<at>` mention, no tag) and every Markdown character escaped, so the
+ * channel shows the text as written — no masked link, no emphasis, no
+ * mention — even where it renders Markdown or HTML by default. A bare web
+ * address stays as typed, so it remains a working link.
  */
 export function escapeMarkup(text: string): string {
-  return text.replace(MARKUP_CHARACTERS, (character) => `\\${character}`);
+  const escapeSegment = (segment: string): string =>
+    segment
+      .replace(/[&<>]/g, (character) => HTML_ENTITIES[character] ?? character)
+      .replace(MARKDOWN_CHARACTERS, (character) => `\\${character}`);
+  let out = '';
+  let last = 0;
+  for (const match of text.matchAll(BARE_URL)) {
+    out += escapeSegment(text.slice(last, match.index)) + match[0];
+    last = match.index + match[0].length;
+  }
+  return out + escapeSegment(text.slice(last));
 }
 
 function validate(

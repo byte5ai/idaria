@@ -279,4 +279,23 @@ describe('ADR-0420 · review follow-ups (#2590)', () => {
     assert.ok(unsupportedUserLayers({ directSends: 'unsupported' }).includes('direct_sends'));
     assert.equal('directSends' in (await countUserData({ directSends: 'unsupported' }, 'u')), false);
   });
+
+  it('reserves both kernel-held names where the registry is built, before any plugin is activated', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const source = await readFile(new URL('../src/index.ts', import.meta.url), 'utf8');
+    const built = source.indexOf('const serviceRegistry = new ServiceRegistry();');
+    const directory = source.indexOf('serviceRegistry.decorateOnProvide(DIRECTORY_PEOPLE_SERVICE_NAME');
+    const direct = source.indexOf('reserveOperatorDirectSendName(serviceRegistry);');
+    const firstActivation = Math.min(
+      ...[source.indexOf('.activateAllInstalled()'), source.indexOf('.activate(agentId)')].filter((at) => at >= 0),
+    );
+    assert.ok(built >= 0 && directory > built && direct > built, 'both reservations follow the registry');
+    assert.ok(directory < firstActivation && direct < firstActivation, 'and come before any plugin activation');
+    // A plugin activated at boot that asks for the name is refused, and the
+    // kernel's own provide still works afterwards (no crash on a duplicate).
+    const registry = new ServiceRegistry();
+    reserveOperatorDirectSendName(registry);
+    assert.throws(() => registry.provide(OPERATOR_DIRECT_SEND_SERVICE_NAME, {}, '@acme/boot-plugin'), /provided only by/);
+    assert.doesNotThrow(() => registry.provide(OPERATOR_DIRECT_SEND_SERVICE_NAME, { send: () => undefined }));
+  });
 });

@@ -37,3 +37,9 @@ removed; an unreadable stored policy answers `unavailable`; the rate per minute 
 the channel answered; replays, `in_flight` and `idempotency_conflict` are logged (the send list
 marks a replay `replayed`); the consent surface fails closed without an agent check; deleting an
 agent removes it from every grant; the user purge counts and reports `directSends`.
+Second round: both kernel-held names (`operatorDirectSend@1`, `directoryPeople@1`) are reserved
+where the service registry is built, before any plugin activates (a plugin taking the name at
+boot made the kernel's `provide` throw and end `main()`); `&`, `<`, `>` go out as HTML entities,
+bare web addresses stay as typed, and more invisible characters are stripped (soft hyphen,
+U+061C, U+180E, U+2028/2029, U+2060–2064, tag characters); an agent delete stops with 503 and an
+audit row when its direct-message grants cannot be cleaned up.

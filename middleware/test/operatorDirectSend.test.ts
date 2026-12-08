@@ -19,6 +19,7 @@ import type { DirectMessagePolicy } from '../src/channels/operatorDirectSend/pol
 import {
   SENDING_STALE_MS,
   createOperatorDirectSendService,
+  escapeMarkup,
   requestHashOf,
   type DirectSendPerson,
   type OperatorDirectSendDeps,
@@ -545,15 +546,15 @@ describe('operatorDirectSend@1 · review follow-ups (#2590)', () => {
     assert.equal(await createOperatorDirectSendService(h.deps, PLUGIN).policy(), undefined);
   });
 
-  it('sends the text with every markup character escaped, so the channel renders nothing', async () => {
+  it('sends the text with HTML encoded and Markdown escaped, so the channel renders nothing', async () => {
     const h = harness();
-    const text = 'Bitte [hier](https://evil.test) **klicken** <at>Alle</at> _jetzt_ `x` # ~y~ | !z \\ ende';
+    const text = 'Bitte [hier](https://evil.test) **klicken** <at>Alle</at> & _jetzt_ `x` # ~y~ | !z \\ ende';
     const outcome = await createOperatorDirectSendService(h.deps, PLUGIN).send(request({ message: { text } }));
     assert.equal(outcome.outcome, 'delivered');
     const sentText = h.sent[0]!.message.text;
     assert.ok(
       sentText.startsWith(
-        'Bitte \\[hier\\]\\(https://evil.test\\) \\*\\*klicken\\*\\* \\<at\\>Alle\\</at\\> \\_jetzt\\_ \\`x\\` \\# \\~y\\~ \\| \\!z \\\\ ende',
+        'Bitte \\[hier\\]\\(https://evil.test) \\*\\*klicken\\*\\* &lt;at&gt;Alle&lt;/at&gt; &amp; \\_jetzt\\_ \\`x\\` \\# \\~y\\~ \\| \\!z \\\\ ende',
       ),
       sentText,
     );
@@ -562,10 +563,27 @@ describe('operatorDirectSend@1 · review follow-ups (#2590)', () => {
     assert.equal(h.sent.length, 1, 'the same text is a replay');
   });
 
+  it('leaves a bare web address as typed, so it stays a working link', () => {
+    assert.equal(
+      escapeMarkup('Upload: https://app.pleo.io/expenses?id=a_b&tab=receipt(1) *jetzt*'),
+      'Upload: https://app.pleo.io/expenses?id=a_b&tab=receipt(1) \\*jetzt\\*',
+    );
+    assert.equal(
+      escapeMarkup('https://x.test/<at>y</at>'),
+      'https://x.test/&lt;at&gt;y&lt;/at&gt;',
+      'a tag ends the address and is encoded',
+    );
+    assert.equal(escapeMarkup('https://x.test/[a](https://evil.test)'), 'https://x.test/\\[a\\]\\(https://evil.test)');
+  });
+
   it('strips bidirectional overrides and zero-width characters before anything else', async () => {
     const h = harness();
     const outcome = await createOperatorDirectSendService(h.deps, PLUGIN).send(
-      request({ message: { text: 'Beleg​ fehlt ‮jetzt‬ bitte⁦ senden⁩‏' } }),
+      request({
+        message: {
+          text: 'Beleg​ fehlt ‮jetzt‬ bitte⁦ senden⁩‏­؜᠎ ⁠⁤\u{e0041}\u{e007f}',
+        },
+      }),
     );
     assert.equal(outcome.outcome, 'delivered');
     assert.ok(h.sent[0]!.message.text.startsWith('Beleg fehlt jetzt bitte senden'), h.sent[0]!.message.text);
