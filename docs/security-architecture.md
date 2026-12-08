@@ -9264,7 +9264,47 @@ step. The kernel decides it from its own facts, never from what the plugin passe
   name of a hidden `conductor_only` tool gets "duplicate native-tool name", which reveals that
   the name is taken (no takeover: the name stays the declaring plugin's).
 
-## 10zh. An agent can keep uploads from its model (ADR-0433, 2026-12-08)
+## 10zh. A workflow started by another workflow's end (ADR-0435, 2026-12-08)
+
+A `workflow` trigger lets the end of one run start another workflow
+(`src/conductor/workflowCompletionRouter.ts`). Three boundaries hold along the chain:
+
+- **The channel origin is sticky (ADR-0028, ADR-0127).** When the first run was started by a
+  channel event (`isChannelEvent`), the agent that message was addressed to is resolved once with
+  `addressedAgentForEvent` and written to `triggerSource.origin = { eventId, addressedAgent }`; each
+  follow-up copies it unchanged. At every hop the router starts a target only when
+  `foreignAgentSteps(graph, addressedAgent)` is empty; an unresolved agent starts no target with
+  agent steps. The step rule is the second line: `assertChannelOriginAllows` reads the origin of a
+  `'workflow'` run (`runExecutor.triggerMetaFor` → `StepMeta.triggerOrigin`) and refuses an agent
+  step of another agent (`assertWorkflowOriginAllows`). It fails closed: an unreadable
+  `triggerSource`, or a `'workflow'` run whose caller passes no origin, refuses every agent step,
+  and the router starts no follow-up from an unreadable record. `triggerSource` is written by the
+  kernel only; no payload reaches it.
+- **Discretion: only ids, status and short scalars cross (ADR-0019).** A run carries no label set,
+  so the follow-up's initial context is exactly `{ sourceRun, input? }`: run id, slug, outcome,
+  error code and category, end time. The source's context and its error message never cross.
+  `pass` maps at most 10 fields (keys are plain names, never `__proto__` or dotted); a value must
+  be a string of at most 1,000 characters, a finite number, a boolean or null, otherwise its key is
+  left out (nothing is truncated). Paths into the transcript and into an agent step's output are
+  refused at publish (against the source's active version) and left out at run time (against the
+  version the source ran on). A `filter` may read anything; only whether the follow-up starts
+  crosses.
+- **At most once, bounded.** The start's INSERT runs in one transaction with
+  `pg_advisory_xact_lock` on (source workflow, target) and on (source run, target), looks for an
+  existing follow-up by `trigger_source->>'sourceRunId'` and counts the pair's starts of the last
+  60 minutes (`workflowTriggerLedger.ts`; transaction-scoped locks only, the database is pooled).
+  No cycle, depth 3 and 60 starts per hour per pair are enforced at run time independently of the
+  publish check; a hit opens an incident on the target (`trigger_cycle`, `trigger_chain_too_deep`,
+  `trigger_rate_limited`).
+- **Residual risks.** A filter leaks one bit per ending about data that is not passed. The kernel
+  checks a `pass` value's shape, not its content: personal data an operator maps lands in a
+  context without retention. Action output that echoes agent output (a webhook or plugin action
+  returning `{{steps.<agent>.output}}`) is not detected, so `steps.<action>.output.x` can carry
+  it; only an operator can build such a graph. An evaluation lost to a process kill between the
+  commit and the hook starts nothing (version 1). A cycle or depth hit evaluated twice in the
+  double `notifyRunEnded` race counts twice on the incident.
+
+## 10zi. An agent can keep uploads from its model (ADR-0433, 2026-12-08)
 
 `agents.upload_ingest` (migration 0143, `on` by default) is read when a turn's message arrives
 (`uploadIngest.ts`, the outermost layer of an agent's chat agent, around fast lane, verifier,
@@ -9295,7 +9335,6 @@ database means no setting (`on`); a failing read means `off`. With `off`:
   tool results, the setting in the channel adapter's agent resolution, template export, the
   channel-teams copy of the block builder, `requires_upload_ingest_off`/`model_ingest_on` in
   `turnUploads@1` (after #2649).
-
 
 ## 11. Reviewer checklist
 

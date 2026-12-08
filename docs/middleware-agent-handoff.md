@@ -3925,6 +3925,66 @@ Fehlertexte ist Folgearbeit (§13). Routen: `GET /conductors` liefert
 `conductor.incident_acknowledged`); Slug `incidents` reserviert. Tests:
 `test/conductorActionFailure.test.ts`, `test/conductorIncidentStore.pg.test.ts`.
 
+### Conductor — Workflow startet, wenn der Lauf eines anderen endet (ADR 0435, #2638)
+
+**Deklarierte Trigger-Arten.** `Trigger.kind` heißt jetzt `DeclaredTriggerKind`
+(`@idaria/conductor-core`, `TriggerKind` bleibt als veralteter Alias); die Art eines
+**Laufs** ist `RunTriggerKind` (`runStore.ts`, `conductor_runs.trigger_kind`, weiter mit
+`agent` für ephemere Läufe, ADR 0129). `channel` und `agent` starteten nie etwas:
+`validate()` lehnt sie in einer neuen Version mit `unsupported_trigger_kind` ab (Meldung
+nennt den Ersatz), damit auch `POST /conductors`, Template-Instanziierung und
+User-Template-Speicherung; der Builder-Patch `set_trigger` lehnt sie ebenso ab.
+Gespeicherte Graphen bleiben lesbar (Schema und Union behalten beide Werte, `$comment`).
+
+**`workflow`-Trigger.** Felder `sourceWorkflows` (1–10 exakte Slugs), `outcomes`
+(Teilmenge von `completed`/`failed`, Standard `completed`), `filter` (Prädikat über
+`{ ctx: <Endkontext>, stepResult: <sourceRun> }`), `pass` (≤ 10 `key → Pfad im
+Endkontext`). Prüfung: Kern (`workflowTrigger.ts`: Form, `invalid_workflow_trigger`,
+`unknown_workflow_ref` gegen `KnownRefs.workflowSlugs`), Kernel
+(`workflowTriggerPublish.ts` aus `validatePublishGraph(graph, deps, now, { slug })`:
+eigener Slug und `eph-` abgelehnt, `pass`-Pfad in einen Agent-Schritt einer Quelle
+abgelehnt, Zyklus über die aktiven Versionen aller Bibliotheks-Workflows →
+`workflow_trigger_cycle`, Kette > 3 Folge-Läufe → Warnung `workflow_trigger_chain_long`).
+Die Graphen liefert `publishedWorkflowGraphs` (Router- und Builder-Deps, `index.ts`).
+
+**Laufzeit.** `ConductorWorkflowCompletionRouter` (`workflowCompletionRouter.ts`) hängt am
+`notifyRunEnded`-Hook (`index.ts`), fire-and-forget wie Webhook und Incident. Kein
+Event-Id auf dem Event-Bus (ADR 0042). Ein `completed`/`failed`-Lauf eines
+Bibliotheks-Workflows wird gegen die aktive Version jedes Workflows geprüft, dessen
+Trigger den Slug nennt; `cancelled`, Previews und ephemere Workflows starten nichts.
+Reihenfolge je Ziel: Outcome, Filter, aktiviert (sonst Log `workflow_disabled`), Zyklus
+und Tiefe, Kanal-Herkunft, dann `startRun({ triggerKind: 'workflow', admit })`. Der Start
+schreibt den Lauf in **einer** Transaktion mit `admit` (`ConductorRunStore.create`):
+`pg_advisory_xact_lock` auf das Paar und auf (Quelllauf, Ziel), Suche nach einem Lauf des
+Ziels mit `trigger_source->>'sourceRunId'` = Quelllauf (höchstens einmal, Version 1, keine
+Migration), Zählung der Paar-Starts der letzten 60 Minuten (`workflowTriggerLedger.ts`).
+Kontext des Folge-Laufs: genau `{ sourceRun: { runId, workflowSlug, outcome, errorCode,
+errorCategory, endedAt }, input? }`; nie der Kontext des Quelllaufs, nie die
+Fehlermeldung; `input` nur Skalare (String ≤ 1000 Zeichen, Zahl, Boolean, null), Pfade in
+Agent-Schritte der gelaufenen Version und ins Transkript fallen weg (Log).
+`triggerSource`: `sourceRunId`, `sourceWorkflowId`, `sourceWorkflowSlug`, `outcome`,
+`triggerId`, `depth`, `chain` (Workflow-Ids davor), `origin` (`workflowTriggerSource.ts`).
+
+**Grenzen.** Zyklus (`trigger_cycle`), Tiefe 3 (`trigger_chain_too_deep`), 60 Starts pro
+rollender Stunde und Paar (`trigger_rate_limited`): kein Lauf, Log, Incident auf dem
+**Ziel** über `ConductorIncidentRecorder.onStartWithoutRun` (Kategorie `workflow`,
+`triggerKind: 'workflow'`). Filter-Fehlschlag, nicht gelistetes Outcome, deaktiviertes
+Ziel, Herkunftsverstoß und ein schon gestarteter Folge-Lauf: nur Log.
+
+**Kanal-Herkunft.** Begann die Kette mit einem Kanal-Event (`isChannelEvent`), trägt jeder
+Folge-Lauf `origin: { eventId, addressedAgent }` (einmal mit `addressedAgentForEvent`
+aufgelöst, unverändert weitergegeben). Ein Ziel startet nur, wenn
+`foreignAgentSteps(graph, addressedAgent)` leer ist; unaufgelöster Agent ⇒ ein Ziel mit
+Agent-Schritten startet nicht. Zweite Linie: `assertChannelOriginAllows`
+(`realStepEffects.ts`) liest für einen `'workflow'`-Lauf `StepMeta.triggerOrigin`
+(`runExecutor.triggerMetaFor`); ein unlesbarer Datensatz lehnt jeden Agent-Schritt ab.
+
+Tests: `packages/conductor-core/test/workflowTrigger.test.ts`,
+`test/conductorWorkflowTriggerPublish.test.ts`,
+`test/conductorWorkflowCompletionRouter.test.ts`,
+`test/conductorWorkflowTriggerOrigin.test.ts`, `test/conductorBuilder.test.ts`,
+`test/conductorWorkflowTrigger.pg.test.ts` (Advisory-Lock, Quelllauf-Suche, Rate).
+
 ### Conductor-Workflow-Delete (PR #836)
 
 Neu: **`DELETE /api/v1/operator/conductors/:slug`** — löscht einen manuellen
@@ -8894,6 +8954,30 @@ Dokument-Anfragen (`Sec-Fetch-Dest: iframe|document` bzw. `Accept: text/html`)
 einen minimalen HTML-Body statt JSON ausliefern — JSON-Form für API-Aufrufer
 bleibt —, oder `PluginUiFrame` einen lokalisierten „UI nicht verfügbar“-Zustand
 geben (zwei neue Keys in allen `web-ui/messages/*.json`).
+
+### Conductor: `workflow`-Trigger — Folgearbeit (ADR 0435)
+
+- **Abgleich verlorener Auswertungen.** Version 1 ist höchstens einmal: stirbt der
+  Prozess zwischen Commit des Endstatus und `notifyRunEnded`, startet kein Folge-Lauf und
+  nichts vermerkt es. Folge-Änderung mit eigener Migration (Auswertungsmarke am Quelllauf
+  oder eindeutiger Schlüssel, kurzes Nachholfenster wie bei den Outbound-Webhooks).
+- **Label-Set für Läufe.** Bis Läufe Diskretions-Labels tragen, darf keine Agent-Ausgabe
+  per `pass` in einen Folge-Lauf (eigenes ADR, Nummer vom Koordinator).
+- **Admin-UI (`idaria-admin`).** Designer-Formular für den `workflow`-Trigger (Quellen,
+  Outcomes, Filter, `pass`), weder `channel` noch `agent` anbieten; lesbare Anzeige von
+  `unsupported_trigger_kind`, `invalid_workflow_trigger`, `unknown_workflow_ref`,
+  `workflow_trigger_cycle`, der Warnung `workflow_trigger_chain_long` und von
+  `human_response_schema_invalid`; Incident-Text für `trigger_cycle`,
+  `trigger_chain_too_deep`, `trigger_rate_limited`; Lauf-Ansicht verlinkt Quelllauf und
+  Folge-Läufe aus `triggerSource`. Danach Pin in `admin-ui.json`.
+- **Indizes und Abfragen.** `hasFollowUp`/`countRecentStarts` (`workflowTriggerLedger.ts`)
+  lesen ohne passenden Index; in die Abgleich-Migration gehören partielle Ausdrucksindizes
+  `WHERE trigger_kind = 'workflow'` auf `(trigger_source->>'sourceRunId')` und auf
+  `(trigger_source->>'sourceWorkflowId', started_at)`. Außerdem liest jedes Lauf-Ende
+  `workflowStore.list()` plus `getVersion` je Workflow (N+1): eine Abfrage über die aktiven
+  Versionen mit `workflow`-Triggern oder ein kurzer Cache.
+- **Spec 005.** Notiz zu FR-008 (`start_workflow` bewusst nicht, `channel` über
+  `event`-Trigger) in `specs/005-idaria-conductor/`.
 
 ### Conductor: Spalte `is_dry_run` droppen (#2640)
 

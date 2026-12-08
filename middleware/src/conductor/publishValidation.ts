@@ -6,6 +6,7 @@ import { isUuid } from '../http/uuidParam.js';
 import { checkCronSchedule, UTC_ZONE } from '../scheduler/zonedCron.js';
 import type { ConductorRouterDeps } from './routes.js';
 import { WEBHOOK_POST_ACTION_ID, webhookPostInputError } from './webhookPostAction.js';
+import { workflowTriggerPublishFindings } from './workflowTriggerPublish.js';
 
 export interface PublishKnownRefs extends KnownRefs {
   requiredActionInputs?: ReadonlyMap<string, readonly string[]>;
@@ -45,13 +46,20 @@ function cronTriggerErrors(graph: WorkflowGraph, now: Date): ValidationError[] {
 
 export async function validatePublishGraph(
   graph: WorkflowGraph,
-  deps: Pick<ConductorRouterDeps, 'templateKnownRefs' | 'isOperatorAccountId'>,
+  deps: Pick<ConductorRouterDeps, 'templateKnownRefs' | 'isOperatorAccountId' | 'publishedWorkflowGraphs'>,
   now: Date = new Date(),
+  /** ADR 0435 — the slug being published, for the own-slug and cycle checks of a
+   *  `workflow` trigger. Absent (a builder draft, a template preview): those are skipped. */
+  opts: { slug?: string } = {},
 ): Promise<ValidationResult> {
   const knownRefs = await deps.templateKnownRefs?.();
   const result = validate(graph, knownRefs);
   if (!result.ok) return result;
   result.errors.push(...cronTriggerErrors(graph, now));
+  const published = graph.triggers?.some((tr) => tr.kind === 'workflow') ? await deps.publishedWorkflowGraphs?.() : undefined;
+  const triggerFindings = workflowTriggerPublishFindings(graph, opts.slug, published);
+  result.errors.push(...triggerFindings.errors);
+  if (triggerFindings.warnings.length > 0) result.warnings = [...(result.warnings ?? []), ...triggerFindings.warnings];
 
   const accountIds = new Map<string, Promise<boolean>>();
   for (const step of graph.steps) {

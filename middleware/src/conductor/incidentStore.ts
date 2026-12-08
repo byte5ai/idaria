@@ -7,7 +7,7 @@ import {
   type ConductorRunErrorCategory,
   type ConductorRunErrorCode,
 } from './runError.js';
-import type { TriggerKind } from './runStore.js';
+import type { RunTriggerKind } from './runStore.js';
 import { parseMcpActionId } from './mcpActionId.js';
 
 /**
@@ -26,7 +26,7 @@ export interface ConductorWorkflowIncident {
   failureCount: number;
   /** Null when a scheduled start failed before a run existed. */
   lastRunId: string | null;
-  triggerKind: TriggerKind;
+  triggerKind: RunTriggerKind;
   /** The step that failed; null for a failed start. */
   stepId: string | null;
   /** The action that step ran (`mcp:<serverId>:<tool>` or a plugin action id), if any. */
@@ -49,7 +49,7 @@ export interface ConductorWorkflowIncident {
 export interface IncidentFailureInput {
   workflowId: string;
   runId: string | null;
-  triggerKind: TriggerKind;
+  triggerKind: RunTriggerKind;
   stepId?: string | null;
   actionId?: string | null;
   error: ConductorRunError;
@@ -66,7 +66,7 @@ interface IncidentRow {
   last_failed_at: Date;
   failure_count: number;
   last_run_id: string | null;
-  trigger_kind: TriggerKind;
+  trigger_kind: RunTriggerKind;
   step_id: string | null;
   action_id: string | null;
   error_code: string;

@@ -1234,3 +1234,23 @@ describe('cron trigger time zones on the publish routes (ADR 0250)', () => {
     assert.equal(h.reconcileCalls[0]!.graph.triggers?.[0]?.timezone, 'Europe/Berlin');
   });
 });
+
+// ADR 0435 — a template graph with a `channel` or `agent` trigger is not instantiated.
+describe('POST /templates/:id/instantiate — refused trigger kinds (ADR 0435)', () => {
+  for (const kind of ['channel', 'agent'] as const) {
+    it(`refuses a template with a ${kind} trigger with unsupported_trigger_kind and publishes nothing`, async () => {
+      const base = fixtureManifest();
+      const manifest: TemplateManifest = { ...base, graph: { ...base.graph, triggers: [{ id: 'old', kind }] } };
+      const h = await makeHarness({ manifest });
+      const res = await post(`${h.baseUrl}/templates/fixture-approval/instantiate`, {
+        slug: 'invoice-approval',
+        mapping: completeMapping(),
+      });
+      assert.equal(res.status, 400);
+      const body = (await res.json()) as { code: string; errors: Array<{ code: string }> };
+      assert.equal(body.code, 'conductor.invalid_graph');
+      assert.deepEqual(body.errors.map((e) => e.code), ['unsupported_trigger_kind']);
+      assert.equal(h.publishCalls.length, 0);
+    });
+  }
+});

@@ -249,27 +249,58 @@ export interface Transition {
   label?: LocalizedText;
 }
 
-export type TriggerKind =
+/**
+ * How a graph declares it starts (`Trigger.kind`). Not the trigger kind of a RUN
+ * (`conductor_runs.trigger_kind`, the kernel's `RunTriggerKind`), which also holds
+ * `agent` for an agent-started ephemeral run (ADR 0129) — ADR 0435 keeps the two apart.
+ *
+ * `channel` and `agent` stay in the union only so stored graphs keep reading: they
+ * never started a run, and `validate` refuses them in a new version
+ * (`unsupported_trigger_kind`, ADR 0435). See {@link REFUSED_TRIGGER_KINDS}.
+ */
+export type DeclaredTriggerKind =
   | 'manual'
   | 'cron'
+  /** @deprecated ADR 0435 — refused in new versions; use an `event` trigger on the channel's event. */
   | 'channel'
+  /** @deprecated ADR 0435 — refused in new versions; agents start curated patterns only (ADR 0129). */
   | 'agent'
   | 'webhook'
   | 'workflow'
   | 'event';
 
+/** @deprecated Use {@link DeclaredTriggerKind}; kept so older imports keep compiling. */
+export type TriggerKind = DeclaredTriggerKind;
+
+/** ADR 0435 — declared kinds a new graph version may not carry. */
+export const REFUSED_TRIGGER_KINDS: readonly DeclaredTriggerKind[] = ['channel', 'agent'];
+
+/** ADR 0435 — the run outcomes a `workflow` trigger can follow. `cancelled` starts nothing. */
+export type WorkflowTriggerOutcome = 'completed' | 'failed';
+export const WORKFLOW_TRIGGER_OUTCOMES: readonly WorkflowTriggerOutcome[] = ['completed', 'failed'];
+
 export interface Trigger {
   id: string;
-  kind: TriggerKind;
-  /** for kind='event': the catalog event id. */
+  kind: DeclaredTriggerKind;
+  /** for kind='event' / 'webhook': the catalog event id. */
   eventId?: string;
-  /** for kind='event': an optional payload filter (predicate over the event payload). */
+  /** for kind='event': an optional payload filter (predicate over the event payload).
+   *  For kind='workflow' (ADR 0435): a predicate over `{ ctx: <final context of the
+   *  ending run>, stepResult: <its sourceRun record> }`. */
   filter?: Predicate;
   /** for kind='cron': a cron expression. */
   cron?: string;
   /** for kind='cron': the IANA zone the expression is read in (ADR 0250). Absent keeps
    *  the zone stored with the same expression; a new expression starts in UTC. */
   timezone?: string;
+  /** for kind='workflow' (ADR 0435): 1 to 10 slugs of the workflows whose run end starts
+   *  this one. Exact slugs, no pattern. */
+  sourceWorkflows?: string[];
+  /** for kind='workflow': which ends count. Absent means `['completed']`. */
+  outcomes?: WorkflowTriggerOutcome[];
+  /** for kind='workflow': at most 10 `targetKey → dot-path into the ending run's
+   *  context`. Only scalars cross (ids, status, short strings); never agent output. */
+  pass?: Record<string, string>;
 }
 
 export interface WorkflowGraph {
@@ -302,6 +333,14 @@ export type ValidationCode =
   | 'human_step_invalid_duration'
   // #2639 — `human.responseSchema` does not compile as a JSON Schema.
   | 'human_response_schema_invalid'
+  // ADR 0435 — a declared `channel` or `agent` trigger in a new version.
+  | 'unsupported_trigger_kind'
+  // ADR 0435 — a `workflow` trigger's fields are malformed or sit on another kind.
+  | 'invalid_workflow_trigger'
+  // ADR 0435 — a `workflow` trigger names a slug no library workflow has.
+  | 'unknown_workflow_ref'
+  // ADR 0435, kernel-side (publishValidation.ts): `workflow` triggers would form a cycle.
+  | 'workflow_trigger_cycle'
   | 'timer_step_invalid_duration'
   | 'timer_requires_fallback'
   | 'quorum_all_requires_deadline_fallback'
@@ -356,7 +395,10 @@ export type ValidationWarningCode =
    * same free text. A blocking error here made the bundled event templates
    * un-instantiable on any stack whose event catalog was empty.
    */
-  | 'unmatched_event_ref';
+  | 'unmatched_event_ref'
+  /** ADR 0435, kernel-side — a chain of `workflow` triggers longer than the run-time
+   *  depth bound (3 follow-ups); its tail never starts from the head. */
+  | 'workflow_trigger_chain_long';
 
 export interface ValidationWarning {
   code: ValidationWarningCode;
@@ -379,6 +421,8 @@ export interface KnownRefs {
   actionIds?: readonly string[];
   roleKeys?: readonly string[];
   eventIds?: readonly string[];
+  /** ADR 0435 — slugs of the library workflows a `workflow` trigger may name. */
+  workflowSlugs?: readonly string[];
 }
 
 // ---------------------------------------------------------------------------
