@@ -6,4 +6,6 @@ example `["entra"]` after the `MICROSOFT_APP_*` secrets were removed) activated 
 and nobody could sign in. `resolveActiveProviderIds` now treats such a subset like an empty one, as
 ADR-0113 describes: all allowed methods become active, and the boot log says so. Accounts that only
 sign in through the missing method still cannot sign in; an existing local account can, and fix the
-configuration. No migration, no new environment variable.
+configuration. This is deliberately fail-open: an admin's choice to turn password sign-in off is set
+aside until one of the stored methods is configured again, then the stored subset applies again. A
+deployment that must never offer password sign-in limits `AUTH_PROVIDERS` instead. No migration, no new environment variable.

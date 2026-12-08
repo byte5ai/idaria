@@ -119,12 +119,31 @@ export class ProviderCatalog {
  */
 export function resolveActiveProviderIds(
   catalog: ProviderCatalog,
-  storedActive: string[] | null | undefined,
+  storedActive: unknown,
 ): string[] {
-  const allowed = new Set(catalog.ids());
-  const active = (storedActive ?? []).filter((id) => allowed.has(id));
+  const active = storedIds(storedActive).filter((id) => catalog.has(id));
   // No usable override → all whitelisted providers are active by default.
   return active.length > 0 ? active : catalog.ids();
+}
+
+/**
+ * True when an admin stored a subset but none of it is in the catalog any
+ * more, so `resolveActiveProviderIds` set it aside (#2619). The stored value
+ * stays and applies again once one of its methods is configured.
+ */
+export function storedActiveSubsetIsVoid(
+  catalog: ProviderCatalog,
+  storedActive: unknown,
+): boolean {
+  const ids = storedIds(storedActive);
+  return ids.length > 0 && !ids.some((id) => catalog.has(id));
+}
+
+/** The stored setting as a list of ids; anything that is not one reads as none. */
+function storedIds(storedActive: unknown): string[] {
+  return Array.isArray(storedActive)
+    ? storedActive.filter((id): id is string => typeof id === 'string')
+    : [];
 }
 
 /**
