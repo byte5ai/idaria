@@ -27,14 +27,18 @@ import type { NativeToolSpec, PluginContext, ToolRegistrationOptions } from './t
  * Returns one dispose function that unregisters every tool; call it from
  * `close()`.
  */
-export function registerToolkit(ctx: PluginContext, toolkit: Toolkit): () => void {
+export function registerToolkit(
+  ctx: PluginContext,
+  toolkit: Toolkit,
+  accessScopes: Readonly<Record<string, string>> = TOOL_ACCESS_SCOPES,
+): () => void {
   const disposers: Array<() => void> = [];
   const disposeAll = (): void => {
     for (const dispose of disposers.splice(0)) dispose();
   };
   try {
     for (const tool of toolkit.tools) {
-      const accessScope = TOOL_ACCESS_SCOPES[tool.id];
+      const accessScope = accessScopes[tool.id];
       if (accessScope !== undefined && !ctx.accessScopes) {
         ctx.log(`tool '${tool.id}' needs access scope '${accessScope}', which this host does not enforce: not registered`);
         continue;

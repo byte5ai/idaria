@@ -211,11 +211,11 @@ patch_spec({
   patches: [
     { op: "add", path: "/depends_on/-", value: "@idaria/integration-odoo" },
     { op: "add", path: "/external_reads/-", value: {
-        id: "list_employees",
-        description: "Mitarbeiterliste aus Odoo HR",
+        id: "list_partners",
+        description: "Kunden und Lieferanten aus Odoo",
         service: "odoo.client",   // aus serviceTypeRegistry.ts
         method: "execute",         // aus INTEGRATION.md
-        args: [{ model: "hr.employee", method: "search_read", positionalArgs: [], kwargs: {} }],
+        args: [{ model: "res.partner", method: "search_read", positionalArgs: [], kwargs: { fields: ["name"] } }],
         kwargs: {},
     }},
   ],
@@ -486,9 +486,46 @@ freigeben, vorher bleibt der Tab bei 401. **Nie** eine UI-Route auf
 `'public'`/`'custom'` stellen, um einen 401 im Teams-Tab zu „reparieren“.
 Interaktive `react-ssr`-Seiten (`interactive: true`) werden im Teams-Tab
 gerendert, aber nicht hydratisiert. `ui_routes[].path` darf nicht mit
-`/teams` beginnen (reserviert). Im Teams-Tab sieht jedes Mitglied des
-Bot-Tenants dieselbe Seite — keine personenbezogenen Daten in eine UI-Route
-legen, die nicht jeder im Tenant sehen darf.
+`/teams` beginnen (reserviert). Ohne Zugriffsbereich sieht im Teams-Tab jedes
+Mitglied des Bot-Tenants dieselbe Seite. Daten, die nicht jeder sehen darf,
+bekommen einen Zugriffsbereich (nächster Abschnitt).
+
+### Zugriffsbereiche: Daten nur für bestimmte Personen und Gruppen (ADR 0424)
+
+Ein Plugin benennt, **was** geschützt werden muss; **wer** es sieht, bindet
+der Betreiber auf der Plugin-Seite an Personen und **Gruppen**
+(Administratoren halten jeden Scope). Du nennst nie Personen.
+
+1. Deklarieren in `spec.permissions.access_scopes`: `id` (kleine, durch Punkte
+   getrennte Segmente, z. B. `people.list`, höchstens 64 Zeichen), `label` und
+   `reason` als `{ en, de }`. Die `reason` sagt, was jemand mit dem Scope sieht.
+2. Nennen: `tools[].access_scope` für ein Tool mit diesen Daten,
+   `ui_routes[].access_scope` für eine Seite. Eine Seite, deren
+   `data_binding` auf ein Tool mit Scope zeigt, braucht **denselben** Scope
+   (`lint_spec`: `ui_route_access_scope_mismatch`); ein nicht deklarierter
+   Scope ist `access_scope_undeclared`.
+
+```
+patch_spec({
+  patches: [
+    { op: 'add', path: '/permissions/access_scopes', value: [{
+        id: 'people.list',
+        label: { en: 'People list', de: 'Personenliste' },
+        reason: { en: 'Shows the people list.', de: 'Zeigt die Personenliste.' },
+    }] },
+    { op: 'add', path: '/tools/0/access_scope', value: 'people.list' },
+    { op: 'add', path: '/ui_routes/0/access_scope', value: 'people.list' },
+  ],
+})
+```
+
+Codegen erledigt den Rest: Manifest-Eintrag, `compat.core >=1.135.0`, das Tool
+wird mit `accessScope` registriert, die Seite (Browser und Teams-Tab) fragt den
+Kernel bei jedem Aufruf. Auf einem Host ohne Zugriffsbereiche werden Tool und
+Seite **gar nicht** registriert. Ein Tool mit Scope läuft nur, wenn alle, die
+die Antwort erreicht, den Scope halten; danach laufen im selben Turn nur Tools
+mit demselben Scope (andere Daten vorher holen). Ein Tool mit Scope verschickt
+nichts selbst (Mail, Webhook).
 
 Ohne Session erreichbar sein müssen nur Routen, die sich **selbst**
 authentifizieren — Webhooks (HMAC über `req.rawBody`), OAuth-Callbacks
