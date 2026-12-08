@@ -315,7 +315,8 @@ are masked) is open as
   - automatic remembering per agent, for finding B6 and rule 8 of ADR-0421 (kernel):
     ADR-0428 (proposed);
   - the help text of `non_personal_fields` in the privacy guard's manifest ("never list a
-    field that can hold a person") names the exception of this record. No issue yet.
+    field that can hold a person") names the exception of this record:
+    [byte5ai/idaria#2597](https://github.com/byte5ai/idaria/issues/2597).
 - ⚪ **Neutral:** No code change in this repository and no migration. The implementation is
   in `byte5ai/idaria-integration-odoo` (0.9.0).
 
