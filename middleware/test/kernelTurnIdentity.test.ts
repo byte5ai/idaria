@@ -260,7 +260,7 @@ describe('#2578 / ADR-0427 · a handler reached through ctx.tools.invoke has no 
     await turn.run(() =>
       turnContext.run({ turnId: 't-kernel', turnDate: '2026-12-08', ...CLARA } as TurnContextValue, async () => {
         assert.equal(kernelTurnRecord()?.turnId, 't-kernel');
-        await ctx.tools.invoke(KERNEL_TOOL, {});
+        await ctx.tools.invoke!(KERNEL_TOOL, {});
         assert.equal(kernelTurnRecord()?.turnId, 't-kernel');
       }),
     );
