@@ -1,5 +1,6 @@
 import { createPluginContext } from '../platform/pluginContext.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import { pruneUndeclaredDirectMessageGrant, type DirectMessageGrantStore } from './operatorDirectSend/grantStore.js';
 import { pruneUndeclaredKernelCapabilityGrants } from '../platform/pluginKernelCapabilityGrants.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import { readSqlGrant, runDeclaredSqlBoot } from '../plugins/pluginSqlBoot.js';
@@ -96,6 +97,8 @@ export interface ChannelRegistryDeps {
    *  handed to the plugin's context (read per call) and cleaned up at
    *  activation for capabilities the installed manifest no longer declares. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** ADR-0420 — narrowed to the declaration at activation. */
+  directMessageGrantStore?: DirectMessageGrantStore;
   /** The installed package root of a channel, where its migrations live. */
   packagePathOf?: (agentId: string) => string | undefined;
   coreApi: CoreApi;
@@ -215,6 +218,14 @@ export class DefaultChannelRegistry implements ChannelRegistry {
       store: this.deps.kernelCapabilityGrantStore,
       log: (m) => console.log(m),
       tag: 'channels',
+    });
+    // ADR-0420 — likewise for the direct-message grant.
+    await pruneUndeclaredDirectMessageGrant({
+      pluginId: agentId,
+      declaredChannels: this.deps.catalog.get(agentId)?.plugin.permissions_summary.direct_messages?.channels,
+      store: this.deps.directMessageGrantStore,
+      log: (m) => console.log(m),
+      tag: '[channels]',
     });
     const ctx = createPluginContext({
       agentId,

@@ -2303,6 +2303,29 @@ erreicht die Erinnerung niemanden. Route: `GET /api/v1/operator/conductors/peopl
 serverseitig). Provider: `idaria-channel-teams` (Graph `/users?$search`, braucht
 `User.Read.All`), `idaria-channel-slack` (`users.list`, braucht `users:read`).
 
+**Personenvorschläge des Builders (`builderPeople.ts`, 2026-12-08).** Ein Name, den der
+Operator nennt, wird gesucht, wenn er in einem `human`-Schritt (`principal.kind: user`)
+steht **oder** wenn das Modell ihn in einem Vorlagenvorschlag unter `people` nennt
+(Modellausgabe `templateProposals[].people`: Slot-Schlüssel → Name wie geschrieben; der
+Kernel prüft ihn und gibt ihn als `templateProposals[].personNames` zurück;
+`prefill.people` bleibt leer, ADR 0252). Namen über 120 Zeichen werden nicht gesucht. Findet
+der ganze Name niemanden, sucht der Kernel je Namensteil (höchstens 3 Teile, je bis zu 20
+Treffer; ein einwortiger Name mit seinen ersten 3 Buchstaben) und behält nur Treffer, die
+dem ganzen Namen nahe sind: Ähnlichkeit je Wort, unabhängig von der Reihenfolge, ohne
+Klammerzusätze und Kommas, ≥ 0,7, höchstens 3, nächster zuerst, markiert mit
+`similar: true` („Henrike Quasst“ → „Henrike Quast“). Eine Turn-Suche
+(`turnPeopleSearch`) fragt jede Anfrage einmal pro Turn, auch über den zweiten Versuch, und
+zählt jede echte Anfrage gegen das `/people`-Ratenlimit des Operators; eine abgelehnte
+Anfrage gilt als unbeantwortet. Antwortfelder: `personSuggestions` (je Schritt),
+`templatePersonSuggestions` (`templateId`, `slotKey`, `query`, `candidates`, `partial`) und
+`personQuestions` (`query`, `similar`, `text`) für Namen mit nur ähnlichen oder (bei
+vollständig antwortendem Verzeichnis) keinen Treffern; `text` ist der Satz „Meinst du
+„…“?“ bzw. „… finde ich nicht im Verzeichnis“ in der Sprache aus `body.locale` der
+Turn-Route oder geraten aus der Nachricht. Die Frage steht **nicht** in `reply`: `reply`
+geht mit der Chat-History zurück ans Modell, und Verzeichnisdaten erreichen das Modell nie
+(ADR 0056). Übernommen wird nie automatisch, auch kein ähnlicher Treffer: Die Auswahl ist
+der Klick des Operators. Tests: `test/conductorBuilderPeopleSimilar.test.ts`.
+
 **MCP-Tools als Conductor-Actions.** Action-IDs `mcp:<serverId>:<toolName>`
 (`src/conductor/mcpActionId.ts`) stehen im Action-Katalog (`listActions`, jetzt
 async) und werden in `src/conductor/mcpActionInvoker.ts` an
@@ -6160,6 +6183,19 @@ Kein Auflisten, keine Namenssuche, kein Graph-Aufruf.
   `adds_directory`) — `idaria-admin`; Wert-Slots der Vorlagen (zweiter Teil von ADR-0416) folgen
   getrennt.
 
+- **Operator-Direktversand (`operatorDirectSend@1`, ADR-0420).** Kernel-Dienst in
+  `src/channels/operatorDirectSend/` (`service.ts` Entscheidung, `policy.ts` Policy-Parser,
+  `deliveryWindow.ts` Zeitfenster mit Sommerzeit, `grantStore.ts`/`sendLog.ts` Postgres-Stores,
+  `wiring.ts` Veröffentlichung pro Aufrufer, `in_model_turn`-Erkennung, 90-Tage-Retention).
+  Freigabe auf der Consent-Fläche: `GET/PUT /api/v1/admin/runtime/installed/:id/grants`, Schlüssel
+  `direct_messages` (`routes/runtimeGrantsDirectMessages.ts`), Sendeprotokoll
+  `GET /api/v1/admin/runtime/installed/:id/direct-sends` (`routes/runtimeDirectSends.ts`, ohne
+  Text, paginiert). Manifest: `permissions.direct_messages` (Kanaltypen); Update-Grund
+  `adds_direct_messages`. Run/Step liest der Dienst aus `conductor/actionScope.ts`, das
+  `realStepEffects.ts` um jede Plugin-Aktion legt. Zustellung über `TargetedSendRegistry` als
+  eigene Identität des Agenten, v1 nur Teams. Migration `0140` (`plugin_direct_message_grants`,
+  `operator_direct_sends`, partieller Unique-Index über `key_held`). Keine neue ENV-Variable.
+
 ## 4. Migration Managed Agents → Lokal
 
 ### Warum migriert
@@ -8089,12 +8125,15 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   Purge-Vorschau (auch idaria-admin). (2) Operator-UI (U2 in `idaria-admin`): Badge, Zähler,
   Quittieren, Link zur MCP-Verbindung bei `auth`. (3) Keine Push-Meldung an einen Menschen;
   eine Benachrichtigung ist eine spätere Entscheidung.
+- **Builder-Personenvorschläge in der UI (2026-12-08, #2591):** `templatePersonSuggestions` in
+  der Vorlagenkarte des Builder-Chats als Auswahl je Personen-Slot zeigen (ähnliche Treffer als
+  „ähnlich“ markiert, nie vorausgewählt), `personQuestions[].text` als Rückfrage unter der
+  Antwort, und `locale` im `POST /builder/turn` mitschicken (idaria-admin).
 
 - **Betreiberprozesse schreiben Kollegen an (ADR 0415, 0416, 0420) — Verträge stehen, Umsetzung
-  offen:** `@idaria/plugin-api` 1.122.0 enthält nur die Typen; kein Kernel veröffentlicht die
-  Dienste. Offen: (1) `operatorDirectSend@1` (ADR 0420): Dienst mit Reservierung vor dem Senden,
-  Freigabe `permissions.direct_messages` mit Policy auf der Consent-Fläche, Tabelle
-  `operator_direct_sends`, Policy-Editor und Sendeliste in `idaria-admin`. (2)
+  teilweise:** Offen: (1) `operatorDirectSend@1` (ADR 0420): Kernel-Dienst, Freigabe und
+  Sendeprotokoll stehen (Migration 0140, §3 „Operator-Direktversand“); offen sind Policy-Editor,
+  Update-Grund `adds_direct_messages` und Sendeliste in `idaria-admin`. (2)
   `directoryPeople@1` (ADR 0416): Fassade gebaut (§3 „Verzeichnis-Fassade für Plugins“). Rest:
   Anzeige im Operator-UI (`idaria-admin`: `permissions.directory` im Store-Block, Text zum
   Update-Grund `adds_directory`) — bis dahin stimmt „der Install-Schritt zeigt es“ aus ADR 0416
