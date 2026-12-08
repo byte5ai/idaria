@@ -15,7 +15,13 @@ import type { JsonObject, JsonValue, Step } from '@idaria/conductor-core';
 
 import { renderActionInput, renderAgentPrompt, renderAgentRef } from './runInterpolation.js';
 import type { ConductorSayOutcome, ConductorSayService } from './sayService.js';
-import type { StepEffects, StepExecution, StepMeta } from './stepEffects.js';
+import type { ActionInvocationOutput, StepEffects, StepExecution, StepMeta } from './stepEffects.js';
+import {
+  parseWorkflowActionResult,
+  summaryCounts,
+  WORKFLOW_ACTION_RESULT_KIND,
+  type StoredActionResult,
+} from './typedActionResult.js';
 import { WEBHOOK_POST_ACTION_ID, WEBHOOK_POST_DEFAULT_POSTCONDITION } from './webhookPostAction.js';
 import { DISCUSSION_AUTHORIZATION } from './discussionService.js';
 
@@ -36,6 +42,18 @@ export class ActionUnavailableError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'ActionUnavailableError';
+  }
+}
+
+/**
+ * ADR 0417 — an action that declares `output_schema` returned no valid typed
+ * result. Classified as `action_result_invalid` by name (`actionRunError`,
+ * ADR 0419): the step takes its fallback when it has one, else the run fails.
+ */
+export class ActionResultInvalidError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ActionResultInvalidError';
   }
 }
 
@@ -73,7 +91,10 @@ export interface RealStepEffectsDeps {
    *  Absent: only provisioned bots can start an agent step. */
   defaultChannelBotKey?: DefaultChannelBotKey;
   /** invoke a deterministic-action / connector tool by id (a plugin-registered tool). */
-  invokeAction?: (toolId: string, input: unknown) => Promise<string | undefined>;
+  invokeAction?: (toolId: string, input: unknown) => Promise<ActionInvocationOutput | undefined>;
+  /** ADR 0417 — the result schema an action's capability declares (`output_schema`),
+   *  `undefined` when it declares none. Absent: no action has a typed result. */
+  actionOutputSchema?: (toolId: string) => string | undefined;
   /** Per-step hard budget in ms. MUST be < the resume worker's staleMs (default 900_000). 0 disables. */
   stepTimeoutMs?: number;
   /** Publishes a `say` step's answer into the run's bound conversation. Absent
@@ -299,12 +320,14 @@ export class RealStepEffects implements StepEffects {
     if (out === undefined) {
       throw new ActionUnavailableError(`action '${toolId}' is not registered or returned nothing`);
     }
+    const text = typeof out === 'string' ? out : out.text;
+    const typedResult = this.typedResult(toolId, typeof out === 'string' ? undefined : out.structured);
 
     let data: JsonValue;
     try {
-      data = JSON.parse(out) as JsonValue;
+      data = JSON.parse(text) as JsonValue;
     } catch {
-      data = out;
+      data = text;
     }
     // #1703 — `webhook.post` reports a refused delivery in its result instead of
     // throwing (a throw never reaches the engine, so no fallback could fire). Give
@@ -317,10 +340,44 @@ export class RealStepEffects implements StepEffects {
         ? WEBHOOK_POST_DEFAULT_POSTCONDITION
         : undefined;
     return {
-      result: { text: out, data },
+      // ADR 0417 — the run context gets the counts and the mode only; positions
+      // and messages carry person data and stay with the step row.
+      result: {
+        text,
+        data,
+        ...(typedResult
+          ? { counts: summaryCounts(typedResult.data), ...(typedResult.data.mode ? { mode: typedResult.data.mode } : {}) }
+          : {}),
+      },
       actor: { kind: 'action', actionId: toolId },
       ...(defaultPostcondition ? { defaultPostcondition } : {}),
+      ...(typedResult ? { typedResult } : {}),
     };
+  }
+
+  /**
+   * ADR 0417 — the checked typed result of an action that declares one. An action
+   * without the declaration keeps today's behaviour (`structured` ignored); one
+   * with it fails its step when the result is missing, of another kind or invalid,
+   * because the run view would otherwise show nothing without saying why.
+   */
+  private typedResult(
+    toolId: string,
+    structured: { kind: string; data: unknown } | undefined,
+  ): StoredActionResult | undefined {
+    const declared = this.deps.actionOutputSchema?.(toolId);
+    if (declared === undefined) return undefined;
+    if (declared !== WORKFLOW_ACTION_RESULT_KIND) {
+      throw new ActionResultInvalidError(`action '${toolId}' declares output_schema '${declared}', which this kernel does not know`);
+    }
+    if (structured?.kind !== declared) {
+      throw new ActionResultInvalidError(`action '${toolId}' declares ${declared} but returned no structured result of that kind`);
+    }
+    const parsed = parseWorkflowActionResult(structured.data);
+    if (!parsed.ok) {
+      throw new ActionResultInvalidError(`action '${toolId}' returned an invalid ${declared} result: ${parsed.problem}`);
+    }
+    return { kind: WORKFLOW_ACTION_RESULT_KIND, data: parsed.value };
   }
 }
 

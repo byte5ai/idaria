@@ -6,6 +6,18 @@ import type {
   TriggerKind,
 } from '@idaria/conductor-core';
 
+import type { StoredActionResult } from './typedActionResult.js';
+
+/** ADR 0417 — an action invoker's answer: the result text, plus a plugin
+ *  handler's `structured` value when it returned one. */
+export interface ActionInvocationResult {
+  text: string;
+  structured?: { kind: string; data: unknown };
+}
+
+/** What an action invoker resolves to; a bare string is a result without `structured`. */
+export type ActionInvocationOutput = string | ActionInvocationResult;
+
 export interface StepExecution {
   /** the step's result, fed to the engine as `stepResult` for guard/postcondition evaluation. */
   result: JsonValue;
@@ -19,6 +31,13 @@ export interface StepExecution {
    * override; absent here, the engine's "absent ≡ always met" rule is unchanged.
    */
   defaultPostcondition?: Predicate;
+  /**
+   * ADR 0417 — the typed result of an action whose capability declares
+   * `output_schema: workflowActionResult@1`. Stored with the step row (never in the
+   * run context, which carries only its counts) and expired after the graph's
+   * person-field retention.
+   */
+  typedResult?: StoredActionResult;
 }
 
 /** Per-call context the executor passes to effects (for session bucketing / tracing). */

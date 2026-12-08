@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { nextStep, parseIsoDurationMs } from '@idaria/conductor-core';
+import { nextStep, parseIsoDurationMs, personalDataRetentionDays } from '@idaria/conductor-core';
 import type { JsonObject, JsonValue, Step, WorkflowGraph } from '@idaria/conductor-core';
 
 import type { ConductorWorkflowStore } from './workflowStore.js';
@@ -9,6 +9,7 @@ import { RunLeaseLostError } from './runStore.js';
 import { isTimerAwait } from './awaitStore.js';
 import type { ConductorAwaitStore } from './awaitStore.js';
 import type { StepEffects } from './stepEffects.js';
+import type { StoredActionResult } from './typedActionResult.js';
 import { canonicalizePrincipalId } from './principalId.js';
 import {
   actionRunError,
@@ -472,7 +473,12 @@ export class ConductorRunExecutor {
         });
         context = this.accumulate(context, stepId, exec.result);
         context = appendTranscript(context, step, exec.result);
-        currentStepId = await this.applyDecision(runId, seq, stepId, exec.actor, decision, context, lease, stepStartedAt);
+        // ADR 0417 — the typed result goes to the step row with the graph's
+        // person-field retention; the context above holds only its counts.
+        const typed: TypedStepRecord | undefined = exec.typedResult
+          ? { result: exec.typedResult, personalDataDays: personalDataRetentionDays(graph) }
+          : undefined;
+        currentStepId = await this.applyDecision(runId, seq, stepId, exec.actor, decision, context, lease, stepStartedAt, typed);
         if (currentStepId) seq += 1;
       }
 
@@ -994,25 +1000,27 @@ export class ConductorRunExecutor {
     /** #1699 — when the step this decision closes began (the drive loop's capture,
      *  or an await's `created_at` for a human step that was parked meanwhile). */
     startedAt?: Date,
+    /** ADR 0417 — an action's typed result, stored with the step row. */
+    typed?: TypedStepRecord,
   ): Promise<string | null> {
     if (decision.kind === 'advance') {
       await this.runStore.recordStepAndAdvance({
         runId, seq, stepId, actor, postconditionOutcome: decision.postcondition, transitionTaken: decision.transitionId,
-        nextStepId: decision.targetStepId, context, status: 'running', claimedBy: lease, startedAt,
+        nextStepId: decision.targetStepId, context, status: 'running', claimedBy: lease, startedAt, ...typed,
       });
       return decision.targetStepId;
     }
     if (decision.kind === 'complete') {
       await this.runStore.recordStepAndAdvance({
         runId, seq, stepId, actor, postconditionOutcome: decision.postcondition, transitionTaken: null,
-        nextStepId: null, context, status: 'completed', claimedBy: lease, startedAt,
+        nextStepId: null, context, status: 'completed', claimedBy: lease, startedAt, ...typed,
       });
       return null;
     }
     this.log(`[conductor] run ${runId} stuck at '${stepId}': ${decision.message}`);
     await this.runStore.recordStepAndAdvance({
       runId, seq, stepId, actor, postconditionOutcome: decision.postcondition, transitionTaken: null,
-      nextStepId: stepId, context, status: 'failed', claimedBy: lease, startedAt,
+      nextStepId: stepId, context, status: 'failed', claimedBy: lease, startedAt, ...typed,
       // #1699 — the engine already classifies WHY advancement failed (ambiguous
       // guards vs. no fallback vs. a dangling fallback id) and names the nodes;
       // that classification used to reach the log line above and nothing else.
@@ -1063,4 +1071,10 @@ function thrownText(err: unknown): string {
   } catch {
     return '(unreadable thrown value)';
   }
+}
+
+/** ADR 0417 — the typed-result columns of a step row. */
+interface TypedStepRecord {
+  result: StoredActionResult;
+  personalDataDays: number;
 }
