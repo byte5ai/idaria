@@ -179,6 +179,7 @@ describe('ConductorAwaitStore — stored message rendering (pg)', { skip: !pgAva
       reminderIntervalMs: null,
       deadlineAt: null,
       fallbackTransitionId: null,
+      notifyOnOpen: true,
     });
     assert.equal(created.message, RENDERED);
     assert.equal((await awaitStore.get(created.id))?.message, RENDERED);

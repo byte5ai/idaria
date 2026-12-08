@@ -871,7 +871,10 @@ export interface NativeToolCallContext {
     readonly kind: string;
     readonly id: string;
     /** The person's name as the channel stated it for this turn (1.57.0).
-     *  Absent when the channel gave none: fall back to the id, never guess. */
+     *  Absent when the channel gave none: never guess one. A plugin that
+     *  writes into an external system then uses a neutral wording ("a
+     *  colleague"), never `id` or `callerPrincipalId` in place of the name
+     *  (ADR-0429, CRM write actions). */
     readonly displayName?: string;
   };
   /** Platform id of the message the turn's message replies to or quotes, when
