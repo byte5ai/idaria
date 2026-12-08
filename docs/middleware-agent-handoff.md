@@ -1932,8 +1932,8 @@ für Channel-Plugins — das Gegenstück zu `registerRoute`, eine Ebene höher.
   (`subject`/`email`/`displayName`/`provider`/`idariaUserId?`/`expiresAt`) gehen
   an den Handler — **nie das Token**: das bleibt in der Registry, und das
   Session-Cookie wird aus `socket.request.headers.cookie` entfernt (andere
-  Cookies bleiben). Zusätzlich der **gleiche Entra-Whitelist-Gate** wie `requireAuth`:
-  eine OIDC-(`entra`)-Session mit nicht (mehr) whitelisteter E-Mail → `403`
+  Cookies bleiben). Zusätzlich der **gleiche Whitelist-Gate** wie `requireAuth`:
+  eine Session jedes Providers außer `local` (#2653) mit nicht (mehr) whitelisteter E-Mail → `403`
   (Auth-Parität zu den HTTP-Routes; der `EmailWhitelist` wird mitinjiziert).
   (Hinweis: `CoreApi.resolveIdentity` ist channel-natives User-Mapping,
   **nicht** Session-Auth — daher die Session-Evaluation von `requireAuth`.)
