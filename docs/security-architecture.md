@@ -1075,7 +1075,7 @@ unless the caller is a channel plugin that holds the channel (ADR-0302 claim,
 ADR-0409 rule 4); `web` (the browser chat's routines) and `http` are nobody's.
 
 #2578 / ADR-0427 — `turnContext@1` has a contract (`TurnContextService`,
-plugin-api 1.126.0): `turnId()`, `isUnattended()`, `toolCall()`, read-only and
+plugin-api 1.128.0): `turnId()`, `isUnattended()`, `toolCall()`, read-only and
 without an argument that selects a turn. The facade
 (`platform/turnContextService.ts`) answers from the kernel's record of the
 agent turn (`AgentTurnRecord` on `openAgentTurn`, read by `kernelTurnRecord()`),

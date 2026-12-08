@@ -8069,7 +8069,7 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 
 - **`turnContext@1`-Brücke abbauen (ADR 0427, #2578) — Fassade steht, Leser offen:** Plugins
   lesen `turnId()`, `isUnattended()` und `toolCall()` aus der Fassade
-  (`platform/turnContextService.ts`, plugin-api 1.126.0), die aus dem Kernel-Record des
+  (`platform/turnContextService.ts`, plugin-api 1.128.0), die aus dem Kernel-Record des
   Agent-Turns antwortet (`AgentTurnRecord`, `kernelTurnRecord()`). Das Objekt trägt daneben noch
   die Member des Turn-Scope-Zugriffs (`current`, `currentTurnId`, `run`, …). Offen: (1)
   `idaria-integration-odoo` (`readTurnScope`) auf die Fassade umstellen, (2) die gebündelten
