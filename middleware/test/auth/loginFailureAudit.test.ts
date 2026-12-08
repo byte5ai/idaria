@@ -153,4 +153,20 @@ describe('failed sign-in audit names the account the sign-in would (#2622)', () 
     assert.equal(after(h.rows[0])?.account_user_id, null);
     assert.equal(after(h.rows[0])?.account, null);
   });
+
+  it('a spelling that folds to the same key does not take the window of another account', async () => {
+    const h = accounts([
+      { id: PLAIN_ID, email: 'x-o@example.com' },
+      { id: UMLAUT_ID, email: 'x-ö@example.com' },
+    ]);
+    h.reporter.report(attempt);
+    h.reporter.report({ ...attempt, accountId: 'x-o@example.com' });
+    await flush();
+    assert.deepEqual(
+      h.rows.map((r) => after(r)?.account_user_id),
+      [UMLAUT_ID, PLAIN_ID],
+      'one row per account, even within one minute from one client',
+    );
+  });
 });
+
