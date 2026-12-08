@@ -21,7 +21,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { isCliPrivacyRefusal, isPromptMaskBlockedNotice, type OrchestratorRegistry } from '@idaria/orchestrator';
-import { resolveLocalizedText, validate } from '@idaria/conductor-core';
+import { resolveLocalizedText } from '@idaria/conductor-core';
 import type {
   KnownRefs,
   TemplateManifest,
@@ -32,6 +32,7 @@ import type {
 } from '@idaria/conductor-core';
 
 import { applyGraphPatches, emptyGraph, type GraphPatch } from './graphPatch.js';
+import { validatePublishGraph } from './publishValidation.js';
 import type { TemplateSummary } from './templateCatalog.js';
 import {
   collectMissingCapabilities,
@@ -151,6 +152,9 @@ export interface ConductorBuilderAgentDeps {
   /** people-directory search for human steps whose `user` principal is a name, not an
    *  address. Absent ⇒ no suggestions. Never fed to the LLM. */
   searchPeople?: ConductorPeopleSearch;
+  /** #2586 — the publish check for an operator account UUID used as a human principal, so the
+   *  builder sees `invalid_user_ref` before the publish does. Absent ⇒ that check is skipped. */
+  isOperatorAccountId?: (id: string) => Promise<boolean>;
   log?: (msg: string) => void;
 }
 
@@ -263,7 +267,14 @@ export class ConductorBuilderAgent {
       }
       const parsed = parseTurnResponse(text);
       const applyRes = applyGraphPatches(baseGraph, parsed.patches);
-      const validation = validate(applyRes.graph, knownRefs);
+      // #2586 — score with the publish check itself (core validate() plus the kernel-only
+      // checks: cron schedule, action inputs, account UUIDs), so a draft the publish would refuse
+      // goes back into the self-correction attempt instead of being reported valid. Same
+      // KnownRefs as before: known actions/agents stay out on purpose (see conductor/index.ts).
+      const validation = await validatePublishGraph(applyRes.graph, {
+        templateKnownRefs: async () => knownRefs,
+        ...(this.deps.isOperatorAccountId ? { isOperatorAccountId: this.deps.isOperatorAccountId } : {}),
+      });
       // Defensive server-side gate (#478 B4): unknown/invisible template ids dropped,
       // prefill vetted against declared slots + live KnownRefs, ≤3 survive.
       const proposals = filterTemplateProposals(parsed.templateProposals, catalog, templateRefs);

@@ -703,6 +703,7 @@ export async function wireConductor(deps: {
     ...(deps.searchPeople ? { searchPeople: deps.searchPeople } : {}),
     templateCatalog,
     templateKnownRefs,
+    isOperatorAccountId: async (id) => (await users.findById(id)) !== null,
     log,
   });
 

@@ -325,6 +325,39 @@ describe('ConductorBuilderAgent.runTurn', () => {
     assert.equal(res.graph.steps.length, 1);
   });
 
+  it('#2586 — a draft the publish would refuse goes back into self-correction (webhook input)', async () => {
+    const draft = (url: string) => JSON.stringify({
+      reply: `posts to ${url}`,
+      patches: [
+        { op: 'add_step', step: { id: 's1', kind: 'action', actionId: 'webhook.post', input: { url } } },
+        { op: 'set_trigger', trigger: { id: 'tr', kind: 'manual' } },
+      ],
+    });
+    const { registry, calls } = stubRegistry([draft('/relative'), draft('https://hooks.example.com/in')]);
+    const agent = new ConductorBuilderAgent({ getRegistry: () => registry });
+    const res = await agent.runTurn({ message: 'post to our hook' });
+    assert.equal(calls(), 2, 'the publish-only refusal triggered the correction attempt');
+    assert.equal(res.validation.ok, true);
+    assert.equal(res.reply, 'posts to https://hooks.example.com/in');
+  });
+
+  it('#2586 — reports an operator account UUID as a human principal like the publish does', async () => {
+    const ref = '55197aac-0332-4978-9b11-bbae73fc2994';
+    const { registry } = stubRegistry([
+      JSON.stringify({
+        reply: 'asks the operator',
+        patches: [
+          { op: 'add_step', step: { id: 's1', kind: 'human', human: { principal: { kind: 'user', ref }, channel: 'teams', message: 'Approve?' } } },
+          { op: 'set_trigger', trigger: { id: 'tr', kind: 'manual' } },
+        ],
+      }),
+    ]);
+    const agent = new ConductorBuilderAgent({ getRegistry: () => registry, isOperatorAccountId: async (id) => id === ref });
+    const res = await agent.runTurn({ message: 'let me approve' });
+    assert.equal(res.validation.ok, false);
+    assert.ok(res.validation.errors.some((e) => e.code === 'invalid_user_ref'));
+  });
+
   it('#2241 — maps a CLI privacy refusal of the default agent to ConductorBuilderUnavailableError', async () => {
     const { registry, calls } = stubRegistry([CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_DE]);
     const agent = new ConductorBuilderAgent({ getRegistry: () => registry });

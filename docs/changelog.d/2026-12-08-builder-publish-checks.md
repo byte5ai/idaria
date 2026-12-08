@@ -1,0 +1,3 @@
+### The Conductor builder scores its draft with the publish checks (#2586)
+
+The builder agent used to score each draft with the core `validate()`. Errors that only the publish route checks never reached its self-correction attempt: an invalid webhook URL (`invalid_action_input`), an operator account UUID used as a human principal (`invalid_user_ref`), and, with #2566, an unsupported cron (`invalid_cron`). The builder called such a draft valid, and the publish then refused it. It now scores with `validatePublishGraph`, using the same KnownRefs as before. Known actions and agents stay out on purpose, so a placeholder step for a missing connector survives. The builder also gets `isOperatorAccountId`.
