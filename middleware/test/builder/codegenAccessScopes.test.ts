@@ -151,10 +151,9 @@ describe('ADR 0424 — generate() with access scopes', () => {
 });
 
 describe('ADR 0424 — the generated page guard, executed', () => {
-  async function loadGuard(): Promise<{
-    make: (accessScopes: unknown) => (scope: string, path: string, page: Router) => Router;
-    cleanup: () => void;
-  }> {
+  type MakeGuard = (accessScopes: unknown) => (scope: string, path: string, page: Router) => Router;
+
+  async function loadGuard(): Promise<{ make: MakeGuard; cleanup: () => void }> {
     const init = buildUiRouteArtifacts(spec({ ui_routes: [scopedRoute] }), {}).init;
     const start = init.indexOf('const __scopedPage = (');
     const end = init.indexOf('\n};', start) + 3;
@@ -173,7 +172,7 @@ describe('ADR 0424 — the generated page guard, executed', () => {
     writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
     const file = path.join(dir, 'guard.ts');
     writeFileSync(file, source);
-    const mod = (await import(pathToFileURL(file).href)) as { make: ReturnType<typeof loadGuard> extends Promise<infer R> ? R['make'] : never };
+    const mod = (await import(pathToFileURL(file).href)) as { make: MakeGuard };
     return { make: mod.make, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
   }
 
