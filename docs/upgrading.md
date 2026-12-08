@@ -359,6 +359,43 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — a failed workflow action takes its fallback; unattended failures open an incident (ADR 0419)
+
+- **Behaviour change for existing workflows.** An `action` step that **throws** (an MCP call
+  that answers `auth_required`, `failed`, `tool_error`, `blocked`, `input_required` or
+  `outcome_unknown`, a plugin action that throws, an action the host cannot run, a step
+  timeout) now takes the step's `fallbackTransitionId` when it declares one, exactly like an
+  unmet postcondition. Until now such a run ended `failed` at that step, whatever the graph
+  said. Affected are only action steps **with** a fallback; check those workflows: their
+  error path now also runs when the action itself fails, and the run can end `completed`.
+  The failed step's result is `{ ok: false, error: { code, category, message } }`, so the
+  error path can branch on `steps.<id>.error.category` (for example `auth`). Agent steps are
+  unchanged: a failed turn still fails the run. A fallback that leads back to the same failing
+  action now loops until the run's step budget; bound such a retry with a guard on
+  `ctx.stepAttempts.<stepId>`, as for any other loop.
+- **Plugin authors.** A deterministic action can name its cause by throwing plugin-api's
+  `ConductorActionError` with `code` `auth_required`, `unreachable`, `refused` or `tool_error`
+  (plugin-api 1.122.0, #2567); the kernel reads it by `name` and `code`. Any other throw is
+  recorded as `action_plugin_error`.
+- **New run error codes.** `error_code` of runs and steps can now be `action_auth_required`,
+  `action_unreachable`, `action_refused`, `action_tool_error`, `action_plugin_error` (instead of
+  `effect_threw` for these actions) and `start_failed`. `webhook.post` throws keep
+  `effect_threw`. A reader that switches on `error_code` should add them; an unknown code is
+  still read as "cause not recorded".
+- **Incidents.** Conductor migration `0017_workflow_incidents.sql` (applied at boot) adds
+  `conductor_workflow_incidents`. A non-manual run of a library workflow that fails, or
+  completes only through a failed action's fallback, opens one incident per workflow; so does
+  a scheduled start that fails before a run exists. The next clean run closes it. Each
+  incident names the failed step and action (`stepId`, `actionId`, and `mcpServerId` for an
+  MCP action).
+  `GET /api/v1/operator/conductors` now carries `incident` (or `null`) on every workflow;
+  new are `GET /api/v1/operator/conductors/incidents` and
+  `POST /api/v1/operator/conductors/:slug/incident/acknowledge` (admin audit
+  `conductor.incident_acknowledged`).
+- **Reserved slug.** `incidents` is now a reserved workflow slug. A workflow that already uses
+  it can no longer be opened by `GET /conductors/incidents`; rename it.
+- No new environment variable.
+
 ## Next release — canvas publishing is a grant (ADR 0413)
 
 A system module brings no model-facing tools

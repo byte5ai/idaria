@@ -11,12 +11,17 @@ import type { ConductorAwaitStore } from './awaitStore.js';
 import type { StepEffects } from './stepEffects.js';
 import { canonicalizePrincipalId } from './principalId.js';
 import {
+  actionRunError,
   runError,
+  runErrorCategory,
   runErrorFromThrow,
   stepNotInGraphError,
   timerMisconfiguredError,
+  type ActionKind,
   type ConductorRunError,
 } from './runError.js';
+import { MCP_ACTION_PREFIX } from './mcpActionId.js';
+import { WEBHOOK_POST_ACTION_ID } from './webhookPostActionId.js';
 import { appendTranscript } from './transcript.js';
 import { sanitizeRunContext } from './runContext.js';
 import { renderAwaitMessage } from './runInterpolation.js';
@@ -398,17 +403,42 @@ export class ConductorRunExecutor {
             : await this.effects.runActionStep(step, context, { runId, ...triggerMeta });
         } catch (err) {
           this.log(`[conductor] run ${runId} step '${stepId}' threw: ${err instanceof Error ? err.message : String(err)}`);
+          const ref = step.agentId ?? step.actionId ?? null;
+          // The message is redacted and truncated by `runError` — a provider
+          // error (the reported 429) carries both credentials and correlation
+          // handles, which is why it could not simply be stored verbatim.
+          // ADR 0419 — an action's cause is typed (sign-in expired, service
+          // unreachable, refused, service error, plugin error).
+          const cause = step.kind === 'action'
+            ? actionRunError(err, actionKindOf(step.actionId), { stepKind: step.kind, ref })
+            : runErrorFromThrow(err, { stepKind: step.kind, ref });
+          // ADR 0419 — a failed ACTION takes the step's fallback (the graph's
+          // error path, ADR 0131), exactly like an unmet postcondition. The
+          // step's result is the typed failure, so the error path can read
+          // `steps.<id>.error.category`. The cause is recorded on the step even
+          // though the run goes on (as for `no_role_holder`). Agent steps keep
+          // failing the run: their turn reports its own failure (ADR 0404).
+          const fb = step.kind === 'action' && step.fallbackTransitionId
+            ? graph.transitions.find((tr) => tr.id === step.fallbackTransitionId)
+            : undefined;
+          if (fb) {
+            context = this.accumulate(context, stepId, actionFailureResult(cause));
+            await this.runStore.recordStepAndAdvance({
+              runId, seq, stepId, actor: { kind: step.kind, ref, failed: true },
+              postconditionOutcome: 'unmet', transitionTaken: fb.id, nextStepId: fb.target, context, status: 'running',
+              claimedBy: lease, startedAt: stepStartedAt,
+              error: { ...cause, detail: { ...(cause.detail ?? {}), fallbackTransitionId: fb.id } },
+            });
+            this.log(`[conductor] run ${runId} action '${stepId}' failed (${cause.code}) → fallback '${fb.id}'`);
+            currentStepId = fb.target;
+            seq += 1;
+            continue;
+          }
           await this.runStore.recordStepAndAdvance({
-            runId, seq, stepId, actor: { kind: step.kind, ref: step.agentId ?? step.actionId ?? null },
+            runId, seq, stepId, actor: { kind: step.kind, ref },
             postconditionOutcome: 'n/a', transitionTaken: null, nextStepId: null, context, status: 'failed', claimedBy: lease,
             startedAt: stepStartedAt,
-            // The message is redacted and truncated by `runError` — a provider
-            // error (the reported 429) carries both credentials and correlation
-            // handles, which is why it could not simply be stored verbatim.
-            error: runErrorFromThrow(err, {
-              stepKind: step.kind,
-              ref: step.agentId ?? step.actionId ?? null,
-            }),
+            error: cause,
           });
           break;
         }
@@ -971,4 +1001,24 @@ export class ConductorRunExecutor {
     if (!run) throw new WorkflowNotFoundError(`run '${runId}' not found`);
     return run;
   }
+}
+
+/** ADR 0419 — where an action id points, for typing a throw that carries no status. */
+function actionKindOf(actionId: string | undefined): ActionKind {
+  if (actionId?.startsWith(MCP_ACTION_PREFIX)) return 'mcp';
+  if (actionId === WEBHOOK_POST_ACTION_ID) return 'webhook';
+  return 'plugin';
+}
+
+/**
+ * ADR 0419 — the result a failed action leaves in `ctx.steps.<id>` when its
+ * fallback runs: the cause in the same redacted form the step row stores, so an
+ * error path can branch on `error.category` (e.g. tell the operator to sign in
+ * again) without reading text.
+ */
+function actionFailureResult(cause: ConductorRunError): JsonObject {
+  return {
+    ok: false,
+    error: { code: cause.code, category: runErrorCategory(cause.code), message: cause.message },
+  };
 }

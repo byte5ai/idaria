@@ -29,6 +29,8 @@ import { ConductorAwaitWorker } from './awaitWorker.js';
 import type { ProactiveSenderLike } from './awaitWorker.js';
 import { ConductorRunResumeWorker } from './runResumeWorker.js';
 import { ConductorScheduleWorker } from './scheduleWorker.js';
+import { ConductorIncidentStore } from './incidentStore.js';
+import { ConductorIncidentRecorder } from './incidentRecorder.js';
 import { ConductorEventRouter } from './eventRouter.js';
 import { RealStepEffects } from './realStepEffects.js';
 import { ConductorBuilderAgent } from './builderAgent.js';
@@ -98,6 +100,9 @@ export { ConductorRunExecutor, AwaitNotFoundError, AwaitNotPendingError, AwaitRe
 export { ConductorAwaitWorker } from './awaitWorker.js';
 export { ConductorRunResumeWorker } from './runResumeWorker.js';
 export { ConductorScheduleWorker } from './scheduleWorker.js';
+export { ConductorIncidentStore } from './incidentStore.js';
+export type { ConductorWorkflowIncident } from './incidentStore.js';
+export { ConductorIncidentRecorder } from './incidentRecorder.js';
 export { ConductorScheduleStore } from './scheduleStore.js';
 export { ConductorChannelBindingStore } from './channelBindingStore.js';
 export { ConductorEventRouter } from './eventRouter.js';
@@ -371,6 +376,9 @@ export async function wireConductor(deps: {
   void roleMembership.refresh();
   roleMembership.start();
   const scheduleStore = new ConductorScheduleStore(deps.pool);
+  // ADR 0419 — unattended runs that failed open a workflow incident the operator UI shows.
+  const incidentStore = new ConductorIncidentStore(deps.pool);
+  const incidentRecorder = new ConductorIncidentRecorder({ incidentStore, workflowStore, log });
   const channelBindingStore = new ConductorChannelBindingStore(deps.pool);
 
   // Issue #437 — webhooks. Built before the executor so `notifyRunEnded` can dispatch
@@ -538,6 +546,11 @@ export async function wireConductor(deps: {
       void reapIfEphemeral(run.workflowVersionId).catch((err: unknown) => {
         log(`[conductor] ephemeral reap after run ${run.id} failed: ${err instanceof Error ? err.message : String(err)}`);
       });
+      // ADR 0419 — open, update or close the workflow's incident. Best-effort
+      // like the webhook dispatch; the run row keeps its cause either way.
+      void incidentRecorder.onRunEnded(run).catch((err: unknown) => {
+        log(`[conductor] incident update after run ${run.id} failed: ${err instanceof Error ? err.message : String(err)}`);
+      });
     },
     log,
   });
@@ -591,7 +604,12 @@ export async function wireConductor(deps: {
   resumeWorker.start();
 
   // Schedule worker — fires workflows on their cron triggers (US4 cron).
-  const scheduleWorker = new ConductorScheduleWorker({ scheduleStore, executor, log });
+  const scheduleWorker = new ConductorScheduleWorker({
+    scheduleStore,
+    executor,
+    onStartFailed: (schedule, err) => incidentRecorder.onScheduledStartFailed(schedule, err),
+    log,
+  });
   scheduleWorker.start();
 
   // #330 — curated pattern catalog + the create/start seam agents get via the
@@ -744,6 +762,7 @@ export async function wireConductor(deps: {
       isOperatorAccountId: async (id) => (await users.findById(id)) !== null,
       hasOtherActiveOperator: (actor, subject) => users.hasOtherActiveOperator(actor.id, actor.email ?? subject),
       ...(deps.auditGovernanceChange ? { auditGovernanceChange: deps.auditGovernanceChange } : {}),
+      incidentStore,
       webhookEndpoints,
       webhookSubscriptions,
       ...(deps.auditRoleChange ? { auditRoleChange: deps.auditRoleChange } : {}),

@@ -88,6 +88,7 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'conductor_webhook_inbound_deliveries',
   'conductor_webhook_subscriptions',
   'conductor_workflow_drafts',
+  'conductor_workflow_incidents',
   'conductor_workflow_versions',
   'conductor_workflows',
   'conversation_link_requests',

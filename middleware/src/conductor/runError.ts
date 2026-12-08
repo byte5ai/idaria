@@ -37,7 +37,22 @@ export type ConductorRunErrorCode =
   /** A resume found a `running` run with no next step — an inconsistent state. */
   | 'resume_no_current_step'
   /** The drive (or a preview) hit the engine's hard step budget with work left. */
-  | 'max_steps_exceeded';
+  | 'max_steps_exceeded'
+  // ADR 0419 — why an ACTION step failed, typed at the source (the MCP call's
+  // status, ADR 0206; the action's kind), never parsed out of its text.
+  /** The service wants a (new) sign-in: an MCP `auth_required` (expired or revoked token). */
+  | 'action_auth_required'
+  /** The service could not be reached or did not answer (MCP `failed`, `outcome_unknown`). */
+  | 'action_unreachable'
+  /** The call was refused before it reached the service: server disabled, missing, not
+   *  service-delegated, blocked by policy, or it asked for input a run cannot give. */
+  | 'action_refused'
+  /** The service answered with an error (MCP `tool_error`). */
+  | 'action_tool_error'
+  /** A plugin's deterministic action threw. */
+  | 'action_plugin_error'
+  /** A scheduled start failed before a run existed (no published version, a database error). */
+  | 'start_failed';
 
 /**
  * The vocabulary as a value, written as an exhaustive record so adding a member
@@ -61,7 +76,70 @@ const RUN_ERROR_CODES: Record<ConductorRunErrorCode, true> = {
   step_timeout: true,
   resume_no_current_step: true,
   max_steps_exceeded: true,
+  // actions (ADR 0419)
+  action_auth_required: true,
+  action_unreachable: true,
+  action_refused: true,
+  action_tool_error: true,
+  action_plugin_error: true,
+  // scheduler (ADR 0419)
+  start_failed: true,
 };
+
+/**
+ * ADR 0419 — the coarse class of a cause, for the operator surface: what the
+ * workflow list highlights and which remedy it offers ("sign in again" for
+ * `auth`). Derived from the code, never stored, so a re-classification needs
+ * no data migration. Written as an exhaustive record like the vocabulary.
+ */
+export type ConductorRunErrorCategory =
+  /** Sign-in expired or missing — the operator reconnects the service. */
+  | 'auth'
+  /** The service did not answer. */
+  | 'unreachable'
+  /** Refused by configuration or policy before the call went out. */
+  | 'refused'
+  /** The service answered with an error. */
+  | 'service'
+  /** A plugin action failed. */
+  | 'plugin'
+  /** A step blew its time budget. */
+  | 'timeout'
+  /** A human step: nobody to ask, no answer in time, an unrouted rejection. */
+  | 'human'
+  /** The graph cannot go on: stuck guards, a misconfigured step, a failed start. */
+  | 'workflow'
+  /** An agent turn (or another effect) failed. */
+  | 'step_failed'
+  /** The run reached a state the executor cannot continue from. */
+  | 'internal';
+
+const RUN_ERROR_CATEGORIES: Record<ConductorRunErrorCode, ConductorRunErrorCategory> = {
+  unknown_step: 'workflow',
+  postcondition_unmet_no_fallback: 'workflow',
+  no_transition_no_fallback: 'workflow',
+  ambiguous_guards: 'workflow',
+  fallback_transition_missing: 'workflow',
+  approval_rejected_no_transition: 'human',
+  step_not_in_graph: 'workflow',
+  timer_misconfigured: 'workflow',
+  no_role_holder: 'human',
+  await_timed_out: 'human',
+  effect_threw: 'step_failed',
+  step_timeout: 'timeout',
+  resume_no_current_step: 'internal',
+  max_steps_exceeded: 'workflow',
+  action_auth_required: 'auth',
+  action_unreachable: 'unreachable',
+  action_refused: 'refused',
+  action_tool_error: 'service',
+  action_plugin_error: 'plugin',
+  start_failed: 'workflow',
+};
+
+export function runErrorCategory(code: ConductorRunErrorCode): ConductorRunErrorCategory {
+  return RUN_ERROR_CATEGORIES[code];
+}
 
 /**
  * Validate a stored value against the vocabulary. An unknown code is dropped —
@@ -151,6 +229,84 @@ export function runError(
     code,
     message: redactRunErrorMessage(message),
     ...(detail ? { detail } : {}),
+  };
+}
+
+/** A scheduled start that failed before any run row existed (ADR 0419). */
+export function startFailedError(err: unknown, detail?: JsonObject): ConductorRunError {
+  const raw = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+  return runError('start_failed', `scheduled start failed: ${raw}`, detail);
+}
+
+/**
+ * The status an MCP action's failure carries (ADR 0206), read structurally from
+ * the thrown value: `McpActionError` lives in `mcpActionInvoker.ts`, which the
+ * executor must not import (same reason `StepTimeoutError` is told apart by name).
+ */
+function mcpActionStatus(err: unknown): string | null {
+  if (!(err instanceof Error) || err.name !== 'McpActionError') return null;
+  const status = (err as Error & { mcpStatus?: unknown }).mcpStatus;
+  return typeof status === 'string' ? status : null;
+}
+
+const MCP_STATUS_CODES: Readonly<Record<string, ConductorRunErrorCode>> = {
+  auth_required: 'action_auth_required',
+  failed: 'action_unreachable',
+  outcome_unknown: 'action_unreachable',
+  tool_error: 'action_tool_error',
+  blocked: 'action_refused',
+  input_required: 'action_refused',
+  refused: 'action_refused',
+};
+
+/**
+ * ADR 0419 — a plugin action may say why it failed by throwing plugin-api's
+ * `ConductorActionError` (`code`: `auth_required`, `unreachable`, `refused`,
+ * `tool_error`). Read structurally by `name` and `code`, like the MCP status:
+ * the class lives in the plugin's own copy of plugin-api.
+ */
+function pluginActionCode(err: unknown): ConductorRunErrorCode | null {
+  if (!(err instanceof Error) || err.name !== 'ConductorActionError') return null;
+  const code = (err as Error & { code?: unknown }).code;
+  return typeof code === 'string' ? (PLUGIN_ACTION_CODES[code] ?? null) : null;
+}
+
+const PLUGIN_ACTION_CODES: Readonly<Record<string, ConductorRunErrorCode>> = {
+  auth_required: 'action_auth_required',
+  unreachable: 'action_unreachable',
+  refused: 'action_refused',
+  tool_error: 'action_tool_error',
+};
+
+/** Where an action id points; decides the code of a throw that carries no type. */
+export type ActionKind = 'mcp' | 'webhook' | 'plugin';
+
+/**
+ * ADR 0419 — the cause of a throwing ACTION step. A blown budget stays
+ * `step_timeout`; a typed MCP failure maps its status, a plugin's
+ * `ConductorActionError` its code; an action the host could
+ * not run at all (`ActionUnavailableError`) is `action_refused`; any other throw
+ * is classified by where the action id points: a plugin action is
+ * `action_plugin_error`, an MCP call that failed without a status (the client
+ * threw) `action_unreachable`, and `webhook.post` (a guard rejection, an
+ * oversized body, a transport error — ADR 0125) keeps `effect_threw`.
+ */
+export function actionRunError(err: unknown, kind: ActionKind, detail?: JsonObject): ConductorRunError {
+  const base = runErrorFromThrow(err, detail);
+  if (base.code === 'step_timeout') return base;
+  const status = mcpActionStatus(err);
+  const mcpCode = status !== null ? MCP_STATUS_CODES[status] : undefined;
+  const unavailable = err instanceof Error && err.name === 'ActionUnavailableError';
+  const pluginCode = kind === 'plugin' ? pluginActionCode(err) : null;
+  const code: ConductorRunErrorCode | undefined = mcpCode
+    ?? pluginCode
+    ?? (unavailable ? 'action_refused' : undefined)
+    ?? (kind === 'plugin' ? 'action_plugin_error' : kind === 'mcp' ? 'action_unreachable' : undefined);
+  if (!code) return base;
+  return {
+    ...base,
+    code,
+    detail: { ...(base.detail ?? {}), ...(status !== null ? { mcpStatus: status } : {}) },
   };
 }
 
