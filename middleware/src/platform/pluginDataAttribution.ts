@@ -136,7 +136,10 @@ function place(rel: CountedRelation, input: AttributionInput, unreadableInstalle
   }
   if (claimants.length > 0) return { group: 'contested', reason: 'claimed', claimedBy: claimants };
   if (installedOthers.length > 0) return { group: 'contested', reason: 'installed_prefix', claimedBy: installedOthers };
-  if (inPrefix) return { group: 'attributed' };
+  // A name under the LONGER prefix of another known id (`plg_acme_foo_bar_*`
+  // for foo vs foo-bar) may be that plugin's even with this plugin's evidence:
+  // never dropped by default, only by an explicit include.
+  if (inPrefix) return others.length > 0 ? { group: 'unattributed', alsoPrefixOf: others } : { group: 'attributed' };
   if (rel.name.startsWith(PLUGIN_LEDGER_NAMESPACE)) return { group: 'contested', reason: 'foreign_prefix', claimedBy: others };
   if (unreadableInstalled.length > 0) {
     return { group: 'contested', reason: 'unreadable_migrations', claimedBy: unreadableInstalled };

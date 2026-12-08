@@ -26,6 +26,9 @@ import { PLUGIN_NAMESPACE_LOCK_NS } from '../src/platform/pluginMigrations.js';
 interface FakeDb {
   /** Runs when the purge takes an advisory lock (to change state "under the lock"). */
   onLock?: () => void;
+  /** Runs on the audit insert inside the transaction, and on COMMIT. */
+  onAudit?: () => void;
+  onCommit?: () => void;
   /** Public relations: name → [relkind, rows]. */
   relations: Map<string, [string, number]>;
   ledgerFiles: string[];
@@ -46,6 +49,8 @@ const sqlError = (code: string): Error => Object.assign(new Error(`database said
 
 function respond(db: FakeDb, sql: string, values: unknown[] = []): { rows: unknown[]; rowCount: number } {
   if (sql.startsWith('SELECT pg_advisory_xact_lock')) db.onLock?.();
+  if (sql.startsWith('INSERT INTO admin_audit')) db.onAudit?.();
+  if (sql === 'COMMIT') db.onCommit?.();
   if (sql.includes('FROM pg_class c JOIN pg_namespace n') && sql.includes('$4')) {
     const [schema, , names, prefix] = values as [string, boolean, string[], string];
     if (schema !== 'public') return result();
@@ -354,6 +359,24 @@ describe('#2574 plugin data purge procedure', () => {
     assert.equal(await codeOf(purgePluginData(t.deps, { pluginId: 'x', include: [], digest, actor: ACTOR })), 'plugin_data.audit_failed');
     assert.equal(t.db.released.length, 1);
     assert.ok(t.db.released[0] instanceof Error, 'release(err) so the pool drops the connection');
+  });
+
+  it('an install that lands after the audit row but before the drops refuses and rolls back', async () => {
+    const t = setup();
+    const digest = await t.digest();
+    t.db.onAudit = () => t.setInstalled(true);
+    assert.equal(await codeOf(purgePluginData(t.deps, { pluginId: 'x', include: [], digest, actor: ACTOR })), 'plugin_data.installed');
+    assert.equal(t.db.log.filter(isDestructive).length, 0);
+    assert.ok(t.db.log.includes('ROLLBACK'));
+  });
+
+  it('an install that lands after the commit keeps the memory trees', async () => {
+    const t = setup();
+    const digest = await t.digest();
+    t.db.onCommit = () => t.setInstalled(true);
+    const result = await purgePluginData(t.deps, { pluginId: 'x', include: [], digest, actor: ACTOR });
+    assert.deepEqual(result.memory, { deleted: [], failed: ['/memories/agents/x'] });
+    assert.ok(!t.db.log.includes('memory delete /memories/agents/x'));
   });
 
   it('S11: a failed COMMIT is outcome_unknown, destroys the client and deletes no memory', async () => {

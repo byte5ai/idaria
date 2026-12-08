@@ -248,6 +248,9 @@ async function runSqlPart(
   await checkSelection(client, deps, req, inv);
   await writeAuditRow(client, deps, req, inv);
   const objects = await collectObjectKeys(client, inv, deps.objectKeyPrefix);
+  // The registry is not transactional and not every install path takes the
+  // lock: ask again right before anything is dropped (rolls back the audit row).
+  if (deps.isInstalled(req.pluginId)) throw new PluginDataPurgeError('plugin_data.installed');
   await runDeletes(client, inv);
   return { inv, objects };
 }
@@ -300,6 +303,11 @@ async function deleteMemory(
 ): Promise<{ memory: MemoryDeleteOutcome; unavailable: boolean }> {
   if (inv.memory_unavailable) return { memory: { deleted: [], failed: [] }, unavailable: true };
   if (inv.memory.length === 0) return { memory: { deleted: [], failed: [] }, unavailable: false };
+  // After the commit no lock is held: a plugin installed meanwhile keeps its trees.
+  if (deps.isInstalled(inv.plugin_id)) {
+    deps.log(`[plugin-data] ${inv.plugin_id} was installed during the purge: ${String(inv.memory.length)} memory tree(s) kept`);
+    return { memory: { deleted: [], failed: inv.memory.map((t) => t.path) }, unavailable: false };
+  }
   const store = deps.memoryStore();
   if (!store) {
     deps.log(`[plugin-data] the memory store went away: ${String(inv.memory.length)} tree(s) of ${inv.plugin_id} not deleted`);

@@ -258,6 +258,12 @@ describe('#2574 attribution', () => {
     );
   });
 
+  it("own evidence under the longer prefix of another known, uninstalled id is not attributed: include only", () => {
+    const a = attribute([table('plg_acme_foo_bar_mine')], { ownNames: new Set([...own, 'plg_acme_foo_bar_mine']) });
+    assert.deepEqual(a.relations, []);
+    assert.deepEqual(a.unattributed.map((r) => [r.name, r.also_prefix_of]), [['plg_acme_foo_bar_mine', ['@acme/foo-bar']]]);
+  });
+
   it('a plugin without a package: everything under its prefix is unattributed', () => {
     const a = attributeRelations({
       pluginId: '@acme/foo-old',
