@@ -20,8 +20,11 @@ Klammern sind Treffer in den UI-Texten.
 
 ## Das Glossar
 
-Die Spalte „Code heute“ nennt den Bezeichner, der im Kernel dafür steht. Ob er dem neuen
-Wort folgt, ist für die mit „offen“ markierten Zeilen noch nicht entschieden.
+Die Spalte „Code“ nennt den Bezeichner, der im Kernel dafür steht, und was mit ihm geschieht:
+
+- **ÄNDERT SICH**: entschieden. Der Code-Name wechselt, sobald der Code an der Reihe ist. Der Pfeil zeigt von heute nach künftig.
+- **OFFEN**: Das Produktwort weicht vom Code-Namen ab, aber ob der Code folgt, ist nicht entschieden. Der Name hinter dem Pfeil ist nur ein Kandidat.
+- Ohne Label: Der Code-Name bleibt.
 
 Die Spalte „English“ ist der Vorschlag für die englische UI (`messages/en/`) und die englische
 Doku. Abgestimmt sind bisher nur die deutschen Wörter; die englischen folgen derselben Regel
@@ -33,31 +36,31 @@ UI-Texte sind noch nicht ausgezählt.
 
 ### Menschen
 
-| Deutsch | English | Bedeutung | Code heute |
+| Deutsch | English | Bedeutung | Code |
 |---|---|---|---|
-| Administrator | Administrator | Die Person, die eine Instanz betreibt und einrichtet. | `operator` (offen) |
+| Administrator | Administrator | Die Person, die eine Instanz betreibt und einrichtet. | **OFFEN** `operator` → `admin`? |
 | Nutzer | User | Ein Mensch, der über einen Kanal mit Agenten arbeitet. | `user` |
 | Konto | Account | Der Zugang eines Menschen zur Verwaltung. Ein Nutzer in Teams hat nicht zwingend ein Konto. | `account`, `user` |
-| Gruppe | Group | Eine benannte Menge von Menschen, die der Administrator pflegt. Wählbar überall, wo Menschen ausgewählt werden: Verfügbarkeit eines Agenten, Schritt und Genehmigung im Workflow, Zugriffsbereiche eines Plugins. | `role`, wird `group` |
+| Gruppe | Group | Eine benannte Menge von Menschen, die der Administrator pflegt. Wählbar überall, wo Menschen ausgewählt werden: Verfügbarkeit eines Agenten, Schritt und Genehmigung im Workflow, Zugriffsbereiche eines Plugins. | **ÄNDERT SICH** `role` → `group` |
 | Belegschaft | Workforce | Alle Agenten einer Instanz, dargestellt als Organigramm. | `workforce` |
 
 ### Agenten
 
-| Deutsch | English | Bedeutung | Code heute |
+| Deutsch | English | Bedeutung | Code |
 |---|---|---|---|
 | Agent | Agent | Ein virtueller Kollege mit Name, Aufgabe und Persönlichkeit. | `agent` |
-| Moderator | Moderator | Ein Agent, der eine Gruppe von Menschen unparteiisch durch einen gemeinsamen Prozess führt. | `facilitator` (offen) |
+| Moderator | Moderator | Ein Agent, der eine Gruppe von Menschen unparteiisch durch einen gemeinsamen Prozess führt. | **OFFEN** `facilitator` → `moderator`? |
 | Team | Team | Die Agenten, die der Administrator um einen von ihnen gruppiert, die Leitung. Nur das. | `agentTeams` |
 | Bereich | Area | Ein Teil der Organisation, unter dem ein Agent einsortiert ist. Nur Ordnung, keine Wirkung. | `area` |
-| Bot | Bot | Das Auftreten eines Agenten in einem Kanal: sein Konto dort, mit Name und Bild. | `channel identity` |
-| Helfer | Helper | Ein Lauf innerhalb eines Agenten, der einen Teil seiner Arbeit erledigt. Hat nach außen keinen Namen. | `sub-agent`, wird `helper` |
-| Persönlichkeit | Personality | Die einstellbare Art, wie ein Agent spricht: Ton, Ausführlichkeit, Achsen. | `persona`, wird `personality` |
-| Arbeitsmodus | Working mode | Ein Skill, den ein Agent pro Turn wählt, um seine Arbeitsweise anzupassen. Ändert nie Name oder Persönlichkeit. | `persona_skill`, wird `working_mode` |
-| Archetyp | Archetype (open) | Die feste Grundform eines Agenten (heute: Standard oder Moderator). Name offen, siehe unten. | `archetype` |
+| Bot | Bot | Das Auftreten eines Agenten in einem Kanal: sein Konto dort, mit Name und Bild. | **OFFEN** `channel identity` → `bot`? |
+| Helfer | Helper | Ein Lauf innerhalb eines Agenten, der einen Teil seiner Arbeit erledigt. Hat nach außen keinen Namen. | **ÄNDERT SICH** `sub-agent` → `helper` |
+| Persönlichkeit | Personality | Die einstellbare Art, wie ein Agent spricht: Ton, Ausführlichkeit, Achsen. | **ÄNDERT SICH** `persona` → `personality` |
+| Arbeitsmodus | Working mode | Ein Skill, den ein Agent pro Turn wählt, um seine Arbeitsweise anzupassen. Ändert nie Name oder Persönlichkeit. | **ÄNDERT SICH** `persona_skill` → `working_mode` |
+| Archetyp | Archetype (open) | Die feste Grundform eines Agenten (heute: Standard oder Moderator). Name offen, siehe unten. | **OFFEN** `archetype` → Name vertagt |
 
 ### Was Agenten bekommen
 
-| Deutsch | English | Bedeutung | Code heute |
+| Deutsch | English | Bedeutung | Code |
 |---|---|---|---|
 | Fähigkeit | Capability | Was ein Agent bekommen kann: ein Tool, der Zugriff auf ein System, ein Skill. | `capability` |
 | Tool | Tool | Eine Funktion, die ein Agent aufrufen kann. | `tool` |
@@ -69,18 +72,18 @@ UI-Texte sind noch nicht ausgezählt.
 
 ### Plugins
 
-| Deutsch | English | Bedeutung | Code heute |
+| Deutsch | English | Bedeutung | Code |
 |---|---|---|---|
 | Plugin | Plugin | Die Lieferform: ein installierbares Paket. Sagt, wie etwas geliefert wird, nie, was es tut. | `plugin` |
 | Store | Store | Der Ort in der Verwaltung, an dem man Plugins und MCP-Server sucht und installiert. | `store` |
-| Quelle | Source | Woraus der Store gespeist wird. Die Standardquelle heißt mit Eigennamen „idaria Hub“. | `registry`, `hub` |
-| Systemfunktion | System function | Infrastruktur von idaria selbst, die allen Agenten und Administratoren dient, egal ob in den Kernel eingebaut oder als Plugin geliefert. Beispiele: Conductor, Gedächtnis, Faktenprüfung, idaria Proof. Die Plugin-Art im Store heißt „System“. | `system-module`, `extension` |
+| Quelle | Source | Woraus der Store gespeist wird. Die Standardquelle heißt mit Eigennamen „idaria Hub“. | **OFFEN** `registry`, `hub` → `source`? |
+| Systemfunktion | System function | Infrastruktur von idaria selbst, die allen Agenten und Administratoren dient, egal ob in den Kernel eingebaut oder als Plugin geliefert. Beispiele: Conductor, Gedächtnis, Faktenprüfung, idaria Proof. Die Plugin-Art im Store heißt „System“. | **ÄNDERT SICH** Plugin-Art `extension` entfällt<br>**OFFEN** `system-module` → `system-function`? |
 
 ### Plattform
 
-| Deutsch | English | Bedeutung | Code heute |
+| Deutsch | English | Bedeutung | Code |
 |---|---|---|---|
-| Kernel | Kernel | Die Kernsoftware von idaria. | `kernel`, Ordner `middleware/` |
+| Kernel | Kernel | Die Kernsoftware von idaria. | `kernel`<br>**OFFEN** Ordner `middleware/` → `kernel/`? |
 | Instanz | Instance | Eine Installation von idaria, betrieben von einem Administrator. | `instance` |
 | Tenant | Tenant | Der Microsoft-Entra-Tenant, aus dem Menschen und Teams gelesen werden. | `tenant` |
 | Modell | Model | Die KI, mit der ein Agent denkt. | `model` |
@@ -88,27 +91,27 @@ UI-Texte sind noch nicht ausgezählt.
 | Secret | Secret | Jeder vertrauliche Wert, den der Administrator hinterlegt. | `secret` |
 | API-Key | API key | Ein Secret in Form eines Schlüssels für eine Schnittstelle. | `api key` |
 | Vault | Vault | Der verschlüsselte Speicher für Secrets. | `vault` |
-| Privacy Shield | Privacy Shield | Die Funktion, die personenbezogene und klassifizierte Daten maskiert, bevor ein Modell sie sieht. | `privacy-guard`, `privacy shield` |
-| Faktenprüfung | Fact check | Die Prüfung einer Antwort gegen Belege, bevor sie rausgeht. | `verifier` |
+| Privacy Shield | Privacy Shield | Die Funktion, die personenbezogene und klassifizierte Daten maskiert, bevor ein Modell sie sieht. | **OFFEN** `privacy-guard` → `privacy-shield`? |
+| Faktenprüfung | Fact check | Die Prüfung einer Antwort gegen Belege, bevor sie rausgeht. | **OFFEN** `verifier` → `fact-check`? |
 | Nachweis | Evidence | Der Datenschutz-Eintrag zu einem Turn: was maskiert wurde und was das Modell gesehen hat. | `privacy evidence` |
 | Beleg | Excerpt | Ein wörtliches Zitat aus dem Wissensgraphen, auf das sich eine Aussage stützt. | `excerpt` |
-| Bestätigung | Acknowledgement | Das ausdrückliche Ja des Administrators zu einem riskanten Tool oder einem importierten Skill. | `ack`, `receipt` |
+| Bestätigung | Acknowledgement | Das ausdrückliche Ja des Administrators zu einem riskanten Tool oder einem importierten Skill. | **OFFEN** `ack`, `receipt` → `acknowledgement`? |
 
 ### Chats
 
-| Deutsch | English | Bedeutung | Code heute |
+| Deutsch | English | Bedeutung | Code |
 |---|---|---|---|
 | Kanal | Channel | Eine Plattform, über die Menschen Agenten erreichen: Microsoft Teams, Slack, Telegram, Web-Chat. | `channel` |
-| Chat | Chat | Ein 1:1-Chat, ein Gruppenchat, ein Thread in einem Kanal oder ein Meeting-Chat. | `conversation` (offen) |
+| Chat | Chat | Ein 1:1-Chat, ein Gruppenchat, ein Thread in einem Kanal oder ein Meeting-Chat. | **OFFEN** `conversation` → `chat`? |
 | Turn | Turn | Eine eingehende Nachricht samt allem, was der Agent tut, bis seine Antwort draußen ist. Die UI erklärt das Wort beim ersten Auftreten. | `turn` |
 | Zuordnung | Binding | Die feste Verbindung von einem Chat zu einem Agenten. | `binding` |
 | Konsultation | Consultation | Ein Agent fragt einen anderen Agenten als Kollegen um einen Beitrag. | `consultation` |
-| Rückfrage | Clarifying question | Ein Agent fragt den Menschen, bevor er weitermacht. | `ask` |
-| Anmeldung als Nutzer | Sign-in as the user | Ein Agent meldet sich bei einem MCP-Server mit der Identität des Nutzers an, für den er arbeitet. | `delegation` |
+| Rückfrage | Clarifying question | Ein Agent fragt den Menschen, bevor er weitermacht. | **OFFEN** `ask` → `clarifying_question`? |
+| Anmeldung als Nutzer | Sign-in as the user | Ein Agent meldet sich bei einem MCP-Server mit der Identität des Nutzers an, für den er arbeitet. | **OFFEN** `delegation` → `sign_in_as_user`? |
 
 ### Abläufe
 
-| Deutsch | English | Bedeutung | Code heute |
+| Deutsch | English | Bedeutung | Code |
 |---|---|---|---|
 | Workflow | Workflow | Ein vom Administrator entworfener Ablauf mit Triggern, Schritten und Schritten für Menschen. | `workflow` |
 | Lauf | Run | Eine einzelne Ausführung: eines Workflows, einer Routine, einer Wartung. | `run` |
@@ -117,12 +120,12 @@ UI-Texte sind noch nicht ausgezählt.
 | Trigger | Trigger | Was einen Agenten ungefragt handeln lässt. Arten: Hook (auf ein Ereignis), Weckruf (einmalig), Timer (kurzlebig). | `trigger`, `hook`, `wakeup`, `timer` |
 | Routine | Routine | Ein Trigger, den ein Nutzer nach Zeitplan bestellt hat. | `routine` |
 | Zeitplan | Schedule | Die Zeitregel einer Routine oder eines Workflows. Nur die Regel, nicht das Ding. | `schedule`, `cron` |
-| Moderation | Moderation | Der Prozess, durch den ein Moderator eine Gruppe führt, von der Vorbereitung bis zur Nachverfolgung. | `facilitation` |
+| Moderation | Moderation | Der Prozess, durch den ein Moderator eine Gruppe führt, von der Vorbereitung bis zur Nachverfolgung. | **OFFEN** `facilitation` → `moderation`? |
 | Sitzung | Session | Ein Abschnitt einer Moderation: eine Chat-Phase oder ein Live-Meeting. Nur das. | `session` |
 
 ### Gedächtnis und Wissen
 
-| Deutsch | English | Bedeutung | Code heute |
+| Deutsch | English | Bedeutung | Code |
 |---|---|---|---|
 | Gedächtnis | Memory | Die Fähigkeit eines Agenten, über Turns hinweg etwas zu behalten. | `memory` |
 | Erinnerung | Memory entry | Ein einzelner Eintrag im Gedächtnis. | `memory`, `MemorableKnowledge` |
@@ -214,7 +217,7 @@ ADR im selben PR, in dem das Glossar umgestellt wird:
   0029, `specs/2043-native-facilitators/spec.md` und die Abnahmematrix in
   `idaria-agent-facilitator`.
 
-Später, wenn der Code folgt: `role` wird `group` und löst den Code-Teil von ADR 0424 ab;
+Später, wenn der Code folgt: Die mit ÄNDERT SICH markierten Namen wechseln. `role` wird `group` und löst den Code-Teil von ADR 0424 ab;
 gespeicherte Principals der Form `role:<key>` brauchen eine Migration.
 
 ## Umsetzung
