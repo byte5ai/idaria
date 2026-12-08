@@ -137,12 +137,16 @@ describe('parseAccessScopesDeclaration (ADR 0424)', () => {
     assert.deepEqual(parsed.scopes[0]?.reason, { de: 'Grund' });
   });
 
-  it('rejects a text with more locales than any manifest carries', () => {
-    const tooMany = Object.fromEntries(
-      Array.from({ length: 33 }, (_, i) => [`a${String.fromCharCode(97 + (i % 26))}-X${i}x`, 'text']),
-    );
-    const parsed = parseAccessScopesDeclaration([{ id: 'hr.absences', label: tooMany, reason: 'r' }]);
-    assert.deepEqual(parsed.rejected.map((r) => r.problem), ['invalid_label']);
+  it('accepts a text with 32 locales and rejects one with 33', () => {
+    const locales = (count: number): Record<string, string> =>
+      Object.fromEntries(
+        Array.from({ length: count }, (_, i) => [`a${String.fromCharCode(97 + (i % 26))}-X${i}x`, 'text']),
+      );
+    const atLimit = parseAccessScopesDeclaration([{ id: 'hr.absences', label: locales(32), reason: 'r' }]);
+    assert.deepEqual(atLimit.rejected, []);
+    assert.equal(Object.keys(atLimit.scopes[0]?.label ?? {}).length, 32);
+    const pastLimit = parseAccessScopesDeclaration([{ id: 'hr.absences', label: locales(33), reason: 'r' }]);
+    assert.deepEqual(pastLimit.rejected.map((r) => r.problem), ['invalid_label']);
   });
 
   it('reads at most the declared maximum', () => {

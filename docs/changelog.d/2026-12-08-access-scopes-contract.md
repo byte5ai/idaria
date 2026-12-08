@@ -23,13 +23,14 @@ own pull request.
   call) runs a scoped tool only when the creator of the routine or trigger, the account that
   saved the workflow or the owner of the key holds the scope; without an originator on record
   it does not run. Each such run is recorded first (`access_scope.unattended_use`), and the
-  call is refused when the row cannot be written.
+  call is refused when the row cannot be written. The originator answers only for the
+  destination they fixed when creating it; every other way out of the run is checked.
 - **One place for the tool check, and the result keeps its scope** (owner decision). The
   kernel calls the handler of a scoped tool from one function at the registry, so the model's
   tool loop, `ctx.tools.invoke`, the tool servers, workflow steps and helpers are all covered.
-  What the tool returned carries the scope as a discretion label (ADR 0019) into memory,
-  history, summaries and contributions to other agents, and is checked again against the
-  readers there. Not reached: the channel's own message history, and administrators.
+  What the tool returned carries the scope as a discretion label (ADR 0019) into every store
+  derived from it, and every later egress is checked again: to people, to another agent, out
+  to another system. Not reached: the channel's own message history, and administrators.
 - **Closed until enforced:** this kernel refuses a route or tool registration that names a
   scope (`platform/accessScopeRegistration.ts`) and publishes no `ctx.accessScopes`, so a
   plugin written against the new types is never served unchecked.

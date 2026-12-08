@@ -229,8 +229,8 @@ reaches a handler another way.
 | The handler is reached from | The call is for | It runs when |
 |---|---|---|
 | The model's tool loop in a turn a person's message started; the fast lane and a learned plan replaying a tool in that turn; the loopback tool server of the subscription-CLI backend serving that turn | the readers of the conversation | every reader holds the scope |
-| A consulted agent's turn, and a helper or sub-agent working for a turn | the readers of the conversation that asked | every reader holds the scope |
-| A workflow run or a trigger firing that a person's channel message set off ([ADR-0028](0028-channel-triggered-workflows-start-only-for-the-addressed-agent.md), [ADR-0020](0020-proactive-agents-with-bounded-triggers.md)): its agent steps, its action steps, its data actions | the readers of the conversation the message arrived in, which the kernel carries into the run | every reader holds the scope; a run that does not carry them is refused |
+| A consulted agent's turn, and a helper or sub-agent working for a turn or a run | the readers of the conversation that asked; in an unattended run, the originator of the run that asked | every reader holds the scope, or point 9 |
+| A workflow run or a trigger firing that a person's channel message set off ([ADR-0028](0028-channel-triggered-workflows-start-only-for-the-addressed-agent.md), [ADR-0020](0020-proactive-agents-with-bounded-triggers.md)): its agent steps, its action steps, its data actions | the readers of the conversation the message arrived in. The run carries a reference to that conversation, not a list: its readers are enumerated again at every call, however long the run has waited | every reader holds the scope; a run without the reference, or whose conversation can no longer be enumerated, is refused |
 | A routine run; a trigger firing by time or by an event that is no person's message; a workflow run started by a schedule, a webhook or an operator; a call with an API key, as a chat turn or as a direct tool call on the public tool server | the originator of the unattended run | point 9 |
 | `ctx.tools.invoke` or a kernel service calling the tool with none of the above on record: a plugin job, a plugin route, work a turn left running | nobody the kernel can name | never |
 
@@ -270,9 +270,16 @@ originator who lost the scope, whose account is disabled or whom the directory l
 deprovisioned no longer carries the run. A run whose originator is not on record or cannot be
 resolved holds no scope. A plugin cannot declare a run unattended or name its originator.
 
-The originator answers for where the run delivers. Nobody checks the readers of that delivery
-when the tool runs; what is delivered carries the scope's label (point 10), so a later turn
-that takes it up is checked against its own readers.
+The originator answers for one destination only: the one they fixed when they created the
+routine or trigger or saved the workflow (the chat a routine delivers into, the context a
+trigger is bound to, a recipient written into the workflow's definition), and for an API key
+the answer to the call itself. The run's delivery there is not checked against its readers,
+and what is delivered carries the scope's label, so a later turn that takes it up is checked
+against its own readers. Every other way out of the run is checked like any egress of point
+10: a recipient computed while the run is under way (from an event, a webhook payload, a
+model's choice), a message or mail a tool sends, a card of a human step, a contribution to
+another agent, a write to another system. The originator's holding does not cover a
+destination the originator never chose.
 
 Unattended is a kind of run, not a failure. Work a person's message started whose readers the
 kernel cannot establish is not unattended; it is refused (point 8).
@@ -280,11 +287,28 @@ kernel cannot establish is not unattended; it is refused (point 8).
 ### 10. What a scoped tool returned keeps its scope
 
 The result of a scoped tool carries the scope as a discretion label (ADR-0019). The label
-travels as labels do: into the turn's label set, into memory entries, history, summaries and
-process memory written from it, and into a contribution handed to another agent. At every
-later egress to people or to another agent the kernel asks the question of points 8 and 9 again
-for the readers there, as it does for a field classification today. An answer that fails is
-refused whole or built again from what its readers may see, never trimmed afterwards.
+travels as labels do, into every store derived from the result: the turn's label set, memory
+entries, history, summaries, process memory, what the knowledge graph captures from the turn,
+the state and step outputs of a workflow run, the sources of a canvas and their refresh, the
+delivery context of a routine, turn records.
+
+At every later egress the kernel asks again, as it does for a field classification today:
+
+- an answer or a post to people, a message or mail a tool sends, a card: every recipient holds
+  the scope (points 3 and 4);
+- a contribution to another agent: the readers that agent answers to hold it;
+- a call that carries it out to another system: only where the readership the operator
+  declared for that system holds it (the rule of ADR-0019 for restricted data); a system with
+  no declared readership gets none. The tools of the plugin that declared the scope are not
+  another system.
+
+Recipients the kernel cannot enumerate are a refusal. An egress that fails is refused whole or
+built again from what its recipients may see, never trimmed afterwards. The one egress not
+asked is the delivery of an unattended run to the destination its originator fixed (point 9).
+
+A label outlives its declaration. When a later version of the plugin no longer declares the
+scope, or the plugin is removed, the label is never dropped: nobody can be bound to it any
+more, so what carries it reaches administrators only.
 
 What this does not reach:
 
@@ -309,10 +333,12 @@ restricted. Three things prevent that:
   plugin that uses scopes raises its floor to the plugin-api version of the first kernel that
   enforces them, a later minor than 1.124.0.
 
-The contract (plugin-api 1.124.0) lands before the enforcement. A kernel that has the types and
-not the check refuses a registration that names a scope, so the activation fails where an
-operator sees it (`platform/accessScopeRegistration.ts`), and publishes no `ctx.accessScopes`.
-A floor of `>=1.124.0` is therefore safe as well: such a plugin does not activate there.
+The contract (plugin-api 1.124.0) lands before the enforcement, and the enforcement lands in
+parts: routes first, tools after. A kernel that has the types and not the check for one of
+them refuses the registration that names a scope for it, so the activation fails where an
+operator sees it (`platform/accessScopeRegistration.ts`); `ctx.accessScopes` appears with the
+first part it can answer for. A floor of `>=1.124.0` is therefore safe as well: a plugin does
+not activate where its scoped route or tool would go unchecked.
 
 ### 12. Audit and logs
 
@@ -367,9 +393,12 @@ boundary.
   page with restricted data is open to every account until accounts without administrator
   rights exist. For the same reason every routine an account created, every workflow and every
   API key holds every scope today.
-- 🔴 **Bad (accepted):** An unattended run delivers where its originator pointed it. A holder
-  who schedules a report into a mixed conversation has disclosed it there; the scope does not
-  stop a holder, and the kernel records the run.
+- 🔴 **Bad (accepted):** An unattended run delivers to the destination its originator fixed
+  without a check of the readers there. A holder who schedules a report into a mixed
+  conversation has disclosed it there; the scope does not stop a holder, and the kernel records
+  the run. Every other way out of the run is checked.
+- 🔴 **Bad:** A scoped result does not leave to another system through a write tool unless the
+  operator declared that system's readership and it holds the scope.
 - 🔴 **Bad (accepted):** A scope protects against callers, not against plugin code. A plugin
   runs in the kernel process
   ([ADR-0411](0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md)),
@@ -495,7 +524,7 @@ boundary.
 - 🟢 The kernel already records who created a routine and acts as them elsewhere (ADR-0206).
 - 🔴 The originator must be on record for every kind of run, and a run stops when its
   originator leaves or loses the scope.
-- 🔴 Where the run delivers is the originator's choice and is not checked when the tool runs.
+- 🔴 The delivery to the destination the originator fixed is not checked against its readers.
 
 ### P1 — The result carries the scope as a label
 
@@ -533,12 +562,12 @@ boundary.
   `PluginContext.accessScopes` (plugin-api 1.124.0). Tests:
   `middleware/packages/plugin-api/test/accessScopes.test.ts`,
   `middleware/test/pluginContextAccessScopeRegistration.test.ts`.
-- This change lands the record and the contract. The scope catalogue, bindings, the caller on
-  the request, the one call site for scoped handlers, originators of unattended runs, the
-  label on results, the group source for the audience floor and the audit actions follow in
-  the kernel change; where bindings are stored is that change's choice, as long as points 2 to
-  4 hold. The operator UI and the plugins follow after it, and no plugin uses a scope before
-  points 8 to 10 are enforced.
+- This change lands the record and the contract. The kernel follows in two changes: first the
+  scope catalogue, bindings, groups, the caller on the request, the route check and the audit
+  actions; then the one call site for scoped handlers, originators of unattended runs, the
+  label on results and the answers of `ctx.accessScopes`. Where bindings are stored is the
+  first change's choice, as long as points 2 to 4 hold. The operator UI and the plugins follow;
+  no plugin registers a scoped tool before points 8 to 10 are enforced.
 - A tool's scope is stated at registration and not per `capabilities[]` entry in the manifest:
   a second place for the same fact needs a conflict rule, and a mistyped tool id there would
   leave a tool unscoped without an error.

@@ -324,9 +324,11 @@ export type RouteScopeRefusal =
 /**
  * The refusal of a caller without the scope. `status` and `code` are what the
  * response carries; the message names no scope and no group, so a caller
- * learns nothing about what exists. A handler that lets it escape still
- * answers `403 access.scope_required`: the kernel's terminal handler maps the
- * error by `code` and sends {@link AccessScopeRequiredError.toResponseBody}.
+ * learns nothing about what exists. On a kernel that enforces scopes, a
+ * handler that lets it escape still answers `403 access.scope_required`: the
+ * terminal handler there maps the error by `code`. A kernel before that
+ * answers a generic 403, so catch it, or use {@link routeScopeGuard}, which
+ * sends {@link AccessScopeRequiredError.toResponseBody} itself.
  */
 export class AccessScopeRequiredError extends Error {
   readonly status = ACCESS_SCOPE_REQUIRED_STATUS;
@@ -447,9 +449,9 @@ export type TurnScopeCheck =
   | { readonly outcome: 'held'; readonly by: 'readers' }
   /**
    * An unattended run whose originator holds the scope (ADR 0424, point 9).
-   * Nobody checked who will read what the run delivers: the originator
-   * answers for that. The kernel has recorded the run
-   * (`access_scope.unattended_use`).
+   * The run's delivery to the destination its originator fixed is not
+   * checked against the readers there; every other way out of the run is.
+   * The kernel has recorded the run (`access_scope.unattended_use`).
    */
   | { readonly outcome: 'held'; readonly by: 'originator'; readonly run: UnattendedRunKind }
   | { readonly outcome: 'refused'; readonly reason: AccessScopeRefusalReason };

@@ -2075,11 +2075,18 @@ own change.
   a workflow run, an API key call) runs a scoped tool only when its originator holds the scope
   now: the creator of the routine or trigger, the account that saved the workflow, the owner
   of the key. No originator on record: refused. Each run is written to the audit trail first
-  (`access_scope.unattended_use`), and refused when the row cannot be written. A run a
-  person's channel message set off is not unattended; the readers of that conversation count.
+  (`access_scope.unattended_use`), and refused when the row cannot be written. The originator
+  answers only for the destination they fixed when creating the routine, trigger or workflow;
+  a recipient chosen while the run is under way, a message a tool sends and a write to another
+  system are checked like any later egress. A run a person's channel message set off is not
+  unattended; the readers of that conversation count, enumerated again at every call.
 - **Results keep their scope.** What a scoped tool returned carries the scope as a discretion
-  label (ADR-0019) into memory, history, summaries and contributions to other agents, and
-  every later egress is checked against the readers there. Outside the kernel's reach: the
+  label (ADR-0019) into every store derived from it (memory, history, summaries, process
+  memory, knowledge-graph capture, workflow run state, canvas sources, routine delivery
+  context, turn records), and every later egress is checked: recipients hold the scope, another
+  system only with a declared readership that holds it, recipients that cannot be enumerated
+  are a refusal. A label whose scope is no longer declared is kept and admits administrators
+  only. Outside the kernel's reach: the
   channel's own message history, and administrators, who hold every scope.
 - **Not a boundary against plugin code.** A plugin runs in the kernel process (ADR-0411) and
   can ignore its own declaration.
