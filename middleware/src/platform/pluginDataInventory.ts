@@ -126,6 +126,9 @@ export interface InventoryContext {
   /** ADR 0426 D2, evidence (e): shared-schema tables per plugin's stored
    *  person-data declaration. Absent: no declaration store (no evidence e). */
   readonly declarations?: DeclarationIndex;
+  /** The same, only rows with a SQL ledger: a plugin's OWN evidence (e).
+   *  Absent: `declarations`. */
+  readonly ownDeclarations?: DeclarationIndex;
   /** Plugins whose last declaration the lazy store still keeps unwritten
    *  (`StoredDeclarations.pending`): the purge of such a plugin is refused
    *  (`plugin_data.declarations_pending`), the preview warns. */
@@ -242,7 +245,7 @@ export async function readPluginDataInventory(
   const ledger = await readLedger(client, ledgerName, archetypeDatabaseNames(pluginId).schema);
   const ownNames = createdBy(evidence, ledger.applied);
   if (ledgerName && ledger.schema === SHARED_SCHEMA) ownNames.add(ledgerName);
-  const declared = ctx.declarations?.get(pluginId) ?? new Set<string>();
+  const declared = (ctx.ownDeclarations ?? ctx.declarations)?.get(pluginId) ?? new Set<string>();
   const publicRows = await relationsOf(client, SHARED_SCHEMA, { names: [...ownNames, ...declared], prefix });
   const attribution = attributeRelations({
     pluginId,
@@ -250,6 +253,7 @@ export async function readPluginDataInventory(
     ledger: ledgerName,
     evidence: ctx.evidence,
     ...(ctx.declarations ? { declarations: ctx.declarations } : {}),
+    ownDeclared: declared,
     knownIds: ctx.knownIds,
     isInstalled: ctx.isInstalled,
     relations: await counted(client, SHARED_SCHEMA, publicRows, {

@@ -191,12 +191,21 @@ export function unknownNamespaces(
  * any declaration claims its table, so failing closed is the safe side (ADR
  * 0426 D2). The row count is not taken from here: the inventory counts the
  * rows inside its transaction, with the purge's own predicate.
+ *
+ * `ownOnly`: only rows with a SQL ledger — a plugin's OWN evidence. A row
+ * without one (a plugin without database access, `sql_not_declared` in ADR
+ * 0426 D1) still claims its table against others but names nothing of its
+ * own.
  */
-export function declarationEvidence(stored: StoredDeclarations): DeclarationIndex {
+export function declarationEvidence(
+  stored: StoredDeclarations,
+  opts: { readonly ownOnly?: boolean } = {},
+): DeclarationIndex {
   const index = new Map<string, Set<string>>();
   for (const t of stored.tables) {
     // A table in the plugin's own schema (ADR 0166) goes with that schema.
     if (t.schemaName !== null) continue;
+    if (opts.ownOnly && t.ledger === null) continue;
     index.set(t.pluginId, (index.get(t.pluginId) ?? new Set<string>()).add(t.table));
   }
   return index;
@@ -250,6 +259,7 @@ export function createPluginDataService(deps: PluginDataServiceDeps): PluginData
     return {
       evidence: await buildEvidenceIndex(deps.catalog),
       declarations: declarationEvidence(stored ?? { tables: [], paths: [] }),
+      ownDeclarations: declarationEvidence(stored ?? { tables: [], paths: [] }, { ownOnly: true }),
       declarationsPending: stored?.pending ?? [],
       knownIds: known.ids,
       knownIdsComplete: known.complete,

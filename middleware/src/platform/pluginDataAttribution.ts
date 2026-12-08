@@ -120,8 +120,14 @@ export interface AttributionInput {
   readonly ledger: string | null;
   /** Evidence of every catalog plugin (all files): who else names what. */
   readonly evidence: EvidenceIndex;
-  /** Evidence (e) of every plugin with a stored declaration, this one included. */
+  /** Evidence (e) of every plugin with a stored declaration, this one
+   *  included: what the others claim. */
   readonly declarations?: DeclarationIndex;
+  /** This plugin's own evidence (e): only its stored rows with a SQL ledger
+   *  (ADR 0426 D1 — a plugin without database access declares no table, so
+   *  such a row names nothing of its own). Absent: its entry in
+   *  `declarations`. */
+  readonly ownDeclared?: ReadonlySet<string>;
   /** Every id the kernel knows (catalog, installed, grants, opt-outs, owned kernel tables). */
   readonly knownIds: readonly string[];
   readonly isInstalled: (id: string) => boolean;
@@ -130,6 +136,10 @@ export interface AttributionInput {
 }
 
 const NO_DECLARATIONS: DeclarationIndex = new Map();
+
+function ownDeclaredOf(input: AttributionInput): ReadonlySet<string> {
+  return input.ownDeclared ?? input.declarations?.get(input.pluginId) ?? NO_NAMES;
+}
 const NO_NAMES: ReadonlySet<string> = new Set();
 
 function claimantsOf(name: string, pluginId: string, evidence: EvidenceIndex, declarations: DeclarationIndex): string[] {
@@ -173,7 +183,7 @@ function place(rel: CountedRelation, input: AttributionInput, unreadableInstalle
   const { pluginId } = input;
   const declarations = input.declarations ?? NO_DECLARATIONS;
   const byPackage = input.ownNames.has(rel.name);
-  const own = byPackage || (declarations.get(pluginId) ?? NO_NAMES).has(rel.name);
+  const own = byPackage || ownDeclaredOf(input).has(rel.name);
   const inPrefix = rel.name.startsWith(pluginTablePrefix(pluginId));
   const claimants = claimantsOf(rel.name, pluginId, input.evidence, declarations);
   const others = otherPrefixesOf(rel.name, pluginId, input.knownIds);
@@ -210,13 +220,13 @@ function place(rel: CountedRelation, input: AttributionInput, unreadableInstalle
 function evidenceOf(name: string, input: AttributionInput): OwnEvidence | null {
   if (name === input.ledger) return 'ledger';
   if (input.ownNames.has(name)) return 'migration';
-  return (input.declarations?.get(input.pluginId) ?? NO_NAMES).has(name) ? 'declaration' : null;
+  return ownDeclaredOf(input).has(name) ? 'declaration' : null;
 }
 
 export function attributeRelations(input: AttributionInput): Attribution {
   const { pluginId } = input;
   const warnings: AttributionWarning[] = [];
-  const declared = input.declarations?.get(pluginId) ?? NO_NAMES;
+  const declared = ownDeclaredOf(input);
   for (const name of [...new Set([...input.ownNames, ...declared])].sort()) {
     if (KERNEL_SQL_RELATIONS.has(name)) warnings.push({ code: 'kernel_relation_named', name });
   }

@@ -382,6 +382,27 @@ describe('ADR 0426 K5: a stored person-data declaration is evidence (e)', () => 
     assert.equal(ix.has('@acme/arch'), false, "a table in the plugin's own schema goes with the schema");
   });
 
+  it('own evidence (e) counts only rows with a SQL ledger; every row still claims against others', () => {
+    const row = (pluginId: string, table: string, ledger: string | null) =>
+      ({ pluginId, table, schemaName: null, person: 'none' as const, pluginVersion: '1', position: 0, ledger, withdrawn: false });
+    const stored = {
+      tables: [row('@acme/notes', 'notion_pages', null), row('@acme/notes', 'plg_acme_notes_pages', 'plg_acme_notes_migrations')],
+      paths: [],
+    };
+    assert.deepEqual([...(declarationEvidence(stored).get('@acme/notes') ?? [])].sort(), ['notion_pages', 'plg_acme_notes_pages']);
+    assert.deepEqual([...(declarationEvidence(stored, { ownOnly: true }).get('@acme/notes') ?? [])], ['plg_acme_notes_pages']);
+    // A row without a ledger gives the plugin nothing outside its prefix ...
+    const own = attribute([table('notion_pages')], { ownDeclared: new Set(['plg_acme_notes_pages']) });
+    assert.deepEqual([own.relations, own.named_outside_prefix, own.contested], [[], [], []]);
+    // ... but still claims the table when another plugin is purged.
+    const rival = attribute([table('notion_pages')], {
+      pluginId: '@acme/rival',
+      ownNames: new Set(['notion_pages']),
+      ownDeclared: new Set(),
+    });
+    assert.deepEqual(rival.contested.map((r) => [r.name, r.reason, r.claimed_by]), [['notion_pages', 'claimed', ['@acme/notes']]]);
+  });
+
   it('M1: a SHORTER prefix of another known id never contests a declared name (longest prefix owns it)', () => {
     // @acme/notes-x declares plg_acme_notes_x_votes; @acme/notes is known, its prefix is shorter.
     const a = attribute([table('plg_acme_notes_x_votes')], {

@@ -61,6 +61,9 @@ const DEV_PLATFORM = '@idaria/dev-platform';
 const NOTES = `@k5n${RUN}/notes`;
 const NOTES_PAGES = `plg_k5n${RUN}_notes_pages`;
 const NOTES_OUTSIDE = `notes_outside_${RUN}`;
+// The declaring plugin had database access (a SQL ledger): only then are its
+// rows its own evidence (e) (ADR 0426 D1/D2).
+const NOTES_LEDGER = `plg_k5n${RUN}_notes_migrations`;
 
 function withUser(url: string, user: string, password: string, database: string): string {
   const u = new URL(url);
@@ -423,7 +426,7 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
         pluginId: NOTES,
         pluginVersion: '1.0.0',
         schemaName: null,
-        ledger: null,
+        ledger: NOTES_LEDGER,
         tables: [
           { name: NOTES_PAGES, person: 'none' },
           { name: NOTES_OUTSIDE, person: 'none' },
@@ -434,7 +437,7 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
         pluginId: NOTES,
         pluginVersion: '2.0.0',
         schemaName: null,
-        ledger: null,
+        ledger: NOTES_LEDGER,
         tables: [{ name: NOTES_PAGES, person: 'none' }],
         personPaths: ['notes/{email}'],
       });
