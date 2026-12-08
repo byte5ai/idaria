@@ -8870,6 +8870,12 @@ geben (zwei neue Keys in allen `web-ui/messages/*.json`).
   `human_response_schema_invalid`; Incident-Text für `trigger_cycle`,
   `trigger_chain_too_deep`, `trigger_rate_limited`; Lauf-Ansicht verlinkt Quelllauf und
   Folge-Läufe aus `triggerSource`. Danach Pin in `admin-ui.json`.
+- **Indizes und Abfragen.** `hasFollowUp`/`countRecentStarts` (`workflowTriggerLedger.ts`)
+  lesen ohne passenden Index; in die Abgleich-Migration gehören partielle Ausdrucksindizes
+  `WHERE trigger_kind = 'workflow'` auf `(trigger_source->>'sourceRunId')` und auf
+  `(trigger_source->>'sourceWorkflowId', started_at)`. Außerdem liest jedes Lauf-Ende
+  `workflowStore.list()` plus `getVersion` je Workflow (N+1): eine Abfrage über die aktiven
+  Versionen mit `workflow`-Triggern oder ein kurzer Cache.
 - **Spec 005.** Notiz zu FR-008 (`start_workflow` bewusst nicht, `channel` über
   `event`-Trigger) in `specs/005-idaria-conductor/`.
 
