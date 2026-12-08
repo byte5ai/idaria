@@ -60,23 +60,46 @@ export interface McpActionInvokerDeps {
   log?: (msg: string) => void;
 }
 
+/**
+ * ADR 0419 — an MCP action that did not deliver a result, with WHY as a typed
+ * status: the call's own outcome (ADR 0206: `auth_required`, `failed`,
+ * `tool_error`, `blocked`, `input_required`, `outcome_unknown`), or `refused`
+ * when the call never left this host (server missing, disabled, not
+ * service-delegated, denied by the scan policy, MCP not wired). The executor
+ * reads `mcpStatus` by `name`, never by `instanceof` and never from the text.
+ */
+export type McpActionFailureStatus = Exclude<McpCallResult['status'], 'ok'> | 'refused';
+
+export class McpActionError extends Error {
+  readonly mcpStatus: McpActionFailureStatus;
+
+  constructor(message: string, mcpStatus: McpActionFailureStatus) {
+    super(message);
+    this.name = 'McpActionError';
+    this.mcpStatus = mcpStatus;
+  }
+}
+
 export function createMcpActionInvoker(deps: McpActionInvokerDeps): (actionId: string, input: unknown) => Promise<string> {
   return async (actionId, input) => {
     const ref = parseMcpActionId(actionId);
     if (!ref) throw new Error(`'${actionId}' is not an mcp action id`);
     const mcp = deps.getMcp();
-    if (!mcp) throw new Error(`action '${actionId}': mcp is not wired on this host`);
+    if (!mcp) throw new McpActionError(`action '${actionId}': mcp is not wired on this host`, 'refused');
 
     const server = (await deps.listServers()).find((s) => s.id === ref.serverId);
-    if (!server) throw new Error(`action '${actionId}': mcp server not found`);
-    if (server.status !== 'enabled') throw new Error(`action '${actionId}': mcp server disabled`);
+    if (!server) throw new McpActionError(`action '${actionId}': mcp server not found`, 'refused');
+    if (server.status !== 'enabled') throw new McpActionError(`action '${actionId}': mcp server disabled`, 'refused');
     // Allowlist, not denylist: a missing/unknown delegation value must not be callable.
     if (server.delegation !== 'service') {
-      throw new Error(`action '${actionId}': mcp server requires service delegation (a Conductor run has no acting user)`);
+      throw new McpActionError(
+        `action '${actionId}': mcp server requires service delegation (a Conductor run has no acting user)`,
+        'refused',
+      );
     }
 
     const denial = deps.dispatchDenial(server.id, ref.toolName);
-    if (denial) throw new Error(`action '${actionId}': ${denial}`);
+    if (denial) throw new McpActionError(`action '${actionId}': ${denial}`, 'refused');
 
     const args = isRecord(input) ? input : {};
     deps.log?.(`[conductor] mcp action → server '${server.name}' (${server.id}) tool '${ref.toolName}'`);
@@ -88,7 +111,7 @@ export function createMcpActionInvoker(deps: McpActionInvokerDeps): (actionId: s
       unattended: true,
     });
     if (result.status !== 'ok') {
-      throw new Error(`action '${actionId}': ${result.text}`);
+      throw new McpActionError(`action '${actionId}': ${result.text}`, result.status);
     }
     return result.text;
   };

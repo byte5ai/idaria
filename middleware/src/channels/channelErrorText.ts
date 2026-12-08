@@ -38,6 +38,16 @@ const CODE_SHAPE = /^[a-z][a-z0-9_]{0,31}(?:\.[a-z][a-z0-9_]{0,31})?$/;
  */
 const FOREIGN_TEXT = /:\/\/|\bbearer\s+\S|<\s*(?:!doctype|html|body)\b|\r\s*at\s/i;
 
+/**
+ * Whether a plugin's failure sentence is foreign text the kernel withholds:
+ * exception-shaped (ADR-0078) or carrying a URL, a bearer credential or an
+ * HTML page. Shared with the Conductor's bound on a plugin action's
+ * `ConductorActionError` sentence (ADR-0419).
+ */
+export function looksLikeForeignFailureText(text: string): boolean {
+  return looksExceptionShaped(text) || FOREIGN_TEXT.test(text);
+}
+
 /** Where the text came from, for the log line: channel type and what was asked. */
 export interface ChannelErrorSource {
   readonly channelType: string;
@@ -70,7 +80,7 @@ export function boundChannelErrorText(
 ): string {
   const safeCode = boundChannelErrorCode(code);
   if (typeof text !== 'string' || text.trim() === '') return channelReportedNotice(safeCode);
-  if (looksExceptionShaped(text) || FOREIGN_TEXT.test(text)) {
+  if (looksLikeForeignFailureText(text)) {
     log?.(
       `[channels] withheld the failure text of the '${source.channelType}' plugin (${source.operation}, code ${safeCode}): it looked like a raw error (ADR-0406)`,
     );
