@@ -55,6 +55,8 @@ export type AuditAction =
   | 'agent.fast_lane_change'
   // ADR-0428 — the per-agent automatic memory switch.
   | 'agent.auto_memory_change'
+  // ADR-0433 — may the agent's model read files people send.
+  | 'agent.upload_ingest_change'
   | 'agent.area_change'
   // ADR-0384 — a team member added or removed (once per agent of the edge).
   | 'agent.team_change'
@@ -76,6 +78,8 @@ export type AuditAction =
   | 'provider.assignment_change'
   | 'plugin.config_change'
   | 'plugin.secret_change'
+  // ADR-0423 — an operator confirmed that a version no longer runs tools only as workflow steps.
+  | 'plugin.conductor_only_removed'
   // #330 round 4 — the operator terminated a live facilitation from the admin
   // lens. The lens is gone (#2067); the action stays for the rows it wrote.
   | 'conductor.facilitation_terminate'

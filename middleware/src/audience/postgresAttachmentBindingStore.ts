@@ -50,9 +50,9 @@ export class PostgresAttachmentBindingStore implements AttachmentBindingStore {
   async get(storageKey: string): Promise<AttachmentScopeBinding | undefined> {
     // Released, or past a retention the sweep has not reached yet:
     // `PLUGIN_READ_RETENTION_DAYS` after a plugin's first read, and `chat_upload_retention_days` after
-    // the binding (ADR-0415).
-    const result = await this.pool.query<{ scope_kind: string; scope_ref: string; released: boolean }>(
-      `SELECT scope_kind, scope_ref,
+    // the binding (ADR-0415). ADR-0433 — and the mark "withheld from models".
+    const result = await this.pool.query<{ scope_kind: string; scope_ref: string; released: boolean; withheld_from_models: boolean }>(
+      `SELECT scope_kind, scope_ref, withheld_from_models,
               (released_at IS NOT NULL
                OR (first_plugin_read_at IS NOT NULL AND first_plugin_read_at <= now() - make_interval(days => $3::int))
                OR ($2::int IS NOT NULL AND bound_at <= now() - make_interval(days => $2::int))) AS released
@@ -65,7 +65,17 @@ export class PostgresAttachmentBindingStore implements AttachmentBindingStore {
       scopeKind: row.scope_kind,
       scopeRef: row.scope_ref,
       ...(row.released ? { released: true } : {}),
+      ...(row.withheld_from_models === true ? { withheldFromModels: true as const } : {}),
     };
+  }
+
+  /** ADR-0433 — only ever sets the mark. */
+  async markWithheldFromModels(storageKey: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE attachment_scope_bindings SET withheld_from_models = TRUE
+        WHERE storage_key = $1 AND withheld_from_models = FALSE`,
+      [storageKey],
+    );
   }
 
   async bindIfAbsent(
@@ -78,8 +88,9 @@ export class PostgresAttachmentBindingStore implements AttachmentBindingStore {
     await this.pool.query(
       `INSERT INTO attachment_scope_bindings
          (storage_key, scope_kind, scope_ref, upload_id, sender_principal, turn_key,
-          message_id, reply_to_message_id, channel_conversation_id, file_name, media_type, size_bytes)
-       VALUES ($1, $2, $3, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12)
+          message_id, reply_to_message_id, channel_conversation_id, file_name, media_type, size_bytes,
+          withheld_from_models)
+       VALUES ($1, $2, $3, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13)
        ON CONFLICT (storage_key) DO NOTHING`,
       [
         storageKey,
@@ -94,6 +105,7 @@ export class PostgresAttachmentBindingStore implements AttachmentBindingStore {
         upload?.fileName ?? null,
         upload?.mediaType ?? null,
         upload?.sizeBytes ?? null,
+        binding.withheldFromModels === true,
       ],
     );
   }
@@ -117,6 +129,13 @@ export class InMemoryAttachmentBindingStore implements AttachmentBindingStore {
     if (!this.#bindings.has(storageKey)) {
       this.#bindings.set(storageKey, { scopeKind: binding.scopeKind, scopeRef: binding.scopeRef });
     }
+    return Promise.resolve();
+  }
+
+  /** ADR-0433 — only ever sets the mark. */
+  markWithheldFromModels(storageKey: string): Promise<void> {
+    const current = this.#bindings.get(storageKey);
+    if (current !== undefined) this.#bindings.set(storageKey, { ...current, withheldFromModels: true });
     return Promise.resolve();
   }
 }

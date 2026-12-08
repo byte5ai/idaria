@@ -180,6 +180,8 @@ export function createBatchTriggerSync(deps: BatchTriggerSyncDeps): () => Promis
               deliveryRef: null,
               discretion: null,
               createdBy: `batch:${job.id}`,
+              // ADR 0424 §9 — a kernel job: nobody, so no scope.
+              originator: null,
             },
           )
           .catch((err: unknown) => {

@@ -6,7 +6,7 @@ that hold a person key (`column`, optional `json_path`, an identity `form`: `ida
 `routing_principal`, `email`) and what a user purge does to a matching row: `delete`, or
 `anonymize` with `set` (`null`, `{ value }` or `pseudonym`); `person: none` marks a table without
 person data. Per-person files in its own memory trees go under `permissions.memory.person_paths`
-(`pairings/dm/{channel_user_id}.json`). plugin-api 1.133.0 adds the types and the one reader
+(`pairings/dm/{channel_user_id}.json`). plugin-api 1.137.0 adds the types and the one reader
 (`parseSqlTablesDeclaration`, `parsePersonPathsDeclaration`); a kernel before it ignores both keys.
 A malformed declaration, tables declared by a plugin that neither declares `permissions.sql` nor
 owns its database (`sql_not_declared`), a kernel table, a name under another plugin's `plg_`

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { uploadsWithheldFromModel, withoutUploadBlockRules } from './uploadIngest.js';
 import { DEFAULT_AGENT_IDENTITY, withIdentityRules } from './management/agentIdentityPrompt.js';
 import type { Contribution } from '@idaria/plugin-api';
 import type { Pool } from 'pg';
@@ -105,6 +106,9 @@ import type { MemoryToolHandler } from '@idaria/memory';
 import type { BoundTurnMemory, MemoryBinder } from './memoryBinder.js';
 import { memoryIndexHint, prefetchMemoryIndex } from './memoryIndexPrefetch.js';
 import { buildToolCallContext, currentToolCallContext } from './toolCallContext.js';
+import type { CallAudience } from './callAudience.js';
+import { statedRunAudience } from './toolAccessScope.js';
+import { callAudienceForTurn } from './turnCallAudience.js';
 import type { ChatParticipant } from './chatParticipants.js';
 import { currentRoutedSender } from './routing/routedSender.js';
 import { installedPrincipalRoles } from './routing/managementRouter.js';
@@ -330,6 +334,7 @@ import { UNKNOWN_READERS, readersOf, unionLabels, type DiscretionLabel, type Lab
 import { seededDiscretionFor } from './discretion/seededTurn.js';
 import {
   guardIntegrationEgress,
+  guardScopeLabelsAtTool,
   guardMemoryEgress,
   labelSubjectWithTurn,
   labelTurnWithSubjects,
@@ -452,6 +457,7 @@ import { uploadTurnFieldOf } from './uploadTurnFacts.js';
 import { MEMORY_TOOL_NAME } from './registry/subAgentMemoryTool.js';
 import {
   openAgentTurn,
+  publishAgentTurnAccess,
   publishAgentTurnGraphRead,
   runGeneratorInAgentTurn,
   turnClock,
@@ -2013,6 +2019,29 @@ async function holdsNoSurrogate(privacy: PrivacyTurnHandle | undefined, answer: 
   }
 }
 
+/**
+ * #2598 — a consultation run whose answer the shield rendered hands the lead
+ * the render as this run's model may see it (`modelText`: safe cells clear,
+ * masked cells as `[masked]`), not the closing text its model wrote after the
+ * render, which the person never reads. Checked for surrogates like any
+ * wording (ADR-0387 item 13). A rendered failure, or a shield that reports no
+ * model view, keeps the closing text as before.
+ */
+async function keepRenderedModelView(
+  privacy: PrivacyTurnHandle,
+  rendered: PrivacyRenderedAnswer,
+): Promise<boolean> {
+  if (currentConsultation() === undefined) return false;
+  if (rendered.isError === true || rendered.modelText === undefined) return false;
+  const box = turnContext.current()?.wireView;
+  if (!box) return false;
+  box.renderedAnswer = {
+    text: rendered.modelText,
+    surrogateFree: await holdsNoSurrogate(privacy, rendered.modelText),
+  };
+  return true;
+}
+
 /** The wire view this turn recorded — both halves, or nothing to verify. */
 function recordedWireView(): TurnWireView | undefined {
   const box = turnContext.current()?.wireView;
@@ -2301,17 +2330,20 @@ async function wireExtraSystemHint(
   // `fixedSystemHint` is NOT masked: it is a compile-time constant from a
   // trusted in-process wrapper (see its doc on `ChatTurnInput`) — kernel-grade
   // prose with no user data, so it joins the static blocks, not the caller's.
-  const fixedHint = input.fixedSystemHint?.trim();
-  return composeExtraSystemHint(
+  // ADR-0433 — the upload instruction arrives in `fixedSystemHint` (set by
+  // the agent's upload-ingest layer, so the CLI runtime gets it too).
+  const fixedHint = input.fixedSystemHint?.trim() || undefined;
+  const hint = composeExtraSystemHint(
     input.freshCheck,
     wireHint,
     parseAnswerVerbosity(input.answerVerbosity),
     input.canvasSessionId !== undefined,
-    fixedHint !== undefined && fixedHint.length > 0 ? fixedHint : undefined,
+    fixedHint,
     memoryIndexBlock,
     isToolsOffTurn(input),
     isUnattendedTurn(input),
   );
+  return hint !== undefined && uploadsWithheldFromModel() ? withoutUploadBlockRules(hint) : hint;
 }
 
 /**
@@ -4663,6 +4695,10 @@ export class Orchestrator {
       turnOwner.originClusterUserId,
     );
     const floorFields = this.audienceFloorFor(input, parent, runTraceUserId);
+    // ADR 0424 — the CLI backend opened the agent turn before the room was
+    // known: record whom its tool calls are for now (the first record stays).
+    const callAudience = this.callAudienceFor(input, parent, turnAccountUserId(input, turnOwner));
+    publishAgentTurnAccess(this, callAudience);
     // ADR-0379 — the consultation state too: without the turn's origin no
     // colleague counts as connected.
     return {
@@ -6153,6 +6189,29 @@ export class Orchestrator {
   }
 
   /**
+   * ADR 0424 §8 — whom this turn's tool calls are for, recorded with the
+   * kernel's agent turn (`openAgentTurn`) and read by the registry's check of
+   * a scoped tool. A roster is read again at every call.
+   */
+  private callAudienceFor(
+    input: ChatTurnInput,
+    parent: TurnContextValue | undefined,
+    accountUserId: string | undefined,
+  ): CallAudience {
+    // A consulted agent's turn finds the asking turn's audience stated by the
+    // consultation broker, from the kernel's record (never the turn scope).
+    const stated = statedRunAudience();
+    const routed = currentRoutedSender();
+    return callAudienceForTurn({
+      input,
+      ...(accountUserId ? { accountUserId } : {}),
+      ...(routed?.principal ? { routedPrincipal: routed.principal } : {}),
+      ...(parent?.chatParticipants ? { participants: parent.chatParticipants } : {}),
+      ...(stated ? { stated } : {}),
+    });
+  }
+
+  /**
    * #575 / #2048 — the audience floor provider for one turn, as a spread for
    * the turn context. Installed whenever the deployment supplied a grant store,
    * which since #2048 is every deployment unless the operator switched the
@@ -6532,6 +6591,8 @@ export class Orchestrator {
     // #2085 — the turn's side-channel data, put on the result below.
     const dataSideChannel = this.dataCollectorFor(boundLedger);
     const floorFields = this.audienceFloorFor(input, parent, runTraceUserId);
+    // ADR 0424 — whom this turn's tool calls are for.
+    const callAudience = this.callAudienceFor(input, parent, accountUserId);
     // ADR-0393 — this agent's turn, as the kernel knows it; ends with it.
     // #2507 / ADR-0409 — with the identity established above, frozen.
     // #2578 / ADR-0427 — the turn's id and tool call context on the kernel's
@@ -6548,7 +6609,7 @@ export class Orchestrator {
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
       // ADR-0415 — conversation, sender and message of a turn that answers a person.
       ...uploadTurnFieldOf(input, parent?.mcpUnattended === true),
-    }, { turnId, toolCall });
+    }, { turnId, toolCall }, callAudience);
     const core = await agentTurn.run(async () => turnContext.run(
       {
         turnId,
@@ -6681,6 +6742,8 @@ export class Orchestrator {
           const v4Rendered = taken !== undefined ? await renderedAnswerForAudience(taken) : undefined;
           if (v4Rendered !== undefined) {
             rendered = renderedVerifierHandOver(v4Rendered);
+            // The broker's copy was taken before the swap; take it again.
+            if (await keepRenderedModelView(privacyHandle, v4Rendered)) await this.exportConsultationResult();
             result = {
               ...result,
               answer: v4Rendered.text,
@@ -8746,6 +8809,8 @@ export class Orchestrator {
       channelTurnMcpUserKey(input, turnOwner);
 
     const streamFloorFields = this.audienceFloorFor(input, parent, runTraceUserId);
+    // ADR 0424 — whom this turn's tool calls are for.
+    const callAudience = this.callAudienceFor(input, parent, accountUserId);
     // ADR-0393 — this agent's turn, as the kernel knows it; ends with it.
     // #2507 / ADR-0409 — with the identity established above, frozen.
     // #2578 / ADR-0427 — the turn's id and tool call context on the kernel's
@@ -8762,7 +8827,7 @@ export class Orchestrator {
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
       // ADR-0415 — conversation, sender and message of a turn that answers a person.
       ...uploadTurnFieldOf(input, parent?.mcpUnattended === true),
-    }, { turnId, toolCall });
+    }, { turnId, toolCall }, callAudience);
     const context: TurnContextValue = {
       turnId,
       // #2376 / #2379 (ADR-0350) — one reading, in the speaker's zone if known.
@@ -11623,7 +11688,7 @@ export class Orchestrator {
     const availableDomainTools = Array.from(this.domainToolsByName.values()).filter(
       (tool) => this.isToolAvailable(tool.agentId) && this.isOfferableDomainTool(tool),
     );
-    return buildSystemPrompt(
+    const prompt = buildSystemPrompt(
       withWorkingMode(identityOverride ?? this.assistantIdentity, workingMode),
       availableDomainTools,
       this.knowledgeGraphTool !== undefined,
@@ -11643,6 +11708,9 @@ export class Orchestrator {
       this.hasOfficeFileToolThisTurn(),
       this.answerLanguage,
     );
+    // ADR-0433 — the two rules about the upload block are left out for a
+    // turn that keeps uploads from its model.
+    return uploadsWithheldFromModel() ? withoutUploadBlockRules(prompt) : prompt;
   }
 
   /**
@@ -12062,6 +12130,10 @@ export class Orchestrator {
           );
         }
       }
+      // ADR-0433 — the agent keeps uploads from its model: they are bound
+      // (and marked) above, and nothing is read, extracted, transcribed or
+      // imported. The message carries the kernel's placeholder instead.
+      if (uploadsWithheldFromModel()) return empty;
       for (const info of stated) {
         const isImage = info.contentType.toLowerCase().startsWith('image/');
         if (isImage && inlineImageFileNames.has(info.fileName.trim().toLowerCase())) {
@@ -12593,9 +12665,12 @@ export class Orchestrator {
     const ctx = turnContext.current();
     scope.result.labels = await resolvedTurnLabels(ctx?.discretion);
     scope.result.shielded = ctx?.privacyHandle !== undefined;
-    const wire = ctx?.wireView?.answer;
+    // #2598 — a rendered answer is read as rendered, in the model's view.
+    const rendered = ctx?.wireView?.renderedAnswer;
+    const wire = rendered?.text ?? ctx?.wireView?.answer;
     if (wire !== undefined) scope.result.wireAnswer = wire;
-    scope.result.wireSurrogateFree = ctx?.wireView?.answerSurrogateFree === true;
+    scope.result.wireSurrogateFree =
+      rendered !== undefined ? rendered.surrogateFree : ctx?.wireView?.answerSurrogateFree === true;
   }
 
   /**
@@ -12707,6 +12782,15 @@ export class Orchestrator {
   }
 
   /**
+   * ADR 0424 §10 — the scope labels of the running turn against a tool call,
+   * for the subscription-CLI loopback dispatcher (`ToolDispatchService`).
+   * The refusal text, or `undefined` when the call may run.
+   */
+  public guardScopeLabelsAtTool(name: string, input: unknown): Promise<string | undefined> {
+    return guardScopeLabelsAtTool(this.discretion, name, this.toolSystemOf(name, input));
+  }
+
+  /**
    * Spec 2042 §5.11 — the system a tool belongs to (its plugin, or the MCP
    * server) and what the runtime itself knows of its effect: `write` for a
    * declared write capability or an MCP tool without `readOnlyHint`, `read`
@@ -12720,7 +12804,13 @@ export class Orchestrator {
       // #2338 / ADR-0299 — a declared write capability is a write; else the
       // effect the plugin declared at registration; else the manifest decides.
       const effect = isWriteCapableTool(native.writeCapabilities) ? 'write' : (native.sideEffects ?? 'unknown');
-      return { system: native.agentId, effect };
+      return {
+        system: native.agentId,
+        effect,
+        // ADR 0424 §10 — a scope label passes back into the declaring plugin's
+        // tool registered with that same scope.
+        ...(native.accessScope !== undefined ? { scope: `scope:${native.agentId}:${native.accessScope}` } : {}),
+      };
     }
     // #2319 — a kernel tool that reaches an outside system (the credential
     // broker) is checked like an integration, with its declared effect.
@@ -12990,7 +13080,8 @@ export class Orchestrator {
     if (this.askUserChoiceTool) tools.push(askUserChoiceToolSpec);
     if (this.suggestFollowUpsTool) tools.push(suggestFollowUpsToolSpec);
     // #1976 — only on a turn that can carry an upload.
-    if (this.readAttachmentTool && turnMayCarryUploads()) tools.push(readAttachmentToolSpec);
+    // ADR-0433 — not offered on a turn that keeps uploads from its model.
+    if (this.readAttachmentTool && turnMayCarryUploads() && !uploadsWithheldFromModel()) tools.push(readAttachmentToolSpec);
     // ADR-0366 — the calendar reaches a third-party system: a kernel capability.
     if (this.findFreeSlotsTool && this.isKernelBuiltinGranted(FIND_FREE_SLOTS_TOOL_NAME)) {
       tools.push(findFreeSlotsToolSpec);

@@ -1,4 +1,5 @@
 import type { TurnIdentityDirectory } from './resolveTurnOwnerIdentity.js';
+import { uploadsWithheldFromModel } from './uploadIngest.js';
 import type { ConsultationPort } from './consultation/consultTool.js';
 import type { DiscretionPort } from './discretion/port.js';
 import {
@@ -1274,7 +1275,8 @@ export async function activate(
       handler: (input): Promise<string> => transcribeRecordingTool.handle(input),
       spec: transcribeRecordingToolSpec,
       // #1976 — offered only on a turn that can carry an uploaded recording.
-      isAvailable: turnMayCarryUploads,
+      // ADR-0433 — and never on a turn that keeps uploads from its model.
+      isAvailable: () => turnMayCarryUploads() && !uploadsWithheldFromModel(),
     },
   );
   ctx.log(
@@ -1349,6 +1351,8 @@ export async function activate(
     ...(sessionBriefing ? { sessionBriefing } : {}),
     ...(factExtractor ? { factExtractor } : {}),
     ...(readAutoMemory ? { readAutoMemory } : {}),
+    // ADR-0433 — the agent's upload ingest setting, read at each message.
+    ...(agentConfigStore ? { readUploadIngest: (slug: string) => agentConfigStore.readUploadIngest(slug) } : {}),
     ...(excerptExtractor ? { excerptExtractor } : {}),
     embeddingClient: resolveEmbeddingClient,
     ...(microsoft365 ? { microsoft365 } : {}),

@@ -89,6 +89,11 @@ export interface InstalledAgent {
    *  (`routes/runtimeGrants.ts`), read through `readStoredTlsTrust`
    *  (`platform/pluginTlsTrust.ts`), gone with the entry on uninstall. */
   http_tls_trust?: StoredTlsTrustEntry[];
+  /** ADR-0423 — the `conductor_only` tools of the version an operator last
+   *  ran or confirmed. A version that declares fewer is not activated until an
+   *  operator confirms (`update_confirmation_required`). Absent = none recorded
+   *  yet (entries written before the field existed): nothing to compare. */
+  conductor_only_tools?: string[];
 }
 
 /** Number of consecutive activation failures tolerated before the entry is
@@ -128,6 +133,10 @@ export interface InstalledRegistry {
   /** Record a successful activation. Clears failure count + last error +
    *  unresolved_requires. */
   markActivationSucceeded(id: AgentId): Promise<void>;
+  /** ADR-0423 — record the `conductor_only` tools an operator accepted for
+   *  this entry (on a successful activation, and on a confirmed update).
+   *  Optional so test doubles keep compiling. */
+  acceptConductorOnlyTools?(id: AgentId, tools: readonly string[]): Promise<void>;
   /** Lift the `errored` circuit-breaker state of an entry without going
    *  through a full activation. Use case: bootstrap-time auto-reset when
    *  the operator has either fixed the plugin's source/manifest
@@ -364,6 +373,12 @@ export class InMemoryInstalledRegistry implements InstalledRegistry {
     const current = this.agents.get(id);
     if (!current) return;
     this.agents.set(id, liftErrored(current));
+  }
+
+  async acceptConductorOnlyTools(id: AgentId, tools: readonly string[]): Promise<void> {
+    const current = this.agents.get(id);
+    if (!current) return;
+    this.agents.set(id, { ...current, conductor_only_tools: [...tools].sort() });
   }
 
   async updateConfig(

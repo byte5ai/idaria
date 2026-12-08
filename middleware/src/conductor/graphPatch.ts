@@ -12,6 +12,7 @@
 // patches are an LLM-authoring concern, not an execution concern, so the engine's surface
 // stays minimal (validate + nextStep).
 
+import { REFUSED_TRIGGER_KINDS } from '@idaria/conductor-core';
 import type { Step, Transition, Trigger, WorkflowGraph, WorkflowPhase } from '@idaria/conductor-core';
 
 export type GraphPatch =
@@ -171,6 +172,14 @@ export function applyGraphPatches(base: WorkflowGraph, patches: readonly GraphPa
         const tr = patch.trigger;
         if (!isObject(tr) || typeof tr.id !== 'string' || typeof tr.kind !== 'string') {
           errors.push('set_trigger: trigger.id and trigger.kind are required');
+          break;
+        }
+        // ADR 0435 — `channel` and `agent` never started a run; refused here as in validate().
+        if ((REFUSED_TRIGGER_KINDS as readonly string[]).includes(tr.kind)) {
+          errors.push(
+            `set_trigger: unsupported_trigger_kind '${tr.kind}' — use 'manual', 'event', 'cron' or 'workflow' ` +
+              "(a message to a bot starts a workflow through an 'event' trigger on the channel's event)",
+          );
           break;
         }
         // The Designer models a single trigger; keep parity by replacing rather than appending.

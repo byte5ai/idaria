@@ -2783,10 +2783,10 @@ export interface SqlPermission {
    */
   readonly handoff?: string;
   /**
-   * ADR 0426 (plugin-api 1.133.0) — every table the plugin owns, with the
+   * ADR 0426 (plugin-api 1.137.0) — every table the plugin owns, with the
    * columns that hold a person key and what a user purge does to a matching
    * row. Shape and reader: {@link SqlTableDeclaration},
-   * `parseSqlTablesDeclaration`. A kernel before 1.133.0 ignores the key; this
+   * `parseSqlTablesDeclaration`. A kernel before 1.137.0 ignores the key; this
    * one refuses to activate a plugin whose declaration is malformed.
    */
   readonly tables?: readonly SqlTableDeclaration[];

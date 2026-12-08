@@ -499,6 +499,10 @@ export interface AccessScopesAccessor {
    *    for (`unattributed`); and when readers cannot be established
    *    (`unavailable`). Unreadable readers are never read as an unattended
    *    run.
+   *
+   * On `held` the kernel labels the running turn with the scope, as after a
+   * scoped tool call (since 1.135.0): the data the plugin serves now keeps
+   * its scope in what the turn writes and sends.
    */
   turnAudienceHolds(scopeId: string): Promise<TurnScopeCheck>;
 }

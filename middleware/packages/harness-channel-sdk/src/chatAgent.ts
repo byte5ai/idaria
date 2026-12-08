@@ -429,6 +429,12 @@ export interface RunTracePayload {
    * the agent worked, it never changes who answered.
    */
   workingMode?: { skillId: string; name: string };
+  /**
+   * ADR-0433 — how many files of this turn's message reached the model only
+   * as a placeholder (the agent keeps uploads from its model). Present only
+   * when the turn decided `upload_ingest: off`.
+   */
+  uploadsWithheldFromModel?: number;
 }
 
 /**

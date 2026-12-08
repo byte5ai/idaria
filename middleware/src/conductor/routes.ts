@@ -1,3 +1,4 @@
+import { publisherOf } from './workflowPublisher.js';
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 
@@ -48,6 +49,7 @@ import type { ConductorWebhookSubscriptionStore } from './webhookSubscriptionSto
 import { registerWebhookRoutes } from './webhookRoutes.js';
 import { requireUuidParam } from '../http/uuidParam.js';
 import { lockPublishedRoles, PublishRoleUnavailableError, validatePublishGraph, type PublishKnownRefs } from './publishValidation.js';
+import type { PublishedWorkflowGraph } from './workflowTriggerPublish.js';
 import { actionCatalogId, type ActionCatalogEntry } from './mcpActionInvoker.js';
 import type { ConductorIncidentStore } from './incidentStore.js';
 import { recordGovernanceAudit } from './governanceAudit.js';
@@ -115,6 +117,10 @@ export interface ConductorRouterDeps {
   templateStore?: ConductorTemplateStore;
   /** Live known-reference sets for workflow publish, template resolution and builder prefills. */
   templateKnownRefs?: () => Promise<PublishKnownRefs>;
+  /** ADR 0435 — the active version of every library workflow, for the publish check of a
+   *  `workflow` trigger (cycles, chain length, `pass` paths into agent steps). Absent:
+   *  those checks are skipped and the run-time bounds still hold. */
+  publishedWorkflowGraphs?: () => Promise<PublishedWorkflowGraph[]>;
   isOperatorAccountId?: (id: string) => Promise<boolean>;
   hasOtherActiveOperator?: (actor: AuditEntryInput['actor'], subject: string) => Promise<boolean>;
   auditGovernanceChange?: (entry: AuditEntryInput) => Promise<void>;
@@ -312,12 +318,14 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
     }
     const graph = body.graph as unknown as WorkflowGraph;
     try {
-      const result = await validatePublishGraph(graph, deps);
+      const result = await validatePublishGraph(graph, deps, new Date(), { slug });
       if (!result.ok) {
         res.status(400).json({ code: 'conductor.invalid_graph', errors: result.errors });
         return;
       }
       const out = await deps.workflowStore.createOrPublish({
+        // ADR 0424 §9 — the originator of the workflow's unattended runs.
+        publishedBy: publisherOf(req),
         slug,
         name,
         description: typeof body.description === 'string' ? body.description : null,

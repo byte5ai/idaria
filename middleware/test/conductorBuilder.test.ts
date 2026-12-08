@@ -714,3 +714,46 @@ describe('ADR-0012 — the builder runs on the instance default agent', () => {
     await assert.rejects(() => agent.runTurn({ message: 'hi' }), /no default agent is set/);
   });
 });
+
+// ADR 0435 — the builder offers `workflow` and never stores `channel` or `agent`.
+describe('builder — declared trigger kinds (ADR 0435)', () => {
+  it('set_trigger refuses channel and agent with unsupported_trigger_kind and keeps the old trigger', () => {
+    const base = validBaseGraph();
+    for (const kind of ['channel', 'agent'] as const) {
+      const r = applyGraphPatches(base, [{ op: 'set_trigger', trigger: { id: 'tr2', kind } }]);
+      assert.equal(r.applied, 0);
+      assert.match(r.errors[0] ?? '', /unsupported_trigger_kind/);
+      assert.deepEqual(r.graph.triggers, [{ id: 'tr', kind: 'manual' }]);
+    }
+  });
+
+  it('offers workflow next to manual, event and cron and lists the known workflow slugs', async () => {
+    const { registry, prompts } = stubRegistry([JSON.stringify({ reply: 'ok', patches: [] })]);
+    const agent = new ConductorBuilderAgent({
+      getRegistry: () => registry,
+      knownRefs: () => ({ workflowSlugs: ['invoice-intake'] }),
+    });
+    await agent.runTurn({ message: 'start after the intake', graph: validBaseGraph() });
+    assert.match(prompts[0] ?? '', /kind: 'manual'\|'event'\|'cron'\|'workflow'/);
+    assert.match(prompts[0] ?? '', /KNOWN WORKFLOW SLUGS \(for workflow triggers\): invoice-intake/);
+    assert.match(prompts[0] ?? '', /Never use kind 'channel' or 'agent'/);
+  });
+
+  it('scores a draft whose pass reads an agent step of the source as invalid', async () => {
+    const draft: WorkflowGraph = {
+      ...validBaseGraph(),
+      triggers: [{ id: 'after', kind: 'workflow', sourceWorkflows: ['invoice-intake'], pass: { answer: 'steps.draft.text' } }],
+    };
+    const { registry } = stubRegistry([JSON.stringify({ reply: 'ok', patches: [] })]);
+    const agent = new ConductorBuilderAgent({
+      getRegistry: () => registry,
+      knownRefs: () => ({ workflowSlugs: ['invoice-intake'] }),
+      publishedWorkflowGraphs: async () => [{
+        slug: 'invoice-intake',
+        graph: { entryStepId: 'draft', steps: [{ id: 'draft', kind: 'agent', agentId: 'clerk' }], transitions: [] },
+      }],
+    });
+    const res = await agent.runTurn({ message: 'pass the answer on', graph: draft });
+    assert.deepEqual(res.validation.errors.map((e) => e.code), ['invalid_workflow_trigger']);
+  });
+});

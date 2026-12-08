@@ -1,4 +1,4 @@
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { DEFAULT_PERSONAL_DATA_RETENTION_DAYS, type JsonObject, type JsonValue } from '@idaria/conductor-core';
 import type { WorkflowActionResult } from '@idaria/plugin-api';
 
@@ -6,7 +6,16 @@ import { asRunErrorCode, type ConductorRunError, type ConductorRunErrorCode } fr
 import type { StoredActionResult } from './typedActionResult.js';
 
 export type RunStatus = 'running' | 'waiting' | 'completed' | 'failed' | 'cancelled';
-export type TriggerKind = 'manual' | 'cron' | 'channel' | 'agent' | 'webhook' | 'workflow' | 'event';
+/**
+ * How ONE run was started (`conductor_runs.trigger_kind`). Not the declared trigger
+ * kind of a graph (`DeclaredTriggerKind` in `@idaria/conductor-core`), ADR 0435:
+ *   - `agent` is written by `ephemeralRunService.ts` for a run an agent started from a
+ *     curated pattern (ADR 0129) and stays valid, although a graph may no longer
+ *     DECLARE an `agent` trigger;
+ *   - `workflow` is a follow-up started by the end of another run (ADR 0435);
+ *   - `channel` is never written; it stays so an old row still reads.
+ */
+export type RunTriggerKind = 'manual' | 'cron' | 'channel' | 'agent' | 'webhook' | 'workflow' | 'event';
 
 /**
  * #1710 — the ONE definition of an active run (still driven, or still waiting on
@@ -31,13 +40,29 @@ export class RunLeaseLostError extends Error {
   }
 }
 
+/**
+ * ADR 0435 — a guard `create` runs inside the INSERT's transaction, before the row is
+ * written. It returns null to admit the run or a reason to refuse it; the transaction
+ * then rolls back and `create` throws {@link RunAdmissionRefusedError}. The guard takes
+ * transaction-scoped locks only (the database is pooled, no session state).
+ */
+export type RunAdmission = (client: PoolClient) => Promise<string | null>;
+
+/** ADR 0435 — the admission guard of `create` refused the run; no row was written. */
+export class RunAdmissionRefusedError extends Error {
+  constructor(readonly reason: string) {
+    super(`run start refused: ${reason}`);
+    this.name = 'RunAdmissionRefusedError';
+  }
+}
+
 export interface ConductorRun {
   id: string;
   workflowVersionId: string;
   status: RunStatus;
   currentStepId: string | null;
   context: JsonObject;
-  triggerKind: TriggerKind;
+  triggerKind: RunTriggerKind;
   triggerSource: JsonValue | null;
   startedAt: Date;
   endedAt: Date | null;
@@ -114,7 +139,7 @@ interface RunRow {
   status: RunStatus;
   current_step_id: string | null;
   context: JsonObject;
-  trigger_kind: TriggerKind;
+  trigger_kind: RunTriggerKind;
   trigger_source: JsonValue | null;
   started_at: Date;
   ended_at: Date | null;
@@ -250,28 +275,51 @@ export class ConductorRunStore {
     workflowVersionId: string;
     entryStepId: string;
     context: JsonObject;
-    triggerKind: TriggerKind;
+    triggerKind: RunTriggerKind;
     triggerSource?: JsonValue | null;
     /** Lease token of the in-process driver — fences this run's step writes (see RunLeaseLostError). */
     claimedBy: string;
+    /** ADR 0435 — checked in the INSERT's transaction; a refusal writes nothing. */
+    admit?: RunAdmission;
   }): Promise<ConductorRun> {
-    const r = await this.pool.query<RunRow>(
-      // claimed_by/claimed_at set now: this run is driven in-process immediately, so the
-      // resume worker must neither treat it as orphaned nor steal it during its first step.
-      `INSERT INTO conductor_runs
-         (workflow_version_id, status, current_step_id, context, trigger_kind, trigger_source, claimed_by, claimed_at)
-       VALUES ($1, 'running', $2, $3::jsonb, $4, $5::jsonb, $6, now())
-       RETURNING ${RUN_COLS}`,
-      [
-        input.workflowVersionId,
-        input.entryStepId,
-        JSON.stringify(input.context),
-        input.triggerKind,
-        input.triggerSource === undefined ? null : JSON.stringify(input.triggerSource),
-        input.claimedBy,
-      ],
-    );
-    return toRun(r.rows[0]!);
+    const insert = async (q: Pick<Pool, 'query'> | PoolClient): Promise<ConductorRun> => {
+      const r = await q.query<RunRow>(
+        // claimed_by/claimed_at set now: this run is driven in-process immediately, so the
+        // resume worker must neither treat it as orphaned nor steal it during its first step.
+        `INSERT INTO conductor_runs
+           (workflow_version_id, status, current_step_id, context, trigger_kind, trigger_source, claimed_by, claimed_at)
+         VALUES ($1, 'running', $2, $3::jsonb, $4, $5::jsonb, $6, now())
+         RETURNING ${RUN_COLS}`,
+        [
+          input.workflowVersionId,
+          input.entryStepId,
+          JSON.stringify(input.context),
+          input.triggerKind,
+          input.triggerSource === undefined ? null : JSON.stringify(input.triggerSource),
+          input.claimedBy,
+        ],
+      );
+      return toRun(r.rows[0]!);
+    };
+    if (!input.admit) return insert(this.pool);
+
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const refusal = await input.admit(client);
+      if (refusal !== null) {
+        await client.query('ROLLBACK');
+        throw new RunAdmissionRefusedError(refusal);
+      }
+      const run = await insert(client);
+      await client.query('COMMIT');
+      return run;
+    } catch (err) {
+      if (!(err instanceof RunAdmissionRefusedError)) await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   /**

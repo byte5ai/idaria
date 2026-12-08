@@ -38,6 +38,9 @@ export interface ConductorVersion {
   workflowId: string;
   version: number;
   graph: WorkflowGraph;
+  /** ADR 0424 §9 — the account (`users.id`) that saved this version; null for
+   *  versions saved before it was recorded and for ephemeral ones. */
+  publishedBy?: string | null;
 }
 
 interface WorkflowRow {
@@ -61,6 +64,7 @@ interface VersionRow {
   workflow_id: string;
   version: number;
   graph: WorkflowGraph;
+  published_by?: string | null;
 }
 
 /** Thrown by createOrPublish({ expectNew: true }) when the slug is already taken. The
@@ -148,11 +152,19 @@ export class ConductorWorkflowStore {
 
   async getVersion(versionId: string): Promise<ConductorVersion | null> {
     const r = await this.pool.query<VersionRow>(
-      'SELECT id, workflow_id, version, graph FROM conductor_workflow_versions WHERE id = $1',
+      'SELECT id, workflow_id, version, graph, published_by FROM conductor_workflow_versions WHERE id = $1',
       [versionId],
     );
     const row = r.rows[0];
-    return row ? { id: row.id, workflowId: row.workflow_id, version: row.version, graph: row.graph } : null;
+    return row
+      ? {
+          id: row.id,
+          workflowId: row.workflow_id,
+          version: row.version,
+          graph: row.graph,
+          publishedBy: row.published_by ?? null,
+        }
+      : null;
   }
 
   /**

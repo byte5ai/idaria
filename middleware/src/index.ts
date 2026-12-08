@@ -191,6 +191,7 @@ import {
   BASE_MODULE_TOOL_NAMES,
   emitterOf,
   setPrincipalRoles,
+  setToolAccessAuthority,
   setRoleMembership,
   setRoomAccess,
   setTeamRoomAccess,
@@ -658,6 +659,9 @@ import { createAccessScopeResolver, listHeldScopes, type RoleMembershipReader } 
 import { createAdminUseRecorder } from './accessScopes/adminUseRecorder.js';
 import { sessionCallerPerson, type AccessScopeIdentityDeps } from './accessScopes/callerIdentity.js';
 import { createRouteAccess, type RouteAccess } from './accessScopes/routeAccess.js';
+import { createToolAccessAuthority } from './accessScopes/toolAuthority.js';
+import { installAccessScopeAnswers } from './accessScopes/facade.js';
+import { createScopeConversationReaders } from './accessScopes/conversationReaders.js';
 import { createLazyAccessScopeGrantStore } from './accessScopes/accessScopeGrantStore.js';
 import { createLazyPublicPathGrantStore } from './platform/publicPathGrantStore.js';
 import { createLazyKernelCapabilityGrantStore } from './platform/pluginKernelCapabilityGrantStore.js';
@@ -3329,6 +3333,31 @@ async function main(): Promise<void> {
     adminUse: createAdminUseRecorder({ audit: () => pluginAdminAudit.current }),
   });
   routeAccessRef.current = createRouteAccess({ resolver: accessScopeResolver, identity: accessScopeIdentity });
+  // ADR 0424 §11 — `ctx.accessScopes` answers from the same resolver; only a
+  // kernel that checks routes AND tools publishes it.
+  installAccessScopeAnswers(accessScopeResolver);
+  // ADR 0424 §9 — read-only key store for the owner of an API key run (the
+  // store has no lookup by id; keys are few).
+  const accessScopeKeyStore = createVerifyOnlyApiKeyStore(secretVault);
+  // ADR 0424 §8–§9 — the kernel's answers for scoped tool calls; without it
+  // the registry's check refuses every scoped tool.
+  setToolAccessAuthority(
+    createToolAccessAuthority({
+      resolver: accessScopeResolver,
+      identity: accessScopeIdentity,
+      findAccount: async (id) => {
+        const row = await linkableUsers.current?.findById(id);
+        return row ? { id: row.id, email: row.email, provider: row.provider, status: row.status } : null;
+      },
+      // A revoked or expired key originates nothing: a routine it created
+      // holds no scope from then on (ADR 0424 §9, "held now").
+      apiKeyOwner: async (keyId) => {
+        const key = (await accessScopeKeyStore.list()).find((candidate) => candidate.id === keyId);
+        return key && isApiKeyActive(key) ? key.createdBy : undefined;
+      },
+      audit: () => pluginAdminAudit.current,
+    }),
+  );
 
   await toolPluginRuntime.activateAllInstalled();
   console.log(
@@ -7221,6 +7250,12 @@ async function main(): Promise<void> {
     const conductorWiring = await wireConductor({
       pool: graphPool,
       mutualGrant: discussionMutualGrant,
+      // ADR 0424 §8 — the readers of the conversation a channel-triggered run
+      // came from, read again at every scoped tool call.
+      conversationReaders: createScopeConversationReaders({
+        getRoster: (channel, conversationId, opts) => conversationRosterRegistry.getRoster(channel, conversationId, opts),
+        log: (m) => console.warn(m),
+      }),
       // #2090 — one reservation per conversation, shared by agent discussions
       // and native facilitations. A reservation left by a discussion whose
       // attachment is gone is stale and is taken over.

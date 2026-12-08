@@ -72,6 +72,14 @@ export interface SessionLogEntry {
    */
   source?: 'recording';
   /**
+   * ADR 0424 §10 — the turn read data of an access scope: it is written as a
+   * session-continuity record only (no embedding, no cross-session recall, no
+   * entity capture). Set by the writer from the discretion state of the turn
+   * it writes (`TurnRecordWriter`), never read from whatever scope the write
+   * happens to run in: a deferred write (verifier) can run in another one.
+   */
+  accessScoped?: boolean;
+  /**
    * #584 WS I — override for the turn timestamp (ISO). Batch transcript
    * ingestion writes many entries in one tick; `turnNodeId(scope, time)` is
    * millisecond-keyed, so same-ms entries would silently upsert into ONE
@@ -294,7 +302,13 @@ export class SessionLogger {
       const turnExternalId = turnNodeId(gScope, iso);
       let captureDisclosure: CaptureDisclosure | undefined;
       try {
-        const ingested = await this.graph.ingestTurn(turnIngestOf(entry, gScope, iso, entityRefs));
+        // ADR 0424 §10 — a turn that read a scoped tool is not knowledge: it
+        // stays a session-continuity record (no embedding, no cross-session
+        // recall, no entity capture), so nothing of it becomes knowledge the
+        // graph serves without its label. The writer states it with the row.
+        const scoped = entry.accessScoped === true;
+        const ingest = turnIngestOf(entry, gScope, iso, scoped ? [] : entityRefs);
+        const ingested = await this.graph.ingestTurn(scoped ? { ...ingest, tailOnly: true } : ingest);
         // #1082 — the capture filter wrote this turn for session continuity
         // only. Counted per TURN, with or without a trace: the number of
         // filtered turns is the metric, not a trace outcome. Optional chaining

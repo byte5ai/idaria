@@ -10,7 +10,7 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
-## 1.133.0 — 2026-12-08
+## 1.137.0 — 2026-12-08
 
 Additive (ADR 0426): the declaration a user purge reaches plugin data through. A plugin lists
 every table it owns and per table the person keys and what happens to a matching row; the
@@ -29,7 +29,38 @@ No runtime API: nothing a plugin calls changes.
   `parsePersonPathsDeclaration`, `personPathForm`, with their limits
   (`PERSON_DATA_IDENTIFIER_PATTERN`, `PERSON_DATA_MAX_TABLES`, …). A problem is reported
   (`PersonDataDeclarationIssue`), never repaired; the kernel refuses to activate a plugin whose
-  declaration has one. A kernel before 1.133.0 ignores both keys.
+  declaration has one. A kernel before 1.137.0 ignores both keys.
+
+## 1.136.0 — 2026-12-08
+
+Additive (#2598, ADR 0432): the model view of a server-rendered answer.
+
+- `PrivacyRenderedAnswer.modelText` (optional): the rendered answer as the turn's model may
+  see it, with prose, column labels and `safe-cleartext` cells as in `text` and every cell of
+  a `sensitive-masked` column as `[masked]`. It never holds a value the shield kept from the
+  model. The kernel hands it to the lead of a team consultation as the member's readable
+  wording; the person always gets `text`. A provider that does not set it keeps the old
+  behaviour: the lead reads the model's own closing text.
+
+## 1.135.0 — 2026-12-08
+
+No type change. The first kernel with this version **enforces access scopes at routes and
+tools** (ADR 0424) and publishes `ctx.accessScopes` to a plugin that declares a scope: the one
+feature test. A plugin that uses scopes sets `compat.core` to `>=1.135.0`; a kernel from 1.126.0 up to 1.134.x
+refuses its scoped registrations, so it never runs unchecked there.
+`ctx.accessScopes.turnAudienceHolds` answering `held` now also labels the running turn with
+the scope (documented on the method).
+
+## 1.132.0 — 2026-12-08
+
+Additive (ADR 0434, amends ADR 0417): every label in a `workflowActionResult@1` result —
+`WorkflowResultSummaryEntry.label`, `WorkflowResultItemField.label`, `WorkflowResultItem.link.label`
+— is `WorkflowResultText`: a plain string (read as English, still valid) or a locale map
+`WorkflowResultTextMap` with a required `en`, e.g. `{ en: 'would remind', de: 'würde erinnern' }`.
+Keys are language tags of language, optional script and optional region (`de`, `pt-BR`, `zh-Hant-TW`, `es-419`), at most 16 locales, at most 120 characters per locale. The kernel stores
+the map as it is and the operator UI shows the reader's locale, falling back to `en`; a map
+without `en`, with a key that is no language tag or an empty or too long entry fails the step
+like any invalid result. A plugin that reads its own labels back as `string` narrows first.
 
 ## 1.131.0 — 2026-12-08
 
@@ -41,6 +72,7 @@ names the invalid ones (not a boolean, without `deterministic_action: true`, wit
 `canvas_output: true`); the kernel refuses to activate a plugin with any.
 `CONDUCTOR_ONLY_REFUSAL_CODE` is the refusal code. A plugin that declares it sets `compat` to a
 kernel that enforces it.
+
 ## 1.128.0 — 2026-12-08
 
 Additive: the contract of `turnContext@1` (ADR 0427).
@@ -69,6 +101,7 @@ proposal only: the Privacy Shield never reads it, the column stays masked until 
 the plugin's declaration over on the field-classification page. A column also listed in
 `piiFields` is never proposed. Entries with `[ ] , ; : /` or a control or format character, longer than 200 characters or beyond the
 first 200 do not count.
+
 ## 1.126.0 — 2026-12-08
 
 Additive: the contract of access scopes (ADR 0424), ahead of the kernel's enforcement. A plugin

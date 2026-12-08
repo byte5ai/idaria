@@ -17,6 +17,8 @@ import type { CaptureDisclosure, DataPayload, DataPlanGuard } from '@idaria/plug
 import { actingAgent } from './actingAgent.js';
 import { turnIdentityOf } from './kernelTurnIdentity.js';
 import { turnContext, type AgentTurnGrants } from './turnContext.js';
+import { carriedScopedData, currentCallAudience } from './toolAccessScope.js';
+import { carriesAccessScopeLabel } from './turnRecordWriter.js';
 import { isValidSessionId } from './chatSessionStore.js';
 import { fastLaneCallOf } from './fastLaneHandoff.js';
 import type { SessionLogEntry } from './sessionLogger.js';
@@ -129,6 +131,9 @@ export function passThroughReason(input: ChatTurnInput): string | undefined {
   if (text.length === 0) return 'empty';
   if (text.startsWith('/')) return 'command';
   if ((input.attachments?.length ?? 0) > 0) return 'attachments';
+  // ADR-0433 — stored uploads are bound (and, for an agent that keeps them
+  // from its model, marked) by the agent's ingest: never answered here.
+  if ((input.storedAttachments?.length ?? 0) > 0) return 'stored_attachments';
   if (input.sessionScope === undefined || SYSTEM_SCOPE.test(input.sessionScope)) return 'system';
   // #2317 (ADR-0278) — `conversationContextHint` (a chat's recent routine
   // deliveries) is NOT a reason: it is context, not an instruction for this
@@ -216,6 +221,13 @@ export function wrapChatAgentWithFastPath(inner: ChatAgent, deps: FastPathAgentD
   ): Promise<{ turnId: string; captureDisclosure?: CaptureDisclosure } | undefined> {
     if (!deps.logSession || input.sessionScope === undefined) return undefined;
     const guarded = deps.privacyGuarded();
+    // ADR 0424 §10 — the triage ran in this call, so this call's record says
+    // whether a scoped tool's data is in the answer: the turn's label set, or
+    // the run that stated the audience (a routine has no label set).
+    const audience = currentCallAudience();
+    const scoped =
+      carriesAccessScopeLabel(turnContext.current()?.discretion) ||
+      (audience !== undefined && carriedScopedData(audience));
     try {
       const { turnExternalId, captureDisclosure } = await deps.logSession({
         scope: input.sessionScope,
@@ -228,6 +240,7 @@ export function wrapChatAgentWithFastPath(inner: ChatAgent, deps: FastPathAgentD
         // a capture decorator to send nothing to a model of its own.
         ...(guarded ? { maskedView: { userMessage: '', assistantAnswer: '' } } : {}),
         unprotected: !guarded,
+        ...(scoped ? { accessScoped: true } : {}),
       });
       return { turnId: turnExternalId, ...(captureDisclosure ? { captureDisclosure } : {}) };
     } catch (err) {

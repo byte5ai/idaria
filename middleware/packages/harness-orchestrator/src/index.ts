@@ -305,6 +305,8 @@ export type {
 export {
   AGENT_CONFIG_RESOURCES,
   AGENT_SLUG_RE,
+  isUploadIngest,
+  UPLOAD_INGEST_VALUES,
   AgentConfigRevisionConflictError,
   claimConfigRevisionWith,
   ConfigStore,
@@ -314,6 +316,7 @@ export {
 } from './registry/configStore.js';
 export type {
   AgentConfigResource,
+  UploadIngest,
   ConfigRevisionQueryable,
   AgentInput,
   AgentPatch,
@@ -1338,6 +1341,27 @@ export * from './privacyAudience.js';
 export * from './routing/routedSender.js';
 // ADR 0424 — people present, named in the routing form.
 export { participantRoutingPrincipal, type RoutedTurnSender } from './turnReaders.js';
+// ADR 0424 §8–§10 — whom a tool call is for, and the one check of a scoped tool.
+export type { CallAudience, ReaderIdentity, RunOriginator, UnattendedRunKind } from './callAudience.js';
+export {
+  ACCESS_SCOPE_TOOL_REFUSAL,
+  carriedScopedData,
+  checkToolAccessScope,
+  currentCallAudience,
+  currentOriginatorCandidate,
+  markScopedResult,
+  parseStoredOriginator,
+  runWithCallAudience,
+  setToolAccessAuthority,
+  statedRunAudience,
+  type ScopeDecision,
+  type ToolAccessAuthority,
+  type ToolScopeCheck,
+  type UnattendedUse,
+} from './toolAccessScope.js';
+export { callAudienceForTurn } from './turnCallAudience.js';
+export { scopeEgressFor } from './toolAccessScope.js';
+export { guardScopeLabelsAtTool } from './discretion/toolFlow.js';
 export * from './consultation/consultationScope.js';
 export * from './consultation/consultTool.js';
 export * from './discretion/toolFlow.js';
@@ -1361,3 +1385,14 @@ export {
 export { turnMayCarryUploads } from './attachmentToolAvailability.js';
 export { wrapChatAgentWithConversationContext } from './conversationContextAgent.js';
 export type { ConversationContextLookup } from './conversationContextAgent.js';
+// ADR-0433 — an agent can keep uploads from its model: the turn's decision.
+export {
+  currentUploadIngest,
+  UPLOADS_WITHHELD_INSTRUCTION,
+  UPLOADS_WITHHELD_TOOL_ANSWER,
+  uploadIngestDecider,
+  uploadsWithheldFromModel,
+  withheldUploadsInput,
+  wrapChatAgentWithUploadIngest,
+} from './uploadIngest.js';
+export type { UploadIngestDecider, UploadIngestTurn, UploadIngestValue } from './uploadIngest.js';

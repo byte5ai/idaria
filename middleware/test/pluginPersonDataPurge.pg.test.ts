@@ -21,7 +21,7 @@ import {
   createPluginPersonDataLayer,
   type PluginDataPlan,
 } from '../src/services/pluginPersonDataPurge.js';
-import { probePgTest } from './_helpers/pgTestDb.js';
+import { endAndDisconnect, probePgTest } from './_helpers/pgTestDb.js';
 
 /**
  * ADR 0426 on real Postgres: migration 0149, the declaration store and its
@@ -48,6 +48,10 @@ const MIGRATIONS_DIR = resolve(HERE, '..', 'migrations');
 const GRAPH_MIGRATIONS = resolve(HERE, '..', 'packages', 'harness-knowledge-graph-neon', 'src', 'migrations');
 const SCHEMA = `n0426_${String(process.pid)}`;
 const KERNEL_ROLE = `n0426_kernel_${String(process.pid)}`;
+// Own database: the shared test database holds other suites' kernel tables,
+// owned by the superuser; a migration's unqualified `to_regclass` would find
+// them through `public` and the non-superuser kernel role would be refused.
+const DATABASE = `n0426_db_${String(process.pid)}`;
 const KERNEL_PASSWORD = randomBytes(18).toString('base64url');
 
 // The person: fictional, with every form the fixtures store.
@@ -119,19 +123,25 @@ async function count(pool: Pool, sql: string, values: unknown[] = []): Promise<n
 
 describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () => {
   let superuser: Pool;
+  let superuserInDb: Pool | undefined;
   let pool: Pool;
   let store: PersonDataDeclarationStore;
 
   before(async () => {
     superuser = new Pool({ connectionString: PG_URL, max: 1 });
-    await superuser.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
+    await superuser.query(`DROP DATABASE IF EXISTS ${DATABASE} WITH (FORCE)`);
     await superuser.query(`DROP ROLE IF EXISTS ${KERNEL_ROLE}`);
     await superuser.query(`CREATE ROLE ${KERNEL_ROLE} LOGIN NOSUPERUSER PASSWORD '${KERNEL_PASSWORD}'`);
-    await superuser.query(`CREATE SCHEMA ${SCHEMA} AUTHORIZATION ${KERNEL_ROLE}`);
-    await superuser.query('CREATE EXTENSION IF NOT EXISTS pgcrypto');
+    await superuser.query(`CREATE DATABASE ${DATABASE} OWNER ${KERNEL_ROLE}`);
+    const suUrl = new URL(PG_URL as string);
+    suUrl.pathname = `/${DATABASE}`;
+    superuserInDb = new Pool({ connectionString: suUrl.toString(), max: 1 });
+    await superuserInDb.query('CREATE EXTENSION IF NOT EXISTS pgcrypto');
+    await superuserInDb.query(`CREATE SCHEMA ${SCHEMA} AUTHORIZATION ${KERNEL_ROLE}`);
     const kernelUrl = new URL(PG_URL as string);
     kernelUrl.username = KERNEL_ROLE;
     kernelUrl.password = KERNEL_PASSWORD;
+    kernelUrl.pathname = `/${DATABASE}`;
     pool = new Pool({ connectionString: kernelUrl.toString(), max: 4, options: `-c search_path=${SCHEMA},public` });
     const role = await pool.query<{ su: boolean }>('SELECT rolsuper AS su FROM pg_roles WHERE rolname = current_user');
     assert.equal(role.rows[0]?.su, false, 'the kernel role of this suite is no superuser');
@@ -145,9 +155,10 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
   });
 
   after(async () => {
-    await pool?.end();
-    await superuser.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`).catch(() => undefined);
-    await superuser.query(`DROP OWNED BY ${KERNEL_ROLE}`).catch(() => undefined);
+    // Wait for the sessions to close before the forced drop (57P01 otherwise).
+    if (pool) await endAndDisconnect(pool);
+    if (superuserInDb) await endAndDisconnect(superuserInDb);
+    await superuser.query(`DROP DATABASE IF EXISTS ${DATABASE} WITH (FORCE)`).catch(() => undefined);
     await superuser.query(`DROP ROLE IF EXISTS ${KERNEL_ROLE}`).catch(() => undefined);
     await superuser.end();
   });

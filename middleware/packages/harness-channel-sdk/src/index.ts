@@ -607,3 +607,11 @@ export { answerDetailsText, buildAnswerDetails } from './answerDetails.js';
 export type { AnswerDetails } from './answerDetails.js';
 export { DEFAULT_PACE_PROFILE, paceAckText, runPacedTurn } from './pace.js';
 export type { ChannelPaceProfile, PaceClock, PaceHooks, PacedOutcome } from './pace.js';
+// ADR-0433 — the `[attachments-info]` block, its removal and the upload placeholder.
+export {
+  ATTACHMENTS_INFO_MARKER,
+  attachmentsInfoBlock,
+  stripAttachmentsInfoBlock,
+  uploadPlaceholderLines,
+} from './attachmentsInfo.js';
+export type { UploadPlaceholderFile } from './attachmentsInfo.js';

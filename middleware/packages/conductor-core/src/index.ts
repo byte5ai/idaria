@@ -5,6 +5,16 @@ export * from './types.js';
 export { evaluatePredicate, resolvePath } from './predicate.js';
 export { conductorGraphSchema, validateGraphShape, type ShapeResult } from './schema.js';
 export { canonicalTimeZone, validate } from './validate.js';
+export {
+  isWorkflowTriggerPassKey,
+  passPathRefusal,
+  triggerKindErrors,
+  workflowTriggerOutcomes,
+  WORKFLOW_TRIGGER_MAX_DEPTH,
+  WORKFLOW_TRIGGER_MAX_PASS,
+  WORKFLOW_TRIGGER_MAX_SOURCES,
+  WORKFLOW_TRIGGER_PASS_MAX_CHARS,
+} from './workflowTrigger.js';
 // #2639 — a human response is checked against the step's responseSchema.
 export { checkHumanResponse, responseSchemaProblem, type HumanResponseCheck } from './responseSchema.js';
 export {
