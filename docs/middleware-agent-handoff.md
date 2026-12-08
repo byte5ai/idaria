@@ -8140,6 +8140,25 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 
 ## 13. Offene Roadmap
 
+- **Zugriffsbereiche für Plugin-Routen und Tools (ADR 0424) — Vertrag steht, Umsetzung offen:**
+  `@idaria/plugin-api` 1.126.0 enthält `permissions.access_scopes`, `RouteRegisterOptions.scope`,
+  `ToolRegistrationOptions.accessScope`, `RouteCaller`/`requireRouteScope` und
+  `ctx.accessScopes`. Der Kernel lehnt eine Registrierung mit Scope bis zur Umsetzung ab
+  (`platform/accessScopeRegistration.ts`) und veröffentlicht kein `ctx.accessScopes`. Offen:
+  (1) Kernel: Scope-Katalog aus dem Manifest (`parseAccessScopesDeclaration` im Loader),
+  Bindungen an Personen und Gruppen auf der Consent-Fläche, `req.idariaCaller` für `session`
+  und `teams-sso`, Prüfung im Routen-Stack (`403 access.scope_required`), Tool-Prüfung je Aufruf
+  an **einer** Aufrufstelle der Tool-Registry (deckt Tool-Schleife, `ctx.tools.invoke`,
+  Tool-Server, Workflow-Schritte, Helfer): Leser der Unterhaltung bzw. beim unbeaufsichtigten
+  Lauf der Urheber (Ersteller von Routine/Trigger, Konto hinter Workflow-Version oder API-Key),
+  Audit-Zeile vorab; Leser oder Urheber nicht feststellbar: Ablehnung. Ergebnis eines
+  Scope-Tools trägt den Scope als Diskretions-Label (ADR 0019) und wird bei späterer Ausgabe
+  erneut geprüft. Administrator-Regel über die
+  Entra-Objekt-ID, eine Mitgliedschaftsquelle (Conductor-Rollen) für Verfügbarkeit, Floor und
+  Scopes, Audit `access_scope.grant` / `.revoke` / `.admin_use` / `.unattended_use`. (2) `idaria-admin`: Gruppen
+  und Scope-Zuweisung auf der Plugin-Seite, Navigation gefiltert. (3) Plugins mit
+  eingeschränkten Daten, Starter-Doku und Builder-Codegen. Eigene ADRs später: Entra-Gruppen
+  als Inhaber-Quelle, Konten ohne Administratorrechte, Leser für geplante Läufe.
 - **Conductor-Störungen (ADR 0419) — Reste:** (1) User-Purge (ADR 0186) für
   `conductor_runs.error_message`, `conductor_run_steps.error_message` und
   `conductor_workflow_incidents.error_message` und `acknowledged_by` (`users.id`): braucht eine KG-Methode „Name, E-Mail,

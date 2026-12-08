@@ -20,6 +20,7 @@ import type { Socket } from 'node:net';
 import type { ToolPIIField } from './piiAnnotation.js';
 import type { WriteCapability } from './writeCapabilities.js';
 import type { NativeToolOutput } from './nativeToolResult.js';
+import type { AccessScopesAccessor } from './accessScopes.js';
 
 import type {
   EntityCapturedTurnsHit,
@@ -221,6 +222,18 @@ export interface PluginContext {
    *  mount unauthenticated) when it is undefined. Guard with `if
    *  (ctx.operatorAuth)`. */
   readonly operatorAuth?: OperatorAuthAccessor;
+
+  /** ADR 0424 — the kernel's answers about this plugin's own access scopes
+   *  (`permissions.access_scopes`). Present iff the kernel enforces access
+   *  scopes in full, at routes and at tools, AND the installed manifest
+   *  declares at least one. Its presence is the one feature test: register a
+   *  route with `scope` or a tool with `accessScope` only when it is there,
+   *  and register nothing for that data otherwise. A kernel that does not
+   *  know the options ignores them and would serve the route or run the tool
+   *  unchecked; a kernel that enforces only a part refuses the registration
+   *  it cannot check, and publishes no accessor. Guard with
+   *  `if (ctx.accessScopes)`. */
+  readonly accessScopes?: AccessScopesAccessor;
 
   /** Report an operator-facing action status (e.g. "not connected yet"). The
    *  kernel holds the latest value per plugin and the admin UI renders it as a
@@ -1009,6 +1022,45 @@ export interface ToolRegistrationOptions {
    */
   readonly piiFields?: readonly ToolPIIField[];
   /**
+   * ADR 0424 (1.126.0) — the access scope this tool needs: the local id of a
+   * scope this plugin declares in `permissions.access_scopes`. The kernel
+   * then calls the handler from one place only, whichever way the tool was
+   * reached (the model's tool loop, `ctx.tools.invoke`, the tool servers, a
+   * workflow step, a helper), and checks first whom the call is for:
+   *
+   *  - work a person's message started: every reader of that conversation
+   *    must hold the scope, asked again on every call; readers the kernel
+   *    cannot establish are a refusal;
+   *  - an unattended run (a routine, a trigger firing by time, a workflow
+   *    run no message started, an API key call): the originator of the run
+   *    must hold it (the routine's or trigger's creator, the account that
+   *    saved the workflow, the key's owner). The kernel records the run
+   *    first and refuses when it cannot, or when no originator is on record;
+   *  - anything else (a plugin job, a plugin route calling
+   *    `ctx.tools.invoke`): refused.
+   *
+   * A refusal reaches the model as the tool's result, in a fixed sentence of
+   * the kernel that names no person, group or scope; the handler is not
+   * called. What the tool returned keeps the scope as a discretion label and
+   * is checked again where an agent brings it up later (ADR 0019).
+   *
+   * Registering a tool with a scope is also a statement about the tool: it
+   * works inside the plugin's own backend, on data of that scope. That is
+   * why the kernel lets it be called in a turn that already holds data of
+   * the same scope, where a call to any other tool (another plugin's, an MCP
+   * server's, this plugin's under another scope or none) is refused unless
+   * the operator declared that system's readership. A scoped tool therefore never
+   * delivers what it receives to a person or an address by its own means
+   * (its own mail, webhook or post). To send, use the kernel's send services;
+   * they check the recipients.
+   *
+   * The registration throws for an id the installed manifest does not
+   * declare. It rides the options bag for the reason `writeCapabilities`
+   * does. A kernel that does not know the option ignores it: register a
+   * scoped tool only when `ctx.accessScopes` is present.
+   */
+  readonly accessScope?: string;
+  /**
    * #2338 / ADR-0299 (1.111.0) — what calling this tool does to its system,
    * decided at activation: the same values as the manifest's
    * `capabilities[].side_effects`, for a tool whose effect depends on the
@@ -1124,6 +1176,33 @@ export interface RouteRegisterOptions {
    *  On `'json'` the kernel's global 10 MB parser has already run, so a larger
    *  value here cannot raise the effective ceiling. */
   readonly bodyLimit?: string;
+  /**
+   * ADR 0424 — the access scope a caller must hold: the local id of a scope
+   * this plugin declares in `permissions.access_scopes` (`'hr.absences'`).
+   * The kernel checks it after authentication and before the body parser and
+   * the router; a caller without it gets `403 access.scope_required`, with a
+   * body that names no scope.
+   *
+   * Only with `auth: 'session'` or `'teams-sso'`: on a `'public'` or
+   * `'custom'` route the kernel knows no caller, and the registration throws.
+   * It also throws for an id the installed manifest does not declare, and
+   * together with `body: 'raw'`: a raw body is read before authentication,
+   * so the kernel would buffer the request of a caller it then refuses. A
+   * scoped route takes `'json'` or `'none'`.
+   *
+   * On a `'session'` route every caller is an administrator account and holds
+   * every scope (ADR 0113), so the option narrows nothing there today; it
+   * does on a `'teams-sso'` route. The caller reaches the handler as
+   * `req.idariaCaller` (`RouteCaller`) on every `'session'` and `'teams-sso'`
+   * route, with or without this option; on every plugin route the kernel
+   * removes a value already there first.
+   *
+   * A kernel that does not know the option ignores it. Register a scoped
+   * route only when `ctx.accessScopes` is present, and raise the floor of
+   * `compat.core` to the plugin-api version of the first kernel that
+   * publishes it (a later minor than 1.126.0).
+   */
+  readonly scope?: string;
 }
 
 /**
@@ -1133,11 +1212,12 @@ export interface RouteRegisterOptions {
  * Since epic #470 C6 the kernel DOES inject middleware around the contributed
  * router, in a fixed order:
  *
- *     [deactivation guard] → [auth] → [body parser] → your router
+ *     [deactivation guard] → [auth] → [scope] → [body parser] → your router
  *
  * The deactivation guard is first, so a deactivated plugin's prefix stops
- * existing before any authentication or body buffering happens. CORS and rate
- * limiting remain the plugin's responsibility.
+ * existing before any authentication or body buffering happens. The scope
+ * check exists only for a route registered with `scope` (ADR 0424). CORS and
+ * rate limiting remain the plugin's responsibility.
  */
 export interface RoutesAccessor {
   register(
