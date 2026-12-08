@@ -10,7 +10,7 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
-## 1.137.0 — 2026-12-08
+## 1.138.0 — 2026-12-08
 
 ADR 0433: `permissions.turn_uploads.requires_upload_ingest_off: true` lets a plugin read uploads
 only in turns of an agent that keeps them from its model (`upload_ingest: off`). Otherwise
