@@ -41,6 +41,8 @@ interface StubOptions {
   acked?: readonly string[];
   /** #2054 — installed capability plugins (all granted to the agent). */
   heldPlugins?: readonly string[];
+  /** ADR-0418 — the server is reserved for plugins. */
+  pluginOnly?: boolean;
 }
 
 interface Harness {
@@ -98,6 +100,7 @@ async function makeHarness(opts: StubOptions = {}): Promise<Harness> {
     configSchema: [],
     config: {},
     headers: {},
+    pluginOnly: opts.pluginOnly === true,
   };
   const graph = {
     listMcpServers: () => Promise.resolve([server]),
@@ -430,5 +433,22 @@ describe('#2054 — PUT /mcp-grants: broad reach needs a confirmation (spec 2042
     const res = await putGrants(h, { agentSlug: 'sales', mcpServerId: SERVER_ID, toolName: 'read_ticket' });
     assert.equal(res.status, 200);
     assert.deepEqual(h.audits.map((row) => row['action']), ['mcp_server.agent_grant_change']);
+  });
+});
+
+describe('ADR-0418 — agent grants on a server reserved for plugins', () => {
+  it('refuses an agent allowlist before anything is written', async () => {
+    const h = await makeHarness({ pluginOnly: true, verdicts: { read_ticket: 'no_signals' } });
+    try {
+      const res = await putGrants(h, { agentSlug: 'sales', mcpServerId: SERVER_ID, toolNames: ['read_ticket'] });
+      assert.equal(res.status, 409);
+      const body = (await res.json()) as Record<string, unknown>;
+      assert.equal(body['error'], 'config_validation');
+      assert.equal(body['code'], 'config.mcp_server_plugin_only');
+      assert.deepEqual(h.calls.applyAllowlist, []);
+      assert.deepEqual(h.calls.bumpEpoch, []);
+    } finally {
+      await h.close();
+    }
   });
 });

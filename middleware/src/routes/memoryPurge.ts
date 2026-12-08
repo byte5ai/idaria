@@ -575,6 +575,9 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
         sessionAccountCount: counts.sessionsRevoked ?? 0,
         workflowPositionCount: counts.workflowPositions ?? 0,
         workflowMessageCount: counts.workflowMessages ?? 0,
+        // ADR-0420 — only when the send log was counted (user axis, a log the
+        // backend can reach); absent otherwise, which is not zero.
+        ...(counts.directSends !== undefined ? { directSendCount: counts.directSends } : {}),
         ...(plan.user ? { resolvedUser: plan.user } : {}),
         reseedEntries: plan.reseedEntries,
         warnings: planWarnings(axis, counts, plan),
@@ -732,6 +735,7 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
       sessionsRevoked: deleted.sessionsRevoked ?? 0,
       workflowPositionsCleared: deleted.workflowPositions ?? 0,
       workflowMessagesCleared: deleted.workflowMessages ?? 0,
+      ...(deleted.directSends !== undefined ? { directSendsDeleted: deleted.directSends } : {}),
       ...(reseededFiles !== undefined ? { reseededFiles } : {}),
       ...(auditId ? { auditId } : {}),
       warnings,
