@@ -4,7 +4,6 @@ import type { Request, Response } from 'express';
 import { createLoginDevices, usersTableEpochs } from '../auth/loginDevices.js';
 import {
   isOidcProvider,
-  type AuthProvider,
   type AuthSuccess,
   type VerifiedAccount,
 } from '../auth/providers/AuthProvider.js';
@@ -418,17 +417,15 @@ export function createAuthRouter(deps: AuthDeps): Router {
 
     // Surface the IdP-side logout URL when the session was minted from an
     // oidc-provider so the SPA can bounce the browser to it. For local
-    // sessions the array stays empty and the SPA just lands on /login.
+    // sessions, and for a request without a session that verifies, the array
+    // stays empty and the SPA just lands on /login: nothing says which
+    // provider, if any, the browser signed in with (#2621).
     const postLogoutRedirect = `${deps.publicBaseUrl}${deps.defaultReturnPath}`;
     const logoutUrls: Array<{ provider: string; url: string }> = [];
-    const candidates = providerId
-      ? [deps.registry.get(providerId)].filter((p): p is AuthProvider => !!p)
-      : deps.registry.list();
-    for (const p of candidates) {
-      if (isOidcProvider(p) && p.logoutUrl) {
-        const url = p.logoutUrl({ postLogoutRedirect });
-        if (url) logoutUrls.push({ provider: p.id, url });
-      }
+    const sessionProvider = providerId ? deps.registry.get(providerId) : undefined;
+    if (sessionProvider && isOidcProvider(sessionProvider) && sessionProvider.logoutUrl) {
+      const url = sessionProvider.logoutUrl({ postLogoutRedirect });
+      if (url) logoutUrls.push({ provider: sessionProvider.id, url });
     }
     res.json({ ok: true, logout_urls: logoutUrls });
   });
