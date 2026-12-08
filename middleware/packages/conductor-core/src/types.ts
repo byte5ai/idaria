@@ -233,6 +233,9 @@ export interface Trigger {
   filter?: Predicate;
   /** for kind='cron': a cron expression. */
   cron?: string;
+  /** for kind='cron': the IANA zone the expression is read in (ADR 0250). Absent keeps
+   *  the zone stored with the same expression; a new expression starts in UTC. */
+  timezone?: string;
 }
 
 export interface WorkflowGraph {
@@ -272,6 +275,8 @@ export type ValidationCode =
   | 'invalid_user_ref'
   | 'invalid_action_input'
   | 'unknown_event_ref'
+  | 'invalid_cron_timezone'
+  | 'conflicting_cron_timezone'
   // Template-manifest integrity codes (checkTemplateManifest in template.ts).
   | 'template_missing_metadata'
   | 'template_invalid_localized_text'

@@ -38,7 +38,8 @@ export class ConductorScheduleStore {
 
   /**
    * Reconcile a workflow's schedules to match the cron triggers in its published graph.
-   * Keep matching rows so their time zones and poll history survive a republish.
+   * Keep matching rows so their time zones and poll history survive a republish; only a
+   * trigger that names a zone changes the stored one (ADR 0250).
    */
   async reconcile(workflowId: string, graph: WorkflowGraph): Promise<void> {
     const client = await this.pool.connect();
@@ -62,23 +63,28 @@ export class ConductorScheduleStore {
    */
   async reconcileOnClient(client: PoolClient, workflowId: string, graph: WorkflowGraph): Promise<void> {
     // De-duplicate identical expressions so two equal cron triggers don't double-fire each minute.
-    const crons = [
-      ...new Set(
-        (graph.triggers ?? [])
-          .filter((t) => t.kind === 'cron' && typeof t.cron === 'string' && isValidCron(t.cron))
-          .map((t) => t.cron!.trim()),
-      ),
-    ];
+    const zones = new Map<string, string | null>();
+    for (const t of graph.triggers ?? []) {
+      if (t.kind !== 'cron' || typeof t.cron !== 'string' || !isValidCron(t.cron)) continue;
+      const cron = t.cron.trim();
+      zones.set(cron, t.timezone ?? zones.get(cron) ?? null);
+    }
+    const crons = [...zones.keys()];
     await client.query(
       'DELETE FROM conductor_schedules WHERE workflow_id = $1 AND NOT (btrim(cron) = ANY($2::text[]))',
       [workflowId, crons],
     );
-    for (const cron of crons) {
+    for (const [cron, timezone] of zones) {
       await client.query(
-        `INSERT INTO conductor_schedules (workflow_id, cron, status)
-         SELECT $1, $2, 'enabled'
+        `INSERT INTO conductor_schedules (workflow_id, cron, status, timezone)
+         SELECT $1, $2, 'enabled', COALESCE($3, 'UTC')
           WHERE NOT EXISTS (SELECT 1 FROM conductor_schedules WHERE workflow_id = $1 AND btrim(cron) = $2)`,
-        [workflowId, cron],
+        [workflowId, cron, timezone],
+      );
+      if (timezone === null) continue;
+      await client.query(
+        'UPDATE conductor_schedules SET timezone = $3 WHERE workflow_id = $1 AND btrim(cron) = $2',
+        [workflowId, cron, timezone],
       );
     }
   }

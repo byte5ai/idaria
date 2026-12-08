@@ -324,6 +324,24 @@ export function validate(graph: WorkflowGraph, knownRefs?: KnownRefs): Validatio
     }
   }
 
+  // 5b. cron zones (ADR 0250). Schedules are stored per expression, so one expression
+  //     cannot carry two zones.
+  const zoneByCron = new Map<string, string>();
+  for (const tr of graph.triggers ?? []) {
+    if (tr.timezone === undefined) continue;
+    if (!isKnownTimeZone(tr.timezone)) {
+      errors.push({ code: 'invalid_cron_timezone', message: `trigger '${tr.id}' has unknown time zone '${tr.timezone}' (expected an IANA name such as 'Europe/Berlin')`, nodeIds: [tr.id] });
+      continue;
+    }
+    if (tr.kind !== 'cron' || !tr.cron) continue;
+    const cron = tr.cron.trim();
+    const seen = zoneByCron.get(cron);
+    if (seen !== undefined && seen !== tr.timezone) {
+      errors.push({ code: 'conflicting_cron_timezone', message: `trigger '${tr.id}' repeats cron '${cron}' with another time zone ('${seen}' and '${tr.timezone}')`, nodeIds: [tr.id] });
+    }
+    zoneByCron.set(cron, tr.timezone);
+  }
+
   // 6. reachability (only meaningful when entry resolves)
   if (stepIds.has(graph.entryStepId)) {
     const reachable = computeReachable(graph.entryStepId, transitions, stepIds);
@@ -345,4 +363,14 @@ export function validate(graph: WorkflowGraph, knownRefs?: KnownRefs): Validatio
     errors,
     ...(warnings.length > 0 ? { warnings } : {}),
   };
+}
+
+function isKnownTimeZone(timeZone: string): boolean {
+  if (timeZone.trim() === '') return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
 }

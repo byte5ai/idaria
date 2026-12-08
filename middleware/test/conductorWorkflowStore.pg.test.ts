@@ -119,4 +119,31 @@ describe('ConductorWorkflowStore.activeVersionNumber (real Postgres)', { skip: !
     await store.removeLogical(workflow.id);
     assert.deepEqual(await schedules.listForWorkflow(workflow.id), []);
   });
+
+  it('stores the zone a cron trigger names and changes it only when named again', async () => {
+    const schedules = new ConductorScheduleStore(pool);
+    const zonedSlug = `zoned-${randomUUID()}`;
+    const cron = '30 9 * * 1-5';
+    const publish = (timezone?: string) => {
+      const graph: WorkflowGraph = {
+        ...GRAPH,
+        triggers: [{ id: 'poll', kind: 'cron', cron, ...(timezone ? { timezone } : {}) }],
+      };
+      return store.createOrPublish({
+        slug: zonedSlug, name: 'Zoned', graph,
+        onPublished: (client, workflowId) => schedules.reconcileOnClient(client, workflowId, graph),
+      });
+    };
+    const { workflow } = await publish('Europe/Berlin');
+    const stored = () => schedules.listForWorkflow(workflow.id);
+    try {
+      assert.deepEqual(await stored(), [{ cron, timezone: 'Europe/Berlin' }]);
+      await publish();
+      assert.deepEqual(await stored(), [{ cron, timezone: 'Europe/Berlin' }]);
+      await publish('America/New_York');
+      assert.deepEqual(await stored(), [{ cron, timezone: 'America/New_York' }]);
+    } finally {
+      await pool.query('DELETE FROM conductor_workflows WHERE id = $1', [workflow.id]);
+    }
+  });
 });
