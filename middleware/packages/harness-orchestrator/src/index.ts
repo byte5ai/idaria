@@ -1294,6 +1294,8 @@ export * from './consultation/consultTool.js';
 export * from './discretion/toolFlow.js';
 export * from './discretion/labelledProcessMemory.js';
 export * from './discretion/bulkPromotionGate.js';
+// #2582 / ADR-0428 — the per-agent automatic memory switch.
+export * from './autoMemoryGate.js';
 // #1881 — a deleted agent's memory moves with its discretion labels.
 export { LabelledMemoryStore } from './discretion/labelledMemoryStore.js';
 

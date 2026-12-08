@@ -4,6 +4,7 @@ import type { FactExtractor } from '@idaria/orchestrator-extras';
 import type { CaptureDisclosure, EntityRef } from '@idaria/plugin-api';
 
 
+import { settledGate, type MemoryExtractionAllowed } from './autoMemoryGate.js';
 import { receivedContributionsField, type ReceivedContributions } from './consultation/receivedContributions.js';
 import { currentAnswerRecordGate } from './identityGuard/answerRecordGate.js';
 import type { WrittenTurn } from './requestTurnRecord.js';
@@ -41,6 +42,14 @@ const PENDING_DISCLOSURES_CAP = 256;
 export interface TurnRecordWriterDeps {
   readonly sessionLogger: SessionLogger | undefined;
   readonly factExtractor: FactExtractor | undefined;
+  /**
+   * #2582 / ADR-0428 — the agent's automatic memory switch. Asked when a row
+   * is written (off → the turn is written tail-only: kept for the
+   * conversation, not as knowledge) and right before each fact extraction
+   * (after the identity guard kept the answer, before the extraction model
+   * sees anything). Absent → both as off (fail closed).
+   */
+  readonly memoryExtractionAllowed?: MemoryExtractionAllowed;
   /**
    * Spec 2042 §5.11 — called once a row is written, with the discretion state
    * of the turn that produced it: the turn keeps its label set. Errors are
@@ -106,7 +115,12 @@ export class TurnRecordWriter {
           ? { ...entry, ...receivedContributionsField(received) }
           : entry;
       const kept = this.deps.beforeTurnWritten ? await this.deps.beforeTurnWritten(row, discretion) : row;
-      const { turnExternalId, captureDisclosure } = await logger.log(kept);
+      // ADR-0428 — with automatic memory off the turn is the conversation's,
+      // not knowledge: no cross-session recall, never promoted later.
+      const remembered = await settledGate(this.deps.memoryExtractionAllowed)();
+      const { turnExternalId, captureDisclosure } = await logger.log(
+        remembered ? kept : { ...kept, tailOnly: true },
+      );
       this.amendOnVerdict(logger, turnExternalId, what);
       if (captureDisclosure) this.noteDisclosure(turnExternalId, captureDisclosure);
       await this.deps.onTurnWritten?.(turnExternalId, discretion).catch((err: unknown) => {
@@ -209,7 +223,13 @@ export class TurnRecordWriter {
   ): void {
     const extractor = this.deps.factExtractor;
     if (!extractor || turnId === undefined || facts === undefined) return;
-    const extract = (): void => void extractor.extractAndIngest({ turnId, ...facts, entityRefs });
+    const allowed = settledGate(this.deps.memoryExtractionAllowed);
+    // The switch is read when the extraction would start, not when the turn
+    // began: a deferred row may commit after the operator turned it off.
+    const extract = (): void =>
+      void allowed().then(async (ok) => {
+        if (ok) await extractor.extractAndIngest({ turnId, ...facts, entityRefs });
+      });
     // Spec 2042 — facts are learned only from an answer the identity guard kept.
     const gate = currentAnswerRecordGate();
     // Bound to this turn's async context (turn context, execution context of

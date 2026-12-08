@@ -196,6 +196,8 @@ describe('#361 prompt masking — orchestrator pipeline', () => {
       nativeToolRegistry: new NativeToolRegistry(),
       sessionLogger,
       factExtractor: new FactExtractor({ llm: factLlm(factRequests), graph }),
+      // ADR-0428 — the agent's automatic memory switch is on.
+      memoryExtractionAllowed: () => Promise.resolve(true),
       privacyGuard: () => maskingService(),
     });
 
