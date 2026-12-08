@@ -89,7 +89,8 @@ function recorders() {
     logged,
     facts,
     hooks,
-    options: { sessionLogger, factExtractor, turnHookRegistry },
+    // ADR-0428 — the agent's automatic memory switch is on.
+    options: { sessionLogger, factExtractor, turnHookRegistry, memoryExtractionAllowed: () => Promise.resolve(true) },
     afterTurn: () => hooks.filter((h) => h.point === 'onAfterTurn'),
     beforeTurn: () => hooks.filter((h) => h.point === 'onBeforeTurn'),
   };

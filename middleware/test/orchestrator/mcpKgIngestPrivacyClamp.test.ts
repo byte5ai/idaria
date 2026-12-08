@@ -106,6 +106,7 @@ function maskingPrivacyService(): PrivacyGuardService {
 async function ingestOneResult(
   stamps: Array<boolean | undefined> = [],
   toolResult: string = RAW_RESULT,
+  autoMemory = true,
 ): Promise<string[]> {
   const rationales: string[] = [];
   const knowledgeGraph = new Proxy(
@@ -143,6 +144,8 @@ async function ingestOneResult(
     nativeToolRegistry: new NativeToolRegistry(),
     knowledgeGraph,
     privacyGuard: () => privacy,
+    // ADR-0428 — the agent's automatic memory switch.
+    memoryExtractionAllowed: () => Promise.resolve(autoMemory),
   } as OrchestratorOptions);
 
   await orchestrator.runTurn({ userMessage: 'go', userId: 'user-1' });
@@ -197,6 +200,16 @@ describe('MCP → Knowledge-Graph ingestion honours the org privacy clamp', () =
     const rationales = await ingestOneResult([], 'Error: MCP tool "crm" failed: upstream 500');
 
     assert.deepEqual(rationales, []);
+  });
+
+  it('ADR-0428 — with the agent\'s automatic memory off nothing is stored, bypassed or not', async () => {
+    setMcpKgIngestServers([SERVER_ID]);
+    setMcpPrivacyBypassServers([SERVER_ID]);
+    delete process.env[CLAMP];
+
+    assert.deepEqual(await ingestOneResult([], RAW_RESULT, false), []);
+    // Control: the same call with the switch on stores the raw result.
+    assert.deepEqual(await ingestOneResult([], RAW_RESULT, true), [RAW_RESULT]);
   });
 
   it('a server that is not bypassed stores the digest with or without the clamp', async () => {

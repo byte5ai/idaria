@@ -11,7 +11,7 @@
 // shape is defined once on the plugin-api surface and re-exported here rather
 // than restated. A second declaration would drift from the one plugin authors
 // actually compile against.
-import type { SqlPermission } from '@idaria/plugin-api';
+import type { DeclaredAccessScope, SqlPermission } from '@idaria/plugin-api';
 import type { ArchetypeAgentSetting } from '@idaria/orchestrator';
 
 export type { SqlPermission };
@@ -369,6 +369,15 @@ export interface PluginPermissionsSummary {
    * `not_declared`. Loader defaults to `[]`.
    */
   directory_resolve?: DirectoryResolveKey[];
+  /**
+   * ADR 0424 (`permissions.access_scopes`): the access scopes the plugin
+   * declares, read by `parseAccessScopesDeclaration` (`@idaria/plugin-api`).
+   * A declaration grants nothing: the operator binds a scope to people and
+   * groups on the consent surface, and the kernel checks it at routes and
+   * tool calls. Entries that are not valid are dropped at load time with a
+   * warning. Loader defaults to `[]`.
+   */
+  access_scopes?: DeclaredAccessScope[];
   /**
    * ADR-0420 (`permissions.direct_messages`): the channel types on which the
    * plugin asks to let agents write to people of the directory, and the
