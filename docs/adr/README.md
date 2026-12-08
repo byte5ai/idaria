@@ -398,9 +398,9 @@ that date.
 | 0411 | [Plugins run in the kernel process until the Hub opens to third-party publishers](0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md) | Accepted | 2026-12-07 |
 | 0412 | [The Microsoft operator UI stays in the core UI; an instance without Teams offers one "Connect Microsoft Teams" card](0412-microsoft-operator-ui-stays-in-the-core-ui-and-offers-a-connect-teams-card.md) | Accepted | 2026-12-07 |
 | 0414 | [An LLM-free canvas answer is not a recorded turn; only the kernel records turns](0414-an-llm-free-canvas-answer-is-not-a-recorded-turn.md) | Accepted | 2026-12-08 |
-| 0415 | [A plugin tool reads the bound uploads of its turn through a kernel service; the bytes never reach a model](0415-a-plugin-tool-reads-the-bound-uploads-of-its-turn-through-a-kernel-service.md) | Proposed | 2026-12-08 |
-| 0416 | [Plugins resolve directory people through a facade; workflow templates gain value slots](0416-plugins-resolve-directory-people-through-a-facade-and-templates-gain-value-slots.md) | Proposed | 2026-12-08 |
-| 0420 | [An operator process lets an agent write to directory people only on an operator grant](0420-an-operator-process-lets-an-agent-write-to-directory-people-on-an-operator-grant.md) | Proposed | 2026-12-08 |
+| 0415 | [A plugin tool reads the bound uploads of its turn through a kernel service; the bytes never reach a model](0415-a-plugin-tool-reads-the-bound-uploads-of-its-turn-through-a-kernel-service.md) | Accepted | 2026-12-08 |
+| 0416 | [Plugins resolve directory people through a facade; workflow templates gain value slots](0416-plugins-resolve-directory-people-through-a-facade-and-templates-gain-value-slots.md) | Accepted | 2026-12-08 |
+| 0420 | [An operator process lets an agent write to directory people only on an operator grant](0420-an-operator-process-lets-an-agent-write-to-directory-people-on-an-operator-grant.md) | Accepted | 2026-12-08 |
 
 ### The agent model (0012–0022)
 
