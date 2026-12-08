@@ -265,6 +265,31 @@ describe('#2574 attribution', () => {
     assert.deepEqual(a.unattributed.map((r) => [r.name, r.also_prefix_of]), [['plg_acme_foo_bar_mine', ['@acme/foo-bar']]]);
   });
 
+  it('#2682: own migration evidence under a SHORTER prefix of another known id stays attributed', () => {
+    // @acme/foo-bar's plg_acme_foo_bar_mine also starts with @acme/foo's shorter prefix: ADR 0426 D1.
+    const a = attribute([table('plg_acme_foo_bar_mine')], {
+      pluginId: '@acme/foo-bar',
+      ledger: 'plg_acme_foo_bar_migrations',
+      ownNames: new Set(['plg_acme_foo_bar_migrations', 'plg_acme_foo_bar_mine']),
+    });
+    assert.deepEqual(a.relations.map((r) => [r.name, r.evidence]), [['plg_acme_foo_bar_mine', 'migration']]);
+    assert.deepEqual([a.unattributed, a.contested], [[], []]);
+    // An installed shorter-prefix plugin still contests it (ADR 0425 D1, installed_prefix).
+    const b = attribute([table('plg_acme_foo_bar_mine')], {
+      pluginId: '@acme/foo-bar',
+      ledger: 'plg_acme_foo_bar_migrations',
+      ownNames: new Set(['plg_acme_foo_bar_migrations', 'plg_acme_foo_bar_mine']),
+      isInstalled: (id) => id === '@acme/foo',
+    });
+    assert.deepEqual(b.contested.map((r) => [r.name, r.reason, r.claimed_by]), [['plg_acme_foo_bar_mine', 'installed_prefix', ['@acme/foo']]]);
+  });
+
+  it('#2682: own migration evidence under the same folded prefix of another known id is include only', () => {
+    const a = attribute([table('plg_acme_foo_items')], { knownIds: [...known, 'acme-foo'] });
+    assert.deepEqual(a.relations, []);
+    assert.deepEqual(a.unattributed.map((r) => [r.name, r.also_prefix_of]), [['plg_acme_foo_items', ['acme-foo']]]);
+  });
+
   it('a plugin without a package: everything under its prefix is unattributed', () => {
     const a = attributeRelations({
       pluginId: '@acme/foo-old',
