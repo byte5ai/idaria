@@ -2058,7 +2058,10 @@ emittiert** — der Transport ist vollständig.
   (`triggers[].timezone`, IANA, z. B. `Europe/Berlin`): sie wird beim Veröffentlichen
   gespeichert; ohne das Feld bleibt die gespeicherte Zone. Zurück auf UTC nur mit
   `"UTC"`. Fehlercodes: `invalid_cron_timezone`, `conflicting_cron_timezone`
-  (derselbe Ausdruck mit zwei Zonen). Der Poller protokolliert verpasste oder deaktivierte Slots und startet
+  (derselbe Ausdruck mit zwei Zonen). Angenommen werden nur IANA-Namen (`Area/City`,
+  `Etc/*`, `UTC`), keine Offsets oder Kürzel; gespeichert wird die kanonische Form.
+  `timezone` an einem Nicht-Cron-Trigger wird abgelehnt. In Zonen mit Sommerzeit
+  02:00–02:59 meiden (die Stunde fällt einmal im Jahr aus und läuft einmal doppelt). Der Poller protokolliert verpasste oder deaktivierte Slots und startet
   nur im aktuellen Zeitfenster. `POST /emit` liefert deaktivierte Event-Abonnenten
   unter `suppressed` (ADR-0251).
 
