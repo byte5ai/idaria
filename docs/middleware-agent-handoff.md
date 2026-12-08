@@ -3807,8 +3807,12 @@ Nachrichten stehen in `conductor_run_steps.result` (Conductor-Migration
 Übersicht (`result`: `kind`, `mode`, `summary`, `itemCount`, `messageCount`, Fristen);
 `GET /:slug/runs/:runId/items?stepId&status&limit&cursor` liefert die Positionen
 (Standard 200, höchstens 500, `nextCursor`, Reihenfolge `seq` → Positionen →
-Nachrichten; ein Cursor gilt nur für dieselben Filter; `typedResultPage.ts`), 400 für einen
-unbekannten Status, 404 für einen Lauf eines anderen Workflows.
+Nachrichten; `status` nimmt mehrere Werte kommagetrennt und wirkt nur auf Positionen, und
+zwar auf den Eintrag eines Schritts mit dem Status in diesem Schritt, nicht auf den letzten
+Status einer Position über den Lauf (das gruppiert die UI selbst); ein
+Cursor gilt nur für dieselben Filter und hat begrenzte Positionswerte; `typedResultPage.ts`),
+400 für einen unbekannten Status oder Cursor, 404 für einen Lauf eines anderen Workflows.
+Auch `GET /:slug/runs/:runId` liefert einen Lauf nur unter dem Slug seines Workflows.
 `GET /conductors/actions` meldet `outputSchemas`.
 
 **Frist und Purge.** `typedResultRetention.ts` läuft alle 6 h (plus beim Start) und
@@ -3818,7 +3822,11 @@ und Status bleiben, `items[].id` wird zur laufenden Nummer). Der User-Purge (ADR
 `person.email` einer ihrer Adressen entspricht (Konto-Mails, Kanal-Identitäten mit
 Adress-ID; ohne Groß-/Kleinschreibung), samt der Nachrichten an sie (`to`) bzw. zu ihren
 Positionen (`typedResultPurge.ts`); Zähler `workflowPositions` und `workflowMessages` in
-Vorschau und Audit. Das Zurückschreiben gilt nur für eine unveränderte, noch nicht
+Vorschau und Audit (Vorschau und Purge zählen nach derselben Regel). Adressen der Person:
+Konto-Mails, Kanal-Identitäten mit Adress-ID und Verzeichnis-Mail/UPN hinter ihren
+Teams-Identitäten (`DirectoryStore.addressesByObjectIds`, auch deprovisioniert); Adressen
+werden beim Prüfen eines Ergebnisses getrimmt und klein geschrieben. Zeilen, die sich in drei
+Durchgängen immer wieder ändern, meldet die Warnung `workflow_results_skipped`. Das Zurückschreiben gilt nur für eine unveränderte, noch nicht
 bereinigte Zeile, damit ein Purge nie überschreibt, was die Frist schon entfernt hat. Der
 Lauf-Trace liest die Übersicht nur in `GET /:slug/runs/:runId`
 (`stepsForRun(runId, { withResult: true })`), nicht bei den internen Zählungen des
