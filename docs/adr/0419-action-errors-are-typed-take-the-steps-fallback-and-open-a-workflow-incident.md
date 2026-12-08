@@ -86,7 +86,7 @@ Chosen: **E1a**, **E2a**, **E3a**.
 | `action_refused` | the call did not go out or was not allowed (MCP `blocked`, `input_required`; server missing, disabled, not service-delegated, denied by the scan policy; no action registered under the id) | `refused` |
 | `action_tool_error` | the service answered with an error (MCP `tool_error`) | `service` |
 | `action_plugin_error` | a plugin's action threw without naming a cause | `plugin` |
-| `action_result_invalid` | an action's result does not match its declared shape (ADR-0417) | `plugin` |
+| `action_result_invalid` | an action's result does not match its declared shape ([ADR-0417](0417-a-workflow-shows-its-steps-phases-and-typed-action-results.md)) | `plugin` |
 | `start_failed` | a scheduled start failed before a run existed | `workflow` |
 
 - **Typed at the source.** The MCP action throws `McpActionError` with the call's status; an

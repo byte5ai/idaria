@@ -5,7 +5,7 @@ A scheduled or event-driven run that failed (for example a Pleo MCP sign-in that
 showed it and the step's error path never ran, because a throwing action ended the run before
 the engine could route it. Now an action's failure is typed at the source: the MCP action invoker
 throws `McpActionError` with the call's status, a plugin action may throw plugin-api's
-`ConductorActionError` (read by `name` and `code`), and the executor records `action_auth_required`,
+`ConductorActionError` (new in `@idaria/plugin-api` 1.123.0, read by `conductorActionErrorCode`), and the executor records `action_auth_required`,
 `action_unreachable`, `action_refused`, `action_tool_error` or `action_plugin_error` (redacted
 message, `detail.mcpStatus`) instead of `effect_threw`; `runErrorCategory()` derives the class the
 UI shows (`auth`, `unreachable`, `refused`, `service`, `plugin`, …). **Behaviour change, also for
