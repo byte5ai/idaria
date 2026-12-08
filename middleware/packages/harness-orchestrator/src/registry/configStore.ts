@@ -136,6 +136,13 @@ export interface AgentRow {
    */
   readonly autoMemory?: boolean;
   /**
+   * ADR-0433 — may the agent's model read files people send
+   * (`agents.upload_ingest`, migration 0143)? Absent on a DB that predates
+   * 0143. Display only: a turn asks {@link ConfigStore.readUploadIngest} when
+   * its message arrives and records the value.
+   */
+  readonly uploadIngest?: UploadIngest;
+  /**
    * #1033 — the agent's model policy (`agents.model_policy`, migration 0059),
    * narrowed deny-default by {@link parseModelPolicy}: absent column or an
    * unrecognised shape both read as `{primary: auto, fallback: none}`, which
@@ -317,6 +324,8 @@ export interface AgentPatch {
   readonly fastLane?: boolean;
   /** #2582 / ADR-0428 — same COALESCE contract: absent leaves the switch. */
   readonly autoMemory?: boolean;
+  /** ADR-0433 — same COALESCE contract: absent leaves the setting. */
+  readonly uploadIngest?: UploadIngest;
   /** #1033 — validated by the caller ({@link validateModelPolicy}); absent leaves it. */
   readonly modelPolicy?: ModelPolicy;
 }
@@ -337,6 +346,11 @@ export interface ChannelBindingInput {
  * `expected_revision`, each with its own counter (`agents.config_revisions`,
  * migration 0121). `identity` keeps its own revision (ADR-0216).
  */
+/** ADR-0433 — may the agent's model read files people send? */
+export const UPLOAD_INGEST_VALUES = ['on', 'off'] as const;
+export type UploadIngest = (typeof UPLOAD_INGEST_VALUES)[number];
+export const isUploadIngest = (value: unknown): value is UploadIngest => value === 'on' || value === 'off';
+
 export const AGENT_CONFIG_RESOURCES = [
   'plugins',
   'bindings',
@@ -345,6 +359,8 @@ export const AGENT_CONFIG_RESOURCES = [
   'fast_lane',
   // ADR-0428 — `PUT /:slug/auto-memory`.
   'auto_memory',
+  // ADR-0433 — `PUT /:slug/upload-ingest`.
+  'upload_ingest',
   'agent_to_agent',
   'availability',
   // ADR-0377 — `PUT /:slug/area`.
@@ -533,6 +549,8 @@ interface AgentDbRow {
   fast_lane?: boolean | null;
   /** #2582 — `agents.auto_memory`; absent on a DB that predates 0145. */
   auto_memory?: boolean | null;
+  /** ADR-0433 — `agents.upload_ingest`; absent on a DB that predates 0143. */
+  upload_ingest?: string | null;
   /** #1033 — `agents.model_policy`; absent on a DB that predates 0059. */
   model_policy?: unknown;
   /** #1033 — `agent_identities.composed_prompts`, joined by the read queries. */
@@ -654,6 +672,7 @@ function mapAgent(row: AgentDbRow): AgentRow {
     agentToAgent: parseAgentToAgentMode(row.agent_to_agent),
     fastLane: row.fast_lane !== false,
     ...(typeof row.auto_memory === 'boolean' ? { autoMemory: row.auto_memory } : {}),
+    ...(isUploadIngest(row.upload_ingest) ? { uploadIngest: row.upload_ingest } : {}),
     modelPolicy: parseModelPolicy(row.model_policy),
     ...(row.identity_composed_prompts && typeof row.identity_composed_prompts === 'object'
       ? {
@@ -780,6 +799,21 @@ export class ConfigStore {
    * `undefined` when there is no live agent row or the column holds no
    * boolean; a failing query rejects. The caller treats both as "off".
    */
+  /**
+   * ADR-0433 — the live value of `agents.upload_ingest` for one agent, read
+   * when a turn's message arrives. `undefined` when there is no live agent
+   * row or the column holds no known value; a failing query rejects. The
+   * caller treats both as `off` (the file does not reach the model).
+   */
+  async readUploadIngest(slug: string): Promise<UploadIngest | undefined> {
+    const { rows } = await this.pool.query<{ upload_ingest: unknown }>(
+      `SELECT a.upload_ingest FROM agents a WHERE ${liveAgentRow('a')} AND a.slug = $1`,
+      [slug],
+    );
+    const value = rows[0]?.upload_ingest;
+    return isUploadIngest(value) ? value : undefined;
+  }
+
   async readAutoMemory(slug: string): Promise<boolean | undefined> {
     const { rows } = await this.pool.query<{ auto_memory: unknown }>(
       `SELECT a.auto_memory FROM agents a WHERE ${liveAgentRow('a')} AND a.slug = $1`,
@@ -856,6 +890,7 @@ export class ConfigStore {
          model_policy    = COALESCE($10::jsonb, model_policy),
          fast_lane       = COALESCE($11, fast_lane),
          auto_memory     = COALESCE($12, auto_memory),
+         upload_ingest   = COALESCE($13, upload_ingest),
          updated_at      = now()
        WHERE id = $1
        RETURNING *`,
@@ -872,6 +907,7 @@ export class ConfigStore {
         patch.modelPolicy ? JSON.stringify(patch.modelPolicy) : null,
         patch.fastLane ?? null,
         patch.autoMemory ?? null,
+        patch.uploadIngest ?? null,
       ],
     );
     const row = rows[0];

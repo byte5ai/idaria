@@ -55,6 +55,8 @@ export type AuditAction =
   | 'agent.fast_lane_change'
   // ADR-0428 — the per-agent automatic memory switch.
   | 'agent.auto_memory_change'
+  // ADR-0433 — may the agent's model read files people send.
+  | 'agent.upload_ingest_change'
   | 'agent.area_change'
   // ADR-0384 — a team member added or removed (once per agent of the edge).
   | 'agent.team_change'

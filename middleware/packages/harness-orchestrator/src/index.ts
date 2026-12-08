@@ -305,6 +305,8 @@ export type {
 export {
   AGENT_CONFIG_RESOURCES,
   AGENT_SLUG_RE,
+  isUploadIngest,
+  UPLOAD_INGEST_VALUES,
   AgentConfigRevisionConflictError,
   claimConfigRevisionWith,
   ConfigStore,
@@ -314,6 +316,7 @@ export {
 } from './registry/configStore.js';
 export type {
   AgentConfigResource,
+  UploadIngest,
   ConfigRevisionQueryable,
   AgentInput,
   AgentPatch,
