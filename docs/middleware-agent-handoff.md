@@ -7910,6 +7910,23 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 
 ## 13. Offene Roadmap
 
+- **Betreiberprozesse schreiben Kollegen an (ADR 0415, 0416, 0420) — Verträge stehen, Umsetzung
+  offen:** `@idaria/plugin-api` 1.122.0 enthält nur die Typen; kein Kernel veröffentlicht die
+  Dienste. Offen: (1) `operatorDirectSend@1` (ADR 0420): Dienst mit Reservierung vor dem Senden,
+  Freigabe `permissions.direct_messages` mit Policy auf der Consent-Fläche, Tabelle
+  `operator_direct_sends`, Policy-Editor und Sendeliste in `idaria-admin`. (2)
+  `directoryPeople@1` (ADR 0416): Fassade über `directory_people` nach ADR 0408 (`resolveByEmail`
+  mit UPN-Ersatz und Tageskontingent, `currentTurnPerson`), Erklärung `permissions.directory`.
+  (3) `turnUploads@1` (ADR 0415): Absender, tragende Nachricht und Freigabe an
+  `attachment_bindings`, Sweep, `NativeToolCallContext.replyToMessageId` füllen, Erklärung
+  `permissions.turn_uploads`, Hinweis „liest Dateien, die Personen diesem Agenten schicken“ im
+  Zuweisungsdialog; dazu ein eigenes ADR für den Schalter „Uploads nicht ans Modell“ pro Agent.
+  (4) Wert-Slots für Vorlagen (ADR 0416, `conductor-core/src/templateValueSlots.ts`): `values`
+  in `TemplateSlots`/`TemplateSlotMapping`, Substitution, `checkTemplateManifest`, Formular; bis
+  dahin erklärt kein Manifest Wert-Slots. (5) Boilerplate-Checkliste
+  (`middleware/assets/boilerplate/{integration,tool}/CLAUDE.md`): Empfänger und Text eines
+  Direktversands nie aus Modell- oder Agent-Schritt-Ausgaben; Upload-Bytes nie in Tool-Ergebnis,
+  Log, Laufkontext oder Memory.
 - **Canvas-Publish als Grant (ADR 0413) — Reste:** (1) Plugin-Seite in `byte5ai/idaria-ui-support`:
   `@idaria/canvas-publish` 0.1.0 und `@idaria/ui-orchestrator` 0.7.0 (eigener PR; Merge dort
   publiziert auf den Hub). (2) Mit dem nächsten plugin-api-Major `ctx.tools.register` eines

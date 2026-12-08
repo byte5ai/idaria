@@ -25,3 +25,21 @@ export {
 // #1709 — the run-context token grammar, shared with the kernel's renderer so the
 // authoring check and the runtime substitution can never disagree about what a token is.
 export { isTemplateExpression, runTokenMatcher } from './runTokens.js';
+// ADR 0416 — value slots of a template (duration, schedule, number, choice, person): the
+// declaration and mapping contract; substitution follows with the implementation.
+export {
+  DIRECTORY_PERSON_PREFIX,
+  VALUE_SLOT_FIELDS,
+  VALUE_SLOT_PREFIX,
+  type TemplateChoiceSlot,
+  type TemplateDurationSlot,
+  type TemplateNumberSlot,
+  type TemplatePersonSlot,
+  type TemplateScheduleSlot,
+  type TemplateScheduleValue,
+  type TemplateSlotValue,
+  type TemplateValueSlot,
+  type TemplateValueSlotMapping,
+  type TemplateValueSlotProblem,
+  type TemplateValueSlotType,
+} from './templateValueSlots.js';
