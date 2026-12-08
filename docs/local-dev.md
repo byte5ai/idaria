@@ -321,6 +321,13 @@ Beide sind `standard`-Agenten; die Team-Kante `vertrieb → chancenbert` ist die
 (`PUT …/agents/vertrieb/team/members/chancenbert`). Odoo ist die Quelle der Wahrheit, das Memory
 hält höchstens Verweise.
 
+Zusätzlich schreibt das Skript für dieses Paar `PUT …/agents/vertrieb/consultation/grants/chancenbert`
+mit `{"maxCallsPerTurn": 1}` (nach dem Aufräumen alter Freigaben, damit sie nicht wieder gelöscht wird;
+das Management-Szenario schreibt keine). Begründung (ADR 0421 Regel 4): die Leitung darf Chancenbert
+pro Turn nur einmal fragen, damit aus einer Schreibanfrage keine Kette von Vorschau-Rückfragen wird.
+Die Zeile steht in der `[api]`-Ausgabe und gehört in die Azure-Klickanleitung. Im Web-Chat schreibt man
+direkt mit Chancenbert; über den Lead (Vertrieb) läuft das Schreiben nur in Teams.
+
 **CRM-Verbindung.** Das Skript trägt nur die CRM-Felder von `@idaria/integration-odoo` ein
 (`odoo_crm_url`, `_db`, `_login`, `_api_key`, `_writes_enabled`, `_write_hosts`) aus
 `IDARIA_DEV_ODOO_CRM_URL/_DB/_LOGIN/_API_KEY`. Die Werte kommen aus der Shell oder aus

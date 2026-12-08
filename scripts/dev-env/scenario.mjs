@@ -193,6 +193,10 @@ const SALES = {
     },
   ],
   team: { lead: 'vertrieb', members: ['chancenbert'] },
+  // ADR 0421 rule 4: the lead may ask Chancenbert at most once per turn, so a
+  // write request cannot fan out into several preview/ask rounds. Written after
+  // removeExplicitConsultation, which would otherwise take it back (same edge).
+  consultationGrants: [{ from: 'vertrieb', to: 'chancenbert', body: { maxCallsPerTurn: 1 } }],
 };
 
 const SALES_MODE = process.argv.includes('--sales');
@@ -359,6 +363,15 @@ async function removeExplicitConsultation(k, raw, team) {
   }
 }
 
+// Explicit grants a scenario keeps on purpose (SCENARIO.consultationGrants). The
+// management scenario declares none, so for it this writes nothing.
+async function writeConsultationGrants(k, grants = []) {
+  for (const { from, to, body } of grants) {
+    await k.put(agentPath(from, `/consultation/grants/${enc(to)}`), body);
+    log(`consultation grant ${from} → ${to}: ${JSON.stringify(body)}`);
+  }
+}
+
 async function ensureTeam(k, raw, team) {
   const path = agentPath(team.lead, '/team');
   try {
@@ -465,6 +478,7 @@ async function main() {
     }
   }
   await removeExplicitConsultation(k, raw, SCENARIO.team);
+  await writeConsultationGrants(k, SCENARIO.consultationGrants);
   const hasTeam = await ensureTeam(k, raw, SCENARIO.team);
   if (withTeams) await startTeamsIdentities(k);
 

@@ -15,7 +15,7 @@ const SECRET = 'crm-secret-key-0123456789';
 const MAIN_URL = 'https://odoo.example.com';
 const CRM_URL = 'http://host.docker.internal:8069';
 
-function mockKernel({ connectorVersion = '0.9.0', crmInstalled = true, catalogCrm = true } = {}) {
+function mockKernel({ connectorVersion = '0.9.0', crmInstalled = true, catalogCrm = true, staleGrant = false } = {}) {
   const requests = [];
   const installed = [
     { id: '@idaria/integration-odoo', installed_version: connectorVersion },
@@ -47,7 +47,10 @@ function mockKernel({ connectorVersion = '0.9.0', crmInstalled = true, catalogCr
       if (path === '/api/v1/operator/agents' && req.method === 'GET') return json(200, { items: [] });
       if (path === '/api/v1/operator/agents' && req.method === 'POST') return json(201, {});
       if (path.endsWith('/identity') && req.method === 'GET') return json(200, { identity: { revision: 1, avatar: 'x' } });
-      if (path.endsWith('/consultation') && req.method === 'GET') return json(200, { consultable: false, mayConsult: false, consults: [] });
+      if (path.endsWith('/consultation') && req.method === 'GET') {
+        const stale = staleGrant && path.includes('/vertrieb/') ? [{ from: 'vertrieb', to: 'chancenbert' }] : [];
+        return json(200, { consultable: false, mayConsult: false, consults: stale });
+      }
       if (path.endsWith('/team') && req.method === 'GET') return json(200, { members: [] });
       return json(200, {});
     });
@@ -182,4 +185,25 @@ test('the management scenario does not take the sales switches', async () => {
   kernel.server.close();
   assert.equal(code, 1);
   assert.match(out, /belong to --sales/);
+});
+
+const GRANT_PATH = '/api/v1/operator/agents/vertrieb/consultation/grants/chancenbert';
+
+test('writes the call limit grant vertrieb → chancenbert after the cleanup (ADR 0421 rule 4)', async () => {
+  const kernel = await mockKernel({ staleGrant: true });
+  const { code, out } = await run(['--sales'], { kernel });
+  kernel.server.close();
+  assert.equal(code, 0, out);
+  const onGrant = kernel.requests.filter((r) => r.path === GRANT_PATH);
+  assert.deepEqual(onGrant.map((r) => r.method), ['DELETE', 'PUT'], 'cleanup removes the stale grant first, the limit is written last');
+  assert.deepEqual(onGrant[1].body, { maxCallsPerTurn: 1 });
+  assert.match(out, /\[api\] \d+ PUT \/api\/v1\/operator\/agents\/vertrieb\/consultation\/grants\/chancenbert/);
+});
+
+test('the management scenario writes no consultation grant', async () => {
+  const kernel = await mockKernel({ staleGrant: true });
+  const { code, out } = await run([], { kernel });
+  kernel.server.close();
+  assert.equal(code, 0, out);
+  assert.deepEqual(kernel.requests.filter((r) => r.path.includes('/consultation/grants/') && r.method === 'PUT'), []);
 });
