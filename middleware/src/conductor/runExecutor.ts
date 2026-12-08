@@ -180,7 +180,6 @@ export class ConductorRunExecutor {
     payload: JsonObject;
     triggerKind?: TriggerKind;
     triggerSource?: JsonValue | null;
-    isDryRun?: boolean;
     awaitCompletion?: boolean;
   }): Promise<ConductorRun> {
     // #1702 — the initial context is caller-supplied, but the executor-owned keys
@@ -206,7 +205,6 @@ export class ConductorRunExecutor {
       context: payload,
       triggerKind: input.triggerKind ?? 'manual',
       triggerSource: input.triggerSource ?? null,
-      isDryRun: input.isDryRun ?? false,
       claimedBy: lease,
     });
 
@@ -242,16 +240,12 @@ export class ConductorRunExecutor {
     // The workflow behind the run's version — a `say` step's floor is checked
     // against it. Same tolerance as above: an unreadable version yields null,
     // and the say service then finds no matching attachment and stays silent
-    // rather than posting on an unproven authority.
-    // A dry run rehearses; it must not speak into a live conversation. Leaving
-    // the workflow id off is how that is enforced — the say service refuses a
-    // turn that belongs to no workflow.
-    const workflowId = run.isDryRun
-      ? null
-      : await this.workflowStore
-          .getVersion(run.workflowVersionId)
-          .then((v) => v?.workflowId ?? null)
-          .catch(() => null);
+    // rather than posting on an unproven authority. (A preview never reaches
+    // here: it stores no run and runs agent steps as tool-less turns, ADR 0043.)
+    const workflowId = await this.workflowStore
+      .getVersion(run.workflowVersionId)
+      .then((v) => v?.workflowId ?? null)
+      .catch(() => null);
     return {
       ...(run.triggerKind ? { triggerKind: run.triggerKind } : {}),
       ...(typeof eventId === 'string' && eventId !== ''
@@ -532,7 +526,6 @@ export class ConductorRunExecutor {
     // webhook consumer watching for run end must not wait forever on a run an
     // operator killed.
     if (
-      !run.isDryRun &&
       (run.status === 'completed' || run.status === 'failed' || run.status === 'cancelled')
     ) {
       try {
