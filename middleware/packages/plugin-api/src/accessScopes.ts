@@ -24,8 +24,8 @@
  * {@link requireRouteScope} throws and a plugin that guards on
  * `ctx.accessScopes` registers nothing. A plugin that uses scopes also raises
  * the floor of `compat.core` to the plugin-api version of the first kernel
- * that enforces them (a later minor than 1.124.0, whose kernel refuses every
- * scoped registration).
+ * that publishes `ctx.accessScopes` (a later minor than 1.124.0, whose kernel
+ * refuses every scoped registration).
  *
  * A scope protects against callers, not against plugin code: a plugin runs in
  * the kernel process (ADR 0411).
@@ -458,12 +458,15 @@ export type TurnScopeCheck =
 
 /**
  * `ctx.accessScopes` — the kernel's answers about this plugin's own scopes.
- * Present iff the kernel knows access scopes and the installed manifest
- * declares at least one. The kernel hands it out as a facade with exactly
- * these members (ADR 0408); it takes and returns plain data and never throws.
+ * Present iff the kernel enforces access scopes in full, at routes and at
+ * tools, and the installed manifest declares at least one. The kernel hands
+ * it out as a facade with exactly these members (ADR 0408); it takes and
+ * returns plain data and never throws.
  *
- * Its presence is the feature test: a plugin registers a scoped route or tool
- * only when it is there, and otherwise registers nothing for that data.
+ * Its presence is the one feature test: a plugin registers a scoped route or
+ * tool only when it is there, and otherwise registers nothing for that data.
+ * A kernel that enforces only the route check publishes no accessor, so both
+ * methods answer for a kernel that enforces both.
  */
 export interface AccessScopesAccessor {
   /**

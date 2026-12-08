@@ -39,7 +39,8 @@ served unchecked.
   whose `scopeId` and `refusal` are not enumerable).
 - `PluginContext.accessScopes?` (`AccessScopesAccessor`: `routeCallerHolds`,
   `turnAudienceHolds`, with `RouteScopeCheck`, `TurnScopeCheck`, `AccessScopeRefusalReason`): a
-  facade in the sense of ADR 0408. Its presence is the feature test for scoped registrations.
+  facade in the sense of ADR 0408. Its presence is the one feature test for scoped
+  registrations: a kernel publishes it only once it enforces scopes at routes and at tools.
   `turnAudienceHolds` answers `held` with `by: 'readers'`, `held` with `by: 'originator'` and
   the `UnattendedRunKind` for an unattended run, or `refused` with a reason (`unattributed`,
   `no_originator`, `not_held`, `unavailable`, …).

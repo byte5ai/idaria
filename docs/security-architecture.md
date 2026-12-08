@@ -2083,9 +2083,11 @@ own change.
 - **Results keep their scope.** What a scoped tool returned carries the scope as a discretion
   label (ADR-0019) into every store derived from it (memory, history, summaries, process
   memory, knowledge-graph capture, workflow run state, canvas sources, routine delivery
-  context, turn records), and every later egress is checked: recipients hold the scope, another
-  system only with a declared readership that holds it, recipients that cannot be enumerated
-  are a refusal. A label whose scope is no longer declared is kept and admits administrators
+  context, turn records), and every later egress is checked: recipients hold the scope;
+  recipients that cannot be enumerated are a refusal; a tool call that leaves the kernel in a
+  turn or run holding the label, reads included, passes only into a scoped tool of the
+  declaring plugin (its own backend, its own labels) or into a system whose declared readership
+  holds the scope. Delivery to people goes through the kernel's send services. A label whose scope is no longer declared is kept and admits administrators
   only. Outside the kernel's reach: the
   channel's own message history, and administrators, who hold every scope.
 - **Not a boundary against plugin code.** A plugin runs in the kernel process (ADR-0411) and

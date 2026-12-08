@@ -297,10 +297,22 @@ At every later egress the kernel asks again, as it does for a field classificati
 - an answer or a post to people, a message or mail a tool sends, a card: every recipient holds
   the scope (points 3 and 4);
 - a contribution to another agent: the readers that agent answers to hold it;
-- a call that carries it out to another system: only where the readership the operator
-  declared for that system holds it (the rule of ADR-0019 for restricted data); a system with
-  no declared readership gets none. The tools of the plugin that declared the scope are not
-  another system.
+- a tool call that leaves the kernel (to a plugin's backend, an MCP server, the network), in
+  a turn or run whose label set holds the scope: an egress whatever the tool does, because a
+  read sends its input out as a write sends its payload. The label set is the turn's
+  (ADR-0019); the kernel does not search the input for the data. Such a call passes in two
+  cases only:
+  - *back into the scope's own system:* the tool belongs to the plugin that declared the scope
+    and is itself registered with an access scope. By that registration the plugin states that
+    the tool works inside its own backend. This covers that plugin's own labels and no others.
+  - *a system with a declared readership:* the operator declared who reads that system, and
+    those readers hold the scope (the rule of ADR-0019 for restricted data). A system with no
+    declaration gets none.
+
+  Neither case covers delivery to people. A tool that sends to a person or an address, the
+  declaring plugin's own included, sends through the kernel's send services, where the
+  recipients are checked as in the first bullet. A scoped tool does not deliver by means of its
+  own; a handler that does is plugin code ignoring its declaration (the limit of ADR-0411).
 
 Recipients the kernel cannot enumerate are a refusal. An egress that fails is refused whole or
 built again from what its recipients may see, never trimmed afterwards. The one egress not
@@ -324,21 +336,24 @@ What this does not reach:
 An option the kernel ignored would leave a route or a tool open while its plugin believes it
 restricted. Three things prevent that:
 
-- `ctx.accessScopes` exists only on a kernel that enforces scopes, for a plugin that declares
-  one. A plugin registers a scoped route or tool only when it is present.
+- `ctx.accessScopes` exists only on a kernel that enforces all of points 6 to 10, routes and
+  tools alike, for a plugin that declares a scope. A plugin registers a scoped route or tool
+  only when it is present. There is one feature test, not one per part.
 - `requireRouteScope` and `routeScopeGuard` refuse when the host stated no caller.
 - `compat.core` is a range over plugin-api versions
   ([ADR-0049](0049-plugin-api-semver-snapshot-and-compat-core.md),
   [ADR-0405](0405-sdk-packages-are-published-to-npm-plugins-run-against-the-hosts-copy.md)). A
   plugin that uses scopes raises its floor to the plugin-api version of the first kernel that
-  enforces them, a later minor than 1.124.0.
+  publishes `ctx.accessScopes`, a later minor than 1.124.0.
 
 The contract (plugin-api 1.124.0) lands before the enforcement, and the enforcement lands in
-parts: routes first, tools after. A kernel that has the types and not the check for one of
-them refuses the registration that names a scope for it, so the activation fails where an
-operator sees it (`platform/accessScopeRegistration.ts`); `ctx.accessScopes` appears with the
-first part it can answer for. A floor of `>=1.124.0` is therefore safe as well: a plugin does
-not activate where its scoped route or tool would go unchecked.
+parts: routes first, tools after. A kernel refuses the registration whose check it does not
+have yet, so the activation fails where an operator sees it
+(`platform/accessScopeRegistration.ts`). A kernel with the route check and without the tool
+check therefore enforces a scoped route, still refuses a scoped tool, and publishes no
+`ctx.accessScopes`: a plugin that follows the feature test registers neither there. A floor of
+`>=1.124.0` is safe as well: a plugin does not activate where its scoped route or tool would
+go unchecked.
 
 ### 12. Audit and logs
 
@@ -397,8 +412,11 @@ boundary.
   without a check of the readers there. A holder who schedules a report into a mixed
   conversation has disclosed it there; the scope does not stop a holder, and the kernel records
   the run. Every other way out of the run is checked.
-- 🔴 **Bad:** A scoped result does not leave to another system through a write tool unless the
-  operator declared that system's readership and it holds the scope.
+- 🔴 **Bad:** Once a turn or run holds a scoped result, it can call out of the kernel only
+  into scoped tools of the declaring plugin and into systems whose declared readership holds
+  the scope. A web search or another plugin's lookup in the same turn is refused, because its
+  input could carry the data out. Agents will have to be told to look things up in a different
+  order, or in a separate turn.
 - 🔴 **Bad (accepted):** A scope protects against callers, not against plugin code. A plugin
   runs in the kernel process
   ([ADR-0411](0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md)),

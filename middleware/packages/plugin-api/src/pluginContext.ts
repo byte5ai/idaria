@@ -224,12 +224,15 @@ export interface PluginContext {
   readonly operatorAuth?: OperatorAuthAccessor;
 
   /** ADR 0424 — the kernel's answers about this plugin's own access scopes
-   *  (`permissions.access_scopes`). Present iff the kernel knows access scopes
-   *  AND the installed manifest declares at least one. Its presence is the
-   *  feature test: register a route with `scope` or a tool with `accessScope`
-   *  only when it is there, and register nothing for that data otherwise — a
-   *  kernel that does not know the options ignores them and would serve the
-   *  route or run the tool unchecked. Guard with `if (ctx.accessScopes)`. */
+   *  (`permissions.access_scopes`). Present iff the kernel enforces access
+   *  scopes in full, at routes and at tools, AND the installed manifest
+   *  declares at least one. Its presence is the one feature test: register a
+   *  route with `scope` or a tool with `accessScope` only when it is there,
+   *  and register nothing for that data otherwise. A kernel that does not
+   *  know the options ignores them and would serve the route or run the tool
+   *  unchecked; a kernel that enforces only a part refuses the registration
+   *  it cannot check, and publishes no accessor. Guard with
+   *  `if (ctx.accessScopes)`. */
   readonly accessScopes?: AccessScopesAccessor;
 
   /** Report an operator-facing action status (e.g. "not connected yet"). The
@@ -1041,6 +1044,14 @@ export interface ToolRegistrationOptions {
    * called. What the tool returned keeps the scope as a discretion label and
    * is checked again where an agent brings it up later (ADR 0019).
    *
+   * Registering a tool with a scope is also a statement about the tool: it
+   * works inside the plugin's own backend. That is why the kernel lets it be
+   * called in a turn that already holds scoped data of this plugin, where a
+   * call to any other system is refused. A scoped tool therefore never
+   * delivers what it receives to a person or an address by its own means
+   * (its own mail, webhook or post). To send, use the kernel's send services;
+   * they check the recipients.
+   *
    * The registration throws for an id the installed manifest does not
    * declare. It rides the options bag for the reason `writeCapabilities`
    * does. A kernel that does not know the option ignores it: register a
@@ -1184,7 +1195,7 @@ export interface RouteRegisterOptions {
    * A kernel that does not know the option ignores it. Register a scoped
    * route only when `ctx.accessScopes` is present, and raise the floor of
    * `compat.core` to the plugin-api version of the first kernel that
-   * enforces scopes (a later minor than 1.124.0).
+   * publishes it (a later minor than 1.124.0).
    */
   readonly scope?: string;
 }

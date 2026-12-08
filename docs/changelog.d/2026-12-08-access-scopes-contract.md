@@ -29,8 +29,10 @@ own pull request.
   kernel calls the handler of a scoped tool from one function at the registry, so the model's
   tool loop, `ctx.tools.invoke`, the tool servers, workflow steps and helpers are all covered.
   What the tool returned carries the scope as a discretion label (ADR 0019) into every store
-  derived from it, and every later egress is checked again: to people, to another agent, out
-  to another system. Not reached: the channel's own message history, and administrators.
+  derived from it, and every later egress is checked again: to people, to another agent, and
+  every tool call that leaves the kernel in a turn that holds the label. Such a call passes
+  only into scoped tools of the declaring plugin or into a system whose declared readership
+  holds the scope. Not reached: the channel's own message history, and administrators.
 - **Closed until enforced:** this kernel refuses a route or tool registration that names a
   scope (`platform/accessScopeRegistration.ts`) and publishes no `ctx.accessScopes`, so a
   plugin written against the new types is never served unchecked.
