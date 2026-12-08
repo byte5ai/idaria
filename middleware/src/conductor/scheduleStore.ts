@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
-import type { WorkflowGraph } from '@idaria/conductor-core';
+import { canonicalTimeZone, type WorkflowGraph } from '@idaria/conductor-core';
 
 import { isValidCron } from '../scheduler/cron.js';
 
@@ -67,7 +67,8 @@ export class ConductorScheduleStore {
     for (const t of graph.triggers ?? []) {
       if (t.kind !== 'cron' || typeof t.cron !== 'string' || !isValidCron(t.cron)) continue;
       const cron = t.cron.trim();
-      zones.set(cron, t.timezone ?? zones.get(cron) ?? null);
+      const zone = t.timezone === undefined ? undefined : canonicalTimeZone(t.timezone);
+      zones.set(cron, zone ?? zones.get(cron) ?? null);
     }
     const crons = [...zones.keys()];
     await client.query(

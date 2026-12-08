@@ -249,9 +249,40 @@ describe('validate: cron time zones', () => {
   });
 
   it('rejects an unknown or empty zone', () => {
-    for (const timezone of ['Europe/Atlantis', '  ']) {
+    for (const timezone of ['Europe/Atlantis', '  ', '+01:00', 'EST', 'CET']) {
       expect(codes(graph({ id: 't1', kind: 'cron', cron, timezone }))).toEqual(['invalid_cron_timezone']);
     }
+  });
+
+  it('accepts UTC and Etc zones', () => {
+    for (const timezone of ['UTC', 'utc', 'Etc/UTC', 'Etc/GMT+1']) {
+      expect(codes(graph({ id: 't1', kind: 'cron', cron, timezone }))).toEqual([]);
+    }
+  });
+
+  it('treats aliases and other spellings of one zone as the same zone', () => {
+    for (const other of ['europe/berlin', 'Europe/Berlin']) {
+      expect(
+        codes(
+          graph(
+            { id: 't1', kind: 'cron', cron, timezone: 'Europe/Berlin' },
+            { id: 't2', kind: 'cron', cron, timezone: other },
+          ),
+        ),
+      ).toEqual([]);
+    }
+    expect(
+      codes(
+        graph(
+          { id: 't1', kind: 'cron', cron, timezone: 'Europe/Kiev' },
+          { id: 't2', kind: 'cron', cron, timezone: 'Europe/Kyiv' },
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('rejects a zone on a trigger that is not a cron', () => {
+    expect(codes(graph({ id: 't1', kind: 'manual', timezone: 'Europe/Berlin' }))).toEqual(['invalid_cron_timezone']);
   });
 
   it('rejects one expression with two zones', () => {

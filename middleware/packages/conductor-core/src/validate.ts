@@ -329,17 +329,22 @@ export function validate(graph: WorkflowGraph, knownRefs?: KnownRefs): Validatio
   const zoneByCron = new Map<string, string>();
   for (const tr of graph.triggers ?? []) {
     if (tr.timezone === undefined) continue;
-    if (!isKnownTimeZone(tr.timezone)) {
-      errors.push({ code: 'invalid_cron_timezone', message: `trigger '${tr.id}' has unknown time zone '${tr.timezone}' (expected an IANA name such as 'Europe/Berlin')`, nodeIds: [tr.id] });
+    if (tr.kind !== 'cron') {
+      errors.push({ code: 'invalid_cron_timezone', message: `${tr.kind} trigger '${tr.id}' carries a time zone, which only a cron trigger can use`, nodeIds: [tr.id] });
       continue;
     }
-    if (tr.kind !== 'cron' || !tr.cron) continue;
+    const zone = canonicalTimeZone(tr.timezone);
+    if (zone === undefined) {
+      errors.push({ code: 'invalid_cron_timezone', message: `trigger '${tr.id}' has unknown time zone '${tr.timezone}' (expected an IANA name such as 'Europe/Berlin' or 'UTC')`, nodeIds: [tr.id] });
+      continue;
+    }
+    if (!tr.cron) continue;
     const cron = tr.cron.trim();
     const seen = zoneByCron.get(cron);
-    if (seen !== undefined && seen !== tr.timezone) {
-      errors.push({ code: 'conflicting_cron_timezone', message: `trigger '${tr.id}' repeats cron '${cron}' with another time zone ('${seen}' and '${tr.timezone}')`, nodeIds: [tr.id] });
+    if (seen !== undefined && seen !== zone) {
+      errors.push({ code: 'conflicting_cron_timezone', message: `trigger '${tr.id}' repeats cron '${cron}' with another time zone ('${seen}' and '${zone}')`, nodeIds: [tr.id] });
     }
-    zoneByCron.set(cron, tr.timezone);
+    zoneByCron.set(cron, zone);
   }
 
   // 6. reachability (only meaningful when entry resolves)
@@ -365,12 +370,18 @@ export function validate(graph: WorkflowGraph, knownRefs?: KnownRefs): Validatio
   };
 }
 
-function isKnownTimeZone(timeZone: string): boolean {
-  if (timeZone.trim() === '') return false;
+/**
+ * The canonical IANA name of `timeZone`, or undefined for an unknown name, a UTC offset
+ * ('+01:00') or an abbreviation ('EST', 'CET'). Only `Area/City`, `Etc/*` and `UTC` pass.
+ *
+ * Deliberately not `isValidTimeZone` from the kernel's `scheduler/zonedCron.ts`: this
+ * package is pure and imports nothing from the kernel (ADR 0131).
+ */
+export function canonicalTimeZone(timeZone: string): string | undefined {
+  if (!timeZone.includes('/') && timeZone.toUpperCase() !== 'UTC') return undefined;
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone });
-    return true;
+    return new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone;
   } catch {
-    return false;
+    return undefined;
   }
 }
