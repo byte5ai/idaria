@@ -221,6 +221,12 @@ export type AuditAction =
   // (`privacy-field:<tool>:<scope>/<path>`), `after` only the number of
   // values shown. Never a value.
   | 'privacy.field_preview'
+  // ADR 0430 — an admin released a field the classifier rates personal
+  // with an explicit override (`POST /:id/decision`, `override: true`).
+  // `before` carries the shown status and the reason codes it overrode,
+  // `after` the decision, basis `operator_override` and the setting.
+  // Never a field value.
+  | 'privacy.field_override'
   // Field classification auto-approval — the recompute (actor
   // `system:auto-classifier`, `systemAuditActor`) wrote one field's scoped
   // `non_personal_fields` entry itself (`field_auto_approve`, `after`:

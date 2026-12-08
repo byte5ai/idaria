@@ -92,6 +92,14 @@ export const SYSTEM_DECISION_ACTIONS = ['auto_approve', 'auto_revoke'] as const;
 export type SystemDecisionAction = (typeof SYSTEM_DECISION_ACTIONS)[number];
 /** Every decision a candidate can carry. */
 export type DecisionAction = AdminDecisionAction | SystemDecisionAction;
+/**
+ * ADR 0430 — where a `confirm` came from, when it is not a plain admin
+ * confirm: the admin took over a plugin's declaration (`plugin_declared`,
+ * `POST /declared/:pluginId/accept`), or released a field the classifier
+ * rates personal with an explicit override (`operator_override`).
+ */
+export const DECISION_BASES = ['plugin_declared', 'operator_override'] as const;
+export type DecisionBasis = (typeof DECISION_BASES)[number];
 
 /** Minimum schema-verdict confidence for a suggestion. */
 export const HAIKU_SUGGEST_MIN_CONFIDENCE = 0.8;
@@ -127,7 +135,16 @@ export type FieldReason =
       readonly confidence?: number;
     }
   /** The recompute took its auto-approval back; the reasons after it say why. */
-  | { readonly code: 'auto_revoked' };
+  | { readonly code: 'auto_revoked' }
+  /** ADR 0430 — the tool's plugin declares the column not personal
+   *  (`ToolRegistrationOptions.nonPersonalFields`). A proposal only. */
+  | { readonly code: 'plugin_declared'; readonly pluginId: string }
+  /** ADR 0430 — taken over from the plugin's declaration, which no longer
+   *  names the column: the entry stays until the admin decides. */
+  | { readonly code: 'declaration_withdrawn'; readonly pluginId: string }
+  /** ADR 0430 — released by an admin's explicit override of a personal
+   *  rating; the reasons after it say why the classifier rates it personal. */
+  | { readonly code: 'operator_override' };
 
 /** What the privacy guard's vetting said about the field's sample. */
 export interface SampleVerdictSummary {

@@ -169,6 +169,27 @@ ctx.tools.register(spec, handler, {
 });
 ```
 
+### Strukturelle Spalten vorschlagen: `nonPersonalFields`
+
+Das Gegenstück zu `piiFields` (ADR 0430, plugin-api 1.126.0): Spalten, die
+sicher keine Personendaten tragen — Status- und Fehlercodes, Operationsnamen,
+technische Host- oder Modellnamen —, schlägt das Tool bei der Registrierung
+vor. Das ist **nur ein Vorschlag**: der Privacy Shield liest ihn nicht, die
+Spalte bleibt maskiert, bis der Operator auf der Seite der
+Feld-Klassifizierung die Erklärung des Plugins übernimmt (ein Klick je
+Plugin). Felder, die der Klassifizierer als personenbezogen einstuft, übernimmt
+die Sammel-Freigabe nicht. Eine Spalte, die auch in `piiFields` steht, wird nie
+vorgeschlagen. Einträge sind reine Spaltennamen der Ergebniszeilen (`status`,
+`manager.name`), ohne `[ ] , ; : /`. Streicht eine spätere Version eine
+Spalte, bleibt die Freigabe bestehen und wird dem Operator zur Prüfung
+markiert. Nie Spalten mit Freitext oder Namen vorschlagen.
+
+```ts
+ctx.tools.register(spec, handler, {
+  nonPersonalFields: ['status', 'code', 'next_step'],
+});
+```
+
 ### Agent-Vorlagen: `agent_templates:`
 
 Eine Vorlage ist ein Preset aus Identität, Persönlichkeit und vorgeschlagenen

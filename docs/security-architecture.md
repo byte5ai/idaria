@@ -3413,6 +3413,23 @@ never clears a field. Only paths that name one column of the result rows apply
 (`field`, `[].field`, `<items>[].field`; a trailing `[N]` masks the whole
 column); a deeper path names no column and is ignored.
 
+**Plugin-declared non-personal columns and the override (ADR 0430, #2588).** A tool may
+declare result columns it vouches for as structural, not personal
+(`ToolRegistrationOptions.nonPersonalFields`, plugin-api 1.126.0). The Privacy Shield never
+reads that declaration: a declared column stays masked until an admin acts. The
+field-classification page shows it ("declared by the plugin") and the admin can take one
+plugin's declaration over in one step (`POST …/declared/:pluginId/accept`): a bulk batch that
+writes the scoped entries of the declared fields whose live status is `suggested` or
+`needs_clarification`, decision basis `plugin_declared`, one audit row per field, undoable. A
+field rated `personal` is never taken over in bulk; an admin releases it one by one with an
+explicit override (`POST …/:id/decision`, `action: confirm`, `override: true`; audit
+`privacy.field_override` with the overridden reason codes, never a value). Neither path clears a
+column the C0 identity booster flags or the tool lists in `piiFields`. A later plugin version
+that drops a declared column does not remove the entry: the field shows `confirmed_conflict`
+(`declaration_withdrawn`) until the admin acknowledges or reverts it. Accepted residual: a
+take-over trusts the plugin's column names, so a column that holds names in some rows reaches
+the model once taken over.
+
 **Suggestions for the `non_personal_fields` list (#1556 follow-up, contract v2).** idaria proposes
 entries; it writes one itself only through the auto-approval below. The privacy guard records masked fields of every
 interned tool result schema-only, one observation per tool + scope + field

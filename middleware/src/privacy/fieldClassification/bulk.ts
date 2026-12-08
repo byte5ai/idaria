@@ -36,6 +36,7 @@ import {
   fieldAuditTarget,
   isValidFieldIdentity,
   removeConfigEntry,
+  type DecisionBasis,
   type FieldReason,
   type FieldStatus,
   type ModelVerdictSummary,
@@ -166,7 +167,7 @@ async function validate(ctx: BulkRouteContext, selection: Selection): Promise<Va
   return { eligible, skipped };
 }
 
-function itemOf(e: Eligible): { id: string; toolName: string; scope: string; fieldPath: string; entry: string } {
+function itemOf(e: Pick<Eligible, 'candidate' | 'entry'>): { id: string; toolName: string; scope: string; fieldPath: string; entry: string } {
   return {
     id: e.candidate.id,
     toolName: e.candidate.toolName,
@@ -234,91 +235,14 @@ export function registerBulkRoutes(router: Router, ctx: BulkRouteContext): void 
         ...(filter?.tool !== undefined ? { tool: filter.tool } : {}),
         ...(filter?.scope !== undefined ? { scope: filter.scope } : {}),
       });
-      const skipped = [...validation.skipped];
       const selected = validation.eligible.slice(0, BULK_CONFIRM_LIMIT);
       const remaining = validation.eligible.length - selected.length;
-      const added: Eligible[] = [];
-      const change = await ctx.editor.edit((before) => {
-        let next = before;
-        for (const e of selected) {
-          // Covered meanwhile (another admin, a recompute): not this batch's.
-          if (configCoverage(next, e.candidate).covered) {
-            skipped.push({ id: e.candidate.id, reason: 'already_covered' });
-            continue;
-          }
-          next = appendConfigEntry(next, e.candidate);
-          added.push(e);
-        }
-        return next;
-      });
-      if (added.length === 0) {
-        res.json({ batchId: null, applied: [], skipped, remaining });
-        return;
-      }
-
-      const actor = auditActorFromRequest(req);
-      let batchId: string;
-      try {
-        batchId = await ctx.store.createBulkBatch({
-          actorId: actor.id ?? null,
-          actorEmail: actor.email ?? null,
-          entries: added.map((e) => ({ candidateId: e.candidate.id, entry: e.entry })),
-        });
-      } catch (err) {
-        // No entry without the batch that can undo it.
-        await ctx.editor
-          .edit((before) => added.reduce((next, e) => removeConfigEntry(next, e.candidate), before))
-          .catch((undoErr: unknown) => {
-            console.error('[privacy-fields] bulk rollback failed:', errorText(undoErr));
-          });
-        throw err;
-      }
-
-      const at = ctx.now().toISOString();
-      const applied: ReturnType<typeof itemOf>[] = [];
-      const failed: Eligible[] = [];
-      for (const e of added) {
-        const decision: CandidateDecision = {
-          action: 'confirm',
-          fingerprint: e.candidate.fingerprint,
-          byId: actor.id ?? null,
-          byEmail: actor.email ?? null,
-          at,
-          batchId,
-        };
-        let saved = false;
-        try {
-          // Compare-and-set over the decision the validation read: a
-          // recompute or another admin deciding meanwhile wins.
-          saved = await ctx.store.saveDecision(e.candidate.id, decision, 'confirmed', {
-            decision: e.candidate.decision,
-            fingerprint: e.candidate.fingerprint,
-          });
-        } catch (err) {
-          console.error('[privacy-fields] bulk decision write failed:', errorText(err));
-        }
-        if (!saved) {
-          failed.push(e);
-          skipped.push({ id: e.candidate.id, reason: 'stale' });
-          continue;
-        }
-        applied.push(itemOf(e));
-        await ctx.recordAudit({
-          actor,
-          action: AUDIT_ACTION,
-          target: fieldAuditTarget(e.candidate),
-          before: { status: 'suggested' },
-          after: { decision: 'confirm', status: 'confirmed', batchId, entry: e.entry, plugin: change.guardId },
-        });
-      }
-      if (failed.length > 0) {
-        await ctx.editor
-          .edit((before) => failed.reduce((next, e) => removeConfigEntry(next, e.candidate), before))
-          .catch((err: unknown) => {
-            console.error('[privacy-fields] bulk rollback failed:', errorText(err));
-          });
-      }
-      res.json({ batchId, applied, skipped, remaining });
+      const result = await applyConfirmBatch(
+        ctx,
+        req,
+        selected.map((e) => ({ candidate: e.candidate, entry: e.entry, statusBefore: 'suggested' })),
+      );
+      res.json({ ...result, skipped: [...validation.skipped, ...result.skipped], remaining });
     } catch (err) {
       sendFailure(res, err, 'bulk confirm', 'field_classification_bulk_failed');
     }
@@ -458,4 +382,122 @@ async function undoBatch(
     });
   }
   res.json({ batchId, reverted, skipped });
+}
+
+/** One field a confirm batch writes, with the status it was shown in. */
+export interface BatchItem {
+  readonly candidate: FieldCandidate;
+  readonly entry: string;
+  readonly statusBefore: FieldStatus;
+}
+
+export interface BatchResult {
+  readonly batchId: string | null;
+  readonly applied: ReturnType<typeof itemOf>[];
+  readonly skipped: { id: string; reason: BulkSkipReason }[];
+}
+
+/**
+ * Write `items` as ONE bulk batch: one config write under the plugin lock, a
+ * batch row (the latest batch can be undone, `POST /bulk/:batchId/undo`),
+ * decision `confirm` with the batch id — and `basis` (ADR 0430) — per field,
+ * compare-and-set over the decision read, and one audit row per field. A
+ * field covered meanwhile is skipped (`already_covered`), one decided anew
+ * meanwhile (`stale`) loses its entry again. Shared by the bulk accept and
+ * the take-over of a plugin's declaration (`declaredRoutes.ts`).
+ */
+export async function applyConfirmBatch(
+  ctx: BulkRouteContext,
+  req: Request,
+  items: readonly BatchItem[],
+  basis?: DecisionBasis,
+): Promise<BatchResult> {
+  const skipped: { id: string; reason: BulkSkipReason }[] = [];
+  const added: BatchItem[] = [];
+  const change = await ctx.editor.edit((before) => {
+    let next = before;
+    for (const e of items) {
+      // Covered meanwhile (another admin, a recompute): not this batch's.
+      if (configCoverage(next, e.candidate).covered) {
+        skipped.push({ id: e.candidate.id, reason: 'already_covered' });
+        continue;
+      }
+      next = appendConfigEntry(next, e.candidate);
+      added.push(e);
+    }
+    return next;
+  });
+  if (added.length === 0) return { batchId: null, applied: [], skipped };
+
+  const actor = auditActorFromRequest(req);
+  let batchId: string;
+  try {
+    batchId = await ctx.store.createBulkBatch({
+      actorId: actor.id ?? null,
+      actorEmail: actor.email ?? null,
+      entries: added.map((e) => ({ candidateId: e.candidate.id, entry: e.entry })),
+    });
+  } catch (err) {
+    // No entry without the batch that can undo it.
+    await ctx.editor
+      .edit((before) => added.reduce((next, e) => removeConfigEntry(next, e.candidate), before))
+      .catch((undoErr: unknown) => {
+        console.error('[privacy-fields] bulk rollback failed:', errorText(undoErr));
+      });
+    throw err;
+  }
+
+  const at = ctx.now().toISOString();
+  const applied: ReturnType<typeof itemOf>[] = [];
+  const failed: BatchItem[] = [];
+  for (const e of added) {
+    const decision: CandidateDecision = {
+      action: 'confirm',
+      fingerprint: e.candidate.fingerprint,
+      byId: actor.id ?? null,
+      byEmail: actor.email ?? null,
+      at,
+      batchId,
+      ...(basis !== undefined ? { basis } : {}),
+    };
+    let saved = false;
+    try {
+      // Compare-and-set over the decision the validation read: a
+      // recompute or another admin deciding meanwhile wins.
+      saved = await ctx.store.saveDecision(e.candidate.id, decision, 'confirmed', {
+        decision: e.candidate.decision,
+        fingerprint: e.candidate.fingerprint,
+      });
+    } catch (err) {
+      console.error('[privacy-fields] bulk decision write failed:', errorText(err));
+    }
+    if (!saved) {
+      failed.push(e);
+      skipped.push({ id: e.candidate.id, reason: 'stale' });
+      continue;
+    }
+    applied.push(itemOf(e));
+    await ctx.recordAudit({
+      actor,
+      action: AUDIT_ACTION,
+      target: fieldAuditTarget(e.candidate),
+      before: { status: e.statusBefore },
+      after: {
+        decision: 'confirm',
+        status: 'confirmed',
+        batchId,
+        entry: e.entry,
+        plugin: change.guardId,
+        ...(basis !== undefined ? { basis } : {}),
+      },
+    });
+  }
+  if (failed.length > 0) {
+    await ctx.editor
+      .edit((before) => failed.reduce((next, e) => removeConfigEntry(next, e.candidate), before))
+      .catch((err: unknown) => {
+        console.error('[privacy-fields] bulk rollback failed:', errorText(err));
+      });
+  }
+  return { batchId, applied, skipped };
 }
