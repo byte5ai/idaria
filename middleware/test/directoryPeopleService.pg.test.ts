@@ -3,7 +3,8 @@
  * `DATABASE_URL`; skipped without one), on migration 0123 in a schema of its
  * own: the rows the sync writes, read through `DirectoryStore.findByAddresses`
  * and the facade. Mail hit, UPN only, deprovisioned and disabled, ambiguous,
- * no completed sync, the sender of the turn.
+ * no completed sync, the sender of the turn; the daily bound in
+ * `directory_resolve_quota` (migration 0142).
  */
 import { strict as assert } from 'node:assert';
 import { readFile } from 'node:fs/promises';
@@ -16,6 +17,7 @@ import { Pool } from 'pg';
 import type { DirectoryResolveResult } from '@idaria/plugin-api';
 
 import { createDirectoryPeopleService } from '../src/directory/directoryPeopleService.js';
+import { PgDirectoryResolveQuota, quotaAddressHash } from '../src/directory/directoryResolveQuota.js';
 import { DirectoryStore } from '../src/directory/directoryStore.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
@@ -25,7 +27,9 @@ const { url: PG_URL, reachable: pgUp } = await probePgTest({
   timeoutMs: 1_500,
 });
 
-const MIGRATION = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'migrations', '0123_directory_people.sql');
+const MIGRATIONS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'migrations');
+const MIGRATION = resolve(MIGRATIONS_DIR, '0123_directory_people.sql');
+const QUOTA_MIGRATION = resolve(MIGRATIONS_DIR, '0142_directory_resolve_quota.sql');
 const SCHEMA = `directory_people_svc_${String(process.pid)}`;
 const TENANT = '11111111-2222-4333-8444-555555555555';
 const OTHER_TENANT = '99999999-2222-4333-8444-555555555555';
@@ -40,6 +44,9 @@ before(async () => {
   await admin.end();
   pool = new Pool({ connectionString: PG_URL, options: `-c search_path=${SCHEMA},public` });
   await pool.query(await readFile(MIGRATION, 'utf8'));
+  // Applied twice, like the schema CI gate does.
+  await pool.query(await readFile(QUOTA_MIGRATION, 'utf8'));
+  await pool.query(await readFile(QUOTA_MIGRATION, 'utf8'));
 });
 
 after(async () => {
@@ -125,5 +132,53 @@ describe('ADR-0416 · directoryPeople@1 (real PG)', () => {
     assert.deepEqual(await store.findByAddresses('entra', [], ['wild@contoso.com']), []);
     assert.deepEqual(await store.findByAddresses('entra', [OTHER_TENANT], ['wild@contoso.com']), []);
     assert.equal((await store.findByAddresses('entra', [TENANT.toUpperCase()], ['wild@contoso.com'])).length, 1);
+  });
+});
+
+describe('ADR-0416 · the daily bound in Postgres (migration 0142)', () => {
+  const AT = new Date('2026-12-08T10:00:00.000Z');
+
+  it('survives a restart, counts repeats once, keeps plugins apart, stores no address', async (t) => {
+    if (!pool) return t.skip('no test database');
+    const first = new PgDirectoryResolveQuota(pool);
+    assert.equal((await first.admit('@p/one', ['a@x.de', 'b@x.de'], 3, AT)).admitted, true);
+    // A new instance = a restarted kernel: the count is still there.
+    const restarted = new PgDirectoryResolveQuota(pool);
+    const again = await restarted.admit('@p/one', ['a@x.de', 'b@x.de', 'c@x.de'], 3, AT);
+    assert.ok(again.admitted);
+    assert.equal(again.used, 3);
+    const over = await restarted.admit('@p/one', ['d@x.de'], 3, AT);
+    assert.deepEqual(over.admitted ? 'admitted' : [over.used, over.requested], [3, 1]);
+    assert.equal((await restarted.admit('@p/two', ['d@x.de'], 3, AT)).admitted, true, 'own count per plugin');
+    const rows = await pool.query<{ address_hash: string }>(
+      `SELECT address_hash FROM directory_resolve_quota WHERE plugin_id = '@p/one'`,
+    );
+    assert.equal(rows.rows.length, 3);
+    assert.ok(rows.rows.every((r) => /^[0-9a-f]{64}$/.test(r.address_hash)));
+    assert.ok(rows.rows.some((r) => r.address_hash === quotaAddressHash('@p/one', '2026-12-08', 'a@x.de')));
+  });
+
+  it('concurrent calls of one plugin never pass the bound together', async (t) => {
+    if (!pool) return t.skip('no test database');
+    const quota = new PgDirectoryResolveQuota(pool);
+    const calls = Array.from({ length: 8 }, (_, i) => quota.admit('@p/race', [`r${String(i)}@x.de`, `s${String(i)}@x.de`], 5, AT));
+    const decisions = await Promise.all(calls);
+    assert.equal(decisions.filter((d) => d.admitted).length, 2, 'two calls of two new addresses fit into 5');
+    const count = await pool.query<{ n: string }>(`SELECT COUNT(*)::text AS n FROM directory_resolve_quota WHERE plugin_id = '@p/race'`);
+    assert.equal(Number(count.rows[0]?.n), 4);
+  });
+
+  it('undo gives the addresses back; a new day deletes the plugin\'s older rows', async (t) => {
+    if (!pool) return t.skip('no test database');
+    const quota = new PgDirectoryResolveQuota(pool);
+    const decision = await quota.admit('@p/undo', ['u@x.de'], 1, AT);
+    assert.ok(decision.admitted);
+    await decision.undo();
+    assert.equal((await quota.admit('@p/undo', ['v@x.de'], 1, AT)).admitted, true);
+    await quota.admit('@p/undo', ['w@x.de'], 1, new Date('2026-12-09T00:00:01.000Z'));
+    const days = await pool.query<{ day: string }>(
+      `SELECT to_char(day, 'YYYY-MM-DD') AS day FROM directory_resolve_quota WHERE plugin_id = '@p/undo'`,
+    );
+    assert.deepEqual(days.rows.map((r) => r.day), ['2026-12-09']);
   });
 });

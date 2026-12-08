@@ -717,8 +717,9 @@ jobs:
           # fresh database.
           # 952 → 969: main measured ran=969 skipped=0 (CI run 47808787403 at
           # a62ef8ad; earlier runs 962, 962, 957) after the Sweep 5 merges.
-          # 969 → 971: +2 directoryPeopleService.pg.test.ts (ADR 0416)
-          PG_TEST_FLOOR: '971'
+          # 969 → 974: +5 directoryPeopleService.pg.test.ts (ADR 0416,
+          # facade + daily bound in migration 0142)
+          PG_TEST_FLOOR: '974'
         run: |
           set -euo pipefail
           shopt -s nullglob

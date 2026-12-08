@@ -416,7 +416,7 @@ import { createChannelIdentityLinks } from './channels/channelIdentityLinks.js';
 import { DirectoryService } from './directory/directoryService.js';
 import { DirectoryStore } from './directory/directoryStore.js';
 import { directoryPeopleService } from './directory/directoryPeopleService.js';
-import { DirectoryResolveQuota } from './directory/directoryResolveQuota.js';
+import { PgDirectoryResolveQuota, readDailyLimit } from './directory/directoryResolveQuota.js';
 import { unlinkPersonIdentities } from './directory/directoryLinks.js';
 import { createDirectoryConnectRedirect, createDirectoryConnectRouter } from './directory/directoryConnectRoutes.js';
 import type { KernelChannelResolver } from './channels/pluginServiceFacades.js';
@@ -3573,15 +3573,14 @@ async function main(): Promise<void> {
     mayRegister: (channelId, source) => source === 'entra' && channelTypesFor(channelId).includes('teams'),
     log: (m) => console.log(m),
   });
-  // #2324 — account status and directory people for the turn owner, read per
-  // turn by the orchestrator (`optional_requires`).
-  // Handed only to the orchestrator: other plugins learn nothing about who is
-  // an active account or a directory person.
   // ADR-0416 — `directoryPeople@1`: a plugin that declares
   // `permissions.directory.resolve: [email]` confirms mail addresses it holds
   // against the synced directory. Per caller, a frozen facade (ADR-0408);
   // reads the store only. Kernel-held: no plugin may provide or wrap the name
-  // (a wrapper would see every other plugin's addresses).
+  // (a wrapper would see every other plugin's addresses). The daily bound of
+  // distinct addresses is counted in Postgres (migration 0142) and read from
+  // the instance setting `directory_resolve_daily_limit` (platform_settings).
+  const directoryResolveSettings = graphPool ? new PlatformSettingsStore(graphPool) : undefined;
   serviceRegistry.decorateOnProvide(DIRECTORY_PEOPLE_SERVICE_NAME, (impl) => impl, { providers: [] });
   serviceRegistry.provide(
     DIRECTORY_PEOPLE_SERVICE_NAME,
@@ -3593,9 +3592,14 @@ async function main(): Promise<void> {
         (pluginCatalog.get(pluginId)?.plugin.permissions_summary.directory_resolve ?? []).includes('email'),
       // ADR-0409 — the kernel's record of the turn, never the plugin-visible scope.
       turnPersonKey: () => kernelTurnIdentity()?.directoryPersonKey,
-      quota: new DirectoryResolveQuota(config.DIRECTORY_RESOLVE_DAILY_LIMIT),
+      ...(graphPool ? { quota: new PgDirectoryResolveQuota(graphPool) } : {}),
+      dailyLimit: () => readDailyLimit(directoryResolveSettings, (m) => console.warn(m)),
     }),
   );
+  // #2324 — account status and directory people for the turn owner, read per
+  // turn by the orchestrator (`optional_requires`).
+  // Handed only to the orchestrator: other plugins learn nothing about who is
+  // an active account or a directory person.
   const turnIdentityDirectory = directoryService.turnIdentityDirectory();
   serviceRegistry.provide(
     TURN_IDENTITY_DIRECTORY_SERVICE,
