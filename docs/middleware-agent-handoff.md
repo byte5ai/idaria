@@ -4083,7 +4083,15 @@ auf ihrem Kanal (Spec 005 US5), nicht erst mit der ersten Erinnerung. Gesendet w
 `claimOpenNotice` setzt `notified_at` bedingt (Claim-then-Send, replica-sicher), dann
 derselbe Zustellweg wie eine Erinnerung (Holder live aufgelöst, `quorum: 'all'` ohne
 Antwortende, `ApprovalReminder`-Karte, `unreachable`), nur ohne Präfix `Reminder:`. Die
-erste Erinnerung bleibt ein `reminderInterval` nach dem Öffnen fällig.
+erste Erinnerung ist ein `reminderInterval` nach der Benachrichtigung fällig
+(`COALESCE(last_reminder_at, notified_at, created_at)`), nie im selben Tick.
+
+- Höchstens einmal: Absturz, fehlgeschlagener Versand oder Holder-Auflösung nach dem Claim
+  verbrauchen die Nachricht ohne Wiederholung (ADR 0422, akzeptiertes Restrisiko).
+- Fehlt dem Kanal noch der Proactive-Sender (Boot), bleibt die Nachricht bis
+  `OPEN_NOTICE_SENDER_GRACE_MS` (15 min) nach dem Öffnen offen; danach `unreachable`.
+  Rolle ohne aktuellen Holder: `unreachable` plus Log. Ein Await mit bereits gesendeter
+  Erinnerung bekommt keine Öffnungsnachricht mehr (Rollback-Fall).
 
 - Pro Schritt abschaltbar: `human.notifyOnOpen: false` schreibt das Await als bereits
   benachrichtigt (Schritt bleibt still bis zur ersten Erinnerung bzw. nur in der Inbox).

@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 import type { ApprovalReminder } from '@idaria/plugin-api';
 import type { JsonValue, WorkflowGraph } from '@idaria/conductor-core';
 
-import { ConductorAwaitWorker, type ProactiveSenderLike } from '../src/conductor/awaitWorker.js';
+import { ConductorAwaitWorker, OPEN_NOTICE_SENDER_GRACE_MS, type ProactiveSenderLike } from '../src/conductor/awaitWorker.js';
 import type { ConductorAwait, ConductorAwaitStore } from '../src/conductor/awaitStore.js';
 import type { ConductorChannelBindingStore } from '../src/conductor/channelBindingStore.js';
 import { ConductorRunExecutor } from '../src/conductor/runExecutor.js';
@@ -32,11 +32,13 @@ function makeWorker(opts: {
   bindings?: Record<string, unknown>;
   claimWins?: boolean;
   responded?: string[];
+  noSender?: boolean;
 }) {
   const sent: Array<{ conversationRef: unknown; text: string; approval?: ApprovalReminder }> = [];
   const openClaims: string[] = [];
   const reminderClaims: string[] = [];
   const unreachableCalls: Array<{ id: string; unreachable: boolean }> = [];
+  const logs: string[] = [];
   const awaitStore = {
     async listDue() { return []; },
     async listOpenNoticesDue() { return opts.opened ?? [openedAwait()]; },
@@ -66,13 +68,14 @@ function makeWorker(opts: {
     executor: {} as unknown as ConductorRunExecutor,
     bindingStore,
     resolveRoleHolders: async () => opts.holders ?? ['alice'],
-    getProactiveSender: () => sender,
+    getProactiveSender: () => (opts.noSender ? undefined : sender),
     describeApproval: async (aw) => ({
       awaitId: aw.id, runId: aw.runId, question: aw.message, workflowName: 'Release', stepLabel: aw.stepId, quorum: aw.quorum,
     }),
     now: NOW,
+    log: (msg) => logs.push(msg),
   });
-  return { worker, sent, openClaims, reminderClaims, unreachableCalls };
+  return { worker, sent, openClaims, reminderClaims, unreachableCalls, logs };
 }
 
 describe('ConductorAwaitWorker — open notice (#2569)', () => {
@@ -104,6 +107,31 @@ describe('ConductorAwaitWorker — open notice (#2569)', () => {
     await worker.tick();
     assert.equal(sent.length, 0);
     assert.deepEqual(unreachableCalls, [{ id: 'aw1', unreachable: true }]);
+  });
+
+  it('keeps the notice owed while the channel has no sender yet (boot), within the grace window', async () => {
+    const { worker, sent, openClaims, unreachableCalls } = makeWorker({ noSender: true });
+    await worker.tick();
+    assert.deepEqual(openClaims, []);
+    assert.equal(sent.length, 0);
+    assert.deepEqual(unreachableCalls, []);
+  });
+
+  it('spends the notice and flags unreachable when the sender is still missing after the grace window', async () => {
+    const stale = openedAwait({ createdAt: new Date(NOW().getTime() - OPEN_NOTICE_SENDER_GRACE_MS) });
+    const { worker, sent, openClaims, unreachableCalls } = makeWorker({ noSender: true, opened: [stale] });
+    await worker.tick();
+    assert.deepEqual(openClaims, ['aw1']);
+    assert.equal(sent.length, 0);
+    assert.deepEqual(unreachableCalls, [{ id: 'aw1', unreachable: true }]);
+  });
+
+  it('flags unreachable and logs when the role has no current holder', async () => {
+    const { worker, sent, unreachableCalls, logs } = makeWorker({ holders: [] });
+    await worker.tick();
+    assert.equal(sent.length, 0);
+    assert.deepEqual(unreachableCalls, [{ id: 'aw1', unreachable: true }]);
+    assert.ok(logs.some((l) => l.includes('open notice: no current holder')));
   });
 
   it('keeps the reminder wording for a reminder in the same tick', async () => {

@@ -9,6 +9,15 @@ import type { ConductorChannelBindingStore } from './channelBindingStore.js';
 // import it alongside ProactiveSenderLike (the type is owned by plugin-api).
 export type { ApprovalReminder } from '@idaria/plugin-api';
 
+/**
+ * #2569 (ADR 0422) — how long an open notice stays owed while its channel has no proactive sender.
+ * Right after boot the channel plugins may not have registered their sender yet; claiming then
+ * would spend the notice on nothing. After this window a missing sender is a configuration fault,
+ * not a boot race: the notice is spent and the await flagged `unreachable`, so a channel that is
+ * never installed cannot keep rows in the listing forever.
+ */
+export const OPEN_NOTICE_SENDER_GRACE_MS = 15 * 60_000;
+
 interface ReminderDeps {
   bindingStore: ConductorChannelBindingStore;
   resolveRoleHolders: (roleKey: string) => Promise<string[]>;
@@ -122,8 +131,9 @@ export class ConductorAwaitWorker {
   /**
    * #2569 (ADR 0422) — tell the holders of each newly opened human step on their bound channel. Same
    * claim-then-send discipline as reminders: the claim sets `notified_at`, so a lost race, a failed
-   * send or a crash never repeats the notice; the step's first reminder still follows one interval
-   * after it opened.
+   * send or a crash never repeats the notice (at most once). The step's first reminder, if it has an
+   * interval, follows one interval after the notice. While the channel has no proactive sender yet
+   * (boot), the notice stays owed for {@link OPEN_NOTICE_SENDER_GRACE_MS}.
    */
   private async sendOpenNotices(now: Date, deps: ReminderDeps): Promise<void> {
     let opened: ConductorAwait[];
@@ -135,6 +145,8 @@ export class ConductorAwaitWorker {
     }
     for (const aw of opened) {
       try {
+        const withinGrace = now.getTime() - aw.createdAt.getTime() < OPEN_NOTICE_SENDER_GRACE_MS;
+        if (!deps.getProactiveSender(aw.channelType) && withinGrace) continue; // stays owed
         if (!(await this.deps.awaitStore.claimOpenNotice(aw.id, now))) continue;
         await this.deliver(aw, deps, 'open');
       } catch (err) {
@@ -153,7 +165,14 @@ export class ConductorAwaitWorker {
    * holder still needs nudging but none could be reached (cleared on a successful delivery).
    */
   private async deliver(aw: ConductorAwait, deps: ReminderDeps, kind: 'open' | 'reminder'): Promise<void> {
+    const label = kind === 'open' ? 'open notice' : 'reminder';
     let holders = [...new Set(await resolveAwaitHolders(aw, deps.resolveRoleHolders))];
+    if (holders.length === 0 && kind === 'open') {
+      // The notice is spent and nobody got it: make that visible instead of dropping it silently.
+      await this.deps.awaitStore.setReminderUnreachable(aw.id, true);
+      this.deps.log?.(`[conductor] await ${aw.id} ${label}: no current holder → unreachable`);
+      return;
+    }
     if (aw.quorum === 'all') {
       const responded = new Set((await this.deps.awaitStore.listResponses(aw.id)).map((r) => r.responderId));
       holders = holders.filter((h) => !responded.has(h));
@@ -161,7 +180,6 @@ export class ConductorAwaitWorker {
     // Nothing to nudge (all responded, or no current holder) — not an unreachable condition.
     if (holders.length === 0) return;
 
-    const label = kind === 'open' ? 'open notice' : 'reminder';
     const sender = deps.getProactiveSender(aw.channelType);
     let delivered = 0;
     if (sender) {

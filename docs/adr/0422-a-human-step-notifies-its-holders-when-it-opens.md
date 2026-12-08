@@ -50,11 +50,21 @@ Chosen option: **A**.
   (`claimOpenNotice`), and only the winner delivers. It uses the same delivery as a
   reminder: live holders, `quorum: 'all'` without those who already answered, the
   `ApprovalReminder` card payload and the `unreachable` flag. The text is the step message
-  without the `Reminder:` prefix. As with reminders, the send is at most once: a crash
-  between claim and send loses the notice, and the first reminder still follows.
-- **Reminder cadence is unchanged:** the first reminder is due one `reminderInterval` after
-  the await opened (`COALESCE(last_reminder_at, created_at)`), so it follows the open
-  notice and does not replace it.
+  without the `Reminder:` prefix. As with reminders, the send is at most once (see
+  "Accepted residual risk" below).
+- **Boot grace:** while the step's channel has no proactive sender yet (channel plugins
+  register after the worker's first tick), the notice is not claimed and stays owed, for at
+  most `OPEN_NOTICE_SENDER_GRACE_MS` (15 minutes) after the await opened. After that a
+  missing sender counts as a configuration fault: the notice is spent and the await is
+  flagged `unreachable`.
+- **No current holder:** a role with no holder when the notice is sent spends the notice,
+  flags `unreachable` and logs it, so the operator sees the step instead of a silent drop.
+- **Reminder cadence:** the first reminder is due one `reminderInterval` after the open
+  notice (`COALESCE(last_reminder_at, notified_at, created_at)`), so a short interval or a
+  late tick never sends the notice and `Reminder:` together. Backfilled rows
+  (`notified_at = created_at`) and opted-out steps keep the old cadence. An await that
+  already sent a reminder is never sent an open notice (a row written by an older image
+  after a rollback past 0019 has `notified_at` NULL but was already reminded).
 - **Opt-out per step:** `human.notifyOnOpen: false` writes the await with `notified_at`
   already set. That step is then quiet until its first reminder, or appears in the inbox
   only. Absent or `true` means notify. The field is part of the graph schema
@@ -78,6 +88,12 @@ Chosen option: **A**.
   `notifyOnOpen: false`.
 - 🔴 **Bad:** Up to one worker tick of latency. A holder without a channel binding is now
   flagged `unreachable` right after the step opens, not only after the first reminder.
+- 🔴 **Accepted residual risk:** the notice is at most once. A crash after the claim, a send
+  that throws (for example a Teams 5xx) or a holder lookup that fails spends it without
+  retry, because a send with an unknown outcome may have arrived and a duplicate approval
+  request is worse than a missing one (the same rule as droppable reminders). A step with a
+  `reminderInterval` is caught by its first reminder; a step without one reaches its holders
+  only through the operator inbox, with `unreachable` set where nobody was reached.
 - ⚪ **Neutral:** The operator UI's step editor in `byte5ai/idaria-admin` does not offer the
   toggle yet. The field round-trips through the graph JSON, and a UI control is a follow-up.
 

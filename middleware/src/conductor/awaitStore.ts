@@ -36,7 +36,8 @@ export interface ConductorAwait {
   deadlineAt: Date | null;
   fallbackTransitionId: string | null;
   status: AwaitStatus;
-  /** true when the last reminder found no reachable holder (no channel binding) — operator signal. */
+  /** true when the last open notice or reminder found no reachable holder (no current holder, or no
+   *  channel binding) — operator signal. */
   unreachable: boolean;
   /** #2569 (ADR 0422) — when the open notice was claimed; null = still owed. Set at
    *  creation for a step with `notifyOnOpen: false` and for every timer await. */
@@ -236,17 +237,18 @@ export class ConductorAwaitStore {
 
   /**
    * Candidate awaits whose reminder interval has elapsed (and whose deadline has not yet passed).
-   * The interval counts from `COALESCE(last_reminder_at, created_at)`, so the FIRST reminder waits a
-   * full interval after the await opened rather than firing on the next tick: the holder already got
-   * the open notice ({@link listOpenNoticesDue}, #2569) unless the step opted out with
-   * `notifyOnOpen: false`.
+   * The interval counts from `COALESCE(last_reminder_at, notified_at, created_at)`: the FIRST reminder
+   * waits a full interval after the open notice ({@link listOpenNoticesDue}, #2569) went out, so a
+   * short interval or a late worker tick cannot send the notice and `Reminder:` in the same tick.
+   * Backfilled rows (`notified_at = created_at`) and opted-out steps (`notified_at` set at creation)
+   * keep the old cadence; a notice still owed falls back to `created_at`.
    */
   async listRemindersDue(now: Date): Promise<ConductorAwait[]> {
     const r = await this.pool.query<AwaitRow>(
       `SELECT ${SELECT_COLS} FROM ${SELECT_FROM}
         WHERE a.status = 'waiting'
           AND a.reminder_interval_ms IS NOT NULL
-          AND COALESCE(a.last_reminder_at, a.created_at) + (a.reminder_interval_ms * interval '1 millisecond') <= $1
+          AND COALESCE(a.last_reminder_at, a.notified_at, a.created_at) + (a.reminder_interval_ms * interval '1 millisecond') <= $1
           AND (a.deadline_at IS NULL OR a.deadline_at > $1)
         ORDER BY a.created_at ASC LIMIT 100`,
       [now],
@@ -267,7 +269,7 @@ export class ConductorAwaitStore {
         WHERE id = $1
           AND status = 'waiting'
           AND reminder_interval_ms IS NOT NULL
-          AND COALESCE(last_reminder_at, created_at) + (reminder_interval_ms * interval '1 millisecond') <= $2
+          AND COALESCE(last_reminder_at, notified_at, created_at) + (reminder_interval_ms * interval '1 millisecond') <= $2
           AND (deadline_at IS NULL OR deadline_at > $2)`,
       [awaitId, now],
     );
@@ -278,13 +280,17 @@ export class ConductorAwaitStore {
    * #2569 (ADR 0422) — waiting human awaits that still owe their holders the open notice. A timer
    * await is written as notified and is excluded here as well (NOT isTimerAwait), so it can never
    * be listed. An await whose deadline has already passed is left to the deadline path: telling
-   * someone about a step that is closing on this very tick would only be noise.
+   * someone about a step that is closing on this very tick would only be noise. An await that
+   * already sent a reminder is skipped too: a row written by an older image without `notified_at`
+   * (rollback after the migration, or a rolling deploy) must not get a late "opened" message after
+   * its holders were already reminded.
    */
   async listOpenNoticesDue(now: Date): Promise<ConductorAwait[]> {
     const r = await this.pool.query<AwaitRow>(
       `SELECT ${SELECT_COLS} FROM ${SELECT_FROM}
         WHERE a.status = 'waiting'
           AND a.notified_at IS NULL
+          AND a.last_reminder_at IS NULL
           AND a.principal_kind <> 'timer' -- NOT isTimerAwait
           AND (a.deadline_at IS NULL OR a.deadline_at > $1)
         ORDER BY a.created_at ASC LIMIT 100`,
@@ -296,13 +302,15 @@ export class ConductorAwaitStore {
   /**
    * Atomically claim the open notice: set `notified_at` ONLY while the await is waiting and the
    * notice is still owed. Returns true iff this caller won. Claim-THEN-send, as with reminders:
-   * two replicas cannot both send it, and a crash between claim and send loses the notice rather
-   * than repeating it — the first reminder still follows one interval later.
+   * two replicas cannot both send it, and a crash or a failed send after the claim loses the notice
+   * rather than repeating it (at most once, ADR 0422). The step's first reminder, if it has a
+   * `reminderInterval`, follows one interval later; a step without one is left to the operator
+   * inbox and the `unreachable` signal.
    */
   async claimOpenNotice(awaitId: string, now: Date): Promise<boolean> {
     const r = await this.pool.query(
       `UPDATE conductor_awaits SET notified_at = $2
-        WHERE id = $1 AND status = 'waiting' AND notified_at IS NULL`,
+        WHERE id = $1 AND status = 'waiting' AND notified_at IS NULL AND last_reminder_at IS NULL`,
       [awaitId, now],
     );
     return (r.rowCount ?? 0) > 0;

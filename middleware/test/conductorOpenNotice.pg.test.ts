@@ -87,7 +87,7 @@ describe('ConductorAwaitStore — open notice (pg, #2569)', { skip: !pgAvailable
 
   async function openAwait(
     runId: string,
-    opts: { notifyOnOpen: boolean; principalKind?: 'role' | 'timer'; deadlineAt?: Date | null },
+    opts: { notifyOnOpen: boolean; principalKind?: 'role' | 'timer'; deadlineAt?: Date | null; reminderIntervalMs?: number },
   ) {
     return awaitStore.create({
       runId,
@@ -97,7 +97,7 @@ describe('ConductorAwaitStore — open notice (pg, #2569)', { skip: !pgAvailable
       channelType: opts.principalKind === 'timer' ? 'timer' : 'teams',
       message: 'approve?',
       quorum: 'any',
-      reminderIntervalMs: null,
+      reminderIntervalMs: opts.reminderIntervalMs ?? null,
       deadlineAt: opts.deadlineAt ?? null,
       fallbackTransitionId: null,
       notifyOnOpen: opts.notifyOnOpen,
@@ -137,6 +137,29 @@ describe('ConductorAwaitStore — open notice (pg, #2569)', { skip: !pgAvailable
   it('a closed await cannot be claimed', async () => {
     const aw = await openAwait(await newRun(), { notifyOnOpen: true });
     await pool.query(`UPDATE conductor_awaits SET status = 'resolved', resolved_at = now() WHERE id = $1`, [aw.id]);
+    assert.equal(await awaitStore.claimOpenNotice(aw.id, new Date()), false);
+  });
+
+  it('the first reminder counts from the open notice, never in the same tick', async () => {
+    // A worker that was down longer than the interval: the await opened 5 minutes ago with a
+    // 1-minute interval. The notice goes out now; the reminder must wait one interval after it.
+    const aw = await openAwait(await newRun(), { notifyOnOpen: true, reminderIntervalMs: 60_000 });
+    await pool.query(`UPDATE conductor_awaits SET created_at = now() - interval '5 minutes' WHERE id = $1`, [aw.id]);
+    const now = new Date();
+    assert.equal(await awaitStore.claimOpenNotice(aw.id, now), true);
+
+    assert.ok(!(await awaitStore.listRemindersDue(now)).some((a) => a.id === aw.id));
+    assert.equal(await awaitStore.claimReminderDue(aw.id, now), false);
+    const later = new Date(now.getTime() + 61_000);
+    assert.ok((await awaitStore.listRemindersDue(later)).some((a) => a.id === aw.id));
+    assert.equal(await awaitStore.claimReminderDue(aw.id, later), true);
+  });
+
+  it('an await that was already reminded gets no late open notice', async () => {
+    // Written by an older image (rollback after 0019): notified_at NULL, but a reminder went out.
+    const aw = await openAwait(await newRun(), { notifyOnOpen: true, reminderIntervalMs: 60_000 });
+    await pool.query(`UPDATE conductor_awaits SET last_reminder_at = now() WHERE id = $1`, [aw.id]);
+    assert.ok(!(await dueIds()).includes(aw.id));
     assert.equal(await awaitStore.claimOpenNotice(aw.id, new Date()), false);
   });
 
