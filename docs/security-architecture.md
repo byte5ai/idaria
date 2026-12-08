@@ -9164,8 +9164,8 @@ step. The kernel decides it from its own facts, never from what the plugin passe
 identity guard and the CLI runtime) and recorded for the turn in a module-private store. No
 database means no setting (`on`); a failing read means `off`. With `off`:
 
-- The message the turn runs on has no `[attachments-info]` block (removed only when it names
-  files the adapter stated; earlier turns by the builder's shape), no inline or URL-only
+- The message the turn runs on has no `[attachments-info]` block (cut by the builder's shape, in
+  the message and in earlier turns, also when the channel stated no file), no inline or URL-only
   attachments, and one `[file received: #n, type, size]` line per file: no name, key or link.
 - The ingest binds stored uploads to the conversation (plugins read them through
   `turnUploads@1`), marks the binding `withheld_from_models` and reads, extracts, transcribes and

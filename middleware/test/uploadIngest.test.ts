@@ -201,6 +201,12 @@ describe('ADR-0433 · review follow-ups (#2664)', () => {
     ]);
   });
 
+  it('off: a block in the message is cut by its shape, also without stated files (security review)', () => {
+    const replay = `frage${attachmentsInfoBlock([{ fileName: 'Beleg.pdf', contentType: 'application/pdf', storageKey: 'teams/old', signedUrl: 'https://s.example/x' }])}`;
+    const { input } = withheldUploadsInput({ userMessage: replay } as ChatTurnInput);
+    assert.equal(input.userMessage, 'frage');
+  });
+
   it('a file in both lists is one placeholder', () => {
     const { input, withheld } = withheldUploadsInput({
       userMessage: 'x',

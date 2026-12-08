@@ -112,8 +112,10 @@ function filesOf(input: ChatTurnInput): UploadPlaceholderFile[] {
  */
 export function withheldUploadsInput(input: ChatTurnInput): { input: ChatTurnInput; withheld: number } {
   const files = filesOf(input);
-  const statedKeys = new Set((input.storedAttachments ?? []).map((a) => a.storageKey));
-  const stripped = stripAttachmentsInfoBlock(input.userMessage, statedKeys);
+  // On a turn that keeps uploads from its model the block is cut by the
+  // builder's shape, also without stated files (a Teams topic ask that
+  // replays the original message after a restart; security review #2664).
+  const stripped = stripAttachmentsInfoBlock(input.userMessage, 'builder-shape');
   const priorTurns = input.priorTurns?.map((turn) => {
     const userMessage = stripAttachmentsInfoBlock(turn.userMessage, 'builder-shape');
     return userMessage === turn.userMessage ? turn : { ...turn, userMessage };
