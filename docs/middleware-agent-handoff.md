@@ -8599,10 +8599,11 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   Update-Bestätigung auf allen Pfaden). ADR 0433 mit #2664 (Einstellung `upload_ingest`,
   Platzhalter, Leser- und Tool-Sperre, Markierung `withheld_from_models`) und 3b
   (`permissions.turn_uploads.requires_upload_ingest_off`, Antwort `model_ingest_on`, plugin-api
-  1.134.0). Offen (3a-2): Tool-Server außerhalb eines Turns, Namens-Netz in Tool-Ergebnissen,
+  1.136.0). Offen (3a-2): Tool-Server außerhalb eines Turns, Namens-Netz in Tool-Ergebnissen,
   Routinen, `render_diagram`, Agent-Auflösung der Kanäle, Vorlagen-Export; channel-teams nutzt
   den SDK-Builder und klassifiziert auf `rawUserMessage`; Hub-Prüfung des `compat`-Minimums;
   `integration-pleo` erklärt Flag und Anforderung.
+
 - **Betreiberprozesse schreiben Kollegen an (ADR 0415, 0416, 0420) — Verträge stehen, Umsetzung
   teilweise:** Offen: (1) `operatorDirectSend@1` (ADR 0420): Kernel-Dienst, Freigabe und
   Sendeprotokoll stehen (Migration 0140, §3 „Operator-Direktversand“); offen sind Policy-Editor,
