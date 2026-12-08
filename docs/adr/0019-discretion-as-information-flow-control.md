@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — amended by [ADR-0387](0387-a-team-assignment-lets-the-lead-ask-its-members-with-their-own-rights.md) (item 9: a condition on the people egress for what a lead remembers of its team)
+Accepted — amended by [ADR-0387](0387-a-team-assignment-lets-the-lead-ask-its-members-with-their-own-rights.md) (item 9: a condition on the people egress for what a lead remembers of its team); amended by [ADR-0431](0431-a-consultation-whose-member-can-write-carries-only-this-conversations-labels.md) (a writing team member starts without the context labels of other conversations; what it stores keeps them)
 
 - **Date:** 2026-11-19
 - **Deciders:** Owner (byte5); spec author iret77

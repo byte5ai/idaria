@@ -117,6 +117,20 @@ src/
 
 ## 3. Die Execution-Layer im Detail
 
+### Workflow-Schritte, die kein Agent-Tool sind (`conductor_only`, ADR-0423)
+
+- Manifest: `capabilities[].conductor_only: true` (nur mit `deterministic_action: true`, nie mit
+  `canvas_output: true`); gelesen mit `readConductorOnlyDeclarations` (`@idaria/plugin-api`
+  1.131.0), ungültig ⇒ Aktivierung scheitert (`toolPluginRuntime.assertConductorOnlyDeclarations`).
+- `pluginContext.ts` stempelt `conductorOnly` auf die Registrierung; `NativeToolRegistry` blendet
+  solche Tools aus allen normalen Lookups aus, nur `getAction` (Conductor-Aufrufer in `index.ts`)
+  findet sie. Der gespeicherte Handler ist `conductorOnlyHandler` (`conductorOnlyGate.ts`) und
+  läuft nur im Aktions-Scope (`conductorActionScope.ts`: `runId`, `stepId`, `actionId`,
+  `declaringPluginId`), den `realStepEffects.ts` öffnet und beim Ende des Schritts schließt.
+- `ctx.tools.invoke` ⇒ `ToolInvokePermissionError` mit `code: 'conductor_only'`; Canvas-Aktion ⇒
+  wie unbekannte ID; Builder-Vorschau bietet das Tool nicht an. `Plugin.conductor_only_tools` im
+  Admin-API; Update-Grund `removes_conductor_only` (nur Paket-Upload).
+
 ### Management-Layer, Speaker und Identity-Guard (Spec 2042, #2045 #2046 #2055 #2056 #1880)
 
 - **Routing** (`harness-orchestrator/src/routing/managementRouter.ts`, rein,
@@ -283,7 +297,15 @@ src/
   abgelehnt: Das Mitglied bekommt statt der Formulierung der Leitung die **eigene Nachricht der
   Person** aus diesem Turn (`ConsultRequest.personMessage`, `framePersonMessage`) und startet nur
   mit den Labels des Gesprächs; das Zurückgehaltene steht im `discretion_flow_audit`. Wissen aus
-  einem anderen Gespräch und klassifizierte Felder lehnen weiter ab. Für jede Rückfrage gilt:
+  einem anderen Gespräch und klassifizierte Felder lehnen weiter ab. **Schreibendes Mitglied
+  (ADR-0431):** Hält das Mitglied ein Plugin, dessen Manifest ein Tool mit `side_effects: write`
+  erklärt (`DiscretionStore.pluginMayWrite`, Basis-Module zählen nicht), startet es in der
+  Team-Rückfrage mit der Formulierung der Leitung, aber ohne die Kontext-Labels anderer
+  Gespräche, die die Leitung erinnert hat (`currentConversationOnly`); Quellen- und
+  Klassifizierungs-Labels bleiben, die Eingangsprüfung liest vorher den vollen Satz. Was es
+  speichert, behält die weggelassenen Labels (`keptLabels`, `labelsToKeep`). Audit-Zeile mit
+  `write_member_current_conversation`. So geht „Person fragt die Leitung, das CRM-Mitglied
+  schreibt nach Bestätigung“ (ADR-0421 Regel 4). Für jede Rückfrage gilt:
   Die Plugins hinter den Basis-Modulen (`memory` …) zählen als von beiden Agenten gehalten
   (`baseModuleSystems`), sonst sperrt ein `memory`-Aufruf der Leitung jede spätere Rückfrage.
   Alles andere (Tiefe 1, Budgets, Ledger, Audience Floor, Diskretion,

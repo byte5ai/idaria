@@ -39,7 +39,7 @@ import type { DiscretionPort } from './port.js';
 import { currentAnswerRecordGate } from '../identityGuard/answerRecordGate.js';
 import { hasTeamSource, teamBasisGone, TeamKnowledgeUnavailableError } from './teamKnowledge.js';
 import { mergeSubjectLabels } from './toolFlow.js';
-import { addTurnLabels, currentDiscretion, resolvedTurnLabels } from './turnLabels.js';
+import { addTurnLabels, currentDiscretion, labelsToKeep } from './turnLabels.js';
 
 const SUBJECT = 'memory_file' as const;
 
@@ -168,7 +168,7 @@ export class LabelledMemoryStore implements MemoryStore {
   private async recordBeforeWrite(virtualPath: string): Promise<void> {
     const state = currentDiscretion();
     if (!state) return;
-    const turn = await resolvedTurnLabels(state);
+    const turn = await labelsToKeep(state);
     if (turn.labels.length === 0) return;
     // #2198 — atomic where the port can: a concurrent write keeps its labels.
     await mergeSubjectLabels(this.port, SUBJECT, canonicalMemoryPath(virtualPath), this.agentSlugOf(), turn);

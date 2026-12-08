@@ -62,3 +62,54 @@ export async function invokePluginToolResult(
   if (entry?.agentId === undefined || entry.handler === undefined) return undefined;
   return normalizeNativeToolResult(await entry.handler(input));
 }
+
+/** ADR-0423 — the registry lookups the action path and the canvas read. */
+export interface ActionToolLookup extends PluginToolLookup {
+  /** Every registration, `conductor_only` tools included (the run executor). */
+  getAction(name: string): PluginToolEntry | undefined;
+  isConductorOnly(name: string): boolean;
+}
+
+/** ADR-0423 — which plugin's manifest declares an action id (exactly one, else none). */
+export interface DeclaredActions {
+  has(toolId: string): boolean;
+  declaringPlugin(toolId: string): string | undefined;
+}
+
+/**
+ * ADR-0423 — a Conductor action step runs the tool of the plugin whose
+ * manifest declared the action, and no other: `undefined` (nothing runs) for
+ * an id no plugin declares, one two plugins declare, or one registered by
+ * another plugin or by the kernel. `getAction` is the one lookup that finds a
+ * `conductor_only` tool; its handler then runs only inside this step's scope.
+ */
+export async function invokeDeclaredAction(
+  tools: ActionToolLookup,
+  actions: DeclaredActions,
+  toolId: string,
+  input: unknown,
+): Promise<NormalizedNativeToolResult | undefined> {
+  if (!actions.has(toolId)) return undefined;
+  const declaring = actions.declaringPlugin(toolId);
+  if (declaring === undefined || tools.getAction(toolId)?.agentId !== declaring) return undefined;
+  return invokePluginToolResult({ get: (name) => tools.getAction(name) }, toolId, input);
+}
+
+/**
+ * ADR-0423 — the canvas action path (`agentToolInvoker@1`): a workflow step
+ * is no canvas action. Answered like an unknown id and reported through
+ * `onConductorOnly` (the refusal log); otherwise the tool runs when `granted`.
+ */
+export async function invokeCanvasTool(
+  tools: ActionToolLookup,
+  toolId: string,
+  input: unknown,
+  granted: (toolId: string) => boolean,
+  onConductorOnly: (toolId: string, owner: string | undefined) => void,
+): Promise<string | undefined> {
+  if (tools.isConductorOnly(toolId)) {
+    onConductorOnly(toolId, tools.getAction(toolId)?.agentId);
+    return undefined;
+  }
+  return granted(toolId) ? invokePluginTool(tools, toolId, input) : undefined;
+}
