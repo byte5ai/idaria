@@ -55,10 +55,12 @@ export interface CountedRelation {
   readonly estimated: boolean;
 }
 
+/** Which of the plugin's own evidence names a relation. `declaration`: only
+ *  its stored person-data declaration (ADR 0426 D2, evidence (e)). */
+export type OwnEvidence = 'ledger' | 'migration' | 'declaration';
+
 export interface AttributedRelation extends CountedRelation {
-  /** `declaration`: only the plugin's stored person-data declaration names
-   *  it (ADR 0426 D2, evidence (e)). */
-  readonly evidence: 'ledger' | 'migration' | 'declaration';
+  readonly evidence: OwnEvidence;
 }
 
 /** An includable relation: unattributed or named outside the prefix. */
@@ -66,6 +68,11 @@ export interface IncludableRelation extends CountedRelation {
   /** Other (not installed) known ids whose `plg_<folded>_` prefix this name
    *  also starts with. */
   readonly also_prefix_of: readonly string[];
+  /** What names it as the plugin's, so the operator sees the source before
+   *  including it: a migration file (or the ledger), or only the stored
+   *  declaration — the author's word, no migration behind it. `null`: no
+   *  evidence (a name under the prefix). Bound by the preview digest. */
+  readonly evidence: OwnEvidence | null;
 }
 
 export type ContestReason = 'claimed' | 'foreign_prefix' | 'installed_prefix' | 'unreadable_migrations';
@@ -200,9 +207,10 @@ function place(rel: CountedRelation, input: AttributionInput, unreadableInstalle
   return { group: 'outside', alsoPrefixOf: [] };
 }
 
-function evidenceOf(name: string, input: AttributionInput): AttributedRelation['evidence'] {
+function evidenceOf(name: string, input: AttributionInput): OwnEvidence | null {
   if (name === input.ledger) return 'ledger';
-  return input.ownNames.has(name) ? 'migration' : 'declaration';
+  if (input.ownNames.has(name)) return 'migration';
+  return (input.declarations?.get(input.pluginId) ?? NO_NAMES).has(name) ? 'declaration' : null;
 }
 
 export function attributeRelations(input: AttributionInput): Attribution {
@@ -225,12 +233,14 @@ export function attributeRelations(input: AttributionInput): Attribution {
   for (const rel of [...input.relations].sort((a, b) => a.name.localeCompare(b.name))) {
     if (KERNEL_SQL_RELATIONS.has(rel.name)) continue;
     const p = place(rel, input, unreadableInstalled);
+    const evidence = evidenceOf(rel.name, input);
     if (p.group === 'attributed') {
-      relations.push({ ...rel, evidence: evidenceOf(rel.name, input) });
+      // Attributed means own evidence; `migration` stays the fallback name.
+      relations.push({ ...rel, evidence: evidence ?? 'migration' });
     } else if (p.group === 'outside') {
-      outside.push({ ...rel, also_prefix_of: [] });
+      outside.push({ ...rel, also_prefix_of: [], evidence });
     } else if (p.group === 'unattributed') {
-      unattributed.push({ ...rel, also_prefix_of: p.alsoPrefixOf ?? [] });
+      unattributed.push({ ...rel, also_prefix_of: p.alsoPrefixOf ?? [], evidence });
     } else if (p.group === 'contested') {
       contested.push({ name: rel.name, kind: rel.kind, reason: p.reason ?? 'claimed', claimed_by: p.claimedBy ?? [] });
     }

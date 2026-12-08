@@ -444,10 +444,17 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
       const inv = await service().inventory(NOTES, []);
       assert.equal(inv.package_missing, true);
       assert.deepEqual(inv.relations.map((r) => [r.name, r.evidence, r.rows]), [[NOTES_PAGES, 'declaration', 2]]);
-      assert.deepEqual(inv.named_outside_prefix.map((r) => r.name), [NOTES_OUTSIDE], 'withdrawn, but the table exists');
+      assert.deepEqual(
+        inv.named_outside_prefix.map((r) => [r.name, r.evidence]),
+        [[NOTES_OUTSIDE, 'declaration']],
+        'withdrawn, but the table exists; the operator sees that only the declaration names it',
+      );
       assert.equal(inv.person_data_declarations, 3);
       const listing = await service().listLeftovers();
-      assert.ok(listing.plugins.some((p) => p.plugin_id === NOTES && p.relations === 1), 'a declaring id is a known id');
+      assert.ok(
+        listing.plugins.some((p) => p.plugin_id === NOTES && p.relations === 1 && p.person_data_declarations === 3),
+        'a declaring id is a known id',
+      );
       assert.ok(!listing.unknown_namespaces.some((n) => n.name === NOTES_PAGES));
     });
 
@@ -466,6 +473,34 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
       );
       assert.equal(audit.rows[0]?.before?.person_data_declarations, 3, 'the audit row names what goes');
       assert.equal(audit.rows[1]?.after['person_data_declarations_deleted'], 3);
+    });
+
+    it('declarations alone are listed; preview, digest and DELETE count every row, malformed ones included', async () => {
+      const MEMO = `@k5m${RUN}/memo`;
+      // Only a memory path (no table, no ledger) and one row the store's reader skips.
+      await createPersonDataDeclarationStore(admin).record({
+        pluginId: MEMO,
+        pluginVersion: '1.0.0',
+        schemaName: null,
+        ledger: null,
+        tables: [],
+        personPaths: ['memo/{email}'],
+      });
+      await admin.query(
+        `INSERT INTO plugin_person_data_declarations (plugin_id, target_kind, target, declaration, plugin_version)
+         VALUES ($1, 'table', 'memo_rows', '{"not":"a declaration"}', '1.0.0')`,
+        [MEMO],
+      );
+      const listing = await service().listLeftovers();
+      const row = listing.plugins.find((p) => p.plugin_id === MEMO);
+      assert.equal(row?.person_data_declarations, 2, 'declaration-only leftovers appear, every row counted');
+      const svc = service();
+      const inv = await svc.inventory(MEMO, []);
+      assert.equal(inv.person_data_declarations, 2);
+      const result = await svc.purge({ pluginId: MEMO, include: [], digest: inventoryDigest(inv), actor: ACTOR });
+      assert.equal(result.person_data_declarations_deleted, 2, 'the count the preview showed is what went');
+      assert.equal((await admin.query('SELECT 1 FROM plugin_person_data_declarations WHERE plugin_id = $1', [MEMO])).rowCount, 0);
+      assert.ok(!(await service().listLeftovers()).plugins.some((p) => p.plugin_id === MEMO));
     });
   });
 });

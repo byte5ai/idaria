@@ -33,6 +33,7 @@ import { checkIncludes } from './pluginDataAttribution.js';
 import { foreignDependentsOfSchema, ownedOutsideSchema } from './pluginDataCatalogReads.js';
 import { messageOf, sqlstateOf } from './pluginDataErrors.js';
 import {
+  DECLARATION_TABLE,
   dropsArchetype,
   includableOf,
   inventoryDigest,
@@ -73,6 +74,7 @@ export type PurgeErrorCode =
   | 'plugin_data.dependent_objects'
   | 'plugin_data.audit_failed'
   | 'plugin_data.known_ids_incomplete'
+  | 'plugin_data.declarations_pending'
   | 'plugin_data.outcome_unknown'
   | 'plugin_data.purge_failed';
 
@@ -88,6 +90,7 @@ const STATUS_OF: Readonly<Record<PurgeErrorCode, number>> = {
   'plugin_data.dependent_objects': 409,
   'plugin_data.audit_failed': 500,
   'plugin_data.known_ids_incomplete': 503,
+  'plugin_data.declarations_pending': 409,
   'plugin_data.outcome_unknown': 500,
   'plugin_data.purge_failed': 500,
 };
@@ -218,14 +221,13 @@ async function writeAuditRow(client: PoolClient, deps: PurgeDeps, req: PurgeRequ
 }
 
 /** ADR 0426 D2 — the plugin's stored person-data declarations go with its
- *  data, in the same transaction. Unqualified like the declaration store:
- *  the table lives where the kernel's search path puts it. */
+ *  data, in the same transaction, by the predicate the inventory counted. */
 async function deleteDeclarations(client: PoolClient, pluginId: string): Promise<number> {
   const present = await client.query<{ ok: boolean }>(
-    "SELECT to_regclass('plugin_person_data_declarations') IS NOT NULL AS ok",
+    `SELECT to_regclass('${DECLARATION_TABLE}') IS NOT NULL AS ok`,
   );
   if (present.rows[0]?.ok !== true) return 0;
-  const res = await client.query('DELETE FROM plugin_person_data_declarations WHERE plugin_id = $1', [pluginId]);
+  const res = await client.query(`DELETE FROM ${DECLARATION_TABLE} WHERE plugin_id = $1`, [pluginId]);
   return res.rowCount ?? 0;
 }
 
@@ -350,6 +352,15 @@ export async function purgePluginData(deps: PurgeDeps, req: PurgeRequest): Promi
   if (!ctx.knownIdsComplete) {
     deps.log(`[plugin-data] purge of ${req.pluginId} refused: a known-id source could not be read`);
     throw new PluginDataPurgeError('plugin_data.known_ids_incomplete');
+  }
+  // ADR 0426 D2 — the lazy store still keeps this plugin's newest declaration
+  // unwritten. Deleting the rows now would let that write recreate them after
+  // the purge. Refused, not discarded: `list()` retries the write on every
+  // read, so this clears on its own unless the table cannot be written, and
+  // then the purge's own DELETE would fail as well.
+  if (ctx.declarationsPending?.includes(req.pluginId)) {
+    deps.log(`[plugin-data] purge of ${req.pluginId} refused: its person-data declaration is not stored yet`);
+    throw new PluginDataPurgeError('plugin_data.declarations_pending');
   }
   const memoryReading = await readPluginMemory(deps.memoryStore(), req.pluginId, deps.log);
   const { inv, objects: plan, declarations } = await runTransaction(deps, req, ctx, memoryReading);

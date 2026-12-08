@@ -20,7 +20,7 @@ export function inventory(overrides: Partial<PluginDataInventory> = {}): PluginD
     known_ids_incomplete: false,
     relations: [{ ...table('plg_x_a', 3), evidence: 'migration' }],
     named_outside_prefix: [],
-    unattributed: [{ ...table('plg_x_stray', 5), also_prefix_of: [] }],
+    unattributed: [{ ...table('plg_x_stray', 5), also_prefix_of: [], evidence: null }],
     contested: [],
     archetype: {
       schema: 'plg_x',

@@ -75,10 +75,13 @@ function respond(db: FakeDb, sql: string, values: unknown[] = []): { rows: unkno
     return result(db.referenced.map((k) => ({ k })));
   }
   if (sql.startsWith('SELECT "storage_key" AS k')) return result(db.storageKeys.map((k) => ({ k })));
-  if (sql.includes("to_regclass('plugin_person_data_declarations')")) {
+  if (sql.includes("to_regclass('public.plugin_person_data_declarations')")) {
     return result([{ ok: db.declarationRows !== undefined }]);
   }
-  if (sql.startsWith('DELETE FROM plugin_person_data_declarations')) return result([], db.declarationRows ?? 0);
+  if (sql.startsWith('SELECT count(*)::bigint AS n FROM public.plugin_person_data_declarations WHERE plugin_id = $1')) {
+    return result([{ n: String(db.declarationRows ?? 0) }]);
+  }
+  if (sql.startsWith('DELETE FROM public.plugin_person_data_declarations')) return result([], db.declarationRows ?? 0);
   if (sql.startsWith('INSERT INTO admin_audit') && db.failAudit) throw sqlError('XX000');
   if (sql === 'COMMIT' && db.failCommit) throw sqlError('08006');
   if (sql === 'ROLLBACK' && db.failRollback) throw sqlError('08006');
@@ -131,7 +134,7 @@ function memoryFake(dirs: string[], log: string[]): MemoryFake {
   return fake;
 }
 
-function setup(opts: { pluginId?: string; knownIdsComplete?: boolean } = {}) {
+function setup(opts: { pluginId?: string; knownIdsComplete?: boolean; declarationsPending?: string[] } = {}) {
   const pluginId = opts.pluginId ?? 'x';
   const db: FakeDb = {
     relations: new Map([
@@ -168,6 +171,7 @@ function setup(opts: { pluginId?: string; knownIdsComplete?: boolean } = {}) {
     evidence,
     knownIds: ['x', '@idaria/channel-teams'],
     knownIdsComplete: opts.knownIdsComplete ?? true,
+    ...(opts.declarationsPending ? { declarationsPending: opts.declarationsPending } : {}),
     isInstalled: () => false,
     catalogKind: (id) => (id === 'x' ? 'tool' : undefined),
     statementTimeoutMs: 30_000,
@@ -401,7 +405,7 @@ describe('#2574 plugin data purge procedure', () => {
     const result = await purgePluginData(t.deps, { pluginId: 'x', include: [], digest, actor: ACTOR });
     const log = t.db.log;
     const audit = at(log, (s) => s.startsWith('INSERT INTO admin_audit'));
-    const remove = at(log, (s) => s.startsWith('DELETE FROM plugin_person_data_declarations'));
+    const remove = at(log, (s) => s.startsWith('DELETE FROM public.plugin_person_data_declarations'));
     const commit = log.indexOf('COMMIT');
     assert.ok(audit > 0 && audit < remove && remove < commit, log.join('\n'));
     assert.equal(result.person_data_declarations_deleted, 3);
@@ -409,11 +413,41 @@ describe('#2574 plugin data purge procedure', () => {
     assert.ok(followup, 'the follow-up audit row is written');
   });
 
+  it('ADR 0426 D2: the declaration count is read in the transaction, by the DELETE\'s predicate, and bound by the digest', async () => {
+    const t = setup();
+    t.db.declarationRows = 2;
+    const digest = await t.digest();
+    // A row appears between preview and delete: the count in the transaction sees it.
+    t.db.declarationRows = 3;
+    assert.equal(await codeOf(purgePluginData(t.deps, { pluginId: 'x', include: [], digest, actor: ACTOR })), 'plugin_data.inventory_changed');
+    const count = at(t.db.log, (s) => s.startsWith('SELECT count(*)::bigint AS n FROM public.plugin_person_data_declarations'));
+    const lock = at(t.db.log, (s) => s.startsWith('SELECT pg_advisory_xact_lock'));
+    assert.ok(lock >= 0 && lock < count, t.db.log.join('\n'));
+    assert.ok(!t.db.log.some(isDestructive));
+  });
+
+  it('ADR 0426 D2: a plugin whose declaration the store still keeps unwritten is refused (409), nothing runs', async () => {
+    const t = setup({ declarationsPending: ['x'] });
+    t.db.declarationRows = 1;
+    const noMemory = { trees: [], invalid_claims: [], unavailable: false };
+    const inv = await readPluginDataInventory(await t.deps.pool.connect(), 'x', [], await t.deps.context(), noMemory);
+    assert.ok(inv.warnings.some((w) => w.code === 'declarations_pending'), 'the preview says so');
+    const digest = await t.digest();
+    const refusal = purgePluginData(t.deps, { pluginId: 'x', include: [], digest, actor: ACTOR });
+    assert.equal(await codeOf(refusal), 'plugin_data.declarations_pending');
+    assert.equal(new PluginDataPurgeError('plugin_data.declarations_pending').status, 409);
+    assert.ok(!t.db.log.includes('BEGIN'), 'refused before the transaction');
+    // Another plugin's pending write does not hold this purge.
+    const other = setup({ declarationsPending: ['@acme/elsewhere'] });
+    const otherDigest = await other.digest();
+    await purgePluginData(other.deps, { pluginId: 'x', include: [], digest: otherDigest, actor: ACTOR });
+  });
+
   it('ADR 0426 D2: without the declaration table nothing is deleted there and the count is 0', async () => {
     const t = setup();
     const digest = await t.digest();
     const result = await purgePluginData(t.deps, { pluginId: 'x', include: [], digest, actor: ACTOR });
-    assert.ok(!t.db.log.some((s) => s.startsWith('DELETE FROM plugin_person_data_declarations')));
+    assert.ok(!t.db.log.some((s) => s.startsWith('DELETE FROM public.plugin_person_data_declarations')));
     assert.equal(result.person_data_declarations_deleted, 0);
   });
 

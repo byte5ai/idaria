@@ -28,7 +28,7 @@ import {
   type PluginEvidence,
 } from '../src/platform/pluginDataMigrationScan.js';
 import { createPluginDataPreviewTokens, PLUGIN_DATA_PREVIEW_TTL_MS } from '../src/platform/pluginDataPreviewToken.js';
-import { declarationEvidence, unknownNamespaces } from '../src/platform/pluginDataService.js';
+import { declarationEvidence, summaryOf, unknownNamespaces } from '../src/platform/pluginDataService.js';
 import {
   archetypeDropStatements,
   dropStatements,
@@ -370,8 +370,8 @@ describe('ADR 0426 K5: a stored person-data declaration is evidence (e)', () => 
     assert.deepEqual(a.warnings, [{ code: 'kernel_relation_named', name: 'agents' }]);
   });
 
-  it('reads evidence (e) from stored rows: shared-schema tables only, every row counted', () => {
-    const { index: ix, rows } = declarationEvidence({
+  it('reads evidence (e) from stored rows: shared-schema tables only, person: none and withdrawn included', () => {
+    const ix = declarationEvidence({
       tables: [
         { pluginId: '@acme/notes', table: 'notion_pages', schemaName: null, person: 'none', pluginVersion: '1', position: 0, ledger: null, withdrawn: true },
         { pluginId: '@acme/arch', table: 'process', schemaName: 'plg_acme_arch', person: 'none', pluginVersion: '1', position: 0, ledger: null, withdrawn: false },
@@ -380,7 +380,6 @@ describe('ADR 0426 K5: a stored person-data declaration is evidence (e)', () => 
     });
     assert.deepEqual([...(ix.get('@acme/notes') ?? [])], ['notion_pages'], 'a withdrawn row still counts while the table exists');
     assert.equal(ix.has('@acme/arch'), false, "a table in the plugin's own schema goes with the schema");
-    assert.deepEqual(Object.fromEntries(rows), { '@acme/notes': 2, '@acme/arch': 1 });
   });
 
   it('M1: a SHORTER prefix of another known id never contests a declared name (longest prefix owns it)', () => {
@@ -405,6 +404,31 @@ describe('ADR 0426 K5: a stored person-data declaration is evidence (e)', () => 
       knownIds: ['@acme/notes', 'acme-notes'],
     });
     assert.deepEqual(a.contested.map((r) => [r.name, r.reason, r.claimed_by]), [['plg_acme_notes_rows', 'foreign_prefix', ['acme-notes']]]);
+  });
+
+  it('L1: includable entries say what names them: a migration file or only the declaration', () => {
+    const a = attribute([table('notion_pages'), table('teams_question_cards'), table('plg_acme_notes_stray')], {
+      ownNames: new Set(['teams_question_cards']),
+    });
+    assert.deepEqual(
+      a.named_outside_prefix.map((r) => [r.name, r.evidence]),
+      [
+        ['notion_pages', 'declaration'],
+        ['teams_question_cards', 'migration'],
+      ],
+    );
+    assert.deepEqual(a.unattributed.map((r) => [r.name, r.evidence]), [['plg_acme_notes_stray', null]]);
+    // The digest binds it: an include confirmed for a migration table does not carry over.
+    const byMigration = inventory({ named_outside_prefix: [{ ...table('notion_pages'), also_prefix_of: [], evidence: 'migration' }] });
+    const byDeclaration = inventory({ named_outside_prefix: [{ ...table('notion_pages'), also_prefix_of: [], evidence: 'declaration' }] });
+    assert.notEqual(inventoryDigest(byMigration), inventoryDigest(byDeclaration));
+  });
+
+  it('L2: stored declarations alone are a leftover, and the listing counts them', () => {
+    const declarationsOnly = inventory({ relations: [], unattributed: [], person_data_declarations: 2 });
+    assert.equal(hasLeftoverData(declarationsOnly), true);
+    assert.equal(hasLeftoverData({ ...declarationsOnly, person_data_declarations: 0 }), false);
+    assert.equal(summaryOf(declarationsOnly).person_data_declarations, 2);
   });
 
   it('a plg_ name a known plugin declares is no unknown namespace', () => {
@@ -434,7 +458,7 @@ describe('#2574 statements: every identifier quoted, kernel tables never dropped
         { name: 'plg_x_v', kind: 'view', rows: null, estimated: false, evidence: 'migration' },
         { name: 'plg_x_we"ird', kind: 'table', rows: 0, estimated: false, evidence: 'migration' },
       ],
-      named_outside_prefix: [{ ...table('teams_question_cards'), also_prefix_of: [] }],
+      named_outside_prefix: [{ ...table('teams_question_cards'), also_prefix_of: [], evidence: 'migration' }],
       include: ['plg_x_stray', 'teams_question_cards'],
     });
     assert.deepEqual(dropStatements(purgeTargets(inv)), [
@@ -444,7 +468,7 @@ describe('#2574 statements: every identifier quoted, kernel tables never dropped
   });
 
   it('an unattributed or outside relation that is not included is not dropped', () => {
-    const inv = inventory({ named_outside_prefix: [{ ...table('teams_question_cards'), also_prefix_of: [] }] });
+    const inv = inventory({ named_outside_prefix: [{ ...table('teams_question_cards'), also_prefix_of: [], evidence: 'migration' }] });
     assert.deepEqual(purgeTargets(inv).map((r) => r.name), ['plg_x_a']);
   });
 
@@ -541,7 +565,7 @@ describe('#2574 canonical inventory, preview token, leftover predicates', () => 
   });
 
   it("S14: a leftover under an installed plugin's prefix does not count for D4", () => {
-    const inv = inventory({ relations: [], unattributed: [{ ...table('plg_x_y_t'), also_prefix_of: ['x-y'] }] });
+    const inv = inventory({ relations: [], unattributed: [{ ...table('plg_x_y_t'), also_prefix_of: ['x-y'], evidence: null }] });
     assert.equal(existingSqlData(inv, (id) => id === 'x-y').any, false);
     assert.equal(existingSqlData(inv, () => false).any, true);
   });
@@ -550,7 +574,7 @@ describe('#2574 canonical inventory, preview token, leftover predicates', () => 
     const outsideOnly = inventory({
       relations: [],
       unattributed: [],
-      named_outside_prefix: [{ ...table('notion_pages'), also_prefix_of: [] }],
+      named_outside_prefix: [{ ...table('notion_pages'), also_prefix_of: [], evidence: 'declaration' }],
     });
     assert.equal(hasLeftoverData(outsideOnly), false);
     assert.equal(hasLeftoverData({ ...outsideOnly, ledger_present: true }), true);

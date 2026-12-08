@@ -74,6 +74,8 @@ export interface LeftoverPlugin {
   readonly owned_rows: number;
   readonly kernel_tables_with_rows: number;
   readonly memory_trees: number;
+  /** Rows of `plugin_person_data_declarations` (ADR 0426 D2). */
+  readonly person_data_declarations: number;
 }
 
 export interface UnknownNamespace {
@@ -142,6 +144,7 @@ export function summaryOf(inv: PluginDataInventory): LeftoverPlugin {
     owned_rows: sumRows(inv.kernel_tables),
     kernel_tables_with_rows: inv.kernel_tables.filter((t) => t.rows === null || t.rows > 0).length,
     memory_trees: inv.memory.length,
+    person_data_declarations: inv.person_data_declarations,
   };
 }
 
@@ -182,21 +185,21 @@ export function unknownNamespaces(
   });
 }
 
-/** Evidence (e) and the row count per plugin from the stored declarations. */
-export function declarationEvidence(stored: StoredDeclarations): {
-  index: DeclarationIndex;
-  rows: ReadonlyMap<string, number>;
-} {
+/**
+ * Evidence (e) from the stored declarations. Every stored table declaration
+ * counts, `person: none` and withdrawn ones included: for ADR 0425 (a DROP)
+ * any declaration claims its table, so failing closed is the safe side (ADR
+ * 0426 D2). The row count is not taken from here: the inventory counts the
+ * rows inside its transaction, with the purge's own predicate.
+ */
+export function declarationEvidence(stored: StoredDeclarations): DeclarationIndex {
   const index = new Map<string, Set<string>>();
-  const rows = new Map<string, number>();
   for (const t of stored.tables) {
-    rows.set(t.pluginId, (rows.get(t.pluginId) ?? 0) + 1);
     // A table in the plugin's own schema (ADR 0166) goes with that schema.
     if (t.schemaName !== null) continue;
     index.set(t.pluginId, (index.get(t.pluginId) ?? new Set<string>()).add(t.table));
   }
-  for (const p of stored.paths) rows.set(p.pluginId, (rows.get(p.pluginId) ?? 0) + 1);
-  return { index, rows };
+  return index;
 }
 
 export function createPluginDataService(deps: PluginDataServiceDeps): PluginDataService {
@@ -244,11 +247,10 @@ export function createPluginDataService(deps: PluginDataServiceDeps): PluginData
   const context = async (exactCounts = true): Promise<InventoryContext> => {
     const stored = await readDeclarations();
     const known = await knownIds(stored);
-    const declared = declarationEvidence(stored ?? { tables: [], paths: [] });
     return {
       evidence: await buildEvidenceIndex(deps.catalog),
-      declarations: declared.index,
-      declarationRows: declared.rows,
+      declarations: declarationEvidence(stored ?? { tables: [], paths: [] }),
+      declarationsPending: stored?.pending ?? [],
       knownIds: known.ids,
       knownIdsComplete: known.complete,
       isInstalled: (id) => deps.installedRegistry.has(id),
