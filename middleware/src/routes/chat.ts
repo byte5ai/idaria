@@ -230,10 +230,34 @@ export function webTurnTimeZone(req: Request): { userTimeZone?: string } {
  * `x-user-id` header, the scope or the `sessionId`, which the caller picks).
  * Absent without such a session: the turn stays context-free.
  */
-function webTurnOrigin(req: Request): { origin?: ReturnType<typeof webAccountOrigin> } {
+export function webTurnOrigin(req: Request): { origin?: ReturnType<typeof webAccountOrigin> } {
   const id = req.session?.idaria_user_id;
   if (!id || !USER_ID_RE.test(id)) return {};
-  return { origin: webAccountOrigin(id) };
+  // #2593 — who spoke, for `NativeToolCallContext.callerUserRef`: the signed-in account
+  // (the same id the turn's `userId` and principal already carry) with its display name,
+  // so a plugin can name the person it acts for (ADR-0032). Never the e-mail or an id
+  // as the name: a profile name that is one is left out, and the plugin falls back to
+  // a neutral phrase.
+  const displayName = webDisplayName(req);
+  return {
+    origin: {
+      ...webAccountOrigin(id),
+      speaker: { kind: WEB_SPEAKER_KIND, id, ...(displayName ? { displayName } : {}) },
+    },
+  };
+}
+
+/** #2593 — the user kind a web-chat speaker carries in `callerUserRef`. */
+const WEB_SPEAKER_KIND = 'idaria-user';
+
+/** #2593 — the session's display name, unless it is empty or an address/id in disguise. */
+function webDisplayName(req: Request): string | undefined {
+  const session = req.session;
+  const name = typeof session?.display_name === 'string' ? session.display_name.trim() : '';
+  if (name === '' || name.includes('@')) return undefined;
+  const lower = name.toLowerCase();
+  if (lower === session?.sub?.toLowerCase() || lower === session?.idaria_user_id?.toLowerCase()) return undefined;
+  return name.slice(0, 256);
 }
 
 /**
