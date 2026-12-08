@@ -113,7 +113,9 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
       return null;
     }
     const graph = applyTemplateSlots(manifest, mapping);
-    const result = await validatePublishGraph(graph, deps);
+    // ADR 0435 — the slug a resolve/instantiate names, for the workflow-trigger checks.
+    const slug = typeof body.slug === 'string' && body.slug.trim() ? body.slug.trim() : undefined;
+    const result = await validatePublishGraph(graph, deps, new Date(), slug ? { slug } : {});
     if (!result.ok) {
       res.status(400).json({ code: 'conductor.invalid_graph', errors: result.errors });
       return null;
