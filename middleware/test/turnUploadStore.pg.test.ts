@@ -38,6 +38,7 @@ const MIGRATIONS = [
   '0002_fix_notify_trigger.sql',
   '0036_attachment_scope_bindings.sql',
   '0140_operator_direct_sends.sql',
+  '0143_agent_upload_ingest.sql',
   '0148_turn_uploads.sql',
 ];
 const SCHEMA = `turn_uploads_${String(process.pid)}`;

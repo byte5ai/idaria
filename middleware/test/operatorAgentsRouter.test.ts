@@ -146,6 +146,7 @@ interface AgentMem {
   modelPolicy?: Record<string, unknown>;
   /** ADR-0428 — optional like the real row; absent models a pre-0145 agent. */
   autoMemory?: boolean;
+  uploadIngest?: 'on' | 'off';
   /** #2055 — optional like the real row; absent = available to nobody. */
   availableToEveryone?: boolean;
   availableChannels?: string[] | null;
@@ -302,6 +303,7 @@ class FakeConfigStore {
       agentToAgent: 'off' | 'on';
       modelPolicy: Record<string, unknown>;
       autoMemory: boolean;
+      uploadIngest: 'on' | 'off';
     }>,
   ): Promise<AgentMem> {
     const row = this.agents.get(id);
@@ -1130,6 +1132,7 @@ describe('createOperatorAgentsRouter', () => {
       const cases: Array<{ path: string; body: Record<string, unknown> }> = [
         { path: 'fast-lane', body: { enabled: false } },
         { path: 'auto-memory', body: { enabled: false } },
+        { path: 'upload-ingest', body: { upload_ingest: 'off' } },
         { path: 'context-memory', body: { mode: 'members' } },
         { path: 'plugins', body: { plugins: [] } },
         { path: 'bindings', body: { bindings: [] } },
@@ -1179,6 +1182,29 @@ describe('createOperatorAgentsRouter', () => {
       assert.equal((await put({ enabled: 'false' })).status, 400);
       assert.equal((await put({ enabled: true, mode: 'x' })).status, 400);
       assert.equal((await fetch(`${baseUrl}/nobody/auto-memory`)).status, 404);
+    });
+
+    it('ADR-0433: the upload ingest setting reads as a turn does and writes the column', async () => {
+      const created = await store.createAgent({ slug: 'public', name: 'Public' });
+      const read = async (): Promise<{ upload_ingest: string; revision: number }> =>
+        (await (await fetch(`${baseUrl}/public/upload-ingest`)).json()) as { upload_ingest: string; revision: number };
+      // A row without the column is not readable: shown as off, as a turn reads it.
+      assert.equal((await read()).upload_ingest, 'off');
+      store.agents.set(created.id, { ...created, uploadIngest: 'on' });
+      assert.deepEqual(await read(), { slug: 'public', upload_ingest: 'on', revision: 0 } as never);
+      const put = (body: unknown): Promise<Response> =>
+        fetch(`${baseUrl}/public/upload-ingest`, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      const off = await put({ upload_ingest: 'off' });
+      assert.equal(off.status, 200);
+      assert.deepEqual(await off.json(), { ok: true, upload_ingest: 'off', revision: 1 });
+      assert.equal((await store.getAgentBySlug('public'))?.uploadIngest, 'off');
+      assert.equal((await put({ upload_ingest: 'maybe' })).status, 400);
+      assert.equal((await put({ upload_ingest: 'on', extra: 1 })).status, 400);
+      assert.equal((await fetch(`${baseUrl}/nobody/upload-ingest`)).status, 404);
     });
 
     it('ADR-0384: the list names the lead and the members of every agent; deleting an agent ends its teams', async () => {

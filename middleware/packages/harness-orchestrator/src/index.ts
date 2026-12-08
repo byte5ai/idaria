@@ -305,6 +305,8 @@ export type {
 export {
   AGENT_CONFIG_RESOURCES,
   AGENT_SLUG_RE,
+  isUploadIngest,
+  UPLOAD_INGEST_VALUES,
   AgentConfigRevisionConflictError,
   claimConfigRevisionWith,
   ConfigStore,
@@ -314,6 +316,7 @@ export {
 } from './registry/configStore.js';
 export type {
   AgentConfigResource,
+  UploadIngest,
   ConfigRevisionQueryable,
   AgentInput,
   AgentPatch,
@@ -1382,3 +1385,14 @@ export {
 export { turnMayCarryUploads } from './attachmentToolAvailability.js';
 export { wrapChatAgentWithConversationContext } from './conversationContextAgent.js';
 export type { ConversationContextLookup } from './conversationContextAgent.js';
+// ADR-0433 — an agent can keep uploads from its model: the turn's decision.
+export {
+  currentUploadIngest,
+  UPLOADS_WITHHELD_INSTRUCTION,
+  UPLOADS_WITHHELD_TOOL_ANSWER,
+  uploadIngestDecider,
+  uploadsWithheldFromModel,
+  withheldUploadsInput,
+  wrapChatAgentWithUploadIngest,
+} from './uploadIngest.js';
+export type { UploadIngestDecider, UploadIngestTurn, UploadIngestValue } from './uploadIngest.js';

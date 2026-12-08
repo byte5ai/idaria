@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { UPLOADS_WITHHELD_TOOL_ANSWER, uploadsWithheldFromModel } from '../uploadIngest.js';
 import {
   detectTabularFormat,
   extractAttachmentText,
@@ -110,6 +111,9 @@ export class ReadAttachmentTool {
   constructor(private readonly reader: AttachmentReader) {}
 
   async handle(input: unknown): Promise<string> {
+    // ADR-0433 — refused for every key on a turn that keeps uploads from its
+    // model, whichever dispatcher reached here (loop, helper, CLI, server).
+    if (uploadsWithheldFromModel()) return UPLOADS_WITHHELD_TOOL_ANSWER;
     const parsed = ReadAttachmentInputSchema.safeParse(input);
     if (!parsed.success) {
       return `Error: invalid read_attachment input — ${parsed.error.issues

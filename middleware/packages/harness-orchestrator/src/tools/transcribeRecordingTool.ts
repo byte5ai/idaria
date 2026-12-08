@@ -4,6 +4,7 @@ import {
   toolErrorFromException,
   type TranscriptionService,
 } from '@idaria/plugin-api';
+import { UPLOADS_WITHHELD_TOOL_ANSWER, uploadsWithheldFromModel } from '../uploadIngest.js';
 import { z } from 'zod';
 
 import { isRecordingAttachment } from '../attachmentExtract.js';
@@ -136,6 +137,9 @@ export class TranscribeRecordingTool {
   constructor(private readonly deps: TranscribeRecordingToolDeps) {}
 
   async handle(input: unknown): Promise<string> {
+    // ADR-0433 — an agent that keeps files from its model transcribes none,
+    // also a recording that is not an upload of this conversation.
+    if (uploadsWithheldFromModel()) return UPLOADS_WITHHELD_TOOL_ANSWER;
     const parsed = TranscribeRecordingInputSchema.safeParse(input);
     if (!parsed.success) {
       return `Error: invalid transcribe_recording input — ${parsed.error.issues

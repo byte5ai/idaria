@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { uploadsWithheldFromModel, withoutUploadBlockRules } from './uploadIngest.js';
 import { DEFAULT_AGENT_IDENTITY, withIdentityRules } from './management/agentIdentityPrompt.js';
 import type { Contribution } from '@idaria/plugin-api';
 import type { Pool } from 'pg';
@@ -2306,17 +2307,20 @@ async function wireExtraSystemHint(
   // `fixedSystemHint` is NOT masked: it is a compile-time constant from a
   // trusted in-process wrapper (see its doc on `ChatTurnInput`) — kernel-grade
   // prose with no user data, so it joins the static blocks, not the caller's.
-  const fixedHint = input.fixedSystemHint?.trim();
-  return composeExtraSystemHint(
+  // ADR-0433 — the upload instruction arrives in `fixedSystemHint` (set by
+  // the agent's upload-ingest layer, so the CLI runtime gets it too).
+  const fixedHint = input.fixedSystemHint?.trim() || undefined;
+  const hint = composeExtraSystemHint(
     input.freshCheck,
     wireHint,
     parseAnswerVerbosity(input.answerVerbosity),
     input.canvasSessionId !== undefined,
-    fixedHint !== undefined && fixedHint.length > 0 ? fixedHint : undefined,
+    fixedHint,
     memoryIndexBlock,
     isToolsOffTurn(input),
     isUnattendedTurn(input),
   );
+  return hint !== undefined && uploadsWithheldFromModel() ? withoutUploadBlockRules(hint) : hint;
 }
 
 /**
@@ -11659,7 +11663,7 @@ export class Orchestrator {
     const availableDomainTools = Array.from(this.domainToolsByName.values()).filter(
       (tool) => this.isToolAvailable(tool.agentId) && this.isOfferableDomainTool(tool),
     );
-    return buildSystemPrompt(
+    const prompt = buildSystemPrompt(
       withWorkingMode(identityOverride ?? this.assistantIdentity, workingMode),
       availableDomainTools,
       this.knowledgeGraphTool !== undefined,
@@ -11679,6 +11683,9 @@ export class Orchestrator {
       this.hasOfficeFileToolThisTurn(),
       this.answerLanguage,
     );
+    // ADR-0433 — the two rules about the upload block are left out for a
+    // turn that keeps uploads from its model.
+    return uploadsWithheldFromModel() ? withoutUploadBlockRules(prompt) : prompt;
   }
 
   /**
@@ -12098,6 +12105,10 @@ export class Orchestrator {
           );
         }
       }
+      // ADR-0433 — the agent keeps uploads from its model: they are bound
+      // (and marked) above, and nothing is read, extracted, transcribed or
+      // imported. The message carries the kernel's placeholder instead.
+      if (uploadsWithheldFromModel()) return empty;
       for (const info of stated) {
         const isImage = info.contentType.toLowerCase().startsWith('image/');
         if (isImage && inlineImageFileNames.has(info.fileName.trim().toLowerCase())) {
@@ -13041,7 +13052,8 @@ export class Orchestrator {
     if (this.askUserChoiceTool) tools.push(askUserChoiceToolSpec);
     if (this.suggestFollowUpsTool) tools.push(suggestFollowUpsToolSpec);
     // #1976 — only on a turn that can carry an upload.
-    if (this.readAttachmentTool && turnMayCarryUploads()) tools.push(readAttachmentToolSpec);
+    // ADR-0433 — not offered on a turn that keeps uploads from its model.
+    if (this.readAttachmentTool && turnMayCarryUploads() && !uploadsWithheldFromModel()) tools.push(readAttachmentToolSpec);
     // ADR-0366 — the calendar reaches a third-party system: a kernel capability.
     if (this.findFreeSlotsTool && this.isKernelBuiltinGranted(FIND_FREE_SLOTS_TOOL_NAME)) {
       tools.push(findFreeSlotsToolSpec);

@@ -131,6 +131,9 @@ export function passThroughReason(input: ChatTurnInput): string | undefined {
   if (text.length === 0) return 'empty';
   if (text.startsWith('/')) return 'command';
   if ((input.attachments?.length ?? 0) > 0) return 'attachments';
+  // ADR-0433 — stored uploads are bound (and, for an agent that keeps them
+  // from its model, marked) by the agent's ingest: never answered here.
+  if ((input.storedAttachments?.length ?? 0) > 0) return 'stored_attachments';
   if (input.sessionScope === undefined || SYSTEM_SCOPE.test(input.sessionScope)) return 'system';
   // #2317 (ADR-0278) — `conversationContextHint` (a chat's recent routine
   // deliveries) is NOT a reason: it is context, not an instruction for this
