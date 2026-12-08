@@ -1626,6 +1626,137 @@ left. The bounds:
 - Only the kernel provides the name (`decorateOnProvide` with no plugin providers): a plugin
   cannot provide or wrap it, which would let it read every other plugin's addresses.
 
+### Operator direct sends: an agent writes to directory people only on an operator policy (ADR-0420)
+
+`operatorDirectSend@1` (`src/channels/operatorDirectSend/`) lets a plugin's deterministic code
+have an agent write a private message to a person of the directory. It is a separate ground
+from `targetedSend` with `asAgentSlug` (facilitators writing to people of a conversation they
+moderate); those rules are unchanged.
+
+- **The policy is the boundary.** The plugin declares `permissions.direct_messages` (channel
+  types); that grants nothing. The operator grants a policy on the consent surface
+  (`plugin_direct_message_grants`, admin audit row per change): agents, recipients (`list` of
+  person ids or the whole `directory`), per-recipient daily limit (1, at most 5), total per day
+  (required for `directory`), rate per minute (30, at most 120), delivery window. Nothing in a
+  request widens it. A stored policy the kernel cannot parse grants nothing (`unavailable`).
+- **Kernel-held name.** `operatorDirectSend@1` (like `directoryPeople@1`) is reserved where the
+  service registry is built, before any plugin is activated (`decorateOnProvide` with no
+  providers): no plugin can provide, wrap or replace it, and a plugin that asks at boot is
+  refused instead of making the kernel's own `provide` fail on a duplicate.
+- **Fail closed, list first.** No grant, an agent not named, an agent without its own channel
+  identity, a person not on the list (checked before the directory is asked, so an unknown
+  person on a list grant gets the same answer as a known one), outside the window, over a
+  limit: nothing is sent. The plugin id is the kernel's caller id, never a request field. A
+  grant whose stored policy cannot be read answers `unavailable`. The consent surface treats
+  every agent as unknown when it cannot check agents, and a deleted agent leaves every grant
+  first (a grant left with no agent is deleted); when that fails, nothing is deleted (503,
+  audit row). The rate per minute counts every send the channel
+  answered (also `blocked`, `app_not_installed`, `channel_error`); the daily limits count only
+  sends that may have arrived.
+- **Not from a model turn — a brake, not the boundary.** A call inside an agent turn or a turn
+  scope is refused (`in_model_turn`). Code that runs later is outside a turn, so the boilerplate
+  rule stands: recipient and text never come from a model's or an agent step's output.
+- **At most one send per key.** The row is reserved (`sending`, `key_held`) before the channel is
+  called, counted under a transaction-level advisory lock per plugin (pooler-safe). A partial
+  unique index on (plugin, key hash) over key-holding rows forbids a second send, also under
+  races. A `sending` row older than 10 minutes becomes `outcome_unknown` and is never resent:
+  a lost result is reported, not repeated. A key reused for another request is
+  `idempotency_conflict`, compared by SHA-256, never by stored text.
+- **What goes out.** Plain text only: control characters and invisible or reordering
+  characters (bidi marks and isolates, zero-width characters, soft hyphen, line/paragraph
+  separators, tag characters) are stripped; `&`, `<`, `>` go out as HTML entities and every
+  Markdown character is escaped (no masked link, emphasis, tag or `<at>` mention, whether
+  Teams reads HTML or Markdown first); a bare web address stays as typed so it remains a link.
+  No cards or attachments; as the agent's own identity, with the AI disclosure. A send opens no
+  subscription, scope or membership; a later message is again a `send` under the policy.
+- **What is kept.** The send log holds ids, outcome, code and hashes, never the message text;
+  `runId`/`stepId` are taken from the Conductor action the call runs in. Replays, `in_flight`
+  and `idempotency_conflict` get rows of their own. Rows go after 90 days and with the person in
+  the user purge, whose preview and report count them (`directSends`); a backend that cannot
+  list a person's channel identities names the layer `direct_sends` as unsupported. Update rule U1: a version that newly declares
+  `direct_messages` or a channel needs the update confirmation; the grant narrows to what the
+  installed version declares and is deleted on uninstall.
+
+### A plugin's MCP grant names tools; a server can be reserved for plugins (ADR-0418)
+
+A plugin reaches an MCP server only through an operator grant (`plugin_mcp_grants`, migration
+0012). Since migration 0141 the grant can carry a tool list, and a server can be marked
+`plugin_only`. Both are in-process checks: they keep honest plugin code inside what it declared;
+a malicious plugin runs in the kernel process and is not held by them (ADR-0411).
+
+- **Tool list.** With a list, `ctx.mcp.listTools` shows only the listed tools and
+  `ctx.mcp.callTool` throws for any other tool before anything is sent
+  (`createPluginMcpAccessor`). The list is granted on the plugin's consent surface
+  (`PUT …/runtime/installed/:id/grants`, body `mcp_tools: [{ server_id, tools }]`,
+  `plugin.grants_change` audit row with the lists before and after). A granted tool must be
+  one the server was found to offer (`runtime.mcp_tool_unknown`), and where the plugin declares
+  `mcp_dependencies` for the server's catalog entry, one listed there
+  (`runtime.mcp_tool_not_declared`): consent never exceeds the declaration.
+- **`plugin_only` servers.** On such a server a plugin needs both a declaration
+  (`runtime.mcp_dependency_required`) and a tool list; a server-wide grant is refused at grant
+  time (`PUT /plugin-mcp-grants` answers 409 `mcp_server_plugin_only`) and at call time. The
+  mark bites in five places, each failing closed: the grant store refuses agent, helper and
+  skill grants (`assertServerOpenToAgents`, `config.mcp_server_plugin_only`, for every route
+  that writes one, profile import included); agent hydration leaves the server's tools out;
+  the runtime McpManager's call guard (`runtimeMcpCallDenial`) refuses every call whose turn
+  context is not a plugin holding the tool on its list, a call without a context included; the
+  Conductor action catalog leaves the server out and the action invoker refuses
+  `mcp:<serverId>:<tool>`, also under `service` delegation. The guard reads a policy snapshot
+  that every grant and mark change refreshes before it answers; a plugin store without tool
+  lists reads as "no list", which closes the server.
+- **Switching on** (`PUT /api/v1/operator/mcp-servers/:id/plugin-only`) is refused with 409
+  `mcp_server_has_other_holders` while agents or helpers hold grants, skills are bound, a plugin
+  holds a server-wide grant, or a published workflow has a step `mcp:<id>:*`; the answer names
+  them. Every switch writes `mcp_server.plugin_only_change`.
+- **Updates.** The package ingest keeps a listed tool only when both versions declare it for
+  the server's catalog entry, deletes a grant left without tools, and fails the ingest when it
+  cannot write. An ingest for a plugin that is not installed keeps no tool-listed grant.
+- **A server-wide upsert never widens a list.** `PUT /plugin-mcp-grants` refuses a plugin whose
+  grant on the server already names tools (409 `plugin_grant_has_tool_list`), and the store
+  keeps the stored list on a server-wide upsert.
+- **What still reaches a `plugin_only` server:** a plugin with a tool list (its listed tools),
+  the wizard's test route (below) and the operator's test call in the Control Center, which runs
+  in the operator trust class on the admin router's own McpManager.
+
+### Curated MCP catalog: one vouched source, checked against the server (ADR-0418)
+
+- The kernel reads `/registry/mcp-catalog.json` from the configured plugin registries
+  (`McpCuratedCatalog`). Only entries served from `https://registry.idaria.ai` (alias
+  `https://hub.idaria.ai`, as the registry's canonical base: no path beyond `/`, no query,
+  fragment or credentials) are catalog entries that can be shown as checked, carry the vendor
+  mark, be connected from or be tested through the catalog. Entries from other registries are
+  listed as registry hits.
+- The document is untrusted input: fetched under the operator outbound host rule and through
+  `guardedOutboundFetch`, which checks the address it connects to (no DNS rebinding to a private
+  address after the URL check; a catalog on a private address is not read), with a timeout, a 1 MiB bound and `redirect: 'error'` (a registry token never follows a redirect).
+  A document without `catalog_version: 1` is not read; an entry whose `catalog` object does not
+  parse in full is dropped; only a Streamable-HTTP remote on a public https host qualifies; a
+  test tool must be a reviewed reading tool. The document is not signed: whoever can publish
+  the Hub's catalog decides which endpoint is shown as the vendor's.
+- **Metadata check** (`GET /mcp-catalog/:catalogId/verify`): RFC 9728 protected-resource
+  metadata (`resource` is the endpoint or its origin) and RFC 8414 server metadata (issuer is
+  the entry's, PKCE S256, a client obtainable by CIMD or registration), read through the
+  existing discovery client; nothing is registered or stored at the provider (ADR-0208).
+  `POST /mcp-servers/from-catalog` creates a server only after `verified` and records
+  `catalog_id` with the entry's endpoint.
+- **Test route** (`POST /api/v1/operator/mcp-servers/:id/catalog-test`) calls a tool only when
+  the server came from a catalog entry, the entry can be read from the Hub at the time of the
+  call, its endpoint is still the server's, and the entry names the tool in both `test_tools`
+  and `tools.read`; everything else is refused before anything is sent (403
+  `not_a_catalog_test_tool`, 409 `mcp_server_not_from_catalog` / `mcp_server_endpoint_mismatch`
+  / `mcp_server_disabled`, 404 `catalog_entry_not_found` / `mcp_server_not_found`, 503
+  `catalog_unavailable` / `no_catalog_source`, 400 `invalid_tool_name`). "Reading" is the
+  catalog's statement about a tool; a tool it lists wrongly would be called. Every call that
+  was sent leaves an audit row `mcp_server.catalog_test` (operator, catalog id, tool name,
+  typed status; never the arguments or the result); a refusal writes none.
+- An empty `mcp_tools` list on the consent surface ends a tool list only. A server-wide grant is
+  not removed there unnoticed (409 `runtime.mcp_grant_server_wide`); it is revoked where it was
+  given. In `missing[]`, a server-wide grant covers every declared tool on an open server and
+  none on a `plugin_only` server, where the call guard refuses it.
+- A plugin setting of type `mcp_server` holds a server id; saving checks that the server exists
+  and carries the field's `catalog_id` (fail closed without a server registry). The setting
+  grants nothing.
+
 ## 4a. Third-party npm dependencies: audit gate, Dependabot scope, the desktop runtime
 
 Plugins are operator-curated (§4); the npm dependencies of the kernel, the

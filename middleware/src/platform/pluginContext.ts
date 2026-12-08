@@ -1553,6 +1553,8 @@ interface McpHostServerRow {
   readonly endpoint: string | null;
   readonly headers: Record<string, unknown>;
   readonly status: 'enabled' | 'disabled';
+  /** ADR-0418 — reserved for plugins with a granted tool list. */
+  readonly pluginOnly?: boolean;
 }
 
 interface McpHostServiceConfig {
@@ -1573,6 +1575,10 @@ interface McpHostService {
   ): Promise<string>;
   listServers(): Promise<readonly McpHostServerRow[]>;
   listGrantedServerIds(pluginId: string): Promise<readonly string[]>;
+  /** ADR-0418 — the tool list of the plugin's grant on the server; `null` for
+   *  a server-wide grant (or none). Absent on a host without tool lists, which
+   *  then refuses every `pluginOnly` server. */
+  grantedToolsFor?(pluginId: string, serverId: string): Promise<readonly string[] | null>;
 }
 
 /**
@@ -1613,7 +1619,9 @@ export function createPluginMcpAccessor(
     }
     return service;
   };
-  const resolveGranted = async (serverId: string): Promise<McpHostServiceConfig> => {
+  const resolveGranted = async (
+    serverId: string,
+  ): Promise<{ cfg: McpHostServiceConfig; tools: ReadonlySet<string> | null }> => {
     const service = host();
     const granted = await service.listGrantedServerIds(pluginId);
     if (!granted.includes(serverId)) {
@@ -1625,22 +1633,36 @@ export function createPluginMcpAccessor(
     if (!row || row.status === 'disabled') {
       throw new Error(`MCP server "${serverId}" is not available (missing or disabled)`);
     }
-    return mcpHostRowToConfig(row);
+    // ADR-0418 — a grant with a tool list admits exactly those tools. A
+    // server-wide grant (null) still opens an open server, never a reserved one.
+    const list = service.grantedToolsFor ? await service.grantedToolsFor(pluginId, serverId) : null;
+    if (row.pluginOnly === true && (list === null || list.length === 0)) {
+      throw new Error(
+        `MCP server "${serverId}" is reserved for plugins with a granted tool list; plugin "${pluginId}" holds none`,
+      );
+    }
+    return { cfg: mcpHostRowToConfig(row), tools: list === null ? null : new Set(list) };
   };
   return {
     async listServers(): Promise<readonly string[]> {
       return host().listGrantedServerIds(pluginId);
     },
     async listTools(serverId: string): Promise<readonly McpAccessorToolDescriptor[]> {
-      const cfg = await resolveGranted(serverId);
-      return host().listTools(cfg);
+      const { cfg, tools } = await resolveGranted(serverId);
+      const all = await host().listTools(cfg);
+      return tools === null ? all : all.filter((t) => tools.has(t.name));
     },
     async callTool(
       serverId: string,
       toolName: string,
       args: Record<string, unknown>,
     ): Promise<string> {
-      const cfg = await resolveGranted(serverId);
+      const { cfg, tools } = await resolveGranted(serverId);
+      if (tools !== null && !tools.has(toolName)) {
+        // Fail closed: a tool the operator did not list is not callable, even
+        // when the server would offer it.
+        throw new Error(`MCP tool "${toolName}" is not on the tool list granted to plugin "${pluginId}"`);
+      }
       const current = turnContext.current();
       // #2507 / ADR-0409 — whose token and which agent: what the kernel
       // established for the work in progress, never the plugin's scope.

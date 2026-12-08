@@ -9,7 +9,7 @@
  * is applied unchecked, as in ADR-0216, so older admin UIs keep working.
  *
  * The revision is a digest of what is on record (`GrantSnapshot`: public
- * paths, SQL ledger, TLS trust, kernel capabilities, access-scope bindings),
+ * paths, SQL ledger, TLS trust, kernel capabilities, direct-message policy, access-scope bindings),
  * not a stored counter.
  * ADR-0277 turned a content hash down for agent config because of its
  * read-then-write window; here that window is closed by the one-consent-
@@ -30,6 +30,10 @@ export interface RevisionedGrants {
   readonly kernel_capabilities?: readonly string[];
   /** ADR 0424 — access-scope bindings, scope id → principals. */
   readonly access_scopes?: Readonly<Record<string, readonly string[]>>;
+  /** ADR-0420 — the direct-message policy on record (snake_case view). */
+  readonly direct_messages?: unknown;
+  /** ADR-0418 — MCP grants with a tool list. */
+  readonly mcp_tools?: readonly { readonly server_id: string; readonly tools: readonly string[] }[];
 }
 
 const REVISION_LENGTH = 16;
@@ -51,6 +55,18 @@ export function grantsRevision(snapshot: RevisionedGrants): string {
           access_scopes: Object.keys(snapshot.access_scopes)
             .sort()
             .map((scope) => [scope, [...(snapshot.access_scopes?.[scope] ?? [])].sort()]),
+        }
+      : {}),
+    // Absent keeps the canonical form (and so the revision) of plugins
+    // without a direct-message grant as it was.
+    ...(snapshot.direct_messages !== undefined ? { direct_messages: snapshot.direct_messages } : {}),
+    // Only when present, so the revision of a plugin without MCP grants is
+    // the one it had before ADR-0418.
+    ...((snapshot.mcp_tools ?? []).length > 0
+      ? {
+          mcp_tools: [...(snapshot.mcp_tools ?? [])]
+            .map((g) => ({ server_id: g.server_id, tools: [...g.tools].sort() }))
+            .sort((a, b) => a.server_id.localeCompare(b.server_id)),
         }
       : {}),
   });

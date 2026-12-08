@@ -75,7 +75,14 @@ export type SetupFieldType =
    * and a masked field stacked beneath it is the visual pattern of a login, and
    * a tester duly typed their real password into it.
    */
-  | 'json_file';
+  | 'json_file'
+  /**
+   * ADR-0418: the id of a connected MCP server. The UI offers a choice among
+   * connected servers (narrowed to `catalog_id` when the field states one);
+   * the kernel checks on save that the server exists and its catalog id
+   * matches. The setting grants nothing: reach needs a plugin MCP grant.
+   */
+  | 'mcp_server';
 
 export interface PluginSetupField {
   key: string;
@@ -135,6 +142,9 @@ export interface PluginSetupField {
   provider?: string;
   /** Spec 005 — OAuth scopes requested for a `type === 'oauth'` field. */
   scopes?: string[];
+  /** ADR-0418 — `type === 'mcp_server'` only: the curated catalog id the
+   *  chosen server must carry (`mcp_servers.catalog_id`). */
+  catalog_id?: string;
   /** Dynamic post-install options: the toolkit-tool id (on the SAME plugin)
    *  that returns selectable `SetupOption[]` for this field. The field `type`
    *  stays a normal union member (typically `string`); the post-install editor
@@ -368,6 +378,14 @@ export interface PluginPermissionsSummary {
    * warning. Loader defaults to `[]`.
    */
   access_scopes?: DeclaredAccessScope[];
+  /**
+   * ADR-0420 (`permissions.direct_messages`): the channel types on which the
+   * plugin asks to let agents write to people of the directory, and the
+   * reason shown to the operator. A request, never a grant: only the
+   * operator's policy on the consent surface puts it in effect. `null` (or
+   * absent) = the plugin does not ask.
+   */
+  direct_messages?: { readonly channels: readonly string[]; readonly reason: string } | null;
 }
 
 /** ADR-0416 — what `permissions.directory.resolve` may name. */
@@ -707,6 +725,14 @@ export interface PluginReadiness {
  */
 export type PluginInstallOrigin = 'bundled' | 'operator';
 
+/** ADR-0418 — one entry of a manifest's `mcp_dependencies:` block. */
+export interface PluginMcpDependency {
+  /** The curated catalog id of the service (`pleo`). */
+  catalog_id: string;
+  /** The tools the plugin will call on the server, in manifest order. */
+  tools: string[];
+}
+
 export interface Plugin {
   id: AgentId;
   kind: PluginKind;
@@ -716,6 +742,11 @@ export interface Plugin {
    *  operator turns into agents in the Agent Builder. Absent when the
    *  manifest declares none. */
   agent_templates?: PluginAgentTemplate[];
+  /** ADR-0418 — the `mcp_dependencies:` block: the curated MCP services the
+   *  plugin needs and the tools it declares it will call on each. Consent (the
+   *  operator's plugin MCP grant) never exceeds this list. Absent when the
+   *  manifest declares none. */
+  mcp_dependencies?: PluginMcpDependency[];
   /** Spec 2042 §5.10/§5.11 — what each tool of the plugin declares it does,
    *  from `capabilities[].side_effects`, keyed by the tool id. A tool not
    *  listed declared nothing (`declaredToolEffect` → `unknown`). Absent when
@@ -1117,7 +1148,17 @@ export type MissingGrant =
   // ADR-0407 — a declared kernel capability (`kernel:<capability>`) the
   // operator has not granted. Never fails the activation: the plugin runs and
   // the capability is refused when it is used without an agent.
-  | { readonly kind: 'kernel_capability'; readonly capability: string };
+  | { readonly kind: 'kernel_capability'; readonly capability: string }
+  // ADR-0418 — tools a plugin declares in `mcp_dependencies` for a catalog
+  // entry that the operator has not granted. `server_id` is the connected
+  // server from that entry, `null` when none is connected yet. Never fails the
+  // activation: the plugin runs and its `ctx.mcp` call is refused.
+  | {
+      readonly kind: 'mcp_tools';
+      readonly catalog_id: string;
+      readonly server_id: string | null;
+      readonly tools: readonly string[];
+    };
 
 /**
  * #1456 — WHY an activation failed, as a closed set the UI can translate.
@@ -1304,6 +1345,8 @@ export interface InstallSetupField {
    * assertions the uploaded document must satisfy before anything is extracted.
    */
   expect?: Record<string, unknown>;
+  /** ADR-0418 — `mcp_server` only. Mirrors {@link PluginSetupField.catalog_id}. */
+  catalog_id?: string;
 }
 
 export interface InstallSetupSchema {

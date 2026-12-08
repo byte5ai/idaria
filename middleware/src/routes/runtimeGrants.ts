@@ -2,7 +2,16 @@ import type { Request, Response, Router } from 'express';
 
 import type { SqlPermission } from '@idaria/plugin-api';
 
-import type { ActivationErrorCode, MissingGrant } from '../api/admin-v1.js';
+import type { ActivationErrorCode, MissingGrant, PluginMcpDependency } from '../api/admin-v1.js';
+import {
+  applyMcpToolRequest,
+  checkMcpToolRequest,
+  parseMcpToolsBody,
+  readMcpToolSnapshot,
+  type McpToolGrantRequest,
+  type McpToolGrantSnapshot,
+  type PluginMcpToolGrantStore,
+} from '../plugins/pluginMcpToolGrants.js';
 import { kernelCapabilityEntries, kernelCapabilityGrantId, type KernelCapabilityEntry } from '@idaria/orchestrator';
 
 import {
@@ -36,6 +45,19 @@ import { publicPaths } from '../auth/publicPaths.js';
 import type { InstalledAgent, InstalledRegistry } from '../plugins/installedRegistry.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import { activationResultOf } from '../plugins/activationFailure.js';
+import {
+  checkDirectMessagesPeople,
+  checkDirectMessagesRequest,
+  directMessagesChanges,
+  directMessagesSnapshotOf,
+  directMessagesViewOf,
+  parseDirectMessagesBody,
+  writeDirectMessages,
+  type DirectMessageGrantDeps,
+  type DirectMessagesGrantView,
+  type DirectMessagesRequest,
+} from './runtimeGrantsDirectMessages.js';
+import type { DirectMessagePolicyView } from '../channels/operatorDirectSend/policy.js';
 import {
   checkTlsTrustRequest,
   namedHostsOf,
@@ -111,11 +133,18 @@ import {
  * `allowlist` mode). Trust for a host the plugin cannot reach would be a
  * setting with no effect today and an unreviewed one the day it can.
  * The entries live on the installed-registry entry, outside `config`.
+ *
+ * DIRECT MESSAGES ARE THE FIFTH KEY (ADR-0420)
+ * --------------------------------------------
+ * `direct_messages: null | { channel_types, agents, recipients, … }` is the
+ * operator's answer to `permissions.direct_messages`: a complete policy that
+ * replaces the one on record, or `null` to revoke. Bounded by the declaration
+ * like every other grant (`runtimeGrantsDirectMessages.ts`).
  */
 
 /** The subset of `RuntimeDeps` this surface needs. Declared here rather than
  *  imported so the module has no cycle back into `runtime.ts`. */
-export interface GrantRouteDeps {
+export interface GrantRouteDeps extends DirectMessageGrantDeps {
   installedRegistry: InstalledRegistry;
   catalog?: PluginCatalog;
   publicPathGrantStore?: PublicPathGrantStore;
@@ -125,6 +154,8 @@ export interface GrantRouteDeps {
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
   /** ADR 0424 — operator bindings of the plugin's access scopes. */
   accessScopeGrantStore?: AccessScopeGrantStore;
+  /** ADR-0418 — plugin MCP grants with a tool list (`mcp_tools`). */
+  mcpToolGrantStore?: PluginMcpToolGrantStore;
   /** #2522 — removes the plugin's own sandbox once a consent change revoked
    *  `kernel:sandbox`. Best effort; never throws. */
   tearDownPluginSandbox?: PluginSandboxTeardown;
@@ -179,6 +210,9 @@ export interface GrantsView {
     /** ADR 0424 — the access scopes the plugin declares, with the label and
      *  reason the operator decides on. */
     readonly access_scopes: readonly DeclaredAccessScope[];
+    /** ADR-0418 — `mcp_dependencies`: the catalog services and tools the
+     *  plugin asks to call. */
+    readonly mcp_dependencies: readonly PluginMcpDependency[];
   };
   readonly granted: {
     /** EFFECTIVE consent: a row exists AND its ledger still matches the
@@ -196,6 +230,8 @@ export interface GrantsView {
     /** ADR 0424 — one entry per declared scope with the people and groups it
      *  is bound to. A scope with no principals admits administrators only. */
     readonly access_scopes: readonly AccessScopeBindingView[];
+    /** ADR-0418 — the plugin's MCP grants that carry a tool list. */
+    readonly mcp_tools: readonly McpToolGrantSnapshot[];
   };
   readonly state: InstalledAgent['status'];
   /** #1860 — the consent on record is not yet what the running plugin has:
@@ -219,6 +255,8 @@ export interface GrantsView {
   /** ADR-0407 — name and tools of every capability named above, so a panel
    *  can say what the operator grants without a second request. */
   readonly kernel_capability_details: readonly KernelCapabilityEntry[];
+  /** ADR-0420 — the direct-message request and the policy on record. */
+  readonly direct_messages: DirectMessagesGrantView;
   readonly last_activation_error: string | null;
   readonly last_activation_error_at: string | null;
   /** #1456 — classified reason; `null` unless the plugin is `errored`. */
@@ -247,6 +285,11 @@ export interface GrantRequest {
   readonly kernelCapabilities?: readonly string[];
   /** ADR 0424 — the COMPLETE bindings, scope id → principals. */
   readonly accessScopes?: AccessScopeBindingRequest;
+  /** ADR-0420 — the complete policy, or `null` to revoke. */
+  readonly directMessages?: DirectMessagesRequest;
+  /** ADR-0418 — per named server, the COMPLETE tool list (`[]` revokes).
+   *  Servers not named are left as they are. */
+  readonly mcpTools?: readonly McpToolGrantRequest[];
   /** idaria-admin#51 — the `revision` of the view the change was made on
    *  (`expected_revision`, as in ADR-0216/0277). Absent: applied unchecked. */
   readonly expectedRevision?: string;
@@ -296,6 +339,12 @@ export async function buildGrantsView(
 
   const networkHosts = namedHostsOf(deps, id);
   const accessScopes = await readAccessScopeConsent(deps, id);
+  let mcpTools: readonly McpToolGrantSnapshot[] = [];
+  try {
+    mcpTools = await readMcpToolSnapshot(deps.mcpToolGrantStore, id);
+  } catch {
+    // Never throws (see above): an unreadable store shows no MCP grant.
+  }
 
   return {
     id,
@@ -306,6 +355,7 @@ export async function buildGrantsView(
       network_hosts: networkHosts,
       kernel_capabilities: [...declaredKernelCapabilities],
       access_scopes: accessScopes.declared,
+      mcp_dependencies: deps.catalog?.get(id)?.plugin.mcp_dependencies ?? [],
     },
     granted: {
       sql: sqlEffective,
@@ -316,6 +366,7 @@ export async function buildGrantsView(
         grantedKernelCapabilities.has(capability),
       ),
       access_scopes: accessScopes.granted,
+      mcp_tools: mcpTools,
     },
     state: entry?.status ?? 'inactive',
     ...(deps.restartPending?.(id) === true ? { restart_pending: true } : {}),
@@ -327,6 +378,7 @@ export async function buildGrantsView(
     orphaned_access_scopes: accessScopes.orphaned,
     ...(accessScopes.unreadable ? { access_scopes_unreadable: true } : {}),
     kernel_capability_details: kernelCapabilityEntries().filter((entry) => named.has(entry.id)),
+    direct_messages: await directMessagesViewOf(deps, id),
     last_activation_error: entry?.last_activation_error ?? null,
     last_activation_error_at: entry?.last_activation_error_at ?? null,
     last_activation_error_code: activationResultOf(entry)?.error_code ?? null,
@@ -457,6 +509,10 @@ function checkGrantRequest(
     const refusal = checkAccessScopeRequest(deps, id, request.accessScopes);
     if (refusal) return refusal;
   }
+  if (request.directMessages !== undefined) {
+    const refusal = checkDirectMessagesRequest(deps, id, request.directMessages);
+    if (refusal) return refusal;
+  }
 
   return null;
 }
@@ -523,6 +579,14 @@ export async function applyGrants(
       if (!current.has(capability)) await store.grant(id, capability, actor);
     }
   }
+  if (request.mcpTools !== undefined && deps.mcpToolGrantStore) {
+    // ADR-0418 — checked by `checkMcpToolRequest` before this runs.
+    await applyMcpToolRequest(deps.mcpToolGrantStore, id, request.mcpTools, actor);
+  }
+
+  if (request.directMessages !== undefined) {
+    await writeDirectMessages(deps, id, request.directMessages, actor);
+  }
 
   if (request.accessScopes !== undefined && deps.accessScopeGrantStore) {
     await applyAccessScopeBindings(deps.accessScopeGrantStore, id, request.accessScopes, actor);
@@ -579,11 +643,21 @@ export interface GrantSnapshot {
   /** ADR 0424 — access-scope bindings on record, scope id → principals.
    *  Present only when there are any, like `tls_trust`. */
   readonly access_scopes?: Readonly<Record<string, readonly string[]>>;
+  /** ADR-0420 — the direct-message policy on record. Present only when there
+   *  is one, like `tls_trust`. */
+  readonly direct_messages?: DirectMessagePolicyView | 'unreadable';
+  /** ADR-0418 — MCP grants with a tool list. Present only when there are any. */
+  readonly mcp_tools?: readonly McpToolGrantSnapshot[];
 }
 
 export async function readGrantSnapshot(
   deps: Pick<GrantRouteDeps, 'publicPathGrantStore' | 'sqlGrantStore'> &
-    Partial<Pick<GrantRouteDeps, 'installedRegistry' | 'kernelCapabilityGrantStore' | 'accessScopeGrantStore'>>,
+    Partial<
+      Pick<
+        GrantRouteDeps,
+        'installedRegistry' | 'kernelCapabilityGrantStore' | 'directMessageGrantStore' | 'mcpToolGrantStore' | 'accessScopeGrantStore'
+      >
+    >,
   pluginId: string,
 ): Promise<GrantSnapshot> {
   const paths = (await deps.publicPathGrantStore?.listForPlugin(pluginId)) ?? new Set<string>();
@@ -594,12 +668,16 @@ export async function readGrantSnapshot(
   // Throws when unreadable: a snapshot without its bindings would give a
   // revision that matches a different consent.
   const bindings = bindingsByScope((await deps.accessScopeGrantStore?.listForPlugin(pluginId)) ?? []);
+  const directMessages = await directMessagesSnapshotOf(deps, pluginId);
+  const mcpTools = await readMcpToolSnapshot(deps.mcpToolGrantStore, pluginId);
   return {
     public_paths: [...paths].sort(),
     sql: sql ? { ledger: sql.ledger } : null,
     ...(capabilities.size > 0 ? { kernel_capabilities: [...capabilities].sort() } : {}),
+    ...(mcpTools.length > 0 ? { mcp_tools: mcpTools } : {}),
     ...(tlsTrust.length > 0 ? { tls_trust: tlsTrust } : {}),
     ...(Object.keys(bindings).length > 0 ? { access_scopes: bindings } : {}),
+    ...(directMessages !== undefined ? { direct_messages: directMessages } : {}),
   };
 }
 
@@ -637,6 +715,8 @@ async function auditGrantChange(
   const capsGranted = capsAfter.filter((c) => !capsBefore.includes(c));
   const capsRevoked = capsBefore.filter((c) => !capsAfter.includes(c));
   const capsChanged = capsGranted.length > 0 || capsRevoked.length > 0;
+  const directMessageChanges = directMessagesChanges(prior.direct_messages, after.direct_messages);
+  const mcpChanges = mcpToolChanges(prior.mcp_tools ?? [], after.mcp_tools ?? []);
   // Unknown prior state: record every request, since "no change" cannot be shown.
   if (
     before !== undefined &&
@@ -645,7 +725,9 @@ async function auditGrantChange(
     !sqlChanged &&
     trustSet.length === 0 &&
     trustRemoved.length === 0 &&
-    !capsChanged
+    !capsChanged &&
+    directMessageChanges.length === 0 &&
+    mcpChanges.length === 0
   ) {
     return;
   }
@@ -665,6 +747,8 @@ async function auditGrantChange(
     ...(trustRemoved.length > 0 ? [`removed TLS trust for ${JSON.stringify(trustRemoved)}`] : []),
     ...(capsGranted.length > 0 ? [`granted kernel capabilities ${JSON.stringify(capsGranted)}`] : []),
     ...(capsRevoked.length > 0 ? [`revoked kernel capabilities ${JSON.stringify(capsRevoked)}`] : []),
+    ...directMessageChanges,
+    ...mcpChanges,
   ];
   log(
     `[grants] ${actor.email ?? 'unknown actor'} changed consent for ${JSON.stringify(pluginId)}: ${changes.join('; ')}`,
@@ -722,7 +806,9 @@ export function parseGrantBody(raw: unknown): GrantRequest | GrantError {
     return {
       status: 400,
       code: 'runtime.invalid_grants',
-      message: 'body must be an object with `sql`, `public_paths`, `tls_trust`, `kernel_capabilities` and/or `access_scopes`',
+      message:
+        'body must be an object with `sql`, `public_paths`, `tls_trust`, `kernel_capabilities`, ' +
+        '`direct_messages`, `mcp_tools` and/or `access_scopes`',
     };
   }
   const body = raw as {
@@ -731,6 +817,8 @@ export function parseGrantBody(raw: unknown): GrantRequest | GrantError {
     tls_trust?: unknown;
     kernel_capabilities?: unknown;
     access_scopes?: unknown;
+    direct_messages?: unknown;
+    mcp_tools?: unknown;
     expected_revision?: unknown;
   };
   const request: {
@@ -739,6 +827,8 @@ export function parseGrantBody(raw: unknown): GrantRequest | GrantError {
     tlsTrust?: TlsTrustRequestEntry[];
     kernelCapabilities?: string[];
     accessScopes?: AccessScopeBindingRequest;
+    directMessages?: DirectMessagesRequest;
+    mcpTools?: readonly McpToolGrantRequest[];
     expectedRevision?: string;
   } = {};
 
@@ -800,18 +890,31 @@ export function parseGrantBody(raw: unknown): GrantRequest | GrantError {
     if ('code' in parsed) return parsed;
     request.accessScopes = parsed;
   }
+  if (body.direct_messages !== undefined) {
+    const parsed = parseDirectMessagesBody(body.direct_messages);
+    if ('code' in parsed) return parsed;
+    request.directMessages = parsed.value;
+  }
+  if (body.mcp_tools !== undefined) {
+    const parsed = parseMcpToolsBody(body.mcp_tools);
+    if ('code' in parsed) return parsed;
+    request.mcpTools = parsed;
+  }
   if (
     request.sql === undefined &&
     request.publicPaths === undefined &&
     request.tlsTrust === undefined &&
     request.kernelCapabilities === undefined &&
-    request.accessScopes === undefined
+    request.accessScopes === undefined &&
+    request.directMessages === undefined &&
+    request.mcpTools === undefined
   ) {
     return {
       status: 400,
       code: 'runtime.invalid_grants',
       message:
-        'body must set at least one of `sql`, `public_paths`, `tls_trust`, `kernel_capabilities` or `access_scopes` — a request ' +
+        'body must set at least one of `sql`, `public_paths`, `tls_trust`, `kernel_capabilities`, ' +
+        '`direct_messages`, `mcp_tools` or `access_scopes` — a request ' +
         'that grants and revokes nothing is more likely a mistyped key than ' +
         'an intent',
     };
@@ -884,13 +987,30 @@ async function commitGrantsExclusively(
   req: Request,
   res: Response,
 ): Promise<GrantsView | null> {
-  const refusal = checkGrantRequest(deps, id, request);
+  const refusal =
+    checkGrantRequest(deps, id, request) ??
+    (request.directMessages !== undefined ? await checkDirectMessagesPeople(deps, request.directMessages) : null);
   if (refusal) {
     res.status(refusal.status).json({
       code: refusal.code,
       message: refusal.message,
     });
     return null;
+  }
+  if (request.mcpTools !== undefined) {
+    // ADR-0418 — needs the server registry, hence after the sync checks.
+    const plugin = deps.catalog?.get(id)?.plugin;
+    const mcpRefusal = await checkMcpToolRequest(
+      deps.mcpToolGrantStore,
+      id,
+      plugin?.permissions_summary.mcp === true,
+      plugin?.mcp_dependencies ?? [],
+      request.mcpTools,
+    );
+    if (mcpRefusal) {
+      res.status(mcpRefusal.status).json({ code: mcpRefusal.code, message: mcpRefusal.message });
+      return null;
+    }
   }
 
   // The audit's "before" must never stand between an operator and a consent
@@ -1014,6 +1134,24 @@ function assertRevisionCurrent(
     current_revision: current,
   });
   return false;
+}
+
+/** ADR-0418 — audit lines for MCP tool-list changes between two snapshots. */
+function mcpToolChanges(
+  before: readonly McpToolGrantSnapshot[],
+  after: readonly McpToolGrantSnapshot[],
+): string[] {
+  const out: string[] = [];
+  const servers = new Set([...before, ...after].map((g) => g.server_id));
+  for (const server of [...servers].sort()) {
+    const was = before.find((g) => g.server_id === server)?.tools ?? [];
+    const now = after.find((g) => g.server_id === server)?.tools ?? [];
+    const granted = now.filter((t) => !was.includes(t));
+    const revoked = was.filter((t) => !now.includes(t));
+    if (granted.length > 0) out.push(`granted MCP tools ${JSON.stringify(granted)} on server ${server}`);
+    if (revoked.length > 0) out.push(`revoked MCP tools ${JSON.stringify(revoked)} on server ${server}`);
+  }
+  return out;
 }
 
 const SANDBOX_GRANT_ID = kernelCapabilityGrantId('sandbox');

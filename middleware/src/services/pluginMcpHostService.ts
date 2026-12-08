@@ -7,7 +7,12 @@
  * plugin's own but the server id. A missing or disabled server is refused.
  */
 
-import type { McpServerConfig, McpServerRow, McpToolDescriptor } from '@idaria/orchestrator';
+import type {
+  McpServerConfig,
+  McpServerRow,
+  McpToolDescriptor,
+  PluginMcpGrantRow,
+} from '@idaria/orchestrator';
 
 import { pluginMcpConfig } from '../agents/subAgentToolHydration.js';
 
@@ -19,6 +24,7 @@ export interface PluginMcpHostManager {
 export interface PluginMcpHostStore {
   listMcpServers(): Promise<readonly McpServerRow[]>;
   listGrantedServerIdsForPlugin(pluginId: string): Promise<readonly string[]>;
+  getPluginMcpGrant(pluginId: string, mcpServerId: string): Promise<PluginMcpGrantRow | null>;
 }
 
 export interface PluginMcpHostService {
@@ -26,6 +32,8 @@ export interface PluginMcpHostService {
   callTool(cfg: McpServerConfig, toolName: string, args: Record<string, unknown>): Promise<string>;
   listServers(): Promise<readonly McpServerRow[]>;
   listGrantedServerIds(pluginId: string): Promise<readonly string[]>;
+  /** ADR-0418 — the grant's tool list, `null` for a server-wide grant or none. */
+  grantedToolsFor(pluginId: string, serverId: string): Promise<readonly string[] | null>;
 }
 
 /** `store` undefined: no server registry on this boot, every call is refused. */
@@ -43,5 +51,7 @@ export function createPluginMcpHostService(
     callTool: async (cfg, toolName, args) => manager.callTool(await stored(cfg), toolName, args),
     listServers: async () => (store ? store.listMcpServers() : []),
     listGrantedServerIds: async (pluginId) => (store ? store.listGrantedServerIdsForPlugin(pluginId) : []),
+    grantedToolsFor: async (pluginId, serverId) =>
+      store ? ((await store.getPluginMcpGrant(pluginId, serverId))?.tools ?? null) : null,
   };
 }

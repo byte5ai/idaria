@@ -1185,7 +1185,10 @@ export interface RouteRegisterOptions {
    *
    * Only with `auth: 'session'` or `'teams-sso'`: on a `'public'` or
    * `'custom'` route the kernel knows no caller, and the registration throws.
-   * It also throws for an id the installed manifest does not declare.
+   * It also throws for an id the installed manifest does not declare, and
+   * together with `body: 'raw'`: a raw body is read before authentication,
+   * so the kernel would buffer the request of a caller it then refuses. A
+   * scoped route takes `'json'` or `'none'`.
    *
    * On a `'session'` route every caller is an administrator account and holds
    * every scope (ADR 0113), so the option narrows nothing there today; it
@@ -2369,11 +2372,37 @@ export interface McpAccessorToolDescriptor {
  * `Error` (plugin-api stays dependency-free). `callTool` mirrors the host
  * manager's contract: it never throws on tool failure, it returns an
  * `Error: …` string (including scan-policy denials).
+ *
+ * ADR-0418 — a grant may name tools. With a tool list, `listTools` returns
+ * only the listed tools and `callTool` THROWS for any other tool, before
+ * anything is sent. A server the operator reserved for plugins
+ * (`plugin_only`) is reachable only through a grant with a tool list, and
+ * there only for tools the plugin declares in its manifest:
+ *
+ * ```yaml
+ * permissions:
+ *   mcp: true
+ * mcp_dependencies:
+ *   - catalog_id: pleo          # the curated catalog entry (Hub)
+ *     tools: [pleo_search_company_expenses, pleo_get_employees]
+ * setup:
+ *   fields:
+ *     - key: mcp_server_id
+ *       type: mcp_server        # value: the id of a connected server
+ *       catalog_id: pleo        # only servers created from this entry
+ *       required: false
+ * ```
+ *
+ * Consent never exceeds `mcp_dependencies`; a version that stops declaring
+ * a tool loses its grant on update. The `mcp_server` setting grants nothing.
  */
 export interface McpAccessor {
   /** Server ids the operator has granted to this plugin. */
   listServers(): Promise<readonly string[]>;
+  /** The server's tools; with a tool-listed grant (ADR-0418) only those. */
   listTools(serverId: string): Promise<readonly McpAccessorToolDescriptor[]>;
+  /** Throws for an ungranted server, and (ADR-0418) for a tool outside the
+   *  granted tool list; a tool failure is an `Error: …` string. */
   callTool(
     serverId: string,
     toolName: string,

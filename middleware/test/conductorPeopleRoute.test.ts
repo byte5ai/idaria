@@ -59,17 +59,17 @@ describe('GET /people', () => {
       peopleChannelTypes: () => ['teams'],
       searchPeople: async (query, opts) => {
         seen.push({ query, opts });
-        return { people: [{ principalRef: 'teresita.biel@byte5.de', displayName: 'Teresita Biel', channelType: 'teams', channelUserId: 'aad-oid-secret', hint: 'Finance' }], partial: true };
+        return { people: [{ principalRef: 'henrike.quast@example.com', displayName: 'Henrike Quast', channelType: 'teams', channelUserId: 'aad-oid-secret', hint: 'Finance' }], partial: true };
       },
     });
-    const res = await fetch(`${base}/people?q=Teresita&limit=999&channel=teams`);
+    const res = await fetch(`${base}/people?q=Henrike&limit=999&channel=teams`);
     assert.equal(res.status, 200);
     const body = (await res.json()) as { people: Record<string, unknown>[]; partial: boolean; channelTypes: string[] };
     assert.equal(body.people.length, 1);
-    assert.deepEqual(body.people[0], { principalRef: 'teresita.biel@byte5.de', displayName: 'Teresita Biel', channelType: 'teams', hint: 'Finance' }, 'channelUserId never leaves the server');
+    assert.deepEqual(body.people[0], { principalRef: 'henrike.quast@example.com', displayName: 'Henrike Quast', channelType: 'teams', hint: 'Finance' }, 'channelUserId never leaves the server');
     assert.equal(body.partial, true);
     assert.deepEqual(body.channelTypes, ['teams']);
-    assert.deepEqual(seen, [{ query: 'Teresita', opts: { limit: 25, channelType: 'teams' } }]);
+    assert.deepEqual(seen, [{ query: 'Henrike', opts: { limit: 25, channelType: 'teams' } }]);
 
     await fetch(`${base}/people?q=te&limit=0`);
     assert.equal(seen[1]?.opts.limit, 1);
