@@ -66,7 +66,7 @@ import {
   GraphServiceRefusedError,
 } from '@idaria/plugin-api';
 import type { Pool } from 'pg';
-import type { DomainTool } from '@idaria/orchestrator';
+import type { DiscretionPort, DomainTool } from '@idaria/orchestrator';
 import {
   MEMORY_TOOL_NAME,
   kernelTurnIdentity,
@@ -134,6 +134,7 @@ import {
   entityWriteGuard,
   boundedTurnReads,
   holdsRawGraphServices,
+  labelledPluginMemory,
 } from './boundedGraphServices.js';
 import type { ServiceRegistry } from './serviceRegistry.js';
 import {
@@ -464,6 +465,8 @@ export function createPluginContext(
       // outside a turn, no private memory tree. Only the providers and the
       // modules that implement the boundary hold the raw services.
       // A provider reading back its own registration holds the object anyway.
+      // #2637 — `memoryStore@1` files keep the turn's discretion labels; the
+      // kernel's label store comes from the registry, as the kernel's own.
       const holdsRaw = rawGraphServices || serviceRegistry.providedBy(agentId, name);
       return resolved !== undefined && !holdsRaw
         ? boundGraphService(
@@ -472,6 +475,7 @@ export function createPluginContext(
             agentId,
             extractEntitySystems(agentId, catalog),
             catalogEntry?.plugin.permissions_summary.memory_trees ?? [],
+            name === 'memoryStore' ? serviceRegistry.get<DiscretionPort>('discretion') : undefined,
           )
         : resolved;
     },
@@ -555,10 +559,15 @@ export function createPluginContext(
   // — the active Agent slug is resolved from the turn context at call time, so
   // the same plugin invoked under two Agents writes to two disjoint trees.
   // Plugins cannot see each other's — or another orchestrator's — memory.
-  const memoryStoreService = serviceRegistry.get<MemoryStore>(
+  // #2637 — what the plugin writes there keeps the turn's discretion labels,
+  // and what it reads adds them to the turn, as for `memoryStore@1`.
+  const rawMemoryStore = serviceRegistry.get<MemoryStore>(
     'memoryStore',
     serviceCaller,
   );
+  const memoryStoreService = rawMemoryStore
+    ? labelledPluginMemory(rawMemoryStore, agentId, serviceRegistry.get<DiscretionPort>('discretion'))
+    : undefined;
   const memory: MemoryAccessor | undefined =
     memoryStoreService && memoryDeclared(agentId, catalog)
       ? createMemoryAccessor({
