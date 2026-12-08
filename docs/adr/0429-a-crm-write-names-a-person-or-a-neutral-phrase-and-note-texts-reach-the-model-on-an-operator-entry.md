@@ -18,6 +18,10 @@ Accepted
   data, and free text of a result does not reach a model. Rule 2 lists one free-text
   field that holds personal data. The mechanism of ADR-0091 (entry grammar, scope, what
   still masks) applies unchanged; rule 2 states why the exception is taken.
+  [ADR-0430](0430-plugins-propose-non-personal-columns-the-operator-decides.md) does not
+  end the deviation: it gives the release of a field rated `personal`, a field of a
+  person model included, an explicit and audited step on the page, which rule 2 uses, and
+  leaves the purpose of the setting and the free-text rule of ADR-0094 as they are.
 
 ## Context and Problem Statement
 
@@ -160,37 +164,58 @@ text stored in another system, and this record decides that case for CRM writes.
   - The plugin does **not** declare `body` in the tool's `piiFields`. A declared field is
     masked whatever an operator entry says (ADR-0091), so a declaration would take the
     decision away from the operator.
-  - The operator adds one **scoped** entry to `non_personal_fields` of the privacy guard:
-    source = the name the read tool is registered under, scope = `mail.message`, field =
-    `body`. Working form while the sales team is being set up:
+  - One **scoped** entry stands in `non_personal_fields` of the privacy guard, on the
+    operator's decision: source = the name the read tool is registered under, scope =
+    `mail.message`, field = `body`. Working form while the sales team is being set up:
     `odoo_crm_execute:mail.message/body`. The exact spelling is the one the plugin's
-    `INTEGRATION.md` names for its release.
+    `INTEGRATION.md` names for its release. The release on the page writes it; only on a
+    kernel without ADR-0430 the operator types it (both below).
 - **Default: masked.** Without the entry nothing changes: the shield masks `body` as free
   text, and the person can still have notes rendered. Installing or updating the plugin
   sends no note text to a model.
 - **Only the scoped entry.** A legacy entry (`body`, `*:body`, `odoo_crm_execute:body`)
   would clear a field of that name in other models or tools. It is not used for this, and
   the plugin's documentation names the scoped form only.
-- **Entered in the setting, then confirmed on the page.** The kernel's catalogue lists
-  `mail.message` as a person model, so the classification shows the field as `personal`:
-  it is never suggested and never auto-approved, and in that status the page offers "keep
-  masked" only; a confirm is refused (409 `action_not_allowed`). The page therefore cannot
-  write the entry. The operator takes two steps, in this order:
-  1. Write the scoped entry into the setting. The page then shows the field as a conflict
-     (`confirmed_conflict`: cleared by the setting against the catalogue).
+- **Released on the page with "release anyway"** (a kernel with
+  [ADR-0430](0430-plugins-propose-non-personal-columns-the-operator-decides.md), v0.289.0
+  and later). The kernel's catalogue lists `mail.message` as a person model, so the
+  classification shows the field as `personal`: it is never suggested, never
+  auto-approved and never part of a take-over of a plugin's declaration, and a plain
+  confirm is refused (409 `action_not_allowed`, `overridable: true`). The operator
+  releases the field on Privacy → Fields with "release anyway" (`confirm` with
+  `override: true`), which the page asks to confirm under a warning. That one step
+  writes exactly the scoped entry above, records the decision with the basis
+  `operator_override` and writes the audit row `privacy.field_override`, which names
+  tool, model and field and the reason codes that were overridden. The page shows the
+  field as `confirmed` from then on. When the field's fingerprint changes, it shows a
+  conflict (`confirmed_conflict`), which is confirmed again.
+
+  The field has to be listed on the page first: after a turn has read a note through the
+  tool **while `body` was still masked** and the classification has run (on plugin
+  activation, every six hours, or on demand). On such a kernel the entry is not typed
+  into the setting. A read under an entry that already clears the field adds no row to
+  the page, so a field cleared by hand before the page ever listed it stays off the
+  page, with no release and no audit row that names it.
+
+  The catalogue's verdict is right (a message is about people), and the release is an
+  operator's override for one use, not a correction of the catalogue. The catalogue
+  stays as it is; the automatic classification revokes only its own approvals and leaves
+  the entry alone.
+- **Transition: a kernel without ADR-0430** (before v0.289.0; the end-to-end test ran on
+  v0.277.3). There the page offers "keep masked" only on a `personal` field, refuses a
+  confirm and cannot write the entry. The operator takes two steps, in this order:
+  1. Write the scoped entry into the setting. A page that already lists the field shows
+     it as a conflict (`confirmed_conflict`: cleared by the setting against the
+     catalogue).
   2. Confirm the field on the page. On a field the setting already covers, a confirm
      changes no setting: it records the operator's decision and writes the audit row
-     `privacy.field_classification`, which names tool, model and field. The page shows
-     the field as `confirmed` from then on. When the field's fingerprint changes, the
-     conflict is shown again and is confirmed again.
+     `privacy.field_classification`, which names tool, model and field.
 
-  Step 2 is possible only once the field is listed on the page: after a turn has read a
-  note through the tool and the classification has run (on plugin activation, every six
-  hours, or on demand). Until then the entry is in force on the audit row of the
-  configuration change alone (see "Trace"). The catalogue's verdict is right (a message
-  is about people), and this entry is an operator's override for one use, not a
-  correction of the catalogue. The catalogue stays as it is; the automatic classification
-  revokes only its own approvals and leaves the entry alone.
+  Step 2 exists only for a field the page listed before step 1 (a read of a note while
+  `body` was masked, then a classification run). For a field it never listed, the entry
+  is in force on the audit row of the configuration change alone (see "Trace"). The
+  path ends with the update to a kernel with ADR-0430; an entry written this way stays
+  in force there.
 - **What bounds the read** (plugin, `mail.message` in the CRM scope):
   - only over the second connection of ADR-0421 rule 6, and only for an agent that holds
     the CRM grant (ADR-0393). The Odoo rights of the technical user are the bound, not
@@ -215,35 +240,40 @@ text stored in another system, and this record decides that case for CRM writes.
   every note text of a result. One hit (e-mail address, phone number, IBAN, postal address,
   id number) in any of them masks the whole `body` column of that result. The detector
   finds no names.
-- **Off switch.** Removing the entry masks `body` again from the next turn. No release and
-  no restart of the plugin is needed. Removing the entry stops new reads; what earlier
-  turns read stays in history, answers and memory. The model was given the note texts
-  themselves, not a summary: a result of up to 25 rows reaches it with its cleared values
-  row by row.
+- **Off switch.** Removing the entry masks `body` again from the next turn: `revert` on
+  the page, which removes the entry and is audited, or deleting the line in the setting.
+  No new plugin version and no restart of the plugin is needed. Removing the entry stops
+  new reads; what earlier turns read stays in history, answers and memory. The model was
+  given the note texts themselves, not a summary: a result of up to 25 rows reaches it
+  with its cleared values row by row.
 - **Trace.** The receipt of every turn in which the rule applied lists it
-  (`operatorClearedFields`: tool and field, never a value). Saving the entry is recorded in
-  the admin audit log as a configuration change of the privacy guard
-  (`plugin.config_change`); that row states that a setting changed, not the entry. The
-  row that names the field is the one of the confirm on the page
-  (`privacy.field_classification`, step 2 above).
+  (`operatorClearedFields`: tool and field, never a value). The release on the page is
+  recorded in the admin audit log as `privacy.field_override`: the field, the reason
+  codes overridden, and the setting before and after. On a kernel without ADR-0430,
+  saving the typed entry is recorded as a configuration change of the privacy guard
+  (`plugin.config_change`); that row states that a setting changed, not the entry, and
+  the row that names the field is the one of the confirm on the page
+  (`privacy.field_classification`, step 2 of the transition).
 - **This is the operator's decision per instance.** On byte5's instance the owner made it.
   Another instance that installs the plugin decides for itself: the plugin ships no entry
   and writes none.
 
 ### 3. Why the operator, and what issue #2588 changes
 
-Plugins cannot declare a column as not personal today: `ToolRegistrationOptions` knows
-`piiFields` only, and a declaration only adds masking. Finding B4 of the same test (the
-structural columns of the write results, such as `status`, `operation` or a refusal code,
-are masked) is open as
-[byte5ai/idaria#2588](https://github.com/byte5ai/idaria/issues/2588).
+When the owner decided on note texts, a plugin could not declare a column as not
+personal: `ToolRegistrationOptions` knew `piiFields` only, and a declaration only adds
+masking. Finding B4 of the same test (the structural columns of the write results, such
+as `status`, `operation` or a refusal code, are masked) was open as
+[byte5ai/idaria#2588](https://github.com/byte5ai/idaria/issues/2588). It was decided as
+ADR-0430: a plugin declares such columns, the declaration is a proposal and has no
+effect of its own, and the operator takes it over on the page.
 
-- Until #2588 is decided, the operator's `non_personal_fields` is the only way to clear a
-  field, for B4's columns and for `body` alike.
-- A plugin-side declaration, when it exists, is meant for structural columns: values the
-  plugin itself wrote and knows. `body` is not one. Whether what people wrote into notes
-  may reach a model is a fact about the operator's data and stays the operator's entry
-  (N4 is rejected, not postponed).
+- B4's columns are for the plugin to declare and for the operator to take over.
+- The declaration is meant for structural columns: values the plugin itself wrote and
+  knows. `body` is not one, the plugin does not declare it, and a take-over skips a
+  field rated `personal`. Whether what people wrote into notes may reach a model is a
+  fact about the operator's data and stays the operator's release of rule 2 (N4 is
+  rejected, not postponed).
 
 ### Consequences
 
@@ -263,9 +293,10 @@ are masked) is open as
   cannot see why.
 - 🔴 **Bad:** The agent does not see the correspondence of an opportunity. What a customer
   wrote in an e-mail is known to it only where somebody put it into a note.
-- 🔴 **Bad:** The entry is typed by hand: a typing error clears nothing or, as a legacy
-  entry, too much. The audit row that names the field exists only after the confirm on
-  the page, and that needs a first read of a note.
+- 🔴 **Bad:** The release needs the field on the page, and that needs a first read of a
+  note while `body` is masked. On a kernel without ADR-0430 the entry is typed by hand:
+  a typing error clears nothing or, as a legacy entry, too much, and the audit row that
+  names the field exists only after the confirm on the page.
 - 🔴 **Bad:** The off switch does not reach back. What was read while the entry stood stays
   in conversation history, in answers and in memory.
 - 🔴 **Accepted residual risk — personal data in note texts reaches the model.** With the
@@ -311,7 +342,8 @@ are masked) is open as
     `callerUserRef.displayName` (kernel, rule 1):
     [byte5ai/idaria#2593](https://github.com/byte5ai/idaria/issues/2593);
   - a plugin-side declaration for structural columns (kernel, rule 3):
-    [byte5ai/idaria#2588](https://github.com/byte5ai/idaria/issues/2588);
+    [byte5ai/idaria#2588](https://github.com/byte5ai/idaria/issues/2588), decided as
+    ADR-0430;
   - automatic remembering per agent, for finding B6 and rule 8 of ADR-0421 (kernel):
     ADR-0428 (proposed);
   - the help text of `non_personal_fields` in the privacy guard's manifest ("never list a
@@ -358,8 +390,8 @@ are masked) is open as
 - 🟢 One field of one model through one tool; default masked; the operator decides, sees it
   in the receipt and can undo it; the identity detector stays above it.
 - 🔴 Names and what people wrote about people reach the model (accepted residual risk).
-- 🔴 The entry is typed into a setting by hand. The page validates nothing at that point
-  and audits the field only with the later confirm.
+- 🔴 On a kernel without ADR-0430 the entry is typed into a setting by hand. The page
+  validates nothing at that point and audits the field only with the later confirm.
 - 🔴 It uses a setting for non-personal fields for a field that is personal (the deviation
   from ADR-0091 and ADR-0094 stated in rule 2).
 
@@ -386,9 +418,10 @@ are masked) is open as
 ### N4 — The plugin declares `body` as not personal
 
 - 🟢 Works without an operator step.
-- 🔴 The declaration does not exist (#2588), and it would be untrue: a note is free text
-  about people. It would also clear the field on every instance that installs the plugin,
-  with no decision of its operator and no way to switch it off.
+- 🔴 A declaration that takes effect by itself does not exist (ADR-0430 makes it a
+  proposal, and a take-over skips a field rated `personal`), and it would be untrue: a
+  note is free text about people. It would also clear the field on every instance that
+  installs the plugin, with no decision of its operator and no way to switch it off.
 
 ## More Information
 
@@ -410,6 +443,12 @@ are masked) is open as
   `harness-plugin-privacy-guard/manifest.yaml`; `plugin.config_change` in
   `middleware/src/routes/runtime.ts`; `operatorClearedFields` in
   `plugin-api/src/privacyReceipt.ts`.
+- The release path of rule 2, verified against `main` at `70e45eb08` (ADR-0430,
+  byte5ai/idaria#2604): in `routes.ts` the `confirm` with `override: true` on a field
+  rated `personal` (it appends the scoped entry, records the basis `operator_override`
+  and audits as `privacy.field_override`) and the `revert` that removes the entry;
+  `observationsToStore` in `recompute.ts` (a `cleared` observation counts only for a
+  field the page already lists and creates no row of its own).
 - Implementation: `byte5ai/idaria-integration-odoo` pull request 24, head `0c7d9ca`
   (`recordedForOf` in `src/crm/crmCallContext.ts`; the pin of a `mail.message` read to
   `crm.lead` records in `checkMailMessageRequest` in `src/odooCore.ts`; the restriction to
@@ -422,7 +461,8 @@ are masked) is open as
 - Related: ADR-0421 (CRM writes; this record supersedes its caller line without a name),
   ADR-0005 (two-phase confirmation: the preview shows the caller line as it will be
   written), ADR-0032 (caller principal), ADR-0091 and ADR-0094 (privacy shield; this
-  record deviates from the purpose of `non_personal_fields` for one field), ADR-0092
+  record deviates from the purpose of `non_personal_fields` for one field), ADR-0430
+  (the release of a field rated `personal` on the page, which rule 2 uses), ADR-0092
   (bypass modes), ADR-0099 (the verifier under the turn's privacy view), ADR-0387 (what a
   lead reads of a member's answer), ADR-0393 (grants), ADR-0116 (memory), ADR-0019
   (discretion), ADR-0428 (proposed: automatic remembering per agent).
