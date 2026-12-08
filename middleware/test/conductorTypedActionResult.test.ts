@@ -6,7 +6,7 @@ import { WORKFLOW_ACTION_RESULT_KIND, type WorkflowActionResult } from '@idaria/
 
 import { applyGraphPatches } from '../src/conductor/graphPatch.js';
 import { ActionResultInvalidError, RealStepEffects } from '../src/conductor/realStepEffects.js';
-import { runErrorFromThrow } from '../src/conductor/runError.js';
+import { actionRunError } from '../src/conductor/runError.js';
 import type { RunStepTypedResult } from '../src/conductor/runStore.js';
 import { itemsPage, pageTypedResults } from '../src/conductor/typedResultPage.js';
 import { createWorkflowResultPurge } from '../src/conductor/typedResultPurge.js';
@@ -487,9 +487,9 @@ describe('pageTypedResults (cursor paging)', () => {
   });
 });
 
-describe('action_result_invalid (ADR 0417, until ADR 0419)', () => {
-  it('an invalid typed result is recorded with its own code', () => {
-    const cause = runErrorFromThrow(new ActionResultInvalidError("action 'x' returned an invalid workflowActionResult@1 result"));
+describe('action_result_invalid (ADR 0417 with ADR 0419)', () => {
+  it('an invalid typed result is classified with its own code', () => {
+    const cause = actionRunError(new ActionResultInvalidError("action 'x' returned an invalid workflowActionResult@1 result"), 'plugin');
     assert.equal(cause.code, 'action_result_invalid');
   });
 });

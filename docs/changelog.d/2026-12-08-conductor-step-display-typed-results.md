@@ -10,7 +10,7 @@ the result (at most 256 KiB, unknown keys dropped), puts only the counts and the
 run context and keeps positions and messages in `conductor_run_steps.result` (Conductor
 migration 0018). New route `GET /api/v1/conductors/:slug/runs/:runId/items` (cursor paging);
 the run trace shows a per-step overview. An invalid typed result fails the step with
-`action_result_invalid`. Person fields of these results are removed after the retention by a
+`action_result_invalid` (its fallback runs when it has one, ADR 0419). Person fields of these results are removed after the retention by a
 6-hour job, and at once for one person by the user purge (ADR 0186, counted as
 `workflowPositions` and `workflowMessages`). `@idaria/plugin-api` gains the `WorkflowActionResult` types. No new
 environment variable.

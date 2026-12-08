@@ -3798,8 +3798,9 @@ Graphen liefern, geben die Felder unverändert zurück.
 `RealStepEffects.runActionStep` durch; `typedActionResult.ts` prüft es (geschlossene
 Statuslisten, Längen- und Anzahlgrenzen, nur http(s)-Links, ≤ 256 KiB) und baut ein
 neues Objekt nur aus den benannten Feldern. Ein fehlendes oder ungültiges Ergebnis
-wirft `ActionResultInvalidError` → Schrittfehler `action_result_invalid`, Lauf
-`failed` (bis ADR 0419 den Ersatzpfad bringt). In `ctx.steps.<id>` landen nur `text`,
+wirft `ActionResultInvalidError` → Schrittfehler `action_result_invalid` (Kategorie
+`plugin`, `actionRunError`); mit Ersatzpfad nimmt der Lauf ihn (ADR 0419), sonst endet er
+`failed`. In `ctx.steps.<id>` landen nur `text`,
 `data`, `mode` und `counts` (`summary` als Map, für Guards); Positionen und
 Nachrichten stehen in `conductor_run_steps.result` (Conductor-Migration
 `0018_run_step_typed_result.sql`, dazu `personal_data_until`,
