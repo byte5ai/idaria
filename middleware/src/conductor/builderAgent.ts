@@ -2,9 +2,9 @@
 //
 // Lets an operator co-design a Conductor workflow by chatting. A turn is STATELESS: the client
 // sends the current draft `WorkflowGraph` + the user's message (+ prior turns for context); the
-// agent proposes a set of structured `GraphPatch`es; we apply them, run `@idaria/conductor-core`
-// `validate()` on the result, and return the patched draft + the assistant's prose + the
-// validation verdict. The draft itself lives client-side (parity with the visual Designer — both
+// agent proposes a set of structured `GraphPatch`es; we apply them, score the result with the
+// publish check `validatePublishGraph` (core `validate()` plus the kernel-only checks), and return
+// the patched draft + the assistant's prose + the validation verdict. The draft itself lives client-side (parity with the visual Designer — both
 // surfaces serialize the same graph), so there is no server draft store: this is a pure transform
 // from (graph, message) → (graph, reply).
 //
@@ -108,7 +108,7 @@ export interface ConductorBuilderTurnResult {
    *  v1 wire shape of `POST /builder/turn` is byte-identical without proposals. */
   templateProposals?: TemplateProposal[];
   /** action/agent refs in the draft that no registered invoker can run — the
-   *  "connector missing → connect it inline" signal. Computed BESIDE validate()
+   *  "connector missing → connect it inline" signal. Computed BESIDE validatePublishGraph
    *  so the draft keeps its placeholder step. ADDITIVE: absent when none. */
   missingCapabilities?: MissingCapability[];
   /** people-directory lookups for `user` principals still carrying a display
@@ -132,7 +132,7 @@ export interface ConductorBuilderAgentDeps {
    *  instance's default agent (ADR-0012 — there is no special `fallback` agent
    *  any more, #2055). */
   builderAgentSlug?: string;
-  /** known references (event ids etc.) so validate() can flag unknown refs and the prompt can list them. */
+  /** known references (event ids etc.) so `validatePublishGraph` can flag unknown refs and the prompt can list them. */
   knownRefs?: () => KnownRefs | Promise<KnownRefs>;
   /** viewer-scoped composite template catalog (#478 B4) — feeds the prompt digest and
    *  is the allowlist proposals are filtered against (the agent must never surface a
@@ -223,6 +223,7 @@ export class ConductorBuilderAgent {
     // Capability awareness — best-effort reads. A failing action/agent list degrades to
     // "no capability check this turn" (never a failed turn, never everything-is-missing).
     const known = await this.readKnownIds();
+    const isOperatorAccountId = this.accountCheck();
 
     // Up to two attempts; the second is a self-correction. We keep the BEST attempt, not the latest:
     // a parseable-but-invalid graph (inspectable, useful) must outrank an unparseable retry that left
@@ -269,11 +270,16 @@ export class ConductorBuilderAgent {
       const applyRes = applyGraphPatches(baseGraph, parsed.patches);
       // #2586 — score with the publish check itself (core validate() plus the kernel-only
       // checks: cron schedule, action inputs, account UUIDs), so a draft the publish would refuse
-      // goes back into the self-correction attempt instead of being reported valid. Same
-      // KnownRefs as before: known actions/agents stay out on purpose (see conductor/index.ts).
+      // goes back into the self-correction attempt instead of being reported valid. Known
+      // action/agent ids stay out on purpose (see conductor/index.ts): an `unknown_action_ref`
+      // would delete a placeholder step. The required inputs of KNOWN actions go in, so a
+      // missing input reaches the correction; a placeholder step's action is not in that map.
       const validation = await validatePublishGraph(applyRes.graph, {
-        templateKnownRefs: async () => knownRefs,
-        ...(this.deps.isOperatorAccountId ? { isOperatorAccountId: this.deps.isOperatorAccountId } : {}),
+        templateKnownRefs: async () => ({
+          ...knownRefs,
+          ...(known.requiredActionInputs ? { requiredActionInputs: known.requiredActionInputs } : {}),
+        }),
+        ...(isOperatorAccountId ? { isOperatorAccountId } : {}),
       });
       // Defensive server-side gate (#478 B4): unknown/invisible template ids dropped,
       // prefill vetted against declared slots + live KnownRefs, ≤3 survive.
@@ -312,6 +318,10 @@ export class ConductorBuilderAgent {
         out.actionServerNames = new Map(entries.flatMap((entry) =>
           typeof entry === 'string' || !entry.serverName ? [] : [[entry.id, entry.serverName] as const],
         ));
+        // #2586 — same map the publish route builds (conductor/index.ts `templateKnownRefs`).
+        out.requiredActionInputs = new Map(entries.flatMap((entry) =>
+          typeof entry === 'string' || !entry.requiredInputs?.length ? [] : [[entry.id, entry.requiredInputs] as const],
+        ));
       }
     } catch (err) {
       this.deps.log?.(`[conductor] builder: action catalog unavailable — no capability check this turn (${err instanceof Error ? err.message : String(err)})`);
@@ -323,6 +333,22 @@ export class ConductorBuilderAgent {
       this.deps.log?.(`[conductor] builder: agent list unavailable — no agent check this turn (${err instanceof Error ? err.message : String(err)})`);
     }
     return out;
+  }
+
+  /** #2586 — the account check of the publish validation, best-effort here: a failing user
+   *  lookup must not fail the builder turn. It reads as "not an account" and is logged; the
+   *  publish route itself still runs the check and refuses. */
+  private accountCheck(): ((id: string) => Promise<boolean>) | undefined {
+    const check = this.deps.isOperatorAccountId;
+    if (!check) return undefined;
+    return async (id) => {
+      try {
+        return await check(id);
+      } catch (err) {
+        this.deps.log?.(`[conductor] builder: account lookup failed — invalid_user_ref not checked this attempt (${err instanceof Error ? err.message : String(err)})`);
+        return false;
+      }
+    };
   }
 
   /** Person suggestions for unresolved `user` principals; a failing directory yields none. */
@@ -618,6 +644,13 @@ function correctionSummary(prev: ConductorBuilderTurnResult): string {
   const parts: string[] = [];
   if (!prev.validation.ok) {
     parts.push(`The graph failed validation: ${prev.validation.errors.map((e) => `${e.code} (${e.message})`).join('; ')}.`);
+    // #2586 — a missing or invalid input must not be "fixed" with a made-up value.
+    if (prev.validation.errors.some((e) => e.code === 'invalid_action_input')) {
+      parts.push(
+        'For invalid_action_input: do not invent a URL or any other value the user did not give. ' +
+          'Keep a placeholder the run fills in (a run token such as {{ctx.webhookUrl}}) and ask the user for the value in your reply.',
+      );
+    }
   }
   if (prev.applyErrors.length > 0) {
     parts.push(`Some patches could not apply: ${prev.applyErrors.join('; ')}.`);
