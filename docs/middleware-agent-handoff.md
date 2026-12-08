@@ -6183,6 +6183,19 @@ Kein Auflisten, keine Namenssuche, kein Graph-Aufruf.
   `adds_directory`) — `idaria-admin`; Wert-Slots der Vorlagen (zweiter Teil von ADR-0416) folgen
   getrennt.
 
+- **Operator-Direktversand (`operatorDirectSend@1`, ADR-0420).** Kernel-Dienst in
+  `src/channels/operatorDirectSend/` (`service.ts` Entscheidung, `policy.ts` Policy-Parser,
+  `deliveryWindow.ts` Zeitfenster mit Sommerzeit, `grantStore.ts`/`sendLog.ts` Postgres-Stores,
+  `wiring.ts` Veröffentlichung pro Aufrufer, `in_model_turn`-Erkennung, 90-Tage-Retention).
+  Freigabe auf der Consent-Fläche: `GET/PUT /api/v1/admin/runtime/installed/:id/grants`, Schlüssel
+  `direct_messages` (`routes/runtimeGrantsDirectMessages.ts`), Sendeprotokoll
+  `GET /api/v1/admin/runtime/installed/:id/direct-sends` (`routes/runtimeDirectSends.ts`, ohne
+  Text, paginiert). Manifest: `permissions.direct_messages` (Kanaltypen); Update-Grund
+  `adds_direct_messages`. Run/Step liest der Dienst aus `conductor/actionScope.ts`, das
+  `realStepEffects.ts` um jede Plugin-Aktion legt. Zustellung über `TargetedSendRegistry` als
+  eigene Identität des Agenten, v1 nur Teams. Migration `0140` (`plugin_direct_message_grants`,
+  `operator_direct_sends`, partieller Unique-Index über `key_held`). Keine neue ENV-Variable.
+
 ## 4. Migration Managed Agents → Lokal
 
 ### Warum migriert
@@ -8099,10 +8112,9 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   Antwort, und `locale` im `POST /builder/turn` mitschicken (idaria-admin).
 
 - **Betreiberprozesse schreiben Kollegen an (ADR 0415, 0416, 0420) — Verträge stehen, Umsetzung
-  offen:** `@idaria/plugin-api` 1.122.0 enthält nur die Typen; kein Kernel veröffentlicht die
-  Dienste. Offen: (1) `operatorDirectSend@1` (ADR 0420): Dienst mit Reservierung vor dem Senden,
-  Freigabe `permissions.direct_messages` mit Policy auf der Consent-Fläche, Tabelle
-  `operator_direct_sends`, Policy-Editor und Sendeliste in `idaria-admin`. (2)
+  teilweise:** Offen: (1) `operatorDirectSend@1` (ADR 0420): Kernel-Dienst, Freigabe und
+  Sendeprotokoll stehen (Migration 0140, §3 „Operator-Direktversand“); offen sind Policy-Editor,
+  Update-Grund `adds_direct_messages` und Sendeliste in `idaria-admin`. (2)
   `directoryPeople@1` (ADR 0416): Fassade gebaut (§3 „Verzeichnis-Fassade für Plugins“). Rest:
   Anzeige im Operator-UI (`idaria-admin`: `permissions.directory` im Store-Block, Text zum
   Update-Grund `adds_directory`) — bis dahin stimmt „der Install-Schritt zeigt es“ aus ADR 0416

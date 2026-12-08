@@ -359,6 +359,14 @@ export interface PluginPermissionsSummary {
    * `not_declared`. Loader defaults to `[]`.
    */
   directory_resolve?: DirectoryResolveKey[];
+  /**
+   * ADR-0420 (`permissions.direct_messages`): the channel types on which the
+   * plugin asks to let agents write to people of the directory, and the
+   * reason shown to the operator. A request, never a grant: only the
+   * operator's policy on the consent surface puts it in effect. `null` (or
+   * absent) = the plugin does not ask.
+   */
+  direct_messages?: { readonly channels: readonly string[]; readonly reason: string } | null;
 }
 
 /** ADR-0416 — what `permissions.directory.resolve` may name. */
