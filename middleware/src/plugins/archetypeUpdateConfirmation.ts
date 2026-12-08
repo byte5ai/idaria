@@ -44,6 +44,11 @@
 //                        (assigning the plugin to an agent is the consent);
 //                        the confirmation is where the operator sees it.
 //
+//   removes_conductor_only  (ADR-0423) a capability the installed version
+//                        declared `conductor_only` is no longer one in the new
+//                        version: its tool can reach agents that hold the
+//                        plugin. Adding the flag narrows and needs nothing.
+//
 // A plain version bump of an archetype plugin needs no confirmation.
 
 import { effectiveKind, type Plugin, type PluginArchetype } from '../api/admin-v1.js';
@@ -58,7 +63,8 @@ export type ArchetypeUpdateReason =
   | 'adds_kernel_capabilities'
   | 'adds_directory'
   | 'adds_direct_messages'
-  | 'adds_turn_uploads';
+  | 'adds_turn_uploads'
+  | 'removes_conductor_only';
 
 type Described = Pick<Plugin, 'kind' | 'archetype'> & {
   readonly permissions_summary?: Pick<
@@ -67,6 +73,7 @@ type Described = Pick<Plugin, 'kind' | 'archetype'> & {
   >;
   readonly requires?: readonly string[];
   readonly optional_requires?: readonly string[];
+  readonly conductor_only_tools?: readonly string[];
 };
 
 const sorted = (values: readonly string[] | undefined): string[] => [...(values ?? [])].sort();
@@ -115,6 +122,14 @@ export function addedDirectMessageChannels(installed: Described, next: Described
   return (next.permissions_summary?.direct_messages?.channels ?? []).filter((channel) => !before.has(channel));
 }
 
+/** ADR-0423 — tools the installed version declared `conductor_only` that the
+ *  new version no longer declares so (dropped tools included: a tool of the
+ *  same name the new version registers would reach agents). */
+export function removedConductorOnlyTools(installed: Described, next: Described): string[] {
+  const after = new Set(next.conductor_only_tools ?? []);
+  return (installed.conductor_only_tools ?? []).filter((tool) => !after.has(tool));
+}
+
 /** Every reason an update of an installed plugin needs the operator's
  *  explicit confirmation: the archetype/kind reasons, ADR-0407's, ADR-0416's,
  *  ADR-0420's and ADR-0415's. */
@@ -127,5 +142,6 @@ export function updateConfirmationReasons(installed: Described, next: Described)
     ...(addsTurnUploads(installed.permissions_summary?.turn_uploads, next.permissions_summary?.turn_uploads)
       ? (['adds_turn_uploads'] as const)
       : []),
+    ...(removedConductorOnlyTools(installed, next).length > 0 ? (['removes_conductor_only'] as const) : []),
   ];
 }

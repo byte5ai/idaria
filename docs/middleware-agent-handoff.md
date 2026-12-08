@@ -117,6 +117,20 @@ src/
 
 ## 3. Die Execution-Layer im Detail
 
+### Workflow-Schritte, die kein Agent-Tool sind (`conductor_only`, ADR-0423)
+
+- Manifest: `capabilities[].conductor_only: true` (nur mit `deterministic_action: true`, nie mit
+  `canvas_output: true`); gelesen mit `readConductorOnlyDeclarations` (`@idaria/plugin-api`
+  1.131.0), ungültig ⇒ Aktivierung scheitert (`toolPluginRuntime.assertConductorOnlyDeclarations`).
+- `pluginContext.ts` stempelt `conductorOnly` auf die Registrierung; `NativeToolRegistry` blendet
+  solche Tools aus allen normalen Lookups aus, nur `getAction` (Conductor-Aufrufer in `index.ts`)
+  findet sie. Der gespeicherte Handler ist `conductorOnlyHandler` (`conductorOnlyGate.ts`) und
+  läuft nur im Aktions-Scope (`conductorActionScope.ts`: `runId`, `stepId`, `actionId`,
+  `declaringPluginId`), den `realStepEffects.ts` öffnet und beim Ende des Schritts schließt.
+- `ctx.tools.invoke` ⇒ `ToolInvokePermissionError` mit `code: 'conductor_only'`; Canvas-Aktion ⇒
+  wie unbekannte ID; Builder-Vorschau bietet das Tool nicht an. `Plugin.conductor_only_tools` im
+  Admin-API; Update-Grund `removes_conductor_only` (nur Paket-Upload).
+
 ### Management-Layer, Speaker und Identity-Guard (Spec 2042, #2045 #2046 #2055 #2056 #1880)
 
 - **Routing** (`harness-orchestrator/src/routing/managementRouter.ts`, rein,
@@ -283,7 +297,15 @@ src/
   abgelehnt: Das Mitglied bekommt statt der Formulierung der Leitung die **eigene Nachricht der
   Person** aus diesem Turn (`ConsultRequest.personMessage`, `framePersonMessage`) und startet nur
   mit den Labels des Gesprächs; das Zurückgehaltene steht im `discretion_flow_audit`. Wissen aus
-  einem anderen Gespräch und klassifizierte Felder lehnen weiter ab. Für jede Rückfrage gilt:
+  einem anderen Gespräch und klassifizierte Felder lehnen weiter ab. **Schreibendes Mitglied
+  (ADR-0431):** Hält das Mitglied ein Plugin, dessen Manifest ein Tool mit `side_effects: write`
+  erklärt (`DiscretionStore.pluginMayWrite`, Basis-Module zählen nicht), startet es in der
+  Team-Rückfrage mit der Formulierung der Leitung, aber ohne die Kontext-Labels anderer
+  Gespräche, die die Leitung erinnert hat (`currentConversationOnly`); Quellen- und
+  Klassifizierungs-Labels bleiben, die Eingangsprüfung liest vorher den vollen Satz. Was es
+  speichert, behält die weggelassenen Labels (`keptLabels`, `labelsToKeep`). Audit-Zeile mit
+  `write_member_current_conversation`. So geht „Person fragt die Leitung, das CRM-Mitglied
+  schreibt nach Bestätigung“ (ADR-0421 Regel 4). Für jede Rückfrage gilt:
   Die Plugins hinter den Basis-Modulen (`memory` …) zählen als von beiden Agenten gehalten
   (`baseModuleSystems`), sonst sperrt ein `memory`-Aufruf der Leitung jede spätere Rückfrage.
   Alles andere (Tiefe 1, Budgets, Ledger, Audience Floor, Diskretion,
@@ -3834,6 +3856,14 @@ weiter; Designer-Checkbox). Validator liefert jetzt non-blocking `warnings`
 `POST /` und amber im Designer. Rollen-Baton-Änderungen landen im
 `admin_audit` (`conductor.role_holders_change`), verdrahtet über
 `wireConductor.auditRoleChange`. Tests: `test/conductorCancelAndStrictApproval.test.ts`.
+Seit #2639 prüft `resolveAwait` jede Antwort gegen `human.responseSchema` (JSON Schema
+2020-12, `checkHumanResponse` in `@idaria/conductor-core`), nach dem Holder-Gate und vor
+`recordResponse`: passt sie nicht, wirft der Executor `AwaitResponseInvalidError`, nichts
+wird gespeichert, der Await bleibt offen; die Operator-Route antwortet 422
+`conductor.response_invalid` mit `problems` (Pfad + Regel, keine Werte). Der Karten-Resolver
+(`conductorAwaitResolver@1`) reicht den Fehler weiter. Ein Schema, das nicht kompiliert,
+lehnt die Publish-Prüfung ab (`human_response_schema_invalid`). Tests:
+`test/conductorResponseSchema.test.ts`.
 Known limitations: (a) im engen Expire-vs-Cancel-Race kann `notifyRunEnded`
 **zweimal** feuern (Run-Ended-Webhooks sind at-least-once — Subscriber müssen
 das tolerieren) und ein konkurrierender Writer kann auf `UNIQUE(run_id, seq)`
@@ -4283,6 +4313,34 @@ Runs behalten ihren Snapshot-Graph, also v4-Prompts).
 `if (graphPool)`-Block provided. Ein Plugin darf Kernel-Services daher nicht
 nur in `activate()` auflösen; Rehydrierung muss lazy beim ersten Tool-Call
 passieren (Facilitator 0.6.0: `Hydrator.ensure()`).
+
+### Conductor — Benachrichtigung beim Öffnen eines Human-Steps (#2569, ADR 0422)
+
+Erreicht ein Lauf einen Human-Step, bekommen die Holder die Nachricht des Schritts sofort
+auf ihrem Kanal (Spec 005 US5), nicht erst mit der ersten Erinnerung. Gesendet wird vom
+`ConductorAwaitWorker` im nächsten Tick (bis zu eine Minute), vor den Erinnerungen:
+`awaitStore.listOpenNoticesDue` liefert wartende Human-Awaits mit `notified_at IS NULL`,
+`claimOpenNotice` setzt `notified_at` bedingt (Claim-then-Send, replica-sicher), dann
+derselbe Zustellweg wie eine Erinnerung (Holder live aufgelöst, `quorum: 'all'` ohne
+Antwortende, `ApprovalReminder`-Karte, `unreachable`), nur ohne Präfix `Reminder:`. Die
+erste Erinnerung ist ein `reminderInterval` nach der Benachrichtigung fällig
+(`COALESCE(last_reminder_at, notified_at, created_at)`), nie im selben Tick.
+
+- Höchstens einmal: Absturz, fehlgeschlagener Versand oder Holder-Auflösung nach dem Claim
+  verbrauchen die Nachricht ohne Wiederholung (ADR 0422, akzeptiertes Restrisiko).
+- Fehlt dem Kanal noch der Proactive-Sender (Boot), bleibt die Nachricht bis
+  `OPEN_NOTICE_SENDER_GRACE_MS` (15 min) nach dem Öffnen offen; danach `unreachable`.
+  Rolle ohne aktuellen Holder: `unreachable` plus Log. Ein Await mit bereits gesendeter
+  Erinnerung bekommt keine Öffnungsnachricht mehr (Rollback-Fall).
+
+- Pro Schritt abschaltbar: `human.notifyOnOpen: false` schreibt das Await als bereits
+  benachrichtigt (Schritt bleibt still bis zur ersten Erinnerung bzw. nur in der Inbox).
+  Fehlt das Feld, wird benachrichtigt. Timer-Awaits werden nie benachrichtigt.
+- Migration `0019_await_open_notice.sql` (Conductor-Serie): Spalte `notified_at`,
+  Backfill `notified_at = created_at` für alle bestehenden Zeilen, nur zusammen mit dem
+  Anlegen der Spalte. Awaits, die beim Update schon offen waren, bekommen keine Nachricht.
+- Die Schritt-Maske des Operator-UI (`byte5ai/idaria-admin`) hat noch keinen Schalter;
+  das Feld läuft über das Graph-JSON (Templates, Builder, Import).
 
 ### Conductor — Run-Kontext-Interpolation (`{{ctx.*}}` / `{{steps.*}}`, #1709)
 
@@ -8731,6 +8789,14 @@ Dokument-Anfragen (`Sec-Fetch-Dest: iframe|document` bzw. `Accept: text/html`)
 einen minimalen HTML-Body statt JSON ausliefern — JSON-Form für API-Aufrufer
 bleibt —, oder `PluginUiFrame` einen lokalisierten „UI nicht verfügbar“-Zustand
 geben (zwei neue Keys in allen `web-ui/messages/*.json`).
+
+### Conductor: Spalte `is_dry_run` droppen (#2640)
+
+- Seit #2640 liest der Kernel `conductor_runs.is_dry_run` nicht mehr (nie gesetzt;
+  Previews speichern keinen Run, ADR 0043). Mit der nächsten Conductor-Migration:
+  Spalte droppen, die Teilindizes aus `0004`, `0007` und `0014` ohne das Prädikat
+  neu anlegen, dann die Prädikate `is_dry_run = false` in `runStore.ts`
+  (`claimResumableRuns`) und `webhookSubscriptionStore.ts` entfernen.
 
 ### Ephemere Runs: stiller TTL-Kill + Per-Caller-Service (nach 0012)
 
