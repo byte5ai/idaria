@@ -78,6 +78,31 @@ describe('bundled conductor template catalog', () => {
 
   for (const { file, manifest } of manifests) {
     describe(file, () => {
+      it('guards out of a human step read only the answer field the card sends (#2562)', () => {
+        // Card, operator inbox and run trace answer a human step with `{ approved }`; the
+        // executor's quorum/strict normalization keeps that key. A guard on any other
+        // `stepResult.*` key never matches a real answer and silently takes the fallback.
+        const collectPaths = (node: unknown, out: string[]): string[] => {
+          if (Array.isArray(node)) {
+            for (const n of node) collectPaths(n, out);
+          } else if (node && typeof node === 'object') {
+            for (const [key, value] of Object.entries(node)) {
+              if (key === 'path' && typeof value === 'string') out.push(value);
+              else collectPaths(value, out);
+            }
+          }
+          return out;
+        };
+        const humanStepIds = new Set(manifest.graph.steps.filter((s) => s.kind === 'human').map((s) => s.id));
+        for (const t of manifest.graph.transitions) {
+          if (!humanStepIds.has(t.source) || !t.guard) continue;
+          for (const path of collectPaths(t.guard, [])) {
+            if (!path.startsWith('stepResult')) continue;
+            assert.equal(path, 'stepResult.approved', `transition '${t.id}' guards on '${path}'`);
+          }
+        }
+      });
+
       it('passes checkTemplateManifest with zero errors', () => {
         const result = checkTemplateManifest(manifest);
         assert.deepEqual(result.errors, []);
