@@ -6007,7 +6007,7 @@ wired into every plugin-context factory
 `ToolPluginRuntime` and `DefaultChannelRegistry`).
 `hasValidSession(cookieHeader)` reuses `evaluateSessionToken` — the EXACT
 SAME session-verification logic `requireAuth` runs (same cookie name, same
-signing key, same Entra-whitelist rule) — extracted into
+signing key, same whitelist rule for every provider but `local`) — extracted into
 `middleware/src/auth/requireAuth.ts` so there is exactly one code path that
 decides session validity, never two that can drift apart.
 `adminKeysRouter.ts` applies this as router-level middleware ahead of every

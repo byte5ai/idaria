@@ -1972,8 +1972,8 @@ für Channel-Plugins — das Gegenstück zu `registerRoute`, eine Ebene höher.
     älter, wartet der Frame (und jeder dahinter, in Reihenfolge), bis
     `evaluateSessionToken` (derselbe Pfad wie HTTP) erneut gelaufen ist; der
     Socket liest so lange nicht weiter (`ws.pause()`, TCP-Backpressure statt
-    wachsendem Puffer). Widerrufen → 4403 `session revoked`, Entra-Whitelist
-    entzogen → 4403 `session forbidden`, Token nicht mehr gültig → 4401; die
+    wachsendem Puffer). Widerrufen → 4403 `session revoked`, Whitelist-Eintrag
+    entzogen (jeder Provider außer `local`) → 4403 `session forbidden`, Token nicht mehr gültig → 4401; die
     wartenden Frames verfallen. Prüfbeginn und Frame-Ankunft misst der
     Tracker mit einer monotonen Uhr (`performance.now`, injizierbar als
     `monotonicNow`): ein Zurückstellen der Wanduhr (NTP, VM-Resume) kann ein
