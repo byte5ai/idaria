@@ -2303,6 +2303,21 @@ erreicht die Erinnerung niemanden. Route: `GET /api/v1/operator/conductors/peopl
 serverseitig). Provider: `idaria-channel-teams` (Graph `/users?$search`, braucht
 `User.Read.All`), `idaria-channel-slack` (`users.list`, braucht `users:read`).
 
+**Personenvorschläge des Builders (`builderPeople.ts`, 2026-12-08).** Ein Name, den der
+Operator nennt, wird gesucht, wenn er in einem `human`-Schritt (`principal.kind: user`)
+steht **oder** im neuen Feld `templateProposals[].people` eines Vorlagenvorschlags
+(Slot-Schlüssel → Name wie geschrieben; `prefill.people` bleibt leer, ADR 0252). Findet der
+ganze Name niemanden, sucht der Kernel je Namensteil (≥ 3 Zeichen) und behält nur Treffer,
+die dem ganzen Namen nahe sind (Editierabstand, Ähnlichkeit ≥ 0,7, höchstens 3, nächster
+zuerst), markiert mit `similar: true` („Henrike Quasst“ → „Henrike Quast“). Antwortfelder:
+`personSuggestions` (je Schritt) und `templatePersonSuggestions` (`templateId`, `slotKey`,
+`query`, `candidates`, `partial`). Gibt es für einen Namen nur ähnliche oder keine Treffer
+(bei vollständig antwortendem Verzeichnis), hängt der Kernel eine Rückfrage an die Antwort
+(„Meinst du „Henrike Quast“?“ bzw. „… finde ich nicht im Verzeichnis“), in der Sprache aus
+`body.locale` der Turn-Route oder geraten aus der Nachricht. Übernommen wird nie
+automatisch, auch kein ähnlicher Treffer: Die Auswahl ist der Klick des Operators.
+Tests: `test/conductorBuilderPeopleSimilar.test.ts`.
+
 **MCP-Tools als Conductor-Actions.** Action-IDs `mcp:<serverId>:<toolName>`
 (`src/conductor/mcpActionId.ts`) stehen im Action-Katalog (`listActions`, jetzt
 async) und werden in `src/conductor/mcpActionInvoker.ts` an

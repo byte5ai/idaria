@@ -39,11 +39,20 @@ import {
   type KnownIds,
   type MissingCapability,
 } from './builderCapabilities.js';
-import { collectPersonSuggestions, type ConductorPeopleSearch, type PersonSuggestion } from './builderPeople.js';
+import {
+  collectPersonSuggestions,
+  collectTemplatePersonSuggestions,
+  isUnresolvedUserRef,
+  personQuestions,
+  personQuestionText,
+  type ConductorPeopleSearch,
+  type PersonSuggestion,
+  type TemplatePersonSuggestion,
+} from './builderPeople.js';
 import { actionCatalogId, type ActionCatalogEntry } from './mcpActionInvoker.js';
 
 export type { MissingCapability } from './builderCapabilities.js';
-export type { ConductorPeopleSearch, PersonCandidate, PersonSuggestion } from './builderPeople.js';
+export type { ConductorPeopleSearch, PersonCandidate, PersonSuggestion, TemplatePersonSuggestion } from './builderPeople.js';
 
 // Bound the builder's LLM turn so a hung orchestrator can't hang the HTTP request (the retry would
 // otherwise be two un-timed sequential calls). Mirrors realStepEffects' withTimeout — a 6th copy;
@@ -78,6 +87,9 @@ export interface ConductorBuilderTurnInput {
   /** viewer identity for the template-catalog digest (#478 B4) — same source as
    *  every other viewer-scoped template read (`req.session?.sub ?? 'operator'`). */
   viewer?: string;
+  /** the operator's UI language (`de`, `en`, …) for the kernel's own sentences
+   *  in the reply; absent, the language of `message` is guessed. */
+  locale?: string;
 }
 
 /** A template the builder agent suggests for the current conversation (#478 B4).
@@ -93,6 +105,10 @@ export interface TemplateProposal {
    *  validated server-side (declared slots only; ref kinds against live KnownRefs)
    *  so the form shows a failed guess as empty rather than broken. */
   prefill: TemplateSlotMapping;
+  /** ADR 0252 — names the operator gave for the template's people slots, as
+   *  written. Never a mapping: the slot stays empty until the operator picks a
+   *  directory candidate (`templatePersonSuggestions`). ADDITIVE: absent when none. */
+  personNames?: Record<string, string>;
 }
 
 export interface ConductorBuilderTurnResult {
@@ -114,6 +130,9 @@ export interface ConductorBuilderTurnResult {
    *  name. Proposals only — the server never rewrites `principal.ref`.
    *  ADDITIVE: absent when none. */
   personSuggestions?: PersonSuggestion[];
+  /** directory candidates for the `personNames` of the template proposals;
+   *  `similar` candidates are a question, never a mapping. ADDITIVE: absent when none. */
+  templatePersonSuggestions?: TemplatePersonSuggestion[];
 }
 
 /** Thrown when no Agent (orchestrator) is available to drive the builder — surfaced as 503. */
@@ -269,16 +288,25 @@ export class ConductorBuilderAgent {
       const proposals = filterTemplateProposals(parsed.templateProposals, catalog, templateRefs);
       const missing = collectMissingCapabilities(applyRes.graph, known);
       const people = await this.suggestPeople(applyRes.graph);
+      const templatePeople = await this.suggestTemplatePeople(proposals);
+      // The model never sees directory data, so a name the directory knows only
+      // as something close ("Quasst" → "Quast") is asked about by the kernel.
+      const questions = personQuestions([...people, ...templatePeople]);
+      const baseReply = parsed.reply || text.trim();
+      const reply = questions.length > 0
+        ? `${baseReply}${baseReply ? '\n\n' : ''}${personQuestionText(questions, replyLanguage(input.locale, input.message))}`
+        : baseReply;
 
       const result: ConductorBuilderTurnResult = {
         graph: applyRes.graph,
         patches: parsed.patches,
-        reply: parsed.reply || text.trim(),
+        reply,
         validation,
         applyErrors: applyRes.errors,
         ...(proposals.length > 0 ? { templateProposals: proposals } : {}),
         ...(missing.length > 0 ? { missingCapabilities: missing } : {}),
         ...(people.length > 0 ? { personSuggestions: people } : {}),
+        ...(templatePeople.length > 0 ? { templatePersonSuggestions: templatePeople } : {}),
       };
       const score = (parsed.ok ? 4 : 0) + (validation.ok ? 2 : 0) + (applyRes.errors.length === 0 ? 1 : 0);
       if (!best || score > best.score) best = { result, score };
@@ -312,6 +340,17 @@ export class ConductorBuilderAgent {
       this.deps.log?.(`[conductor] builder: agent list unavailable — no agent check this turn (${err instanceof Error ? err.message : String(err)})`);
     }
     return out;
+  }
+
+  /** Directory candidates for names in template proposals; a failing directory yields none. */
+  private async suggestTemplatePeople(proposals: readonly TemplateProposal[]): Promise<TemplatePersonSuggestion[]> {
+    if (!this.deps.searchPeople || !proposals.some((p) => p.personNames)) return [];
+    try {
+      return await collectTemplatePersonSuggestions(proposals, this.deps.searchPeople);
+    } catch (err) {
+      this.deps.log?.(`[conductor] builder: people directory unavailable — no template person suggestions this turn (${err instanceof Error ? err.message : String(err)})`);
+      return [];
+    }
   }
 
   /** Person suggestions for unresolved `user` principals; a failing directory yields none. */
@@ -438,14 +477,44 @@ function filterTemplateProposals(raw: unknown, catalog: TemplateSummary[], known
     const summary = templateId.length > 0 ? byId.get(templateId) : undefined;
     if (!summary || seen.has(templateId)) continue;
     seen.add(templateId);
+    const personNames = filterPersonNames(rec.people, summary);
     out.push({
       templateId,
       version: summary.version,
       reason: typeof rec.reason === 'string' ? rec.reason.trim().slice(0, MAX_PROPOSAL_REASON_CHARS) : '',
       prefill: filterPrefill(rec.prefill, summary, knownRefs),
+      ...(personNames ? { personNames } : {}),
     });
   }
   return out;
+}
+
+/** Longest person name the builder may pass on for a people slot. */
+const MAX_PERSON_NAME_CHARS = 120;
+
+/**
+ * ADR 0252 — the names the agent passed on for a template's people slots:
+ * declared people slots only, a plain name (no address, no id, no run token),
+ * bounded. Anything else is dropped; the slot then simply stays empty.
+ */
+function filterPersonNames(raw: unknown, manifest: TemplateManifest): Record<string, string> | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+  const declared = new Set((manifest.slots.people ?? []).map((s) => s.key));
+  const kept: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!declared.has(key) || typeof value !== 'string') continue;
+    const name = value.trim();
+    if (name.length > MAX_PERSON_NAME_CHARS || !isUnresolvedUserRef(name)) continue;
+    kept[key] = name;
+  }
+  return Object.keys(kept).length > 0 ? kept : undefined;
+}
+
+/** The language of the kernel's own sentences in a reply: the UI locale, else a
+ *  guess from the operator's message (German markers), else English. */
+export function replyLanguage(locale: string | undefined, message: string): 'de' | 'en' {
+  if (locale) return locale.toLowerCase().startsWith('de') ? 'de' : 'en';
+  return /[äöüß]|\b(und|der|die|das|nicht|nach|bitte|eine?|mit|für|an)\b/i.test(message) ? 'de' : 'en';
 }
 
 /** Keep only prefill guesses that would survive the instantiate form: declared slot
@@ -541,9 +610,9 @@ function buildPrompt(
           'WORKFLOW TEMPLATE CATALOG (ready-made workflows the user instantiates via a separate form — NEVER via patches):',
           templateDigestBlock,
           'If one or more catalog templates clearly fit the request, ALSO include a "templateProposals" array (max 3) in your JSON object:',
-          '  "templateProposals": [ { "templateId": "<id from the catalog above>", "version": <its catalog version>, "reason": "<one short user-facing sentence>", "prefill": { "<kind>": { "<slot key>": "<value>" }, "text": { "<text key>": "<string>" } } } ]',
+          '  "templateProposals": [ { "templateId": "<id from the catalog above>", "version": <its catalog version>, "reason": "<one short user-facing sentence>", "prefill": { "<kind>": { "<slot key>": "<value>" }, "text": { "<text key>": "<string>" } }, "people": { "<people slot key>": "<person name>" } } ]',
           "  prefill kinds are 'agents'|'actions'|'roles'|'events'|'channels'|'text'; values are best-effort guesses from the conversation — partial or an empty {} is fine.",
-          '  Leave people slots for the operator to map using the directory.',
+          "  Never put a person into prefill. If the user named a person for a people slot, put the NAME exactly as the user wrote it into \"people\" (e.g. \"people\": { \"escalation\": \"Henrike Quast\" }); the system looks it up in the company directory and the operator picks. Never invent an address and never claim the person was found.",
           '  Never propose ids that are not in the catalog above, and do not rebuild a proposed template step-by-step with patches.',
           '',
         ]
@@ -583,7 +652,7 @@ function buildPrompt(
     renderKnownIdsBlock('KNOWN AGENT SLUGS (for agent steps)', known.agentIds),
     'If unsure which Agent should run a step, pick the closest one from KNOWN AGENT SLUGS and say in your reply which one you chose.',
     'If the user needs a capability that is NOT in KNOWN ACTION IDS (e.g. a system like Pleo, Jira, Odoo), STILL add the action step with a short descriptive actionId of the form <system>.<verb> (e.g. pleo.list_missing_receipts) and say in your reply that this connector is not connected yet — the operator can connect it inline. Never ask the user for connector details.',
-    "For a human step with principal kind 'user' whose address you do not know, put the person's NAME exactly as the user wrote it into ref (e.g. 'Teresita Biel'); the system resolves names against the company directory. Never ask the user for a Teams or email address.",
+    "For a human step with principal kind 'user' whose address you do not know, put the person's NAME exactly as the user wrote it into ref (e.g. 'Henrike Quast'); the system resolves names against the company directory. Never ask the user for a Teams or email address.",
     '#1698 — EVERY transition out of a human step needs a guard, and the rejection needs a path of its own: guard the approval path with {"op":"eq","path":"stepResult.approved","value":true} and add a second transition guarded on value:false that leads somewhere sensible (a notifying agent step, or a terminal step). A transition with no guard is never taken on a rejection, so an approval step with only an unguarded transition leaves a refused run stuck. Use {"op":"always"} only when BOTH outcomes deliberately go to the same step.',
     '',
     ...templateBlock,
