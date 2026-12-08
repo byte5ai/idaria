@@ -1023,7 +1023,11 @@ Einstieg baut, der einen Agenten-Turn ohne `Orchestrator.chat`/`chatStream` oder
 fährt, öffnet dort den Agenten-Turn, sonst gilt er für `tools.invoke` als „ohne Agent“; wer
 aus dem Turn eines Agenten einen anderen Agenten fragt, tut das in `outsideAgentTurn`.
 Sub-Scopes erben den Agenten-Turn automatisch (eigener `AsyncLocalStorage`). Nach der Rückkehr
-des Turns gilt weiterlaufende Arbeit als „ohne Agent“. Der Public-MCP-Endpunkt läuft bewusst
+des Turns gilt weiterlaufende Arbeit als „ohne Agent“. Seit #2578 (ADR-0427) trägt der
+Agenten-Turn auch seine Turn-ID und seinen Tool-Call-Kontext (`AgentTurnRecord`, drittes
+Argument von `openAgentTurn`); wer einen neuen Einstieg baut, gibt beides dort mit, sonst hat
+der Turn für `turnContext@1` (`turnId()`, `toolCall()`) keine ID. Plugins lesen diese Werte
+über die Fassade in `platform/turnContextService.ts`, Kernel-Code über `kernelTurnRecord()`. Der Public-MCP-Endpunkt läuft bewusst
 ohne Agenten-Turn.
 
 **Nur gebündelte Module** lösen `nativeToolRegistry` und `orchestratorRegistry` auf, ersetzen
@@ -1462,6 +1466,59 @@ Die Anfrage gewährt nichts; erst der Operator bestätigt pro Capability.
   `kernel:sandbox`) bauen den Sandbox-Container `plugin:<id>` ab (`createPluginSandboxTeardown`,
   #2522; Best Effort, geloggt). Scheitert `docker rm`, bleibt die Registry-Zeile, und `/admin/sandboxes` zeigt den
   Container weiter an.
+
+### Daten deinstallierter Plugins: Inventar, Vorschau, Löschen (ADR 0425, #2574)
+
+Eine Deinstallation behält die Daten eines Plugins. Löschen ist eine eigene Operator-Aktion auf
+dem Runtime-Router (`/api/v1/admin/runtime`, Session nötig, `routes/pluginData.ts`):
+
+- **`GET /plugin-data`:** deinstallierte bekannte Ids mit eigenen Präfix-Relationen, Ledger,
+  Archetyp-Schema/-Rollen, Zeilen in eigenen Kernel-Tabellen oder Memory-Bäumen, je mit einer
+  Zusammenfassung aus Planner-Schätzungen (`relations`, `unattributed`, `estimated_rows`,
+  `rows_estimated`, `has_archetype`, `owned_rows`, `memory_trees`, `ledger`); dazu `plg_`-Namen
+  (Relation, Schema, Rolle), die keiner bekannten Id gehören. Bekannte Ids: Katalog,
+  installiert, `plugin_sql_grants`, Built-in-Opt-outs, Schlüssel von
+  `PLUGIN_OWNED_KERNEL_RELATIONS`.
+- **`GET /plugin-data/:id[?include=a,b]`:** Inventar jeder Id; für ein nicht installiertes Plugin
+  zusätzlich `previewToken` (HMAC mit einem Unterschlüssel des Session-Signing-Keys,
+  `platform/pluginDataPreviewToken.ts`, 10 Minuten), gebunden an Inventar und Auswahl.
+- **`DELETE /plugin-data/:id`** `{ confirm: "<id>", previewToken, include? }`. Alle Codes stehen in
+  ADR 0425 D2 (u. a. `preview_invalid` auch bei anderer `include`-Liste, `include_invalid` 409,
+  `other_plugin_installed`, `known_ids_incomplete`, `outcome_unknown`). Nie DB-Text in der
+  Antwort.
+- **Zuordnung nach Beleg** (`platform/pluginDataAttribution.ts`, `pluginDataMigrationScan.ts`):
+  Ledger aus `permissions.sql.ledger` und Relationen aus den Migrationsdateien, die das eigene
+  Ledger als angewendet führt (in der Transaktion gelesen; ohne Ledger kein Beleg). Ein Plugin
+  mit eigenem Schema zählt nur `public.`-qualifizierte Namen. Der Scanner maskiert Kommentare,
+  Literale und `$$`-Bodies, ignoriert `TEMP`, verlangt eine Namensgrenze; eine Datei mit
+  `search_path`, JS oder Unlesbarem gibt nichts her (Warnung). Gruppen: `relations`
+  (zugeordnet, Präfix), `named_outside_prefix` und `unattributed` (bleiben, außer per `include`),
+  `contested` (andere Katalog-Plugins nennen sie, fremdes `plg_`-Präfix, Präfix eines
+  installierten Plugins, oder ein installiertes Plugin hat unlesbare Migrationen; nie löschbar).
+  `KERNEL_SQL_RELATIONS` werden nie gedroppt; `PLUGIN_OWNED_KERNEL_RELATIONS[id]` werden mit einem
+  `TRUNCATE` ohne CASCADE geleert. Archetyp-Schema und Rollen gehen mit, außer ein Objekt
+  außerhalb hängt davon ab (`pg_depend`); Rollen sind clusterweit.
+- **Ablauf** (`platform/pluginDataPurge.ts`): Katalog-Belege und Memory vor den Locks lesen; dann
+  eine Transaktion mit den Budgets des Migrationsrunners, Namespace-Lock
+  `PLUGIN_NAMESPACE_LOCK_NS` (4421, `hashtext(archetypeDatabaseNames(id).schema)`, derselbe Lock
+  wie die Archetyp-Einrichtung; `runPluginMigrations` nimmt ihn vor dem Ledger-Lock) und
+  Ledger-Lock; nicht installiert, kein SQL-Grant, Inventar neu, Digest-Vergleich, Audit
+  `plugin.data_purge`, DROP/TRUNCATE/Archetyp, COMMIT. Gescheitertes COMMIT →
+  `outcome_unknown`, kaputte Verbindung wird verworfen. Danach best effort: Memory-Bäume
+  (`/memories/agents/<id>`, `/memories/orchestrators/*/plugins/<id>`, beanspruchte Bäume mit
+  deklarierbarem Namen samt Claim-Record), Teams-Anhänge nur unter
+  `TEAMS_ATTACHMENT_KEY_PREFIX` und ohne Kernel-Verweis, zweite Audit-Zeile mit
+  `objects.keys_left` (Logs nur Zahlen).
+- **Grant über Restdaten (D4, `routes/runtimeGrantsExistingData.ts`):** `PUT
+  /installed/:id/grants` mit `sql: true` ohne Grant auf Record und mit SQL-Restdaten → 409
+  `runtime.sql_existing_data`, außer `adopt_existing_data: true`
+  (`after.sql.adopted_existing_data` im Audit). Unlesbar → 503
+  `runtime.sql_existing_data_unreadable`. Nicht gezählt: `contested` und Reste unter dem Präfix
+  eines installierten Plugins; gebündelte Rampen-Plugins werden nie gefragt. Das Install-Job-
+  `activation_state.missing` markiert einen fehlenden SQL-Grant über Restdaten mit
+  `existing_data: true`.
+- **Manifest:** `lifecycle.uninstall_policy` ist veraltet, wird akzeptiert, nie ausgewertet, eine
+  Warnung pro Plugin (`manifestLoader.ts`).
 
 ### Keyless-Provider werden wirklich geprüft (#1460)
 
@@ -2074,7 +2131,10 @@ emittiert** — der Transport ist vollständig.
   (`triggers[].timezone`, IANA, z. B. `Europe/Berlin`): sie wird beim Veröffentlichen
   gespeichert; ohne das Feld bleibt die gespeicherte Zone. Zurück auf UTC nur mit
   `"UTC"`. Fehlercodes: `invalid_cron_timezone`, `conflicting_cron_timezone`
-  (derselbe Ausdruck mit zwei Zonen). Angenommen werden nur IANA-Namen (`Area/City`,
+  (derselbe Ausdruck mit zwei Zonen), `invalid_cron` (#2566: `checkCronSchedule` nach
+  ADR-0240 lehnt das Muster ab; die Meldung nennt Trigger und Grund, z. B.
+  `unsupported_syntax`, `question_mark`, `fires_at_most_once`; nur 5 Felder aus Ziffern,
+  `*`, `,`, `-`, `/`, kein `@daily`, `MON`, `L`/`W`/`#`). Angenommen werden nur IANA-Namen (`Area/City`,
   `Etc/*`, `UTC`), keine Offsets oder Kürzel; gespeichert wird die kanonische Form.
   `timezone` an einem Nicht-Cron-Trigger wird abgelehnt. In Zonen mit Sommerzeit
   02:00–02:59 meiden (die Stunde fällt einmal im Jahr aus und läuft einmal doppelt). Der Poller protokolliert verpasste oder deaktivierte Slots und startet
@@ -4223,6 +4283,34 @@ Runs behalten ihren Snapshot-Graph, also v4-Prompts).
 `if (graphPool)`-Block provided. Ein Plugin darf Kernel-Services daher nicht
 nur in `activate()` auflösen; Rehydrierung muss lazy beim ersten Tool-Call
 passieren (Facilitator 0.6.0: `Hydrator.ensure()`).
+
+### Conductor — Benachrichtigung beim Öffnen eines Human-Steps (#2569, ADR 0422)
+
+Erreicht ein Lauf einen Human-Step, bekommen die Holder die Nachricht des Schritts sofort
+auf ihrem Kanal (Spec 005 US5), nicht erst mit der ersten Erinnerung. Gesendet wird vom
+`ConductorAwaitWorker` im nächsten Tick (bis zu eine Minute), vor den Erinnerungen:
+`awaitStore.listOpenNoticesDue` liefert wartende Human-Awaits mit `notified_at IS NULL`,
+`claimOpenNotice` setzt `notified_at` bedingt (Claim-then-Send, replica-sicher), dann
+derselbe Zustellweg wie eine Erinnerung (Holder live aufgelöst, `quorum: 'all'` ohne
+Antwortende, `ApprovalReminder`-Karte, `unreachable`), nur ohne Präfix `Reminder:`. Die
+erste Erinnerung ist ein `reminderInterval` nach der Benachrichtigung fällig
+(`COALESCE(last_reminder_at, notified_at, created_at)`), nie im selben Tick.
+
+- Höchstens einmal: Absturz, fehlgeschlagener Versand oder Holder-Auflösung nach dem Claim
+  verbrauchen die Nachricht ohne Wiederholung (ADR 0422, akzeptiertes Restrisiko).
+- Fehlt dem Kanal noch der Proactive-Sender (Boot), bleibt die Nachricht bis
+  `OPEN_NOTICE_SENDER_GRACE_MS` (15 min) nach dem Öffnen offen; danach `unreachable`.
+  Rolle ohne aktuellen Holder: `unreachable` plus Log. Ein Await mit bereits gesendeter
+  Erinnerung bekommt keine Öffnungsnachricht mehr (Rollback-Fall).
+
+- Pro Schritt abschaltbar: `human.notifyOnOpen: false` schreibt das Await als bereits
+  benachrichtigt (Schritt bleibt still bis zur ersten Erinnerung bzw. nur in der Inbox).
+  Fehlt das Feld, wird benachrichtigt. Timer-Awaits werden nie benachrichtigt.
+- Migration `0019_await_open_notice.sql` (Conductor-Serie): Spalte `notified_at`,
+  Backfill `notified_at = created_at` für alle bestehenden Zeilen, nur zusammen mit dem
+  Anlegen der Spalte. Awaits, die beim Update schon offen waren, bekommen keine Nachricht.
+- Die Schritt-Maske des Operator-UI (`byte5ai/idaria-admin`) hat noch keinen Schalter;
+  das Feld läuft über das Graph-JSON (Templates, Builder, Import).
 
 ### Conductor — Run-Kontext-Interpolation (`{{ctx.*}}` / `{{steps.*}}`, #1709)
 
@@ -8233,6 +8321,16 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 
 ## 13. Offene Roadmap
 
+- **`turnContext@1`-Brücke abbauen (ADR 0427, #2578) — Fassade steht, Leser offen:** Plugins
+  lesen `turnId()`, `isUnattended()` und `toolCall()` aus der Fassade
+  (`platform/turnContextService.ts`, plugin-api 1.128.0), die aus dem Kernel-Record des
+  Agent-Turns antwortet (`AgentTurnRecord`, `kernelTurnRecord()`). Das Objekt trägt daneben noch
+  die Member des Turn-Scope-Zugriffs (`current`, `currentTurnId`, `run`, …). Offen: (1)
+  `idaria-integration-odoo` (`readTurnScope`) auf die Fassade umstellen, (2) die gebündelten
+  Leser (`@idaria/knowledge-graph-*`, `@idaria/diagrams`, `@idaria/orchestrator-extras`,
+  `@idaria/transcription-adapter-openai`) umstellen oder kernel-intern versorgen, (3) danach in
+  `turnContextWithBridge` die Brückenhälfte streichen; der Dienst ist dann die Fassade allein
+  (ADR 0408).
 - **Zugriffsbereiche für Plugin-Routen und Tools (ADR 0424) — Routen geprüft, Tools offen:**
   `@idaria/plugin-api` 1.126.0 enthält den Vertrag. Der Kernel liest die Deklaration, bindet
   auf der Consent-Fläche, setzt `req.idariaCaller` und prüft Routen-Scopes (Abschnitt
@@ -9416,6 +9514,23 @@ der Code-Lektüre beim Connect-Prompt-Fix, nicht per Test reproduziert. Der
 Connect-Prompt hat deshalb einen eigenen AsyncLocalStorage
 (`McpAuthPromptMint`); für den Sentinel reicht dasselbe oder die Weitergabe des
 Felds in beiden Re-Scopes.
+
+### `query_graph`: Antwortform und deklarierte PII (#2579)
+
+Die Kernel-Kopie von `query_graph` (`harness-verifier/src/graphLookupTool.ts`)
+antwortet wie die Kopie in `idaria-integration-odoo` 0.9.0: Datensätze von
+`res.partner` und `hr.employee` stehen unter `people`, alle anderen unter
+`entities`; die synchronisierten Felder sind Spalten der Zeile (`email`,
+`workPhone`, `managerName` …), kein verschachteltes `extras`. Das Tool deklariert
+`piiFields` (`GRAPH_LOOKUP_PII_FIELDS`: Name, E-Mail, Telefon und USt-ID einer
+Person, `managerName` einer Abteilung). Der Privacy Shield v4 wendet eine
+Deklaration nur auf Spalten des einen Datensatz-Arrays an
+(`v4/declaredPii.ts`); unter `extras.*` griff sie nie. Journal-, Konto- und
+Abteilungsnamen berührt die Deklaration nicht (Klassifikator und Operator-Einträge
+entscheiden wie bisher). Nutzer der Kernel-Kopie sind nur noch Installationen mit
+integration-odoo ≤ 0.8.x (über `@idaria/verifier` vom Host). Der CRM-Scope hat keinen
+Graph-Lookup (ADR 0421 §6). Beide Kopien dürfen bis zum Entfernen des
+Kernel-Exports (#2545) nicht auseinanderlaufen.
 
 ### Graph-Tools: exakte ID-Abfrage auch für Agenten
 
@@ -12415,6 +12530,33 @@ Tests: `test/fastLaneIdentityGuard.test.ts`, `test/dataPlanBoundaries.test.ts`,
 `test/agentFastLane.pg.test.ts`, `test/fastPathAnswerCache.test.ts`,
 `test/fastPathGenericToolSpecs.test.ts`.
 
+## Automatisches Merken: Schalter pro Agent (#2582, ADR-0428)
+
+- **Schalter pro Agent:** `agents.auto_memory` (Migration 0145, Default `true` = bisheriges
+  Verhalten), `GET/PUT /api/v1/operator/agents/:slug/auto-memory` (`{ enabled }`, strikter
+  Body, `expected_revision` unter der Ressource `auto_memory`, Audit
+  `agent.auto_memory_change` und `[security-audit]`-Zeile). Kein Registry-Reload nötig.
+- **Was er sperrt:** jedes automatische Schreiben aus einem Turn ins Langzeitgedächtnis —
+  den Turn-Datensatz (aus → `tailOnly`: bleibt Gesprächs-Tail, kein Embedding, keine
+  Entity-Anker, kein Cross-Session-Recall, nie promotet, auch nicht später per Bulk),
+  Fakten-Extraktion (`TurnRecordWriter.startFactExtraction`), Live-Auto-Promotion
+  (`Orchestrator.maybePromoteTurn`) und MCP → KG-Ingestion. Alle Turn-Pfade (gepufferter Turn
+  für Kanäle/Routinen/Trigger, Web-Chat-Stream, Verifier-Commit, CLI-Record) laufen darüber.
+  Bulk-Promotion fragt den aktuellen Schalter nicht (Operator-Akt; `tailOnly`-Turns sind ohnehin
+  keine Kandidaten).
+- **Live gelesen, fail closed:** `autoMemoryGate.ts` fragt vor jedem Schreiben
+  `ConfigStore.readAutoMemory(slug)`; nur ein explizites `true` lässt schreiben. Kein Reader
+  (kein Postgres), kein Agent-Datensatz (`default`-Bundle ohne Registry), Nicht-Boolean,
+  Lesefehler oder ein werfendes Gate → aus (geloggt). Ein `Orchestrator` ohne
+  `memoryExtractionAllowed` schreibt nichts ins Gedächtnis.
+- **Bleibt:** Transkript unter `/memories/sessions`, Excerpt-Vorschlag und manuelles Speichern,
+  das `memory`-Tool des Agenten, Plugins über ihre begrenzten Dienste.
+- **Auch tail-only bei aus:** Fast-Lane-Antworten, Aufnahme-Transkripte, die Session-Summary
+  des Briefings über tail-only Turns; `query_knowledge_graph` lässt tail-only Turns anderer
+  Gespräche weg. Eine tail-only geschriebene Zeile bekommt keine Fakten-Extraktion.
+- **Offen (Folge-Issues):** Scratch-Reaper (Notizen → MK), Step-Zusammenfassungen des
+  Plan-Runners und der Opt-in-Backfill `BACKFILL_AT_STARTUP` lesen den Schalter noch nicht.
+
 ## Canvas: generische Zeilendetails (`canvas.detail-tool`, 2026-11-03)
 
 „Details anzeigen“ war nur für `odoo_query` LLM-frei. Bei jeder anderen Tabelle
@@ -13625,8 +13767,8 @@ Entscheidung: [ADR 0244](adr/0244-routine-deliveries-are-context-of-their-chat.m
   'agent_deleted'` (Option `agentIdForSlug`). Der Web-Chat zeigt das Recovery-Banner
   (`unavailableReplacedBody`) und setzt Pin und Auswahl beim Neu-Zuordnen zurück.
 - **Revisionen der Agent-Config-Writes (#2315, ADR-0277, Migration 0121):** `PUT /:slug/plugins`,
-  `/bindings`, `/model-policy`, `/context-memory`, `/fast-lane`, `/agent-to-agent`,
-  `/availability` nehmen optional `expected_revision`; ein Zähler pro Ressource in
+  `/bindings`, `/model-policy`, `/context-memory`, `/fast-lane`, `/auto-memory`,
+  `/agent-to-agent`, `/availability` nehmen optional `expected_revision`; ein Zähler pro Ressource in
   `agents.config_revisions`, `ConfigStore.claimConfigRevision` vor dem ersten Write (das
   Hinzufügen eines Team-Mitglieds zieht die `team`-Revision seit #2515 in der Transaktion von
   `AgentTeamStore.addMember`, nach dessen eigener Prüfung: `claimConfigRevisionWith`). Stale →

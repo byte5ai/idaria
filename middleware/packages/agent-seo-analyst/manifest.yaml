@@ -39,11 +39,6 @@ lifecycle:
     onDeactivate: true
     onUninstall: true
 
-  uninstall_policy:
-    entities: "delete"
-    memory:   "delete"
-    secrets:  "delete"
-
 setup:
   fields:
     - key: "target_base_url"

@@ -31,6 +31,26 @@ No runtime API: nothing a plugin calls changes.
   (`PersonDataDeclarationIssue`), never repaired; the kernel refuses to activate a plugin whose
   declaration has one. A kernel before 1.133.0 ignores both keys.
 
+## 1.128.0 — 2026-12-08
+
+Additive: the contract of `turnContext@1` (ADR 0427).
+
+- `TurnContextService` (`TURN_CONTEXT_SERVICE_NAME`): `turnId()`, `isUnattended()` and
+  `toolCall()` (`TurnContextToolCall`: agent slug, channel type, conversation id, caller
+  principal) for the agent turn the calling code runs in, answered from the kernel's record of
+  that turn. Read-only: no member opens a scope or selects another turn. Outside an agent turn,
+  after it ended and in a handler another plugin started through `ctx.tools.invoke`, `turnId()`
+  and `toolCall()` are `undefined`; a placeholder id of an entry point is never answered.
+- The kernel publishes the service from this version on and no plugin provides or replaces
+  the name. Older kernels publish an untyped object under the same name without these members:
+  check `typeof service.turnId === 'function'` and treat its absence as "no turn".
+- `NativeToolCallContext.callerUserRef.displayName`: the comment no longer advises falling back
+  to the id. Without a display name, a plugin that writes into an external system uses a neutral
+  wording, never the id or the principal id (ADR-0429, #2593). Comment only.
+- The other members the resolved object still carries (`current`, `currentTurnId`, `run`, …)
+  are the kernel's turn scope accessor, kept for existing readers. They are not part of the
+  contract and will be removed; read the three members above instead.
+
 ## 1.127.0 — 2026-12-08
 
 Additive (ADR 0430, #2588): `ToolRegistrationOptions.nonPersonalFields?: readonly string[]` —

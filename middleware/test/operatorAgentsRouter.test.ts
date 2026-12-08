@@ -144,6 +144,8 @@ interface AgentMem {
   agentToAgent?: 'off' | 'on';
   /** #1033 — optional like the real row; absent models a pre-0059 agent. */
   modelPolicy?: Record<string, unknown>;
+  /** ADR-0428 — optional like the real row; absent models a pre-0145 agent. */
+  autoMemory?: boolean;
   /** #2055 — optional like the real row; absent = available to nobody. */
   availableToEveryone?: boolean;
   availableChannels?: string[] | null;
@@ -299,6 +301,7 @@ class FakeConfigStore {
       contextMemory: 'off' | 'enforce' | 'enforce-strict' | 'members';
       agentToAgent: 'off' | 'on';
       modelPolicy: Record<string, unknown>;
+      autoMemory: boolean;
     }>,
   ): Promise<AgentMem> {
     const row = this.agents.get(id);
@@ -1126,6 +1129,7 @@ describe('createOperatorAgentsRouter', () => {
       await store.createAgent({ slug: 'public', name: 'Public' });
       const cases: Array<{ path: string; body: Record<string, unknown> }> = [
         { path: 'fast-lane', body: { enabled: false } },
+        { path: 'auto-memory', body: { enabled: false } },
         { path: 'context-memory', body: { mode: 'members' } },
         { path: 'plugins', body: { plugins: [] } },
         { path: 'bindings', body: { bindings: [] } },
@@ -1149,6 +1153,32 @@ describe('createOperatorAgentsRouter', () => {
       assert.equal(all.revisions['bindings'], 1);
       assert.equal(all.revisions['availability'], 1);
       assert.equal(all.revisions['model_policy'], 0);
+    });
+
+    it('ADR-0428: the automatic memory switch reads as the runtime does and writes the column', async () => {
+      const created = await store.createAgent({ slug: 'public', name: 'Public' });
+      const read = async (): Promise<{ enabled: boolean; revision: number }> =>
+        (await (await fetch(`${baseUrl}/public/auto-memory`)).json()) as { enabled: boolean; revision: number };
+      // A row without the column (pre-0145) is not readable: shown as off,
+      // exactly as the kernel gate treats it.
+      assert.equal((await read()).enabled, false);
+      store.agents.set(created.id, { ...created, autoMemory: true });
+      assert.deepEqual(await read(), { slug: 'public', enabled: true, revision: 0 } as never);
+      const put = (body: unknown): Promise<Response> =>
+        fetch(`${baseUrl}/public/auto-memory`, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      const off = await put({ enabled: false });
+      assert.equal(off.status, 200);
+      assert.deepEqual(await off.json(), { ok: true, enabled: false, revision: 1 });
+      assert.equal((await store.getAgentBySlug('public'))?.autoMemory, false);
+      assert.equal((await read()).enabled, false);
+      // Strict body: no other field rides along, and the value is a boolean.
+      assert.equal((await put({ enabled: 'false' })).status, 400);
+      assert.equal((await put({ enabled: true, mode: 'x' })).status, 400);
+      assert.equal((await fetch(`${baseUrl}/nobody/auto-memory`)).status, 404);
     });
 
     it('ADR-0384: the list names the lead and the members of every agent; deleting an agent ends its teams', async () => {

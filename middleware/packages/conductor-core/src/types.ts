@@ -147,6 +147,13 @@ export interface HumanStepConfig {
    * irreversible action.
    */
   strictApproval?: boolean;
+  /**
+   * #2569 (ADR 0422) — send the holders the step's message on its channel as soon
+   * as the await opens, instead of waiting for the first reminder. Default (absent
+   * or true): notify. `false` keeps the step quiet until its first reminder, or
+   * inbox-only when it has no `reminderInterval`.
+   */
+  notifyOnOpen?: boolean;
 }
 
 /**
@@ -305,6 +312,8 @@ export type ValidationCode =
   | 'invalid_action_input'
   | 'unknown_event_ref'
   | 'invalid_cron_timezone'
+  // Kernel-side (publishValidation.ts, ADR 0240): checkCronSchedule refused the pattern.
+  | 'invalid_cron'
   | 'conflicting_cron_timezone'
   // ADR 0417 — display metadata integrity.
   | 'duplicate_phase_id'
