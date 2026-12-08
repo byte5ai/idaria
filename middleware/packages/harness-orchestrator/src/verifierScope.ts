@@ -4,7 +4,7 @@
  *
  * The verifier runs after the agent turn ended (`VerifierService`), so the
  * kernel keeps, per pass, whom the turn's tool calls were for and its label
- * state ({@link VerificationContext}, `Orchestrator.verificationContextFor`).
+ * state ({@link VerificationContext}, `Orchestrator.takeVerificationContext`).
  * {@link runInVerificationContext} states that audience again around the
  * verification and puts the pass's label state back in scope: a scoped tool
  * reached there is checked against the same readers (or the originator of

@@ -6,7 +6,7 @@ handler the tool registry hands out, so each read passes the same check as the a
 every reader of the checked turn holds the scope (administrators included), or in a run no
 person's message started the run's originator does. The verifier runs after the agent turn ended;
 the orchestrator keeps, per pass, whom its tool calls were for and its label state
-(`verificationContextFor`), and the verification runs under both. A read marks the pass with the
+(`takeVerificationContext`, with its turn id, agent and clock), and the verification of each pass, a correction retry included, runs under its own. A read marks the pass with the
 scope label, and a later pass of the same request (a correction retry) starts with it. The
 verifier reads HR records only when the checked agent holds the HR tool itself. Without the tool,
 the scope or a known pass, HR claims stay unverified; no other path reads them. A contradiction

@@ -6087,7 +6087,7 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
   (`runExecutor.driveFrom` → `outsideAgentTurn`; Aktionsschritte zusätzlich).
 - **Verifier und HR-Daten:** Der Verifier läuft nach dem Agent-Turn. Der
   Orchestrator hält je Durchgang Publikum und Label-Stand fest
-  (`verificationContextFor`, keyed auf das Input-Objekt des Aufrufers); der
+  (`takeVerificationContext`, einmal ausgegeben, keyed auf das Input-Objekt des Durchgangs; ein Korrektur-Retry hat seinen eigenen); der
   `VerifierJudge` verifiziert darunter (`verifierScope.ts`,
   `runInVerificationContext`). HR-Modelle (`hr.*`, `resource.*`) liest der
   Verifier nur über `scopedHrReader`, also über den Handler von
