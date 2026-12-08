@@ -16,8 +16,9 @@
  *                        - another catalog plugin's evidence or another
  *                          plugin's declaration names it too;
  *                        - only this plugin's declaration names it and it
- *                          lies under the LONGER prefix of another known id
- *                          (ADR 0426 D1: the longest prefix owns a name);
+ *                          lies under a LONGER (or the same folded) prefix
+ *                          of another known id (ADR 0426 D1: the longest
+ *                          prefix owns a name; a shorter one never does);
  *                        - a `plg_` name outside this plugin's prefix;
  *                        - under the prefix of an INSTALLED other plugin;
  *                        - outside the prefix while an installed plugin has
@@ -139,6 +140,21 @@ function otherPrefixesOf(name: string, pluginId: string, knownIds: readonly stri
   return [...new Set(knownIds)].filter((id) => id !== pluginId && name.startsWith(pluginTablePrefix(id))).sort();
 }
 
+/**
+ * ADR 0426 D1 (the longest prefix owns a name) — the other known ids `name`
+ * may belong to by prefix. Outside `pluginId`'s own prefix: every other id
+ * whose prefix it starts with. Under it: only ids whose prefix is at least
+ * as long as `pluginId`'s — a longer one, or the same folded prefix (`@a/b`
+ * and `a-b`), which leaves the name to neither. A SHORTER prefix never takes
+ * a name: `plg_acme_tool_x_votes` is `@acme/tool-x`'s, not `@acme/tool`'s.
+ */
+export function prefixClaimantsOf(name: string, pluginId: string, knownIds: readonly string[]): string[] {
+  const own = pluginTablePrefix(pluginId);
+  const others = otherPrefixesOf(name, pluginId, knownIds);
+  if (!name.startsWith(own)) return others;
+  return others.filter((id) => pluginTablePrefix(id).length >= own.length);
+}
+
 interface Placement {
   readonly group: 'attributed' | 'outside' | 'unattributed' | 'contested' | 'none';
   readonly reason?: ContestReason;
@@ -165,13 +181,16 @@ function place(rel: CountedRelation, input: AttributionInput, unreadableInstalle
   if (installedOthers.length > 0) return { group: 'contested', reason: 'installed_prefix', claimedBy: installedOthers };
   // A name under the LONGER prefix of another known id (`plg_acme_foo_bar_*`
   // for foo vs foo-bar) may be that plugin's even with this plugin's evidence:
-  // never dropped by default, only by an explicit include. A declaration
-  // alone does not even make it includable: ADR 0426 D1 gives the name to
-  // the longest prefix, and its activation refuses such a declaration.
-  if (inPrefix && others.length > 0) {
-    return byPackage
-      ? { group: 'unattributed', alsoPrefixOf: others }
-      : { group: 'contested', reason: 'foreign_prefix', claimedBy: others };
+  // never dropped by default, only by an explicit include.
+  if (inPrefix && byPackage && others.length > 0) return { group: 'unattributed', alsoPrefixOf: others };
+  // A declaration alone does not even make it includable when a LONGER (or
+  // the same folded) prefix of another known id covers it: ADR 0426 D1 gives
+  // the name to the longest prefix, and its activation refuses such a
+  // declaration. A shorter prefix (`@acme/tool` for `@acme/tool-x`'s
+  // `plg_acme_tool_x_votes`) does not take it.
+  if (inPrefix && !byPackage) {
+    const longer = prefixClaimantsOf(rel.name, pluginId, input.knownIds);
+    if (longer.length > 0) return { group: 'contested', reason: 'foreign_prefix', claimedBy: longer };
   }
   if (inPrefix) return { group: 'attributed' };
   if (rel.name.startsWith(PLUGIN_LEDGER_NAMESPACE)) return { group: 'contested', reason: 'foreign_prefix', claimedBy: others };

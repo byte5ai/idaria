@@ -383,6 +383,30 @@ describe('ADR 0426 K5: a stored person-data declaration is evidence (e)', () => 
     assert.deepEqual(Object.fromEntries(rows), { '@acme/notes': 2, '@acme/arch': 1 });
   });
 
+  it('M1: a SHORTER prefix of another known id never contests a declared name (longest prefix owns it)', () => {
+    // @acme/notes-x declares plg_acme_notes_x_votes; @acme/notes is known, its prefix is shorter.
+    const a = attribute([table('plg_acme_notes_x_votes')], {
+      pluginId: '@acme/notes-x',
+      ledger: 'plg_acme_notes_x_migrations',
+      declarations: new Map([['@acme/notes-x', new Set(['plg_acme_notes_x_votes'])]]),
+    });
+    assert.deepEqual(a.contested, []);
+    assert.deepEqual(a.relations.map((r) => [r.name, r.evidence]), [['plg_acme_notes_x_votes', 'declaration']]);
+    // The other direction stays contested: @acme/notes declaring under the longer prefix of @acme/notes-x.
+    const b = attribute([table('plg_acme_notes_x_votes')], {
+      declarations: new Map([['@acme/notes', new Set(['plg_acme_notes_x_votes'])]]),
+    });
+    assert.deepEqual(b.contested.map((r) => [r.name, r.reason, r.claimed_by]), [['plg_acme_notes_x_votes', 'foreign_prefix', ['@acme/notes-x']]]);
+  });
+
+  it('M1: the same folded prefix of another known id leaves a declared name to neither', () => {
+    const a = attribute([table('plg_acme_notes_rows')], {
+      declarations: new Map([['@acme/notes', new Set(['plg_acme_notes_rows'])]]),
+      knownIds: ['@acme/notes', 'acme-notes'],
+    });
+    assert.deepEqual(a.contested.map((r) => [r.name, r.reason, r.claimed_by]), [['plg_acme_notes_rows', 'foreign_prefix', ['acme-notes']]]);
+  });
+
   it('a plg_ name a known plugin declares is no unknown namespace', () => {
     const rows = [
       { kind: 'relation' as const, name: 'plg_gone_declared' },

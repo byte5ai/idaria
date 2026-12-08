@@ -23,7 +23,7 @@ import { archetypeDatabaseNames } from '../platform/archetypeDatabase.js';
 import { KERNEL_PERSON_DATA_DECLARATIONS, type KernelTableDeclaration } from '../platform/kernelPersonData.js';
 import { KERNEL_SQL_RELATIONS } from '../platform/kernelSqlRelations.js';
 import type { StoredDeclarations } from '../platform/personDataDeclarationStore.js';
-import { pluginTablePrefix } from '../platform/pluginDataAttribution.js';
+import { pluginTablePrefix, prefixClaimantsOf } from '../platform/pluginDataAttribution.js';
 import { readLedger } from '../platform/pluginDataCatalogReads.js';
 import { SHARED_SCHEMA, createdBy, type EvidenceIndex } from '../platform/pluginDataMigrationScan.js';
 import {
@@ -138,20 +138,6 @@ function kernelEntries(kernel: Readonly<Record<string, readonly KernelTableDecla
   );
 }
 
-/**
- * The plugin whose prefix a name sits under: the LONGEST matching prefix wins,
- * so `plg_acme_tool_x_votes` is `@acme/tool-x`'s and not `@acme/tool`'s
- * (ADR 0426 D1, prefix of a prefix).
- */
-export function prefixOwner(name: string, pluginIds: Iterable<string>): string | undefined {
-  let owner: { id: string; length: number } | undefined;
-  for (const id of pluginIds) {
-    const prefix = pluginTablePrefix(id);
-    if (name.startsWith(prefix) && prefix.length > (owner?.length ?? 0)) owner = { id, length: prefix.length };
-  }
-  return owner?.id;
-}
-
 /** Why a stored row cannot be used at all, before the live catalog is read. */
 function storedRowProblem(
   row: StoredDeclarations['tables'][number],
@@ -170,8 +156,10 @@ function storedRowProblem(
   // never had database access, and its declaration must not lend it any.
   if (row.ledger === null) return 'sql_not_declared';
   if (KERNEL_SQL_RELATIONS.has(row.table)) return 'kernel_relation';
-  const owner = prefixOwner(row.table, knownIds);
-  return owner !== undefined && owner !== row.pluginId ? 'contested' : undefined;
+  // ADR 0426 D1: the longest prefix owns a name. Another plugin's prefix
+  // takes it when the name is outside the declaring plugin's own prefix, or
+  // under it when the other prefix is at least as long — never a shorter one.
+  return prefixClaimantsOf(row.table, row.pluginId, [...knownIds]).length > 0 ? 'contested' : undefined;
 }
 
 /** Stored plugin rows, re-read through the shape reader (the row is data,
