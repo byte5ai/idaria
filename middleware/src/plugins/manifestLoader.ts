@@ -14,6 +14,7 @@ import type {
   ChannelManifestBlock,
   ChannelTransportKind,
   ChannelTransportRoute,
+  DirectoryResolveKey,
   OAuthProviderDescriptor,
   Plugin,
   PluginArchetype,
@@ -1125,7 +1126,35 @@ export function extractPermissions(
     // not a grantable capability is dropped with a warning — the safe
     // direction, one capability fewer, never one more.
     kernel_capabilities: parseKernelCapabilitiesDeclaration(permissions?.['kernel_capabilities'], pluginId),
+    // ADR-0416 — `directoryPeople@1` answers only a plugin that declares how
+    // it resolves people. A declaration, not a grant: the install and update
+    // steps show it, the service reads it on each call.
+    directory_resolve: parseDirectoryDeclaration(permissions?.['directory'], pluginId),
   };
+}
+
+const DIRECTORY_RESOLVE_KEYS: ReadonlySet<string> = new Set<DirectoryResolveKey>(['email']);
+
+/**
+ * ADR-0416 — `permissions.directory: { resolve: [email] }`. An unknown entry
+ * is dropped with a warning (one way of resolving fewer, never one more).
+ */
+function parseDirectoryDeclaration(raw: unknown, pluginId: string): DirectoryResolveKey[] {
+  if (raw === undefined) return [];
+  const resolve = asRecord(raw)?.['resolve'];
+  if (!Array.isArray(resolve)) {
+    console.warn(`[catalog] plugin '${pluginId}': permissions.directory.resolve must be a list (e.g. [email]) — ignored.`);
+    return [];
+  }
+  const keys: DirectoryResolveKey[] = [];
+  for (const entry of resolve) {
+    if (typeof entry === 'string' && DIRECTORY_RESOLVE_KEYS.has(entry)) {
+      if (!keys.includes(entry as DirectoryResolveKey)) keys.push(entry as DirectoryResolveKey);
+    } else {
+      console.warn(`[catalog] plugin '${pluginId}': permissions.directory.resolve entry ${JSON.stringify(entry)} is not one of: email — ignored.`);
+    }
+  }
+  return keys;
 }
 
 /**
@@ -1140,6 +1169,8 @@ export function extractPermissions(
  * schema. It is now VISIBLE, which is the part that was missing.
  */
 const KNOWN_PERMISSION_KEYS: ReadonlySet<string> = new Set([
+  // ADR-0416 — `directoryPeople@1` (resolve directory people by mail).
+  'directory',
   'events',
   // OM-89 — a live ctx.scratch gate, read from the raw manifest at activation;
   // absence from permissions_summary does not make this a retired permission.

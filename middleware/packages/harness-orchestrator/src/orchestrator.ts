@@ -6490,6 +6490,8 @@ export class Orchestrator {
       ...(accountUserId ? { accountUserId } : {}),
       ...(mcpUserKey ? { mcpUserKey } : {}),
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
+      // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
+      ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
     });
     const core = await agentTurn.run(async () => turnContext.run(
       {
@@ -8692,6 +8694,8 @@ export class Orchestrator {
       ...(accountUserId ? { accountUserId } : {}),
       ...(mcpUserKey ? { mcpUserKey } : {}),
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
+      // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
+      ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
     });
     const context: TurnContextValue = {
       turnId,

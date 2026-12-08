@@ -597,6 +597,14 @@ export interface AgentTurnIdentity {
   readonly mcpUserKey?: string;
   /** An entry point with nobody to answer (ADR-0206). */
   readonly mcpUnattended?: boolean;
+  /**
+   * ADR-0416 — the person key (`directory_people.external_id`, the AAD object
+   * id) of the ACTIVE directory person the turn answers, as
+   * `resolveTurnOwnerIdentity` found it. Kernel record only: not a field of
+   * the turn scope, so a plugin's scope can neither state nor read it;
+   * `directoryPeople@1.currentTurnPerson()` answers from it.
+   */
+  readonly directoryPersonKey?: string;
 }
 
 /** The identity fields of a turn scope, the ones {@link AgentTurnIdentity} answers. */
@@ -620,6 +628,10 @@ export function freezeAgentTurnIdentity(identity: AgentTurnIdentity): AgentTurnI
     } else if (typeof value === 'string' && value !== '') {
       copy[field] = value;
     }
+  }
+  // ADR-0416 — kept on the record, never copied into a scope (not in TURN_IDENTITY_FIELDS).
+  if (typeof identity.directoryPersonKey === 'string' && identity.directoryPersonKey !== '') {
+    copy.directoryPersonKey = identity.directoryPersonKey;
   }
   return Object.freeze(copy) as unknown as AgentTurnIdentity;
 }
