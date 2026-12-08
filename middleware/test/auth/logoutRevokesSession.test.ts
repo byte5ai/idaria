@@ -24,6 +24,7 @@ import type {
 import { EmailWhitelist } from '../../src/auth/whitelist.js';
 import { createAdminUsersRouter } from '../../src/routes/adminUsers.js';
 import { createAuthRouter } from '../../src/routes/auth.js';
+import { isCrossSiteRequest } from '../../src/routes/authLogout.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
 
 /**
@@ -480,6 +481,26 @@ describe('POST /api/v1/auth/logout from another site changes nothing (#2623)', (
     assert.equal(res.status, 200);
     assert.ok(clearsSessionCookie(res.res));
     assert.equal(h.table.row('local', EMAIL).sessionVersion, 1);
+  });
+
+  it('a same-origin request with an unusable cookie still gets it cleared', async () => {
+    const h = await start();
+    const res = await post(h, { 'sec-fetch-site': 'same-origin', cookie: `${SESSION_COOKIE}=garbage` });
+    assert.equal(res.status, 200);
+    assert.ok(clearsSessionCookie(res.res));
+    assert.deepEqual(h.table.patches, []);
+  });
+
+  it('reads the fetch-metadata header in any case and spacing', () => {
+    const req = (value?: string) => ({
+      get: (name: string) => (name.toLowerCase() === 'sec-fetch-site' ? value : undefined),
+    });
+    for (const value of ['cross-site', ' Cross-Site ', 'CROSS-SITE', 'same-origin, cross-site']) {
+      assert.equal(isCrossSiteRequest(req(value) as never), true, value);
+    }
+    for (const value of [undefined, '', 'same-origin', 'same-site', 'none']) {
+      assert.equal(isCrossSiteRequest(req(value) as never), false, String(value));
+    }
   });
 
   it('a session cookie alone clears only the session cookie', async () => {
