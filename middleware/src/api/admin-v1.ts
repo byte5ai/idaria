@@ -391,8 +391,14 @@ export interface PluginPermissionsSummary {
    * size the plugin reads from files people hand an agent that holds it
    * (`turnUploads@1`). A declaration, not a grant: assigning the plugin to an
    * agent is the consent. `null` (or absent) = the plugin reads none.
+   * ADR-0433 — `requires_upload_ingest_off`: reads only in turns of an agent
+   * that keeps uploads from its model.
    */
-  turn_uploads?: { readonly media_types: readonly string[]; readonly max_bytes: number } | null;
+  turn_uploads?: {
+    readonly media_types: readonly string[];
+    readonly max_bytes: number;
+    readonly requires_upload_ingest_off?: true;
+  } | null;
 }
 
 /** ADR-0416 — what `permissions.directory.resolve` may name. */

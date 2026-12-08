@@ -185,7 +185,8 @@ export function createTurnUploadsService(deps: TurnUploadsDeps, pluginId: string
     if (declaration === null) return { ok: false, reason: 'not_declared' };
     // ADR-0433 — the plugin reads only in turns that keep uploads from the
     // model; decided with the value the turn recorded, before `not_found`.
-    if (declaration.requires_upload_ingest_off === true && deps.turnUploadIngest() === 'on') {
+    // Fail closed: a turn that recorded no decision does not count as `off`.
+    if (declaration.requires_upload_ingest_off === true && deps.turnUploadIngest() !== 'off') {
       return { ok: false, reason: 'model_ingest_on' };
     }
     const reach = deps.reachFor(pluginId);

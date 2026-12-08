@@ -17,6 +17,16 @@ only in turns of an agent that keeps them from its model (`upload_ingest: off`).
 `turnUploads@1` answers `read` and `release` with the new reason `model_ingest_on` (decided before
 `not_found`, with the value the turn recorded) and `list` is empty. A plugin that switches over
 every `TurnUploadReadFailure` or release reason adds the case.
+## 1.132.0 — 2026-12-08
+
+Additive (ADR 0434, amends ADR 0417): every label in a `workflowActionResult@1` result —
+`WorkflowResultSummaryEntry.label`, `WorkflowResultItemField.label`, `WorkflowResultItem.link.label`
+— is `WorkflowResultText`: a plain string (read as English, still valid) or a locale map
+`WorkflowResultTextMap` with a required `en`, e.g. `{ en: 'would remind', de: 'würde erinnern' }`.
+Keys are language tags of language, optional script and optional region (`de`, `pt-BR`, `zh-Hant-TW`, `es-419`), at most 16 locales, at most 120 characters per locale. The kernel stores
+the map as it is and the operator UI shows the reader's locale, falling back to `en`; a map
+without `en`, with a key that is no language tag or an empty or too long entry fails the step
+like any invalid result. A plugin that reads its own labels back as `string` narrows first.
 
 ## 1.135.0 — 2026-12-08
 

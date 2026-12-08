@@ -339,6 +339,12 @@ describe('ADR-0433 · requires_upload_ingest_off', () => {
     assert.equal(result.ok, true);
   });
 
+  it('fail closed: a turn that recorded no decision does not read', async () => {
+    const h = harness({ declaration: REQUIRES_OFF });
+    const service = createTurnUploadsService(h.deps, PLUGIN);
+    assert.deepEqual(await inTurn(() => service.read(UPLOAD_ID)), { ok: false, reason: 'model_ingest_on' });
+  });
+
   it('without the property a plugin reads under either setting', async () => {
     const h = harness({ turnIngest: 'on' });
     const service = createTurnUploadsService(h.deps, PLUGIN);
