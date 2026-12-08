@@ -3,6 +3,8 @@ import { pathToFileURL } from 'node:url';
 import { promises as fs } from 'node:fs';
 import { readConductorOnlyDeclarations } from '@idaria/plugin-api';
 
+import { removedConductorOnlyTools } from './archetypeUpdateConfirmation.js';
+
 import { createPluginContext } from '../platform/pluginContext.js';
 import { MIGRATION_TIMEOUT_MS, readSqlGrant, runDeclaredSqlBoot, withTimeout } from './pluginSqlBoot.js';
 import { canvasOutputToolIds } from '../platform/canvasOutputRegistry.js';
@@ -222,6 +224,22 @@ export interface ToolPluginRuntimeDeps {
 
 
 /**
+ * ADR-0423 — the installed version declared tools `conductor_only` that this
+ * version no longer declares so; an operator has not confirmed that yet.
+ */
+export class UpdateConfirmationRequiredError extends Error {
+  constructor(
+    readonly agentId: string,
+    readonly tools: readonly string[],
+  ) {
+    super(
+      `tool-runtime: '${agentId}' is not started — this version no longer runs ${tools.join(', ')} only as workflow steps; confirm the update (POST /installed/:id/confirm-update) (ADR-0423)`,
+    );
+    this.name = 'UpdateConfirmationRequiredError';
+  }
+}
+
+/**
  * ADR-0423 — refuse a plugin whose manifest declares `conductor_only` in a
  * way the kernel cannot enforce (not a boolean, without
  * `deterministic_action: true`, with `canvas_output: true`). The message names
@@ -371,6 +389,11 @@ export class ToolPluginRuntime {
           // #2088 — a plugin without its database does not run, and waiting
           // for three failed boots would show it as active meanwhile. Recorded
           // at once; the next boot tries again (see retryErroredPlugins).
+          // ADR-0423 — waits for the operator, not for three boots.
+          if (err instanceof UpdateConfirmationRequiredError) {
+            await this.deps.registry.markActivationBlocked(id, describeActivationFailure(err));
+            continue;
+          }
           if (err instanceof ArchetypeDatabaseError) {
             await this.deps.registry.markActivationBlocked(id, describeActivationFailure(err));
             continue;
@@ -406,6 +429,14 @@ export class ToolPluginRuntime {
     // ADR-0423 — an invalid `conductor_only` declaration would otherwise be
     // dropped, which drops a restriction: refuse the activation instead.
     assertConductorOnlyDeclarations(agentId, catalogEntry.manifest);
+    // ADR-0423 — a version that stops declaring a tool `conductor_only` hands
+    // that tool to the agents holding the plugin: it does not start until an
+    // operator confirmed it, on every path that changed the version (upload
+    // and Hub confirm in the ingest; a bundled reconcile or anything else
+    // confirms through `POST /installed/:id/confirm-update`).
+    const accepted = this.deps.registry.get(agentId)?.conductor_only_tools;
+    const dropped = removedConductorOnlyTools({ conductor_only_tools: accepted }, catalogEntry.plugin);
+    if (dropped.length > 0) throw new UpdateConfirmationRequiredError(agentId, dropped);
     // OB-29-5 — a builder-reference plugin (now a capability plugin, spec
     // 2042 §5.10) is a read_reference pattern source only; it never runs.
     if (catalogEntry.plugin.is_reference_only === true) {
@@ -716,6 +747,8 @@ export class ToolPluginRuntime {
 
     try {
       await this.deps.registry.markActivationSucceeded(agentId);
+      // ADR-0423 — what runs now is what the next version is compared with.
+      await this.deps.registry.acceptConductorOnlyTools?.(agentId, catalogEntry.plugin.conductor_only_tools ?? []);
     } catch (err) {
       log(
         `[tool-runtime] registry markActivationSucceeded FAILED for ${agentId}: ${err instanceof Error ? err.message : String(err)}`,

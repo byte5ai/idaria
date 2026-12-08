@@ -9129,10 +9129,15 @@ step. The kernel decides it from its own facts, never from what the plugin passe
   model and refuses the direct run. Each refusal writes one `[security-audit] conductor-only`
   line (tool, owning plugin, route, caller; never the input), folded per tool, route and caller
   for an hour.
-- **Update.** A version that drops the flag (or the tool) needs the update confirmation
-  (`removes_conductor_only`, with the tools and the agents holding the plugin). Package upload and
-  Hub install/update share the ingest and ask there (inactive and errored installed plugins
-  included). The bundled reconcile at boot asks no one yet (follow-up PR).
+- **Update.** A version that drops the flag (or the tool) needs the update confirmation on every
+  path. Upload and Hub install share the ingest: `removes_conductor_only` with the tools and the
+  agents holding the plugin, confirmed with `confirm_archetype`. Every other path (bundled
+  reconcile at boot, an inactive or errored plugin, anything added later) meets the check at the
+  activation: the installed entry records the `conductor_only` tools of the version an operator
+  last ran or confirmed (`InstalledAgent.conductor_only_tools`), and a version that declares
+  fewer is blocked with `update_confirmation_required` until `POST
+  /api/v1/admin/runtime/installed/:id/confirm-update` records the new declaration and
+  reactivates. Entries recorded before this have no record and compare with nothing.
 - **The scope has no global key.** The action scope is a module-private `AsyncLocalStorage` of
   `@idaria/orchestrator` (not a `Symbol.for` store), and opening one is not in the package index
   (the run executor imports the module itself). This is no hard boundary: an uploaded plugin

@@ -683,6 +683,19 @@ export class PackageUploadService {
         }
       }
 
+      // --- 9a'''. A confirmed `removes_conductor_only` (ADR-0423) -----------
+      // The operator confirmed it here (upload, or Hub install with
+      // `confirm_archetype`): the activation that follows the swap compares
+      // with this, so it starts. An ingest that fails later leaves a smaller
+      // accepted set, which never blocks the version still installed.
+      if (
+        catalogEntry &&
+        input.confirmArchetype === true &&
+        removedConductorOnlyTools(catalogEntry.plugin, plugin).length > 0
+      ) {
+        await this.deps.registry?.acceptConductorOnlyTools?.(plugin.id, plugin.conductor_only_tools ?? []);
+      }
+
       // --- 9a''. Kernel-capability grants follow the declaration (ADR-0407) --
       // A grant survives a version change only for a capability BOTH versions
       // declare. Rows for capabilities the new version drops, and for ones it

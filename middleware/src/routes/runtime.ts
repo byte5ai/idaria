@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { removedConductorOnlyTools } from '../plugins/archetypeUpdateConfirmation.js';
 import type { Request, Response } from 'express';
 
 import { isDeepStrictEqual } from 'node:util';
@@ -276,6 +277,38 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
       last_activation_error_at: entry.last_activation_error_at ?? null,
       last_activation_error_code: activationResultOf(entry)?.error_code ?? null,
     });
+  });
+
+  // POST /installed/:id/confirm-update — ADR-0423. The installed package
+  // stopped declaring tools `conductor_only` (a bundled reconcile, or a path
+  // that asked no one); it does not start until an operator confirms that
+  // agents holding the plugin may now reach them. Records the current
+  // declaration as accepted and reactivates.
+  router.post('/installed/:id/confirm-update', async (req: Request, res: Response) => {
+    const id = readId(req);
+    if (!id) {
+      res.status(400).json({ code: 'runtime.invalid_id', message: 'missing id' });
+      return;
+    }
+    const entry = deps.installedRegistry.get(id);
+    if (!entry) {
+      res.status(404).json({ code: 'runtime.not_installed', message: `agent '${id}' is not installed` });
+      return;
+    }
+    const plugin = deps.catalog?.get(id)?.plugin;
+    if (!plugin || !deps.installedRegistry.acceptConductorOnlyTools) {
+      res.status(503).json({ code: 'runtime.confirm_unavailable', message: 'no catalog or registry to confirm against' });
+      return;
+    }
+    const dropped = removedConductorOnlyTools(entry, plugin);
+    if (dropped.length === 0) {
+      res.status(409).json({ code: 'runtime.nothing_to_confirm', message: `agent '${id}' has no update waiting for confirmation` });
+      return;
+    }
+    await deps.installedRegistry.acceptConductorOnlyTools(id, plugin.conductor_only_tools ?? []);
+    await deps.installedRegistry.clearActivationError(id);
+    if (deps.reactivate) await deps.reactivate(id);
+    res.json({ confirmed: true, conductor_only_removed: dropped, to_version: plugin.version });
   });
 
   // POST /installed/:id/verify — #1453. Re-run the plugin's OWN credential
