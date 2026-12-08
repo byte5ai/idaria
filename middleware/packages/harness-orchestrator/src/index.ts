@@ -951,6 +951,23 @@ export type {
 
 // ADR-0393 — the agent a kernel wrapper acts for outside that agent's turn.
 export { actingAgent, currentActingAgent, currentActingIdentity, runForNoAgent } from './actingAgent.js';
+// ADR-0420 / ADR-0423 — the Conductor action scope (run, step, action, declaring plugin).
+// Opening a scope (`openConductorAction`, `runInConductorAction`) is not in
+// the package index: the run executor imports it from the module itself.
+export {
+  currentConductorAction,
+  outsideConductorAction,
+  outsideConductorActionGenerator,
+} from './conductorActionScope.js';
+export type { ConductorAction, ConductorActionScope } from './conductorActionScope.js';
+export {
+  CONDUCTOR_ONLY_LOG_FOLD_MS,
+  ConductorOnlyError,
+  conductorOnlyHandler,
+  logConductorOnlyRefusal,
+  resetConductorOnlyLogFold,
+} from './conductorOnlyGate.js';
+export type { ConductorOnlyLogSink, ConductorOnlyRefusal, ConductorOnlyRoute } from './conductorOnlyGate.js';
 // #2507 / ADR-0409 — the identity the kernel established for the work in progress.
 export {
   kernelTurnIdentity,
@@ -1305,7 +1322,7 @@ export * from './discretion/bulkPromotionGate.js';
 // #2582 / ADR-0428 — the per-agent automatic memory switch.
 export * from './autoMemoryGate.js';
 // #1881 — a deleted agent's memory moves with its discretion labels.
-export { LabelledMemoryStore } from './discretion/labelledMemoryStore.js';
+export { LabelledMemoryStore, canonicalMemoryPath } from './discretion/labelledMemoryStore.js';
 
 // #1983 / #1987 — stored form of transcript entries (marker + chunking).
 export {

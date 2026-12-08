@@ -112,15 +112,13 @@ for everyone.
 4. **Review** — at least one maintainer approval is required to merge. We
    aim to respond within 5 business days; if you don't hear back, ping
    the PR.
-5. **Merge** — once a PR is approved, green and up to date with `main`,
+5. **Merge** — once a PR is approved and its required checks are green,
    a maintainer squash-merges it. The PR title becomes the commit subject
-   (with `(#n)`), the PR's commit messages become the body. A merge queue
-   is prepared (ADR 0381) but not switched on yet: its activation waits
-   for a one-week measurement until 2026-12-11. Once it is on, a green PR
-   is added to the queue (the merge button, or `gh pr merge <n> --auto`)
-   instead of being updated by hand, and a PR from a fork is enqueued only
-   by a maintainer who has reviewed its diff, because a merge-group run
-   executes it with repository context.
+   (with `(#n)`), the PR's commit messages become the body. A PR does not
+   have to be up to date with `main`, and there is no merge queue
+   (ADR 0437, which supersedes ADR 0381): PRs land one after the other,
+   and a PR with a merge conflict goes back to its author. If `main`
+   turns red after a merge, landing stops until a fix PR is in.
 
 ## Releases & changelog
 

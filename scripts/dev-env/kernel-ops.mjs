@@ -28,7 +28,7 @@ export async function ensureLlm(k, log) {
   if (await agentRuntimeUp(k)) return;
   const key = process.env.ANTHROPIC_API_KEY?.trim();
   if (!key) {
-    throw new Error('the agent routes need an LLM provider: set ANTHROPIC_API_KEY in dev.env (or connect one under Admin → LLM access) and run again');
+    throw new Error('the agent routes need an LLM provider: set ANTHROPIC_API_KEY in dev.env (or connect one under System → LLM access (/system/llm)) and run again');
   }
   log('agent runtime has no LLM key yet; saving ANTHROPIC_API_KEY from dev.env through admin settings');
   await k.patch('/api/v1/admin/settings', { changes: [{ key: 'ANTHROPIC_API_KEY', value: key }] });

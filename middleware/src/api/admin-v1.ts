@@ -947,6 +947,12 @@ export interface Plugin {
    */
   is_reference_only?: boolean;
   /**
+   * ADR-0423 — capability ids the manifest declares `conductor_only: true`:
+   * tools that run only as a workflow action step ("runs only as a workflow
+   * step" in the manifest panel). Absent = none.
+   */
+  conductor_only_tools?: string[];
+  /**
    * Multi-orchestrator runtime — may this plugin be activated for more
    * than one Agent in a single process? Defaults to `true` (the loader
    * fills it); a plugin that genuinely cannot sets `multi_instance: false`

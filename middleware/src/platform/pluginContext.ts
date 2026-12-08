@@ -66,7 +66,7 @@ import {
   GraphServiceRefusedError,
 } from '@idaria/plugin-api';
 import type { Pool } from 'pg';
-import type { DomainTool } from '@idaria/orchestrator';
+import type { DiscretionPort, DomainTool } from '@idaria/orchestrator';
 import {
   MEMORY_TOOL_NAME,
   kernelTurnIdentity,
@@ -134,6 +134,9 @@ import {
   entityWriteGuard,
   boundedTurnReads,
   holdsRawGraphServices,
+  labelledPluginMemory,
+  refusesLabelledReadsOutsideTurn,
+  type PluginMemoryLabels,
 } from './boundedGraphServices.js';
 import type { ServiceRegistry } from './serviceRegistry.js';
 import {
@@ -187,7 +190,8 @@ export {
   type ToolsAccessor,
   type UiRoutesAccessor,
 } from '@idaria/plugin-api';
-import { nativeToolResultText } from '@idaria/plugin-api';
+import { CONDUCTOR_ONLY_REFUSAL_CODE, nativeToolResultText, readConductorOnlyDeclarations } from '@idaria/plugin-api';
+import { logConductorOnlyRefusal } from '@idaria/orchestrator';
 import {
   ToolInvokePermissionError,
   createToolInvokeGate,
@@ -344,6 +348,12 @@ export function createPluginContext(
   // Mirror the manifestLoader's regex-valid fallback so PLUGIN_DOMAIN_REGEX
   // holds for every PluginContext we hand out.
   const catalogEntry = catalog.get(agentId);
+  // #2637 — how this plugin's memory files are labelled: the kernel's label
+  // store (bundled-only in the registry) and the outside-a-turn policy.
+  const memoryLabels = (): PluginMemoryLabels | undefined => {
+    const port = serviceRegistry.get<DiscretionPort>('discretion');
+    return port ? { port, refuseOutsideTurn: refusesLabelledReadsOutsideTurn(catalogEntry?.origin) } : undefined;
+  };
   let domain: string;
   if (catalogEntry?.plugin.domain) {
     domain = catalogEntry.plugin.domain;
@@ -464,6 +474,9 @@ export function createPluginContext(
       // outside a turn, no private memory tree. Only the providers and the
       // modules that implement the boundary hold the raw services.
       // A provider reading back its own registration holds the object anyway.
+      // #2637 — `memoryStore@1` files keep the turn's discretion labels; the
+      // kernel's label store comes from the registry, where only a bundled
+      // module may read or wrap it (`BUNDLED_ONLY_SERVICE_NAMES`).
       const holdsRaw = rawGraphServices || serviceRegistry.providedBy(agentId, name);
       return resolved !== undefined && !holdsRaw
         ? boundGraphService(
@@ -472,6 +485,7 @@ export function createPluginContext(
             agentId,
             extractEntitySystems(agentId, catalog),
             catalogEntry?.plugin.permissions_summary.memory_trees ?? [],
+            name === 'memoryStore' ? memoryLabels() : undefined,
           )
         : resolved;
     },
@@ -555,10 +569,15 @@ export function createPluginContext(
   // — the active Agent slug is resolved from the turn context at call time, so
   // the same plugin invoked under two Agents writes to two disjoint trees.
   // Plugins cannot see each other's — or another orchestrator's — memory.
-  const memoryStoreService = serviceRegistry.get<MemoryStore>(
+  // #2637 — what the plugin writes there keeps the turn's discretion labels,
+  // and what it reads adds them to the turn, as for `memoryStore@1`.
+  const rawMemoryStore = serviceRegistry.get<MemoryStore>(
     'memoryStore',
     serviceCaller,
   );
+  const memoryStoreService = rawMemoryStore
+    ? labelledPluginMemory(rawMemoryStore, agentId, memoryLabels())
+    : undefined;
   const memory: MemoryAccessor | undefined =
     memoryStoreService && memoryDeclared(agentId, catalog)
       ? createMemoryAccessor({
@@ -772,6 +791,19 @@ export function createPluginContext(
   // still free (the kernel registers its own tools only when the first agent
   // is built). Only a bundled module registers one, by design (`memory`).
   const bundled = catalogEntry?.origin === 'bundled';
+  // ADR-0423 — the capabilities this plugin's INSTALLED manifest declares
+  // `conductor_only`. Read before `activate()`; the plugin cannot switch it.
+  // An invalid declaration refuses the context, for every runtime (tool,
+  // channel, …): dropping it would drop a restriction.
+  const conductorOnlyDeclarations = readConductorOnlyDeclarations(catalogEntry?.manifest);
+  if (conductorOnlyDeclarations.errors.length > 0) {
+    throw new Error(
+      `plugin '${agentId}' cannot start — ${conductorOnlyDeclarations.errors.join('; ')} (ADR-0423)`,
+    );
+  }
+  const conductorOnlyIds: ReadonlySet<string> = new Set(conductorOnlyDeclarations.ids);
+  const conductorOnlyFlag = (name: string): { conductorOnly?: true } =>
+    conductorOnlyIds.has(name) ? { conductorOnly: true } : {};
 
   // Tools accessor: funnel plugin-contributed tool registrations into the
   // kernel's NativeToolRegistry. Plugin captures the returned dispose handle
@@ -826,6 +858,8 @@ export function createPluginContext(
         ...(options?.isAvailable !== undefined
           ? { isAvailable: options.isAvailable }
           : {}),
+        // ADR-0423 — stamped from the manifest, on both registration calls.
+        ...conductorOnlyFlag(spec.name),
       });
       // ADR 0413 — a system module's model-facing tool can be granted to no
       // agent; name it once it is registered.
@@ -874,9 +908,25 @@ export function createPluginContext(
         ...(options?.isAvailable !== undefined
           ? { isAvailable: options.isAvailable }
           : {}),
+        // ADR-0423 — stamped from the manifest, on both registration calls.
+        ...conductorOnlyFlag(name),
       });
     },
     async invoke(name, input, options) {
+      // ADR-0423 — a workflow step is never a `tools.invoke` target: ahead of
+      // the grant check, for the owning plugin too, inside an action step too.
+      if (isConductorOnlyTool(opts.nativeToolRegistry, name)) {
+        logConductorOnlyRefusal({
+          tool: name,
+          owner: opts.nativeToolRegistry.getAction?.(name)?.agentId,
+          route: 'tools_invoke',
+          caller: agentId,
+        });
+        throw new ToolInvokePermissionError(
+          `tools.invoke: plugin '${agentId}' may not invoke '${name}' — it runs only as a workflow action step`,
+          CONDUCTOR_ONLY_REFUSAL_CODE,
+        );
+      }
       // ADR-0393 — who may name an agent is decided before any tool is looked
       // at, `memory` included.
       toolInvokeGate.assertMayNameAgent(name, options?.agentId);
@@ -2510,4 +2560,12 @@ function createScratchAccessor(agentId: string): ScratchDirAccessor {
       return dir;
     },
   };
+}
+
+/**
+ * ADR-0423 — is `name` a `conductor_only` tool? Asked of the kernel's registry;
+ * a registry without the question (a test double) has none.
+ */
+function isConductorOnlyTool(registry: Partial<Pick<NativeToolRegistry, 'isConductorOnly'>>, name: string): boolean {
+  return typeof registry.isConductorOnly === 'function' && registry.isConductorOnly(name);
 }

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { nextStep, parseIsoDurationMs, personalDataRetentionDays } from '@idaria/conductor-core';
+import { checkHumanResponse, nextStep, parseIsoDurationMs, personalDataRetentionDays } from '@idaria/conductor-core';
 import type { JsonObject, JsonValue, Step, WorkflowGraph } from '@idaria/conductor-core';
 
 import type { ConductorWorkflowStore } from './workflowStore.js';
@@ -41,6 +41,17 @@ export class AwaitNotPendingError extends Error {}
 export class AwaitNotFoundError extends Error {}
 /** A responder who is not a current holder tried to resolve an await (authorization gate). */
 export class AwaitResponderNotHolderError extends Error {}
+/** #2639 — a response does not match the human step's `responseSchema`; nothing
+ *  is recorded and the await stays open. `problems` name paths and rules only. */
+export class AwaitResponseInvalidError extends Error {
+  constructor(
+    awaitId: string,
+    readonly problems: readonly string[],
+  ) {
+    super(`response to await '${awaitId}' does not match the step's responseSchema: ${problems.join('; ')}`);
+    this.name = 'AwaitResponseInvalidError';
+  }
+}
 /** #759 — cancel asked for a run that is already terminal (surfaced as 409). */
 export class RunAlreadyEndedError extends Error {}
 
@@ -180,7 +191,6 @@ export class ConductorRunExecutor {
     payload: JsonObject;
     triggerKind?: TriggerKind;
     triggerSource?: JsonValue | null;
-    isDryRun?: boolean;
     awaitCompletion?: boolean;
   }): Promise<ConductorRun> {
     // #1702 — the initial context is caller-supplied, but the executor-owned keys
@@ -206,7 +216,6 @@ export class ConductorRunExecutor {
       context: payload,
       triggerKind: input.triggerKind ?? 'manual',
       triggerSource: input.triggerSource ?? null,
-      isDryRun: input.isDryRun ?? false,
       claimedBy: lease,
     });
 
@@ -242,16 +251,12 @@ export class ConductorRunExecutor {
     // The workflow behind the run's version — a `say` step's floor is checked
     // against it. Same tolerance as above: an unreadable version yields null,
     // and the say service then finds no matching attachment and stays silent
-    // rather than posting on an unproven authority.
-    // A dry run rehearses; it must not speak into a live conversation. Leaving
-    // the workflow id off is how that is enforced — the say service refuses a
-    // turn that belongs to no workflow.
-    const workflowId = run.isDryRun
-      ? null
-      : await this.workflowStore
-          .getVersion(run.workflowVersionId)
-          .then((v) => v?.workflowId ?? null)
-          .catch(() => null);
+    // rather than posting on an unproven authority. (A preview never reaches
+    // here: it stores no run and runs agent steps as tool-less turns, ADR 0043.)
+    const workflowId = await this.workflowStore
+      .getVersion(run.workflowVersionId)
+      .then((v) => v?.workflowId ?? null)
+      .catch(() => null);
     return {
       ...(run.triggerKind ? { triggerKind: run.triggerKind } : {}),
       ...(typeof eventId === 'string' && eventId !== ''
@@ -533,7 +538,6 @@ export class ConductorRunExecutor {
     // webhook consumer watching for run end must not wait forever on a run an
     // operator killed.
     if (
-      !run.isDryRun &&
       (run.status === 'completed' || run.status === 'failed' || run.status === 'cancelled')
     ) {
       try {
@@ -658,12 +662,17 @@ export class ConductorRunExecutor {
       throw new AwaitResponderNotHolderError(`responder '${responderId}' is not a holder of await '${awaitId}'`);
     }
 
-    await this.awaitStore.recordResponse(awaitId, responder, response);
-
-    // Loaded before quorum aggregation (not only for the resume below) because the step's
-    // #759 `strictApproval` flag changes how responses are interpreted.
+    // Loaded before the response is recorded: the step's #2639 `responseSchema` decides
+    // whether it may be, and its #759 `strictApproval` flag how responses are interpreted.
     const { graph, run } = await this.loadRunGraph(aw.runId);
-    const strict = graph.steps.find((s) => s.id === aw.stepId)?.human?.strictApproval === true;
+    const human = graph.steps.find((s) => s.id === aw.stepId)?.human;
+    const strict = human?.strictApproval === true;
+    if (human?.responseSchema !== undefined) {
+      const check = checkHumanResponse(human.responseSchema, response);
+      if (!check.ok) throw new AwaitResponseInvalidError(awaitId, check.problems);
+    }
+
+    await this.awaitStore.recordResponse(awaitId, responder, response);
 
     // Quorum: 'any' resumes on the first response (feeding that response on). 'all' records each
     // response and resumes only once EVERY current holder has answered — holders resolved live, so a

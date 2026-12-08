@@ -39,7 +39,6 @@ export interface ConductorRun {
   context: JsonObject;
   triggerKind: TriggerKind;
   triggerSource: JsonValue | null;
-  isDryRun: boolean;
   startedAt: Date;
   endedAt: Date | null;
   /** #759 — set when an operator requested a cancel; the driver honours it at
@@ -117,7 +116,6 @@ interface RunRow {
   context: JsonObject;
   trigger_kind: TriggerKind;
   trigger_source: JsonValue | null;
-  is_dry_run: boolean;
   started_at: Date;
   ended_at: Date | null;
   cancel_requested_by: string | null;
@@ -160,7 +158,6 @@ function toRun(r: RunRow): ConductorRun {
     context: r.context,
     triggerKind: r.trigger_kind,
     triggerSource: r.trigger_source,
-    isDryRun: r.is_dry_run,
     startedAt: r.started_at,
     endedAt: r.ended_at,
     cancelRequestedBy: r.cancel_requested_by,
@@ -209,9 +206,13 @@ function toStep(r: StepRow): ConductorRunStep {
   };
 }
 
+// #2640 — `is_dry_run` is not read: no path ever created a dry run (a preview
+// stores nothing, ADR 0043). The column and its partial indexes stay until the
+// next conductor migration drops them; the `is_dry_run = false` predicates below
+// remain so the planner keeps using those indexes.
 const RUN_COL_NAMES = [
   'id', 'workflow_version_id', 'status', 'current_step_id', 'context', 'trigger_kind', 'trigger_source',
-  'is_dry_run', 'started_at', 'ended_at', 'cancel_requested_by', 'cancel_requested_at', 'error_code', 'error_message',
+  'started_at', 'ended_at', 'cancel_requested_by', 'cancel_requested_at', 'error_code', 'error_message',
 ] as const;
 const RUN_COLS = RUN_COL_NAMES.join(', ');
 /** `RUN_COLS` qualified for the joined workflow-wide listing — same source of
@@ -251,7 +252,6 @@ export class ConductorRunStore {
     context: JsonObject;
     triggerKind: TriggerKind;
     triggerSource?: JsonValue | null;
-    isDryRun?: boolean;
     /** Lease token of the in-process driver — fences this run's step writes (see RunLeaseLostError). */
     claimedBy: string;
   }): Promise<ConductorRun> {
@@ -259,8 +259,8 @@ export class ConductorRunStore {
       // claimed_by/claimed_at set now: this run is driven in-process immediately, so the
       // resume worker must neither treat it as orphaned nor steal it during its first step.
       `INSERT INTO conductor_runs
-         (workflow_version_id, status, current_step_id, context, trigger_kind, trigger_source, is_dry_run, claimed_by, claimed_at)
-       VALUES ($1, 'running', $2, $3::jsonb, $4, $5::jsonb, $6, $7, now())
+         (workflow_version_id, status, current_step_id, context, trigger_kind, trigger_source, claimed_by, claimed_at)
+       VALUES ($1, 'running', $2, $3::jsonb, $4, $5::jsonb, $6, now())
        RETURNING ${RUN_COLS}`,
       [
         input.workflowVersionId,
@@ -268,7 +268,6 @@ export class ConductorRunStore {
         JSON.stringify(input.context),
         input.triggerKind,
         input.triggerSource === undefined ? null : JSON.stringify(input.triggerSource),
-        input.isDryRun ?? false,
         input.claimedBy,
       ],
     );
