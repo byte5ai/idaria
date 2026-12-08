@@ -471,7 +471,10 @@ function assertChannelOriginAllows(
   // ADR 0435 — a follow-up of a chain that began on a channel stays bound to the agent
   // that channel event was addressed to, at every hop.
   if (meta.triggerKind === 'workflow') {
-    assertWorkflowOriginAllows(step, meta.triggerOrigin ?? null, log);
+    // `undefined` = the caller could not say where the chain began. Fail closed like an
+    // unreadable record (ADR 0127): only an explicit null means "not a channel chain".
+    const origin = meta.triggerOrigin === undefined ? { eventId: 'unknown', addressedAgent: null } : meta.triggerOrigin;
+    assertWorkflowOriginAllows(step, origin, log);
     return;
   }
   const eventId = meta.triggerEventId;
