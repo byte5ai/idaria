@@ -64,12 +64,14 @@ canvas and the run view render both natively.
 | `step.description` | `LocalizedText` | one sentence on what the step does |
 | `step.phase` | `string` | the `id` of an entry in `graph.phases` |
 | `graph.phases` | `{ id: string; label: LocalizedText; description?: LocalizedText }[]` | the phases of the workflow; the order of the list is the order of the bands |
+| `transition.label` | `LocalizedText` | the edge's caption in plain words (for example "only on Mondays"); without it the canvas shows the guard expression as today, so an operator never has to read `ctx.weekday = 1` to follow a branch |
 
 - **Display only.** `nextStep()`, guards, postconditions, the executor and the run store never
   read these fields. No run token, guard path or slot grammar reaches them, and they are not
   interpolated. Removing all of them changes no run.
 - **Checked for shape and references.** The JSON schema and `validate()` check types and
-  bounds: at most 20 phases, a phase id of at most 64 characters, a label of at most 120 and
+  bounds: at most 20 phases, a phase id of at most 64 characters, a label (step, phase or
+  transition) of at most 120 and
   a description of at most 500 characters per language, none of them empty
   (`invalid_display_text`). Two phases with one id (`duplicate_phase_id`) and a `step.phase`
   that names no phase (`unknown_phase_ref`) are validation errors, so a published graph never
