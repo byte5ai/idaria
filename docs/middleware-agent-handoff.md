@@ -5766,7 +5766,9 @@ Consent-Fläche `GET|PUT /api/v1/admin/runtime/installed/:id/grants` an Personen
 (`role:<key>`, Conductor-Rollen): Body `access_scopes: { "<scope>": [principals] }`
 als vollständige Menge, revisionsgeprüft, `granted_by` aus der Sitzung, Audit
 `access_scope.grant`/`.revoke` je Bindung; die Ansicht zeigt `declared`,
-`granted.access_scopes`, `orphaned_access_scopes`, `access_scopes_unreadable`.
+`granted.access_scopes`, `orphaned_access_scopes`, `access_scopes_unreadable`,
+`access_scopes_unavailable` (keine Datenbank: die UI sperrt das Bearbeiten, PUT = 503
+`runtime.access_scopes_unavailable`).
 Eine reine Bindungsänderung aktiviert das Plugin nicht neu. Speicher:
 `plugin_access_scope_grants` (Migration 0144, `accessScopes/accessScopeGrantStore.ts`),
 Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem

@@ -252,6 +252,10 @@ export interface GrantsView {
   /** ADR 0424 — the bindings could not be read; `granted.access_scopes` then
    *  says nothing. Omitted: false. */
   readonly access_scopes_unreadable?: boolean;
+  /** ADR 0424 — no bindings can be kept here (no database): the panel locks
+   *  editing, a PUT answers 503 `runtime.access_scopes_unavailable`.
+   *  Omitted: false. */
+  readonly access_scopes_unavailable?: boolean;
   /** ADR-0407 — name and tools of every capability named above, so a panel
    *  can say what the operator grants without a second request. */
   readonly kernel_capability_details: readonly KernelCapabilityEntry[];
@@ -377,6 +381,7 @@ export async function buildGrantsView(
     orphaned_kernel_capabilities: orphanedKernelCapabilities,
     orphaned_access_scopes: accessScopes.orphaned,
     ...(accessScopes.unreadable ? { access_scopes_unreadable: true } : {}),
+    ...(accessScopes.unavailable ? { access_scopes_unavailable: true } : {}),
     kernel_capability_details: kernelCapabilityEntries().filter((entry) => named.has(entry.id)),
     direct_messages: await directMessagesViewOf(deps, id),
     last_activation_error: entry?.last_activation_error ?? null,

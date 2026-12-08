@@ -40,6 +40,9 @@ returned keeps the scope. `ctx.accessScopes` is published (the one feature test,
   is decided from the state of the turn being written. An uploaded plugin that is not a channel
   gets the `turnContext` service read-only (no `run*`, no label state) — a control against
   honest over-reach under ADR-0411, not a boundary against plugin code.
+- **Consent view without a database:** the grants view says `access_scopes_unavailable: true` when
+  no bindings can be kept (no database), so the panel locks editing instead of offering a save
+  that answers 503 `runtime.access_scopes_unavailable`.
 
 Migrations: core **0147** (`agent_triggers.originator`), routines **0014**
 (`routines.originator`, `routine_runs.access_scoped`). `@idaria/plugin-api` 1.130.0 (no type change), `@idaria/channel-sdk`
