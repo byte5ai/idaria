@@ -121,11 +121,16 @@ export class TurnRecordWriter {
       const kept = this.deps.beforeTurnWritten ? await this.deps.beforeTurnWritten(row, discretion) : row;
       // ADR-0428 — with automatic memory off the turn is the conversation's,
       // not knowledge: no cross-session recall, never promoted later.
+      // ADR 0424 §10 — a turn that read a scoped tool is the same: decided
+      // from the discretion state of THIS turn, passed in, and no fact
+      // extraction learns from it either.
       const remembered = await settledGate(this.deps.memoryExtractionAllowed)();
+      const scoped = carriesAccessScopeLabel(discretion);
+      const tailOnly = !remembered || scoped;
       const { turnExternalId, captureDisclosure } = await logger.log(
-        remembered ? kept : { ...kept, tailOnly: true },
+        tailOnly ? { ...kept, tailOnly: true, ...(scoped ? { accessScoped: true } : {}) } : kept,
       );
-      if (!remembered) this.noteTailOnly(turnExternalId);
+      if (tailOnly) this.noteTailOnly(turnExternalId);
       this.amendOnVerdict(logger, turnExternalId, what);
       if (captureDisclosure) this.noteDisclosure(turnExternalId, captureDisclosure);
       await this.deps.onTurnWritten?.(turnExternalId, discretion).catch((err: unknown) => {
@@ -252,4 +257,9 @@ export class TurnRecordWriter {
     if (gate) gate.whenKept(AsyncResource.bind(extract));
     else extract();
   }
+}
+
+/** ADR 0424 §10 — whether a turn's label set holds a label of an access scope. */
+export function carriesAccessScopeLabel(discretion: DiscretionTurnState | undefined): boolean {
+  return discretion?.labels.labels.some((label) => label.kind === 'access_scope') === true;
 }

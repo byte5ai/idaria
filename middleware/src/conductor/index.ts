@@ -1,3 +1,4 @@
+import type { ReaderIdentity } from '@idaria/orchestrator';
 import { randomUUID } from 'node:crypto';
 
 import type { Express, RequestHandler } from 'express';
@@ -266,6 +267,9 @@ export async function wireConductor(deps: {
   defaultChannelBotKey?: DefaultChannelBotKey;
   /** invokes a deterministic-action / connector tool by id for action steps. */
   invokeAction?: (toolId: string, input: unknown) => Promise<ActionInvocationOutput | undefined>;
+  /** ADR 0424 §8 — the readers of a channel conversation, for the scoped tools
+   *  of a run a person's channel message set off. */
+  conversationReaders?: (channelType: string, conversationId: string) => Promise<readonly ReaderIdentity[] | undefined>;
   /** ADR-0423 — the plugin whose manifest declares an action id. */
   declaringPluginOf?: (toolId: string) => string | undefined;
   /** ADR 0417 — the `output_schema` an action's capability declares, if any. */
@@ -519,6 +523,7 @@ export async function wireConductor(deps: {
       getRegistry: deps.getRegistry,
       ...(deps.defaultChannelBotKey ? { defaultChannelBotKey: deps.defaultChannelBotKey } : {}),
       ...(deps.invokeAction ? { invokeAction: deps.invokeAction } : {}),
+      ...(deps.conversationReaders ? { conversationReaders: deps.conversationReaders } : {}),
       ...(deps.declaringPluginOf ? { declaringPluginOf: deps.declaringPluginOf } : {}),
       ...(deps.actionOutputSchema ? { actionOutputSchema: deps.actionOutputSchema } : {}),
       // The agent-dialogue seam: a `say` step's answer reaches the chat through

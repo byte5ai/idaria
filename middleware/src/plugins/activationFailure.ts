@@ -49,6 +49,7 @@ const ACTIVATION_ERROR_CODES: ReadonlySet<string> = new Set<ActivationErrorCode>
   'target_unreachable',
   'database_not_available',
   'kind_retired',
+  'update_confirmation_required',
   'unknown',
 ]);
 
@@ -78,6 +79,7 @@ const BY_NAME: Readonly<Record<string, ActivationErrorCode>> = {
   NetForbiddenError: 'network_not_permitted',
   ArchetypeDatabaseError: 'database_not_available',
   RetiredPluginKindError: 'kind_retired',
+  UpdateConfirmationRequiredError: 'update_confirmation_required',
 };
 
 function readField(value: unknown, key: string): unknown {

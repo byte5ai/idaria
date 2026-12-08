@@ -1,3 +1,4 @@
+import { publisherOf } from './workflowPublisher.js';
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 
@@ -323,6 +324,8 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         return;
       }
       const out = await deps.workflowStore.createOrPublish({
+        // ADR 0424 §9 — the originator of the workflow's unattended runs.
+        publishedBy: publisherOf(req),
         slug,
         name,
         description: typeof body.description === 'string' ? body.description : null,

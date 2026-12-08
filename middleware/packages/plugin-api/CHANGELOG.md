@@ -10,6 +10,15 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 1.135.0 — 2026-12-08
+
+No type change. The first kernel with this version **enforces access scopes at routes and
+tools** (ADR 0424) and publishes `ctx.accessScopes` to a plugin that declares a scope: the one
+feature test. A plugin that uses scopes sets `compat.core` to `>=1.135.0`; a kernel from 1.126.0 up to 1.134.x
+refuses its scoped registrations, so it never runs unchecked there.
+`ctx.accessScopes.turnAudienceHolds` answering `held` now also labels the running turn with
+the scope (documented on the method).
+
 ## 1.132.0 — 2026-12-08
 
 Additive (ADR 0434, amends ADR 0417): every label in a `workflowActionResult@1` result —
@@ -31,6 +40,7 @@ names the invalid ones (not a boolean, without `deterministic_action: true`, wit
 `canvas_output: true`); the kernel refuses to activate a plugin with any.
 `CONDUCTOR_ONLY_REFUSAL_CODE` is the refusal code. A plugin that declares it sets `compat` to a
 kernel that enforces it.
+
 ## 1.128.0 — 2026-12-08
 
 Additive: the contract of `turnContext@1` (ADR 0427).
@@ -59,6 +69,7 @@ proposal only: the Privacy Shield never reads it, the column stays masked until 
 the plugin's declaration over on the field-classification page. A column also listed in
 `piiFields` is never proposed. Entries with `[ ] , ; : /` or a control or format character, longer than 200 characters or beyond the
 first 200 do not count.
+
 ## 1.126.0 — 2026-12-08
 
 Additive: the contract of access scopes (ADR 0424), ahead of the kernel's enforcement. A plugin

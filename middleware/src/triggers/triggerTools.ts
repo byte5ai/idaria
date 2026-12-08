@@ -9,6 +9,13 @@
  * delivery target and limits; the model chooses purpose, time, actions.
  */
 
+import {
+  currentOriginatorCandidate,
+  outsideAgentTurn,
+  runWithCallAudience,
+  scopeEgressFor,
+  type AccessScopeAllowance,
+} from '@idaria/orchestrator';
 import { checkFlow, fieldClassesFromList } from '@idaria/orchestrator';
 
 import type { NativeToolSpec } from '@idaria/plugin-api';
@@ -194,14 +201,32 @@ const targetSummary = (g: RecipientGrant): Record<string, unknown> => ({
   ...(g.label ? { label: g.label } : {}),
 });
 
-/** May the trigger's own conversation know everything its creating turn had read? */
-export function discretionAllowsRoom(discretion: TriggerDiscretion): boolean {
+/**
+ * May the trigger's own conversation know everything its creating turn had
+ * read? `accessScopes`: the scopes the trigger's originator holds (ADR 0424
+ * §9) — the same question its firings ask, so a trigger that could never
+ * deliver is refused at creation. Absent: none.
+ */
+export function discretionAllowsRoom(discretion: TriggerDiscretion, accessScopes?: AccessScopeAllowance): boolean {
   return checkFlow(discretion.labels, {
     kind: 'people',
     contextKey: discretion.contextKey,
     readers: discretion.readers,
     fieldClasses: fieldClassesFromList(discretion.fieldClasses),
+    ...(accessScopes ? { accessScopes } : {}),
   }).allowed;
+}
+
+/** ADR 0424 §9 — the scopes the creator, as the future originator, holds now
+ *  for the scope labels of the creating turn. */
+async function originatorScopesOf(discretion: TriggerDiscretion): Promise<AccessScopeAllowance | undefined> {
+  const originator = currentOriginatorCandidate();
+  // Outside the creating turn, so the originator is asked, not that turn's readers.
+  const asked = await runWithCallAudience(
+    { kind: 'unattended', run: 'trigger', ...(originator ? { originator } : {}) },
+    () => outsideAgentTurn(() => scopeEgressFor(discretion.labels)),
+  );
+  return asked.accessScopes;
 }
 
 export function createTriggerToolHandler(name: TriggerToolName, deps: TriggerToolDeps): (input: unknown) => Promise<string> {
@@ -251,6 +276,8 @@ export function createTriggerToolHandler(name: TriggerToolName, deps: TriggerToo
       deliveryRef: turn.conversationRef,
       discretion: await turn.discretion(),
       createdBy: `agent:${turn.agentSlug} for ${turn.tenant}/${turn.userId}`,
+      // ADR 0424 §9 — the creating turn's person, from the kernel's record.
+      originator: currentOriginatorCandidate() ?? null,
       ...(turn.timezone ? { timezone: turn.timezone } : {}),
     };
     // Criterion 24 — an explicit target is one of the agent's recipient
@@ -272,7 +299,7 @@ export function createTriggerToolHandler(name: TriggerToolName, deps: TriggerToo
     // withheld on every firing; say so now instead. A trigger with a target
     // posts there: that room is checked at send time, with its readers then.
     const sends = Array.isArray(raw['actions']) && raw['actions'].some((a) => isRecord(a) && (a['type'] === 'post' || a['type'] === 'deliver'));
-    if (request === raw && sends && env.discretion && !discretionAllowsRoom(env.discretion)) {
+    if (request === raw && sends && env.discretion && !discretionAllowsRoom(env.discretion, await originatorScopesOf(env.discretion))) {
       return 'Error: (discretion) this conversation has touched information not everyone here may know, so a post or delivery from this trigger would be withheld. Set it where everyone may know what it refers to.';
     }
     const res = await deps.service.create(name as TriggerKind, request, env);

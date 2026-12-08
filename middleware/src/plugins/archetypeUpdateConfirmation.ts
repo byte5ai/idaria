@@ -125,7 +125,10 @@ export function addedDirectMessageChannels(installed: Described, next: Described
 /** ADR-0423 — tools the installed version declared `conductor_only` that the
  *  new version no longer declares so (dropped tools included: a tool of the
  *  same name the new version registers would reach agents). */
-export function removedConductorOnlyTools(installed: Described, next: Described): string[] {
+export function removedConductorOnlyTools(
+  installed: { readonly conductor_only_tools?: readonly string[] },
+  next: { readonly conductor_only_tools?: readonly string[] },
+): string[] {
   const after = new Set(next.conductor_only_tools ?? []);
   return (installed.conductor_only_tools ?? []).filter((tool) => !after.has(tool));
 }

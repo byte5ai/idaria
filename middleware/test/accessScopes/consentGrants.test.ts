@@ -112,6 +112,7 @@ interface ViewBody {
   granted: { access_scopes: Array<{ scope: string; principals: string[] }> };
   orphaned_access_scopes: Array<{ scope: string; principals: string[] }>;
   access_scopes_unreadable?: boolean;
+  access_scopes_unavailable?: boolean;
   revision: string | null;
 }
 
@@ -243,12 +244,25 @@ void describe('ADR 0424 — access scopes on the consent surface', () => {
     }
   });
 
-  void it('answers 503 without a database', async () => {
-    const h = await makeHarness({ store: null });
+  void it('says the bindings are unavailable without a database, and answers 503', async () => {
+    const withoutDatabase = Object.assign(new InMemoryAccessScopeGrantStore(), { hasDatabase: () => false });
+    for (const store of [null, withoutDatabase]) {
+      const h = await makeHarness({ store });
+      try {
+        const view = (await (await fetch(h.url)).json()) as ViewBody;
+        assert.equal(view.access_scopes_unavailable, true, 'the panel locks editing');
+        assert.equal(view.access_scopes_unreadable, undefined);
+        assert.ok(view.granted.access_scopes.every((entry) => entry.principals.length === 0), 'nothing is bound');
+        const res = await put(h, { access_scopes: { 'hr.absences': ['role:hr'] } });
+        assert.equal(res.status, 503);
+        assert.equal(((await res.json()) as { code: string }).code, 'runtime.access_scopes_unavailable');
+      } finally {
+        await h.close();
+      }
+    }
+    const h = await makeHarness();
     try {
-      const res = await put(h, { access_scopes: { 'hr.absences': ['role:hr'] } });
-      assert.equal(res.status, 503);
-      assert.equal(((await res.json()) as { code: string }).code, 'runtime.access_scopes_unavailable');
+      assert.equal(((await (await fetch(h.url)).json()) as ViewBody).access_scopes_unavailable, undefined);
     } finally {
       await h.close();
     }
