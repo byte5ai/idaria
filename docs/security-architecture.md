@@ -9113,14 +9113,21 @@ installed any more (ADR-0425). The rules that keep that text from becoming code:
 - **Re-validation at purge time.** A stored declaration is data, not code. Every purge reads it
   again through the shape reader; one that no longer passes is skipped and reported as
   `plugin_data_unreachable` (`invalid_declaration`). The same goes for a stored name that is a
-  kernel relation, a table claimed by more than one plugin (`contested`) and a column that is
+  kernel relation, a row of a version without database access (`sql_not_declared`), a table
+  claimed with person keys by more than one plugin (`contested`; `person: none` claims nothing)
+  and a column that is
   missing or has the wrong type, a key on json without a path or on an array column, a `set`
   longer than a `varchar(n)` (`set_too_long`) and a `set` a unique index cannot take
-  (`set_unique_conflict`). A stored schema other than the plugin's own (ADR-0166) is
+  (`set_unique_conflict`). A unique-index check of the plan that fails (timeout, privilege)
+  skips its table (`unique_check_failed`) instead of risking a 23505 that rolls back the whole
+  layer. A stored schema other than the plugin's own (ADR-0166) is
   `invalid_declaration`. Memory paths are re-checked as well: the first segment must be
   a tree a plugin may own (ADR-0256), and an identity value that is no plain path segment
   (`/`, `\`, `.`, `..`, control characters) is skipped.
-- **Refusals at activation.** A kernel table (`KERNEL_SQL_RELATIONS`, including the plugin-owned
+- **Refusals at activation.** `sql.tables` from a plugin that neither declares database access
+  (`permissions.sql`, ADR-0050) nor owns its database (ADR-0166) (`sql_not_declared`): the
+  kernel runs the statements under its own role, so the declaration must not reach further
+  than the plugin's own access. A kernel table (`KERNEL_SQL_RELATIONS`, including the plugin-owned
   kernel tables the kernel declares itself), a name under another plugin's `plg_` prefix —
   also a longer prefix that starts with the plugin's own (`plg_acme_tool_x_…` is
   `@acme/tool-x`'s, not `@acme/tool`'s; at plan time `contested`) — a
@@ -9149,9 +9156,12 @@ installed any more (ADR-0425). The rules that keep that text from becoming code:
 **Residual risks (accepted in ADR-0426).**
 
 1. A manifest can name a table outside every `plg_` prefix that is not its own. The purge then
-   deletes or anonymises the purged person's rows there. Kernel relations and tables with other
-   evidence are refused or `contested`; plugin code already holds the pool (ADR-0411), so the
-   declaration adds no power, only a path through the purge.
+   deletes or anonymises the purged person's rows there, under the kernel's role. Only a
+   plugin that declares database access (`permissions.sql`) or owns its database may declare
+   tables (`sql_not_declared` otherwise); such a plugin already reaches those tables with its
+   own SQL access (ADR-0411), so the declaration gives it no table it could not already write,
+   only a path through the purge. Kernel relations and tables with other evidence are refused
+   or `contested`.
 2. A table a plugin creates at runtime outside its prefix is unattributed until the plugin
    declares it. A plugin that declares nothing is only named in the preview
    (`plugin_data_undeclared`), its data is not reached. Until K5 reads ADR-0425's migration
