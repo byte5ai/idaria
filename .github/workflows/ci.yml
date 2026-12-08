@@ -719,7 +719,12 @@ jobs:
           # a62ef8ad; earlier runs 962, 962, 957) after the Sweep 5 merges.
           # 969 → 974: +5 directoryPeopleService.pg.test.ts (ADR 0416,
           # facade + daily bound in migration 0142)
-          PG_TEST_FLOOR: '974'
+          # 974 → 978: +4 pluginPersonDataPurge.pg.test.ts (ADR 0426,
+          # declarations in migration 0149 and the purge's plugin layer)
+          # 978 → 983: ADR 0426 review — +3 pluginPersonDataPurge.pg.test.ts
+          # (refused shapes, failed count, busy lock), +2
+          # pluginPersonDataArchetype.pg.test.ts (own schema, non-superuser kernel)
+          PG_TEST_FLOOR: '983'
         run: |
           set -euo pipefail
           shopt -s nullglob

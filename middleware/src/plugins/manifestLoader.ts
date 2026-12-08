@@ -42,6 +42,7 @@ import { parseDirectMessagesDeclaration } from '../channels/operatorDirectSend/p
 import { parseTurnUploadsDeclaration } from '../turnUploads/declaration.js';
 import { isDeclarableMemoryTree } from '../platform/memoryTrees.js';
 import { parseSqlPermission } from '../platform/pluginSqlGrants.js';
+import { readPersonDataSummary } from '../platform/pluginPersonData.js';
 import { readArchetypeManifest, type ArchetypeManifestDescriptor } from './archetypeManifest.js';
 import { readMcpDependencies, readSetupCatalogId } from './mcpDependencies.js';
 import { readAgentTemplates, type AgentTemplate } from './agentTemplateManifest.js';
@@ -1204,6 +1205,12 @@ export function extractPermissions(
     // `turnUploads@1`. A declaration: assigning the plugin to an agent is the
     // consent. Malformed = dropped with a warning (the plugin reads nothing).
     turn_uploads: parseTurnUploadsDeclaration(permissions?.['turn_uploads'], pluginId),
+    // ADR 0426 — the tables and memory files a user purge reaches. Read for
+    // shape here and kept with its issues: unlike the blocks above, a
+    // malformed declaration is not dropped but fails the activation
+    // (`pluginPersonData.ts`), because a dropped one would leave the person's
+    // data behind with nobody told.
+    ...readPersonDataSummary(permissions),
   };
 }
 

@@ -21,6 +21,7 @@ import type { ToolPIIField } from './piiAnnotation.js';
 import type { WriteCapability } from './writeCapabilities.js';
 import type { NativeToolOutput } from './nativeToolResult.js';
 import type { AccessScopesAccessor } from './accessScopes.js';
+import type { SqlTableDeclaration } from './personData.js';
 
 import type {
   EntityCapturedTurnsHit,
@@ -2781,6 +2782,14 @@ export interface SqlPermission {
    * kernels, where it does the work instead.
    */
   readonly handoff?: string;
+  /**
+   * ADR 0426 (plugin-api 1.137.0) — every table the plugin owns, with the
+   * columns that hold a person key and what a user purge does to a matching
+   * row. Shape and reader: {@link SqlTableDeclaration},
+   * `parseSqlTablesDeclaration`. A kernel before 1.137.0 ignores the key; this
+   * one refuses to activate a plugin whose declaration is malformed.
+   */
+  readonly tables?: readonly SqlTableDeclaration[];
 }
 
 /** What one `runMigrations` pass did. Returned rather than logged so a plugin

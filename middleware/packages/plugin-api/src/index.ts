@@ -270,3 +270,8 @@ export * from './workflowActionResult.js';
 export * from './accessScopes.js';
 // ADR-0423 — a capability the kernel runs only as a Conductor action step.
 export * from './conductorOnly.js';
+
+// ADR 0426 — the user purge reaches plugin data: a plugin declares its tables
+// and person keys (`permissions.sql.tables`) and its per-person memory files
+// (`permissions.memory.person_paths`); the kernel stores and executes them.
+export * from './personData.js';

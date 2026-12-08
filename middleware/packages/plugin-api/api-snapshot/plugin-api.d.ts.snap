@@ -1525,6 +1525,7 @@ export * from './turnContext.js';
 export * from './workflowActionResult.js';
 export * from './accessScopes.js';
 export * from './conductorOnly.js';
+export * from './personData.js';
 
 // ===== knowledgeGraph.d.ts =====
 import type { EntityRef } from './entityRef.js';
@@ -2819,6 +2820,81 @@ extract(input: PalaiaExcerptExtractInput): Promise<PalaiaExcerpt | undefined>;
 export declare const PALAIA_EXCERPT_SERVICE_NAME = "palaiaExcerpt";
 export declare const PALAIA_EXCERPT_CAPABILITY = "palaiaExcerpt@1";
 
+// ===== personData.d.ts =====
+export declare const PERSON_IDENTITY_FORMS: readonly ["idaria_user_id", "account_id", "channel_identity", "channel_user_id", "aad_object_id", "principal", "routing_principal", "email"];
+export type PersonIdentityForm = (typeof PERSON_IDENTITY_FORMS)[number];
+export declare const PERSON_DATA_IDENTIFIER_PATTERN: RegExp;
+export declare const PERSON_DATA_CHANNEL_PATTERN: RegExp;
+export declare const PERSON_DATA_MAX_TABLES = 128;
+export declare const PERSON_DATA_MAX_KEYS = 16;
+export declare const PERSON_DATA_MAX_JSON_PATH = 8;
+export declare const PERSON_DATA_JSON_SEGMENT_MAX_LENGTH = 128;
+export declare const PERSON_DATA_JSON_ARRAY_STEP = "*";
+export declare const PERSON_DATA_SET_VALUE_MAX_LENGTH = 200;
+export declare const PERSON_PATHS_MAX = 32;
+export declare const PERSON_PATH_MAX_LENGTH = 256;
+export interface PersonKeyDeclaration {
+readonly column: string;
+readonly json_path?: readonly string[];
+readonly form: PersonIdentityForm;
+readonly channel?: string;
+}
+export type PersonColumnReplacement = null | {
+readonly value: string;
+} | 'pseudonym';
+export interface PersonRowDeclaration {
+readonly keys: readonly PersonKeyDeclaration[];
+readonly action: 'delete' | 'anonymize';
+readonly set?: Readonly<Record<string, PersonColumnReplacement>>;
+readonly free_text?: readonly string[];
+}
+export interface SqlTableDeclaration {
+readonly name: string;
+readonly person: PersonRowDeclaration | 'none';
+}
+export interface MemoryPermission {
+readonly reads?: readonly string[];
+readonly writes?: readonly string[];
+readonly trees?: readonly string[];
+readonly person_paths?: readonly string[];
+}
+export type PersonDataDeclarationProblem =
+'not_a_list'
+| 'too_many'
+| 'not_an_entry'
+| 'invalid_name'
+| 'duplicate_name'
+| 'invalid_person'
+| 'invalid_keys'
+| 'invalid_column'
+| 'invalid_json_path'
+| 'invalid_form'
+| 'invalid_channel'
+| 'invalid_action'
+| 'invalid_set'
+| 'set_with_delete'
+| 'key_column_not_set'
+| 'json_key_pseudonym'
+| 'invalid_free_text'
+| 'invalid_person_path';
+export interface PersonDataDeclarationIssue {
+readonly at: string;
+readonly problem: PersonDataDeclarationProblem;
+}
+export interface ParsedSqlTables {
+readonly tables: readonly SqlTableDeclaration[];
+readonly issues: readonly PersonDataDeclarationIssue[];
+}
+export interface ParsedPersonPaths {
+readonly paths: readonly string[];
+readonly issues: readonly PersonDataDeclarationIssue[];
+}
+export declare function isPersonIdentityForm(value: unknown): value is PersonIdentityForm;
+export declare function parseSqlTablesDeclaration(raw: unknown): ParsedSqlTables;
+export declare const PERSON_PATH_PLACEHOLDER_PATTERN: RegExp;
+export declare function personPathForm(template: string): PersonIdentityForm | undefined;
+export declare function parsePersonPathsDeclaration(raw: unknown): ParsedPersonPaths;
+
 // ===== piiAnnotation.d.ts =====
 export type PIIFieldType = 'PERSON' | 'EMAIL' | 'PHONE' | 'IBAN' | 'CARD' | 'ADDRESS' | 'ORG' | 'APIKEY';
 export interface ToolPIIField {
@@ -2843,6 +2919,7 @@ import type { ToolPIIField } from './piiAnnotation.js';
 import type { WriteCapability } from './writeCapabilities.js';
 import type { NativeToolOutput } from './nativeToolResult.js';
 import type { AccessScopesAccessor } from './accessScopes.js';
+import type { SqlTableDeclaration } from './personData.js';
 import type { EntityCapturedTurnsHit, EntityCapturedTurnsOptions, EntityIngest, EntityIngestResult, FactIngest, FactIngestResult, GraphNode, GraphStats, SearchTurnsOptions, TurnSearchHit } from './knowledgeGraph.js';
 export interface PluginContext {
 readonly agentId: string;
@@ -3355,6 +3432,7 @@ export interface SqlPermission {
 readonly migrations?: string;
 readonly ledger: string;
 readonly handoff?: string;
+readonly tables?: readonly SqlTableDeclaration[];
 }
 export interface MigrationReport {
 readonly applied: readonly string[];
