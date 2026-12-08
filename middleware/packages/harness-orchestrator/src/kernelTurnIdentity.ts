@@ -115,9 +115,15 @@ export function scopeWithIdentity(
   for (const field of TURN_IDENTITY_FIELDS) delete copy[field];
   // `mcpUnattended` restricts (ADR-0206): a scope may add it, nothing lifts it.
   const unattended = base?.mcpUnattended === true || identity?.mcpUnattended === true;
+  // Only the scope's identity fields: the kernel record also holds what a
+  // scope must not carry (ADR-0416 `directoryPersonKey`).
+  const fields: Record<string, unknown> = {};
+  for (const field of TURN_IDENTITY_FIELDS) {
+    if (identity?.[field] !== undefined) fields[field] = identity[field];
+  }
   return {
     ...(copy as unknown as TurnContextValue),
-    ...(identity ?? {}),
+    ...(fields as Partial<TurnContextValue>),
     ...(unattended ? { mcpUnattended: true } : {}),
   };
 }

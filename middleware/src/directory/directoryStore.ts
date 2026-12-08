@@ -201,6 +201,26 @@ export class DirectoryStore {
     return res.rows[0] ? toPerson(res.rows[0]) : null;
   }
 
+  /**
+   * ADR-0416 — every person of the given tenants (active or deprovisioned)
+   * whose mail or UPN is one of `addresses`. `addresses` must already be
+   * trimmed and lowercased; the comparison lowercases the stored value.
+   */
+  async findByAddresses(
+    source: DirectorySourceKind,
+    tenantIds: readonly string[],
+    addresses: readonly string[],
+  ): Promise<DirectoryPerson[]> {
+    if (tenantIds.length === 0 || addresses.length === 0) return [];
+    const res = await this.pool.query<PersonRow>(
+      `SELECT ${PERSON_COLUMNS} FROM directory_people
+        WHERE source = $1 AND LOWER(tenant_id) = ANY($2::text[])
+          AND (LOWER(mail) = ANY($3::text[]) OR LOWER(upn) = ANY($3::text[]))`,
+      [source, tenantIds.map((t) => t.toLowerCase()), [...addresses]],
+    );
+    return res.rows.map(toPerson);
+  }
+
   /** Active people of a tenant that the full read `runId` did not contain. */
   async listUnseenActive(source: DirectorySourceKind, tenantId: string, runId: string): Promise<DirectoryPerson[]> {
     const res = await this.pool.query<PersonRow>(
