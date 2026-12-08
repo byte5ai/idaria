@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
+import { readOnlyTurnContext, TURN_CONTEXT_SERVICE } from './readOnlyTurnContext.js';
 import { scopeOperatorAuthToPlugin } from '../auth/operatorAuthAccessor.js';
 
 import {
@@ -66,7 +67,7 @@ import {
   GraphServiceRefusedError,
 } from '@idaria/plugin-api';
 import type { Pool } from 'pg';
-import type { DomainTool } from '@idaria/orchestrator';
+import type { DiscretionPort, DomainTool } from '@idaria/orchestrator';
 import {
   MEMORY_TOOL_NAME,
   kernelTurnIdentity,
@@ -104,8 +105,9 @@ import { createLlmProviderFromNeutral } from './anthropicLlmProvider.js';
 import { pluginLlmUsageSource, recordPluginLlmUsage } from './pluginLlmUsage.js';
 import { shieldPluginLlmCall } from './pluginLlmPrivacy.js';
 import { builtinClassDefault } from './builtinLlmProviders.js';
-import type { NativeToolRegistry } from '@idaria/orchestrator';
-import { declaredRegistrationScope, refuseUnenforcedAccessScope } from './accessScopeRegistration.js';
+import { guardScopeLabelsAtTool, type NativeToolRegistry } from '@idaria/orchestrator';
+import { declaredRegistrationScope } from './accessScopeRegistration.js';
+import { accessScopesFacadeFor } from '../accessScopes/facade.js';
 import type { PluginRouteRegistry } from './pluginRouteRegistry.js';
 import type { NotificationRouter } from './notificationRouter.js';
 import type { UiRouteCatalog } from './uiRouteCatalog.js';
@@ -134,6 +136,9 @@ import {
   entityWriteGuard,
   boundedTurnReads,
   holdsRawGraphServices,
+  labelledPluginMemory,
+  refusesLabelledReadsOutsideTurn,
+  type PluginMemoryLabels,
 } from './boundedGraphServices.js';
 import type { ServiceRegistry } from './serviceRegistry.js';
 import {
@@ -345,6 +350,12 @@ export function createPluginContext(
   // Mirror the manifestLoader's regex-valid fallback so PLUGIN_DOMAIN_REGEX
   // holds for every PluginContext we hand out.
   const catalogEntry = catalog.get(agentId);
+  // #2637 — how this plugin's memory files are labelled: the kernel's label
+  // store (bundled-only in the registry) and the outside-a-turn policy.
+  const memoryLabels = (): PluginMemoryLabels | undefined => {
+    const port = serviceRegistry.get<DiscretionPort>('discretion');
+    return port ? { port, refuseOutsideTurn: refusesLabelledReadsOutsideTurn(catalogEntry?.origin) } : undefined;
+  };
   let domain: string;
   if (catalogEntry?.plugin.domain) {
     domain = catalogEntry.plugin.domain;
@@ -448,6 +459,19 @@ export function createPluginContext(
         found !== undefined && catalogEntry?.plugin.kind === 'channel' && isInboundProcessingService(name)
           ? inboundProcessing(name, found, agentId)
           : found;
+      // ADR 0424 — only a channel opens a turn's outer scope; any other
+      // installed plugin reads the turn and never runs work in one it made.
+      // `kind` is the manifest's own statement (ADR-0411 trusts it); a bundled
+      // module is one by its origin, not by its id, so an upload that shadows
+      // a bundled id is judged as an upload.
+      if (
+        resolved !== undefined &&
+        name === TURN_CONTEXT_SERVICE &&
+        catalogEntry?.plugin.kind !== 'channel' &&
+        catalogEntry?.origin !== 'bundled'
+      ) {
+        return readOnlyTurnContext(resolved as object) as T;
+      }
       // Epic #470 C7 / G4 — a pool-shaped capability is BORROWED, not handed
       // over. Passing the raw `pg.Pool` would mean one `.end()` in one plugin
       // tears down the connection pool core writes user data through. Applied
@@ -465,6 +489,9 @@ export function createPluginContext(
       // outside a turn, no private memory tree. Only the providers and the
       // modules that implement the boundary hold the raw services.
       // A provider reading back its own registration holds the object anyway.
+      // #2637 — `memoryStore@1` files keep the turn's discretion labels; the
+      // kernel's label store comes from the registry, where only a bundled
+      // module may read or wrap it (`BUNDLED_ONLY_SERVICE_NAMES`).
       const holdsRaw = rawGraphServices || serviceRegistry.providedBy(agentId, name);
       return resolved !== undefined && !holdsRaw
         ? boundGraphService(
@@ -473,6 +500,7 @@ export function createPluginContext(
             agentId,
             extractEntitySystems(agentId, catalog),
             catalogEntry?.plugin.permissions_summary.memory_trees ?? [],
+            name === 'memoryStore' ? memoryLabels() : undefined,
           )
         : resolved;
     },
@@ -556,10 +584,15 @@ export function createPluginContext(
   // — the active Agent slug is resolved from the turn context at call time, so
   // the same plugin invoked under two Agents writes to two disjoint trees.
   // Plugins cannot see each other's — or another orchestrator's — memory.
-  const memoryStoreService = serviceRegistry.get<MemoryStore>(
+  // #2637 — what the plugin writes there keeps the turn's discretion labels,
+  // and what it reads adds them to the turn, as for `memoryStore@1`.
+  const rawMemoryStore = serviceRegistry.get<MemoryStore>(
     'memoryStore',
     serviceCaller,
   );
+  const memoryStoreService = rawMemoryStore
+    ? labelledPluginMemory(rawMemoryStore, agentId, memoryLabels())
+    : undefined;
   const memory: MemoryAccessor | undefined =
     memoryStoreService && memoryDeclared(agentId, catalog)
       ? createMemoryAccessor({
@@ -757,6 +790,12 @@ export function createPluginContext(
       ? createNetAccessor({ agentId, allowed: tcpTargets })
       : undefined;
 
+  // ADR 0424 — the access scopes the installed manifest declares, read once
+  // like the public paths above.
+  const declaredAccessScopeIds: readonly string[] = (
+    catalog.get(agentId)?.plugin.permissions_summary?.access_scopes ?? []
+  ).map((scope) => scope.id);
+
   // ADR-0393 — what `tools.invoke` may run. The manifest facts are read once,
   // from the catalogue entry of the INSTALLED plugin: a changed manifest
   // reaches a plugin only through a new activation, and nothing the plugin
@@ -793,8 +832,9 @@ export function createPluginContext(
   const tools: ToolsAccessor = {
     register(spec, handler, options) {
       assertMayRegisterToolName(agentId, spec.name, bundled, 'register');
-      // ADR 0424 — never run a tool unchecked that asked for a scope.
-      refuseUnenforcedAccessScope(agentId, 'tool', spec.name, options?.accessScope);
+      // ADR 0424 — a tool scope must be one the installed manifest declares;
+      // the registry stores the checking wrapper, never this handler itself.
+      const accessScope = declaredRegistrationScope(agentId, 'tool', spec.name, options?.accessScope, declaredAccessScopeIds);
       // OB-77 — domain priority: spec-level override (rare, plugins
       // contributing tools across domains) > manifest-level (`ctx.domain`).
       // Always defined here because `domain` is non-optional on PluginContext.
@@ -840,6 +880,7 @@ export function createPluginContext(
         ...(options?.isAvailable !== undefined
           ? { isAvailable: options.isAvailable }
           : {}),
+        ...(accessScope !== undefined ? { accessScope } : {}),
         // ADR-0423 — stamped from the manifest, on both registration calls.
         ...conductorOnlyFlag(spec.name),
       });
@@ -858,8 +899,8 @@ export function createPluginContext(
       // call `nativeToolRegistry.registerHandler()` directly without an
       // agentId), so this only ever attaches a real plugin's own id.
       assertMayRegisterToolName(agentId, name, bundled, 'registerHandler');
-      // ADR 0424 — same refusal as `register()` above.
-      refuseUnenforcedAccessScope(agentId, 'tool', name, options?.accessScope);
+      // ADR 0424 — same rule as `register()` above.
+      const accessScope = declaredRegistrationScope(agentId, 'tool', name, options?.accessScope, declaredAccessScopeIds);
       return opts.nativeToolRegistry.registerHandler(name, {
         handler,
         agentId,
@@ -890,6 +931,7 @@ export function createPluginContext(
         ...(options?.isAvailable !== undefined
           ? { isAvailable: options.isAvailable }
           : {}),
+        ...(accessScope !== undefined ? { accessScope } : {}),
         // ADR-0423 — stamped from the manifest, on both registration calls.
         ...conductorOnlyFlag(name),
       });
@@ -957,6 +999,17 @@ export function createPluginContext(
             })
           : undefined;
       const via = toolInvokeGate.assertCovered(name, entry, options?.agentId, operatorKernelCapabilities);
+      // ADR 0424 §10 — a scope label in the running turn makes this call an
+      // egress like the model's own tool call: it passes only back into a tool
+      // of the declaring plugin registered with that same scope.
+      const scopeRefusal = entry.agentId
+        ? await guardScopeLabelsAtTool(serviceRegistry.get<DiscretionPort>('discretion'), name, {
+            system: entry.agentId,
+            effect: 'unknown',
+            ...(entry.accessScope !== undefined ? { scope: `scope:${entry.agentId}:${entry.accessScope}` } : {}),
+          })
+        : undefined;
+      if (scopeRefusal !== undefined) throw new ToolInvokePermissionError(scopeRefusal);
       const handler = entry.handler;
       // S3c — the caller gets the model-facing text of a structured result.
       // #2507 / ADR-0409 — the handler runs for the agent the decision ran it
@@ -979,11 +1032,6 @@ export function createPluginContext(
   // disagree about what was declared.
   const declaredPublicPaths: readonly string[] =
     catalog.get(agentId)?.plugin.permissions_summary?.public_paths ?? [];
-  // ADR 0424 — the access scopes the installed manifest declares, read once
-  // like the public paths above.
-  const declaredAccessScopeIds: readonly string[] = (
-    catalog.get(agentId)?.plugin.permissions_summary?.access_scopes ?? []
-  ).map((scope) => scope.id);
 
   // Routes accessor: append to the kernel's route queue. The kernel mounts
   // after all plugins have activated.
@@ -1352,6 +1400,7 @@ export function createPluginContext(
         })
       : undefined;
 
+  const accessScopes = accessScopesFacadeFor(agentId);
   return {
     agentId,
     domain,
@@ -1380,6 +1429,9 @@ export function createPluginContext(
     ...(opts.operatorAuth
       ? { operatorAuth: scopeOperatorAuthToPlugin(opts.operatorAuth, agentId) }
       : {}),
+    // ADR 0424 — present iff this kernel enforces scopes and the plugin
+    // declares one: the one feature test.
+    ...(accessScopes ? { accessScopes } : {}),
     status,
     log,
   };

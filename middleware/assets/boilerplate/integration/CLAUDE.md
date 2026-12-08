@@ -479,12 +479,10 @@ ohne Scope `403 access.scope_required`; der Handler liest den Aufrufer aus
 Administratoren halten jeden Scope; auf einer `'session'`-Route schränkt ein
 Scope deshalb heute nichts ein, auf einem Teams-Tab schon. **Ein
 Feature-Test:** eine Route mit Scope nur registrieren, wenn `ctx.accessScopes`
-vorhanden ist. Dieser Kernel prüft Routen-Scopes schon, veröffentlicht
-`ctx.accessScopes` aber erst mit der Prüfung der Tool-Scopes; bis dahin
-registriert ein Plugin, das dem Test folgt, keine Scope-Route und liefert eine
-Seite mit Daten, die nicht jedes Tenant-Mitglied sehen darf, nicht als
-Teams-Tab aus. `compat.core` auf `>=1.126.0`: ein Kernel ohne die Prüfung
-lehnt die Registrierung ab, die Aktivierung scheitert sichtbar.
+vorhanden ist (Kernel mit plugin-api ab 1.135.0); sonst keine Seite mit Daten,
+die nicht jedes Tenant-Mitglied sehen darf, als Teams-Tab ausliefern.
+`compat.core` auf `>=1.135.0`: ein Kernel von 1.126.0 bis 1.134.x lehnt die
+Registrierung ab, die Aktivierung scheitert sichtbar.
 
 > **Richtung der Prüfung:** Das **registrierte Prefix** muss **innerhalb** eines
 > deklarierten Pfads liegen — nicht umgekehrt. `public_paths:
@@ -693,7 +691,13 @@ fine — `ctx.services.get(...)` mehrfach pro `activate()` ist OK.
 > die darf es lesen und ändern. Das erste Plugin, das einen deklarierten Baum
 > benutzt, besitzt ihn; jedes andere bekommt `MemoryPathError`. Private
 > Bäume (`orchestrators`, `agents`, `contexts`, `sessions`, `chat-sessions`,
-> `ui-prefs`), `core` und `_*`-Namen sind nicht deklarierbar.
+> `ui-prefs`), `core` und `_*`-Namen sind nicht deklarierbar. Eine Datei,
+> die das Plugin in einem Turn schreibt (auch über `ctx.memory`), behält die
+> Diskretions-Labels des Turns; ein Turn, der sie liest, trägt sie (#2637).
+> Außerhalb eines Turns (Job, `/p/`-Route, `activate`) wirft das Lesen einer
+> gelabelten Datei `MemoryPathError` (Code `memory.labelled_outside_turn`,
+> ADR 0436): Zustand, den das Plugin außerhalb von Turns braucht, nicht in
+> Turns schreiben, oder den Fehler abfangen.
 >
 > **`directoryPeople@1` (ADR-0416)**: Mail-Adressen aus dem angebundenen
 > System gegen das Entra-Verzeichnis bestätigen. Manifest:
@@ -709,6 +713,21 @@ fine — `ctx.services.get(...)` mehrfach pro `activate()` ist OK.
 > (Sync gescheitert, z. B. Zustimmung entzogen), kann eine ausgeschiedene Person noch
 > `resolved` sein — vor einem Versand in den Bericht damit. Den Absender eines Turns liefert
 > `currentTurnPerson()`; nie aus `callerUserRef` oder Modell-Eingaben ableiten.
+>
+> **`turnUploads@1` (ADR-0415)**: die Bytes einer Datei, die eine Person dem
+> Agenten gerade geschickt hat (Beleg, unterschriebenes Formular), an das
+> angebundene System weitergeben. Manifest: `optional_requires: [turnUploads@^1]`
+> **und** `permissions.turn_uploads: { media_types: [application/pdf, image/jpeg], max_bytes: 10485760 }`
+> (ohne die zweite Zeile: `not_declared`). Lesbar nur im offenen Turn, der einer
+> Person in einem Kanal antwortet, nur deren Dateien dieser Unterhaltung, die mit
+> dieser Nachricht kamen oder auf eine Nachricht dieses Plugins antworteten.
+> **Review-Regel:** Die Bytes gehen nur in den eigenen Aufruf nach außen — nie
+> in ein Tool-Ergebnis (weder base64 noch extrahierter Text), nie in
+> `ctx.memory`, Wissensgraph, Laufkontext oder Log; auch keine Upload-URL des
+> Zielsystems. Datei mit SHA-256, Name und Größe benennen. Nach erfolgreicher
+> Übergabe `release(uploadId, 'delivered')`. Ohne Freigabe endet die Kopie 14 Tage
+> nach dem ersten Lesen. Schreiben ohne Rückfrage (Ausnahme von ADR-0005) nur
+> unter den fünf Bedingungen von ADR-0415, nie in Gruppenunterhaltungen.
 >
 > **`graphPool` (ADR-0255)**: Der geliehene Pool (nur mit `permissions.sql`
 > und Operator-Grant) gilt für die eigenen Tabellen. Ein Statement, das eine

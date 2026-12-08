@@ -1,3 +1,4 @@
+import type { CallAudience } from './callAudience.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { NativeToolCallContext } from '@idaria/plugin-api';
 import type { LlmProvider } from '@idaria/llm-provider';
@@ -563,6 +564,11 @@ interface AgentTurnState {
    * binding set them ({@link publishAgentTurnGraphRead}). Unset until then.
    */
   graphRead?: AgentTurnGraphRead;
+  /**
+   * ADR 0424 — whom the turn's tool calls are for (`callAudience.ts`). Set at
+   * turn open, or once by {@link publishAgentTurnAccess}; never replaced.
+   */
+  access?: CallAudience;
   /** #2578 — the turn's id and tool call context, as the kernel stated them at turn start. */
   readonly record: AgentTurnRecord | undefined;
 }
@@ -665,6 +671,38 @@ export interface AgentTurnIdentity {
    * `directoryPeople@1.currentTurnPerson()` answers from it.
    */
   readonly directoryPersonKey?: string;
+  /**
+   * ADR-0415 — set only for a turn that answers a message a person sent in a
+   * channel ({@link UploadTurnFacts}). Kernel record only, like
+   * {@link directoryPersonKey}: `turnUploads@1` and the binding of the turn's
+   * uploads read it, never the plugin-visible scope.
+   */
+  readonly uploadTurn?: UploadTurnFacts;
+}
+
+/**
+ * ADR-0415 — what the kernel knows about a turn that answers a person in a
+ * channel: the conversation, who wrote, and the message. The binding of an
+ * upload records the sender and the turn from here, and `turnUploads@1`
+ * compares them with the turn a plugin's call runs in.
+ */
+export interface UploadTurnFacts {
+  /** The turn's raw session scope (its conversation, ADR-0178). */
+  readonly sessionScope: string;
+  /** Conversation principal of the person the turn answers (ADR-0032). */
+  readonly senderPrincipal: string;
+  /** Opaque per-turn key: an upload bound with it came with this turn's message. */
+  readonly turnKey: string;
+  /** Platform id of the message the turn answers, when the channel stated it. */
+  readonly messageId?: string;
+  /** Platform id the turn's message replied to, when the channel stated it. */
+  readonly replyToMessageId?: string;
+  /**
+   * The channel-native conversation id (`TurnOrigin.channelConversationId`).
+   * Message ids are unique per conversation only, so a reply is bound to a
+   * sent message by both.
+   */
+  readonly channelConversationId?: string;
 }
 
 /** The identity fields of a turn scope, the ones {@link AgentTurnIdentity} answers. */
@@ -693,6 +731,27 @@ export function freezeAgentTurnIdentity(identity: AgentTurnIdentity): AgentTurnI
   if (typeof identity.directoryPersonKey === 'string' && identity.directoryPersonKey !== '') {
     copy.directoryPersonKey = identity.directoryPersonKey;
   }
+  // ADR-0415 — likewise kernel record only; copied field by field and frozen.
+  const upload = identity.uploadTurn;
+  if (
+    upload !== undefined &&
+    typeof upload.sessionScope === 'string' && upload.sessionScope !== '' &&
+    typeof upload.senderPrincipal === 'string' && upload.senderPrincipal !== '' &&
+    typeof upload.turnKey === 'string' && upload.turnKey !== ''
+  ) {
+    copy.uploadTurn = Object.freeze({
+      sessionScope: upload.sessionScope,
+      senderPrincipal: upload.senderPrincipal,
+      turnKey: upload.turnKey,
+      ...(typeof upload.messageId === 'string' && upload.messageId !== '' ? { messageId: upload.messageId } : {}),
+      ...(typeof upload.replyToMessageId === 'string' && upload.replyToMessageId !== ''
+        ? { replyToMessageId: upload.replyToMessageId }
+        : {}),
+      ...(typeof upload.channelConversationId === 'string' && upload.channelConversationId !== ''
+        ? { channelConversationId: upload.channelConversationId }
+        : {}),
+    });
+  }
   return Object.freeze(copy) as unknown as AgentTurnIdentity;
 }
 
@@ -715,12 +774,14 @@ export function openAgentTurn(
   grants: AgentTurnGrants,
   identity?: AgentTurnIdentity,
   record?: AgentTurnRecord,
+  access?: CallAudience,
 ): AgentTurn {
   const state: AgentTurnState = {
     grants,
     identity: identity !== undefined ? freezeAgentTurnIdentity(identity) : undefined,
     record: record !== undefined ? freezeAgentTurnRecord(record) : undefined,
     active: true,
+    ...(access !== undefined ? { access } : {}),
   };
   return {
     run: (fn) => agentTurnStorage.run(state, fn),
@@ -737,6 +798,24 @@ export function openAgentTurn(
  */
 export function outsideAgentTurn<T>(fn: () => T): T {
   return agentTurnStorage.run(null, fn);
+}
+
+/**
+ * ADR 0424 — records whom the tool calls of `owner`'s running turn are for,
+ * when the turn was opened without it (the subscription-CLI backend opens the
+ * turn before it computes the room). Kernel code only. The first record
+ * stays: a later call cannot replace it.
+ */
+export function publishAgentTurnAccess(owner: AgentTurnGrants, access: CallAudience): void {
+  const state = agentTurnStorage.getStore();
+  if (state === undefined || state === null || state.grants !== owner || state.access !== undefined) return;
+  state.access = access;
+}
+
+/** ADR 0424 — whom the running agent turn's tool calls are for, if recorded. */
+export function currentAgentTurnAccess(): CallAudience | undefined {
+  const state = agentTurnStorage.getStore();
+  return state?.active === true ? state.access : undefined;
 }
 
 /** The grant check and identity of the agent whose running turn the current call is in. */

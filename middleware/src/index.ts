@@ -30,7 +30,13 @@ import { config, registrySeedFromEnv } from './config.js';
 import { LLM_SETUP_HINT } from './llmSetupHint.js';
 import { attachmentStoreHealth, selectAttachmentStore } from './platform/attachmentStore.js';
 import type { MemoryStore } from '@idaria/plugin-api';
-import type { AttachmentBindingStore } from '@idaria/orchestrator';
+import type { AttachmentBindingStore, AttachmentStoreUrls } from '@idaria/orchestrator';
+import {
+  ATTACHMENT_KEY_CHECK_SERVICE,
+  ATTACHMENT_STORE_URLS_SERVICE,
+  createAttachmentKeyCheck,
+  ownStoreUrlMatcher,
+} from '@idaria/orchestrator';
 import { liveTurns } from '@idaria/orchestrator';
 import { routineOrchestratorOf } from './plugins/routines/routineOrchestrator.js';
 import { ADMIN_TOKEN_PATH, mountAdminTokenSurface } from './routes/adminTokenMount.js';
@@ -43,6 +49,7 @@ import { hasSqlData } from './platform/pluginDataInventory.js';
 import type { ObjectDeleter } from './platform/pluginDataPurge.js';
 import { createMemoryOwnerlessRouter } from './routes/memoryOwnerless.js';
 import { runDurableRulesSync } from './services/durableRulesSync.js';
+import { urlNamesInternalHost } from './services/ssrfGuard.js';
 import {
   createGeneratedObjectsRegistry,
   InMemoryGeneratedObjectStore,
@@ -183,6 +190,7 @@ import {
   BASE_MODULE_TOOL_NAMES,
   emitterOf,
   setPrincipalRoles,
+  setToolAccessAuthority,
   setRoleMembership,
   setRoomAccess,
   setTeamRoomAccess,
@@ -650,12 +658,27 @@ import { createAccessScopeResolver, listHeldScopes, type RoleMembershipReader } 
 import { createAdminUseRecorder } from './accessScopes/adminUseRecorder.js';
 import { sessionCallerPerson, type AccessScopeIdentityDeps } from './accessScopes/callerIdentity.js';
 import { createRouteAccess, type RouteAccess } from './accessScopes/routeAccess.js';
+import { createToolAccessAuthority } from './accessScopes/toolAuthority.js';
+import { installAccessScopeAnswers } from './accessScopes/facade.js';
+import { createScopeConversationReaders } from './accessScopes/conversationReaders.js';
 import { createLazyAccessScopeGrantStore } from './accessScopes/accessScopeGrantStore.js';
 import { createLazyPublicPathGrantStore } from './platform/publicPathGrantStore.js';
 import { createLazyKernelCapabilityGrantStore } from './platform/pluginKernelCapabilityGrantStore.js';
 import { createLazyDirectMessageGrantStore } from './channels/operatorDirectSend/grantStore.js';
 import { createLazySendLogStore } from './channels/operatorDirectSend/sendLog.js';
-import type { DirectSendsPurge } from './services/memoryPurgeUser.js';
+import type { DirectSendsPurge, TurnUploadsPurge } from './services/memoryPurgeUser.js';
+import {
+  countTurnUploadsOfUser,
+  publishTurnUploadsService,
+  purgeTurnUploadsOfUser,
+  cachedTurnUploadSettings,
+  readTurnUploadSettings,
+  reserveTurnUploadsName,
+  startTurnUploadSweep,
+  type TurnUploadsOfUserInput,
+} from './turnUploads/wiring.js';
+import { PostgresTurnUploadStore, type TurnUploadStore } from './turnUploads/store.js';
+import type { TurnUploadSettings } from './turnUploads/service.js';
 import {
   publishOperatorDirectSendService,
   reserveOperatorDirectSendName,
@@ -920,6 +943,13 @@ async function main(): Promise<void> {
   serviceRegistry.decorateOnProvide(DIRECTORY_PEOPLE_SERVICE_NAME, (impl) => impl, { providers: [] });
   //   ADR-0420 — `operatorDirectSend@1` (published further below).
   reserveOperatorDirectSendName(serviceRegistry);
+  //   ADR-0415 — `turnUploads@1` (a wrapper would see every other plugin's
+  //   uploads; published further below).
+  reserveTurnUploadsName(serviceRegistry);
+  //   ADR-0178 — the binding check of `render_diagram` and the URLs of the
+  //   own object store (a replacement would open every upload).
+  serviceRegistry.decorateOnProvide(ATTACHMENT_KEY_CHECK_SERVICE, (impl) => impl, { providers: [] });
+  serviceRegistry.decorateOnProvide(ATTACHMENT_STORE_URLS_SERVICE, (impl) => impl, { providers: [] });
   const turnHookRegistry = new TurnHookRegistry();
   const backgroundJobRegistry = new BackgroundJobRegistry();
   const chatAgentWrapRegistry = new ChatAgentWrapRegistry<ChatAgent>();
@@ -1907,6 +1937,9 @@ async function main(): Promise<void> {
     : new InMemoryAttachmentBindingStore();
   const attachmentBindings = createLateBoundAttachmentBindingStore(() => attachmentBindingStoreRef);
   serviceRegistry.provide('attachmentBindings', attachmentBindings);
+  // ADR-0178 — the binding check `read_attachment` passes, for kernel tools
+  // that read the object store by a key a model names (`render_diagram`).
+  serviceRegistry.provide(ATTACHMENT_KEY_CHECK_SERVICE, createAttachmentKeyCheck(attachmentBindings));
   // ADR-0187 (#1986) — generated files recorded under the turn's person and
   // chat (migration 0119), released with chat deletion and memory purges.
   // Provided before plugins activate (Office and Diagrams read it then); the
@@ -3171,6 +3204,16 @@ async function main(): Promise<void> {
     }
   }
   console.log(attachmentStore.message);
+  // ADR-0178 / ADR-0415 — the URLs of the instance's own object store. The
+  // orchestrator's reader refuses to fetch them by URL: an upload is read by
+  // storage key, through its conversation binding.
+  // A redirect target is also refused when it names an internal host (the
+  // SSRF predicate of C13): a channel link must not bounce the fetch inward.
+  const isOwnStoreUrl = ownStoreUrlMatcher(attachmentStore.backend === 's3' ? config.AWS_ENDPOINT_URL_S3 : undefined);
+  serviceRegistry.provide(ATTACHMENT_STORE_URLS_SERVICE, {
+    isOwnStoreUrl,
+    refusesRedirectTo: (url: string) => isOwnStoreUrl(url) || urlNamesInternalHost(url),
+  } satisfies AttachmentStoreUrls);
 
   // enrich_company tool is now contributed by the Odoo integration plugin's
   // activate() via ctx.tools.register — construction moved in phase-2.2-iii.
@@ -3278,6 +3321,31 @@ async function main(): Promise<void> {
     adminUse: createAdminUseRecorder({ audit: () => pluginAdminAudit.current }),
   });
   routeAccessRef.current = createRouteAccess({ resolver: accessScopeResolver, identity: accessScopeIdentity });
+  // ADR 0424 §11 — `ctx.accessScopes` answers from the same resolver; only a
+  // kernel that checks routes AND tools publishes it.
+  installAccessScopeAnswers(accessScopeResolver);
+  // ADR 0424 §9 — read-only key store for the owner of an API key run (the
+  // store has no lookup by id; keys are few).
+  const accessScopeKeyStore = createVerifyOnlyApiKeyStore(secretVault);
+  // ADR 0424 §8–§9 — the kernel's answers for scoped tool calls; without it
+  // the registry's check refuses every scoped tool.
+  setToolAccessAuthority(
+    createToolAccessAuthority({
+      resolver: accessScopeResolver,
+      identity: accessScopeIdentity,
+      findAccount: async (id) => {
+        const row = await linkableUsers.current?.findById(id);
+        return row ? { id: row.id, email: row.email, provider: row.provider, status: row.status } : null;
+      },
+      // A revoked or expired key originates nothing: a routine it created
+      // holds no scope from then on (ADR 0424 §9, "held now").
+      apiKeyOwner: async (keyId) => {
+        const key = (await accessScopeKeyStore.list()).find((candidate) => candidate.id === keyId);
+        return key && isApiKeyActive(key) ? key.createdBy : undefined;
+      },
+      audit: () => pluginAdminAudit.current,
+    }),
+  );
 
   await toolPluginRuntime.activateAllInstalled();
   console.log(
@@ -3442,9 +3510,18 @@ async function main(): Promise<void> {
   generatedObjectStoreRef = graphPool
     ? new PostgresGeneratedObjectStore(graphPool)
     : (generatedObjectStoreRef ?? new InMemoryGeneratedObjectStore());
+  // ADR-0415 — the two upload settings (`platform_settings`), cached a minute.
+  const turnUploadSettings = graphPool ? new PlatformSettingsStore(graphPool) : undefined;
+  const readUploadSettings: () => Promise<TurnUploadSettings> = cachedTurnUploadSettings(() =>
+    readTurnUploadSettings(turnUploadSettings, (m) => console.warn(m)),
+  );
   attachmentBindingStoreRef = graphPool
-    ? new PostgresAttachmentBindingStore(graphPool)
+    ? new PostgresAttachmentBindingStore(graphPool, async () => (await readUploadSettings()).chatRetentionDays)
     : (attachmentBindingStoreRef ?? new InMemoryAttachmentBindingStore());
+  // ADR-0415 — the reach, first-read, release, retention and purge queries of
+  // `turnUploads@1` over the attachment bindings. Without Postgres there are
+  // no upload facts and the service answers `unavailable`.
+  const turnUploadStore: TurnUploadStore | undefined = graphPool ? new PostgresTurnUploadStore(graphPool) : undefined;
 
   /**
    * Team display-name lookup, feature-detected per call against whatever
@@ -5510,6 +5587,29 @@ async function main(): Promise<void> {
           directoryStore || graphPool
           ? { directSends: 'unsupported' as const }
           : {}),
+      // ADR-0415 — the person's uploads and the `turnUploads@1` audit rows.
+      ...(turnUploadStore && knowledgeGraph?.listUserChannelIdentities
+        ? {
+            turnUploads: ((store: TurnUploadStore): TurnUploadsPurge => {
+              const input = (idariaUserId: string): TurnUploadsOfUserInput => ({
+                idariaUserId,
+                listChannelUserIds: async (cluster) =>
+                  ((await knowledgeGraph.listUserChannelIdentities?.(cluster)) ?? []).map(
+                    (identity) => identity.channelUserId,
+                  ),
+                store,
+                ...(attachmentStore.store ? { objects: attachmentStore.store } : {}),
+                log: (m) => console.warn(m),
+              });
+              return {
+                count: (idariaUserId) => countTurnUploadsOfUser(input(idariaUserId)),
+                purge: (idariaUserId) => purgeTurnUploadsOfUser(input(idariaUserId)),
+              };
+            })(turnUploadStore),
+          }
+        : turnUploadStore
+          ? { turnUploads: 'unsupported' as const }
+          : {}),
       seedDir: config.MEMORY_SEED_DIR,
       tenantId: graphTenantId,
       ...(syncDurableRules ? { syncDurableRules } : {}),
@@ -7100,6 +7200,12 @@ async function main(): Promise<void> {
     const conductorWiring = await wireConductor({
       pool: graphPool,
       mutualGrant: discussionMutualGrant,
+      // ADR 0424 §8 — the readers of the conversation a channel-triggered run
+      // came from, read again at every scoped tool call.
+      conversationReaders: createScopeConversationReaders({
+        getRoster: (channel, conversationId, opts) => conversationRosterRegistry.getRoster(channel, conversationId, opts),
+        log: (m) => console.warn(m),
+      }),
       // #2090 — one reservation per conversation, shared by agent discussions
       // and native facilitations. A reservation left by a discussion whose
       // attachment is gone is stale and is taken over.
@@ -9489,6 +9595,28 @@ async function main(): Promise<void> {
     },
   });
   startSendLogRetention(() => (graphPool ? operatorDirectSendLog : undefined), (m) => console.log(m));
+  // ADR-0415 — 'turnUploads@1': a plugin tool reads the bytes of a file the
+  // person its agent's turn answers just handed over (or sent in answer to
+  // the plugin's own message). The bytes never reach a model.
+  publishTurnUploadsService({
+    serviceRegistry,
+    deps: {
+      store: () => turnUploadStore,
+      objects: () => attachmentStore.store,
+      declarationOf: (pluginId) => pluginCatalog.get(pluginId)?.plugin.permissions_summary.turn_uploads ?? null,
+      // The live agent's id: the registry serves no deleted agent.
+      agentIdOf: (slug) =>
+        serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.get(slug)?.agent.id,
+      settings: readUploadSettings,
+      log: (m) => console.warn(m),
+    },
+  });
+  startTurnUploadSweep({
+    store: () => turnUploadStore,
+    objects: () => attachmentStore.store,
+    settings: readUploadSettings,
+    log: (m) => console.log(m),
+  });
 
   const channelCoreApi = createCoreApi({
     dispatcher: orchestratorDispatcher,

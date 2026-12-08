@@ -113,7 +113,10 @@ Grenzen wie für `integration` (dort ausführlicher):
 
 - **`memoryStore@1` (ADR-0256):** liest `core` und `_*`, ändert nur Bäume aus
   `permissions.memory.trees` (im Manifest standardmäßig `[]`). Das erste Plugin,
-  das einen Baum benutzt, besitzt ihn.
+  das einen Baum benutzt, besitzt ihn. Eine Datei behält die Diskretions-Labels
+  des Turns, der sie schrieb; wer sie liest, trägt sie (#2637). Außerhalb eines
+  Turns wirft das Lesen einer gelabelten Datei `MemoryPathError`
+  (`memory.labelled_outside_turn`, ADR 0436).
 - **`directoryPeople@1` (ADR-0416):** `optional_requires: [directoryPeople@^1]`
   plus `permissions.directory: { resolve: [email] }`; bestätigt Adressen, listet
   nichts, Antwort nur Ids. Absender des Turns über `currentTurnPerson()`.
@@ -130,12 +133,10 @@ Grenzen wie für `integration` (dort ausführlicher):
   (`session`, `teams-sso`, nie mit `body: 'raw'`), feiner im Handler mit
   `requireRouteScope(req, id)` bzw. `routeScopeGuard(id)`; Tool
   `ctx.tools.register(spec, handler, { accessScope })`. **Ein Feature-Test:**
-  beides nur registrieren, wenn `ctx.accessScopes` vorhanden ist. Der Kernel
-  prüft Routen-Scopes schon, Tool-Scopes lehnt er noch ab und veröffentlicht
-  `ctx.accessScopes` erst, wenn er beide prüft; bis dahin registriert ein
-  Plugin, das dem Test folgt, keins von beiden. `compat.core` auf
-  `>=1.126.0` (ein Kernel ohne die jeweilige Prüfung lehnt die Registrierung
-  ab, die Aktivierung scheitert sichtbar).
+  beides nur registrieren, wenn `ctx.accessScopes` vorhanden ist (ein Kernel,
+  der Routen und Tools prüft, plugin-api ab 1.135.0). `compat.core` auf
+  `>=1.135.0`; ein Kernel von 1.126.0 bis 1.134.x lehnt die Registrierung ab, die
+  Aktivierung scheitert sichtbar.
   Wer Zugriff bekommt, bindet der Betreiber; das Plugin nennt nie Personen.
   Administratoren halten jeden Scope. In einem unbeaufsichtigten Lauf
   (Routine, Trigger, Workflow, API-Key) muss der Urheber des Laufs den Scope

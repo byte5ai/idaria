@@ -308,6 +308,7 @@ describe('spec 2042 triggers through the kernel wiring (pg)', { skip: !pgAvailab
       return wiring.service;
     };
     const envIn = (ref: { conversationId: string }, readers: readonly string[], contextKey: string): TriggerEnvelope => ({
+      originator: null,
       agentId: (agents.get('hr') as { id: string }).id,
       agentSlug: 'hr',
       origin: 'agent',

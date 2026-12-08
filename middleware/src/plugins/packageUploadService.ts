@@ -646,8 +646,21 @@ export class PackageUploadService {
       // it (`kernel_capabilities`); confirming grants nothing.
       // ADR-0416 — also when it newly declares `permissions.directory`
       // (`adds_directory`, details `directory_resolve`).
-      if (catalogEntry && this.deps.registry?.has(plugin.id) && input.confirmArchetype !== true) {
-        const reasons = updateConfirmationReasons(catalogEntry.plugin, plugin);
+      // ADR-0423 — what the operator last accepted counts too: a bundled
+      // reconcile may have left a dropped flag waiting for confirmation.
+      const installedDeclaration = catalogEntry
+        ? {
+            ...catalogEntry.plugin,
+            conductor_only_tools: [
+              ...new Set([
+                ...(catalogEntry.plugin.conductor_only_tools ?? []),
+                ...(this.deps.registry?.get(plugin.id)?.conductor_only_tools ?? []),
+              ]),
+            ],
+          }
+        : undefined;
+      if (catalogEntry && installedDeclaration && this.deps.registry?.has(plugin.id) && input.confirmArchetype !== true) {
+        const reasons = updateConfirmationReasons(installedDeclaration, plugin);
         if (reasons.length > 0) {
           return fail(
             'package.archetype_confirmation_required',
@@ -665,11 +678,15 @@ export class PackageUploadService {
               ...(reasons.includes('adds_direct_messages')
                 ? { direct_message_channels: addedDirectMessageChannels(catalogEntry.plugin, plugin) }
                 : {}),
+              // ADR-0415 — what the new version declares for `turnUploads@1`.
+              ...(reasons.includes('adds_turn_uploads')
+                ? { turn_uploads: plugin.permissions_summary.turn_uploads ?? null }
+                : {}),
               // ADR-0423 — the tools that stop being workflow-only, and the
               // agents holding the plugin that would gain them.
               ...(reasons.includes('removes_conductor_only')
                 ? {
-                    conductor_only_removed: removedConductorOnlyTools(catalogEntry.plugin, plugin),
+                    conductor_only_removed: removedConductorOnlyTools(installedDeclaration, plugin),
                     ...(this.deps.agentsHoldingPlugin
                       ? { agents_gaining_tools: await this.deps.agentsHoldingPlugin(plugin.id) }
                       : {}),
@@ -682,6 +699,16 @@ export class PackageUploadService {
           );
         }
       }
+
+      // --- 9a'''. A confirmed `removes_conductor_only` (ADR-0423) -----------
+      // The operator confirmed it here (upload, or Hub install with
+      // `confirm_archetype`). Recorded right before the activation that
+      // follows the swap (see there), so an ingest that fails before it
+      // records nothing.
+      const acceptConductorOnly =
+        installedDeclaration !== undefined &&
+        input.confirmArchetype === true &&
+        removedConductorOnlyTools(installedDeclaration, plugin).length > 0;
 
       // --- 9a''. Kernel-capability grants follow the declaration (ADR-0407) --
       // A grant survives a version change only for a capability BOTH versions
@@ -996,6 +1023,11 @@ export class PackageUploadService {
       // the last SUCCESSFUL activation and readiness kept answering `ready`.
       // Same bug the install path had in #799 / #825, on the path an operator
       // uses far more often: the update button.
+      // ADR-0423 — the confirmed declaration, now that the new version is
+      // the installed one; the activation below compares with it.
+      if (acceptConductorOnly) {
+        await this.deps.registry?.acceptConductorOnlyTools?.(plugin.id, plugin.conductor_only_tools ?? []);
+      }
       let activationError: string | undefined;
       const reactivated =
         this.deps.onPackageReady !== undefined && this.shouldReactivate(plugin.id);

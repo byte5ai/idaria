@@ -72,7 +72,7 @@ import {
   AI_PROVENANCE_META_KEY,
   ENVELOPE_PROVENANCE,
 } from '@idaria/channel-sdk';
-import { REPLAY_ARG_KEY } from '@idaria/orchestrator';
+import { REPLAY_ARG_KEY, runWithCallAudience } from '@idaria/orchestrator';
 import { runInExecutionContext } from '@idaria/usage-telemetry';
 import type {
   DispatchableToolSpec,
@@ -1219,9 +1219,15 @@ export class PublicMcpServer {
       // the ONE agent the key is bound to: its model calls (a tool that asks
       // a model, a sub-agent) run in that agent's turn context, charged to
       // it, and are not refused as calls outside any context.
-      const work = runInExecutionContext(
-        { kind: 'agent_turn', ownerId: binding.agentId, agentSlug: binding.agentId },
-        () => this.dispatchWithPrivacy(dispatcher, name, input, options, gate),
+      // ADR 0424 §9 — an API-key call is an unattended run whose originator is
+      // the key: stated here, by the entry point, from the verified principal.
+      const work = runWithCallAudience(
+        { kind: 'unattended', run: 'api_key', ref: principal.keyId, originator: { apiKeyId: principal.keyId } },
+        () =>
+          runInExecutionContext(
+            { kind: 'agent_turn', ownerId: binding.agentId, agentSlug: binding.agentId },
+            () => this.dispatchWithPrivacy(dispatcher, name, input, options, gate),
+          ),
       );
       // Attached to the WORK, so a post-timeout settle still frees the slot.
       // Both arms, so a late rejection is handled rather than surfacing as an

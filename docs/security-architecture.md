@@ -1709,6 +1709,59 @@ moderate); those rules are unchanged.
   `direct_messages` or a channel needs the update confirmation; the grant narrows to what the
   installed version declares and is deleted on uninstall.
 
+### A plugin tool reads the bound uploads of its turn, never a key (ADR-0415)
+
+`turnUploads@1` (`src/turnUploads/`) hands a plugin's code the bytes of a file a person just sent
+an agent that holds the plugin, so the plugin can pass it to the system it connects.
+
+- **Reach from the kernel's record.** Readable only inside an OPEN agent turn the kernel opened
+  for a person in a channel (`AgentTurnIdentity.uploadTurn`: channel identity minted by the
+  dispatcher, not unattended, no consultation, no engine turn), whose agent holds the plugin, with
+  no kernel code acting for another agent; never from the plugin-visible turn scope. The facts are
+  recorded only for a turn the kernel attested for its room and channel user
+  (`attestedChannelTurn.ts`, a module-private store no plugin can enter through a global key):
+  the dispatcher's, or one a channel plugin states for its own channel
+  through `chatAgent@1` — channel kind, origin type and the channel named by the scope's leading
+  segment (`teams-…`, `slack:…`, `<channel>::…`) must all be its own; a scope naming no channel
+  (`personal:`, `group:`, an opaque id) attests nothing. Every other plugin-stated turn runs with the attestation cleared, so a
+  plugin cannot start a "person turn" of its own, also not from inside a real one.
+- **What is readable.** The sender's live uploads of the same conversation that came with this
+  turn's message, answered a message this plugin delivered through this agent in the same
+  channel conversation (send log of ADR-0420; message ids repeat across conversations), or fall
+  in the operator's window (`turn_upload_window_minutes`, default 0). Never bound before the
+  plugin's assignment to the agent, never released, never past a retention. Everything else is
+  `not_found`, decided before size and type so no answer describes a foreign upload.
+- **Handles, not keys.** The plugin sees an opaque `uploadId`, a cleaned file name (no path, no
+  control or bidi characters, 120 characters), the stated type, size and time. The bytes are
+  checked against the manifest (`permissions.turn_uploads`, ≤ 25 MiB) and known signatures
+  (`media_type_mismatch`). A read writes the first-read mark and an audit row (plugin, agent,
+  conversation, sender, handle, SHA-256, size, type, extension) before the bytes leave; an audit
+  that fails withholds them. That the bytes reach no model, log or memory is a rule for plugin
+  code (boilerplate checklist), not enforced by the kernel.
+- **Retention.** `release` and the hourly sweep mark the binding released (unreadable for every
+  reader, `read_attachment` included) and delete the object. A failed delete leaves
+  `object_deleted_at` unset and the sweep deletes again. A plugin-read upload ends 14 days
+  (`PLUGIN_READ_RETENTION_DAYS`) after the first read; `chat_upload_retention_days` (unset by
+  default) ends every binding. `release` and `list` reach only uploads of a declared type within the
+  plugin's size limit (a plugin cannot delete what it may not read). Bindings and audit rows go
+  with the person in the user purge (`turnUploads`), found by `sender_principal`.
+- **Kernel-held name.** Reserved before any plugin activates, like `operatorDirectSend@1`.
+- **Related hardening (ADR-0178).** `render_diagram` reads a brand-asset key only when the kernel's
+  `attachmentKeyCheck` confirms it as an upload of the conversation the kernel recorded for the
+  open turn (a plugin-made scope naming another room reads nothing); the attachment reader's
+  `readByUrl` refuses URLs of the instance's own object store and non-HTTP URLs, and follows
+  redirects by hand (at most 5), refusing any hop into the own store or to an internal host
+  (`urlNamesInternalHost`, the C13 predicate, literal host only). Both service names are reserved
+  for the kernel. A released or expired binding is refused on every read.
+- **Accepted residual risks.** The conversation principal carries no channel kind (ADR-0032), so
+  two channels with the same raw user id share it; channel adapters are first-party. A channel
+  that re-stores a quoted file under a new key makes the quoting person its sender (adapters must
+  reuse the key). The bytes rule for plugin code is a review rule (ADR-0411). The user purge
+  reaches no binding without a recorded sender: those written before migration 0148 and those of
+  turns without upload facts (web chat, consultation); they end with their chat (ADR-0310) or
+  `chat_upload_retention_days`. The redirect check of `readByUrl` does not resolve DNS: a public
+  name that resolves to an internal address is followed (the first URL is the channel's, as before).
+
 ### A plugin's MCP grant names tools; a server can be reserved for plugins (ADR-0418)
 
 A plugin reaches an MCP server only through an operator grant (`plugin_mcp_grants`, migration
@@ -2203,12 +2256,39 @@ Not part of this change: channel-teams still uses its own copy of the verifier
 "Expose an API" setup (`access_as_user` scope, Teams client pre-authorization)
 on the bot's app registration.
 
-## 5b-1a. Access scopes for plugin routes and tools (ADR-0424; routes enforced, tools follow)
+## 5b-1a. Access scopes for plugin routes and tools (ADR-0424; enforced)
 
-Decided, with the types in `@idaria/plugin-api` 1.126.0. The kernel enforces route scopes
-(declaration, bindings, the caller on the request, the check in the route stack); tool scopes
-and `ctx.accessScopes` follow in a second kernel change, and until then a tool registration
-that names a scope is refused.
+Decided, with the types in `@idaria/plugin-api` 1.126.0. The kernel enforces route scopes and
+tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin-api
+1.135.0.
+
+- **Tools, one call site.** The tool registry stores only a checking wrapper for a tool
+  registered with a scope (`harness-orchestrator/src/toolAccessScope.ts`); every path that
+  takes a handler from the registry runs the check. Whom a call is for comes from the kernel's
+  agent-turn record or from a run a kernel entry point stated (routine, trigger, workflow,
+  channel-triggered run, API key), never from the plugin. An unattended run needs an originator
+  who holds the scope now, recorded at creation (`routines.originator`,
+  `agent_triggers.originator`, `conductor_workflow_versions.published_by`, the key's account
+  id), and writes `access_scope.unattended_use` before the handler; a trigger fired by an
+  event carries no originator. A Teams participant is an administrator only with the tenant
+  the Teams channel verified for the activity (`TurnOrigin.entraTenantId`).
+- **Results keep the scope.** The wrapper adds an `access_scope` discretion label to the turn.
+  People and other agents get it only when every recipient holds the scope; at the destination
+  an unattended run's originator fixed, the readers are not asked but the originator is, per
+  label, now; every plugin and MCP tool call with such a label in the turn is an egress and
+  passes only into a tool of the declaring plugin registered with the same scope; an orphaned
+  label reaches administrators only; a scoped turn is stored in the knowledge graph as
+  session continuity only; a routine delivery with scoped data is never reused as
+  conversation context. `ctx.accessScopes.turnAudienceHolds` answering `held` labels the turn
+  as a scoped tool does.
+- **Closed on purpose (not labelled yet).** A system's declared readership is never taken to
+  hold a scope (its readers are knowledge-graph ids no binding names), so a scope label never
+  leaves into an integration by readership; workflow runs refuse scoped tools until their
+  state carries labels; a trigger fired by an event has no originator and runs no scoped tool;
+  a trigger's data action runs without a turn label set, so its result reaches only the
+  destination its originator fixed. The canvas channel keeps its stored tree in its own
+  plugin storage: a refresh re-runs tools through the check and the answer passes the people
+  check, the stored tree carries no label (the plugin-storage limit of ADR 0424 §10).
 
 - **Where it is enforced today.** `accessScopes/routeAccess.ts` states the caller and checks a
   route's scope after authentication and before the route's body parser and handler (the
@@ -2244,35 +2324,49 @@ that names a scope is refused.
   token, and without a directory source for the tenant there is none); readers the kernel cannot
   establish do not run a scoped tool, also when the operator switched the audience floor off;
   `requireRouteScope` refuses when the host stated no caller; a scope the installed manifest
-  does not declare fails the registration; and until tool checks exist the kernel refuses a
-  tool registration that names a scope (`platform/accessScopeRegistration.ts`).
-- **Known gap (fail closed).** The tenant of the Teams activity is not yet part of a turn's
-  input, so a Teams participant is never an administrator in a turn check until it is.
-- **One call site for a scoped tool.** The kernel calls the handler from one function at the
-  tool registry, which checks first, so the model's tool loop, `ctx.tools.invoke`, the tool
-  servers, workflow steps and helpers cannot differ. A call with nobody on record (a plugin
-  job, a plugin route) is refused.
+  does not declare fails the registration (`platform/accessScopeRegistration.ts`).
+- **Known gap (fail closed).** Until the Teams channel states `TurnOrigin.entraTenantId`, a
+  Teams participant is never an administrator in a turn check.
 - **Unattended runs.** Work no person's message started (a routine, a trigger firing by time,
   a workflow run, an API key call) runs a scoped tool only when its originator holds the scope
   now: the creator of the routine or trigger, the account that saved the workflow, the owner
-  of the key. No originator on record: refused. Each run is written to the audit trail first
+  of the key (a revoked or expired key originates nothing). Every creator of a trigger states
+  its originator; kernel jobs state none. No originator on record: refused. Each run is written to the audit trail first
   (`access_scope.unattended_use`), and refused when the row cannot be written. The originator
   answers only for the destination they fixed when creating the routine, trigger or workflow;
   a recipient chosen while the run is under way, a message a tool sends and a write to another
   system are checked like any later egress. A run a person's channel message set off is not
   unattended; the readers of that conversation count, enumerated again at every call.
-- **Results keep their scope.** What a scoped tool returned carries the scope as a discretion
-  label (ADR-0019) into every store derived from it (memory, history, summaries, process
-  memory, knowledge-graph capture, workflow run state, canvas sources, routine delivery
-  context, turn records), and every later egress is checked: recipients hold the scope;
-  recipients that cannot be enumerated are a refusal; a tool call that leaves the kernel in a
-  turn or run holding the label, reads included, passes only into a tool the declaring plugin
-  registered with that same scope (its own backend) or into a system whose declared readership
-  holds the scope. Every plugin and MCP tool counts as leaving the kernel. Delivery to people
-  goes through the kernel's send services. The write-back case rests on the plugin trust of
-  ADR-0411 and is to be decided again when that trust ends. A label whose scope is no longer declared is kept and admits administrators
-  only. Outside the kernel's reach: the
-  channel's own message history, and administrators, who hold every scope.
+- **Outside the kernel's reach.** The channel's own message history, and administrators, who
+  hold every scope. Delivery to people goes through the kernel's send services; the
+  write-back case (a scope label passing into the declaring plugin's tool with the same scope)
+  rests on the plugin trust of ADR-0411 and is to be decided again when that trust ends.
+- **Whom a call is for stays the kernel's record (a control, not a boundary).** The audience
+  of a turn or run and the check that decides it live in kernel modules, not under a global
+  key, and nothing a plugin is handed through `PluginContext` sets them. An installed plugin
+  that is not a bundled module and whose manifest does not say `kind: channel` gets the
+  `turnContext` service read-only: the `turnContext@1` facade (ADR-0427) and the bridge's
+  reading members, no way to run work in a turn scope, and its copy of the turn carries no label
+  state. A channel plugin sets its conversation's roster, as it delivers the
+  conversation anyway. The kind is the manifest's own statement. These are controls against
+  honest over-reach: plugin code runs in the kernel process (ADR-0411) and can reach the
+  orchestrator module by other means, so none of this holds against a plugin that sets out to
+  get around it.
+- **Unattended runs stay unattended.** A workflow run is driven outside the agent turn it was
+  started or resumed from, so its steps are judged by the run, never by that turn's readers.
+- **An originator who no longer stands carries nothing.** An originator's account (or a key
+  owner's) must still be active and pass the standing check a session of it passes; a Teams
+  originator must still be an active directory person, asked in the tenant the channel
+  verified or else in the instance's Entra sign-in tenant, wherever that tenant has a directory
+  source; a lookup that fails names no originator. Known gaps: without a directory source, and
+  for an originator named only by a routing principal (other channels), the kernel cannot ask
+  again, and the bindings decide. An Entra **account** (as originator or as administrator) is
+  judged by the account's status and the allow-list, as the session gate judges it; a person
+  deprovisioned in the directory keeps an active account until it is disabled.
+- **Residual limit (ADR-0411).** The turn's label set lives in the turn scope, not in the
+  kernel's record of the agent turn. Through the published service, kernel code, bundled
+  modules and channel plugins open a turn scope; other installed plugins do not. Moving the
+  label set into the kernel's record is on the roadmap.
 - **Not a boundary against plugin code.** A plugin runs in the kernel process (ADR-0411) and
   can ignore its own declaration.
 
@@ -9129,10 +9223,23 @@ step. The kernel decides it from its own facts, never from what the plugin passe
   model and refuses the direct run. Each refusal writes one `[security-audit] conductor-only`
   line (tool, owning plugin, route, caller; never the input), folded per tool, route and caller
   for an hour.
-- **Update.** A version that drops the flag (or the tool) needs the update confirmation
-  (`removes_conductor_only`, with the tools and the agents holding the plugin). Package upload and
-  Hub install/update share the ingest and ask there (inactive and errored installed plugins
-  included). The bundled reconcile at boot asks no one yet (follow-up PR).
+- **Update.** A version that drops the flag (or the tool) needs the update confirmation on every
+  path. Upload and Hub install share the ingest: `removes_conductor_only` with the tools and the
+  agents holding the plugin, confirmed with `confirm_archetype`. Every other path (bundled
+  reconcile at boot, an inactive or errored plugin, anything added later) meets the check at the
+  activation: the installed entry records the `conductor_only` tools of the version an operator
+  last ran or confirmed (`InstalledAgent.conductor_only_tools`), and a version that declares
+  fewer is blocked with `update_confirmation_required` until `POST
+  /api/v1/admin/runtime/installed/:id/confirm-update` records the new declaration and
+  reactivates. The check runs in the tool and the channel runtime before any plugin code is
+  loaded; the route takes the version the operator saw (`to_version`, else 409), writes the admin
+  audit (`plugin.conductor_only_removed`), leaves an `inactive` plugin inactive and reports a
+  failed reactivation (502). The ingest compares with the catalog and the record together and
+  records a confirmation only once the new version is installed.
+- **Accepted residual risk:** an entry without a record (written before this change, including
+  v0.297–v0.298 where #2658 was already out) compares with nothing: a bundled version that drops
+  the flag in the same image update would start unconfirmed. Today no bundled manifest declares
+  `conductor_only`.
 - **The scope has no global key.** The action scope is a module-private `AsyncLocalStorage` of
   `@idaria/orchestrator` (not a `Symbol.for` store), and opening one is not in the package index
   (the run executor imports the module itself). This is no hard boundary: an uploaded plugin
@@ -9156,6 +9263,46 @@ step. The kernel decides it from its own facts, never from what the plugin passe
   scope module can open an action scope (see above). A plugin that registers the
   name of a hidden `conductor_only` tool gets "duplicate native-tool name", which reveals that
   the name is taken (no takeover: the name stays the declaring plugin's).
+
+## 10zh. A workflow started by another workflow's end (ADR-0435, 2026-12-08)
+
+A `workflow` trigger lets the end of one run start another workflow
+(`src/conductor/workflowCompletionRouter.ts`). Three boundaries hold along the chain:
+
+- **The channel origin is sticky (ADR-0028, ADR-0127).** When the first run was started by a
+  channel event (`isChannelEvent`), the agent that message was addressed to is resolved once with
+  `addressedAgentForEvent` and written to `triggerSource.origin = { eventId, addressedAgent }`; each
+  follow-up copies it unchanged. At every hop the router starts a target only when
+  `foreignAgentSteps(graph, addressedAgent)` is empty; an unresolved agent starts no target with
+  agent steps. The step rule is the second line: `assertChannelOriginAllows` reads the origin of a
+  `'workflow'` run (`runExecutor.triggerMetaFor` → `StepMeta.triggerOrigin`) and refuses an agent
+  step of another agent (`assertWorkflowOriginAllows`). It fails closed: an unreadable
+  `triggerSource`, or a `'workflow'` run whose caller passes no origin, refuses every agent step,
+  and the router starts no follow-up from an unreadable record. `triggerSource` is written by the
+  kernel only; no payload reaches it.
+- **Discretion: only ids, status and short scalars cross (ADR-0019).** A run carries no label set,
+  so the follow-up's initial context is exactly `{ sourceRun, input? }`: run id, slug, outcome,
+  error code and category, end time. The source's context and its error message never cross.
+  `pass` maps at most 10 fields (keys are plain names, never `__proto__` or dotted); a value must
+  be a string of at most 1,000 characters, a finite number, a boolean or null, otherwise its key is
+  left out (nothing is truncated). Paths into the transcript and into an agent step's output are
+  refused at publish (against the source's active version) and left out at run time (against the
+  version the source ran on). A `filter` may read anything; only whether the follow-up starts
+  crosses.
+- **At most once, bounded.** The start's INSERT runs in one transaction with
+  `pg_advisory_xact_lock` on (source workflow, target) and on (source run, target), looks for an
+  existing follow-up by `trigger_source->>'sourceRunId'` and counts the pair's starts of the last
+  60 minutes (`workflowTriggerLedger.ts`; transaction-scoped locks only, the database is pooled).
+  No cycle, depth 3 and 60 starts per hour per pair are enforced at run time independently of the
+  publish check; a hit opens an incident on the target (`trigger_cycle`, `trigger_chain_too_deep`,
+  `trigger_rate_limited`).
+- **Residual risks.** A filter leaks one bit per ending about data that is not passed. The kernel
+  checks a `pass` value's shape, not its content: personal data an operator maps lands in a
+  context without retention. Action output that echoes agent output (a webhook or plugin action
+  returning `{{steps.<agent>.output}}`) is not detected, so `steps.<action>.output.x` can carry
+  it; only an operator can build such a graph. An evaluation lost to a process kill between the
+  commit and the hook starts nothing (version 1). A cycle or depth hit evaluated twice in the
+  double `notifyRunEnded` race counts twice on the incident.
 
 ## 11. Reviewer checklist
 

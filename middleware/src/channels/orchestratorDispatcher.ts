@@ -9,7 +9,12 @@ import type {
   TurnOrigin,
 } from '@idaria/channel-sdk';
 import type { ChannelKind } from '@idaria/plugin-api';
-import { runGeneratorAsRoutedSender, type RoutedSender } from '@idaria/orchestrator';
+import {
+  attestationOf,
+  runGeneratorAsRoutedSender,
+  runGeneratorWithChannelAttestation,
+  type RoutedSender,
+} from '@idaria/orchestrator';
 import { runGeneratorInExecutionContext, type ModelExecutionContext } from '@idaria/usage-telemetry';
 
 /**
@@ -30,7 +35,7 @@ import { runGeneratorInExecutionContext, type ModelExecutionContext } from '@ida
  * cannot throw and that `channelType`/`container` cannot be smuggled through
  * as non-strings.
  */
-function readTurnOrigin(raw: unknown, channelId: string): TurnOrigin | undefined {
+export function readTurnOrigin(raw: unknown, channelId: string): TurnOrigin | undefined {
   if (raw === null || typeof raw !== 'object') return undefined;
   const candidate = raw as Record<string, unknown>;
 
@@ -74,6 +79,13 @@ function readTurnOrigin(raw: unknown, channelId: string): TurnOrigin | undefined
       : undefined;
 
   const rawType = candidate['conversationType'];
+  // ADR 0424 §4 — the activity's Entra tenant, from a Teams origin only and
+  // only as a GUID: it decides whether a participant can be an administrator.
+  const rawTenant = candidate['entraTenantId'];
+  const entraTenantId =
+    channelType.trim().toLowerCase() === 'teams' && typeof rawTenant === 'string' && ENTRA_TENANT_ID.test(rawTenant)
+      ? rawTenant.toLowerCase()
+      : undefined;
   return {
     channelType,
     scope: scope as TurnOrigin['scope'],
@@ -81,8 +93,11 @@ function readTurnOrigin(raw: unknown, channelId: string): TurnOrigin | undefined
     ...(principal ? { principal } : {}),
     // #2043 — only the two known values pass; anything else stays "unknown".
     ...(rawType === 'group' || rawType === 'direct' ? { conversationType: rawType } : {}),
+    ...(entraTenantId ? { entraTenantId } : {}),
   };
 }
+
+const ENTRA_TENANT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The Public API channel plugin, the one channel that may state an `api` origin. */
 const PUBLIC_API_CHANNEL_ID = '@idaria/channel-api';
@@ -461,16 +476,23 @@ export function createOrchestratorDispatcher(
       // plugin in its path that passes it on through `chatAgent@1` without
       // holding the channel (the canvas helper).
       const handed = handedTurnOf(turnInput);
+      // ADR-0415 — the dispatcher minted the channel identity: it attests the
+      // room and the channel user of this turn (`attestedChannelTurn.ts`).
+      const attestation = attestationOf(turnInput);
       if (handedTurn && handedSender) {
         const turn = handedTurn;
         yield* runGeneratorAsHandedTurn(handed, () =>
-          runGeneratorAsRoutedSender(handedSender, () =>
-            runGeneratorInExecutionContext(turn, () => chosen.chatStream(turnInput)),
+          runGeneratorWithChannelAttestation(attestation, () =>
+            runGeneratorAsRoutedSender(handedSender, () =>
+              runGeneratorInExecutionContext(turn, () => chosen.chatStream(turnInput)),
+            ),
           ),
         );
         return;
       }
-      yield* runGeneratorAsHandedTurn(handed, () => chosen.chatStream(turnInput));
+      yield* runGeneratorAsHandedTurn(handed, () =>
+        runGeneratorWithChannelAttestation(attestation, () => chosen.chatStream(turnInput)),
+      );
     },
   };
 }

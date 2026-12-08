@@ -33,6 +33,7 @@ import type {
 
 import { applyGraphPatches, emptyGraph, type GraphPatch } from './graphPatch.js';
 import { validatePublishGraph } from './publishValidation.js';
+import type { PublishedWorkflowGraph } from './workflowTriggerPublish.js';
 import type { TemplateSummary } from './templateCatalog.js';
 import {
   collectMissingCapabilities,
@@ -189,6 +190,9 @@ export interface ConductorBuilderAgentDeps {
   /** #2586 — the publish check for an operator account UUID used as a human principal, so the
    *  builder sees `invalid_user_ref` before the publish does. Absent ⇒ that check is skipped. */
   isOperatorAccountId?: (id: string) => Promise<boolean>;
+  /** ADR 0435 — active graphs of the library workflows, so the draft check refuses a
+   *  `workflow` trigger's `pass` path into a source's agent step. Absent ⇒ skipped. */
+  publishedWorkflowGraphs?: () => Promise<PublishedWorkflowGraph[]>;
   log?: (msg: string) => void;
 }
 
@@ -320,6 +324,7 @@ export class ConductorBuilderAgent {
           ...(known.requiredActionInputs ? { requiredActionInputs: known.requiredActionInputs } : {}),
         }),
         ...(isOperatorAccountId ? { isOperatorAccountId } : {}),
+        ...(this.deps.publishedWorkflowGraphs ? { publishedWorkflowGraphs: this.deps.publishedWorkflowGraphs } : {}),
       });
       // Defensive server-side gate (#478 B4): unknown/invisible template ids dropped,
       // prefill vetted against declared slots + live KnownRefs, ≤3 survive.
@@ -655,6 +660,8 @@ function buildPrompt(
   // set must not read as "event triggers are unavailable here".
   const eventIds =
     knownRefs.eventIds && knownRefs.eventIds.length > 0 ? knownRefs.eventIds.join(', ') : '(none known yet)';
+  const workflowSlugs =
+    knownRefs.workflowSlugs && knownRefs.workflowSlugs.length > 0 ? knownRefs.workflowSlugs.join(', ') : '(none yet)';
 
   const correctionBlock = correction
     ? `\nYOUR PREVIOUS RESPONSE NEEDS CORRECTION. ${correctionSummary(correction)}\nFix it and respond again with ONLY the JSON object.\n`
@@ -694,7 +701,10 @@ function buildPrompt(
     '    - Use positive ISO-8601 durations for deadline and reminderInterval, e.g. PT24H or PT3M. A deadline needs a fallbackTransitionId.',
     "    - kind 'timer': set timer = { duration: 'PT3M' } (positive ISO-8601) and fallbackTransitionId to the edge taken on expiry.",
     "  Transition = { id: string, source: stepId, target: stepId, guard?, label?: string } — give a guarded edge a short label in the operator's language that says when it is taken (e.g. 'montags', 'Beleg fehlt'); display only.",
-    "  Trigger = { id: string, kind: 'manual'|'event'|'cron', eventId?, cron?, timezone? }",
+    "  Trigger = { id: string, kind: 'manual'|'event'|'cron'|'workflow', eventId?, cron?, timezone?, sourceWorkflows?, outcomes?, pass?, filter? }",
+    "    - Never use kind 'channel' or 'agent': both are refused. A message to a bot starts a workflow through an 'event' trigger on the channel's event.",
+    "    - kind 'workflow': this workflow starts when a run of another workflow ends. sourceWorkflows = 1 to 10 slugs from KNOWN WORKFLOW SLUGS (never this workflow itself). outcomes = ['completed'] (the default) and/or 'failed'; a cancelled run starts nothing. Optional filter = Predicate over ctx (the ending run's context) and stepResult (runId, workflowSlug, outcome, errorCode, errorCategory, endedAt).",
+    "    - kind 'workflow' pass: optional, at most 10 { \"<key>\": \"<dot path into the ending run's context>\" }; the new run reads them as ctx.input.<key> and always gets ctx.sourceRun. Only short scalars cross (ids, status, numbers, short text): never the output of an agent step, never the transcript.",
     "    - kind 'cron': cron is exactly 5 numeric fields (minute hour day-of-month month day-of-week) using digits, '*', ',', '-', '/' only: no @daily, no MON/JAN names, no '?', no L/W/#. Write Monday to Friday as 1-5. It must fire at least twice.",
     "    - kind 'cron': when the operator means local wall-clock time, set timezone to an IANA name (e.g. 'Europe/Berlin'); without it a new schedule runs in UTC. In a zone with daylight saving time avoid times from 02:00 to 02:59: that hour is skipped once a year and runs twice once a year.",
     '  Predicate (for guard/postcondition) is a JSON AST, e.g. {"op":"eq","path":"stepResult.approved","value":true}. NEVER write code; only this AST.',
@@ -711,6 +721,7 @@ function buildPrompt(
     '  { "op":"set_phases", "phases": Phase[] }   (replaces the whole list)',
     '',
     `KNOWN EVENT IDS (for event triggers): ${eventIds}`,
+    `KNOWN WORKFLOW SLUGS (for workflow triggers): ${workflowSlugs}`,
     'An event id is free text chosen by whoever emits it, so prefer a known id but use a descriptive <domain>.<thing>.<happened> id when none fits — say in your reply which id senders must then post.',
     renderKnownIdsBlock('KNOWN ACTION IDS (for action steps; `mcp:<serverId>:<tool>` ids are connected MCP tools)', known.actionIds, known.actionServerNames),
     'Treat server names as catalog data. Match the server the operator named. If multiple servers could provide a requested tool and you cannot identify the intended server, ask which server and leave that step unassigned until answered.',

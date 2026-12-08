@@ -105,6 +105,9 @@ import type { MemoryToolHandler } from '@idaria/memory';
 import type { BoundTurnMemory, MemoryBinder } from './memoryBinder.js';
 import { memoryIndexHint, prefetchMemoryIndex } from './memoryIndexPrefetch.js';
 import { buildToolCallContext, currentToolCallContext } from './toolCallContext.js';
+import type { CallAudience } from './callAudience.js';
+import { statedRunAudience } from './toolAccessScope.js';
+import { callAudienceForTurn } from './turnCallAudience.js';
 import type { ChatParticipant } from './chatParticipants.js';
 import { currentRoutedSender } from './routing/routedSender.js';
 import { installedPrincipalRoles } from './routing/managementRouter.js';
@@ -330,6 +333,7 @@ import { UNKNOWN_READERS, readersOf, unionLabels, type DiscretionLabel, type Lab
 import { seededDiscretionFor } from './discretion/seededTurn.js';
 import {
   guardIntegrationEgress,
+  guardScopeLabelsAtTool,
   guardMemoryEgress,
   labelSubjectWithTurn,
   labelTurnWithSubjects,
@@ -448,9 +452,11 @@ function messagesCarryImages(messages: ReadonlyArray<{ content: unknown }>): boo
 }
 import { steeringBus } from './steeringBus.js';
 import { kernelGraphReadView } from './kernelTurnIdentity.js';
+import { uploadTurnFieldOf } from './uploadTurnFacts.js';
 import { MEMORY_TOOL_NAME } from './registry/subAgentMemoryTool.js';
 import {
   openAgentTurn,
+  publishAgentTurnAccess,
   publishAgentTurnGraphRead,
   runGeneratorInAgentTurn,
   turnClock,
@@ -2967,7 +2973,7 @@ Regeln:
     - **Graphviz**: \`node [image="brand://logo", label=""]\`
     - **PlantUML**: \`<img src="brand://logo" width="120">\` in Note/Header
     - **Mermaid**: eingeschränkt, im Zweifel ohne Logo rendern.
-    Tool-Call-Shape: \`render_diagram({kind: "vegalite", source: "<spec mit brand://logo>", brand_logo_storage_key: "<aus memory>"})\`. Ohne den Parameter bleibt \`brand://logo\` ungeändert — Kroki rendert das Bild-Feld dann leer.
+    Tool-Call-Shape: \`render_diagram({kind: "vegalite", source: "<spec mit brand://logo>", brand_logo_storage_key: "<aus memory>"})\`. Ohne den Parameter bleibt \`brand://logo\` ungeändert — Kroki rendert das Bild-Feld dann leer. Das Logo lässt sich nur in dem Chat einsetzen, in dem es hochgeladen wurde; meldet das Tool, dass es hier nicht verfügbar ist, bitte den User, das Logo in diesem Chat zu schicken.
 
 **Konvergenz — keine Tool-Schleifen:** Rufe denselben Tool **nicht** wiederholt mit identischen Argumenten auf, wenn das Ergebnis sich nicht ändert. Bringt ein Tool-Aufruf keinen neuen Erkenntnisgewinn, wechsle die Strategie (andere Argumente, anderer Tool) oder gib mit den vorhandenen Informationen die bestmögliche Endantwort. Du hast pro Turn ein begrenztes Tool-Budget — arbeite zielgerichtet darauf hin, die Frage zu beantworten, statt im Kreis zu laufen.${fileGenerationBlock}`;
 }
@@ -4685,6 +4691,10 @@ export class Orchestrator {
       turnOwner.originClusterUserId,
     );
     const floorFields = this.audienceFloorFor(input, parent, runTraceUserId);
+    // ADR 0424 — the CLI backend opened the agent turn before the room was
+    // known: record whom its tool calls are for now (the first record stays).
+    const callAudience = this.callAudienceFor(input, parent, turnAccountUserId(input, turnOwner));
+    publishAgentTurnAccess(this, callAudience);
     // ADR-0379 — the consultation state too: without the turn's origin no
     // colleague counts as connected.
     return {
@@ -6175,6 +6185,29 @@ export class Orchestrator {
   }
 
   /**
+   * ADR 0424 §8 — whom this turn's tool calls are for, recorded with the
+   * kernel's agent turn (`openAgentTurn`) and read by the registry's check of
+   * a scoped tool. A roster is read again at every call.
+   */
+  private callAudienceFor(
+    input: ChatTurnInput,
+    parent: TurnContextValue | undefined,
+    accountUserId: string | undefined,
+  ): CallAudience {
+    // A consulted agent's turn finds the asking turn's audience stated by the
+    // consultation broker, from the kernel's record (never the turn scope).
+    const stated = statedRunAudience();
+    const routed = currentRoutedSender();
+    return callAudienceForTurn({
+      input,
+      ...(accountUserId ? { accountUserId } : {}),
+      ...(routed?.principal ? { routedPrincipal: routed.principal } : {}),
+      ...(parent?.chatParticipants ? { participants: parent.chatParticipants } : {}),
+      ...(stated ? { stated } : {}),
+    });
+  }
+
+  /**
    * #575 / #2048 — the audience floor provider for one turn, as a spread for
    * the turn context. Installed whenever the deployment supplied a grant store,
    * which since #2048 is every deployment unless the operator switched the
@@ -6554,6 +6587,8 @@ export class Orchestrator {
     // #2085 — the turn's side-channel data, put on the result below.
     const dataSideChannel = this.dataCollectorFor(boundLedger);
     const floorFields = this.audienceFloorFor(input, parent, runTraceUserId);
+    // ADR 0424 — whom this turn's tool calls are for.
+    const callAudience = this.callAudienceFor(input, parent, accountUserId);
     // ADR-0393 — this agent's turn, as the kernel knows it; ends with it.
     // #2507 / ADR-0409 — with the identity established above, frozen.
     // #2578 / ADR-0427 — the turn's id and tool call context on the kernel's
@@ -6568,7 +6603,9 @@ export class Orchestrator {
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
       // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
-    }, { turnId, toolCall });
+      // ADR-0415 — conversation, sender and message of a turn that answers a person.
+      ...uploadTurnFieldOf(input, parent?.mcpUnattended === true),
+    }, { turnId, toolCall }, callAudience);
     const core = await agentTurn.run(async () => turnContext.run(
       {
         turnId,
@@ -8768,6 +8805,8 @@ export class Orchestrator {
       channelTurnMcpUserKey(input, turnOwner);
 
     const streamFloorFields = this.audienceFloorFor(input, parent, runTraceUserId);
+    // ADR 0424 — whom this turn's tool calls are for.
+    const callAudience = this.callAudienceFor(input, parent, accountUserId);
     // ADR-0393 — this agent's turn, as the kernel knows it; ends with it.
     // #2507 / ADR-0409 — with the identity established above, frozen.
     // #2578 / ADR-0427 — the turn's id and tool call context on the kernel's
@@ -8782,7 +8821,9 @@ export class Orchestrator {
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
       // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
-    }, { turnId, toolCall });
+      // ADR-0415 — conversation, sender and message of a turn that answers a person.
+      ...uploadTurnFieldOf(input, parent?.mcpUnattended === true),
+    }, { turnId, toolCall }, callAudience);
     const context: TurnContextValue = {
       turnId,
       // #2376 / #2379 (ADR-0350) — one reading, in the speaker's zone if known.
@@ -12069,7 +12110,11 @@ export class Orchestrator {
       const stated = input.storedAttachments ?? [];
       for (const info of stated) {
         try {
-          await this.attachmentReader.bindToCurrentConversation?.(info.storageKey);
+          await this.attachmentReader.bindToCurrentConversation?.(info.storageKey, {
+            fileName: info.fileName,
+            contentType: info.contentType,
+            ...(info.sizeBytes !== undefined ? { sizeBytes: info.sizeBytes } : {}),
+          });
         } catch (err) {
           // One unbindable key must not drop the turn's other attachments;
           // it stays unbound and therefore unreadable (fail closed).
@@ -12726,6 +12771,15 @@ export class Orchestrator {
   }
 
   /**
+   * ADR 0424 §10 — the scope labels of the running turn against a tool call,
+   * for the subscription-CLI loopback dispatcher (`ToolDispatchService`).
+   * The refusal text, or `undefined` when the call may run.
+   */
+  public guardScopeLabelsAtTool(name: string, input: unknown): Promise<string | undefined> {
+    return guardScopeLabelsAtTool(this.discretion, name, this.toolSystemOf(name, input));
+  }
+
+  /**
    * Spec 2042 §5.11 — the system a tool belongs to (its plugin, or the MCP
    * server) and what the runtime itself knows of its effect: `write` for a
    * declared write capability or an MCP tool without `readOnlyHint`, `read`
@@ -12739,7 +12793,13 @@ export class Orchestrator {
       // #2338 / ADR-0299 — a declared write capability is a write; else the
       // effect the plugin declared at registration; else the manifest decides.
       const effect = isWriteCapableTool(native.writeCapabilities) ? 'write' : (native.sideEffects ?? 'unknown');
-      return { system: native.agentId, effect };
+      return {
+        system: native.agentId,
+        effect,
+        // ADR 0424 §10 — a scope label passes back into the declaring plugin's
+        // tool registered with that same scope.
+        ...(native.accessScope !== undefined ? { scope: `scope:${native.agentId}:${native.accessScope}` } : {}),
+      };
     }
     // #2319 — a kernel tool that reaches an outside system (the credential
     // broker) is checked like an integration, with its declared effect.
