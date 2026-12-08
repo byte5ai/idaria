@@ -6174,6 +6174,9 @@ itself still current: a revoked copy reaching the public `/logout` route gets
 its own cookie cleared and changes nothing server-side. When the version cannot
 be read or written, `/logout` answers 503 `auth.logout_revocation_failed` and
 keeps the cookie instead of reporting a sign-out that did not happen (§10k).
+`/logout` acts only on requests from idaria's own site: a request the browser
+marks `Sec-Fetch-Site: cross-site` gets 403 `auth.cross_site_refused` and
+changes nothing, and the route clears only the cookies the request carried.
 
 Re-signing carries `sv` and `sid` over together with `auth_time`: a renewed
 token belongs to the same sign-in of the same account version, so a later

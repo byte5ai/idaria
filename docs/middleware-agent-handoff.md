@@ -5038,6 +5038,9 @@ Sitzung ohne Navigation.
   zu melden, die nicht stattfand. Das Menü der UI zeigt das mit einem Knopf
   zum Wiederholen. Ein erneuter Versuch nach Erholung des Stores widerruft
   wie gewohnt.
+  Eine Anfrage, die der Browser als `Sec-Fetch-Site: cross-site` markiert,
+  beantwortet `/logout` mit 403 `auth.cross_site_refused` und ändert nichts;
+  gelöscht werden nur Cookies, die die Anfrage mitbrachte.
 - **UI** (`web-ui/app/_components/SessionWatcher.tsx`, `renewSession()` in
   `_lib/api.ts`): Erfolg setzt die Phase von `warning` zurück auf `normal`
   und plant die Timer neu. Ein Heartbeat, der vor der Verlängerung losging,

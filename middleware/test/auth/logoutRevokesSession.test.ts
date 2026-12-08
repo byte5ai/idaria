@@ -428,6 +428,70 @@ describe('POST /api/v1/auth/logout ends the session server-side', () => {
   });
 });
 
+describe('POST /api/v1/auth/logout from another site changes nothing (#2623)', () => {
+  /** A logout POST with free-form headers, as a browser would send it. */
+  async function post(
+    h: Harness,
+    headers: Record<string, string>,
+  ): Promise<{ status: number; code: string | undefined; res: Response }> {
+    const res = await fetch(`${h.base}/api/v1/auth/logout`, { method: 'POST', headers });
+    const body = (await res.json().catch(() => ({}))) as { code?: string };
+    return { status: res.status, code: body.code, res };
+  }
+
+  it('refuses a cross-site request (403) and sets no cookie, even when one arrives', async () => {
+    const h = await start();
+    const token = await login(h);
+    const res = await post(h, {
+      'sec-fetch-site': 'cross-site',
+      cookie: `${SESSION_COOKIE}=${token}; idaria-ui-prefs=theme%3Ddark`,
+    });
+    assert.deepEqual(pick(res), { status: 403, code: 'auth.cross_site_refused' });
+    assert.deepEqual(res.res.headers.getSetCookie(), [], 'no cookie is touched');
+    assert.equal(h.table.row('local', EMAIL).sessionVersion, 0);
+    assert.equal((await call(h, 'GET', '/api/v1/admin/ping', token)).status, 200);
+  });
+
+  it('a request without cookies clears none (what a SameSite=Lax browser sends cross-site)', async () => {
+    const h = await start();
+    const res = await post(h, {});
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.res.headers.getSetCookie(), [], 'nothing arrived, so nothing is cleared');
+    assert.deepEqual(h.table.patches, []);
+  });
+
+  it('a same-origin sign-out clears the session and the UI-prefs cookie it carried', async () => {
+    const h = await start();
+    const token = await login(h);
+    const res = await post(h, {
+      'sec-fetch-site': 'same-origin',
+      cookie: `${SESSION_COOKIE}=${token}; idaria-ui-prefs=theme%3Ddark`,
+    });
+    assert.equal(res.status, 200);
+    const cleared = res.res.headers.getSetCookie().map((line) => line.split('=')[0]);
+    assert.deepEqual(cleared.sort(), ['idaria-ui-prefs', SESSION_COOKIE].sort());
+    assert.equal(h.table.row('local', EMAIL).sessionVersion, 1, 'the server ended the session');
+  });
+
+  it('a same-site request (sibling host of the same site) still signs out', async () => {
+    const h = await start();
+    const token = await login(h);
+    const res = await post(h, { 'sec-fetch-site': 'same-site', cookie: `${SESSION_COOKIE}=${token}` });
+    assert.equal(res.status, 200);
+    assert.ok(clearsSessionCookie(res.res));
+    assert.equal(h.table.row('local', EMAIL).sessionVersion, 1);
+  });
+
+  it('a session cookie alone clears only the session cookie', async () => {
+    const h = await start();
+    const token = await login(h);
+    const res = await post(h, { cookie: `${SESSION_COOKIE}=${token}` });
+    assert.equal(res.status, 200);
+    const cleared = res.res.headers.getSetCookie().map((line) => line.split('=')[0]);
+    assert.deepEqual(cleared, [SESSION_COOKIE]);
+  });
+});
+
 describe('GET /api/v1/auth/me — the heartbeat sees revocations, not outages', () => {
   it('answers 503 auth.unavailable while the account cannot be read', async () => {
     const h = await start();

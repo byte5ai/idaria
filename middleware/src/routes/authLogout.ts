@@ -1,3 +1,5 @@
+import type { Request } from 'express';
+
 import { ENTRA_PROVIDER_ID } from '../auth/providers/EntraProvider.js';
 import type { RefreshStore } from '../auth/refreshStore.js';
 import type { VerifiedSession } from '../auth/sessionJwt.js';
@@ -21,6 +23,19 @@ import type { UserStore } from '../auth/userStore.js';
  *   route answers 503 `auth.logout_revocation_failed` and keeps the cookie,
  *   so the user can try again once the store answers.
  */
+/** The non-secret cookie the web UI keeps its palette and theme in. */
+export const UI_PREFS_COOKIE = 'idaria-ui-prefs';
+
+/**
+ * Whether the browser marked the request as started by another site
+ * (`Sec-Fetch-Site: cross-site`). `/logout` acts only on requests from the
+ * same site: idaria's own UI, a sibling host of the same site, a direct
+ * navigation, or a client that sends no fetch metadata (CLI, older browser).
+ */
+export function isCrossSiteRequest(req: Pick<Request, 'get'>): boolean {
+  return req.get('sec-fetch-site')?.trim().toLowerCase() === 'cross-site';
+}
+
 export type LogoutOutcome = 'revoked' | 'stale' | 'failed';
 
 export interface LogoutDeps {
