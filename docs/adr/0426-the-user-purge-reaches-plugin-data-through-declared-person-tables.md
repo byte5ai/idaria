@@ -212,7 +212,9 @@ plugin version that declared it and `withdrawn_since`.
   longer (or the same folded) prefix of another known id (`foreign_prefix`, D1). **For
   ADR-0425 every stored table declaration claims, `person: none` and withdrawn ones included:**
   its purge drops whole tables, so failing closed is the safe side, unlike the user purge (D1).
-  A plugin with a stored declaration
+  A row counts as the plugin's **own** evidence only with a SQL ledger: a plugin without
+  database access declares no table (D1, `sql_not_declared`), so its row claims against
+  others but names nothing it may include. A plugin with a stored declaration
   is a known id of ADR-0425; a failed read of the declarations marks the known ids incomplete,
   and that purge is refused. Tables in a plugin's own schema are not evidence there: the schema
   goes whole. Declared tables count as the plugin's existing data for ADR-0425's other readers
@@ -393,6 +395,11 @@ form; a key matches by equality against its set (`= ANY($n)`), e-mail without ca
   those tables with its own SQL access (on the shared pool, ADR-0411), so the declaration
   gives it no table it could not already write. Kernel relations and names with other
   evidence are excluded.
+- 🔴 **Bad (accepted):** Because every stored declaration claims its table for ADR-0425, a
+  plugin can declare another plugin's table outside that plugin's prefix and so make it
+  `contested`: that plugin's purge then keeps the table instead of dropping it, until an
+  operator includes it by name or the claimant's declaration rows go with its own purge. It
+  fails closed — data stays, nothing extra is deleted — so this is accepted.
 - ⚪ **Neutral:** One migration, one additive plugin-api minor, a kernel declaration for
   `teams_*` and `dev_*`, admin UI work in `byte5ai/idaria-admin`, starter docs.
 
