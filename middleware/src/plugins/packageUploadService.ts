@@ -27,6 +27,7 @@ import {
   type InstalledRegistry,
 } from './installedRegistry.js';
 import { addedKernelCapabilities, updateConfirmationReasons } from './archetypeUpdateConfirmation.js';
+import type { AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
 import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
 import { kernelCapabilityGrantId } from '@idaria/orchestrator';
@@ -186,6 +187,9 @@ export interface PackageUploadServiceDeps {
    *  removed when it replaces the installed one, so an old confirmation never
    *  covers a later version that asks again. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** ADR 0424 — access-scope bindings of scopes a new version no longer
+   *  declares, or declares anew, are removed when it replaces the installed one. */
+  accessScopeGrantStore?: AccessScopeGrantStore;
   /** #2522 — removes the plugin's own sandbox when a version change ends its
    *  `kernel:sandbox` grant. Best effort; never throws. */
   tearDownPluginSandbox?: PluginSandboxTeardown;
@@ -682,6 +686,40 @@ export class PackageUploadService {
           return fail(
             'package.grant_cleanup_failed',
             `The kernel-capability grants of ${plugin.id} could not be brought in line with version ${plugin.version}; nothing was changed. Try again.`,
+            undefined,
+            { pluginId: plugin.id, toVersion: plugin.version },
+          );
+        }
+      }
+
+      // --- 9a'''. Access-scope bindings follow the declaration (ADR 0424) ---
+      // Same rule as the kernel-capability grants above: a binding survives a
+      // version change only for a scope BOTH versions declare, so a binding
+      // left from an older version never answers a scope a later one declares
+      // anew. A failed delete fails the ingest.
+      if (this.deps.accessScopeGrantStore) {
+        const installedNow = catalogEntry !== undefined && this.deps.registry?.has(plugin.id) === true;
+        const nextDeclared = (plugin.permissions_summary.access_scopes ?? []).map((scope) => scope.id);
+        const keep = installedNow
+          ? (catalogEntry.plugin.permissions_summary?.access_scopes ?? [])
+              .map((scope) => scope.id)
+              .filter((scope) => nextDeclared.includes(scope))
+          : [];
+        try {
+          const removed = await this.deps.accessScopeGrantStore.revokeAllExceptScopes(plugin.id, keep);
+          if (removed > 0) {
+            console.log(
+              `[package-upload] ${plugin.id}: removed ${String(removed)} access-scope binding(s) — version ${plugin.version} declares their scope anew or no longer`,
+            );
+          }
+        } catch (err) {
+          console.error(
+            `[package-upload] ${plugin.id}: access-scope binding clean-up failed:`,
+            err instanceof Error ? err.message : String(err),
+          );
+          return fail(
+            'package.grant_cleanup_failed',
+            `The access-scope bindings of ${plugin.id} could not be brought in line with version ${plugin.version}; nothing was changed. Try again.`,
             undefined,
             { pluginId: plugin.id, toVersion: plugin.version },
           );

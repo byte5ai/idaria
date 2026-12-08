@@ -1,0 +1,167 @@
+import type { Pool } from 'pg';
+
+/**
+ * ADR 0424 §2 — durable operator bindings of a plugin's access scopes.
+ *
+ * Backs `plugin_access_scope_grants` (migration 0144). Sibling of the
+ * kernel-capability grant store (one row per plugin and item), with one
+ * difference that matters: **a failed read throws** instead of answering
+ * "nothing bound". A scope check that cannot read its bindings must say so
+ * (`unavailable`), so the refusal reads as an outage, not as policy, and so
+ * the consent view never shows "unbound" over an unreadable table.
+ *
+ * Writes do not swallow either: an operator who binds and gets a silent no-op
+ * would believe a person has access who does not, or the reverse.
+ */
+
+export interface AccessScopeBinding {
+  /** Local scope id, as the plugin declares it. */
+  readonly scopeId: string;
+  /** `user:<…>` or `role:<key>`, canonical. */
+  readonly principal: string;
+  readonly grantedBy: string;
+  readonly grantedAt: Date;
+}
+
+export interface AccessScopeGrantStore {
+  /** Every binding on record for one plugin, including bindings of scopes its
+   *  manifest no longer declares; the caller decides what is in effect.
+   *  THROWS when the bindings cannot be read. */
+  listForPlugin(pluginId: string): Promise<readonly AccessScopeBinding[]>;
+  /** Idempotent by primary key; re-binding keeps who bound it first. */
+  bind(pluginId: string, scopeId: string, principal: string, grantedBy: string): Promise<void>;
+  /** True when a row was removed. */
+  unbind(pluginId: string, scopeId: string, principal: string): Promise<boolean>;
+  /** Uninstall: drop every row of the plugin. Returns how many went. */
+  revokeAllForPlugin(pluginId: string): Promise<number>;
+  /** Update: drop every row whose scope is not in `keepScopeIds`, in one
+   *  statement. THROWS on failure. Returns how many went. */
+  revokeAllExceptScopes(pluginId: string, keepScopeIds: readonly string[]): Promise<number>;
+}
+
+/** Used without a database: nothing is bound, and nothing can be. */
+export const NULL_ACCESS_SCOPE_GRANT_STORE: AccessScopeGrantStore = {
+  listForPlugin: () => Promise.resolve([]),
+  bind: () => Promise.reject(new Error('access-scope bindings require a database — none is configured')),
+  unbind: () => Promise.resolve(false),
+  revokeAllForPlugin: () => Promise.resolve(0),
+  revokeAllExceptScopes: () => Promise.resolve(0),
+};
+
+interface BindingRow {
+  scope_id: string;
+  principal: string;
+  granted_by: string;
+  granted_at: Date;
+}
+
+export class PostgresAccessScopeGrantStore implements AccessScopeGrantStore {
+  constructor(private readonly pool: Pool) {}
+
+  async listForPlugin(pluginId: string): Promise<readonly AccessScopeBinding[]> {
+    const result = await this.pool.query<BindingRow>(
+      `SELECT scope_id, principal, granted_by, granted_at
+         FROM plugin_access_scope_grants
+        WHERE plugin_id = $1
+        ORDER BY scope_id, principal`,
+      [pluginId],
+    );
+    return result.rows.map((row) => ({
+      scopeId: row.scope_id,
+      principal: row.principal,
+      grantedBy: row.granted_by,
+      grantedAt: row.granted_at,
+    }));
+  }
+
+  async bind(pluginId: string, scopeId: string, principal: string, grantedBy: string): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO plugin_access_scope_grants (plugin_id, scope_id, principal, granted_by)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (plugin_id, scope_id, principal) DO NOTHING`,
+      [pluginId, scopeId, principal, grantedBy],
+    );
+  }
+
+  async unbind(pluginId: string, scopeId: string, principal: string): Promise<boolean> {
+    const result = await this.pool.query(
+      `DELETE FROM plugin_access_scope_grants
+        WHERE plugin_id = $1 AND scope_id = $2 AND principal = $3`,
+      [pluginId, scopeId, principal],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async revokeAllForPlugin(pluginId: string): Promise<number> {
+    const result = await this.pool.query(`DELETE FROM plugin_access_scope_grants WHERE plugin_id = $1`, [pluginId]);
+    return result.rowCount ?? 0;
+  }
+
+  async revokeAllExceptScopes(pluginId: string, keepScopeIds: readonly string[]): Promise<number> {
+    const result = await this.pool.query(
+      `DELETE FROM plugin_access_scope_grants
+        WHERE plugin_id = $1 AND NOT (scope_id = ANY($2::text[]))`,
+      [pluginId, [...keepScopeIds]],
+    );
+    return result.rowCount ?? 0;
+  }
+}
+
+/**
+ * Late-bound: `graphPool` is published after plugins activate, so the store
+ * resolves the pool per call (the pattern of the other consent stores).
+ * Without a pool the null store answers: nothing bound.
+ */
+export function createLazyAccessScopeGrantStore(getPool: () => Pool | undefined): AccessScopeGrantStore {
+  const resolve = (): AccessScopeGrantStore => {
+    const pool = getPool();
+    return pool ? new PostgresAccessScopeGrantStore(pool) : NULL_ACCESS_SCOPE_GRANT_STORE;
+  };
+  return {
+    listForPlugin: (pluginId) => resolve().listForPlugin(pluginId),
+    bind: (pluginId, scopeId, principal, grantedBy) => resolve().bind(pluginId, scopeId, principal, grantedBy),
+    unbind: (pluginId, scopeId, principal) => resolve().unbind(pluginId, scopeId, principal),
+    revokeAllForPlugin: (pluginId) => resolve().revokeAllForPlugin(pluginId),
+    revokeAllExceptScopes: (pluginId, keep) => resolve().revokeAllExceptScopes(pluginId, keep),
+  };
+}
+
+/** For tests and single-process tools: the same contract in memory. */
+export class InMemoryAccessScopeGrantStore implements AccessScopeGrantStore {
+  private readonly byPlugin = new Map<string, AccessScopeBinding[]>();
+  /** Set to make every read throw, as an unreachable database would. */
+  failReads = false;
+
+  listForPlugin(pluginId: string): Promise<readonly AccessScopeBinding[]> {
+    if (this.failReads) return Promise.reject(new Error('bindings unreadable'));
+    return Promise.resolve([...(this.byPlugin.get(pluginId) ?? [])]);
+  }
+
+  bind(pluginId: string, scopeId: string, principal: string, grantedBy: string): Promise<void> {
+    const current = this.byPlugin.get(pluginId) ?? [];
+    if (!current.some((row) => row.scopeId === scopeId && row.principal === principal)) {
+      this.byPlugin.set(pluginId, [...current, { scopeId, principal, grantedBy, grantedAt: new Date() }]);
+    }
+    return Promise.resolve();
+  }
+
+  unbind(pluginId: string, scopeId: string, principal: string): Promise<boolean> {
+    const current = this.byPlugin.get(pluginId) ?? [];
+    const next = current.filter((row) => !(row.scopeId === scopeId && row.principal === principal));
+    this.byPlugin.set(pluginId, next);
+    return Promise.resolve(next.length !== current.length);
+  }
+
+  revokeAllForPlugin(pluginId: string): Promise<number> {
+    const count = this.byPlugin.get(pluginId)?.length ?? 0;
+    this.byPlugin.delete(pluginId);
+    return Promise.resolve(count);
+  }
+
+  revokeAllExceptScopes(pluginId: string, keepScopeIds: readonly string[]): Promise<number> {
+    const current = this.byPlugin.get(pluginId) ?? [];
+    const next = current.filter((row) => keepScopeIds.includes(row.scopeId));
+    this.byPlugin.set(pluginId, next);
+    return Promise.resolve(current.length - next.length);
+  }
+}

@@ -36,6 +36,7 @@ import {
 } from '../platform/httpRateLimit.js';
 import { isKernelReservedSystem } from '../platform/kernelNodeNamespaces.js';
 import { parseKernelCapabilitiesDeclaration } from '../platform/pluginKernelCapabilityGrants.js';
+import { readAccessScopesDeclaration } from '../accessScopes/declaration.js';
 import { isDeclarableMemoryTree } from '../platform/memoryTrees.js';
 import { parseSqlPermission } from '../platform/pluginSqlGrants.js';
 import { readArchetypeManifest, type ArchetypeManifestDescriptor } from './archetypeManifest.js';
@@ -1130,6 +1131,11 @@ export function extractPermissions(
     // it resolves people. A declaration, not a grant: the install and update
     // steps show it, the service reads it on each call.
     directory_resolve: parseDirectoryDeclaration(permissions?.['directory'], pluginId),
+    // ADR 0424 — the access scopes the plugin names. A declaration grants
+    // nothing; the operator binds a scope on the consent surface. An entry
+    // that is not valid is dropped with a warning, and a route or tool that
+    // names it then fails to register: the closed direction.
+    access_scopes: readAccessScopesDeclaration(permissions?.['access_scopes'], pluginId),
   };
 }
 
@@ -1169,6 +1175,8 @@ function parseDirectoryDeclaration(raw: unknown, pluginId: string): DirectoryRes
  * schema. It is now VISIBLE, which is the part that was missing.
  */
 const KNOWN_PERMISSION_KEYS: ReadonlySet<string> = new Set([
+  // ADR 0424 — access scopes the operator binds to people and groups.
+  'access_scopes',
   // ADR-0416 — `directoryPeople@1` (resolve directory people by mail).
   'directory',
   'events',

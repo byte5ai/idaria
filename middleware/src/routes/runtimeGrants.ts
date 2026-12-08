@@ -14,6 +14,18 @@ import {
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
 import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
 import { MAX_REVISION_LENGTH, grantsRevision } from './runtimeGrantsRevision.js';
+import type { AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
+import {
+  applyAccessScopeBindings,
+  auditAccessScopeChanges,
+  bindingsByScope,
+  checkAccessScopeRequest,
+  parseAccessScopesBody,
+  readAccessScopeConsent,
+  type AccessScopeBindingRequest,
+  type AccessScopeBindingView,
+} from './runtimeGrantsAccessScopes.js';
+import type { DeclaredAccessScope } from '@idaria/plugin-api';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import { LedgerAlreadyOwnedError } from '../platform/pluginSqlGrantStore.js';
 import type { PublicPathGrantRegistry } from '../platform/publicPathGrants.js';
@@ -111,6 +123,8 @@ export interface GrantRouteDeps {
   sqlGrantStore?: PluginSqlGrantStore;
   /** ADR-0407 — operator grants of kernel capabilities without an agent. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** ADR 0424 — operator bindings of the plugin's access scopes. */
+  accessScopeGrantStore?: AccessScopeGrantStore;
   /** #2522 — removes the plugin's own sandbox once a consent change revoked
    *  `kernel:sandbox`. Best effort; never throws. */
   tearDownPluginSandbox?: PluginSandboxTeardown;
@@ -162,6 +176,9 @@ export interface GrantsView {
     /** ADR-0407 — kernel capabilities (`kernel:<capability>`) the plugin asks
      *  to run without an agent. */
     readonly kernel_capabilities: readonly string[];
+    /** ADR 0424 — the access scopes the plugin declares, with the label and
+     *  reason the operator decides on. */
+    readonly access_scopes: readonly DeclaredAccessScope[];
   };
   readonly granted: {
     /** EFFECTIVE consent: a row exists AND its ledger still matches the
@@ -176,6 +193,9 @@ export interface GrantsView {
     readonly tls_trust: readonly TlsTrustView[];
     /** ADR-0407 — in effect: declared AND granted. */
     readonly kernel_capabilities: readonly string[];
+    /** ADR 0424 — one entry per declared scope with the people and groups it
+     *  is bound to. A scope with no principals admits administrators only. */
+    readonly access_scopes: readonly AccessScopeBindingView[];
   };
   readonly state: InstalledAgent['status'];
   /** #1860 — the consent on record is not yet what the running plugin has:
@@ -190,6 +210,12 @@ export interface GrantsView {
   /** ADR-0407 — grants whose declaration is gone. Not in effect; the kernel
    *  deletes them at the plugin's next activation. */
   readonly orphaned_kernel_capabilities: readonly string[];
+  /** ADR 0424 — bindings whose scope the installed manifest no longer
+   *  declares. Not in effect; saving the bindings drops them. */
+  readonly orphaned_access_scopes: readonly AccessScopeBindingView[];
+  /** ADR 0424 — the bindings could not be read; `granted.access_scopes` then
+   *  says nothing. Omitted: false. */
+  readonly access_scopes_unreadable?: boolean;
   /** ADR-0407 — name and tools of every capability named above, so a panel
    *  can say what the operator grants without a second request. */
   readonly kernel_capability_details: readonly KernelCapabilityEntry[];
@@ -219,6 +245,8 @@ export interface GrantRequest {
   readonly tlsTrust?: readonly TlsTrustRequestEntry[];
   /** ADR-0407 — the COMPLETE granted set, like `publicPaths`. */
   readonly kernelCapabilities?: readonly string[];
+  /** ADR 0424 — the COMPLETE bindings, scope id → principals. */
+  readonly accessScopes?: AccessScopeBindingRequest;
   /** idaria-admin#51 — the `revision` of the view the change was made on
    *  (`expected_revision`, as in ADR-0216/0277). Absent: applied unchecked. */
   readonly expectedRevision?: string;
@@ -267,6 +295,7 @@ export async function buildGrantsView(
   const named = new Set([...declaredKernelCapabilities, ...orphanedKernelCapabilities]);
 
   const networkHosts = namedHostsOf(deps, id);
+  const accessScopes = await readAccessScopeConsent(deps, id);
 
   return {
     id,
@@ -276,6 +305,7 @@ export async function buildGrantsView(
       optional_requires: [...optionalRequires],
       network_hosts: networkHosts,
       kernel_capabilities: [...declaredKernelCapabilities],
+      access_scopes: accessScopes.declared,
     },
     granted: {
       sql: sqlEffective,
@@ -285,6 +315,7 @@ export async function buildGrantsView(
       kernel_capabilities: declaredKernelCapabilities.filter((capability) =>
         grantedKernelCapabilities.has(capability),
       ),
+      access_scopes: accessScopes.granted,
     },
     state: entry?.status ?? 'inactive',
     ...(deps.restartPending?.(id) === true ? { restart_pending: true } : {}),
@@ -293,6 +324,8 @@ export async function buildGrantsView(
       (path) => !declaredPaths.includes(path),
     ),
     orphaned_kernel_capabilities: orphanedKernelCapabilities,
+    orphaned_access_scopes: accessScopes.orphaned,
+    ...(accessScopes.unreadable ? { access_scopes_unreadable: true } : {}),
     kernel_capability_details: kernelCapabilityEntries().filter((entry) => named.has(entry.id)),
     last_activation_error: entry?.last_activation_error ?? null,
     last_activation_error_at: entry?.last_activation_error_at ?? null,
@@ -420,6 +453,10 @@ function checkGrantRequest(
       };
     }
   }
+  if (request.accessScopes !== undefined) {
+    const refusal = checkAccessScopeRequest(deps, id, request.accessScopes);
+    if (refusal) return refusal;
+  }
 
   return null;
 }
@@ -487,6 +524,10 @@ export async function applyGrants(
     }
   }
 
+  if (request.accessScopes !== undefined && deps.accessScopeGrantStore) {
+    await applyAccessScopeBindings(deps.accessScopeGrantStore, id, request.accessScopes, actor);
+  }
+
   if (request.sql === false) {
     await deps.sqlGrantStore?.revoke(id);
   } else if (request.sql === true) {
@@ -535,11 +576,14 @@ export interface GrantSnapshot {
   /** ADR-0407 — kernel capabilities granted without an agent. Present only
    *  when there are any, like `tls_trust`. */
   readonly kernel_capabilities?: readonly string[];
+  /** ADR 0424 — access-scope bindings on record, scope id → principals.
+   *  Present only when there are any, like `tls_trust`. */
+  readonly access_scopes?: Readonly<Record<string, readonly string[]>>;
 }
 
 export async function readGrantSnapshot(
   deps: Pick<GrantRouteDeps, 'publicPathGrantStore' | 'sqlGrantStore'> &
-    Partial<Pick<GrantRouteDeps, 'installedRegistry' | 'kernelCapabilityGrantStore'>>,
+    Partial<Pick<GrantRouteDeps, 'installedRegistry' | 'kernelCapabilityGrantStore' | 'accessScopeGrantStore'>>,
   pluginId: string,
 ): Promise<GrantSnapshot> {
   const paths = (await deps.publicPathGrantStore?.listForPlugin(pluginId)) ?? new Set<string>();
@@ -547,11 +591,15 @@ export async function readGrantSnapshot(
   const tlsTrust = tlsTrustSnapshotOf(deps.installedRegistry?.get(pluginId));
   const capabilities =
     (await deps.kernelCapabilityGrantStore?.listForPlugin(pluginId)) ?? new Set<string>();
+  // Throws when unreadable: a snapshot without its bindings would give a
+  // revision that matches a different consent.
+  const bindings = bindingsByScope((await deps.accessScopeGrantStore?.listForPlugin(pluginId)) ?? []);
   return {
     public_paths: [...paths].sort(),
     sql: sql ? { ledger: sql.ledger } : null,
     ...(capabilities.size > 0 ? { kernel_capabilities: [...capabilities].sort() } : {}),
     ...(tlsTrust.length > 0 ? { tls_trust: tlsTrust } : {}),
+    ...(Object.keys(bindings).length > 0 ? { access_scopes: bindings } : {}),
   };
 }
 
@@ -638,6 +686,47 @@ async function auditGrantChange(
   }
 }
 
+/** Whether a request speaks to access-scope bindings and nothing else. */
+function onlyAccessScopes(request: GrantRequest): boolean {
+  return (
+    request.accessScopes !== undefined &&
+    request.sql === undefined &&
+    request.publicPaths === undefined &&
+    request.tlsTrust === undefined &&
+    request.kernelCapabilities === undefined
+  );
+}
+
+/**
+ * ADR 0424 — `access_scope.grant` / `.revoke` rows for what changed in the
+ * bindings, from the record before and a re-read after. With an unknown
+ * before (the read failed) nothing can be shown as changed, and the
+ * re-read's bindings are logged instead.
+ */
+async function auditBindingChange(
+  deps: GrantRouteDeps,
+  req: Request,
+  pluginId: string,
+  before: GrantSnapshot | undefined,
+): Promise<void> {
+  if (!deps.accessScopeGrantStore) return;
+  const log = deps.log ?? ((m: string) => console.log(m));
+  let after: Record<string, string[]>;
+  try {
+    after = bindingsByScope(await deps.accessScopeGrantStore.listForPlugin(pluginId));
+  } catch (err) {
+    console.error(
+      `[access-scopes] could not re-read the bindings of ${JSON.stringify(pluginId)} to audit them:`,
+      err instanceof Error ? err.message : String(err),
+    );
+    return;
+  }
+  if (before === undefined) {
+    log(`[access-scopes] bindings of ${JSON.stringify(pluginId)} after a change with an unknown prior state: ${JSON.stringify(after)}`);
+  }
+  await auditAccessScopeChanges(deps.audit, req, pluginId, before?.access_scopes ?? {}, after, log);
+}
+
 /** Session identity of whoever is consenting. Never read from the body — see
  *  the module header. */
 export function actorOf(req: Request): string {
@@ -663,7 +752,7 @@ export function parseGrantBody(raw: unknown): GrantRequest | GrantError {
     return {
       status: 400,
       code: 'runtime.invalid_grants',
-      message: 'body must be an object with `sql`, `public_paths`, `tls_trust` and/or `kernel_capabilities`',
+      message: 'body must be an object with `sql`, `public_paths`, `tls_trust`, `kernel_capabilities` and/or `access_scopes`',
     };
   }
   const body = raw as {
@@ -671,6 +760,7 @@ export function parseGrantBody(raw: unknown): GrantRequest | GrantError {
     public_paths?: unknown;
     tls_trust?: unknown;
     kernel_capabilities?: unknown;
+    access_scopes?: unknown;
     expected_revision?: unknown;
   };
   const request: {
@@ -678,6 +768,7 @@ export function parseGrantBody(raw: unknown): GrantRequest | GrantError {
     publicPaths?: string[];
     tlsTrust?: TlsTrustRequestEntry[];
     kernelCapabilities?: string[];
+    accessScopes?: AccessScopeBindingRequest;
     expectedRevision?: string;
   } = {};
 
@@ -734,17 +825,23 @@ export function parseGrantBody(raw: unknown): GrantRequest | GrantError {
     }
     request.kernelCapabilities = [...new Set(body.kernel_capabilities as string[])];
   }
+  if (body.access_scopes !== undefined) {
+    const parsed = parseAccessScopesBody(body.access_scopes);
+    if ('code' in parsed) return parsed;
+    request.accessScopes = parsed;
+  }
   if (
     request.sql === undefined &&
     request.publicPaths === undefined &&
     request.tlsTrust === undefined &&
-    request.kernelCapabilities === undefined
+    request.kernelCapabilities === undefined &&
+    request.accessScopes === undefined
   ) {
     return {
       status: 400,
       code: 'runtime.invalid_grants',
       message:
-        'body must set at least one of `sql`, `public_paths`, `tls_trust` or `kernel_capabilities` — a request ' +
+        'body must set at least one of `sql`, `public_paths`, `tls_trust`, `kernel_capabilities` or `access_scopes` — a request ' +
         'that grants and revokes nothing is more likely a mistyped key than ' +
         'an intent',
     };
@@ -847,6 +944,7 @@ async function commitGrantsExclusively(
     // A failed write can still have changed something (the two tables are not
     // one transaction) — whatever did change is recorded like any other change.
     await auditGrantChange(deps, req, id, before);
+    await auditBindingChange(deps, req, id, before);
     if (err instanceof LedgerAlreadyOwnedError) {
       res.status(409).json({
         code: 'runtime.ledger_already_owned',
@@ -862,7 +960,13 @@ async function commitGrantsExclusively(
   }
 
   await auditGrantChange(deps, req, id, before);
+  await auditBindingChange(deps, req, id, before);
   await tearDownRevokedPluginSandbox(deps, id, request);
+
+  // ADR 0424 — bindings are read per check; nothing the running plugin was
+  // activated with depends on them, so a change of bindings alone takes effect
+  // without a re-activation.
+  if (onlyAccessScopes(request)) return buildGrantsView(deps, id);
 
   // TAKE EFFECT NOW, NOT AT NEXT BOOT.
   //

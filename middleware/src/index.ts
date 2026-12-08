@@ -638,6 +638,7 @@ import { PromptContributionRegistry } from './platform/promptContributionRegistr
 import { installProcessGuards } from './platform/processGuards.js';
 import { PluginRouteRegistry } from './platform/pluginRouteRegistry.js';
 import { PublicPathGrantRegistry } from './platform/publicPathGrants.js';
+import { createLazyAccessScopeGrantStore } from './accessScopes/accessScopeGrantStore.js';
 import { createLazyPublicPathGrantStore } from './platform/publicPathGrantStore.js';
 import { createLazyKernelCapabilityGrantStore } from './platform/pluginKernelCapabilityGrantStore.js';
 import { createPluginRawBodyMount } from './platform/pluginRawBodyMount.js';
@@ -1066,6 +1067,12 @@ async function main(): Promise<void> {
   // (write), the install service (purge on uninstall) and the ingest (prune
   // on update). Late-bound like the two above.
   const kernelCapabilityGrantStore = createLazyKernelCapabilityGrantStore(() =>
+    serviceRegistry.get<Pool>('graphPool'),
+  );
+  // ADR 0424 — operator bindings of plugins' access scopes. One store for the
+  // consent route (write), the scope checks (read per check), the install
+  // service (purge) and the ingest (prune). Late-bound like the stores above.
+  const accessScopeGrantStore = createLazyAccessScopeGrantStore(() =>
     serviceRegistry.get<Pool>('graphPool'),
   );
   // #2522 — a plugin's own sandbox (ADR-0407) is removed on uninstall and on
@@ -2589,6 +2596,7 @@ async function main(): Promise<void> {
     publicPathGrantStore,
     sqlGrantStore,
     kernelCapabilityGrantStore,
+    accessScopeGrantStore,
     tearDownPluginSandbox,
     agentPluginBindingStore,
     builtInOptOuts,
@@ -7663,7 +7671,7 @@ async function main(): Promise<void> {
       // that leave with the plugin.
       ...(adminAudit ? { audit: adminAudit } : {}),
       grantsOf: (pluginId) =>
-        readGrantSnapshot({ publicPathGrantStore, sqlGrantStore, installedRegistry, kernelCapabilityGrantStore }, pluginId),
+        readGrantSnapshot({ publicPathGrantStore, sqlGrantStore, installedRegistry, kernelCapabilityGrantStore, accessScopeGrantStore }, pluginId),
       // #1463 — a capability the local catalog cannot provide may be provided
       // by the Hub's newer version of an installed parent.
       // Only offered where the wizard can act on it: Hub installs go through
@@ -7790,6 +7798,8 @@ async function main(): Promise<void> {
       store: uploadedPackageStore,
       // ADR-0407 — an update prunes the kernel-capability grants it no longer declares.
       kernelCapabilityGrantStore,
+      // ADR 0424 — and the access-scope bindings of scopes it does not keep.
+      accessScopeGrantStore,
       tearDownPluginSandbox,
       catalog: pluginCatalog,
       packagesDir: uploadedPackagesDir,
@@ -8033,6 +8043,8 @@ async function main(): Promise<void> {
       sqlGrantStore,
       // ADR-0407 — the third grant of the consent surface.
       kernelCapabilityGrantStore,
+      // ADR 0424 — access-scope bindings, on the same surface.
+      accessScopeGrantStore,
       // #2522 — revoking `kernel:sandbox` removes the plugin's own sandbox.
       tearDownPluginSandbox,
       // #1347 — who opened or closed which path lands in admin_audit.

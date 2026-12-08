@@ -1,0 +1,279 @@
+/**
+ * ADR 0424 §2 — access-scope bindings on the plugin's one consent surface
+ * (`GET|PUT /api/v1/admin/runtime/installed/:id/grants`).
+ *
+ * The rules are the consent surface's own:
+ *
+ *  - **Consent never exceeds the declaration.** A scope the installed manifest
+ *    does not declare cannot be bound; a binding whose scope a later version
+ *    no longer declares is shown as orphaned and grants nothing.
+ *  - **`access_scopes` is the complete set**, like `public_paths`: every scope
+ *    the body names gets exactly the principals listed, every scope it leaves
+ *    out (orphaned ones included) loses its bindings. An absent key leaves the
+ *    bindings alone.
+ *  - **Who bound it comes from the session**, never from the body.
+ *  - **Every binding and unbinding is one audit row** (`access_scope.grant` /
+ *    `access_scope.revoke`), with plugin, scope and principal.
+ *
+ * A binding changes nothing the running plugin was activated with (whether
+ * `ctx.accessScopes` exists depends on the declaration), so a change that
+ * only touches bindings does not re-activate the plugin.
+ */
+
+import type { Request } from 'express';
+import type { DeclaredAccessScope } from '@idaria/plugin-api';
+
+import type { AccessScopeBinding, AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
+import {
+  ACCESS_SCOPE_MAX_BINDINGS_PER_SCOPE,
+  canonicalBindingPrincipal,
+} from '../accessScopes/bindingPrincipal.js';
+import { declaredAccessScopesOf, type AccessScopeCatalogLike } from '../accessScopes/declaration.js';
+import { auditActorFromRequest, type AdminAuditLog } from '../auth/adminAuditLog.js';
+
+/** The bindings of one scope as the view shows them. */
+export interface AccessScopeBindingView {
+  readonly scope: string;
+  /** Canonical principals, sorted. */
+  readonly principals: readonly string[];
+}
+
+/** What the grants view adds for access scopes. */
+export interface AccessScopeConsentView {
+  readonly declared: readonly DeclaredAccessScope[];
+  /** Bindings of declared scopes, one entry per declared scope (possibly with
+   *  no principals), in declaration order. */
+  readonly granted: readonly AccessScopeBindingView[];
+  /** Bindings whose scope the installed manifest no longer declares. Not in
+   *  effect. */
+  readonly orphaned: readonly AccessScopeBindingView[];
+  /** The bindings could not be read. `granted` and `orphaned` are then empty
+   *  and say nothing. */
+  readonly unreadable: boolean;
+}
+
+/** Complete requested bindings: scope id → principals. */
+export type AccessScopeBindingRequest = ReadonlyMap<string, readonly string[]>;
+
+interface ConsentError {
+  readonly status: number;
+  readonly code: string;
+  readonly message: string;
+}
+
+export interface AccessScopeConsentDeps {
+  readonly catalog?: AccessScopeCatalogLike;
+  readonly accessScopeGrantStore?: AccessScopeGrantStore;
+}
+
+/** `{ scope → sorted principals }`, for snapshots and diffs. */
+export function bindingsByScope(bindings: readonly AccessScopeBinding[]): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const binding of bindings) {
+    (out[binding.scopeId] ??= []).push(binding.principal);
+  }
+  for (const key of Object.keys(out)) out[key]!.sort();
+  return out;
+}
+
+/** The access-scope half of the grants view. Never throws. */
+export async function readAccessScopeConsent(
+  deps: AccessScopeConsentDeps,
+  pluginId: string,
+): Promise<AccessScopeConsentView> {
+  const declared = declaredAccessScopesOf(deps.catalog, pluginId);
+  let bindings: readonly AccessScopeBinding[];
+  try {
+    bindings = (await deps.accessScopeGrantStore?.listForPlugin(pluginId)) ?? [];
+  } catch (err) {
+    console.error(
+      `[access-scopes] bindings of ${JSON.stringify(pluginId)} could not be read for the consent view:`,
+      err instanceof Error ? err.message : String(err),
+    );
+    return { declared: [...declared], granted: [], orphaned: [], unreadable: true };
+  }
+  const byScope = bindingsByScope(bindings);
+  const declaredIds = new Set(declared.map((scope) => scope.id));
+  return {
+    declared: [...declared],
+    granted: declared.map((scope) => ({ scope: scope.id, principals: byScope[scope.id] ?? [] })),
+    orphaned: Object.keys(byScope)
+      .filter((scope) => !declaredIds.has(scope))
+      .sort()
+      .map((scope) => ({ scope, principals: byScope[scope]! })),
+    unreadable: false,
+  };
+}
+
+/**
+ * Parse `access_scopes: { "<scope id>": ["user:…", "role:…"], … }`.
+ * Principals are canonicalised and de-duplicated here; whether a scope is
+ * declared is {@link checkAccessScopeRequest}'s question.
+ */
+export function parseAccessScopesBody(raw: unknown): AccessScopeBindingRequest | ConsentError {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return {
+      status: 400,
+      code: 'runtime.invalid_access_scopes',
+      message: 'body.access_scopes must be an object of scope id → list of principals (`user:…`, `role:…`)',
+    };
+  }
+  const out = new Map<string, string[]>();
+  for (const [scope, list] of Object.entries(raw as Record<string, unknown>)) {
+    if (!Array.isArray(list)) {
+      return {
+        status: 400,
+        code: 'runtime.invalid_access_scopes',
+        message: `body.access_scopes[${JSON.stringify(scope)}] must be a list of principals`,
+      };
+    }
+    const principals = new Set<string>();
+    for (const entry of list) {
+      const checked = canonicalBindingPrincipal(entry);
+      if ('problem' in checked) {
+        const why =
+          checked.problem === 'api_key'
+            ? 'is an API key, which is not a person and holds no scope'
+            : checked.problem === 'too_long'
+              ? 'is too long'
+              : 'is not a person (`user:<e-mail>`, `user:<kind>:<id>`) or a group (`role:<key>`)';
+        return {
+          status: 400,
+          code: 'runtime.invalid_access_scope_principal',
+          message: `${JSON.stringify(entry)} in access scope ${JSON.stringify(scope)} ${why}`,
+        };
+      }
+      principals.add(checked.principal);
+    }
+    if (principals.size > ACCESS_SCOPE_MAX_BINDINGS_PER_SCOPE) {
+      return {
+        status: 400,
+        code: 'runtime.invalid_access_scopes',
+        message: `access scope ${JSON.stringify(scope)} lists more than ${String(ACCESS_SCOPE_MAX_BINDINGS_PER_SCOPE)} principals — bind a group instead`,
+      };
+    }
+    out.set(scope, [...principals].sort());
+  }
+  return out;
+}
+
+/** Refusals before anything is written. */
+export function checkAccessScopeRequest(
+  deps: AccessScopeConsentDeps,
+  pluginId: string,
+  request: AccessScopeBindingRequest,
+): ConsentError | null {
+  if (!deps.accessScopeGrantStore) {
+    return {
+      status: 503,
+      code: 'runtime.access_scopes_unavailable',
+      message: 'access-scope bindings require a database — none is configured',
+    };
+  }
+  const declared = new Set(declaredAccessScopesOf(deps.catalog, pluginId).map((scope) => scope.id));
+  const undeclared = [...request.keys()].filter((scope) => !declared.has(scope));
+  if (undeclared.length > 0) {
+    return {
+      status: 400,
+      code: 'runtime.access_scope_not_declared',
+      message:
+        `agent '${pluginId}' does not declare ${undeclared.join(', ')} in ` +
+        'permissions.access_scopes — consent cannot exceed the declaration',
+    };
+  }
+  return null;
+}
+
+/**
+ * Write the complete requested bindings: unbindings first, bindings last, so
+ * a half-applied change narrows. Throws on a failed write; the caller audits
+ * whatever did change by re-reading.
+ */
+export async function applyAccessScopeBindings(
+  store: AccessScopeGrantStore,
+  pluginId: string,
+  request: AccessScopeBindingRequest,
+  actor: string,
+): Promise<void> {
+  const current = await store.listForPlugin(pluginId);
+  for (const binding of current) {
+    if (!request.get(binding.scopeId)?.includes(binding.principal)) {
+      await store.unbind(pluginId, binding.scopeId, binding.principal);
+    }
+  }
+  for (const [scope, principals] of request) {
+    for (const principal of principals) {
+      if (!current.some((b) => b.scopeId === scope && b.principal === principal)) {
+        await store.bind(pluginId, scope, principal, actor);
+      }
+    }
+  }
+}
+
+interface BindingChange {
+  readonly scope: string;
+  readonly principal: string;
+}
+
+/** Bindings in `after` and not in `before` (`added`), and the reverse. */
+export function diffBindings(
+  before: Readonly<Record<string, readonly string[]>>,
+  after: Readonly<Record<string, readonly string[]>>,
+): { readonly added: readonly BindingChange[]; readonly removed: readonly BindingChange[] } {
+  const pairs = (map: Readonly<Record<string, readonly string[]>>): BindingChange[] =>
+    Object.entries(map).flatMap(([scope, principals]) => principals.map((principal) => ({ scope, principal })));
+  const has = (map: Readonly<Record<string, readonly string[]>>, change: BindingChange): boolean =>
+    map[change.scope]?.includes(change.principal) === true;
+  return {
+    added: pairs(after).filter((change) => !has(before, change)),
+    removed: pairs(before).filter((change) => !has(after, change)),
+  };
+}
+
+/**
+ * One `access_scope.grant` / `access_scope.revoke` row per changed binding,
+ * from what is on record before and after. Best-effort and loud (ADR-0100):
+ * the binding stands when the audit write fails.
+ */
+export async function auditAccessScopeChanges(
+  audit: Pick<AdminAuditLog, 'record'> | undefined,
+  req: Request,
+  pluginId: string,
+  before: Readonly<Record<string, readonly string[]>>,
+  after: Readonly<Record<string, readonly string[]>>,
+  log: (line: string) => void,
+): Promise<void> {
+  const { added, removed } = diffBindings(before, after);
+  if (added.length === 0 && removed.length === 0) return;
+  const actor = auditActorFromRequest(req);
+  log(
+    `[access-scopes] ${actor.email ?? 'unknown actor'} changed bindings of ${JSON.stringify(pluginId)}: ` +
+      [
+        ...added.map((c) => `bound ${c.scope} to ${c.principal}`),
+        ...removed.map((c) => `unbound ${c.scope} from ${c.principal}`),
+      ].join('; '),
+  );
+  if (!audit) return;
+  const rows = [
+    ...removed.map((change) => ({
+      action: 'access_scope.revoke' as const,
+      before: { plugin: pluginId, scope: change.scope, principal: change.principal },
+      after: null,
+    })),
+    ...added.map((change) => ({
+      action: 'access_scope.grant' as const,
+      before: null,
+      after: { plugin: pluginId, scope: change.scope, principal: change.principal },
+    })),
+  ];
+  for (const row of rows) {
+    try {
+      await audit.record({ actor, target: `plugin:${pluginId}`, ...row });
+    } catch (err) {
+      console.error(
+        `[access-scopes] audit write failed for ${row.action} on ${JSON.stringify(pluginId)}:`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+  }
+}

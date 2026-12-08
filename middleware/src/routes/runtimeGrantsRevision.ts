@@ -9,7 +9,8 @@
  * is applied unchecked, as in ADR-0216, so older admin UIs keep working.
  *
  * The revision is a digest of what is on record (`GrantSnapshot`: public
- * paths, SQL ledger, TLS trust, kernel capabilities), not a stored counter.
+ * paths, SQL ledger, TLS trust, kernel capabilities, access-scope bindings),
+ * not a stored counter.
  * ADR-0277 turned a content hash down for agent config because of its
  * read-then-write window; here that window is closed by the one-consent-
  * change-per-plugin lock (`consentInFlight` in runtimeGrants.ts), which holds
@@ -27,6 +28,8 @@ export interface RevisionedGrants {
   readonly sql: { readonly ledger: string } | null;
   readonly tls_trust?: readonly { readonly host: string; readonly fingerprints: readonly string[] }[];
   readonly kernel_capabilities?: readonly string[];
+  /** ADR 0424 — access-scope bindings, scope id → principals. */
+  readonly access_scopes?: Readonly<Record<string, readonly string[]>>;
 }
 
 const REVISION_LENGTH = 16;
@@ -41,6 +44,15 @@ export function grantsRevision(snapshot: RevisionedGrants): string {
       .map((entry) => ({ host: entry.host, fingerprints: [...entry.fingerprints].sort() }))
       .sort((a, b) => a.host.localeCompare(b.host)),
     kernel_capabilities: [...(snapshot.kernel_capabilities ?? [])].sort(),
+    // Only when there are bindings, so the revision of a plugin without any
+    // stays what it was before ADR 0424 and an open panel does not go stale.
+    ...(snapshot.access_scopes && Object.keys(snapshot.access_scopes).length > 0
+      ? {
+          access_scopes: Object.keys(snapshot.access_scopes)
+            .sort()
+            .map((scope) => [scope, [...(snapshot.access_scopes?.[scope] ?? [])].sort()]),
+        }
+      : {}),
   });
   return createHash('sha256').update(canonical, 'utf8').digest('hex').slice(0, REVISION_LENGTH);
 }
