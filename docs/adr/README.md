@@ -406,7 +406,7 @@ that date.
 | 0419 | [Action errors are typed, take the step's fallback, and open a workflow incident](0419-action-errors-are-typed-take-the-steps-fallback-and-open-a-workflow-incident.md) | Accepted | 2026-12-08 |
 | 0420 | [An operator process lets an agent write to directory people only on an operator grant](0420-an-operator-process-lets-an-agent-write-to-directory-people-on-an-operator-grant.md) | Accepted | 2026-12-08 |
 | 0421 | [CRM writes go through a preview draft bound to the asking person: create and internal notes only, no delete, off by default](0421-crm-writes-go-through-a-preview-draft-bound-to-the-asking-person.md) | Accepted | 2026-12-08 |
-| 0430 | [Plugins propose non-personal result columns; the operator takes them over or overrides a personal rating, audited](0430-plugins-propose-non-personal-columns-the-operator-decides.md) | Proposed | 2026-12-08 |
+| 0430 | [Plugins propose non-personal result columns; the operator takes them over or overrides a personal rating, audited](0430-plugins-propose-non-personal-columns-the-operator-decides.md) | Accepted | 2026-12-08 |
 
 ### The agent model (0012–0022)
 

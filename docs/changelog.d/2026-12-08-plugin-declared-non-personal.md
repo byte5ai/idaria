@@ -13,3 +13,4 @@ declaring a column that was taken over, the entry stays and the field is flagged
 `declaration_withdrawn` for the admin to acknowledge or revert. Migration
 `0146_privacy_field_decision_basis` adds `privacy_field_candidates.decision_basis`
 (`plugin_declared` / `operator_override`, NULL otherwise). No new environment variable.
+The operator UI (byte5ai/idaria-admin#68) is pinned in `admin-ui.json` at `e28c9378`.
