@@ -675,7 +675,7 @@ async function auditGrantChange(
     trustSet.length === 0 &&
     trustRemoved.length === 0 &&
     !capsChanged &&
-    directMessageChanges.length === 0
+    directMessageChanges.length === 0 &&
     mcpChanges.length === 0
   ) {
     return;
