@@ -321,6 +321,9 @@ const ContextMemorySchema = z.object({
 // on an unrelated rename.
 const FastLaneSchema = z.object({ enabled: z.boolean() }).strict();
 
+// #2582 / ADR-0428 — the automatic memory switch, same shape as the fast lane.
+const AutoMemorySchema = z.object({ enabled: z.boolean() }).strict();
+
 const AgentToAgentSchema = z.object({
   mode: z.enum(AGENT_TO_AGENT_MODES),
 });
@@ -3476,6 +3479,61 @@ export function createOperatorAgentsRouter(
       await live.registry.reload();
       if (previous !== body.enabled) {
         console.warn(`[security-audit] fast_lane ${String(previous)} -> ${String(body.enabled)} for agent ${agent.slug}`);
+      }
+      res.json({ ok: true, enabled: body.enabled, revision });
+    } catch (err) {
+      badRequest(res, err);
+    }
+  });
+
+  // ── automatic memory (#2582, ADR-0428) ───────────────────────────────
+  // Fact extraction and auto-promotion write what a turn said — including
+  // what a tool returned — into long-term memory. The operator switches them
+  // per agent. The kernel reads the column live before every extraction, so
+  // no registry reload is needed: the next extraction already sees the value.
+  router.get('/:slug/auto-memory', async (req: Request, res: Response) => {
+    const live = svc();
+    if (!live) return unavailable(res);
+    try {
+      const slug = slugParam(req, res);
+      if (!slug) return;
+      const agent = await live.store.getAgentBySlug(slug);
+      if (!agent) {
+        res.status(404).json({ error: 'not_found' });
+        return;
+      }
+      res.json({
+        slug: agent.slug,
+        // As the runtime reads it: anything but an explicit true is off.
+        enabled: agent.autoMemory === true,
+        revision: await revisionOf(live.store, agent.id, 'auto_memory'),
+      });
+    } catch (err) {
+      badRequest(res, err);
+    }
+  });
+
+  router.put('/:slug/auto-memory', async (req: Request, res: Response) => {
+    const live = svc();
+    if (!live) return unavailable(res);
+    try {
+      const { expected, rest } = splitExpectedRevision(req.body);
+      const body = AutoMemorySchema.parse(rest);
+      const slug = slugParam(req, res);
+      if (!slug) return;
+      const agent = await live.store.getAgentBySlug(slug);
+      if (!agent) {
+        res.status(404).json({ error: 'not_found' });
+        return;
+      }
+      const previous = agent.autoMemory === true;
+      const revision = await claimRevision(live.store, agent.id, 'auto_memory', expected);
+      await live.store.updateAgent(agent.id, { autoMemory: body.enabled });
+      if (previous !== body.enabled) {
+        await auditAgent(req, agent.slug, 'agent.auto_memory_change', { enabled: previous }, { enabled: body.enabled });
+        // What an agent may keep is a privacy decision an incident review
+        // wants to find — same audit prefix as context_memory.
+        console.warn(`[security-audit] auto_memory ${String(previous)} -> ${String(body.enabled)} for agent ${agent.slug}`);
       }
       res.json({ ok: true, enabled: body.enabled, revision });
     } catch (err) {

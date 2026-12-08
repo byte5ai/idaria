@@ -71,6 +71,19 @@ Das Skript setzt `MIDDLEWARE_URL` nur für den Prozess; die `.env.local` des Wor
 unberührt. Fehlt `node_modules`, läuft vorher `npm ci`. Laufen zwei Sessions im selben
 Worktree `next dev`, stören sie sich am gemeinsamen `.next`; dann einen eigenen Worktree nehmen.
 
+## Schwere Läufe auf diesem Rechner
+
+`npm test`, `npm run test:pg` und `npm run build` in `middleware/` teilen sich zwei Plätze über alle
+Worktrees (`scripts/heavy-run.mjs`, Lock-Dateien in `~/.cache/idaria-heavy-run/`). Ein dritter Lauf
+meldet „warte auf Slot“ und startet, sobald ein Platz frei ist; Plätze toter Prozesse und solche
+älter als zwei Stunden werden übernommen. In der CI (`CI=true`) gibt es keine Sperre, und der
+Docker-Build ruft `npm run build:unlocked` auf (das Sperr-Skript liegt nicht im Build-Kontext).
+
+| Befehl bzw. Variable | Wirkung |
+|---|---|
+| `npm run test:file -- <testdateien>` | nur diese Testdateien, ohne Sperre (Postgres-Suiten mit `IDARIA_TEST_CONCURRENCY=1`) |
+| `IDARIA_TEST_CONCURRENCY=4 npm test` | Zahl paralleler Testdateien lokal (Standard 2, höchstens 4; `test:pg` bleibt seriell) |
+
 ## Seed „Belegschaft“
 
 `scripts/dev-env/seed.mjs` legt alles über die Operator-API an (kein SQL) und ist idempotent.

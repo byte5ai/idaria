@@ -79,6 +79,7 @@ import type { Pool } from 'pg';
 import { initUsageRecorder, setAmbientExecutionContext, setUsageContextProvider } from '@idaria/usage-telemetry';
 import { currentAgentTurnExecutionContext, currentUsageContext } from './turnContext.js';
 import { turnMayCarryUploads } from './attachmentToolAvailability.js';
+import { autoMemoryGate, type AutoMemoryReader } from './autoMemoryGate.js';
 
 import {
   buildOrchestratorForAgent,
@@ -1001,6 +1002,13 @@ export async function activate(
   // orchestrator + sub-agent usage is captured inside streamMessageEvents;
   // this just ensures the recorder has a pool to flush to. Idempotent.
   if (graphPool) initUsageRecorder(graphPool);
+  // #2582 / ADR-0428 — the per-agent automatic memory switch lives on the
+  // `agents` row; without a database there is no switch to read, and the
+  // gate keeps automatic memory off.
+  const agentConfigStore = graphPool ? new ConfigStore(graphPool) : undefined;
+  const readAutoMemory: AutoMemoryReader | undefined = agentConfigStore
+    ? (slug) => agentConfigStore.readAutoMemory(slug)
+    : undefined;
 
   // #1098: teach the recorder to read turn attribution from the ambient turn
   // context, so a row picks up its turn_id/session without threading ids
@@ -1247,6 +1255,9 @@ export async function activate(
       )?.(),
     makeSessionLogger: (agentSlug): SessionLogger =>
       new SessionLogger(memoryStore, knowledgeGraph, undefined, agentSlug, runTraceStats),
+    // ADR-0428 — the transcript turns follow the turn's agent's switch.
+    rememberTurns: (agentSlug) =>
+      agentSlug === undefined ? Promise.resolve(false) : autoMemoryGate(readAutoMemory, agentSlug)(),
   });
   const disposeTranscribeTool = nativeToolRegistry.register(
     TRANSCRIBE_RECORDING_TOOL_NAME,
@@ -1328,6 +1339,7 @@ export async function activate(
     ...(contextRetriever ? { contextRetriever } : {}),
     ...(sessionBriefing ? { sessionBriefing } : {}),
     ...(factExtractor ? { factExtractor } : {}),
+    ...(readAutoMemory ? { readAutoMemory } : {}),
     ...(excerptExtractor ? { excerptExtractor } : {}),
     embeddingClient: resolveEmbeddingClient,
     ...(microsoft365 ? { microsoft365 } : {}),
@@ -1478,7 +1490,7 @@ export async function activate(
       const pluginLookup = ctx.services.get<PluginCapabilityLookup>(
         PLUGIN_CAPABILITIES_SERVICE,
       );
-      const store = new ConfigStore(graphPool);
+      const store = agentConfigStore ?? new ConfigStore(graphPool);
       // US9 / T037 — publish the configStore so the operator REST router
       // can perform writes without re-instantiating its own store
       // (singleton; cheaper than reconnecting, and write events flow
