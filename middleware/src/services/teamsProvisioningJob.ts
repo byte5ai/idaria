@@ -1184,7 +1184,7 @@ function halfInstallRemover(
   targetKind: TeamsTargetKind,
   target: string,
   teamsAppId: string,
-): (() => Promise<unknown>) | undefined {
+): (() => Promise<{ readonly outcome: string }>) | undefined {
   if (isChatTarget(targetKind)) {
     const fromChat = provisioner.uninstallFromChat;
     return typeof fromChat === 'function'
@@ -1197,18 +1197,24 @@ function halfInstallRemover(
     : undefined;
 }
 
+/** #2599 — one key per install target, whatever spelling the request used. */
+function installTargetKey(targetKind: TeamsTargetKind, target: string): string {
+  return isChatTarget(targetKind) ? `chat:${target.trim()}` : `team:${normalizeTeamsTeamId(target)}`;
+}
+
 /**
- * #2599 — a row a failed run left after it had published the app: that run
- * may have failed at the install and left a half install behind. An
- * `installed` row is not one, nor a row without an error.
+ * #2599 — Graph still reports the app installed in the target right after the
+ * runner removed it (a removal Graph has not finished). Retryable: the
+ * chain's backoff gives the removal time, and the next attempt installs only.
  */
-function resumesFailedInstall(row: TeamsIdentityJobRecord | undefined): boolean {
-  return (
-    row !== undefined &&
-    row.state !== 'installed' &&
-    row.lastError !== null &&
-    row.teamsAppId !== null
-  );
+export class TeamsHalfInstallPendingError extends Error {
+  constructor(where: 'team' | 'chat') {
+    super(
+      `the app was removed from the ${where} to complete an install that had failed, ` +
+        `but Teams still reports it as installed; retrying the install`,
+    );
+    this.name = 'TeamsHalfInstallPendingError';
+  }
 }
 
 export class TeamsProvisioningJobRunner {
@@ -1274,14 +1280,19 @@ export class TeamsProvisioningJobRunner {
    */
   private readonly catalogPublishedInRun = new Set<string>();
   /**
-   * #2599 — agents whose install into the current target failed at least once
-   * since the run began, or whose run resumes a failed run that had reached
-   * the install. Graph can create the installation and still answer the add
-   * with an error (seen: 400 `BulkMembershipS2SRequest`, the bot never joined
-   * the team); the next attempt then hears `already-existed` for a half
-   * install. Cleared per run in {@link markSettled}.
+   * #2599 — install targets (per agent, {@link installTargetKey}) whose
+   * install by this runner threw and never completed since. Graph can create
+   * the installation and still answer the add with an error (seen: 400
+   * `BulkMembershipS2SRequest`, the bot never joined the team); a later
+   * install there hears `already-existed` for a half install. Kept across
+   * runs on purpose, so the operator's retry run is covered too; a target
+   * leaves the set when an install into it completes. Process memory only:
+   * a restart forgets it, and the next `already-existed` is trusted again.
    */
-  private readonly installUnconfirmed = new Set<string>();
+  private readonly failedInstallTargets = new Map<string, Set<string>>();
+  /** #2599 — agents whose current run already removed a half install; the
+   *  next attempt only installs again. Cleared per run in {@link markSettled}. */
+  private readonly halfInstallRemovedInRun = new Set<string>();
   /** Replication retries already spent by the current run's install step.
    *  Its OWN budget, deliberately not the chain's `maxAttempts`: this wait is
    *  seconds of eventual consistency, not a failing chain. */
@@ -1592,7 +1603,7 @@ export class TeamsProvisioningJobRunner {
     this.catalogPublishedInRun.delete(agentId);
     this.catalogReplicationRetries.delete(agentId);
     this.appReplicationRetries.delete(agentId);
-    this.installUnconfirmed.delete(agentId);
+    this.halfInstallRemovedInRun.delete(agentId);
   }
 
   /** Stop accepting work and release every pending retry delay. An
@@ -1636,10 +1647,6 @@ export class TeamsProvisioningJobRunner {
     request: ProvisionTeamsIdentityRequest,
   ): Promise<ProvisioningRunResult> {
     await this.beginEventLog(request.agentId);
-    // #2599 — a failed run that got as far as the install may have left one.
-    if (resumesFailedInstall(await this.store.getByAgentId(request.agentId))) {
-      this.installUnconfirmed.add(request.agentId);
-    }
     const result = await this.attemptLoop(request);
     this.markSettled(request.agentId);
     await this.endEventLog(result);
@@ -2249,13 +2256,13 @@ export class TeamsProvisioningJobRunner {
     await this.emit(agentId, 'installed', 'started');
     try {
       const outcome = await installInto(provisioner, targetKind, request.teamId, row.teamsAppId as string);
-      if (outcome === 'already-existed' && this.installUnconfirmed.has(agentId)) {
+      if (outcome === 'already-existed' && this.installFailedBefore(agentId, targetKind, request.teamId)) {
         await this.completeHalfInstall(agentId, provisioner, targetKind, request.teamId, row.teamsAppId as string);
       }
     } catch (err) {
       // #2599 — whatever the classification below, Graph may have created
       // the installation before it refused.
-      this.installUnconfirmed.add(agentId);
+      this.markInstallFailed(agentId, targetKind, request.teamId);
       // `400 ResourceSpecificPermissionsMismatch` is NOT a generic bad
       // request, and reporting it as one sends the operator hunting for a
       // wrong id that is in fact correct. It means this agent's app package
@@ -2290,6 +2297,8 @@ export class TeamsProvisioningJobRunner {
       }
       throw err;
     }
+    // #2599 — Graph holds a complete install in this target now.
+    this.failedInstallTargets.get(agentId)?.delete(installTargetKey(targetKind, request.teamId));
     // #2043 D10 — the install went through, but is the BOT alive? Azure
     // reports a bot resource as healthy that the Bot Connector rejects (a bot
     // re-created under an app id that was used before). Such an identity must
@@ -2327,13 +2336,26 @@ export class TeamsProvisioningJobRunner {
     return { status: 'installed', agentId };
   }
 
+  private installFailedBefore(agentId: string, targetKind: TeamsTargetKind, target: string): boolean {
+    return this.failedInstallTargets.get(agentId)?.has(installTargetKey(targetKind, target)) === true;
+  }
+
+  private markInstallFailed(agentId: string, targetKind: TeamsTargetKind, target: string): void {
+    const targets = this.failedInstallTargets.get(agentId) ?? new Set<string>();
+    targets.add(installTargetKey(targetKind, target));
+    this.failedInstallTargets.set(agentId, targets);
+  }
+
   /**
-   * #2599 — the install heard `already-existed` after an install attempt of
-   * this agent failed: what Graph holds may be the half install that attempt
-   * left (the app installed, the bot not in the roster), which Teams never
-   * lists. Remove the app from the target and install it once more, as an
-   * operator would by hand. A connector without the uninstall method keeps
-   * the old outcome, and the log says the install may be incomplete.
+   * #2599 — the install heard `already-existed` in a target where an install
+   * by this runner had failed: what Graph holds may be the half install that
+   * attempt left (the app installed, the bot not in the roster), which Teams
+   * never lists. Remove the app from the target and install it once more, as
+   * an operator would by hand. Once per run: a later attempt of the same run
+   * only installs. Graph may still report the removed app for a while; the
+   * install then throws {@link TeamsHalfInstallPendingError} and the chain's
+   * backoff retries. A connector without the uninstall method keeps the old
+   * outcome, and the log says the install may be incomplete.
    */
   private async completeHalfInstall(
     agentId: string,
@@ -2342,23 +2364,27 @@ export class TeamsProvisioningJobRunner {
     target: string,
     teamsAppId: string,
   ): Promise<void> {
-    const chat = isChatTarget(targetKind);
-    const where = chat ? 'chat' : 'team';
-    const uninstall = halfInstallRemover(provisioner, targetKind, target, teamsAppId);
-    if (uninstall === undefined) {
+    const where = isChatTarget(targetKind) ? 'chat' : 'team';
+    if (!this.halfInstallRemovedInRun.has(agentId)) {
+      const uninstall = halfInstallRemover(provisioner, targetKind, target, teamsAppId);
+      if (uninstall === undefined) {
+        this.log(
+          `[teams-provisioning] ${agentId} install reported as already existing after a failed attempt; ` +
+            `the connector cannot remove it, so the install may be incomplete. If Teams does not list the bot, ` +
+            `remove the app from the ${where} and install it again.`,
+        );
+        return;
+      }
+      const removed = await uninstall();
+      this.halfInstallRemovedInRun.add(agentId);
       this.log(
         `[teams-provisioning] ${agentId} install reported as already existing after a failed attempt; ` +
-          `the connector cannot remove it, so the install may be incomplete. If Teams does not list the bot, ` +
-          `remove the app from the ${where} and install it again.`,
+          `removed it from the ${where} (${removed.outcome}), installing again`,
       );
-      return;
     }
-    this.log(
-      `[teams-provisioning] ${agentId} install reported as already existing after a failed attempt; ` +
-        `removing it from the ${where} and installing again`,
-    );
-    await uninstall();
-    await installInto(provisioner, targetKind, target, teamsAppId);
+    const again = await installInto(provisioner, targetKind, target, teamsAppId);
+    this.log(`[teams-provisioning] ${agentId} install after removing the half install: ${again}`);
+    if (again === 'already-existed') throw new TeamsHalfInstallPendingError(where);
   }
 
   // -------------------------------------------------------------------------

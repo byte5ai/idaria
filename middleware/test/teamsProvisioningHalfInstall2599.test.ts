@@ -10,10 +10,11 @@
  * never listed the bot; removing the app from the team and installing it
  * again fixed it.
  *
- * The runner now distrusts `already-existed` after an install attempt of its
- * own failed (in this run, or in the failed run this one resumes): it removes
- * the app from the target and installs it once more. A clean
- * `already-existed` (nothing failed before) stays idempotent.
+ * The runner now distrusts `already-existed` in a target where an install of
+ * its own failed (in this run or an earlier one of the same process): it
+ * removes the app from that target and installs it once more, and retries
+ * while Graph still reports the removed app. A clean `already-existed`
+ * (nothing failed there before) stays idempotent.
  */
 
 import { strict as assert } from 'node:assert';
@@ -93,6 +94,8 @@ interface GraphBehaviour {
   readonly preinstalled?: boolean;
   /** Model a connector < 0.4.0 / < 0.7.0: the uninstall methods are absent. */
   readonly noUninstall?: boolean;
+  /** Installs right after a removal that still hear `already-existed` (Graph lags). */
+  readonly removalLag?: number;
 }
 
 /**
@@ -105,8 +108,13 @@ function makeProvisioner(behaviour: GraphBehaviour = {}, catalog?: string) {
   const installed = new Set<string>(behaviour.preinstalled === true ? ['team-42', '19:chat@thread.v2'] : []);
   let inCatalog = catalog;
   let attempts = 0;
+  let lagging = 0;
   const install = (target: string): 'created' | 'already-existed' => {
     attempts += 1;
+    if (lagging > 0) {
+      lagging -= 1;
+      return 'already-existed';
+    }
     if (installed.has(target)) return 'already-existed';
     installed.add(target);
     if (behaviour.halfInstallOn?.includes(attempts) === true) throw bulkMembershipBadRequest();
@@ -143,10 +151,12 @@ function makeProvisioner(behaviour: GraphBehaviour = {}, catalog?: string) {
       : {
           async uninstallFromTeam(input: { readonly teamId: string; readonly teamsAppId: string }) {
             calls.push(`uninstallFromTeam:${input.teamId}:${input.teamsAppId}`);
+            lagging = behaviour.removalLag ?? 0;
             return { outcome: installed.delete(input.teamId) ? 'uninstalled' : 'already-absent' };
           },
           async uninstallFromChat(input: { readonly chatId: string; readonly teamsAppId: string }) {
             calls.push(`uninstallFromChat:${input.chatId}:${input.teamsAppId}`);
+            lagging = behaviour.removalLag ?? 0;
             return { outcome: installed.delete(input.chatId) ? 'uninstalled' : 'already-absent' };
           },
         }),
@@ -179,15 +189,16 @@ function makeRunner(
 
 const TEAM: ProvisionTeamsIdentityRequest = { agentId: 'agent-1', teamId: 'team-42' };
 
-/** A row whose last run reached the install step and failed there. */
-const FAILED_AT_INSTALL: Partial<TeamsIdentityJobRecord> = {
-  state: 'failed',
+/** A row whose app is published; the next run goes straight to the install. */
+const PUBLISHED: Partial<TeamsIdentityJobRecord> = {
+  state: 'catalog_uploaded',
   appId: 'app-123',
   tenantId: 'tenant-9',
   teamsAppId: 'catalog-77',
   teamsAppExternalId: 'external-abc',
-  lastError: 'Graph refused the install (400).',
 };
+
+const CHAT: ProvisionTeamsIdentityRequest = { agentId: 'agent-1', teamId: '19:chat@thread.v2', targetKind: 'group-chat' };
 
 describe('#2599 — a half install is completed, not reported as installed', () => {
   it('one run: the 400 left an installation, the retry hears already-existed and installs again', async () => {
@@ -205,36 +216,63 @@ describe('#2599 — a half install is completed, not reported as installed', () 
     assert.equal(store.row.lastError, null);
   });
 
-  it('a retry run after a failed install does the same', async () => {
-    const store = makeStore(FAILED_AT_INSTALL);
-    const { provisioner, calls } = makeProvisioner({ preinstalled: true }, 'catalog-77');
-    const result = await makeRunner(store, provisioner).enqueue(TEAM);
+  it('the operator’s retry run after a failed run does the same', async () => {
+    // A published entry: the 400 is a verdict at once (no replication window
+    // this run), so the first run fails and leaves the half install.
+    const store = makeStore(PUBLISHED);
+    const { provisioner, calls } = makeProvisioner({ halfInstallOn: [1] }, 'catalog-77');
+    const runner = makeRunner(store, provisioner);
+    assert.equal((await runner.enqueue(TEAM)).status, 'failed');
+    const result = await runner.enqueue(TEAM);
     assert.equal(result.status, 'installed');
-    assert.deepEqual(calls, ['installToTeam:team-42', 'uninstallFromTeam:team-42:catalog-77', 'installToTeam:team-42']);
+    assert.deepEqual(calls, [
+      'installToTeam:team-42',
+      'installToTeam:team-42',
+      'uninstallFromTeam:team-42:catalog-77',
+      'installToTeam:team-42',
+    ]);
   });
 
   it('a chat target is removed from the chat, not from a team', async () => {
-    const store = makeStore({ ...FAILED_AT_INSTALL, targetKind: 'group-chat' });
-    const { provisioner, calls } = makeProvisioner({ preinstalled: true }, 'catalog-77');
-    const result = await makeRunner(store, provisioner).enqueue({
-      agentId: 'agent-1',
-      teamId: '19:chat@thread.v2',
-      targetKind: 'group-chat',
-    });
+    const store = makeStore({ ...PUBLISHED, targetKind: 'group-chat' });
+    const { provisioner, calls } = makeProvisioner({ halfInstallOn: [1] }, 'catalog-77');
+    const runner = makeRunner(store, provisioner);
+    await runner.enqueue(CHAT);
+    const result = await runner.enqueue(CHAT);
     assert.equal(result.status, 'installed');
-    assert.deepEqual(calls, [
+    assert.deepEqual(calls.slice(1), [
       'installToChat:19:chat@thread.v2',
       'uninstallFromChat:19:chat@thread.v2:catalog-77',
       'installToChat:19:chat@thread.v2',
     ]);
   });
 
+  it('Graph still reporting the removed app is retried, without a second removal', async () => {
+    const store = makeStore();
+    const { provisioner, calls } = makeProvisioner({ halfInstallOn: [1], removalLag: 2 });
+    const result = await makeRunner(store, provisioner).enqueue(TEAM);
+    assert.equal(result.status, 'installed');
+    assert.equal(calls.filter((c) => c.startsWith('uninstall')).length, 1, 'removed once');
+    assert.deepEqual(calls.slice(-2), ['installToTeam:team-42', 'installToTeam:team-42']);
+    assert.equal(store.row.state, 'installed');
+  });
+
   it('an already-existed with no failed attempt before stays idempotent', async () => {
-    const store = makeStore({ ...FAILED_AT_INSTALL, state: 'catalog_uploaded', lastError: null });
+    const store = makeStore(PUBLISHED);
     const { provisioner, calls } = makeProvisioner({ preinstalled: true }, 'catalog-77');
     const result = await makeRunner(store, provisioner).enqueue(TEAM);
     assert.equal(result.status, 'installed');
     assert.deepEqual(calls, ['installToTeam:team-42']);
+  });
+
+  it('a failed install in another target does not make this one suspect', async () => {
+    const store = makeStore(PUBLISHED);
+    const { provisioner, calls } = makeProvisioner({ halfInstallOn: [1], preinstalled: true }, 'catalog-77');
+    const runner = makeRunner(store, provisioner);
+    // Team B fails (and keeps its half install); team-42 already holds a working install.
+    assert.equal((await runner.enqueue({ agentId: 'agent-1', teamId: 'team-b' })).status, 'failed');
+    assert.equal((await runner.enqueue(TEAM)).status, 'installed');
+    assert.deepEqual(calls, ['installToTeam:team-b', 'installToTeam:team-42']);
   });
 
   it('a connector without the uninstall method keeps the old outcome and says so in the log', async () => {
