@@ -5,6 +5,8 @@ import {
 } from 'express';
 import type { Express, RequestHandler, Router } from 'express';
 
+import { clearRouteCaller, type RouteAccess } from '../accessScopes/routeAccess.js';
+
 /**
  * Epic #470 C6 / G3 — `body: 'raw'` exposes the untouched request bytes here.
  *
@@ -49,7 +51,12 @@ declare module 'express-serve-static-core' {
  * `register()` composes ONE chain per entry, at registration time, and freezes
  * it onto the entry:
  *
- *     [disposed guard] → [auth] → [body parser] → [plugin router]
+ *     [disposed guard] → [auth] → [caller + scope] → [body parser] → [plugin router]
+ *
+ * ADR 0424 — the caller step first removes any stated caller on every
+ * entry, then states `req.idariaCaller` on `'session'` and `'teams-sso'`
+ * entries; a route registered with `scope` refuses a caller without it
+ * there, before the body is read.
  *
  * **The disposed guard runs first.** A deactivated plugin's prefix must stop
  * existing before anything else happens: no session verification, no body
@@ -152,6 +159,14 @@ export interface PluginRouteOptions {
    * as a standalone-mount convenience for `'json'`.
    */
   readonly bodyLimit?: string;
+  /**
+   * ADR 0424 — the access scope a caller must hold (a scope id the plugin
+   * declares; `pluginContext.ts` checks the declaration). Only with
+   * `'session'` and `'teams-sso'`, and never with `body: 'raw'`: a raw body is
+   * buffered before authentication, so it would be read before the scope is
+   * checked. Both combinations throw at registration.
+   */
+  readonly scope?: string;
 }
 
 /** The limit core's global `express.json` uses (`index.ts`). Mirrored rather
@@ -201,6 +216,14 @@ export interface PluginRouteRegistryOptions {
    * an unauthenticated route.
    */
   readonly teamsSsoAuth?: TeamsSsoAuthResolver;
+  /**
+   * ADR 0424 — states the caller on `'session'`/`'teams-sso'` entries and
+   * checks a route's `scope`. Late-bound like the two above. Without it an
+   * entry states no caller (a plugin's `requireRouteScope` then refuses), and
+   * a registration WITH `scope` throws: it never degrades to an unchecked
+   * route.
+   */
+  readonly routeAccess?: () => RouteAccess | undefined;
 }
 
 interface RouteEntry {
@@ -210,7 +233,9 @@ interface RouteEntry {
   source: string;
   auth: PluginRouteAuth;
   body: PluginRouteBody;
-  /** `[auth] → [body] → [router]`, composed once at registration. Never
+  /** ADR 0424 — the scope a caller must hold, if any. */
+  scope: string | undefined;
+  /** `[auth] → [caller + scope] → [body] → [router]`, composed once at registration. Never
    *  includes the disposed guard — that is always the caller's first step. */
   stack: RequestHandler;
   /** Present iff `body === 'raw'`. Handed to the pre-`express.json` mount. */
@@ -243,6 +268,7 @@ export class PluginRouteRegistry {
   private app: Express | null = null;
   private readonly sessionAuth: SessionAuthResolver;
   private readonly teamsSsoAuth: TeamsSsoAuthResolver | undefined;
+  private readonly routeAccess: (() => RouteAccess | undefined) | undefined;
   /** Per-entry mini-app used by `resolvePublicDispatch`, built once and reused.
    *  Keyed on the entry object so a disposed entry's wrapper is collectable. */
   private readonly dispatchWrappers = new WeakMap<RouteEntry, RequestHandler>();
@@ -250,6 +276,7 @@ export class PluginRouteRegistry {
   constructor(opts: PluginRouteRegistryOptions) {
     this.sessionAuth = opts.sessionAuth;
     this.teamsSsoAuth = opts.teamsSsoAuth;
+    this.routeAccess = opts.routeAccess;
   }
 
   /**
@@ -310,6 +337,37 @@ export class PluginRouteRegistry {
       );
     }
 
+    const scope = options?.scope;
+    if (scope !== undefined) {
+      if (auth !== 'session' && auth !== 'teams-sso') {
+        throw new Error(
+          `PluginRouteRegistry: '${source}' registered '${prefix}' with scope ${JSON.stringify(scope)} on auth:'${auth}' — ` +
+            "the kernel knows no caller there; a scope needs auth:'session' or auth:'teams-sso' (ADR 0424)",
+        );
+      }
+      if (body === 'raw') {
+        throw new Error(
+          `PluginRouteRegistry: '${source}' registered '${prefix}' with scope ${JSON.stringify(scope)} and body:'raw' — ` +
+            'a raw body is buffered before authentication, so it would be read before the scope is checked (ADR 0424)',
+        );
+      }
+    }
+    // ADR 0424 — bound once per entry, like the auth handler.
+    let accessHandler: RequestHandler | null = null;
+    if (auth === 'session' || auth === 'teams-sso') {
+      const access = this.routeAccess?.();
+      if (access) {
+        accessHandler = access.caller(source, auth, scope);
+      } else if (scope !== undefined) {
+        throw new Error(
+          `PluginRouteRegistry: '${source}' registered '${prefix}' with scope ${JSON.stringify(scope)} but this kernel has no access-scope check wired — ` +
+            'refusing instead of serving it unchecked (ADR 0424)',
+        );
+      }
+    } else {
+      accessHandler = clearRouteCaller(source);
+    }
+
     let authHandler: RequestHandler | null = null;
     if (auth === 'session') {
       authHandler = this.sessionAuth() ?? null;
@@ -341,6 +399,7 @@ export class PluginRouteRegistry {
 
     const stack = createRouter();
     if (authHandler) stack.use(authHandler);
+    if (accessHandler) stack.use(accessHandler);
     if (bodyHandler) stack.use(bodyHandler);
     stack.use(router);
 
@@ -351,6 +410,7 @@ export class PluginRouteRegistry {
       source,
       auth,
       body,
+      scope,
       stack: stack as unknown as RequestHandler,
       rawParser,
     };
@@ -506,6 +566,7 @@ export class PluginRouteRegistry {
     disposed: boolean;
     auth: PluginRouteAuth;
     body: PluginRouteBody;
+    scope?: string;
   }[] {
     return this.entries.map((e) => ({
       prefix: e.prefix,
@@ -513,6 +574,7 @@ export class PluginRouteRegistry {
       disposed: e.disposed,
       auth: e.auth,
       body: e.body,
+      ...(e.scope !== undefined ? { scope: e.scope } : {}),
     }));
   }
 

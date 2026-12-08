@@ -638,6 +638,10 @@ import { PromptContributionRegistry } from './platform/promptContributionRegistr
 import { installProcessGuards } from './platform/processGuards.js';
 import { PluginRouteRegistry } from './platform/pluginRouteRegistry.js';
 import { PublicPathGrantRegistry } from './platform/publicPathGrants.js';
+import { createAccessScopeResolver, type RoleMembershipReader } from './accessScopes/accessScopeResolver.js';
+import { createAdminUseRecorder } from './accessScopes/adminUseRecorder.js';
+import type { AccessScopeIdentityDeps } from './accessScopes/callerIdentity.js';
+import { createRouteAccess, type RouteAccess } from './accessScopes/routeAccess.js';
 import { createLazyAccessScopeGrantStore } from './accessScopes/accessScopeGrantStore.js';
 import { createLazyPublicPathGrantStore } from './platform/publicPathGrantStore.js';
 import { createLazyKernelCapabilityGrantStore } from './platform/pluginKernelCapabilityGrantStore.js';
@@ -1033,9 +1037,14 @@ async function main(): Promise<void> {
   const teamsSsoGateRef: {
     current?: (source: string) => RequestHandler;
   } = {};
+  // ADR 0424 — the caller and scope step of `'session'`/`'teams-sso'`
+  // routes. Built once the identity sources below exist, before plugins
+  // activate (a scoped registration without it throws).
+  const routeAccessRef: { current?: RouteAccess } = {};
   const pluginRouteRegistry = new PluginRouteRegistry({
     sessionAuth: () => kernelRequireAuthRef.current,
     teamsSsoAuth: (source) => teamsSsoGateRef.current?.(source),
+    routeAccess: () => routeAccessRef.current,
   });
   // Epic #470 C4 / H1 — who owns which unauthenticated URL prefix, and which of
   // those the operator has consented to. The registry decides routing; the
@@ -1493,6 +1502,10 @@ async function main(): Promise<void> {
   // ADR-0225 — the users table for the channel-account links, late-bound for
   // the same reason (attached where the UserStore is constructed).
   const linkableUsers: { current?: UserStore } = {};
+  // ADR 0424 — group membership for access scopes: the Conductor's role
+  // snapshot, the one availability reads. Set once the Conductor is wired;
+  // until then a group binding admits nobody (`unknown`).
+  const accessScopeMembershipRef: { current?: RoleMembershipReader } = {};
   const operatorAuth = createOperatorAuthAccessor({
     signingKey: sessionSigningKey,
     whitelist: emailWhitelist,
@@ -3608,6 +3621,39 @@ async function main(): Promise<void> {
       dailyLimit: () => readDailyLimit(directoryResolveSettings, (m) => console.warn(m)),
     }),
   );
+  // ADR 0424 — access scopes: who holds a plugin's scope (bindings, the
+  // Conductor's groups, administrators) and who the caller of a route is.
+  // Every source is read per call through a late-bound getter, so this can be
+  // built before the user store and the Conductor exist.
+  const accessScopeIdentity: AccessScopeIdentityDeps = {
+    // ADR 0424 §4 — only an instance whose Entra sign-in is active has a
+    // tenant whose members can be administrators outside the browser.
+    entraSignInTenant: () =>
+      authProviderRegistryRef.current?.get('entra') ? config.MICROSOFT_APP_TENANT_ID : undefined,
+    findEntraAccount: async (oid) => {
+      const users = linkableUsers.current;
+      if (!users) return null;
+      const row = await users.findByProviderUserId('entra', oid);
+      return row ? { id: row.id, email: row.email, status: row.status } : null;
+    },
+    isAllowListed: (email) => emailWhitelist.isAllowed(email),
+    directoryHasSource: (tenantId) =>
+      directoryService
+        .registeredSources()
+        .some((source) => source.source === 'entra' && source.tenantId.toLowerCase() === tenantId.toLowerCase()),
+    findDirectoryPerson: async (tenantId, oid) => {
+      const person = await directoryStore?.findByExternalId('entra', tenantId, oid);
+      return person ? { mail: person.mail, upn: person.upn, status: person.status } : null;
+    },
+  };
+  const accessScopeResolver = createAccessScopeResolver({
+    catalog: () => pluginCatalog,
+    store: accessScopeGrantStore,
+    membership: () => accessScopeMembershipRef.current,
+    adminUse: createAdminUseRecorder({ audit: () => pluginAdminAudit.current }),
+  });
+  routeAccessRef.current = createRouteAccess({ resolver: accessScopeResolver, identity: accessScopeIdentity });
+
   // #2324 — account status and directory people for the turn owner, read per
   // turn by the orchestrator (`optional_requires`).
   // Handed only to the orchestrator: other plugins learn nothing about who is
@@ -7101,6 +7147,8 @@ async function main(): Promise<void> {
     // Spec 2042 §5.3 — availability entries `role:<key>` are answered by the
     // same registry, from the Conductor's role snapshot (every router asks it).
     setRoleMembership(conductorWiring.roleMembership.hasRole);
+    // ADR 0424 — and access-scope group bindings, from the same snapshot.
+    accessScopeMembershipRef.current = conductorWiring.roleMembership.membership;
     targetedBindingLookup = (principalIds, channelType) =>
       conductorWiring.channelBindingStore.getMany(principalIds, channelType);
     // #478 — plugin-borne workflow templates: hand the composite catalog's
