@@ -6,7 +6,7 @@ Proposed
 
 - **Date:** 2026-12-08
 - **Deciders:** Owner (Marcel Wege): labels for runs get a record of their own (decided with
-  ADR-0435); the open decisions at the end of this record are his.
+  ADR-0435); the owner decisions of 2026-12-09 at the end of this record are his.
 - **Supersedes:** none. When accepted it extends
   [ADR-0019](0019-discretion-as-information-flow-control.md) to conductor runs, lifts the
   agent-output restriction of section 4 of
@@ -19,25 +19,14 @@ Proposed
 
 A turn carries a label set (ADR-0019): what it read, from which system, from which
 conversation, with which classification and which access scope. Every egress of the turn is
-checked against the whole set. A conductor run carries none. Nothing under
-`middleware/src/conductor/` reads or writes a label set.
+checked against the whole set.
 
-What happens today, as the code reads on 2026-12-08:
+Conductor runs have no label set of their own yet. Two rules hold by restriction instead of
+by mechanism: `pass` in ADR-0435 carries no agent output, and point 10 of ADR-0424 keeps
+scoped tools closed in workflows.
 
-| Place | Today |
-|---|---|
-| An agent step's turn | Runs without origin and without owner (`runAgentStep` in `realStepEffects.ts`), so its discretion state has no context key and unknown readers, and it **starts empty** although its prompt renders the run context. `guardAnswerEgress` checks its answer against unknown readers: a turn that recalled another conversation or saw a classified field is withheld, a turn that read a system passes. |
-| The step result | `{ text, data }` goes into `run.context.steps.<id>`. The turn's labels are dropped, `source` labels included. |
-| A later agent step | Another agent reads that text in its prompt. No agent egress check runs (ADR-0019: "the receiving agent's grants cover it"). An agent without a grant for a system can be handed what a colleague read there. |
-| An action step | Runs outside any turn (`outsideAgentTurn`). Its rendered input goes to a plugin tool, an MCP tool or `webhook.post` without an integration egress check. Its output enters the context without a label. |
-| A `say` post, a human step, an open notice (ADR-0422) | Render context to people. The only check is the one the producing turn passed against unknown readers. |
-| Outbound webhook with `include_context` | The context leaves the instance unchecked. |
-| A follow-up run (ADR-0435) | `pass` carries ids, status and scalars only and refuses agent-step paths. An action that echoes agent output gets around that; ADR-0435 accepts it as a residual risk. |
-| Scoped tools (ADR-0424) | Closed in every workflow step: `audienceOf` answers `closed` with "workflow run state carries no labels" (owner decision, 2026-12-08). |
-
-Two rules therefore hold by prohibition, not by mechanism: `pass` refuses agent output, and
-scoped tools do not run in workflows. One flow is not held at all: data crossing from one
-agent's step into another agent's step, into an action, or into a chat.
+This record gives a run a label set, so the same flow rule applies across its steps,
+actions, chat posts and follow-up runs.
 
 How does a run acquire labels, how do they travel through steps and into follow-up runs,
 where are they stored, and what happens at each egress?
@@ -66,9 +55,9 @@ where are they stored, and what happens at each egress?
 
 ## Decision Outcome
 
-Recommended option: **C**, with the labels each step added recorded on the step row. B is
-unsound against action echoes and against the default prompt, D cannot be enforced, A leaves
-the unchecked flows of the table above.
+Chosen option: **C** (owner decision 1), with the labels each step added recorded on the step
+row. B is unsound against action echoes and against the default prompt, D cannot be
+enforced, A keeps the two restrictions and gives the flow rule no mechanism in runs.
 
 The examples use the fictional workflows `invoice-intake` and `payment-reminder`.
 
@@ -85,11 +74,11 @@ the whole set, whichever step produced it.
 | Agent step | What the step's turn would keep: `labelsToKeep` of its discretion state, so the turn's labels plus labels its egress checks were spared (`keptLabels`, ADR-0431). | When the step result is written, in the same transaction. A step that fails writes an error code and no text (ADR-0419) and adds nothing. |
 | Action step: plugin tool, MCP tool | The label a tool result gets inside a turn: `source` of the declaring plugin or `mcp:<serverId>`, `restricted` when the operator declared the integration so; the `access_scope` label when the tool is registered with a scope (ADR-0424 point 10). | When the step result is written. |
 | Action step: kernel action (`webhook.post`) | Nothing. | — |
-| Human step | Nothing. The person answers the workflow, not a room (open decision 5). | — |
+| Human step | Nothing. The person answers the workflow, not a room (owner decision 5). | — |
 | Trigger: a channel event (`isChannelEvent`) | The conversation's `context` label, key and readers, as a person's message carries it. | At start. |
 | Trigger: an agent (`trigger_kind = 'agent'`, ADR-0129, discussions included) | `labelsToKeep` of the starting turn: the payload was written by a labelled turn. | At start. |
 | Trigger: another workflow's run | See section 4. | At start. |
-| Trigger: `manual`, `cron`, a non-channel `event`, inbound `webhook` | Nothing (open decision 4). | — |
+| Trigger: `manual`, `cron`, a non-channel `event`, inbound `webhook` | Nothing (owner decision 4). | — |
 
 A typed action result's person fields are not in the run context (ADR-0417) and add no
 `classification` label.
@@ -100,7 +89,7 @@ A typed action result's person fields are not in the run context (ADR-0417) and 
   (the mechanism of `runWithSeededDiscretion`, as for a trigger firing and for a
   consultation's `initialLabels`). Every egress check inside that turn then sees what the
   run carries: a tool that writes to an integration, a consultation, a memory write. What
-  the turn stores keeps the labels (`labelsToKeep`), as today.
+  the turn stores keeps the labels (`labelsToKeep`), as in a turn.
 - **The step's turn is not checked against people when it ends.** Its answer goes into the
   run, not to a room. The check moves to where the answer leaves (section 5). This is the
   arrangement a consultation run has: its labels go to the broker, not to
@@ -109,7 +98,11 @@ A typed action result's person fields are not in the run context (ADR-0417) and 
   `checkFlow(runLabels, { kind: 'agent', … })` with the step agent's granted systems: its
   grants must cover every `source` label, and a `classification` label refuses, as for a
   consultation. Refused: the step fails with a typed error and takes its fallback; the
-  agent is not run. A run whose set is empty passes. (Open decision 2.)
+  agent is not run. A run whose set is empty passes. (Owner decision 2c.) **The first
+  release runs this check audit-only:** it evaluates the rule, writes the would-be refusal
+  to `discretion_flow_audit` and lets the step run; the next release enforces it. Operators
+  see in the audit which workflows the rule would stop. The agent egress is the only check
+  with this phase; every other check of sections 3 and 5 is enforced from the start.
 - **An action step is an integration egress.** For an action whose effect is `write` or
   undeclared, the kernel runs `checkFlow(runLabels, { kind: 'integration', … })` with the
   declaring plugin (or `mcp:<serverId>`) as the system and the operator's declared
@@ -137,7 +130,7 @@ A typed action result's person fields are not in the run context (ADR-0417) and 
   are executor state, `runContext.ts`).
 - **The shape bounds stay.** At most 10 entries; a string of at most 1,000 characters, a
   number, a boolean or `null`. They are bounds on what a context without a retention
-  period holds (ADR-0417), not discretion bounds (open decision 3).
+  period holds (ADR-0417), not discretion bounds (owner decision 3).
 - **Inheritance is transitive.** A run that inherited a set hands it on under the same
   rule. The chain bounds and the sticky channel origin of ADR-0435 are unchanged.
 - **A source run without a label record** (section 6) is handled by ADR-0435 as written:
@@ -147,13 +140,13 @@ A typed action result's person fields are not in the run context (ADR-0417) and 
 
 | Egress | Check | When refused |
 |---|---|---|
-| `say` into a conversation | People egress against the run's set. The readers are the destination conversation's, enumerated at the post, with their field rights and access scopes. | Nothing of the step's text is posted. In a run a person's channel message started, the withheld line of ADR-0019 goes out (`answerWithheldText`: it says that something is withheld and nothing of what). In any other run nothing goes out: nobody asked. The step records `said: false` with the reason `discretion`. |
+| `say` into a conversation | People egress against the run's set. The readers are the destination conversation's, enumerated at the post, with their field rights and access scopes. | Nothing of the step's text is posted. In a run a person's channel message started, the withheld line of ADR-0019 goes out (`answerWithheldText`: it says that something is withheld and nothing of what). In any other run nothing goes out: nobody asked. The step records `said: false` with the reason `discretion`, and the refusal also opens an incident on the workflow (ADR-0419; owner decision 8b). |
 | Human step prompt, open notice (ADR-0422), reminder | People egress; the readers are the holders the step resolved. | The holders get the step without rendered run content, and the notice names the workflow and the step only. The step still opens: a person can decide to look at the run. |
 | Plugin or MCP action with effect `write` or undeclared; `webhook.post` | Integration egress (section 3). | Typed action error, fallback, incident (ADR-0419). |
 | Agent step | Agent egress (section 3). | Typed step error, fallback. |
 | Outbound webhook with `include_context` | Integration egress against the subscription's target. | The delivery goes out in the default projection, without context. |
 | Follow-up run | None; the labels go along (section 4). | — |
-| Memory, processes, memorables, a trigger's seed written by a step's turn | The turn's own checks, on the seeded set. | As today. |
+| Memory, processes, memorables, a trigger's seed written by a step's turn | The turn's own checks, on the seeded set. | As in a turn. |
 
 Every refusal, and every allowed flow that crosses a context, writes a row to
 `discretion_flow_audit` with the label ids, the reasons, the run id and the step id. No
@@ -167,13 +160,13 @@ the run never carries less than the turn was handed.
 
 - `conductor_runs` gains a column for the run's label set. `conductor_run_steps` gains a
   column for the labels the step added. Both hold the serialised form of ADR-0019.
-- **A migration in the conductor series is needed.** Its number comes from the coordinator.
+- **This needs conductor migration 0021** (series `src/conductor/migrations/`). It holds both columns and, if chosen, the audit column below.
 - The run's set is written in the transaction that writes the step result (the checkpoint
   of ADR-0128). A step whose labels cannot be stored fails; its result is not written.
 - A stored set that cannot be parsed is a label nobody may read (fail closed, as for a
   turn).
 - **Runs from before the migration have no label record** (`NULL`, distinct from an empty
-  set). They are run by the rules of today: no seeding, no checks of sections 3 and 5,
+  set). They run by the rules in force before the migration: no seeding, no checks of sections 3 and 5,
   `pass` as in ADR-0435, scoped tools closed. A waiting run resumes unchanged. No run is
   labelled after the fact.
 - `context` labels name readers by user id. The stored sets are person data: the user
@@ -187,14 +180,14 @@ the run never carries less than the turn was handed.
 With the run's set stored and checked, the reason `audienceOf` gives for `closed` no longer
 holds: a scoped tool's result adds its `access_scope` label to the run, and section 5 asks
 every recipient for the scope. Turning `scopedToolsInWorkflows` on is the step ADR-0424
-describes. It is not decided here (open decision 6).
+describes. The switch is not part of this implementation (owner decision 6b): it follows in a separate step after the labels ran in production.
 
 ### Consequences
 
-- 🟢 **Good:** The flows of the context table are checked: agent to agent, run to
-  integration, run to chat, run to an outside webhook.
-- 🟢 **Good:** The echo residual of ADR-0435 is closed by construction, not by a path
-  filter.
+- 🟢 **Good:** The flows inside a run are checked: agent to agent, run to integration, run
+  to chat, run to an outside webhook.
+- 🟢 **Good:** Echoes of agent output through actions are covered by construction, not by a
+  path filter.
 - 🟢 **Good:** Agent output can be handed to a follow-up workflow. Processes can be split
   into small workflows without losing the labels.
 - 🟢 **Good:** One rule for turns and runs, one serialisation, one audit table. The step
@@ -208,9 +201,9 @@ describes. It is not decided here (open decision 6).
 - 🔴 **Bad:** Conservative by design, as ADR-0019 is: a long run becomes strict and cannot
   shed a label. One step that recalls a one-to-one chat keeps every later post of that run
   out of a group chat.
-- 🔴 **Bad:** A step's answer that today is withheld inside the turn (unknown readers)
-  enters the run with its labels. It is held at every egress, but the run view shows it to
-  operators, who read run contexts already.
+- 🔴 **Bad:** A step's answer enters the run with its labels instead of being checked
+  against people when the step's turn ends. It is held at every egress, but the run view
+  shows it to operators, who read run contexts already.
 - 🔴 **Accepted residual risks:**
   - **Labels are per run, not per value.** A run is refused for a label whose data the
     egress does not contain. The step row helps to find the cause; it does not narrow the
@@ -222,7 +215,7 @@ describes. It is not decided here (open decision 6).
     inbound webhooks, human step answers and the graph's own texts carry no label. An
     operator or an outside system can put a room's content there.
   - **One bit per guard and filter** about data that is not passed on (as in ADR-0435).
-  - **Runs without a label record** keep today's gaps until they end.
+  - **Runs without a label record** run without these checks until they end.
   - **Turn residuals carry over.** A step that runs on the subscription-CLI path, and
     inner calls of sub-agents, carry no discretion state yet
     (`docs/security-architecture.md`); such a step adds an incomplete set.
@@ -245,7 +238,8 @@ describes. It is not decided here (open decision 6).
 ### A — No labels on runs
 
 - 🟢 No migration, no behaviour change.
-- 🔴 Agent to agent, run to integration and run to chat stay unchecked inside a run.
+- 🔴 The flow rule has no mechanism inside a run: agent to agent, run to integration and run
+  to chat rest on restrictions.
 - 🔴 Agent output cannot cross into a follow-up run; scoped tools stay closed in
   workflows.
 - 🔴 The echo residual of ADR-0435 stays, held only by "only an operator can build it".
@@ -275,18 +269,20 @@ describes. It is not decided here (open decision 6).
   is free text, and an action is a black box between its input and its output.
 - 🔴 A taint engine over JSON paths, templates and predicates for every step kind.
 
-## Open decisions for the owner
+## Owner decisions (2026-12-09)
 
-| # | Question | Options | Recommendation |
-|---|---|---|---|
-| 1 | Which option? | A status quo; B agent steps only; C whole run; D per value | **C**, with the added labels per step row |
-| 2 | An agent step after a step that read a system the step's agent holds no grant for | (a) refuse it with the agent egress rule of ADR-0019; (b) the published graph counts as the operator's grant and only `context`, `classification` and `access_scope` labels are checked; (c) as (a), but one release audit-only before it is enforced | **(c)**: one rule in the end, and operators see in the audit which workflows would stop |
-| 3 | The shape bounds of `pass` once labels are inherited | (a) keep 10 scalars of at most 1,000 characters; (b) allow objects and longer text | **(a)**: the bound is about retention (ADR-0417), and labels do not change it |
-| 4 | Labels for start payloads of plugin events and inbound webhooks | (a) none; (b) a `source` label of the emitting plugin or of the endpoint | **(a)** now; (b) needs the emitter to be known for every event, which ADR-0042 does not give |
-| 5 | Labels for a human step's answer | (a) none; (b) a `context` label whose readers are the step's holders | **(a)**: an answer is addressed to the workflow; (b) would refuse every post outside the holders |
-| 6 | Scoped tools in workflow steps (ADR-0424 point 10) | (a) turn them on with this implementation; (b) a separate step after it ran in production | **(b)**: the labels first, then the switch |
-| 7 | When a follow-up run inherits | (a) only when a `pass` value resolved; (b) always | **(a)**: without `pass` only system data crosses |
-| 8 | A refused `say` in an unattended run | (a) recorded on the step and audited; (b) also an incident on the workflow (ADR-0419) | **(b)**: nobody watches the chat of an unattended run |
+Decided by Marcel Wege on 2026-12-09.
+
+| # | Question | Chosen option |
+|---|---|---|
+| 1 | Which option? | **C**, whole run, with the added labels per step row |
+| 2 | An agent step after a step that read a system the step's agent holds no grant for | **(c)** the agent egress rule of ADR-0019, one release audit-only, then enforced: one rule in the end, and operators see in the audit which workflows would stop |
+| 3 | The shape bounds of `pass` once labels are inherited | **(a)** keep 10 scalars of at most 1,000 characters: the bound is about retention (ADR-0417) |
+| 4 | Labels for start payloads of plugin events and inbound webhooks | **(a)** none: a `source` label needs the emitter known for every event, which ADR-0042 does not give |
+| 5 | Labels for a human step's answer | **(a)** none: an answer is addressed to the workflow |
+| 6 | Scoped tools in workflow steps (ADR-0424 point 10) | **(b)** a separate step after the labels ran in production |
+| 7 | When a follow-up run inherits | **(a)** only when a `pass` value resolved: without `pass` only system data crosses |
+| 8 | A refused `say` in an unattended run | **(b)** recorded on the step, audited, and an incident on the workflow (ADR-0419): nobody watches the chat of an unattended run |
 
 ## More Information
 
@@ -318,5 +314,5 @@ describes. It is not decided here (open decision 6).
   `orchestrator.ts`; `middleware/src/consultation/consultationBroker.ts`.
 - `docs/security-architecture.md`: "Discretion: labels at entry, flow rule at every
   egress" and the residual list below it.
-- No code changes with this record. The implementation is its own issue after the owner
-  decided the table above.
+- No code changes with this record. The implementation is its own issue, per the owner
+  decisions above.
