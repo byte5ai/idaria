@@ -93,16 +93,20 @@ export interface RouteRoom {
  */
 export type TeamRoomAccess = (agentId: string, channelType: string, room: RouteRoom) => readonly string[];
 
-const TEAM_ROOM_ACCESS_KEY = Symbol.for('idaria.routing.teamRoomAccess');
-type TeamRoomAccessHolder = Record<symbol, TeamRoomAccess | undefined>;
+/**
+ * #2662 — the lookups the kernel installs below are module-private: no key in
+ * the global symbol registry reaches them. The kernel loads this package
+ * once; a second copy has none installed and grants nothing (fail closed).
+ */
+let teamRoomAccess: TeamRoomAccess | undefined;
 
 /** Kernel-only: install (or, with `undefined`, remove) the room exception. Not installed = no exception. */
 export function setTeamRoomAccess(access: TeamRoomAccess | undefined): void {
-  (globalThis as unknown as TeamRoomAccessHolder)[TEAM_ROOM_ACCESS_KEY] = access;
+  teamRoomAccess = access;
 }
 
 function installedTeamRoomAccess(): TeamRoomAccess | undefined {
-  return (globalThis as unknown as TeamRoomAccessHolder)[TEAM_ROOM_ACCESS_KEY];
+  return teamRoomAccess;
 }
 
 /**
@@ -131,16 +135,15 @@ export interface RoomAccessGiver {
  */
 export type RoomAccess = (agentId: string, channelType: string, room: RouteRoom, principal: string) => readonly RoomAccessGiver[];
 
-const ROOM_ACCESS_KEY = Symbol.for('idaria.routing.roomAccess');
-type RoomAccessHolder = Record<symbol, RoomAccess | undefined>;
+let roomAccess: RoomAccess | undefined;
 
 /** Kernel-only: install (or, with `undefined`, remove) the room access. Not installed = nobody has any. */
 export function setRoomAccess(access: RoomAccess | undefined): void {
-  (globalThis as unknown as RoomAccessHolder)[ROOM_ACCESS_KEY] = access;
+  roomAccess = access;
 }
 
 function installedRoomAccess(): RoomAccess | undefined {
-  return (globalThis as unknown as RoomAccessHolder)[ROOM_ACCESS_KEY];
+  return roomAccess;
 }
 
 /**
@@ -184,22 +187,18 @@ export type RoleMembership = (principal: string, roleKey: string) => boolean;
 /**
  * The process's role membership (spec 2042 §5.3): the kernel installs the
  * Conductor's role snapshot once it is wired (`setRoleMembership`); every
- * router without an explicit `hasRole` asks it. Kept on `globalThis` under a
- * registered symbol because this package can be loaded twice (source and
- * dist), and both copies must see the one the kernel installed. Before it is
- * installed nobody holds any role (fail closed).
+ * router without an explicit `hasRole` asks it. Module-private (#2662).
+ * Before it is installed nobody holds any role (fail closed).
  */
-const ROLE_MEMBERSHIP_KEY = Symbol.for('idaria.routing.roleMembership');
-
-type RoleMembershipHolder = Record<symbol, RoleMembership | undefined>;
+let roleMembership: RoleMembership | undefined;
 
 /** Kernel-only: install (or, with `undefined`, remove) the role membership. */
 export function setRoleMembership(membership: RoleMembership | undefined): void {
-  (globalThis as unknown as RoleMembershipHolder)[ROLE_MEMBERSHIP_KEY] = membership;
+  roleMembership = membership;
 }
 
 function installedRoleMembership(principal: string, roleKey: string): boolean {
-  return (globalThis as unknown as RoleMembershipHolder)[ROLE_MEMBERSHIP_KEY]?.(principal, roleKey) === true;
+  return roleMembership?.(principal, roleKey) === true;
 }
 
 /**
@@ -215,20 +214,18 @@ export type PrincipalRoles = (principal: string) => {
   readonly partial: boolean;
 };
 
-const PRINCIPAL_ROLES_KEY = Symbol.for('idaria.routing.principalRoles');
-
-type PrincipalRolesHolder = Record<symbol, PrincipalRoles | undefined>;
+let principalRoles: PrincipalRoles | undefined;
 
 /** Kernel-only: install (or, with `undefined`, remove) the group lookup by
  *  principal, from the same Conductor snapshot as {@link setRoleMembership}. */
 export function setPrincipalRoles(lookup: PrincipalRoles | undefined): void {
-  (globalThis as unknown as PrincipalRolesHolder)[PRINCIPAL_ROLES_KEY] = lookup;
+  principalRoles = lookup;
 }
 
 /** The installed group lookup; `undefined` before the kernel installs one
  *  (an instance without the Conductor has no groups). */
 export function installedPrincipalRoles(): PrincipalRoles | undefined {
-  return (globalThis as unknown as PrincipalRolesHolder)[PRINCIPAL_ROLES_KEY];
+  return principalRoles;
 }
 
 export interface ManagementRouterOptions {

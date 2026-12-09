@@ -21,7 +21,7 @@ import type {
   PrivateMessageRequest,
 } from '@idaria/plugin-api';
 
-import { facilitatorRefusalText, wrapFacilitatorAgent } from '../packages/harness-orchestrator/src/facilitatorAgent.js';
+import { facilitatorRefusalText, wrapFacilitatorAgent } from '@idaria/orchestrator/dist/facilitatorAgent.js';
 import { PrivateMessageRouter } from '../src/channels/privateMessageRouter.js';
 
 const ENGINE = '@idaria/agent-facilitator';

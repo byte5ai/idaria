@@ -38,6 +38,7 @@ import {
   liveTurnStartOf,
   liveTurns,
   runWithLiveTurnOrigin,
+  isUnattendedWork,
   turnContext,
   type ChatAgentBundle,
 } from '@idaria/orchestrator';
@@ -2183,13 +2184,15 @@ describe('#1766 — an empty answer is checked before the AI disclosure is folde
   });
 });
 describe('RoutineRunner — MCP identity of a run (#1907, ADR-0206)', () => {
-  function observingOrchestrator(seen: Array<{ key?: string; unattended?: boolean }>): OrchestratorLike {
+  function observingOrchestrator(seen: Array<{ key?: string; unattended?: boolean; kernel?: boolean }>): OrchestratorLike {
     return {
       async runTurn(): Promise<ChatTurnResult> {
         const ctx = turnContext.current();
         seen.push({
           ...(ctx?.mcpUserKey !== undefined ? { key: ctx.mcpUserKey } : {}),
           ...(ctx?.mcpUnattended !== undefined ? { unattended: ctx.mcpUnattended } : {}),
+          // #2603 — unattended work on the kernel's record too.
+          ...(isUnattendedWork() ? { kernel: true } : {}),
         });
         return { answer: 'ok', toolCalls: 0, iterations: 1 };
       },
@@ -2198,7 +2201,7 @@ describe('RoutineRunner — MCP identity of a run (#1907, ADR-0206)', () => {
 
   it("runs as the owner's recorded MCP identity, unattended, on both branches", async () => {
     for (const outputTemplate of [null, TEMPLATE_FOR_IDENTITY]) {
-      const seen: Array<{ key?: string; unattended?: boolean }> = [];
+      const seen: Array<{ key?: string; unattended?: boolean; kernel?: boolean }> = [];
       const h = makeHarness({ orchestrator: observingOrchestrator(seen) });
       const routine = await h.runner.createRoutine({
         ...baseInput,
@@ -2210,19 +2213,19 @@ describe('RoutineRunner — MCP identity of a run (#1907, ADR-0206)', () => {
         { turnId: 'other-turn', turnDate: '2026-11-26', mcpUserKey: 'someone-else' },
         () => h.scheduler.fire(routine.id),
       );
-      assert.deepEqual(seen, [{ key: 'owner-sub-123', unattended: true }]);
+      assert.deepEqual(seen, [{ key: 'owner-sub-123', unattended: true, kernel: true }]);
     }
   });
 
   it('a routine without a recorded identity runs with none', async () => {
-    const seen: Array<{ key?: string; unattended?: boolean }> = [];
+    const seen: Array<{ key?: string; unattended?: boolean; kernel?: boolean }> = [];
     const h = makeHarness({ orchestrator: observingOrchestrator(seen) });
     const routine = await h.runner.createRoutine(baseInput);
     await turnContext.run(
       { turnId: 'other-turn', turnDate: '2026-11-26', mcpUserKey: 'someone-else' },
       () => h.scheduler.fire(routine.id),
     );
-    assert.deepEqual(seen, [{ unattended: true }]);
+    assert.deepEqual(seen, [{ unattended: true, kernel: true }]);
   });
 });
 

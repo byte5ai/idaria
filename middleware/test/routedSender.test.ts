@@ -9,7 +9,7 @@ import { it } from 'node:test';
 import type { ChatAgent } from '@idaria/channel-sdk';
 import { currentRoutedSender, type RoutedSender } from '@idaria/orchestrator';
 
-import { managementChatAgent } from '../packages/harness-orchestrator/src/management/managementChatAgent.js';
+import { managementChatAgent } from '@idaria/orchestrator/dist/management/managementChatAgent.js';
 
 it('a routed turn knows its sender in every step', async () => {
   const seen: Array<RoutedSender | undefined> = [];

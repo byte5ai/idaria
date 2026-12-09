@@ -16,22 +16,22 @@ import type { ChatAgent, ChatStreamEvent, ChatTurnInput } from '@idaria/channel-
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
+import type { OrchestratorDeps } from '@idaria/orchestrator/dist/buildOrchestrator.js';
 import {
   facilitationNotSetUpText,
   facilitatorRefusalText,
   isGroupTurn,
   runAsEngineTurn,
   wrapFacilitatorAgent,
-} from '../packages/harness-orchestrator/src/facilitatorAgent.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { ArchetypeOmissionError, assertArchetypeAllows } from '../packages/harness-orchestrator/src/registry/archetype.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
+} from '@idaria/orchestrator/dist/facilitatorAgent.js';
+import { NativeToolRegistry } from '@idaria/orchestrator/dist/nativeToolRegistry.js';
+import { ArchetypeOmissionError, assertArchetypeAllows } from '@idaria/orchestrator/dist/registry/archetype.js';
+import { buildForAgent } from '@idaria/orchestrator/dist/registry/applyDiff.js';
 import type {
   AgentPluginRow,
   AgentRow,
-} from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { OrchestratorRegistry } from '../packages/harness-orchestrator/src/registry/index.js';
+} from '@idaria/orchestrator/dist/registry/configStore.js';
+import { OrchestratorRegistry } from '@idaria/orchestrator/dist/registry/index.js';
 import { createPeerGate } from '../src/conductor/peerPolicy.js';
 import { RealStepEffects } from '../src/conductor/realStepEffects.js';
 

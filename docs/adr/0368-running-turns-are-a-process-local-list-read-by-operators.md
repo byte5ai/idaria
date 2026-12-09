@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — superseded in part by [ADR-0371](0371-a-non-streamed-turn-lists-the-tools-its-own-loop-runs.md) (a non-streamed turn lists its tools); refined by [ADR-0376](0376-a-running-turn-names-its-origin-and-the-turn-that-asked.md) (origin and asking turn)
+Accepted — superseded in part by [ADR-0371](0371-a-non-streamed-turn-lists-the-tools-its-own-loop-runs.md) (a non-streamed turn lists its tools); refined by [ADR-0376](0376-a-running-turn-names-its-origin-and-the-turn-that-asked.md) (origin and asking turn); superseded in part by [ADR-0442](0442-kernel-turn-state-is-module-private-and-unattended-work-is-the-kernels-mark.md) (rule 1: the list is module-private, no longer kept on `globalThis`)
 
 - **Date:** 2026-12-02
 - **Deciders:** byte5 (owner), kernel maintainers

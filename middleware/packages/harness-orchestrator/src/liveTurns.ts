@@ -21,7 +21,6 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ChatStreamEvent, ChatTurnInput } from '@idaria/channel-sdk';
 import { channelConversationId } from './channelConversationId.js';
 import { currentConsultation } from './consultation/consultationScope.js';
-import { processWideStore } from './facilitatorAgent.js';
 import { WEB_ACCOUNT_CHANNEL_TYPE } from './webAccountOrigin.js';
 
 /** How long an ended turn stays readable, so a reader that asks every few
@@ -192,22 +191,24 @@ export class LiveTurnRegistry {
   }
 }
 
-const GLOBAL_KEY = Symbol.for('idaria.liveTurns');
+/**
+ * #2662 — the kernel's one list, module-private: no key in the global symbol
+ * registry reaches it. A second copy of this package (a plugin bundling its
+ * own) gets a list of its own that no operator view reads.
+ */
+let registry: LiveTurnRegistry | undefined;
 
-/** The process's one list. Kept on `globalThis` so two copies of this module
- *  (a plugin bundling its own) still share it. */
+/** The kernel's list of running turns. */
 export function liveTurns(): LiveTurnRegistry {
-  const holder = globalThis as unknown as Record<symbol, LiveTurnRegistry | undefined>;
-  return (holder[GLOBAL_KEY] ??= new LiveTurnRegistry());
+  return (registry ??= new LiveTurnRegistry());
 }
 
 /**
  * The origin the code starting a turn states (ADR 0376), and the listed turn
- * the running code belongs to. Process-wide (like the consultation scope):
- * the kernel and a plugin bundling its own copy of this package share them.
+ * the running code belongs to. Module-private (#2662), like the list.
  */
-const statedOrigins = processWideStore<LiveTurnOrigin | undefined>('idaria.liveTurns.statedOrigin');
-const currentTurnIds = processWideStore<string | undefined>('idaria.liveTurns.currentTurn');
+const statedOrigins = new AsyncLocalStorage<LiveTurnOrigin | undefined>();
+const currentTurnIds = new AsyncLocalStorage<string | undefined>();
 
 /**
  * Run `fn` stating what starts the turn it runs (ADR 0376). The first turn
