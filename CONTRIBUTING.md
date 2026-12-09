@@ -72,12 +72,19 @@ The middleware re-builds and re-types every workspace package on `npm run
 dev`; the first cold start takes ~30 seconds, subsequent restarts are
 incremental.
 
-## Verification before pushing
+## Branches
 
-> The repo ships a `.hooks/pre-push` guard that blocks direct pushes to
-> `main`/`master`. `script/setup` activates it automatically (`git config
-> core.hooksPath .hooks`); if you skipped the setup script, run that
-> single command manually.
+There is one long-lived branch: `main`. It only ever holds reviewed code
+and is always releasable. Everything else is a topic branch (`feat/…`,
+`fix/…`) that starts at `main` and ends in a pull request back into it
+(ADR 0450).
+
+`main` is guarded on the server by the branch ruleset, not by local git
+hooks: no direct pushes, no force pushes, no merge without an approved
+pull request and green required checks. The only exception is an emergency
+bypass by the owner, recorded in a changelog fragment.
+
+## Verification before pushing
 
 ```bash
 # In middleware/
@@ -92,7 +99,8 @@ for everyone.
 
 ## Pull request workflow
 
-1. **Fork** `byte5ai/idaria`, create a topic branch off `main`.
+1. **Branch from `main`.** External contributors fork `byte5ai/idaria`;
+   maintainers may push topic branches to this repository directly.
 2. **Commit messages** follow [Conventional
    Commits](https://www.conventionalcommits.org/):
    - `feat(scope): subject` for new functionality
@@ -100,19 +108,25 @@ for everyone.
    - `refactor(scope): subject` for non-behavioural code changes
    - `docs(scope): subject`, `chore(scope): subject`, `ci(scope): subject`
    - `test(scope): subject`, `perf(scope): subject`
-   - Body explains the **why**, not the **what** — the diff already
+   - Body explains the **why**, not the **what**. The diff already
      explains the what.
    - **No `Co-Authored-By:` trailers for AI agents** (Claude, Codex,
      Copilot, etc.). Commits are made under the contributor's configured
      git identity, with no model-attribution footer.
-3. **Pull request** — describe the change, link the issue if applicable,
+3. **Pull request**: describe the change, link the issue if applicable,
    include manual-test notes for anything that touches a UI or a runtime
    path. Mark draft PRs early to invite feedback before the change is
    "done".
-4. **Review** — at least one maintainer approval is required to merge. We
-   aim to respond within 5 business days; if you don't hear back, ping
-   the PR.
-5. **Merge** — once a PR is approved and its required checks are green,
+4. **Review**: a merge needs one approval from a code owner
+   ([`.github/CODEOWNERS`](.github/CODEOWNERS)). Pushing after an approval
+   dismisses it, and the latest push must be approved by someone other than
+   the person who pushed it. We aim to respond within 5 business days; if
+   you don't hear back, ping the PR.
+5. **Required checks**: `middleware`, `schema`, `desktop` and the two
+   `audit` jobs. The memory-access suites run as part of `npm test`; the
+   weekly `memory-acl-mutation` run checks that those suites actually catch
+   broken access rules.
+6. **Merge**: once a PR is approved and its required checks are green,
    a maintainer squash-merges it. The PR title becomes the commit subject
    (with `(#n)`), the PR's commit messages become the body. A PR does not
    have to be up to date with `main`, and there is no merge queue
@@ -120,19 +134,41 @@ for everyone.
    and a PR with a merge conflict goes back to its author. If `main`
    turns red after a merge, landing stops until a fix PR is in.
 
+### Larger features
+
+A larger feature is built on one branch and lands in one pull request.
+Three rules keep that from turning into a surprise at the end:
+
+- **Open a draft PR on day one.** CI runs on every push, and code owners
+  can follow the work instead of meeting it all at once. Ask for feedback
+  on milestones along the way; the final approval only has to cover what
+  changed since.
+- **Keep the branch current.** Merge `main` into it at least once a week,
+  more often when `main` moves fast. If more than one person pushes to the
+  branch, merge rather than rebase, so nobody's history is rewritten. The
+  squash merge at the end flattens it either way.
+- **Same gates as every other PR.** One code owner approval and all
+  required checks. Size is no reason to review less.
+
 ## Releases & changelog
 
-- Every release is a git tag, cut automatically by `.github/workflows/auto-release.yml`
-  from Conventional Commit messages merged to `main` — there is no manual
-  release step and no release PR to approve.
+- **Releases are cut by hand, by a code owner** (ADR 0449). Merging into
+  `main` does not release anything. A code owner runs the `auto-release`
+  workflow on `main` (`gh workflow run auto-release.yml --ref main`, or
+  "Run workflow" in the Actions tab). It derives the next version from the
+  Conventional Commit messages since the last tag and creates the tag and
+  the GitHub Release. The workflow refuses to run for anyone not listed in
+  `.github/CODEOWNERS` and on any branch other than `main`. There is no
+  release PR to approve: everything in the release was already approved on
+  its way into `main`.
 - A release is published as soon as its container images are pushed. The
   desktop installers are built on request: run the `Desktop apps` workflow
   with the tag. GitHub's "Latest" flag marks the newest release that has
   installers, not the newest release (ADR 0372).
 - Each GitHub Release gets a categorized changelog (Added/Changed/Fixed,
   generated from commit subjects by `.github/scripts/generate-changelog.mjs`)
-  as part of the same automated step that creates the tag — this is the
-  canonical, always-current changelog per version.
+  as part of the same step that creates the tag. This is the canonical,
+  always-current changelog per version.
 - **Changelog entries are fragments** (ADR 0380). Every pull request adds
   its entry as a file of its own, `docs/changelog.d/<YYYY-MM-DD>-<slug>.md`:
   a `###` heading and a paragraph on what changed and why (guide:
