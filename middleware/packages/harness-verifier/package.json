@@ -15,7 +15,6 @@
     "@idaria/llm-provider": "*",
     "@idaria/plugin-api": "*",
     "@idaria/usage-telemetry": "*",
-    "zod": "^4.0.0",
     "pg": "^8.13.0"
   },
   "engines": {

@@ -9845,11 +9845,11 @@ Felds in beiden Re-Scopes.
 
 ### `query_graph`: Antwortform und deklarierte PII (#2579)
 
-Die Kernel-Kopie von `query_graph` (`harness-verifier/src/graphLookupTool.ts`)
-antwortet wie die Kopie in `idaria-integration-odoo` 0.9.0: Datensätze von
+Die frühere Kernel-Kopie von `query_graph` (`harness-verifier/src/graphLookupTool.ts`,
+seit #2545 entfernt, siehe unten) antwortete wie die Kopie in `idaria-integration-odoo` 0.9.0: Datensätze von
 `res.partner` und `hr.employee` stehen unter `people`, alle anderen unter
 `entities`; die synchronisierten Felder sind Spalten der Zeile (`email`,
-`workPhone`, `managerName` …), kein verschachteltes `extras`. Das Tool deklariert
+`workPhone`, `managerName` …), kein verschachteltes `extras`. Das Tool deklarierte
 `piiFields` (`GRAPH_LOOKUP_PII_FIELDS`: Name, E-Mail, Telefon und USt-ID einer
 Person, `managerName` einer Abteilung). Der Privacy Shield v4 wendet eine
 Deklaration nur auf Spalten des einen Datensatz-Arrays an
