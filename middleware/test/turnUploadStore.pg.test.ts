@@ -214,6 +214,16 @@ describe('ADR-0415 · reach query (real PG)', () => {
     assert.deepEqual(ids(await store.listReadable(query(), 50)), [upload.uploadId]);
   });
 
+  it('ADR-0433: an upload withheld from models is still the plugin’s to read', async (t) => {
+    if (!pool) return t.skip('no test database');
+    const store = new PostgresTurnUploadStore(pool);
+    const upload = facts();
+    await new PostgresAttachmentBindingStore(pool).bindIfAbsent('k-withheld', { ...ROOM, withheldFromModels: true }, upload);
+    assert.deepEqual(ids(await store.listReadable(query(), 50)), [upload.uploadId]);
+    assert.equal((await store.findReadable(query(), upload.uploadId))?.uploadId, upload.uploadId);
+    assert.equal((await new PostgresAttachmentBindingStore(pool).get('k-withheld'))?.withheldFromModels, true);
+  });
+
   it('first sighting wins: a second bind neither re-binds nor re-attributes', async (t) => {
     if (!pool) return t.skip('no test database');
     const first = facts();

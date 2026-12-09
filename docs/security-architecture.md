@@ -9429,8 +9429,12 @@ database means no setting (`on`); a failing read means `off`. With `off`:
   on an `off` turn stays readable for an `on` agent of the same room. Accepted: the readers of an
   `off` turn still refuse, and an instance without Postgres has no binding enforcement at all.
 - **Not yet:** the channel-teams copy of the block builder and its use of `uploadIngest()`;
-  the Builder and workforce plans applying a template's `upload_ingest`;
-  `requires_upload_ingest_off` / `model_ingest_on` in `turnUploads@1` (#2673).
+  the Builder and workforce plans applying a template's `upload_ingest`.
+- **A plugin can require it** (`permissions.turn_uploads.requires_upload_ingest_off: true`,
+  plugin-api 1.138.0): `turnUploads@1` answers `read` and `release` with `model_ingest_on` while the
+  turn recorded `upload_ingest: on` (before `not_found`), and `list` is empty. A malformed value
+  drops the declaration; a version that drops the requirement needs the update confirmation
+  (`adds_turn_uploads`).
 
 ## 10zj. The user purge runs SQL from plugin declarations (ADR-0426, 2026-12-08)
 

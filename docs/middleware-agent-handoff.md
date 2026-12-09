@@ -8681,23 +8681,17 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   „ähnlich“ markiert, nie vorausgewählt), `personQuestions[].text` als Rückfrage unter der
   Antwort, und `locale` im `POST /builder/turn` mitschicken (idaria-admin).
 
-- **`conductor_only`-Capabilities und Upload-Ingest pro Agent (ADR 0423, 0433) — entschieden,
-  nicht gebaut:** (1) ADR 0423: Manifest-Eigenschaft `conductor_only` an einer Capability mit
-  `deterministic_action: true`; der Kernel führt das Tool nur als Aktionsschritt eines Laufs
-  aus. Offen: Flag an der Registrierung (`NativeToolRegistration.conductorOnly`), Wrapper um
-  den Handler, Ablehnung in jedem Dispatcher (Hydration, Tool-Loop, Helfer, `ctx.tools.invoke`
-  mit Code `conductor_only`, Canvas-Schnellpfad, Tool-Server), `actionId` im Aktions-Scope
-  (`conductor/actionScope.ts`), Manifest-Prüfung, Update-Grund `removes_conductor_only`,
-  Hub-Prüfung des `compat`-Minimums; `integration-pleo` erklärt das Flag an seinen sechs
-  Aktionen. (2) ADR 0433: Agent-Einstellung `upload_ingest` (`on`/`off`, Core-Migration);
-  bei `off` kein Bild, kein extrahierter Text, keine Reader-Tools, nur ein Platzhalter, kein
-  `[attachments-info]`-Block; `requires_upload_ingest_off` in `permissions.turn_uploads` und
-  die Antwort `model_ingest_on` von `turnUploads@1`; Schalter und Zuweisungsdialog in
-  `idaria-admin`. Beides kommt mit K3 des Pleo-Plans, Security-Review vor dem Merge.
-  Rest von ADR 0433 nach 3a-2 (2026-12-09): Kopie des Block-Builders in `channel-teams` und dessen
-  Nutzung von `ChannelResolveResult.uploadIngest()`; Agent Builder und Workforce-Plan
-  (`workforcePlan.ts`, `template` ist dort nur Herkunft) übernehmen `upload_ingest: off` eines
-  Templates nicht.
+- **`conductor_only`-Capabilities und Upload-Ingest pro Agent (ADR 0423, 0433) — umgesetzt:**
+  ADR 0423 mit #2658/#2667 (Flag, Registry-Ausblendung, Handler-Sperre, `tools.invoke`-Ablehnung,
+  Update-Bestätigung auf allen Pfaden). ADR 0433 mit #2664 (Einstellung `upload_ingest`,
+  Platzhalter, Leser- und Tool-Sperre, Markierung `withheld_from_models`) und 3b
+  (`permissions.turn_uploads.requires_upload_ingest_off`, Antwort `model_ingest_on`, plugin-api
+  1.138.0) und 3a-2 (2026-12-09: Tool-Server außerhalb eines Turns, Namens-Netz, Routinen,
+  `render_diagram`, Agent-Auflösung der Kanäle, Vorlagen-Export, Verifier-Hinweis). Offen:
+  channel-teams nutzt den SDK-Builder, fragt `ChannelResolveResult.uploadIngest()` und
+  klassifiziert auf `rawUserMessage`; Agent Builder und Workforce-Plan (`workforcePlan.ts`,
+  `template` ist dort nur Herkunft) übernehmen `upload_ingest: off` eines Templates nicht;
+  Hub-Prüfung des `compat`-Minimums; `integration-pleo` erklärt Flag und Anforderung.
 
 - **Betreiberprozesse schreiben Kollegen an (ADR 0415, 0416, 0420) — Verträge stehen, Umsetzung
   teilweise:** Offen: (1) `operatorDirectSend@1` (ADR 0420): Kernel-Dienst, Freigabe und
