@@ -89,6 +89,13 @@ export interface ConductorRun {
    * may read (fail closed).
    */
   discretionLabels: LabelSet | null;
+  /**
+   * ADR 0443 — when the retention sweep blanked this ended run's content (context,
+   * error texts, labels, step results, human-step texts and answers). Null = not
+   * swept; absent on runs not read from the store. A swept run's `null` labels do
+   * not mean "a run from before ADR 0438": it holds nothing a label would guard.
+   */
+  contentRemovedAt?: Date | null;
 }
 
 /**
@@ -159,6 +166,7 @@ interface RunRow {
   error_code: string | null;
   error_message: string | null;
   discretion_labels: unknown;
+  content_removed_at: Date | null;
 }
 
 interface StepRow {
@@ -205,6 +213,7 @@ function toRun(r: RunRow): ConductorRun {
     errorCode: asRunErrorCode(r.error_code),
     errorMessage: r.error_message,
     discretionLabels: readRunLabels(r.discretion_labels),
+    contentRemovedAt: r.content_removed_at,
   };
 }
 
@@ -250,7 +259,7 @@ function toStep(r: StepRow): ConductorRunStep {
 const RUN_COL_NAMES = [
   'id', 'workflow_version_id', 'status', 'current_step_id', 'context', 'trigger_kind', 'trigger_source',
   'started_at', 'ended_at', 'cancel_requested_by', 'cancel_requested_at', 'error_code', 'error_message',
-  'discretion_labels',
+  'discretion_labels', 'content_removed_at',
 ] as const;
 const RUN_COLS = RUN_COL_NAMES.join(', ');
 /** `RUN_COLS` qualified for the joined workflow-wide listing — same source of
@@ -761,11 +770,15 @@ export class ConductorRunStore {
     return (upd.rowCount ?? 0) > 0;
   }
 
-  /** ADR 0417 — write a result without person fields back; a row already done is left as is. */
+  /**
+   * ADR 0417 — write a result without person fields back; a row already done is left
+   * as is. `result IS NOT NULL`: a row whose run's content went meanwhile (ADR 0443)
+   * stays empty rather than getting the stripped result back.
+   */
   async storePersonalDataRemoved(id: string, result: StoredActionResult): Promise<boolean> {
     const upd = await this.pool.query(
       `UPDATE conductor_run_steps SET result = $2::jsonb, personal_data_removed_at = now()
-        WHERE id = $1 AND personal_data_removed_at IS NULL`,
+        WHERE id = $1 AND personal_data_removed_at IS NULL AND result IS NOT NULL`,
       [id, JSON.stringify(result)],
     );
     return (upd.rowCount ?? 0) > 0;

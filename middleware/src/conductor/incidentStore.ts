@@ -118,7 +118,11 @@ export class ConductorIncidentStore {
    *   - a report OLDER than the incident's last failure changes nothing (it
    *     would otherwise count again and put an earlier cause back);
    *   - a report for a run the workflow's history already holds, or one that
-   *     failed before the last incident was resolved, opens nothing new.
+   *     failed before the resolving run STARTED, opens nothing new. That is the
+   *     point `resolve` compares with (ADR 0419): a failure after it would have
+   *     kept the incident open, so a late report of a run that ran in parallel
+   *     to the resolving one reopens it (#2701). Without the resolving run's
+   *     row the incident's `resolved_at` stands in.
    * `failedAt` absent = the database clock (a failed start), so it compares
    * with `started_at` of the run that later resolves it on one clock.
    */
@@ -130,8 +134,10 @@ export class ConductorIncidentStore {
          FROM (SELECT COALESCE($2::timestamptz, now()) AS at) f
         WHERE NOT EXISTS (
           SELECT 1 FROM conductor_workflow_incidents r
+            LEFT JOIN conductor_runs rr ON rr.id = r.resolved_by_run_id
            WHERE r.workflow_id = $1 AND r.resolved_at IS NOT NULL
-             AND ((r.last_run_id IS NOT NULL AND r.last_run_id = $3::uuid) OR r.resolved_at >= f.at))
+             AND ((r.last_run_id IS NOT NULL AND r.last_run_id = $3::uuid)
+               OR COALESCE(rr.started_at, r.resolved_at) >= f.at))
        ON CONFLICT (workflow_id) WHERE resolved_at IS NULL DO UPDATE SET
          failure_count = conductor_workflow_incidents.failure_count
            + CASE WHEN EXCLUDED.last_run_id IS NOT NULL
