@@ -127,3 +127,28 @@ describe('parseSessionTranscript', () => {
     );
   });
 });
+
+// #2612 / ADR-0428 — the tail-only mark of the renderer.
+describe('parseSessionTranscript tail-only mark (#2612)', () => {
+  const block = (answer: string, extra: string) =>
+    `### 10:00:00.000Z\n\n**User:**\n\nQ\n\n**Assistant:**\n\n${answer}\n${extra}\n\n---\n\n`;
+
+  it('reads the mark as tailOnly, cuts it from the answer and drops entities', () => {
+    const md = block(
+      'answer text',
+      `\n*Telemetrie: tools=1, iterations=1*\n\n<!-- tail-only -->\n\n<!-- entities: [{"s":"odoo","m":"hr.employee","id":9,"n":"E9"}] -->\n`,
+    );
+    const [turn] = parseSessionTranscript('2026-12-09', md);
+    assert.ok(turn);
+    assert.equal(turn.tailOnly, true);
+    assert.equal(turn.assistantAnswer, 'answer text');
+    assert.deepEqual(turn.entityRefs, []);
+    assert.equal(turn.toolCalls, 1);
+  });
+
+  it('a block without the mark is not tail-only', () => {
+    const [turn] = parseSessionTranscript('2026-12-09', block('answer text', ''));
+    assert.ok(turn);
+    assert.equal(turn.tailOnly, undefined);
+  });
+});

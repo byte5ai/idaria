@@ -13,7 +13,18 @@ export interface ParsedTurn {
   toolCalls?: number;
   iterations?: number;
   entityRefs: EntityRef[];
+  /**
+   * #2612 / ADR-0428 — the turn was written tail-only (the agent's automatic
+   * memory off, or a scoped tool read): replayed tail-only, without entities.
+   */
+  tailOnly?: boolean;
 }
+
+/**
+ * The renderer's mark of a tail-only turn (`TAIL_ONLY_MARK` in
+ * `@idaria/orchestrator`'s `sessionLogger.ts`; the two change together).
+ */
+export const TRANSCRIPT_TAIL_ONLY_MARK = '<!-- tail-only -->';
 
 /**
  * Parses one daily transcript file. `day` is `YYYY-MM-DD` extracted from the
@@ -55,6 +66,7 @@ function parseTurnBlock(day: string, block: string): ParsedTurn | undefined {
   // the end of the block — whichever comes first.
   const cutIndex = earliestIndex(rest, [
     '\n*Telemetrie:',
+    `\n${TRANSCRIPT_TAIL_ONLY_MARK}`,
     '\n<!-- entities:',
   ]);
   const assistantAnswer = (cutIndex === -1 ? rest : rest.slice(0, cutIndex)).trim();
@@ -63,7 +75,11 @@ function parseTurnBlock(day: string, block: string): ParsedTurn | undefined {
   const toolCalls = telemetry && telemetry[1] !== '?' ? Number(telemetry[1]) : undefined;
   const iterations = telemetry && telemetry[2] !== '?' ? Number(telemetry[2]) : undefined;
 
-  const entityRefs = extractEntityRefs(block);
+  // A mark line anywhere after the answer's start counts; an answer that
+  // itself holds the mark line is cut there and read tail-only (the safe side).
+  const afterAnswer = cutIndex === -1 ? '' : rest.slice(cutIndex);
+  const tailOnly = afterAnswer.split('\n').some((line) => line.trim() === TRANSCRIPT_TAIL_ONLY_MARK);
+  const entityRefs = tailOnly ? [] : extractEntityRefs(block);
 
   return {
     time,
@@ -72,6 +88,7 @@ function parseTurnBlock(day: string, block: string): ParsedTurn | undefined {
     toolCalls,
     iterations,
     entityRefs,
+    ...(tailOnly ? { tailOnly: true } : {}),
   };
 }
 

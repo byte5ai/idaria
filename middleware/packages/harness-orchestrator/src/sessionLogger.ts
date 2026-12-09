@@ -101,7 +101,8 @@ export interface SessionLogEntry {
    * #2582 / ADR-0428 — the agent's automatic memory is off: the turn is kept
    * for the conversation's own tail only (`TurnIngest.tailOnly`: no embedding,
    * no cross-session recall, no entity edges, never promoted). Handed to the
-   * graph only; the transcript is unchanged.
+   * graph; the transcript block carries only the mark (#2612), so a startup
+   * backfill replays the turn tail-only too.
    */
   tailOnly?: boolean;
   /** Spec 2042 — see `TurnIngest.identityGuard`. Handed to the graph only. */
@@ -237,6 +238,10 @@ export class SessionLogger {
         entityRefs,
         ...(entry.speaker !== undefined ? { speaker: entry.speaker } : {}),
         ...(entry.source !== undefined ? { source: entry.source } : {}),
+        // #2612 / ADR-0428 — the turn went to the graph tail-only (switch off,
+        // or a scoped tool read, ADR 0424 §10): the transcript says so, so the
+        // startup backfill does not turn it into recallable knowledge.
+        tailOnly: entry.tailOnly === true || entry.accessScoped === true,
       });
 
       // #1753 (ADR-0322) — append, never read the day's file back: a routine
@@ -497,6 +502,13 @@ function speakerLabel(speaker: string | undefined, source: 'recording' | undefin
   return speaker ?? 'User';
 }
 
+/**
+ * #2612 / ADR-0428 — the transcript mark of a turn the graph holds tail-only.
+ * The parser in `@idaria/orchestrator-extras` (`sessionTranscriptParser.ts`)
+ * matches the same literal; the two change together.
+ */
+export const TAIL_ONLY_MARK = '<!-- tail-only -->';
+
 function renderTurn(args: {
   time: string;
   userMessage: string;
@@ -506,6 +518,7 @@ function renderTurn(args: {
   entityRefs: EntityRef[];
   speaker?: string;
   source?: 'recording';
+  tailOnly?: boolean;
 }): string {
   const telemetry =
     args.toolCalls !== undefined || args.iterations !== undefined
@@ -518,6 +531,8 @@ function renderTurn(args: {
     args.entityRefs.length > 0
       ? `\n<!-- entities: ${JSON.stringify(args.entityRefs.map(serialiseRef))} -->\n`
       : '';
+  // #2612 — read back by `parseSessionTranscript` (orchestrator-extras).
+  const tailOnlyComment = args.tailOnly === true ? `\n${TAIL_ONLY_MARK}\n` : '';
   return [
     `### ${args.time}Z`,
     '',
@@ -529,6 +544,7 @@ function renderTurn(args: {
     '',
     args.assistantAnswer,
     telemetry,
+    tailOnlyComment,
     entitiesComment,
     '',
     '---',
