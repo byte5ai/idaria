@@ -75,6 +75,21 @@ export function awaitHoldsChannelType(
   };
 }
 
+/**
+ * ADR 0448 — a channel plugin holds a channel type for an await only while an
+ * activation of it runs or is active. A facade the plugin resolved before its
+ * activation was rolled back, timed out or deactivated then answers nothing.
+ * Other callers (a bundled module that passes the kind gate) are unaffected.
+ */
+export function liveChannelPluginOnly(
+  holds: (pluginId: string, channelType: string) => boolean,
+  isChannelPlugin: (pluginId: string) => boolean,
+  hasLiveActivation: (pluginId: string) => boolean,
+): (pluginId: string, channelType: string) => boolean {
+  return (pluginId, channelType) =>
+    (!isChannelPlugin(pluginId) || hasLiveActivation(pluginId)) && holds(pluginId, channelType);
+}
+
 const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function addressesOf(person: PersonAddresses | undefined): string[] {

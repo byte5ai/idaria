@@ -350,7 +350,8 @@ export class NativeToolRegistry {
       : { name };
     this.entries.set(name, entry);
     return () => {
-      this.entries.delete(name);
+      // Only this registration: a later one under the same name stays.
+      if (this.entries.get(name) === entry) this.entries.delete(name);
     };
   }
 
@@ -399,7 +400,8 @@ export class NativeToolRegistry {
     };
     this.entries.set(name, entry);
     return () => {
-      this.entries.delete(name);
+      // Only this registration: a later one under the same name stays.
+      if (this.entries.get(name) === entry) this.entries.delete(name);
     };
   }
 

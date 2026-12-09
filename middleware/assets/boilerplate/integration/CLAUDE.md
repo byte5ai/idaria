@@ -264,6 +264,13 @@ Tool-Bridge versteht:
   Probe läuft nur bei Aktivierung und auf Anforderung.
 - `close()`: **5s**. Timer, Sockets, Watches, Intervals **wirklich** freigeben —
   wird beim Uninstall aufgerufen; hängende Handles blockieren Hot-Uninstall.
+- **Registrieren nur, solange die Aktivierung lebt (ADR 0448).** Routen, Services,
+  Tools, Jobs, UI-Routen, Status und Notification-Handler über `ctx` registrieren,
+  solange die Aktivierung läuft oder das Plugin aktiv ist. Nach Rollback, Timeout
+  oder Deactivate (nach `close()`) wirft jeder registrierende `ctx`-Aufruf
+  `ActivationRevokedError` (`code: 'activation_revoked'`); `ctx.status.clear()`
+  und jedes zurückgegebene Dispose-Handle werden dann zum No-op. Nicht aus einem Timer heraus registrieren, der `close()`
+  überlebt. Ein Channel-Plugin hat für `activate()` **30s** (Tool-Plugins 10s).
 - `onMigrate(ctx)` (optional): läuft beim Update auf eine neue Version, **bevor**
   der Operator deren Kernel-Capabilities bestätigt oder gegrantet hat. Darum gilt
   dort kein Kernel-Capability-Grant (`permissions.kernel_capabilities`,

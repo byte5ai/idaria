@@ -30,7 +30,12 @@ interface TestCtx {
   services: { provide: (name: string, impl: unknown) => () => void };
 }
 
-type TestActivate = (registry: DefaultChannelRegistry, directories: ChannelDirectoryRegistry, ctx: TestCtx) => Promise<unknown>;
+type TestActivate = (
+  registry: DefaultChannelRegistry,
+  directories: ChannelDirectoryRegistry,
+  ctx: TestCtx,
+  agentId: string,
+) => Promise<unknown>;
 
 function makeRegistry(activate: TestActivate): {
   registry: DefaultChannelRegistry;
@@ -85,13 +90,15 @@ function makeRegistry(activate: TestActivate): {
       unregisterBySource: (id: string) => disposed.tools.push(id),
     },
     pluginRouteRegistry: { register: noop, disposeBySource: (id: string) => disposed.routes.push(id) },
-    notificationRouter: { registerChannel: unsub },
+    notificationRouter: { registerChannel: unsub, unregisterByOwner: () => [] },
     uiRouteCatalog: { disposeBySource: noop },
     jobScheduler: { stopForPlugin: (id: string) => disposed.jobs.push(id) },
     pluginStatusRegistry: { clear: noop },
     channelKeyDirectories: directories,
     resolver: {
-      resolve: async () => ({ activate: (ctx: TestCtx) => activate(ref.registry!, directories, ctx) }),
+      resolve: async (agentId: string) => ({
+        activate: (ctx: TestCtx) => activate(ref.registry!, directories, ctx, agentId),
+      }),
       invalidate: noop,
     },
     coreApi: { log: noop, registerRoute: noop, registerRouter: noop },
@@ -126,14 +133,19 @@ void describe('a failed channel activation leaves nothing behind', () => {
   });
 
   void it('another plugin can claim the type the failed one had claimed', async () => {
-    const { registry } = makeRegistry(async (reg, dirs, ctx) => {
+    const { registry } = makeRegistry(async (reg, dirs, ctx, agentId) => {
+      if (agentId === OTHER_ID) {
+        // the other channel claims while it activates (ADR 0448: only then)
+        assert.equal(reg.claimChannelType(OTHER_ID, CHANNEL_TYPE), true);
+        return { close: async () => undefined };
+      }
       contribute(reg, dirs, ctx);
       throw new Error('sentinel');
     });
 
     await assert.rejects(registry.activate(CHANNEL_ID), /sentinel/);
+    await registry.activate(OTHER_ID);
 
-    assert.equal(registry.claimChannelType(OTHER_ID, CHANNEL_TYPE), true);
     assert.equal(registry.channelTypeOwner(CHANNEL_TYPE), OTHER_ID);
   });
 

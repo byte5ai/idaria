@@ -1457,6 +1457,41 @@ von `$config.*`-URLs gegen Hostnamen und das 60/min-Limit blockierten das.
 Erledigt: `$config.*`-URLs lösen auf ihren Host auf, integration-odoo nutzt
 seit 0.7.0 `ctx.http`, und das Budget deklariert das Manifest (ADR-0395, #2381).
 
+### Widerrufbare Aktivierung (ADR 0448, #2733)
+
+Jede Aktivierung eines Tool- oder Channel-Plugins ist ein Lease mit Generation
+(`src/plugins/activationLease.ts`). Bei Rollback, Timeout und nach dem `close()` eines
+Deactivate wird er widerrufen; danach wirft jeder registrierende Aufruf über `ctx`
+(`services.provide`/`replace`, `tools.register`/`registerHandler`, `routes`, `jobs`,
+`uiRoutes`, `notifications.registerChannel`, `status.report`) und jedes `register*` des
+Channel-`coreApi` `ActivationRevokedError` (`code: 'activation_revoked'`); `status.clear`
+und die zurückgegebenen Dispose-Handles werden zum No-op, Events werden verworfen, `claimChannelType` greift nur bei laufender oder
+aktiver Aktivierung.
+
+- **Fristen:** Tool-`activate()` 10 s (`TOOL_ACTIVATE_TIMEOUT_MS`), Channel-`activate()`
+  30 s (`CHANNEL_ACTIVATE_TIMEOUT_MS`), `close()` und das Schließen des Plugin-Datenbank-Pools
+  je 5 s (`CLOSE_TIMEOUT_MS`). Ein spät zurückgegebener Handle wird nur
+  geschlossen, wenn keine neuere Aktivierung desselben Plugins läuft oder aktiv ist; späte
+  Fehler werden geloggt.
+- **Ein Lifecycle-Aufruf pro Id:** ein zweites `activate()` bzw. `deactivate()` hängt sich
+  an den laufenden an (beide Runtimes). `deactivate()` wartet, bis eine laufende Aktivierung
+  fertig ist, `activate()` wartet auf ein laufendes `deactivate()`; ein Deactivate widerruft
+  nur den Lease, den es vorgefunden hat. Begrenzt sind nur die Plugin-Schritte
+  (`activate()`, `close()`, `selfExtend.apply`), nicht die Kernel-Schritte (Migrationen,
+  Registry-Writes). Uninstall und Tool-Hot-Swap in `index.ts` rufen `deactivate()` ohne
+  `isActive()`-Vorabfrage.
+- **Uninstall vor Neustart:** `InstallService.mayActivate` ist während eines Uninstalls und
+  für nicht installierte Plugins `false`; beide Runtimes fragen es direkt vor dem Start einer
+  Aktivierung und lehnen mit `ActivationNotAllowedError` (`code: 'activation_not_allowed'`) ab.
+  Ein `deactivate()` ohne Uninstall hat diesen Vorrang nicht.
+- **Nur Registrierungen:** Aktionen (`ctx.events.emit`, `ctx.http`, Memory-Writes …) und
+  Kernel-Services, die an die Plugin-Id gebunden sind (ADR 0446), widerruft der Lease nicht
+  (Restrisiko in ADR 0448). Der Await-Resolver (`conductorAwaitResolver@2`) antwortet einem
+  Channel-Plugin nur mit lebendem Lease (`liveChannelPluginOnly`).
+- **Freigabe:** jeder Schritt einzeln (`runReleaseSteps`), Notification-Handler mit
+  Owner (`NotificationRouter.unregisterByOwner`), Deactivate gibt zusätzlich nach Plugin-Id frei.
+- Tests: `test/channelActivationLease.test.ts`, `test/toolPluginRuntimeActivationLease.test.ts`.
+
 ### Aktivierungs-Ergebnis + Fehlercodes (#1456, #1497, #1496, #1492)
 
 Ein fehlgeschlagener Plugin-Start wurde nur als Freitext gespeichert — die

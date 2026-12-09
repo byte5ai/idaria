@@ -156,7 +156,10 @@ export class JobScheduler {
 
     entry.trigger = this.makeTrigger(entry);
     this.entries.set(key, entry);
-    return () => this.dispose(key);
+    return () => {
+      // Only this registration: a later one under the same name keeps running.
+      if (this.entries.get(key) === entry) this.dispose(key);
+    };
   }
 
   /** Stop and unregister every job belonging to a plugin. Aborts in-flight

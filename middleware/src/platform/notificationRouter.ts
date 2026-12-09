@@ -24,10 +24,18 @@ import type {
  */
 export class NotificationRouter {
   private readonly handlers = new Map<string, ChannelNotificationHandler>();
+  /** #2733 — which plugin registered which channel's handler. */
+  private readonly owners = new Map<string, string>();
 
+  /**
+   * `ownerPluginId` is the kernel-known id of the registering plugin
+   * (`ctx.notifications` injects it); {@link unregisterByOwner} releases by it
+   * on rollback and deactivation. Absent for a kernel-internal registration.
+   */
   registerChannel(
     channelId: string,
     handler: ChannelNotificationHandler,
+    ownerPluginId?: string,
   ): () => void {
     if (typeof channelId !== 'string' || channelId.length === 0) {
       throw new Error(
@@ -45,14 +53,28 @@ export class NotificationRouter {
       );
     }
     this.handlers.set(channelId, handler);
+    if (ownerPluginId !== undefined) this.owners.set(channelId, ownerPluginId);
     return () => {
       // Idempotent dispose: only delete if still the same handler ref.
       // A later registration that replaces this entry must NOT be
       // dropped by a stale dispose closure from the previous owner.
       if (this.handlers.get(channelId) === handler) {
         this.handlers.delete(channelId);
+        this.owners.delete(channelId);
       }
     };
+  }
+
+  /** #2733 — drop every handler `pluginId` registered; returns the channel ids. */
+  unregisterByOwner(pluginId: string): string[] {
+    const released: string[] = [];
+    for (const [channelId, owner] of this.owners) {
+      if (owner !== pluginId) continue;
+      this.owners.delete(channelId);
+      this.handlers.delete(channelId);
+      released.push(channelId);
+    }
+    return released;
   }
 
   /**
