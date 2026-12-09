@@ -166,7 +166,7 @@ describe('ConductorIncidentStore (pg)', { skip: !pgAvailable }, () => {
   it('finds the step a run failed at, ignoring human recoveries for a completed run', async () => {
     const wf = await newWorkflow();
     const claimedBy = randomUUID();
-    const run = await runStore.create({ workflowVersionId: wf.versionId, entryStepId: 's1', context: {}, triggerKind: 'cron', claimedBy });
+    const run = await runStore.create({ workflowVersionId: wf.versionId, entryStepId: 's1', context: {}, triggerKind: 'cron', claimedBy, discretionLabels: { labels: [] } });
     const base = { runId: run.id, actor: null, transitionTaken: null, context: {}, claimedBy } as const;
     await runStore.recordStepAndAdvance({
       ...base, seq: 0, stepId: 'approve', postconditionOutcome: 'unmet', nextStepId: 's1', status: 'running',

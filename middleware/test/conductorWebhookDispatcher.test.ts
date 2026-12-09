@@ -462,3 +462,27 @@ describe('outbound dispatcher — run-context opt-in (#1707)', () => {
     assert.deepEqual(byId.get('sub-in')?.['context'], RUN_EVENT['context']);
   });
 });
+
+describe('ConductorWebhookDispatcher — the run labels refuse the context (ADR 0438 §5)', () => {
+  const RUN_WITH_CONTEXT: JsonObject = { runId: 'run-1', status: 'completed', context: { note: 'Freitext' } };
+
+  it('sends the default projection to an opted-in subscription when the context may not leave', async () => {
+    const f = fakeStore({ subscriptions: [subscription({ includeContext: true })] });
+    const d = new ConductorWebhookDispatcher({ store: f.store, sendRequest: async () => ({ ok: true, status: 200, bodySnippet: '' }) });
+    await d.deliverEvent('run.completed', RUN_WITH_CONTEXT, { contextMayLeave: false });
+    await f.settled();
+    assert.equal(f.createCalls.length, 1, 'the delivery still goes out');
+    assert.equal(f.createCalls[0]?.payload['context'], undefined);
+    assert.equal(f.createCalls[0]?.payload['contextOmitted'], true);
+  });
+
+  it('keeps the opted-in context when the labels allow it or nothing was said', async () => {
+    for (const opts of [{ contextMayLeave: true }, {}]) {
+      const f = fakeStore({ subscriptions: [subscription({ includeContext: true })] });
+      const d = new ConductorWebhookDispatcher({ store: f.store, sendRequest: async () => ({ ok: true, status: 200, bodySnippet: '' }) });
+      await d.deliverEvent('run.completed', RUN_WITH_CONTEXT, opts);
+      await f.settled();
+      assert.deepEqual(f.createCalls[0]?.payload['context'], RUN_WITH_CONTEXT['context']);
+    }
+  });
+});

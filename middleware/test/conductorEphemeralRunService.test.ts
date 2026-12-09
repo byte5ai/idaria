@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import type { TemplateManifest } from '@idaria/conductor-core';
+import { createDiscretionTurnState, readersOf, turnContext } from '@idaria/orchestrator';
 
 import {
   ConductorEphemeralRunService,
@@ -22,6 +23,7 @@ import type { PatternCatalog } from '../src/conductor/patternCatalog.js';
 import { RunAlreadyEndedError, WorkflowNotFoundError } from '../src/conductor/runExecutor.js';
 import type { ConductorRunExecutor } from '../src/conductor/runExecutor.js';
 import type { ConductorWorkflowStore } from '../src/conductor/workflowStore.js';
+import { UNREADABLE_RUN_LABELS } from '../src/conductor/runDiscretion.js';
 
 // #330 — the create+start seam behind `conductorEphemeralRuns`. All fakes, no DB:
 // the service's contract is guardrails + provenance + one-call create/start, and
@@ -426,5 +428,29 @@ describe('ConductorEphemeralRunService owner-scoped run state', () => {
       h.service.cancelOwnRun({ agentId: 'facilitator-1', runId: RUN_ID, reason: 42 as unknown as string }),
       EphemeralInvalidInputError,
     );
+  });
+});
+
+describe('ConductorEphemeralRunService — the run starts with the agent turn labels (ADR 0438 §2)', () => {
+  it('starts with what the turn keeps (its own room included)', async () => {
+    const { service, started } = harness();
+    const discretion = createDiscretionTurnState({
+      contextKey: 'teams:conv-1',
+      resolveReaders: async () => readersOf(['11111111-1111-4111-8111-111111111111']),
+      initial: { labels: [{ kind: 'source', system: 'odoo', restricted: false }] },
+    });
+    await turnContext.run({ turnId: 't-1', turnDate: '2026-12-09', discretion }, () => service.createEphemeralRun(VALID_INPUT));
+    assert.deepEqual(started[0]!.discretionLabels, {
+      labels: [
+        { kind: 'context', key: 'teams:conv-1', readers: readersOf(['11111111-1111-4111-8111-111111111111']) },
+        { kind: 'source', system: 'odoo', restricted: false },
+      ],
+    });
+  });
+
+  it('starts unreadable without a turn discretion state (fail closed)', async () => {
+    const { service, started } = harness();
+    await service.createEphemeralRun(VALID_INPUT);
+    assert.deepEqual(started[0]!.discretionLabels, UNREADABLE_RUN_LABELS);
   });
 });
