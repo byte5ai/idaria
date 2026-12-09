@@ -29,6 +29,7 @@ import type {
   ModelCatalogSync,
   ModelCatalogSyncResult,
 } from '../src/platform/modelCatalogSync.js';
+import { REQUEST_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
 
 // The registry ships no static models now; makeHarness registers the bundled
 // built-ins (anthropic/openai/mistral) into a catalog passed to the route, so it
@@ -355,6 +356,15 @@ describe('admin providers route — POST /:id/verify', () => {
     );
     return { status: res.status, json: (await res.json()) as Record<string, unknown> };
   }
+
+  it('a failed vault read answers without its cause (#2735)', async () => {
+    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], { probeStatus: 200 });
+    h.vault.get = () => Promise.reject(new Error('cause-marker'));
+    assert.deepEqual(await verify(h, 'anthropic'), {
+      status: 500,
+      json: { code: 'providers.verify_failed', message: REQUEST_FAILED_TEXT },
+    });
+  });
 
   it('a 200 probe yields verified + verifiedAt, and the next GET serves it from cache', async () => {
     h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], {

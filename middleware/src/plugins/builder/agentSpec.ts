@@ -854,6 +854,11 @@ function migrateMissingDomain(input: unknown): unknown {
   return { ...obj, domain: `unknown.${safeId}` };
 }
 
+/** The spec fails validation; the message lists the fields. */
+export class AgentSpecInvalidError extends Error {
+  override readonly name = 'AgentSpecInvalidError';
+}
+
 export function parseAgentSpec(input: unknown): AgentSpec {
   const result = AgentSpecSchema.safeParse(migrateMissingDomain(stripRetiredSpecKeys(input)));
   if (result.success) return result.data;
@@ -863,7 +868,7 @@ export function parseAgentSpec(input: unknown): AgentSpec {
   // payload — the LLM then loops, e.g. trying spec.permissions.memory →
   // strict-mode error → no hint about what IS allowed → tries again with
   // permissions.scopes etc. The enriched form ends that loop in one turn.
-  throw new Error(formatZodErrors(result.error.issues));
+  throw new AgentSpecInvalidError(formatZodErrors(result.error.issues));
 }
 
 /**

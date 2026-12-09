@@ -360,6 +360,7 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
         const r = await previewAndPurge(h, { axis: 'agent', selector: 'a' });
         assert.equal(r.status, 500, JSON.stringify(r.body));
         assert.equal(r.body['error'], 'audit_write_failed');
+        assert.doesNotMatch(JSON.stringify(r.body), /db down/);
         assert.equal(await h.store.directoryExists('/memories/orchestrators/a'), true);
         assert.equal(await turnCount(h.kg, 'a::teams::group'), 2);
       } finally {
@@ -444,6 +445,7 @@ describe('memory-purge router (HTTP, end-to-end)', () => {
         const r = await previewAndPurge(h, { axis: 'agent', selector: 'a' });
         assert.equal(r.status, 500, JSON.stringify(r.body));
         assert.equal(r.body['error'], 'memory_purge_failed', 'a driver code is not surfaced');
+        assert.doesNotMatch(JSON.stringify(r.body), /connection reset/);
         assert.deepEqual(outcomes, [
           {
             status: 'failed',

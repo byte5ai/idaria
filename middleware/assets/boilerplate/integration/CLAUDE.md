@@ -953,7 +953,10 @@ User sagt: "Bau mir ein Plugin `@idaria/sharepoint` für Dokument-Suche."
    `code` plus ein fester, selbst geschriebener Satz. Nie `err.message`, nie
    ein Antwort-Body, keine URL, kein Token, keine Id der Plattform: das
    Original gehört mit demselben `code` ins Log (`ctx.log`). Für Kanal-Plugins
-   ist das Vertrag (ADR 0406), für Tool-Ergebnisse gilt ADR 0078.
+   ist das Vertrag (ADR 0406), für Tool-Ergebnisse gilt ADR 0078. Was der
+   Operator in der Admin-UI liest (der Fehler aus `activate()`, Options-Provider,
+   `verifyConnection`), zeigt der Kernel als Diagnose an: Auch dieser Text
+   enthält nie Secrets, Tokens oder gespeicherte Werte.
 
 ---
 

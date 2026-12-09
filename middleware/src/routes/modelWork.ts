@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from 'express';
 
 import { auditActorFromRequest } from '../auth/adminAuditLog.js';
 import type { ModelWorkRun, ModelWorkRuns } from '../platform/modelWorkRuns.js';
+import { answerInternalError, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
  * Spec 2042 §5.10 — operator jobs and maintenance runs, for the operator:
@@ -21,7 +22,7 @@ export function createModelWorkRouter(deps: { readonly runs: ModelWorkRuns }): R
     try {
       res.json({ runs: (await deps.runs.list(limit)).map(runDto) });
     } catch (err) {
-      res.status(500).json({ code: 'model_work.failed', message: err instanceof Error ? err.message : String(err) });
+      answerInternalError(res, { code: 'model_work.failed', text: READ_FAILED_TEXT }, err, 'model-work');
     }
   });
 

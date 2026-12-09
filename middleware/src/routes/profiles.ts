@@ -53,6 +53,7 @@ import {
   type SnapshotSummary,
   type SnapshotDetail,
 } from '../profileSnapshots/snapshotService.js';
+import { answerInternalError, describeInternalError, failedText, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 interface ProfilesDeps {
   catalog: PluginCatalog;
@@ -249,8 +250,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         total: profiles.length,
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'profiles.list_failed', message });
+      answerInternalError(res, { code: 'profiles.list_failed', text: READ_FAILED_TEXT }, err, 'profiles');
     }
   });
 
@@ -279,8 +279,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
       );
       res.send(yaml);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'profiles.export_failed', message });
+      answerInternalError(res, { code: 'profiles.export_failed', text: READ_FAILED_TEXT }, err, 'profiles');
     }
   });
 
@@ -360,8 +359,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         })),
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'profile_health.internal', message });
+      answerInternalError(res, { code: 'profile_health.internal', text: READ_FAILED_TEXT }, err, 'profiles');
     }
   });
 
@@ -501,7 +499,17 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         conflict: { divergedAssets: string[] } | null;
         specReconstructFailed: SpecReconstructError | null;
         quotaExceeded: QuotaExceededError | null;
-      } = { outcome: null, conflict: null, specReconstructFailed: null, quotaExceeded: null };
+        storageRefused: ProfileStorageValidationError | null;
+      } = { outcome: null, conflict: null, specReconstructFailed: null, quotaExceeded: null, storageRefused: null };
+      /** Keeps the storage's refusal of a file (type, name, size): the importer only passes its text on. */
+      const storing = async (write: Promise<unknown>): Promise<void> => {
+        try {
+          await write;
+        } catch (err) {
+          if (err instanceof ProfileStorageValidationError) sideChannel.storageRefused = err;
+          throw err;
+        }
+      };
 
       try {
         const result = await importer.import({
@@ -568,21 +576,12 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
                 ...(bundleSlots !== null ? { slots: bundleSlots } : {}),
               });
 
-              await liveStorage!.setAgentMd(
-                draft.id,
-                payload.agentMd,
-                userEmail,
-              );
+              await storing(liveStorage!.setAgentMd(draft.id, payload.agentMd, userEmail));
               for (const k of knowledgeWithoutSpecJson) {
                 const filename = k.filename.startsWith('knowledge/')
                   ? k.filename.slice('knowledge/'.length)
                   : k.filename;
-                await liveStorage!.setKnowledgeFile(
-                  draft.id,
-                  filename,
-                  k.content,
-                  userEmail,
-                );
+                await storing(liveStorage!.setKnowledgeFile(draft.id, filename, k.content, userEmail));
               }
 
               sideChannel.outcome = {
@@ -620,21 +619,12 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
               throw new Error('bundle import would overwrite live content');
             }
 
-            await liveStorage!.setAgentMd(
-              manifestProfileId,
-              payload.agentMd,
-              userEmail,
-            );
+            await storing(liveStorage!.setAgentMd(manifestProfileId, payload.agentMd, userEmail));
             for (const k of knowledgeWithoutSpecJson) {
               const filename = k.filename.startsWith('knowledge/')
                 ? k.filename.slice('knowledge/'.length)
                 : k.filename;
-              await liveStorage!.setKnowledgeFile(
-                manifestProfileId,
-                filename,
-                k.content,
-                userEmail,
-              );
+              await storing(liveStorage!.setKnowledgeFile(manifestProfileId, filename, k.content, userEmail));
             }
 
             sideChannel.outcome = {
@@ -672,6 +662,15 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
             });
             return;
           }
+          if (sideChannel.storageRefused) {
+            res.status(400).json({ code: sideChannel.storageRefused.code, message: sideChannel.storageRefused.message });
+            return;
+          }
+          if (result.code === 'bundle.persist_failed') {
+            // Its message quotes the store error of the import callback.
+            answerInternalError(res, { code: result.code, text: CHANGE_FAILED_TEXT }, result.message, 'profiles');
+            return;
+          }
           res.status(mapImportCodeToStatus(result.code)).json({
             code: result.code,
             message: result.message,
@@ -700,11 +699,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         if (out.draftId) responseBody['draft_id'] = out.draftId;
         res.json(responseBody);
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        res.status(500).json({
-          code: 'bundle.import_internal',
-          message,
-        });
+        answerInternalError(res, { code: 'bundle.import_internal', text: CHANGE_FAILED_TEXT }, err, 'profiles');
       }
     },
   );
@@ -756,8 +751,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
       }
       res.json(outcome);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'profiles.apply_failed', message });
+      answerInternalError(res, { code: 'profiles.apply_failed', text: CHANGE_FAILED_TEXT }, err, 'profiles');
     }
   });
 
@@ -783,8 +777,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
       res.status(400).json({ code: err.code, message: err.message });
       return;
     }
-    const message = err instanceof Error ? err.message : String(err);
-    res.status(500).json({ code: 'profile_storage.internal', message });
+    answerInternalError(res, { code: 'profile_storage.internal', text: failedText(res) }, err, 'profiles');
   };
   const actorOf = (req: Request): string =>
     req.session?.email ?? req.session?.sub ?? 'unknown';
@@ -978,8 +971,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
       res.status(422).json({ code: 'profile_snapshot.draft_source_invalid', message: err.message });
       return;
     }
-    const message = err instanceof Error ? err.message : String(err);
-    res.status(500).json({ code: 'profile_snapshot.internal', message });
+    answerInternalError(res, { code: 'profile_snapshot.internal', text: failedText(res) }, err, 'profiles');
   };
 
   const writeAudit = async (
@@ -1358,8 +1350,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         }),
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'profile_health.internal', message });
+      answerInternalError(res, { code: 'profile_health.internal', text: READ_FAILED_TEXT }, err, 'profiles');
     }
   });
 
@@ -1529,10 +1520,11 @@ async function applyProfile(
           // Same per-plugin contract as a fresh install below: one failed
           // write must not turn the whole apply into a 500 and lose the
           // outcome of the entries already written.
+          console.error(`[profiles] register_failed ${JSON.stringify(entry.id)}: ${describeInternalError(err)}`);
           outcome.errored.push({
             id: entry.id,
             reason: 'register_failed',
-            message: `already installed, but recording it as an operator install failed: ${err instanceof Error ? err.message : String(err)}`,
+            message: 'already installed, but recording it as an operator install failed',
           });
           continue;
         }
@@ -1605,10 +1597,11 @@ async function applyProfile(
         version: catalogEntry.plugin.version,
       });
     } catch (err) {
+      console.error(`[profiles] register_failed ${JSON.stringify(entry.id)}: ${describeInternalError(err)}`);
       outcome.errored.push({
         id: entry.id,
         reason: 'register_failed',
-        message: err instanceof Error ? err.message : String(err),
+        message: CHANGE_FAILED_TEXT,
       });
     }
   }

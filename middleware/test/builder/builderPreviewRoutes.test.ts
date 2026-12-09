@@ -10,6 +10,7 @@ import type { Server } from 'node:http';
 
 import { DraftStore } from '../../src/plugins/builder/draftStore.js';
 import { DraftQuota } from '../../src/plugins/builder/draftQuota.js';
+import { REQUEST_FAILED_TEXT } from '../../src/routes/internalErrorAnswer.js';
 import { PreviewCache } from '../../src/plugins/builder/previewCache.js';
 import { PreviewSecretBuffer } from '../../src/plugins/builder/previewSecretBuffer.js';
 import { PreviewRebuildScheduler } from '../../src/plugins/builder/previewRebuildScheduler.js';
@@ -26,6 +27,7 @@ import { createBuilderRouter } from '../../src/routes/builder.js';
 import type { BuildPipeline } from '../../src/plugins/builder/buildPipeline.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
 import { fakePreviewDraftAgents } from '../_helpers/fakePreviewDraftAgents.js';
+import { showToOperator } from '../../src/plugins/builder/previewDraftFailure.js';
 
 // Augment express Request with the session shape the production code expects.
 declare module 'express-serve-static-core' {
@@ -159,6 +161,8 @@ function makeFakePipeline(opts: {
       };
     },
     getLastBuildStatus: (draftId: string) => lastStatus.get(draftId),
+    hasNewerBuild: () => false,
+    recordActivationFailure: () => undefined,
   };
   return {
     pipeline: fake as unknown as BuildPipeline,
@@ -193,6 +197,7 @@ async function startHarness(opts: {
   }>;
   codegenIssues?: ReadonlyArray<{ code: string; detail: string }>;
   fakeHandle?: { agentId: string; routeCaptures: PreviewHandle['routeCaptures'] };
+  activateError?: Error;
 }): Promise<RouteHarness> {
   const dbPath = path.join(
     opts.tmpDir,
@@ -206,6 +211,7 @@ async function startHarness(opts: {
   const fakeActivate = async (
     activateOpts: PreviewActivateOptions,
   ): Promise<PreviewHandle> => {
+    if (opts.activateError) throw opts.activateError;
     return makeFakeHandle({
       draftId: activateOpts.draftId,
       rev: activateOpts.rev,
@@ -682,6 +688,52 @@ describe('builder preview routes', () => {
       assert.equal(res.status, 500);
       const body = (await res.json()) as { code: string };
       assert.equal(body.code, 'builder.codegen_failed');
+    });
+
+    async function refresh(): Promise<{ status: number; body: unknown }> {
+      harness.setSession('alice@example.com');
+      const draft = await harness.store.create('alice@example.com', 'Sample');
+      const res = await fetch(`${harness.baseUrl}/api/v1/builder/drafts/${draft.id}/preview/refresh`, { method: 'POST' });
+      return { status: res.status, body: await res.json() };
+    }
+
+    it("shows what the operator's own draft threw while starting (#2735)", async () => {
+      harness = await startHarness({ tmpDir: tmp, activateError: showToOperator(new Error('greet is not a function')) });
+      assert.deepEqual(await refresh(), {
+        status: 500,
+        body: { code: 'builder.preview_refresh_failed', message: 'greet is not a function' },
+      });
+    });
+
+    it('keeps a failure of the preview files in the log (#2735)', async () => {
+      harness = await startHarness({ tmpDir: tmp, activateError: new Error('cause-marker') });
+      assert.deepEqual(await refresh(), {
+        status: 500,
+        body: { code: 'builder.preview_refresh_failed', message: REQUEST_FAILED_TEXT },
+      });
+    });
+
+    it('ends the chat stream with the same neutral text (#2735)', async () => {
+      harness = await startHarness({ tmpDir: tmp });
+      harness.buffer.warm = () => Promise.reject(new Error('cause-marker'));
+      harness.setSession('alice@example.com');
+      const draft = await harness.store.create('alice@example.com', 'Sample');
+      const res = await fetch(`${harness.baseUrl}/api/v1/builder/drafts/${draft.id}/preview/chat/turn`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ message: 'hi' }),
+      });
+      const events = (await res.text()).trim().split('\n').map((line) => JSON.parse(line) as unknown);
+      assert.deepEqual(events.at(-1), { type: 'error', code: 'builder.preview_chat_failed', message: REQUEST_FAILED_TEXT });
+    });
+
+    it('answers a failed store read before the start without its cause (#2735)', async () => {
+      harness = await startHarness({ tmpDir: tmp });
+      harness.buffer.warm = () => Promise.reject(new Error('cause-marker'));
+      assert.deepEqual(await refresh(), {
+        status: 500,
+        body: { code: 'builder.preview_refresh_failed', message: REQUEST_FAILED_TEXT },
+      });
     });
   });
 

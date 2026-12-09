@@ -21,6 +21,7 @@ import { PluginStatusRegistry } from '../src/platform/pluginStatusRegistry.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import type { ConnectionProbeOutcome } from '../src/plugins/connectionProbe.js';
 import { createRuntimeRouter } from '../src/routes/runtime.js';
+import { REQUEST_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
 
 const PLUGIN_ID = '@idaria/integration-odoo';
 
@@ -194,6 +195,16 @@ describe('POST /installed/:id/verify (#1453)', () => {
       'no_probe',
       'never claim "connected" for a check that does not exist',
     );
+  });
+
+  it('a failure of the kernel wiring answers 502 without its cause (#2735)', async () => {
+    h = await makeHarness({
+      verify: () => {
+        throw new Error('cause-marker');
+      },
+    });
+    const res = await post(h.baseUrl);
+    assert.deepEqual([res.status, await res.json()], [502, { code: 'runtime.verify_failed', message: REQUEST_FAILED_TEXT }]);
   });
 
   it('404s an unknown plugin and 409s one that is not running', async () => {

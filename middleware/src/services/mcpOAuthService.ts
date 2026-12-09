@@ -570,10 +570,10 @@ export class McpOAuthService {
     actor: AuditActor = {},
     opts: { readonly completion?: McpOAuthFlowCompletion } = {},
   ): Promise<BeginAuthResult> {
-    if (!server.endpoint) throw new Error('server has no endpoint');
-    if (server.transport === 'stdio') throw new Error('stdio servers do not use OAuth');
+    if (!server.endpoint) throw new McpAuthDiscoveryError('no_endpoint', 'server has no endpoint');
+    if (server.transport === 'stdio') throw new McpAuthDiscoveryError('stdio_transport', 'stdio servers do not use OAuth');
     const discovered = await this.discovery.discover(this.resolveEndpoint(server));
-    if (!discovered) throw new Error('server does not advertise OAuth protected-resource metadata');
+    if (!discovered) throw new McpAuthDiscoveryError('no_oauth_metadata', 'server does not advertise OAuth protected-resource metadata');
     const client = await this.ensureClient(discovered);
     const scopes =
       discovered.resource.scopesSupported.length > 0
@@ -646,7 +646,7 @@ export class McpOAuthService {
     opts: { readonly completion?: McpOAuthFlowCompletion } = {},
   ): Promise<{ serverId: string; actor?: AuditActor }> {
     const flow = await this.deps.graph.takeMcpOAuthFlow(state);
-    if (!flow) throw new Error('unknown or expired authorization state');
+    if (!flow) throw new McpOAuthError('unknown_state', 'unknown or expired authorization state');
     // ADR-0301 — a flow is finished only the way it was started: a session
     // flow never through the Teams SSO path, a Teams SSO flow never at the
     // session callback. The flow is consumed either way.
@@ -655,7 +655,7 @@ export class McpOAuthService {
     if (completer === null || completer !== flow.userKey) {
       throw new McpOAuthCompleterMismatchError();
     }
-    if (!flow.tokenEndpoint) throw new Error('flow is missing its bound token endpoint');
+    if (!flow.tokenEndpoint) throw new McpOAuthError('no_token_endpoint', 'flow is missing its bound token endpoint');
     // ── RFC 9207 issuer validation (W0-1, D1) ───────────────────────────────
     // `state` alone proves only that the response came back to a flow we
     // started; it does NOT prove WHICH authorization server issued the code.

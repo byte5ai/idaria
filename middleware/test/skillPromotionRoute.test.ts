@@ -24,7 +24,7 @@ import express, { type Express } from 'express';
 
 import { createSkillPromotionRouter, type SkillPromotionRouteDeps } from '../src/routes/skillPromotion.js';
 import { SkillAutomationWriteBlocked } from '../src/services/skillLifecycle.js';
-import type { PgSkillOwnershipLifecycleStore } from '../src/services/skillLifecycleStore.js';
+import { SkillPromotionRefusedError, type PgSkillOwnershipLifecycleStore } from '../src/services/skillLifecycleStore.js';
 import type { ScopeId } from '@idaria/channel-sdk';
 
 type PromoteArgs = Parameters<PgSkillOwnershipLifecycleStore['promoteSkillOwnerScope']>;
@@ -78,10 +78,10 @@ class FakeSkillLifecycleStore {
     this.calls.push(args);
     const [skillId, targetScope] = args;
     if (this.behavior === 'not-found') {
-      throw new Error(`skill ${skillId} not found`);
+      throw new SkillPromotionRefusedError('not_found', `skill ${skillId} not found`);
     }
     if (this.behavior === 'not-published') {
-      throw new Error(`skill ${skillId} is not published (status: draft) — only a published skill may be promoted`);
+      throw new SkillPromotionRefusedError('not_eligible', `skill ${skillId} is not published (status: draft) — only a published skill may be promoted`);
     }
     if (this.behavior === 'automation-blocked') {
       throw new SkillAutomationWriteBlocked({ kind: 'system', origin: 'schedule', id: 'x' });
