@@ -3947,8 +3947,8 @@ Gespeicherte Graphen bleiben lesbar (Schema und Union behalten beide Werte, `$co
 Endkontext`). Prüfung: Kern (`workflowTrigger.ts`: Form, `invalid_workflow_trigger`,
 `unknown_workflow_ref` gegen `KnownRefs.workflowSlugs`), Kernel
 (`workflowTriggerPublish.ts` aus `validatePublishGraph(graph, deps, now, { slug })`:
-eigener Slug und `eph-` abgelehnt, `pass`-Pfad in einen Agent-Schritt einer Quelle
-abgelehnt, Zyklus über die aktiven Versionen aller Bibliotheks-Workflows →
+eigener Slug und `eph-` abgelehnt (der `pass`-Pfad in einen Agent-Schritt ist seit
+ADR 0438 erlaubt), Zyklus über die aktiven Versionen aller Bibliotheks-Workflows →
 `workflow_trigger_cycle`, Kette > 3 Folge-Läufe → Warnung `workflow_trigger_chain_long`).
 Die Graphen liefert `publishedWorkflowGraphs` (Router- und Builder-Deps, `index.ts`).
 
@@ -3978,8 +3978,8 @@ markiert alle schon beendeten Läufe als ausgewertet. Ein nachgeholter Start lie
 aktive Version und den Status des Ziels zum Zeitpunkt des Nachholens.
 Kontext des Folge-Laufs: genau `{ sourceRun: { runId, workflowSlug, outcome, errorCode,
 errorCategory, endedAt }, input? }`; nie der Kontext des Quelllaufs, nie die
-Fehlermeldung; `input` nur Skalare (String ≤ 1000 Zeichen, Zahl, Boolean, null), Pfade in
-Agent-Schritte der gelaufenen Version und ins Transkript fallen weg (Log).
+Fehlermeldung; `input` nur Skalare (String ≤ 1000 Zeichen, Zahl, Boolean, null), Pfade ins Transkript
+fallen weg (Log), Pfade in Agent-Schritte nur bei Quellläufen ohne Label-Satz (ADR 0438).
 `triggerSource`: `sourceRunId`, `sourceWorkflowId`, `sourceWorkflowSlug`,
 `targetWorkflowId` (seit #2669; ältere Folge-Läufe ohne), `outcome`, `triggerId`, `depth`,
 `chain` (Workflow-Ids davor), `origin` (`workflowTriggerSource.ts`).
@@ -4005,6 +4005,51 @@ Tests: `packages/conductor-core/test/workflowTrigger.test.ts`,
 `test/conductorWorkflowTrigger.pg.test.ts` (Advisory-Lock, Quelllauf-Suche, Rate,
 eindeutiger Schlüssel, Auswertungsmarken, Abgleich, Ziel-Abfrage, Indizes ohne
 `is_dry_run`).
+
+### Conductor — ein Lauf trägt einen Diskretions-Label-Satz (ADR 0438)
+
+**Speicher.** Conductor-Migration 0021: `discretion_labels JSONB` auf `conductor_runs`
+(Satz des Laufs) und `conductor_run_steps` (Beitrag des Schritts), dazu `run_id`/`step_id`
+auf `discretion_flow_audit`. `NULL` = Lauf von vor der Migration, alte Regeln (ADR 0435).
+`ConductorRunStore.create` verlangt `discretionLabels`; `recordStepAndAdvance` schreibt
+`runLabels`/`stepLabels` in derselben Transaktion wie den Checkpoint. Helfer in
+`src/conductor/runDiscretion.ts` (`readRunLabels`, `storableRunLabels`, `growRunLabels`,
+`channelEventLabels`, Klasse `RunDiscretion`).
+
+**Herkunft.** Kanal-Event: Kontext-Label der Unterhaltung mit deren Lesern
+(`eventRouter.ts`, Dep `conversationLabelReaders`). Agent-gestarteter Lauf: Labels des
+Turns (`ephemeralRunService.ts`). Agent-Schritt: Turn im Workflow-Schritt-Scope
+(`runAsWorkflowStep`, `packages/harness-orchestrator/src/discretion/workflowStepTurn.ts`);
+der Turn startet mit den Labels des Laufs und exportiert am Ende, was er gelesen hat
+(fehlt der Export: `unreadable`). Nur der vom Schritt gestartete Turn (ohne `origin`, ohne
+Trigger-Seed) überspringt die People-Prüfung am Antwortende (`claimWorkflowStepTurn`). Aktions-Schritt: Quell-Label des gelesenen Systems.
+Start-Payload und Antworten auf Human-Schritte bringen keine Labels.
+
+**Prüfungen.** Vor einem Agent-Schritt `checkAgentStep` (Schalter
+`CONDUCTOR_AGENT_EGRESS_MODE`, `audit` Standard: nur Audit mit `mode:audit_only`;
+`enforce`: `discretion_refused`). `say`: Leser der Ziel-Unterhaltung, ihre Feldrechte und
+Access-Scopes; abgelehnt ⇒ unbeaufsichtigt nichts gepostet, Schritt trägt
+`discretion_refused`, Incident beim Laufende (ADR 0419); Kanal-Lauf ⇒ neutraler
+Zurückhalte-Text. Aktions-Schritt: `checkIntegration` gegen das Zielsystem (Plugin per
+Deklaration, MCP-Server und `webhook.post` undeklariert); Ablehnung nimmt den Ersatzpfad.
+Webhook-Abo bekommt den Kontext eines gelabelten Laufs nur, wenn die Prüfung passt.
+Human-Schritt: Nachricht mit Kontext nur für erlaubte Inhaber, sonst ohne Inhalt.
+Fehlercode `discretion_refused` (Kategorie `refused`) in `runError.ts`.
+
+**Folge-Läufe (ADR 0435).** `pass` darf jetzt in Agent-Schritte zeigen (Publish-Prüfung
+entfernt); der Folge-Lauf erbt die Labels nur, wenn mindestens ein `pass`-Wert aufgelöst
+wurde. Formgrenzen von `pass` bleiben.
+
+**Purge.** `memoryPurgeUser.ts` Dep `workflowLabels` (`countLabelReaderRows`,
+`removeLabelReader`): entfernt die User-Id aus den Lesern aller gespeicherten
+Label-Sätze, ersetzt das eigene Kontext-Label `owner:<id>` durch `unreadable` und tilgt die Id
+aus gespeicherten Ablehnungen; Vorschau `workflowLabelRowCount`, Löschung
+`workflowLabelRowsCleared`. `recordStepAndAdvance` lässt das **gespeicherte** Set unter
+Zeilensperre wachsen, damit ein Purge während des Laufs nicht überschrieben wird.
+
+Verdrahtung: `wireConductor({ runDiscretion: { port, grantedSystemsOf, fieldClassesOf,
+conversationLabelReaders, agentEgressMode } })` in `src/index.ts`. Sicherheitsseite:
+`docs/security-architecture.md` §10zk.
 
 ### Conductor-Workflow-Delete (PR #836)
 
@@ -7518,6 +7563,7 @@ CONDUCTOR_EPHEMERAL_MAX_TTL_MS=604800000         # 7d Obergrenze (Requests werde
 CONDUCTOR_EPHEMERAL_MAX_ACTIVE_PER_AGENT=3       # concurrent ephemeral Runs pro Agent
 CONDUCTOR_EPHEMERAL_MAX_CREATES_PER_HOUR=10      # Create-Rate pro Agent
 CONDUCTOR_EPHEMERAL_REAPER_INTERVAL_MS=60000     # Reaper-Poll
+CONDUCTOR_AGENT_EGRESS_MODE=audit                # ADR 0438: Label-Prüfung vor Agent-Schritten, audit (nur Audit) | enforce
 # Tenant-Scope (auch für Diagramm-Cache-Keys genutzt)
 GRAPH_TENANT_ID=byte5
 # Prompt-PII C1-Detector (GLiNER-Sidecar, #361) — optional
