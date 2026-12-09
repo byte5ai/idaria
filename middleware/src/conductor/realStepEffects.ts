@@ -1,14 +1,22 @@
 import {
+  answerWithheldText,
   assertArchetypeAllows,
   outsideAgentTurn,
+  runAsWorkflowStep,
   runWithCallAudience,
   runWithLiveTurnOrigin,
+  scopeEgressFor,
   type CallAudience,
   today,
   turnContext,
+  UNKNOWN_READERS,
+  type LabelSet,
   type LiveTurnOrigin,
   type OrchestratorRegistry,
   type ReaderIdentity,
+  type Readers,
+  type WorkflowStepTurnScope,
+  violationSummary,
 } from '@idaria/orchestrator';
 import {
   addressedBotKey,
@@ -32,6 +40,15 @@ import {
 } from './typedActionResult.js';
 import { WEBHOOK_POST_ACTION_ID, WEBHOOK_POST_DEFAULT_POSTCONDITION } from './webhookPostAction.js';
 import { DISCUSSION_AUTHORIZATION } from './discussionService.js';
+import { parseMcpActionId } from './mcpActionId.js';
+import { runError } from './runError.js';
+import {
+  conversationContextKeyOf,
+  growRunLabels,
+  RunDiscretion,
+  RunDiscretionRefusedError,
+  UNREADABLE_RUN_LABELS,
+} from './runDiscretion.js';
 
 /** Thrown when a single step's I/O exceeds the per-step hard budget (`stepTimeoutMs`). */
 export class StepTimeoutError extends Error {
@@ -123,6 +140,17 @@ export interface RealStepEffectsDeps {
    * below are what a step gets once it is on.
    */
   scopedToolsInWorkflows?: boolean;
+  /**
+   * ADR 0438 — the flow rule at the run's egresses (agent, integration, people)
+   * with its audit. Absent: a rule without declarations, grants or field rights,
+   * so a labelled run fails closed at every check.
+   */
+  discretion?: RunDiscretion;
+  /**
+   * ADR 0438 §5 — who reads a channel conversation now, as idaria user ids, for
+   * the people egress of a `say`. Absent: not known (fail closed).
+   */
+  conversationLabelReaders?: (channelType: string, conversationId: string) => Promise<Readers>;
   log?: (msg: string) => void;
 }
 
@@ -143,9 +171,11 @@ export const DEFAULT_STEP_TIMEOUT_MS = 600_000;
  */
 export class RealStepEffects implements StepEffects {
   private readonly stepTimeoutMs: number;
+  private readonly discretion: RunDiscretion;
 
   constructor(private readonly deps: RealStepEffectsDeps) {
     this.stepTimeoutMs = deps.stepTimeoutMs ?? DEFAULT_STEP_TIMEOUT_MS;
+    this.discretion = deps.discretion ?? new RunDiscretion({ ...(deps.log ? { log: deps.log } : {}) });
   }
 
   /**
@@ -163,10 +193,7 @@ export class RealStepEffects implements StepEffects {
     if (this.deps.scopedToolsInWorkflows !== true) {
       return { kind: 'closed', why: 'workflow run state carries no labels' };
     }
-    const eventId = meta.triggerEventId;
-    const channelTriggered =
-      (meta.triggerKind === 'event' || meta.triggerKind === 'webhook') && eventId !== undefined && isChannelEvent(eventId);
-    if (channelTriggered) {
+    if (isChannelTriggered(meta)) {
       const conversationId = typeof context['conversationId'] === 'string' ? context['conversationId'] : undefined;
       const readersOf = this.deps.conversationReaders;
       return {
@@ -236,6 +263,17 @@ export class RealStepEffects implements StepEffects {
     // facilitator is run by its engine only (`agentTurn`), never as a step.
     assertArchetypeAllows(entry.agent, 'consultation');
 
+    // ADR 0438 §3 — the step's agent receives what the run carries: an agent
+    // egress. Refused: the agent is not run; the step takes its fallback. A
+    // preview performs no egress and records no decision.
+    if (meta.runLabels !== undefined && meta.preview !== true) {
+      const verdict = await this.discretion.checkAgentStep(meta.runLabels, { runId: meta.runId, stepId: step.id, agentSlug: slug });
+      if (verdict.verdict === 'refused') throw new RunDiscretionRefusedError('agent', slug, verdict.violations);
+      if (verdict.verdict === 'audit_only') {
+        this.deps.log?.(`[conductor] agent step '${step.id}' → '${slug}': discretion would refuse (audit only, run ${meta.runId})`);
+      }
+    }
+
     const userMessage = step.prompt
       ? renderAgentPrompt(step.prompt, context)
       : `Conductor workflow step "${step.id}". Run your configured task. Run context: ${JSON.stringify(context)}`;
@@ -272,24 +310,35 @@ export class RealStepEffects implements StepEffects {
           })
         : () => undefined;
 
+    // ADR 0438 §3 — a labelled run's step turn starts with the run's set and hands
+    // what it keeps back here; it is not checked against people when it ends.
+    const stepScope: WorkflowStepTurnScope | undefined =
+      meta.runLabels !== undefined ? { agentSlug: slug, labels: meta.runLabels, result: {} } : undefined;
+    const chat = () =>
+      entry.built.bundle.agent.chat(
+        // #2217 — a preview turn runs without tools and without a session
+        // scope: no transcript row, no graph turn, no recall into a later
+        // live run. A live step keeps its per-run bucket.
+        isPreview
+          ? { userMessage, toolsOff: true }
+          : { userMessage, sessionScope: `conductor:${meta.runId}:${step.id}` },
+      );
     let answer;
     try {
       answer = await withTimeout(
         runWithCallAudience(this.audienceOf(context, meta), () => runUnattendedStep(() => runWithLiveTurnOrigin(stepTurnOrigin(meta, participants !== undefined), () =>
-          entry.built.bundle.agent.chat(
-            // #2217 — a preview turn runs without tools and without a session
-            // scope: no transcript row, no graph turn, no recall into a later
-            // live run. A live step keeps its per-run bucket.
-            isPreview
-              ? { userMessage, toolsOff: true }
-              : { userMessage, sessionScope: `conductor:${meta.runId}:${step.id}` },
-          ),
+          stepScope ? runAsWorkflowStep(stepScope, chat) : chat(),
         ))),
         this.stepTimeoutMs,
         `agent step '${step.id}'`,
       );
     } finally {
       stopTyping();
+    }
+    // Fail closed: a turn that handed nothing back adds a label nobody may read.
+    const addedLabels: LabelSet | undefined = stepScope ? (stepScope.result.labels ?? UNREADABLE_RUN_LABELS) : undefined;
+    if (stepScope && stepScope.result.labels === undefined) {
+      this.deps.log?.(`[conductor] agent step '${step.id}' → '${slug}': the turn handed back no labels; the run is marked unreadable`);
     }
     // ADR-0404 — a tool of the turn committed and a later step threw: the
     // notice is no step result. The step fails, the run is not continued on
@@ -310,7 +359,8 @@ export class RealStepEffects implements StepEffects {
     // it, the turn is published into the run's bound conversation — and the
     // OUTCOME is recorded on the step, so a silent failure can never read as a
     // delivered utterance.
-    const said = step.say && !isPreview ? await this.publish(step, context, meta, slug, answer.text) : undefined;
+    const runAfter = meta.runLabels !== undefined ? growRunLabels(meta.runLabels, addedLabels) : undefined;
+    const said = step.say && !isPreview ? await this.publish(step, context, meta, slug, answer.text, runAfter) : undefined;
     // ADR-0018 — a revoked consultation grant ends the discussion instead of
     // letting it run on in silence until its turn ceiling.
     if (said !== undefined && !said.said && said.reason === 'not_granted') {
@@ -326,6 +376,19 @@ export class RealStepEffects implements StepEffects {
         ...(isPreview ? { previewed: true } : {}),
       },
       actor: { kind: 'agent', agentSlug: slug },
+      ...(addedLabels ? { addedLabels } : {}),
+      // ADR 0438 §5 / owner decision 8b — a refused `say` is recorded on the step;
+      // an unattended run's end opens an incident on the workflow (ADR 0419).
+      ...(said !== undefined && !said.said && said.reason === 'discretion'
+        ? {
+            stepError: runError('discretion_refused', said.message, {
+              stepKind: 'agent',
+              ref: slug,
+              egress: 'people',
+              violations: [...(said.violations ?? [])],
+            }),
+          }
+        : {}),
     };
   }
 
@@ -336,14 +399,30 @@ export class RealStepEffects implements StepEffects {
     meta: StepMeta,
     slug: string,
     text: string,
-  ): Promise<ConductorSayOutcome> {
+    runLabels: LabelSet | undefined,
+  ): Promise<ConductorSayOutcome & { violations?: readonly string[] }> {
     const say = step.say!;
     if (!this.deps.say) {
       return { said: false, reason: 'no_provider', message: 'no say service wired (no database / no channel plugin)' };
     }
     const conversationId = typeof context.conversationId === 'string' ? context.conversationId : '';
     const participants = discussionParticipants(context);
-    return this.deps.say
+    // ADR 0438 §5 — a `say` is a people egress against the run's whole set, with
+    // the destination's readers enumerated now. Refused: nothing of the step's text
+    // goes out; a run a person's channel message started gets the withheld line.
+    let posted = text;
+    let refusal: { message: string; violations: readonly string[] } | undefined;
+    if (runLabels !== undefined && runLabels.labels.length > 0) {
+      refusal = await this.sayRefusal(say.channel, conversationId, runLabels, meta, step.id, slug);
+      if (refusal) {
+        if (!isChannelTriggered(meta)) {
+          this.deps.log?.(`[conductor] say step '${step.id}' withheld by discretion (run ${meta.runId}); nothing posted`);
+          return { said: false, reason: 'discretion', message: refusal.message, violations: refusal.violations };
+        }
+        posted = answerWithheldText(undefined);
+      }
+    }
+    const outcome = await this.deps.say
       .say({
         workflowId: meta.workflowId ?? null,
         runId: meta.runId,
@@ -351,7 +430,7 @@ export class RealStepEffects implements StepEffects {
         speaker: say.speaker ?? slug,
         channelType: say.channel,
         conversationId,
-        text,
+        text: posted,
         ...(participants ? { participants } : {}),
       })
       .catch((err: unknown) => {
@@ -359,6 +438,51 @@ export class RealStepEffects implements StepEffects {
         this.deps.log?.(`[conductor] say step '${step.id}' failed: ${message}`);
         return { said: false as const, reason: 'channel_error' as const, message };
       });
+    // The withheld line went out (or did not): the step's own text was not said.
+    if (refusal) {
+      this.deps.log?.(`[conductor] say step '${step.id}' withheld by discretion (run ${meta.runId}); the withheld line was ${outcome.said ? 'posted' : 'not posted'}`);
+      return { said: false, reason: 'discretion', message: refusal.message, violations: refusal.violations };
+    }
+    return outcome;
+  }
+
+  /** ADR 0438 §5 — the people check of a `say`; undefined = it may go out. Never throws. */
+  private async sayRefusal(
+    channelType: string,
+    conversationId: string,
+    labels: LabelSet,
+    meta: StepMeta,
+    stepId: string,
+    slug: string,
+  ): Promise<{ message: string; violations: readonly string[] } | undefined> {
+    const refused = (violations: readonly string[]) => ({
+      message: 'the run holds information the readers of this conversation may not know',
+      violations,
+    });
+    try {
+      const readers: Readers =
+        conversationId && this.deps.conversationLabelReaders
+          ? await this.deps.conversationLabelReaders(channelType, conversationId)
+          : UNKNOWN_READERS;
+      // ADR 0424 §10 — a scope label reaches the people of the conversation only
+      // when they hold it, enumerated now.
+      const readersOf = this.deps.conversationReaders;
+      const accessScopes = (
+        await runWithCallAudience(
+          { kind: 'readers', readers: () => (conversationId && readersOf ? readersOf(channelType, conversationId) : Promise.resolve(undefined)) },
+          () => scopeEgressFor(labels),
+        )
+      ).accessScopes;
+      const target = await this.discretion.peopleTarget(readers, {
+        ...(conversationId ? { contextKey: conversationContextKeyOf(channelType, conversationId) } : {}),
+        ...(accessScopes ? { accessScopes } : {}),
+      });
+      const decision = this.discretion.checkPeople(labels, target, { runId: meta.runId, stepId, agentSlug: slug });
+      return decision.allowed ? undefined : refused(violationSummary(decision));
+    } catch (err) {
+      this.deps.log?.(`[conductor] say step '${stepId}': discretion check failed, withheld: ${err instanceof Error ? err.message : String(err)}`);
+      return refused(['check_failed']);
+    }
   }
 
   async runActionStep(step: Step, context: JsonObject, meta: StepMeta): Promise<StepExecution> {
@@ -387,6 +511,19 @@ export class RealStepEffects implements StepEffects {
       ...(declaringPluginId !== undefined ? { declaringPluginId } : {}),
     });
     const audience = this.audienceOf(context, meta);
+    // ADR 0438 §3 — an action that writes (or declared nothing) is an integration
+    // egress of the run, checked before the tool runs.
+    const egress =
+      meta.runLabels !== undefined
+        ? actionEgressTarget(toolId, declaringPluginId, (system, tool) => this.discretion.toolEffectOf(system, tool))
+        : undefined;
+    if (egress && meta.runLabels !== undefined) {
+      const decision = await this.discretion.checkIntegration(meta.runLabels, egress, { runId: meta.runId, stepId: step.id });
+      if (!decision.allowed) {
+        action.end();
+        throw new RunDiscretionRefusedError('integration', egress.system, violationSummary(decision));
+      }
+    }
     let out: Awaited<ReturnType<typeof invoke>>;
     try {
       out = await withTimeout(
@@ -432,6 +569,11 @@ export class RealStepEffects implements StepEffects {
       actor: { kind: 'action', actionId: toolId },
       ...(defaultPostcondition ? { defaultPostcondition } : {}),
       ...(typedResult ? { typedResult } : {}),
+      // ADR 0438 §2 — the result enters the run with the label of its system;
+      // `webhook.post` brings nothing back into the run's set.
+      ...(egress && egress.system !== WEBHOOK_POST_ACTION_ID
+        ? { addedLabels: await this.discretion.actionResultLabels(egress.system) }
+        : {}),
     };
   }
 
@@ -479,6 +621,29 @@ export class RealStepEffects implements StepEffects {
 export function runUnattendedStep<T>(fn: () => Promise<T>): Promise<T> {
   const open = turnContext.current();
   return turnContext.run({ ...(open ?? { turnId: '', turnDate: today() }), mcpUnattended: true }, fn);
+}
+
+/** ADR 0424 §8 / ADR 0438 §5 — the run was started by a person's channel message. */
+export function isChannelTriggered(meta: Pick<StepMeta, 'triggerKind' | 'triggerEventId'>): boolean {
+  const eventId = meta.triggerEventId;
+  return (meta.triggerKind === 'event' || meta.triggerKind === 'webhook') && eventId !== undefined && isChannelEvent(eventId);
+}
+
+/**
+ * ADR 0438 §3 — the system an action writes to and what calling it does there:
+ * a plugin's tool by its manifest declaration, an MCP tool as undeclared (`unknown`,
+ * checked like a write), `webhook.post` as an integration nobody declared.
+ */
+export function actionEgressTarget(
+  toolId: string,
+  declaringPluginId: string | undefined,
+  toolEffectOf: (system: string, toolName: string) => 'read' | 'write' | 'none' | 'unknown',
+): { readonly system: string; readonly effect: 'read' | 'write' | 'none' | 'unknown'; readonly declared: boolean } {
+  if (toolId === WEBHOOK_POST_ACTION_ID) return { system: WEBHOOK_POST_ACTION_ID, effect: 'write', declared: false };
+  const mcp = parseMcpActionId(toolId);
+  if (mcp) return { system: `mcp:${mcp.serverId}`, effect: 'unknown', declared: true };
+  const system = declaringPluginId ?? toolId;
+  return { system, effect: declaringPluginId ? toolEffectOf(system, toolId) : 'unknown', declared: true };
 }
 
 export function stepTurnOrigin(meta: StepMeta, isDiscussion: boolean): LiveTurnOrigin {

@@ -37,7 +37,7 @@ import {
   createAttachmentKeyCheck,
   ownStoreUrlMatcher,
 } from '@idaria/orchestrator';
-import { liveTurns } from '@idaria/orchestrator';
+import { fieldClassesOfReaders, liveTurns } from '@idaria/orchestrator';
 import { routineOrchestratorOf } from './plugins/routines/routineOrchestrator.js';
 import { ADMIN_TOKEN_PATH, mountAdminTokenSurface } from './routes/adminTokenMount.js';
 import { adminTokenThrottleWarnings, createAdminTokenThrottle } from './routes/adminTokenThrottle.js';
@@ -669,7 +669,7 @@ import { createLazyPersonDataDeclarationStore } from './platform/personDataDecla
 import { createPluginPersonDataLayer } from './services/pluginPersonDataPurge.js';
 import { createLazyDirectMessageGrantStore } from './channels/operatorDirectSend/grantStore.js';
 import { createLazySendLogStore } from './channels/operatorDirectSend/sendLog.js';
-import type { DirectSendsPurge, TurnUploadsPurge } from './services/memoryPurgeUser.js';
+import type { DirectSendsPurge, TurnUploadsPurge, WorkflowLabelReaderPurge } from './services/memoryPurgeUser.js';
 import {
   countTurnUploadsOfUser,
   publishTurnUploadsService,
@@ -2067,6 +2067,13 @@ async function main(): Promise<void> {
       return agent && !agent.deleted ? agent.slug : undefined;
     });
   };
+  // The plugins behind the base modules (`memory`, …), which every agent holds.
+  const baseModuleSystems = (): Set<string> =>
+    new Set(
+      [...BASE_MODULE_TOOL_NAMES]
+        .map((name) => nativeToolRegistry.get(name)?.agentId)
+        .filter((owner): owner is string => owner !== undefined),
+    );
   const consultationBroker = createConsultationBroker({
     store: consultationStore,
     getDelivery: () => contributionDeliveryRef.current,
@@ -2075,13 +2082,7 @@ async function main(): Promise<void> {
     hasRoomAccess: hasRoomAccessTo,
     leadsMember: (lead, member) => agentTeamStore.isLeadOf(lead, member),
     listLeadPairs: async () => leadPairsBySlug(await agentTeamStore.listEdges()),
-    // The plugins behind the base modules (`memory`, …), which every agent holds.
-    baseModuleSystems: () =>
-      new Set(
-        [...BASE_MODULE_TOOL_NAMES]
-          .map((name) => nativeToolRegistry.get(name)?.agentId)
-          .filter((owner): owner is string => owner !== undefined),
-      ),
+    baseModuleSystems,
     getRegistry: () => serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
     audit: (entry) => discretionStore.audit(entry),
     // ADR-0431 — a member that can write starts with this conversation's labels.
@@ -2657,6 +2658,9 @@ async function main(): Promise<void> {
   // ADR 0417 — the user purge reaches typed workflow results; the Conductor is
   // wired after the purge router, so it is bound late.
   let workflowResultPurgeRef: WorkflowResultPurge | undefined;
+  // ADR 0438 — the person leaves the reader lists of stored workflow run labels;
+  // bound once the conductor's run store exists.
+  let workflowLabelPurgeRef: WorkflowLabelReaderPurge | undefined;
 
   // Forward reference for the Conductor inbound-webhook router deps (issue #437) —
   // same pattern as the template registrar above. The router itself is mounted
@@ -5565,6 +5569,7 @@ async function main(): Promise<void> {
       // ADR 0186 / 0417 — positions of typed workflow results that name the
       // person by e-mail lose their person fields with the purge.
       workflowResults: () => workflowResultPurgeRef,
+      workflowLabels: () => workflowLabelPurgeRef,
       ...(directoryStore ? { directoryAddresses: (ids) => directoryStore.addressesByObjectIds(ids) } : {}),
       accountEmails: async (accountIds) => {
         const users = purgeSessionUserStore;
@@ -7250,6 +7255,28 @@ async function main(): Promise<void> {
     const conductorWiring = await wireConductor({
       pool: graphPool,
       mutualGrant: discussionMutualGrant,
+      // ADR 0438 — a run carries a discretion label set; its steps are
+      // checked against it. The agent egress check runs in the phase the
+      // switch names (default audit).
+      runDiscretion: {
+        port: discretionStore,
+        grantedSystemsOf: (agentSlug) => {
+          const entry = getRegistry()?.get(agentSlug);
+          const plugins = entry ? entry.plugins.filter((p) => p.enabled).map((p) => p.pluginId) : [];
+          return new Set([...plugins, ...baseModuleSystems()]);
+        },
+        fieldClassesOf: (readers) => {
+          const grants = serviceRegistry.get<GrantStore>('audienceGrants');
+          return fieldClassesOfReaders(readers, grants ? { grants, roles: new RoleSourceRegistry() } : undefined);
+        },
+        conversationLabelReaders: createConversationReaders({
+          getRoster: (channel, conversationId, opts) => conversationRosterRegistry.getRoster(channel, conversationId, opts),
+          knowledgeGraph: () => serviceRegistry.get<KnowledgeGraph>('knowledgeGraph'),
+          channelKindOf: (channel) => CHANNEL_KIND_BY_ORIGIN[channel],
+          log: (m) => console.log(m),
+        }),
+        agentEgressMode: config.CONDUCTOR_AGENT_EGRESS_MODE,
+      },
       // ADR 0424 §8 — the readers of the conversation a channel-triggered run
       // came from, read again at every scoped tool call.
       conversationReaders: createScopeConversationReaders({
@@ -7381,6 +7408,10 @@ async function main(): Promise<void> {
     // (before express.json()); requests arriving from here on reach the real deps.
     conductorWebhookInboundDepsRef = conductorWiring.webhookInboundDeps;
     workflowResultPurgeRef = createWorkflowResultPurge(conductorWiring.runStore);
+    workflowLabelPurgeRef = {
+      count: (idariaUserId) => conductorWiring.runStore.countLabelReaderRows(idariaUserId),
+      purge: (idariaUserId) => conductorWiring.runStore.removeLabelReader(idariaUserId),
+    };
     discussionAdminRef.current = conductorWiring.discussionAdmin;
     // Expose the event router so plugin contexts (ctx.events.emit) resolve it lazily — US4.
     serviceRegistry.provide('conductorEventRouter', conductorWiring.eventRouter);

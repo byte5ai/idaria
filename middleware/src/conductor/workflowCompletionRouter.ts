@@ -9,6 +9,8 @@ import {
 } from '@idaria/conductor-core';
 import type { EvalScope, JsonObject, JsonValue, Trigger, WorkflowGraph } from '@idaria/conductor-core';
 
+import { EMPTY_LABEL_SET } from '@idaria/orchestrator';
+
 import { isChannelEvent } from './channelBotOwnership.js';
 import { foreignAgentSteps } from './eventRouter.js';
 import type { ConductorIncidentRecorder } from './incidentRecorder.js';
@@ -318,6 +320,12 @@ export class ConductorWorkflowCompletionRouter {
     const slug = target.workflow.slug;
     const input = this.passedInput(source, target.trigger, slug);
     const payload: JsonObject = { sourceRun: source.record, ...(input ? { input } : {}) };
+    // ADR 0438 §4 (owner decision 7a) — the follow-up starts with the ending run's whole
+    // label set when at least one `pass` value resolved; otherwise only system data
+    // (`sourceRun`) crossed and it starts empty. Transitive: an inherited set is handed
+    // on under the same rule. A source run without a label record hands on nothing.
+    const inherits = input !== undefined && Object.keys(input).length > 0 && source.run.discretionLabels !== null;
+    const discretionLabels = inherits && source.run.discretionLabels !== null ? source.run.discretionLabels : EMPTY_LABEL_SET;
     const triggerSource: WorkflowTriggerSource = {
       sourceRunId: source.run.id,
       sourceWorkflowId: source.workflow.id,
@@ -336,6 +344,7 @@ export class ConductorWorkflowCompletionRouter {
         triggerKind: 'workflow',
         triggerSource: triggerSource as unknown as JsonObject,
         admit: this.admission(source, target),
+        discretionLabels,
       });
       result.started.push({ workflowSlug: slug, runId: run.id });
       this.log(`run ${source.run.id} (${source.outcome}) started run ${run.id} on '${slug}' (depth ${triggerSource.depth})`);
@@ -400,9 +409,11 @@ export class ConductorWorkflowCompletionRouter {
 
   /**
    * The `pass` fields, as `input` of the follow-up, or undefined without `pass`. Only a
-   * string of at most 1,000 characters, a finite number, a boolean or null crosses; a
-   * path into an agent step of the version the source ran on, or into the transcript, is
-   * refused. A value that does not cross leaves its key out — nothing is truncated.
+   * string of at most 1,000 characters, a finite number, a boolean or null crosses (the
+   * retention bound of ADR 0417, kept by ADR 0438). A path into the transcript is
+   * refused. A path into an agent step is refused only for a source run without a label
+   * record (ADR 0435 as written); a labelled source run hands its set on with the value
+   * (ADR 0438 §4). A value that does not cross leaves its key out — nothing is truncated.
    */
   private passedInput(source: SourceRun, trigger: Trigger, targetSlug: string): JsonObject | undefined {
     if (!trigger.pass) return undefined;
@@ -415,7 +426,8 @@ export class ConductorWorkflowCompletionRouter {
         this.log(`run ${source.run.id} → '${targetSlug}': pass key '${key}' left out (invalid_key)`);
         continue;
       }
-      const refusal = passPathRefusal(path, source.graph);
+      // Without the graph only the transcript rule applies (`passPathRefusal`).
+      const refusal = passPathRefusal(path, source.run.discretionLabels === null ? source.graph : undefined);
       const value = refusal ? undefined : resolvePath(scope, `ctx.${path}`);
       const why = refusal ?? (value === undefined ? 'unresolved' : isPassableScalar(value) ? null : 'not_a_short_scalar');
       if (why) {
