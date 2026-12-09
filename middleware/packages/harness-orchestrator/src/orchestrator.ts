@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { uploadsWithheldFromModel, withoutUploadBlockRules } from './uploadIngest.js';
+import { uploadsWithheldFromModel, withoutUploadBlockRules, withUploadNamesMasked } from './uploadIngest.js';
 import { DEFAULT_AGENT_IDENTITY, withIdentityRules } from './management/agentIdentityPrompt.js';
 import type { Contribution } from '@idaria/plugin-api';
 import type { Pool } from 'pg';
@@ -11014,7 +11014,9 @@ export class Orchestrator {
       }
       const normalized = normalizeNativeToolResult(raw);
       if (meta && normalized.postcondition) meta.postcondition = normalized.postcondition;
-      return normalized.text;
+      // ADR-0433 §4 — the name net: on a turn that keeps uploads from its
+      // model, the turn's file names become their placeholder numbers.
+      return withUploadNamesMasked(normalized.text);
     };
     if (replay !== undefined) {
       // The first run's outcome, handed back. A thrown handler replays as the

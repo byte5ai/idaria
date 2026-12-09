@@ -10,7 +10,14 @@ import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { describe, it } from 'node:test';
 
-import { actingAgent, openAgentTurn, type AgentTurnGrants, type AgentTurnIdentity } from '@idaria/orchestrator';
+import {
+  actingAgent,
+  openAgentTurn,
+  runTurnWithUploadIngest,
+  withUploadNamesMasked,
+  type AgentTurnGrants,
+  type AgentTurnIdentity,
+} from '@idaria/orchestrator';
 
 import type { TurnUploadsDeclaration } from '../src/turnUploads/declaration.js';
 import { createTurnUploadsService, type TurnUploadsDeps } from '../src/turnUploads/service.js';
@@ -358,5 +365,29 @@ describe('ADR-0415 · turnUploads@1 release', () => {
       { ok: false, reason: 'not_found' },
     );
     assert.deepEqual(h.released, []);
+  });
+});
+
+describe('ADR-0433 · the name net knows what turnUploads@1 handed out', () => {
+  it('a file of an earlier message listed on an off turn is masked in that turn’s tool results', async () => {
+    const h = harness({ rows: [row({ fileName: 'Apotheke_0112.pdf', inCurrentTurn: false })] });
+    const service = createTurnUploadsService(h.deps, PLUGIN);
+    const off = (): Promise<'off'> => Promise.resolve('off');
+    const masked = await runTurnWithUploadIngest(off, { userMessage: 'reich ihn ein' }, () =>
+      inTurn(async () => {
+        await service.list();
+        return withUploadNamesMasked('Beleg Apotheke_0112.pdf eingereicht');
+      }),
+    );
+    assert.equal(masked, 'Beleg [file] eingereicht');
+    // On an `on` turn the plugin's result stays as it is.
+    const on = (): Promise<'on'> => Promise.resolve('on');
+    const plain = await runTurnWithUploadIngest(on, { userMessage: 'x' }, () =>
+      inTurn(async () => {
+        await service.list();
+        return withUploadNamesMasked('Beleg Apotheke_0112.pdf eingereicht');
+      }),
+    );
+    assert.equal(plain, 'Beleg Apotheke_0112.pdf eingereicht');
   });
 });

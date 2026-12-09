@@ -27,6 +27,7 @@ import {
   type TurnUploadReleaseResult,
   type TurnUploadsService,
 } from '@idaria/plugin-api';
+import { noteUploadNameHandedOut } from '@idaria/orchestrator';
 
 import type { TurnUploadsDeclaration } from './declaration.js';
 import { canonicalMediaType, detectMediaType, SIGNATURE_MEDIA_TYPES } from './mediaSignature.js';
@@ -98,6 +99,9 @@ async function drainCapped(stream: Readable, limit: number): Promise<Buffer | un
 
 /** `sizeBytes` is 0 when the channel stated no size and the bytes were not read yet. */
 function toTurnUpload(row: ReadableUploadRow, sizeBytes?: number): TurnUpload {
+  // ADR-0433 — the plugin now knows the name: on a turn that keeps uploads
+  // from its model it joins the name net of the turn's tool results.
+  noteUploadNameHandedOut(row.fileName);
   return Object.freeze({
     uploadId: row.uploadId,
     fileName: row.fileName,

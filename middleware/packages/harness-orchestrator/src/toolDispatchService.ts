@@ -27,6 +27,7 @@ import {
 } from '@idaria/plugin-api';
 import { repeatRefusedNotice } from './subAgentUnknownOutcome.js';
 import { replayMissNotice, runHandlerAtMostOnce } from './toolReplayLedger.js';
+import { withUploadNamesMasked } from './uploadIngest.js';
 import { McpAuthPromptMint, notePendingMcpConnect, runWithMcpAuthPromptMint } from './mcp/mcpAuthPromptMint.js';
 import {
   errorClassForLog,
@@ -566,7 +567,8 @@ export class ToolDispatchService {
     // CLI turn's result (`mcpConnectRequired`), as on the in-process path.
     notePendingMcpConnect(authPromptMint, text);
     try {
-      return await this.afterDispatch(name, input, text, authPromptMint, options, replay !== undefined);
+      // ADR-0433 §4 — the name net, as on `Orchestrator.dispatchTool`.
+      return await this.afterDispatch(name, input, withUploadNamesMasked(text), authPromptMint, options, replay !== undefined);
     } catch (error) {
       return this.thrownResult(name, error, options);
     }
