@@ -7010,7 +7010,11 @@ Write unterdrücken den Graph-Ingest (keine halb-konsistenten Zustände).
 `graphBackfill.ts`: walkt alle `<scope>/*.md`, parst jeden Turn-Block mit
 `sessionTranscriptParser.ts`, ruft `graph.ingestTurn()` pro Turn. Wird in
 `index.ts` direkt nach Graph-Erzeugung aufgerufen, bevor der HTTP-Server
-startet. Logged `scopes=N files=N turns=N skipped=N`.
+startet (nur mit `BACKFILL_AT_STARTUP=1`). Ein Turn, den der Graph schon hält (gleiche
+Turn-ID, gelesen per `getSession(scope)`), bleibt wie gespeichert und wird übersprungen
+(#2692): das Transkript trägt `owners`, `userId`, `unprotected`, die Zurückhaltung des
+Identity-Guards und vor #2612 die Tail-only-Marke nicht. Logged
+`scopes=N files=N turns=N existing=N skipped=N`.
 
 ### Dev-Query-API (nur lokal)
 
@@ -13016,8 +13020,9 @@ Tests: `test/fastLaneIdentityGuard.test.ts`, `test/dataPlanBoundaries.test.ts`,
   plugin-api unverändert. Das Transkript markiert tail-only Turns mit `<!-- tail-only -->`
   (`SessionLogger`, auch ADR-0424-Scoped-Turns); `BACKFILL_AT_STARTUP` spielt sie tail-only
   ohne Entities zurück. Die Marke steht direkt unter der Überschrift des Blocks (ein `---` in der
-  Antwort trennt sie nicht ab). Ältere Transkripte haben keine Marke; ein Backfill macht ihre
-  tail-only Turns wieder abrufbar.
+  Antwort trennt sie nicht ab). Ältere Transkripte haben keine Marke; ein Turn, den der Graph noch
+  hält, bleibt beim Backfill wie gespeichert (#2692). Nur ein im Graph fehlender Turn eines
+  solchen Transkripts kommt als abrufbar zurück.
 
 ## Canvas: generische Zeilendetails (`canvas.detail-tool`, 2026-11-03)
 

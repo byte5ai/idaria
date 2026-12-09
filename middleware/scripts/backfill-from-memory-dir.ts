@@ -33,7 +33,7 @@ console.log(`[backfill] before: nodes=${String(before.nodes)} edges=${String(bef
 
 const result = await backfillGraph(store, graph);
 console.log(
-  `[backfill] scopes=${String(result.scopes)} files=${String(result.files)} turns=${String(result.turns)} skipped=${String(result.skippedFiles.length)}`,
+  `[backfill] scopes=${String(result.scopes)} files=${String(result.files)} turns=${String(result.turns)} existing=${String(result.existingTurns)} skipped=${String(result.skippedFiles.length)}`,
 );
 if (result.skippedFiles.length > 0) {
   console.log('[backfill] skipped:', result.skippedFiles);
