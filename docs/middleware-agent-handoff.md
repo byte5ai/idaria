@@ -1004,8 +1004,9 @@ und die Domain-Tool-Gates fragen das Live-Prädikat `baseModulesOnly`. Die Regis
 `runtimeConfig()` `isInstanceDefault(slug)` (`instanceDefaultSlug() === slug`). Ist der Agent der
 Instanz-Standard, laufen nur Basis-Module und `consult`. Plugin-, MCP-, Helper- und
 Capability-Tools werden abgelehnt, egal welche Zeilen er hat. Ein Wechsel des Standards braucht
-keinen Rebuild. Das Legacy-Bundle (Boot ohne Registry) wird mit `baseModulesOnly: true` gebaut,
-und `agentToolInvoker` führt ohne Registry kein Plugin-Tool aus.
+keinen Rebuild. Das Legacy-Bundle (Boot ohne Registry) wird mit `baseModulesOnly: true` gebaut.
+(`agentToolInvoker@1`, der Tools gegen den Instanz-Standard prüfte, ist seit #2508 entfernt;
+der Name ist reserviert, `RETIRED_KERNEL_SERVICE_NAMES` in `pluginServiceGrants.ts`.)
 
 **Schreibseite:** `requireBroadReachConfirmation({ instanceDefault })` antwortet `409
 default_agent_base_only`, wenn ein Grant (Plugin-Zeile, MCP-Tool-Grant) an den Instanz-Standard
@@ -8841,7 +8842,7 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   veröffentlicht; bis dahin fehlen dem Canvas Fast-Path, Refresh, Zeilendetails und native
   deterministische Aktionen. (2) Operator-Grant für Kernel-Capabilities ohne Agent (ADR-0407).
   (3) Übrige veröffentlichte Services gegen dieselbe Regel prüfen. (4) `agentToolInvoker@1`
-  stilllegen (führt seit ADR-0366 kein Plugin-Tool mehr aus). (5) Weiteren Kernel-Code, der
+  stilllegen: erledigt mit #2508. (5) Weiteren Kernel-Code, der
   „welcher Agent“ fragt, auf den Agenten-Turn des Kernels umstellen.
 
 - **Operator-UI im eigenen Repo (ADR 0364) — Reste:** Deploy-Key
@@ -14077,9 +14078,9 @@ Spec 2042 §5.10, ADR-0014/0017. Folgt auf S3b (#2152).
   `extension` läuft unverändert als Systemmodul weiter (canvas-core,
   ui-orchestrator bis zu ihrem `system-module`-Release).
 - **Canvas-Output/Deterministic-Action:** Autodiscovery jetzt in
-  `toolPluginRuntime.ts`. `agentToolInvoker@1` und Conductor-Aktionsschritte
-  rufen ein vom Plugin registriertes Tool per Id
-  (`platform/pluginToolInvoker.ts`); `hasStream` ist immer `false`. Conductor:
+  `toolPluginRuntime.ts`. Conductor-Aktionsschritte rufen ein vom Plugin
+  registriertes Tool per Id (`platform/pluginToolInvoker.ts`; bis #2508 auch
+  `agentToolInvoker@1`, dessen `hasStream` immer `false` war). Conductor:
   nur Tools mit `deterministic_action: true` (dieselbe Liste wie
   `listActions`), sonst schlägt der Schritt fehl.
   Tool-Pills (`resolveAgentForTool.ts`) nennen das Plugin, das das Tool

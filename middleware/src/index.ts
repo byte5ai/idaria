@@ -198,7 +198,6 @@ import {
   setTeamRoomAccess,
   speakerFor,
   speakerOf,
-  logConductorOnlyRefusal,
 } from '@idaria/orchestrator';
 import type {
   ConfigStore as MultiOrchestratorConfigStore,
@@ -531,7 +530,7 @@ import {
   PendingFlowStore,
 } from './plugins/oauth/index.js';
 import { blockRetiredAgentPlugins, noRuntimeError } from './plugins/retiredAgentPlugins.js';
-import { invokeCanvasTool, invokeDeclaredAction, pluginToolOwner } from './platform/pluginToolInvoker.js';
+import { invokeDeclaredAction, pluginToolOwner } from './platform/pluginToolInvoker.js';
 import { createWorkflowResultPurge, type WorkflowResultPurge } from './conductor/typedResultPurge.js';
 import { JobScheduler } from './plugins/jobScheduler.js';
 import { MigrationRunner } from './plugins/migrationRunner.js';
@@ -2421,40 +2420,6 @@ async function main(): Promise<void> {
     console.log(`[middleware] model discovery at boot: ${summary || 'no provider with discovery rules'}`);
   });
   modelCatalogSync.start(config.LLM_MODEL_DISCOVERY_INTERVAL_MS);
-
-  // agentToolInvoker — the kernel half of the deterministic-action fast-path.
-  // Lets the ui-orchestrator run ONE plugin tool by id directly (no model
-  // loop) when a canvas action names a deterministic tool. This deliberately
-  // does NOT add these tools to the main orchestrator's offered-tool list.
-  // Spec 2042 §5.10 — the tools are the ones capability plugins registered
-  // with the kernel; plugin tools have no streaming variant.
-  //
-  // #1598 — the canvas runs on the standard orchestrator (chatAgent@1), so a
-  // tool reached here must belong to a plugin assigned to it. Without a
-  // registry (Postgres-less boot) there is no assignment to check.
-  const standardOrchestratorGrants = (toolId: string): boolean => {
-    const owner = pluginToolOwner(nativeToolRegistry, toolId);
-    if (owner === undefined) return true; // nothing to run — invoke answers undefined
-    const registry =
-      serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry');
-    // ADR-0366 — without a registry the legacy bundle is the instance default
-    // and holds the base modules only: no plugin tool runs here.
-    if (!registry) return false;
-    // #2055 — the canvas runs on the instance's default agent.
-    const slug = registry.instanceDefaultSlug();
-    const standard = slug ? registry.get(slug)?.built.orchestrator : undefined;
-    return standard?.isToolGranted(toolId, owner) === true;
-  };
-  serviceRegistry.provide('agentToolInvoker', {
-    // ADR-0423 — a workflow step is no canvas action: answered as an
-    // unknown id, and logged.
-    invoke: (toolId: string, input: unknown): Promise<string | undefined> =>
-      invokeCanvasTool(nativeToolRegistry, toolId, input, standardOrchestratorGrants, (tool, owner) =>
-        logConductorOnlyRefusal({ tool, owner, route: 'canvas_action' }),
-      ),
-    hasStream: (): boolean => false,
-    invokeStream: (): AsyncGenerator<string> => (async function* () {})(),
-  });
 
   // Runtime for capability, model, archetype and system-module plugins
   // (`pluginRuntimeOf` → `tool`). Their activate() registers directly into

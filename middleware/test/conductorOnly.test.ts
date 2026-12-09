@@ -277,16 +277,4 @@ describe('ADR-0423 · action path and canvas (pluginToolInvoker)', () => {
     assert.equal(await invokeDeclaredAction(registry, declared({ kernel_tool: undefined }), 'kernel_tool', {}), undefined);
     assert.deepEqual(ran, [{ n: 1 }]);
   });
-
-  it('the canvas answers a conductor_only tool as unknown and reports it; other tools run when granted', async () => {
-    const { invokeCanvasTool } = await import('../src/platform/pluginToolInvoker.js');
-    const { registry, ran } = registryWithStep();
-    const reported: [string, string | undefined][] = [];
-    const onConductorOnly = (tool: string, owner: string | undefined) => reported.push([tool, owner]);
-    assert.equal(await invokeCanvasTool(registry, TOOL, {}, () => true, onConductorOnly), undefined);
-    assert.deepEqual(reported, [[TOOL, PLEO]]);
-    assert.deepEqual(ran, []);
-    assert.equal(await invokeCanvasTool(registry, 'pleo_attach_receipt', {}, () => true, onConductorOnly), 'attached');
-    assert.equal(await invokeCanvasTool(registry, 'pleo_attach_receipt', {}, () => false, onConductorOnly), undefined);
-  });
 });
