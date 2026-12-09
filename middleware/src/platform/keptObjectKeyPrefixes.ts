@@ -3,8 +3,9 @@
  * key prefixes a plugin wrote under, recorded when one stops being current
  * (its uninstall, or a config change that replaces it).
  *
- * A prefix that comes from the plugin's own setup field leaves with the
- * installed entry. The deletions of ADR 0425 (plugin data purge) and ADR 0426
+ * The effective prefix (the plugin's setup field, else the environment's)
+ * can stop being current: the field leaves with the installed entry, and the
+ * environment may name another prefix after a restart (#2727). The deletions of ADR 0425 (plugin data purge) and ADR 0426
  * (user purge) read the recorded prefixes next to the current one, so a file
  * the plugin wrote under its own prefix is deleted with its row. The rule of
  * `recordedKeySpace` applies to every prefix read here: one that overlaps a
@@ -93,17 +94,22 @@ export interface TeamsKeptPrefixRecorderDeps {
   readonly pool: () => Queryable | undefined;
   /** A database is configured: without the pool yet, a record fails closed. */
   readonly databaseConfigured: boolean;
+  /** `TEAMS_ATTACHMENT_KEY_PREFIX`: the prefix while the setup field is unset. */
+  readonly envPrefix: string;
 }
 
 /**
- * The two moments the Teams attachment prefix of the setup field stops being
- * the current one: the uninstall (the field leaves with the entry) and a
- * config change that replaces or clears it. Both record the prefix that was
- * current; a throw refuses the uninstall or the change. Other plugins and an
- * unset field (the environment's prefix is always read) record nothing.
+ * The moments the Teams attachment prefix can stop being the current one:
+ * the uninstall (the field leaves with the entry) and a config change that
+ * replaces or clears it record the prefix that was current, the environment's
+ * included when the field was unset (#2727); a throw refuses the uninstall or
+ * the change. The boot records the current one (`onBoot`, best effort), so a
+ * prefix the environment names is kept when a later restart names another.
+ * Other plugins record nothing.
  */
 export function teamsKeptPrefixRecorder(deps: TeamsKeptPrefixRecorderDeps): {
   onUninstall(pluginId: string, config: Readonly<Record<string, unknown>>): Promise<void>;
+  onBoot(pluginId: string, config: Readonly<Record<string, unknown>>): Promise<void>;
   onConfigChange(
     pluginId: string,
     before: Readonly<Record<string, unknown>>,
@@ -120,16 +126,21 @@ export function teamsKeptPrefixRecorder(deps: TeamsKeptPrefixRecorderDeps): {
     }
     await recordKeptObjectKeyPrefix(pool, pluginId, prefix);
   };
+  const effective = (config: Readonly<Record<string, unknown>>): string =>
+    configuredAttachmentKeyPrefix(config) ?? deps.envPrefix;
   return {
     async onUninstall(pluginId, config) {
       if (pluginId !== TEAMS_CHANNEL_PLUGIN_ID) return;
-      const prefix = configuredAttachmentKeyPrefix(config);
-      if (prefix !== undefined) await record(pluginId, prefix);
+      await record(pluginId, effective(config));
+    },
+    async onBoot(pluginId, config) {
+      if (pluginId !== TEAMS_CHANNEL_PLUGIN_ID) return;
+      await record(pluginId, effective(config));
     },
     async onConfigChange(pluginId, before, after) {
       if (pluginId !== TEAMS_CHANNEL_PLUGIN_ID) return;
-      const previous = configuredAttachmentKeyPrefix(before);
-      if (previous !== undefined && previous !== configuredAttachmentKeyPrefix(after)) await record(pluginId, previous);
+      const previous = effective(before);
+      if (previous !== effective(after)) await record(pluginId, previous);
     },
   };
 }
