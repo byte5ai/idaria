@@ -46,7 +46,10 @@ export function attachmentsInfoBlock(stored: readonly StoredTurnAttachment[]): s
   ];
   for (const a of stored) {
     const size = typeof a.sizeBytes === 'number' ? `, ${String(Math.round(a.sizeBytes / 1024))} KB` : '';
-    lines.push(`- ${a.fileName} (${a.contentType}${size}) · storage_key=${a.storageKey}`);
+    // One line per file: a line break in a sender's file name would start a
+    // line of its own (a forged marker or list line moves the kernel's cut).
+    const oneLine = (value: string): string => value.replace(/[\r\n\u2028\u2029]+/g, ' ');
+    lines.push(`- ${oneLine(a.fileName)} (${oneLine(a.contentType)}${size}) · storage_key=${oneLine(a.storageKey)}`);
   }
   return lines.join('\n');
 }
