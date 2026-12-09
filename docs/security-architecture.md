@@ -1237,7 +1237,8 @@ and event catalog registries, the LLM provider catalog and the user name
 roster. One entry there closes `get`, `replace` and `provide` together. A new
 kernel service without a plugin contract joins the set before the kernel
 registers it; a service plugins need gets a contract and a facade
-(ADR-0408). Further kernel services are reviewed against this rule in #2707.
+(ADR-0408). The review of the further kernel services (#2707) is recorded
+in ADR-0445 below.
 
 **Kernel service names are the kernel's (#2707, ADR-0445).** A plugin that is
 not bundled may neither `provide` nor `replace` a name the kernel registers
@@ -1245,7 +1246,8 @@ not bundled may neither `provide` nor `replace` a name the kernel registers
 name of the `subAgent:` family `ctx.subAgent` resolves agents by, also before
 the kernel has registered it. `test/kernelServiceNames.test.ts` keeps
 the set equal to the kernel's `.provide` call sites. Both verbs
-judge a versioned key by its capability name, as `get` does. The per-turn
+judge a versioned key by its capability name, as `get` does, and the
+registry refuses a plugin a versioned key of a name the kernel decorates. The per-turn
 receipt store joins the bundled-only set, and `generatedObjects@1` reaches a
 plugin as a facade with the contract's two members, bound to the plugin's own
 producer id (ADR-0408).

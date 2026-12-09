@@ -1150,6 +1150,29 @@ describe('#2707: provide and replace judge a versioned key by its name, as get d
     assert.equal(upload.registry.get('configStore@1'), impl);
   });
 
+  it('turnContext is the kernel\'s under a versioned key too', () => {
+    const upload = makeCtx('@test/turn', catalogOf(pluginOf('@test/turn', [], ['turnContext@1'])));
+    for (const key of ['turnContext', 'turnContext@1']) {
+      assert.throws(() => upload.ctx.services.provide(key, impl), /may not publish this service/, key);
+      assert.equal(upload.registry.has(key), false, key);
+    }
+  });
+
+  it('a decorated name cannot be provided or replaced under a versioned key', () => {
+    const registry = new ServiceRegistry();
+    registry.decorateOnProvide('chatAgent', (x: object) => ({ wrapped: x }), { providers: ['@idaria/orchestrator'] });
+    const upload = makeCtx(
+      '@test/agent',
+      catalogOf(pluginOf('@test/agent', ['chatAgent@^1'], ['chatAgent@1'])),
+      registry,
+    );
+    assert.throws(() => upload.ctx.services.provide('chatAgent@1', impl), /decorated by the kernel/);
+    assert.equal(registry.has('chatAgent@1'), false);
+    registry.provide('chatAgent@1', impl);
+    assert.throws(() => upload.ctx.services.replace('chatAgent@1', {}), /decorated by the kernel/);
+    assert.equal(registry.get('chatAgent@1'), impl);
+  });
+
   it('a replace names the major the manifest declares', () => {
     const own = makeCtx('@test/major', catalogOf(pluginOf('@test/major', ['own.thing@^1'])));
     own.registry.provide('own.thing@2', impl);

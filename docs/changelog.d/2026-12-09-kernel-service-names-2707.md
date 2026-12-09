@@ -7,7 +7,8 @@ with the `subAgent:` names `ctx.subAgent` resolves agents by; the new test
 `kernelServiceNames.test.ts` parses every `.provide` call in `middleware/src/` and fails when
 the set and the call sites disagree. `provide` and `replace`
 judge a versioned key (`name@2`) by its capability name, as `get` does, and a `replace` names
-the major the manifest declares. `turnReceiptStore` joins the bundled-only set (ADR 0444); the
+the major the manifest declares; the registry refuses a plugin a versioned key of a name the
+kernel decorates (ADR 0408). `turnReceiptStore` joins the bundled-only set (ADR 0444); the
 bundled agent runtime keeps writing receipts. `generatedObjects@1` reaches a plugin as a facade
 with exactly `record` and `registerDeleter`, bound to the plugin's own id as producer (ADR
 0408); the kernel keeps the full registry. No published plugin is affected: none provides a

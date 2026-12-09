@@ -341,7 +341,7 @@ export function generatedObjectsFacade(
   return Object.freeze({
     async record(requested: string, storageKey: string): Promise<void> {
       if (requested !== producer) {
-        log(`[generated-objects] record refused: plugin ${producer} named producer ${requested}`);
+        log(`[generated-objects] record refused: plugin ${producer} named producer ${JSON.stringify(requested)}`);
         return;
       }
       await registry.record(producer, storageKey);
@@ -349,7 +349,7 @@ export function generatedObjectsFacade(
     registerDeleter(requested: string, deleter: GeneratedObjectDeleter): () => void {
       if (requested !== producer) {
         throw new Error(
-          `[generated-objects] plugin ${producer} may register a deleter only for its own objects, not for ${requested}`,
+          `[generated-objects] plugin ${producer} may register a deleter only for its own objects, not for ${JSON.stringify(requested)}`,
         );
       }
       return registry.registerDeleter(producer, deleter);
