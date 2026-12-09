@@ -45,7 +45,9 @@ import { turnContext } from '@idaria/orchestrator/dist/turnContext.js';
 import {
   AgentTurnBudget,
   AgentTurnHistory,
+  ATTENDED_INBOUND_EVENT_MS,
   createAgentTurnService,
+  inboundEventIsAttended,
 } from '../src/agents/agentTurnService.js';
 import { InMemoryConversationMessageStore } from '../src/channels/conversationMessages/store.js';
 import {
@@ -213,6 +215,7 @@ describe('agentTurn service', () => {
       perMinute?: number;
       channels?: string[];
       archetypeSettings?: (agentId: string) => Promise<Record<string, unknown>>;
+      now?: () => number;
     } = {},
   ) {
     const f = hubFixture(new InMemoryConversationMessageStore());
@@ -253,6 +256,7 @@ describe('agentTurn service', () => {
           channelTypesWithIdentity: () => options.channels ?? ['teams'],
         }) as never,
       ...(options.archetypeSettings ? { archetypeSettings: options.archetypeSettings } : {}),
+      ...(options.now ? { now: options.now } : {}),
       // The turn looks its inbound event up among the events of its process.
       messages: f.hub,
       callerPluginId: ENGINE,
@@ -311,6 +315,29 @@ describe('agentTurn service', () => {
     assert.deepEqual(seen.map((s) => s.unattended), [false, true]);
     // ADR 0442 — and the timer turn's input is unattended: no interactive tools.
     assert.deepEqual(seen.map((s) => s.input.unattended === true), [false, true]);
+  });
+
+  it('an inbound event past the attended bound answers as unattended work, keeping its caller (#2698)', async () => {
+    const late = Date.now() + ATTENDED_INBOUND_EVENT_MS + 60_000;
+    const { service, request, seen, stored } = await setup({ now: () => late });
+    assert.equal((await service.runTurn(request)).outcome, 'completed', 'not refused');
+    assert.equal(seen[0]?.unattended, true);
+    assert.equal(seen[0]?.input.unattended, true, 'no interactive tools, the unattended directive');
+    // Still the event the turn answers: its author stays the caller.
+    assert.equal(seen[0]?.toolCall.inboundEventId, stored.eventId);
+    assert.equal(seen[0]?.toolCall.callerPrincipalId, 'user:aad-anna');
+  });
+
+  it('the attended bound is measured from when the kernel stored the event (#2698)', () => {
+    const receivedAt = '2026-12-09T10:00:00.000Z';
+    const at = Date.parse(receivedAt);
+    assert.equal(inboundEventIsAttended({ receivedAt }, at), true);
+    assert.equal(inboundEventIsAttended({ receivedAt }, at + ATTENDED_INBOUND_EVENT_MS), true);
+    assert.equal(inboundEventIsAttended({ receivedAt }, at + ATTENDED_INBOUND_EVENT_MS + 1), false);
+    // A small clock step back is tolerated; a time far ahead is not.
+    assert.equal(inboundEventIsAttended({ receivedAt }, at - 1_000), true);
+    assert.equal(inboundEventIsAttended({ receivedAt }, at - 3_600_000), false);
+    assert.equal(inboundEventIsAttended({ receivedAt: 'not a date' }, at), false);
   });
 
   it('states the facilitation process as the origin of its listed turn (ADR 0376)', async () => {
