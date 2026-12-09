@@ -137,6 +137,25 @@ void describe('a failed channel activation leaves nothing behind', () => {
     assert.equal(registry.channelTypeOwner(CHANNEL_TYPE), OTHER_ID);
   });
 
+  // A second activate() of the same id joins the running one: it cannot fail
+  // on the first one's providers, and so never rolls back a live instance.
+  void it('a concurrent second activation joins the first one', async () => {
+    let calls = 0;
+    const { registry, directories } = makeRegistry(async (reg, dirs, ctx) => {
+      calls += 1;
+      contribute(reg, dirs, ctx);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return { close: async () => undefined };
+    });
+
+    await Promise.all([registry.activate(CHANNEL_ID), registry.activate(CHANNEL_ID)]);
+
+    assert.equal(calls, 1, 'the plugin is activated once');
+    assert.equal(registry.isActive(CHANNEL_ID), true);
+    assert.equal(registry.channelTypeOwner(CHANNEL_TYPE), CHANNEL_ID);
+    assert.deepEqual(directories.types(), [CHANNEL_TYPE]);
+  });
+
   // Without the rollback the retry fails on its own leftover: "duplicate provider".
   void it('a retry starts clean and comes up', async () => {
     let attempt = 0;

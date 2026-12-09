@@ -137,6 +137,9 @@ export interface ChannelRegistryDeps {
 
 export class DefaultChannelRegistry implements ChannelRegistry {
   private readonly handles = new Map<string, ChannelHandle>();
+  /** Activations in progress, per id: a second call joins the running one, so
+   *  the rollback of a failed activation never meets a live instance. */
+  private readonly activating = new Map<string, Promise<void>>();
   /** #2043 — which channel plugin acts for which channel type. */
   private readonly channelTypeClaims = new ChannelTypeClaims();
 
@@ -191,7 +194,18 @@ export class DefaultChannelRegistry implements ChannelRegistry {
     }
   }
 
-  async activate(agentId: string): Promise<void> {
+  activate(agentId: string): Promise<void> {
+    if (this.handles.has(agentId)) return Promise.resolve();
+    const running = this.activating.get(agentId);
+    if (running) return running;
+    const activation = this.activateOnce(agentId).finally(() => {
+      this.activating.delete(agentId);
+    });
+    this.activating.set(agentId, activation);
+    return activation;
+  }
+
+  private async activateOnce(agentId: string): Promise<void> {
     if (this.handles.has(agentId)) return;
 
     const catalogEntry = this.deps.catalog.get(agentId);
@@ -307,7 +321,7 @@ export class DefaultChannelRegistry implements ChannelRegistry {
       // `handles`, so no later deactivate() would clean up: its channel-type
       // claims, directory entry, providers and routes would outlive it, and a
       // retry would meet its own leftovers. Roll back, as the tool runtime does.
-      this.rollBackActivation(agentId);
+      this.rollBackActivation(agentId, err);
       throw err;
     }
     // S3-G — claim the declared public paths AFTER activate(), exactly like the
@@ -329,8 +343,10 @@ export class DefaultChannelRegistry implements ChannelRegistry {
           },
         );
       } catch (err) {
-        this.rollBackActivation(agentId);
-        await Promise.resolve(handle.close()).catch(() => undefined);
+        this.rollBackActivation(agentId, err);
+        await Promise.resolve()
+          .then(() => handle.close())
+          .catch(() => undefined);
         throw err;
       }
     }
@@ -428,12 +444,23 @@ export class DefaultChannelRegistry implements ChannelRegistry {
    * the tool runtime. Without it a retry fails on its own leftovers
    * ("duplicate provider", "duplicate native-tool name").
    */
-  private rollBackActivation(agentId: string): void {
-    this.releaseChannelContributions(agentId);
-    this.deps.pluginRouteRegistry.disposeBySource(agentId);
-    this.deps.serviceRegistry.disposeBySource(agentId);
-    this.deps.nativeToolRegistry.unregisterBySource(agentId);
-    this.deps.jobScheduler.stopForPlugin(agentId);
+  private rollBackActivation(agentId: string, cause: unknown): void {
+    try {
+      this.releaseChannelContributions(agentId);
+      this.deps.pluginRouteRegistry.disposeBySource(agentId);
+      this.deps.serviceRegistry.disposeBySource(agentId);
+      this.deps.nativeToolRegistry.unregisterBySource(agentId);
+      this.deps.jobScheduler.stopForPlugin(agentId);
+    } catch (rollbackErr) {
+      // The activation error is what the operator needs; a failing cleanup
+      // must not replace it.
+      console.error(
+        `[channels] rollback after the failed activation of ${agentId} failed:`,
+        rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
+        '— activation error:',
+        cause instanceof Error ? cause.message : String(cause),
+      );
+    }
   }
 
   /**
