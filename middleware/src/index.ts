@@ -930,7 +930,7 @@ const consultationRuns = installConsultationRuns();
 // MCP input replayer and the dataset key fallback, and the kernel slots of the
 // writers whose kernel modules take their own slots when they load.
 const setToolAccessAuthority = installToolAccessAuthority();
-const setSharedMcpInputReplayer = installSharedMcpInputReplayer();
+const setSharedMcpInputReplayer = installSharedMcpInputReplayer('kernel');
 const setDatasetVaultKeyFallback = installDatasetVaultKeyFallback();
 closeKernelSlots();
 // ADR 0447 rules 1–2 — the marker of the holders the kernel builds. Held here

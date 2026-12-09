@@ -307,6 +307,7 @@ const SLOTTED: ReadonlyArray<readonly [string, (slot: never) => unknown, readonl
   ['MCP auth prompt recorder', installMcpAuthPromptRecorder, ['kernel', 'mcpClient']],
   ['MCP knowledge graph ingest', installMcpKgIngestServers, ['grantPolicy', 'kernel']],
   ['MCP privacy bypass', installMcpPrivacyBypassServers, ['grantPolicy', 'kernel']],
+  ['MCP input replayer', installSharedMcpInputReplayer, ['agentRuntime', 'kernel']],
   ['pending MCP input store', installPendingMcpInputStore, ['agentRuntime', 'kernel', 'mcpManager']],
   ['plugin sandbox scope', installPluginSandbox, ['kernel', 'pluginContext']],
   ['routed sender', installRoutedSenders, ['dispatcher', 'kernel', 'management']],
@@ -315,7 +316,7 @@ const SLOTTED: ReadonlyArray<readonly [string, (slot: never) => unknown, readonl
   ['web session account', installWebSessionAccounts, ['chatRoutes', 'kernel']],
 ];
 
-/** The former package exports that wrote kernel state. */
+/** The former package exports that wrote kernel state or handed out a kernel-held writer. */
 const FORMER_EXPORTS = [
   'actingAgent',
   'openAgentTurn',
@@ -340,6 +341,8 @@ const FORMER_EXPORTS = [
   'setMcpPrivacyBypassServers',
   'setSharedMcpInputReplayer',
   'setToolAccessAuthority',
+  // ADR 0447 rule 8 (#2743) — the reader of the MCP input replayer.
+  'sharedMcpInputReplayer',
 ];
 
 describe('#2716 kernel state writers are boot handles', () => {
@@ -355,6 +358,8 @@ describe('#2716 kernel state writers are boot handles', () => {
     // `src/index.ts` (not loaded here) takes the MCP manager's slot at module level;
     // the test takes it the same way, and `rule 6 and 8` below checks the boot does.
     installPendingMcpInputStore('mcpManager');
+    // `src/index.ts` takes the replayer's `kernel` slot at module level too.
+    installSharedMcpInputReplayer('kernel');
     for (const [what, install, slots] of SLOTTED) {
       for (const slot of slots) {
         assert.throws(() => install(slot as never), /already taken/, `${what}: slot "${slot}" is still open`);
@@ -377,7 +382,7 @@ describe('#2716 kernel state writers are boot handles', () => {
   });
 
   it('a single-holder setter hands out its writer once', () => {
-    for (const install of [installToolAccessAuthority, installSharedMcpInputReplayer, installDatasetVaultKeyFallback]) {
+    for (const install of [installToolAccessAuthority, installDatasetVaultKeyFallback]) {
       assert.equal(typeof install(), 'function');
       assert.throws(() => install(), /already taken/);
     }
@@ -418,16 +423,19 @@ describe('ADR-0447 kernel-built mark, kernel-module handles, no exported resets'
       /^const setAccessScopeAnswers = installAccessScopeAnswers\(\);$/m,
       /^const pluginEgressGuard = installPluginEgressGuard\(\);$/m,
       /^const pendingMcpInputStore = installPendingMcpInputStore\('mcpManager'\);$/m,
+      /^const setSharedMcpInputReplayer = installSharedMcpInputReplayer\('kernel'\);$/m,
     ]) {
       assert.match(source, take);
     }
     for (const installer of ['installMcpGrantPolicy', 'installAccessScopeAnswers', 'installPluginEgressGuard']) {
       assert.deepEqual(callersOf(installer), ['src/index.ts'], `${installer} is taken outside the boot`);
     }
-    assert.deepEqual(callersOf('installPendingMcpInputStore').sort(), [
-      'packages/harness-orchestrator/src/plugin.ts',
-      'src/index.ts',
-    ]);
+    for (const installer of ['installPendingMcpInputStore', 'installSharedMcpInputReplayer']) {
+      assert.deepEqual(callersOf(installer).sort(), [
+        'packages/harness-orchestrator/src/orchestrator.ts',
+        'src/index.ts',
+      ]);
+    }
     closeKernelSlotsOnce();
     assert.throws(() => installPendingMcpInputStore('kernel'), /already taken/);
     assert.throws(() => installModelGatewayReset(), /already taken/);
