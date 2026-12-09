@@ -158,15 +158,33 @@ export function createInstallRouter(deps: InstallDeps): Router {
           ),
         );
       }
+      // ADR 0441 — ask again right before the plugin is registered: a job
+      // created while nothing was kept may be configured after another
+      // installation of the same id came and went. A job whose operator did
+      // not adopt is cancelled and the install starts over; an adoption is
+      // recorded with what is kept now.
+      const pending = deps.service.get(jobId);
+      if (pending.state === 'awaiting_config') {
+        const kept = await askAboutKeptData(deps, pending.plugin_id, adoptions.has(jobId), res);
+        if (kept === null) {
+          if (res.statusCode === 409) {
+            deps.service.cancel(jobId);
+            adoptions.delete(jobId);
+          }
+          return;
+        }
+        if (kept) adoptions.set(jobId, kept);
+        else adoptions.delete(jobId);
+      }
       const job = await deps.service.configure(
         jobId,
         incoming.values as Record<string, unknown>,
         jsonFiles,
       );
+      const adoptedKept = adoptions.get(job.id);
+      if (job.state !== 'awaiting_config') adoptions.delete(job.id);
       if (job.state === 'active' || job.state === 'errored') {
         // ADR 0441 §5 — the adoption is on record with the operator who did it.
-        const adoptedKept = adoptions.get(job.id);
-        adoptions.delete(job.id);
         await recordAudit(deps, {
           actor: auditActorFromRequest(req),
           action: 'plugin.install',

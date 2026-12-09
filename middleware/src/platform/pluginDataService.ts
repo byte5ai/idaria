@@ -103,9 +103,11 @@ export interface PluginDataService {
   purge(req: PurgeRequest): Promise<PurgeResult>;
   /**
    * #2650 (ADR 0441) — the memory trees, owned kernel rows and object files
-   * an earlier installation left, for the install question. Existence scan
-   * and estimates only; without a memory store there is no memory, without a
-   * database no kernel rows. A failed read throws (the caller fails closed).
+   * an earlier installation left, for the install question. Memory by
+   * existence only; rows and files counted exactly under a short timeout,
+   * else estimated (rows) or unknown (files). Without a memory store there is
+   * no memory, without a database no kernel rows. A failed read throws (the
+   * caller fails closed).
    */
   keptData(pluginId: string): Promise<KeptDataSummary>;
 }

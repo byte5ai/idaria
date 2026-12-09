@@ -13,7 +13,9 @@ describe('#2650 — kept data summary', () => {
   it('counts memory trees, kernel rows and files; unknown counts fail closed', () => {
     assert.equal(hasKeptData(NO_KEPT_DATA), false);
     assert.equal(hasKeptData({ ...NO_KEPT_DATA, memory_trees: [{ path: '/memories/x', kind: 'claimed_tree' }] }), true);
-    assert.equal(hasKeptData({ ...NO_KEPT_DATA, kernel_tables: [{ name: 't', rows: 0, estimated: true }] }), false);
+    assert.equal(hasKeptData({ ...NO_KEPT_DATA, kernel_tables: [{ name: 't', rows: 0, estimated: false }] }), false);
+    // A stale planner estimate of 0 must not hide rows.
+    assert.equal(hasKeptData({ ...NO_KEPT_DATA, kernel_tables: [{ name: 't', rows: 0, estimated: true }] }), true);
     assert.equal(hasKeptData({ ...NO_KEPT_DATA, kernel_tables: [{ name: 't', rows: 2, estimated: true }] }), true);
     assert.equal(hasKeptData({ ...NO_KEPT_DATA, kernel_tables: [{ name: 't', rows: null, estimated: true }] }), true);
     assert.equal(hasKeptData({ ...NO_KEPT_DATA, object_files: null }), true);

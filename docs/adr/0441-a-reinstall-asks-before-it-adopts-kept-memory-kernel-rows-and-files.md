@@ -68,9 +68,17 @@ every operator install passes, and it is the last moment at which the purge can 
 - **Order.** The check runs after the existing install gates (already installed,
   compatibility, kind, confirmations, dependencies, capability) and before the job is
   created. A request that fails an earlier gate gets that gate's answer and no data summary.
+- **Again at configure.** `POST /api/v1/install/jobs/:id/configure` runs the check again right
+  before the plugin is registered. A job created while nothing was kept may be configured
+  after another installation of the same id came and went. If data is kept now and the job's
+  operator did not adopt, the job is cancelled and the answer is the same
+  `409 install.kept_data`; the install starts over. An adopting job records what is kept at
+  that moment. A failed read answers 503 and leaves the job open.
 - **Profile apply** (`middleware/src/routes/profiles.ts`) registers plugins directly, without
   the install job. A plugin with kept data is skipped there with reason `kept_data`. The
-  operator installs it through the install flow and answers the question there.
+  operator installs it through the install flow and answers the question there. A check that
+  fails or runs out of time also skips the plugin, with `kept_data: null`; a profile apply
+  never answers 503 for it.
 - **Out of scope:** boot seeding of bundled built-ins and provider switches. Neither is an
   operator install of a removed plugin. A built-in the operator uninstalled is recorded as an
   opt-out and is not seeded again
@@ -95,16 +103,22 @@ every operator install passes, and it is the last moment at which the purge can 
 
 ### D3 — A bounded scan
 
-- **Memory is an existence scan.** One `directoryExists` per tree, plus a read of the claim
-  records. No sizes, no listing of files below a tree.
+- **Memory is an existence scan.** `directoryExists` per candidate tree, a listing of the
+  agent slugs under `/memories/orchestrators` and of the claim-record folder, and a read of
+  the claim records. No sizes, nothing read or listed below a plugin's tree.
 - **Kernel rows are counted exactly** under the same short count timeout the purge preview
   uses, and fall back to the planner estimate only when that count does not finish. A plugin
   owns at most a handful of kernel tables, and a stale estimate of 0 must not hide rows. This
   departs from ADR-0425 D1, which uses estimates only for the install hint and the grant
   check.
-- **The file count is exact** under a short statement timeout. If the count does not finish,
-  it is reported as unknown (`null`).
-- **Time budget.** The whole check runs under a budget of 5 s.
+- **An estimated row count counts as rows,** whatever its value: a stale `reltuples` of 0
+  must not hide rows. A count the planner has never made is `null` and counts as rows too.
+- **The file count is exact** under the same short statement timeout. If the count does not
+  finish, it is reported as unknown (`null`), which counts as files. Any other error of that
+  count is a failed read (503).
+- **Time budget.** The whole check runs under a budget of 10 s. The fallbacks above apply
+  while the budget lasts; a plugin with many owned tables on a slow database can still run
+  out of it, and then the answer is 503.
 - **No memory store configured** means there is no memory to adopt. It counts as "none".
 - **Fail closed.** A read that fails or runs out of time answers
   `503 install.kept_data_unreadable`. No job is created.
@@ -120,14 +134,15 @@ every operator install passes, and it is the last moment at which the purge can 
     "details": {
       "kept_data": {
         "memory_trees": [{ "path": "…", "kind": "…" }],
-        "kernel_tables": [{ "name": "…", "rows": 0, "estimated": true }],
+        "kernel_tables": [{ "name": "…", "rows": 0, "estimated": false }],
         "object_files": 0
       }
     }
   }
   ```
 
-  `kind` is `plugin_wide`, `agent_scope` or `claimed_tree`. `object_files` is a number or `null`. The body carries names, paths and counts only, never
+  `kind` is `plugin_wide`, `agent_scope` or `claimed_tree`. `rows` is a number or `null`;
+  `object_files` is a number or `null`. The body carries names, paths and counts only, never
   contents.
 - **The operator has two ways on:**
   - send the same request again with `adopt_kept_data: true` in the body. The job is created,
@@ -143,8 +158,8 @@ every operator install passes, and it is the last moment at which the purge can 
 
 ### D6 — Contract
 
-- Two new stable codes in the install error contract (`{ code, message, details? }`,
-  `InstallError`):
+- Two new stable codes in the install error body (`{ code, message, details? }`, the shape
+  `InstallError` answers with; the route writes both directly):
 
   | Code | Status | When |
   |---|---|---|
@@ -166,9 +181,11 @@ every operator install passes, and it is the last moment at which the purge can 
 - 🟢 **Good:** Every adoption is in the audit trail with the operator and the summary.
 - 🔴 **Bad (accepted):** A plugin with a SQL grant and owned kernel tables is asked twice (D2).
 - 🔴 **Bad (accepted residual risk):** There is a gap between the check (the 409, or the
-  adopting request) and the activation. The summary can be stale by then. Nobody writes to
-  this data in between through the plugin, because the plugin is not installed; a change can
-  only come from a purge or a manual edit.
+  adopting request) and the activation. The check at configure (D1) narrows it to the time a
+  single configure request takes; within it the summary can still change through a purge or
+  a manual edit.
+- 🔴 **Bad (accepted):** A memory store that is not published yet (boot, a backend switch)
+  reads as "no memory" (D3), so such a moment asks nothing about memory.
 - 🔴 **Bad (accepted residual risk, unchanged from ADR-0425):** A bundled plugin on the dated
   SQL ramp (`LEGACY_SQL_GRANTS_2026_08_20`) still adopts its SQL data unasked. It has no grant
   step.
@@ -224,6 +241,7 @@ every operator install passes, and it is the last moment at which the purge can 
   - `middleware/src/plugins/installService.ts` — the gate before the job is created, the
     audit field;
   - `middleware/src/platform/pluginDataService.ts` — new `keptData`;
-  - `middleware/src/platform/pluginKeptData.ts` — summary type, `hasKeptData`, time budget, file count;
+  - `middleware/src/platform/pluginKeptData.ts` — summary type, `hasKeptData`, time budget,
+    file count;
   - `middleware/src/platform/pluginDataMemory.ts` — the existence scan;
   - `middleware/src/routes/profiles.ts` — skip reason `kept_data`.

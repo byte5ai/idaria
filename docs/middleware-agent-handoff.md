@@ -1578,8 +1578,9 @@ dem Runtime-Router (`/api/v1/admin/runtime`, Session nötig, `routes/pluginData.
   /api/v1/install/plugins/:id` prüft nach den übrigen Install-Gates (`assertInstallable`) und vor
   dem Job, was eine frühere Installation hinterließ (`PluginDataService.keptData`,
   `platform/pluginKeptData.ts`): Memory-Bäume (nur Existenz), Zeilen der eigenen Kernel-Tabellen
-  (exakt unter kurzem Timeout, sonst Schätzung) und Objektdateien dahinter (Anzahl, sonst `null`),
-  alles unter 5 s Budget. Vorhanden → 409 `install.kept_data` mit `details.kept_data` (Pfade,
+  (exakt unter kurzem Timeout, sonst Schätzung, die immer als Daten zählt) und Objektdateien
+  dahinter (Anzahl, sonst `null`), alles unter 10 s Budget. Configure prüft vor dem Registrieren
+  erneut und bricht einen Job ohne Übernahme ab (409). Vorhanden → 409 `install.kept_data` mit `details.kept_data` (Pfade,
   Namen, Zahlen), außer `adopt_kept_data: true`; die Audit-Zeile `plugin.install` trägt dann
   `after.adopted_kept_data`. Unlesbar oder zu langsam → 503 `install.kept_data_unreadable`. Der
   Profil-Apply überspringt so ein Plugin (`skipped[].reason: 'kept_data'`). SQL-Relationen und

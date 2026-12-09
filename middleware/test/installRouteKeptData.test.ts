@@ -46,17 +46,23 @@ interface Harness {
 async function harness(opts: {
   keptData?: () => Promise<KeptDataSummary>;
   gate?: () => void;
-}): Promise<Harness> {
+}): Promise<Harness & { cancelled: string[]; configured: string[] }> {
   const audit: AuditEntryInput[] = [];
   const created: string[] = [];
+  const cancelled: string[] = [];
+  const configured: string[] = [];
   const service = {
     assertInstallable: () => opts.gate?.(),
     create: (id: string) => {
       created.push(id);
       return job('job-1', 'awaiting_config');
     },
-    configure: async () => job('job-1', 'active'),
-    cancel: () => undefined,
+    get: (id: string) => job(id, 'awaiting_config'),
+    configure: async (id: string) => {
+      configured.push(id);
+      return job(id, 'active');
+    },
+    cancel: (id: string) => void cancelled.push(id),
   } as unknown as InstallService;
   const app = express();
   app.use(express.json());
@@ -74,6 +80,8 @@ async function harness(opts: {
   return {
     audit,
     created,
+    cancelled,
+    configured,
     close: () => server.close(),
     call: async (method, path, body) => {
       const res = await fetch(`http://127.0.0.1:${String(port)}${path}`, {
@@ -147,6 +155,52 @@ describe('#2650 — POST /install/plugins/:id asks about kept data (ADR 0441)', 
     const h = await harness({ keptData: async () => ({ ...NO_KEPT_DATA, object_files: null }) });
     try {
       assert.equal((await h.call('POST', PATH, {})).status, 409);
+    } finally {
+      h.close();
+    }
+  });
+
+  it('refuses an adoption flag that is not the boolean true', async () => {
+    const h = await harness({ keptData: async () => KEPT });
+    try {
+      assert.equal((await h.call('POST', PATH, { adopt_kept_data: 'true' })).status, 409);
+    } finally {
+      h.close();
+    }
+  });
+
+  it('asks again at configure: a job created while nothing was kept is cancelled, not adopted', async () => {
+    let kept: KeptDataSummary = NO_KEPT_DATA;
+    const h = await harness({ keptData: async () => kept });
+    try {
+      assert.equal((await h.call('POST', PATH, {})).status, 201);
+      kept = KEPT; // another installation of the id came and went
+      const res = await h.call('POST', '/install/jobs/job-1/configure', { values: {} });
+      assert.equal(res.status, 409);
+      assert.equal(res.body['code'], 'install.kept_data');
+      assert.deepEqual(h.cancelled, ['job-1']);
+      assert.deepEqual(h.configured, []);
+      assert.equal(h.audit.length, 0);
+    } finally {
+      h.close();
+    }
+  });
+
+  it('fails closed at configure when the second check cannot read', async () => {
+    let fail = false;
+    const h = await harness({
+      keptData: async () => {
+        if (fail) throw new Error('down');
+        return KEPT;
+      },
+    });
+    try {
+      assert.equal((await h.call('POST', PATH, { adopt_kept_data: true })).status, 201);
+      fail = true;
+      const res = await h.call('POST', '/install/jobs/job-1/configure', { values: {} });
+      assert.equal(res.status, 503);
+      assert.deepEqual(h.configured, []);
+      assert.deepEqual(h.cancelled, []);
     } finally {
       h.close();
     }
