@@ -8,6 +8,9 @@ import type {
 import type { RunTriggerKind } from './runStore.js';
 import type { WorkflowTriggerOrigin } from './workflowTriggerSource.js';
 
+import type { LabelSet } from '@idaria/orchestrator';
+
+import type { ConductorRunError } from './runError.js';
 import type { StoredActionResult } from './typedActionResult.js';
 
 /** ADR 0417 — an action invoker's answer: the result text, plus a plugin
@@ -40,6 +43,17 @@ export interface StepExecution {
    * person-field retention.
    */
   typedResult?: StoredActionResult;
+  /**
+   * ADR 0438 — the labels this step adds to the run's set (an agent step's turn,
+   * an action's system). Written with the step row in the same transaction.
+   */
+  addedLabels?: LabelSet;
+  /**
+   * ADR 0438 — a cause recorded on the step although it completed (a refused
+   * `say`): the run goes on, and an unattended run's end opens an incident
+   * (ADR 0419, owner decision 8b).
+   */
+  stepError?: ConductorRunError;
 }
 
 /** Per-call context the executor passes to effects (for session bucketing / tracing). */
@@ -87,6 +101,12 @@ export interface StepMeta {
    * live run would route on, and nobody in a chat sees anything (ADR 0043).
    */
   preview?: boolean;
+  /**
+   * ADR 0438 — the run's discretion label set when the step starts. Absent = a
+   * run without a label record (from before conductor migration 0021): the step
+   * runs by the rules in force before (no seeding, no egress checks).
+   */
+  runLabels?: LabelSet;
 }
 
 /**

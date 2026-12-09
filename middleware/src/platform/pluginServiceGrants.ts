@@ -393,6 +393,20 @@ export function isBundledOnlyServiceName(name: string): boolean {
 }
 
 /**
+ * #2508 — kernel services that are retired. No plugin publishes them, bundled
+ * ones included, so a published plugin that still reads one (older
+ * `ui-orchestrator` versions declare `agentToolInvoker@1` under
+ * `optional_requires` and fall back to it) gets `undefined` and never another
+ * plugin's implementation. `get` stays unrestricted: such a read must keep
+ * answering `undefined`, not throw.
+ */
+export const RETIRED_KERNEL_SERVICE_NAMES: ReadonlySet<string> = new Set(['agentToolInvoker']);
+
+export function isRetiredKernelServiceName(name: string): boolean {
+  return RETIRED_KERNEL_SERVICE_NAMES.has(name);
+}
+
+/**
  * ADR-0257 (#2231) — recall and curation services that read across users or
  * agents. Only the modules that implement the graph read boundary
  * (`GRAPH_BOUNDARY_IMPLEMENTERS`, bundled) resolve them; for every other

@@ -1,9 +1,13 @@
+import { createHash } from 'node:crypto';
+
 import type { Pool, PoolClient } from 'pg';
 import { DEFAULT_PERSONAL_DATA_RETENTION_DAYS, type JsonObject, type JsonValue } from '@idaria/conductor-core';
 import type { WorkflowActionResult } from '@idaria/plugin-api';
+import type { DiscretionLabel, LabelSet } from '@idaria/orchestrator';
 
 import { asRunErrorCode, type ConductorRunError, type ConductorRunErrorCode } from './runError.js';
 import type { StoredActionResult } from './typedActionResult.js';
+import { growRunLabels, readRunLabels, storableRunLabels } from './runDiscretion.js';
 
 export type RunStatus = 'running' | 'waiting' | 'completed' | 'failed' | 'cancelled';
 /**
@@ -78,6 +82,13 @@ export interface ConductorRun {
    *  guess. */
   errorCode: ConductorRunErrorCode | null;
   errorMessage: string | null;
+  /**
+   * ADR 0438 — the run's discretion label set (conductor migration 0021).
+   * `null` = a run from before the migration: no label record, the rules in
+   * force before apply. A stored set that cannot be read is a label nobody
+   * may read (fail closed).
+   */
+  discretionLabels: LabelSet | null;
 }
 
 /**
@@ -147,6 +158,7 @@ interface RunRow {
   cancel_requested_at: Date | null;
   error_code: string | null;
   error_message: string | null;
+  discretion_labels: unknown;
 }
 
 interface StepRow {
@@ -192,6 +204,7 @@ function toRun(r: RunRow): ConductorRun {
     // either way — it was redacted and truncated on the way in.
     errorCode: asRunErrorCode(r.error_code),
     errorMessage: r.error_message,
+    discretionLabels: readRunLabels(r.discretion_labels),
   };
 }
 
@@ -237,6 +250,7 @@ function toStep(r: StepRow): ConductorRunStep {
 const RUN_COL_NAMES = [
   'id', 'workflow_version_id', 'status', 'current_step_id', 'context', 'trigger_kind', 'trigger_source',
   'started_at', 'ended_at', 'cancel_requested_by', 'cancel_requested_at', 'error_code', 'error_message',
+  'discretion_labels',
 ] as const;
 const RUN_COLS = RUN_COL_NAMES.join(', ');
 /** `RUN_COLS` qualified for the joined workflow-wide listing — same source of
@@ -266,6 +280,71 @@ const STEP_COLS = `id, run_id, step_id, seq, actor, postcondition_outcome, trans
 const STEP_COLS_WITH_RESULT = `${STEP_COLS}, personal_data_until, personal_data_removed_at,
   ${RESULT_OVERVIEW_SQL} AS result_overview`;
 
+/** ADR 0438 — a stored label set (`discretion_labels`) naming `$1` as a reader. */
+const LABEL_READER_MATCH = `jsonb_typeof(discretion_labels) = 'array'
+  AND discretion_labels @> jsonb_build_array(jsonb_build_object('readers', jsonb_build_object('ids', jsonb_build_array($1::text))))`;
+
+/** The person's own context (`owner:<id>`, a turn without a channel). */
+const OWNER_CONTEXT_MATCH = `jsonb_typeof(discretion_labels) = 'array'
+  AND discretion_labels @> jsonb_build_array(jsonb_build_object('kind', 'context', 'key', 'owner:' || $1::text))`;
+
+/**
+ * ADR 0438 — the stored set with `$1` removed from every `set` reader list, order kept.
+ * The person's own context label names them in its key; it becomes the unreadable
+ * context label (unknown readers), which is never wider than what it replaces.
+ */
+const WITHOUT_READER_SQL = `(SELECT jsonb_agg(
+    CASE WHEN l->>'kind' = 'context' AND l->>'key' = 'owner:' || $1::text
+         THEN jsonb_build_object('kind', 'context', 'key', 'unreadable', 'readers', jsonb_build_object('kind', 'unknown'))
+         WHEN jsonb_typeof(l->'readers'->'ids') = 'array'
+         THEN jsonb_set(l, '{readers,ids}', COALESCE(
+           (SELECT jsonb_agg(i ORDER BY o) FROM jsonb_array_elements(l->'readers'->'ids') WITH ORDINALITY AS r(i, o)
+             WHERE i <> to_jsonb($1::text)), '[]'::jsonb))
+         ELSE l END ORDER BY ord)
+   FROM jsonb_array_elements(discretion_labels) WITH ORDINALITY AS e(l, ord))`;
+
+/** A row whose labels name the person: as a reader, or by their own context. */
+const LABEL_MATCH = `((${LABEL_READER_MATCH}) OR (${OWNER_CONTEXT_MATCH}))`;
+
+/** A step whose recorded refusal names the person's own context label id. */
+const VIOLATION_MATCH = `error_code = 'discretion_refused' AND strpos(error_detail::text, 'owner:' || $1::text) > 0`;
+
+/** How long a purge marker filters the additions of steps that were running. */
+const LABEL_PURGE_MARKER_DAYS = 30;
+
+const OWNER_KEY_PREFIX = 'owner:';
+
+/** The hash a purge marker keeps instead of the user id. */
+function userHash(userId: string): string {
+  return createHash('sha256').update(userId).digest('hex');
+}
+
+/** The user ids a label set names: readers and the owner of an own context. */
+function namedUserIds(set: LabelSet): string[] {
+  const ids = new Set<string>();
+  for (const label of set.labels) {
+    if (label.kind !== 'context') continue;
+    if (label.readers.kind === 'set') label.readers.ids.forEach((id) => ids.add(id));
+    if (label.key.startsWith(OWNER_KEY_PREFIX)) ids.add(label.key.slice(OWNER_KEY_PREFIX.length));
+  }
+  return [...ids];
+}
+
+/** `set` without the purged persons, as the purge leaves a stored set. */
+function withoutPurged(set: LabelSet, purged: ReadonlySet<string>): LabelSet {
+  if (purged.size === 0) return set;
+  const labels = set.labels.map((label): DiscretionLabel => {
+    if (label.kind !== 'context') return label;
+    if (label.key.startsWith(OWNER_KEY_PREFIX) && purged.has(label.key.slice(OWNER_KEY_PREFIX.length))) {
+      return { kind: 'context', key: 'unreadable', readers: { kind: 'unknown' } };
+    }
+    return label.readers.kind === 'set'
+      ? { ...label, readers: { kind: 'set', ids: label.readers.ids.filter((id) => !purged.has(id)) } }
+      : label;
+  });
+  return { labels };
+}
+
 /** Persistence for runs + their durable per-step record (resume checkpoint + audit trace). */
 export class ConductorRunStore {
   constructor(private readonly pool: Pool) {}
@@ -280,14 +359,18 @@ export class ConductorRunStore {
     claimedBy: string;
     /** ADR 0435 — checked in the INSERT's transaction; a refusal writes nothing. */
     admit?: RunAdmission;
+    /** ADR 0438 — the label set the run starts with. Every new run has one (empty
+     *  when nothing labelled started it); only rows from before 0021 have none. */
+    discretionLabels: LabelSet;
   }): Promise<ConductorRun> {
     const insert = async (q: Pick<Pool, 'query'> | PoolClient): Promise<ConductorRun> => {
       const r = await q.query<RunRow>(
         // claimed_by/claimed_at set now: this run is driven in-process immediately, so the
         // resume worker must neither treat it as orphaned nor steal it during its first step.
         `INSERT INTO conductor_runs
-           (workflow_version_id, status, current_step_id, context, trigger_kind, trigger_source, claimed_by, claimed_at)
-         VALUES ($1, 'running', $2, $3::jsonb, $4, $5::jsonb, $6, now())
+           (workflow_version_id, status, current_step_id, context, trigger_kind, trigger_source, claimed_by, claimed_at,
+            discretion_labels)
+         VALUES ($1, 'running', $2, $3::jsonb, $4, $5::jsonb, $6, now(), $7::jsonb)
          RETURNING ${RUN_COLS}`,
         [
           input.workflowVersionId,
@@ -296,6 +379,7 @@ export class ConductorRunStore {
           input.triggerKind,
           input.triggerSource === undefined ? null : JSON.stringify(input.triggerSource),
           input.claimedBy,
+          JSON.stringify(storableRunLabels(input.discretionLabels)),
         ],
       );
       return toRun(r.rows[0]!);
@@ -398,17 +482,42 @@ export class ConductorRunStore {
     result?: StoredActionResult;
     /** ADR 0417 — days after the step's end until the result's person fields go. */
     personalDataDays?: number;
+    /**
+     * ADR 0438 — the run's label set after this step, written with the step (the
+     * checkpoint of ADR 0128). Absent = the column is left as it is (a run without a
+     * label record keeps none).
+     */
+    runLabels?: LabelSet;
+    /** ADR 0438 — the labels this step added to the run; absent = none. */
+    stepLabels?: LabelSet;
   }): Promise<void> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      // ADR 0438 — the step's addition joins the STORED set, read under a row lock: a
+      // user purge that narrowed the set while the step ran is not overwritten by the
+      // drive's in-memory copy. Without a stored set the drive's copy is written.
+      let runLabels = input.runLabels;
+      let stepLabels = input.stepLabels;
+      if (runLabels !== undefined) {
+        const { rows } = await client.query<{ discretion_labels: unknown }>(
+          'SELECT discretion_labels FROM conductor_runs WHERE id = $1 AND claimed_by = $2 FOR UPDATE',
+          [input.runId, input.claimedBy],
+        );
+        // After the lock (a purge holds it until it commits): a person purged while
+        // the step ran is filtered out of what the step adds.
+        if (stepLabels !== undefined) stepLabels = await this.withoutPurgedReaders(client, stepLabels);
+        const stored = rows.length > 0 ? readRunLabels(rows[0]!.discretion_labels) : null;
+        if (stored !== null) runLabels = growRunLabels(stored, stepLabels);
+      }
       await client.query(
         `INSERT INTO conductor_run_steps
            (run_id, step_id, seq, actor, postcondition_outcome, transition_taken, started_at, ended_at,
-            error_code, error_message, error_detail, result, personal_data_until)
+            error_code, error_message, error_detail, result, personal_data_until, discretion_labels)
          VALUES ($1, $2, $3, $4::jsonb, $5, $6, COALESCE($7::timestamptz, now()), now(), $8, $9, $10::jsonb,
                  $11::jsonb,
-                 CASE WHEN $11::jsonb IS NULL THEN NULL ELSE now() + make_interval(days => $12::int) END)`,
+                 CASE WHEN $11::jsonb IS NULL THEN NULL ELSE now() + make_interval(days => $12::int) END,
+                 $13::jsonb)`,
         [
           input.runId,
           input.stepId,
@@ -422,6 +531,9 @@ export class ConductorRunStore {
           input.error?.detail == null ? null : JSON.stringify(input.error.detail),
           input.result === undefined ? null : JSON.stringify(input.result),
           input.personalDataDays ?? DEFAULT_PERSONAL_DATA_RETENTION_DAYS,
+          stepLabels === undefined || stepLabels.labels.length === 0
+            ? null
+            : JSON.stringify(storableRunLabels(stepLabels)),
         ],
       );
       const ended =
@@ -437,12 +549,15 @@ export class ConductorRunStore {
         // later terminal write must not inherit an earlier step's cause. On a
         // non-terminal write the columns are left exactly as they are rather than
         // nulled, so nothing can clobber a cause already recorded.
+        // ADR 0438 — a completed run keeps no run-level cause: a step that completed with
+        // a recorded cause (a refused `say`) leaves it on the step row only.
         `UPDATE conductor_runs
             SET current_step_id = $2, context = $3::jsonb, status = $4,
                 ended_at = CASE WHEN $5 THEN now() ELSE ended_at END,
-                error_code = CASE WHEN $5 THEN $7 ELSE error_code END,
-                error_message = CASE WHEN $5 THEN $8 ELSE error_message END,
-                claimed_at = CASE WHEN $4 = 'running' THEN now() ELSE claimed_at END
+                error_code = CASE WHEN $5 THEN (CASE WHEN $4 = 'completed' THEN NULL ELSE $7 END) ELSE error_code END,
+                error_message = CASE WHEN $5 THEN (CASE WHEN $4 = 'completed' THEN NULL ELSE $8 END) ELSE error_message END,
+                claimed_at = CASE WHEN $4 = 'running' THEN now() ELSE claimed_at END,
+                discretion_labels = COALESCE($9::jsonb, discretion_labels)
           WHERE id = $1 AND claimed_by = $6`,
         [
           input.runId,
@@ -453,6 +568,7 @@ export class ConductorRunStore {
           input.claimedBy,
           input.error?.code ?? null,
           input.error?.message ?? null,
+          runLabels === undefined ? null : JSON.stringify(storableRunLabels(runLabels)),
         ],
       );
       if ((upd.rowCount ?? 0) === 0) throw new RunLeaseLostError(input.runId);
@@ -653,5 +769,78 @@ export class ConductorRunStore {
       [id, JSON.stringify(result)],
     );
     return (upd.rowCount ?? 0) > 0;
+  }
+  /**
+   * ADR 0438 / ADR 0186 — run and step rows whose stored label sets name the
+   * person as a reader of a `context` label (`users.id` / idaria user id).
+   */
+  async countLabelReaderRows(userId: string): Promise<number> {
+    const { rows } = await this.pool.query<{ n: number | string }>(
+      `SELECT (SELECT count(*) FROM conductor_runs WHERE ${LABEL_MATCH})
+            + (SELECT count(*) FROM conductor_run_steps WHERE ${LABEL_MATCH})
+            + (SELECT count(*) FROM conductor_run_steps WHERE ${VIOLATION_MATCH}) AS n`,
+      [userId],
+    );
+    return Number(rows[0]?.n ?? 0);
+  }
+
+  /** `set` without every person a purge marker names (see migration 0021). */
+  private async withoutPurgedReaders(client: PoolClient, set: LabelSet): Promise<LabelSet> {
+    const ids = namedUserIds(set);
+    if (ids.length === 0) return set;
+    const byHash = new Map(ids.map((id) => [userHash(id), id]));
+    const { rows } = await client.query<{ user_hash: string }>(
+      'SELECT user_hash FROM conductor_label_reader_purges WHERE user_hash = ANY($1::text[])',
+      [[...byHash.keys()]],
+    );
+    return withoutPurged(set, new Set(rows.map((r) => byHash.get(r.user_hash)!)));
+  }
+
+  /**
+   * ADR 0438 / ADR 0186 — remove the person from every reader list of the
+   * stored run and step label sets. Removing a reader narrows a label, so a
+   * purged set is never wider than before; a list left empty means nobody
+   * may read it. One transaction for both tables; returns the rows changed.
+   */
+  async removeLabelReader(userId: string): Promise<number> {
+    // A step running now adds what it read before. The marker is committed first,
+    // so a step whose write starts after it filters the person out; only a write
+    // already in flight at that moment (one transaction) can slip past.
+    await this.pool.query(
+      `INSERT INTO conductor_label_reader_purges (user_hash) VALUES ($1)
+       ON CONFLICT (user_hash) DO UPDATE SET purged_at = now()`,
+      [userHash(userId)],
+    );
+    await this.pool.query(
+      `DELETE FROM conductor_label_reader_purges WHERE purged_at < now() - make_interval(days => $1::int)`,
+      [LABEL_PURGE_MARKER_DAYS],
+    );
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      let changed = 0;
+      for (const table of ['conductor_runs', 'conductor_run_steps'] as const) {
+        const r = await client.query(
+          `UPDATE ${table} SET discretion_labels = ${WITHOUT_READER_SQL} WHERE ${LABEL_MATCH}`,
+          [userId],
+        );
+        changed += r.rowCount ?? 0;
+      }
+      // A refusal recorded on a step names label ids; the person's own context id goes.
+      const v = await client.query(
+        `UPDATE conductor_run_steps
+            SET error_detail = replace(error_detail::text, 'owner:' || $1::text, 'owner:removed')::jsonb
+          WHERE ${VIOLATION_MATCH}`,
+        [userId],
+      );
+      changed += v.rowCount ?? 0;
+      await client.query('COMMIT');
+      return changed;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 }

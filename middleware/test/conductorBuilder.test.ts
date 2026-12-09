@@ -739,7 +739,7 @@ describe('builder — declared trigger kinds (ADR 0435)', () => {
     assert.match(prompts[0] ?? '', /Never use kind 'channel' or 'agent'/);
   });
 
-  it('scores a draft whose pass reads an agent step of the source as invalid', async () => {
+  it('accepts a draft whose pass reads an agent step of the source (ADR 0438)', async () => {
     const draft: WorkflowGraph = {
       ...validBaseGraph(),
       triggers: [{ id: 'after', kind: 'workflow', sourceWorkflows: ['invoice-intake'], pass: { answer: 'steps.draft.text' } }],
@@ -754,6 +754,7 @@ describe('builder — declared trigger kinds (ADR 0435)', () => {
       }],
     });
     const res = await agent.runTurn({ message: 'pass the answer on', graph: draft });
-    assert.deepEqual(res.validation.errors.map((e) => e.code), ['invalid_workflow_trigger']);
+    // The follow-up run inherits the source run's labels instead (ADR 0438 §4).
+    assert.deepEqual(res.validation.errors.map((e) => e.code), []);
   });
 });

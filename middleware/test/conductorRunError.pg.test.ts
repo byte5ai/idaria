@@ -73,6 +73,7 @@ describe('ConductorRunStore — stored failure cause (pg)', { skip: !pgAvailable
     const { version } = await workflowStore.createOrPublish({ slug, name: slug, graph: graph as never, enable: true });
     const claimedBy = randomUUID();
     const run = await runStore.create({
+      discretionLabels: { labels: [] },
       workflowVersionId: version.id,
       entryStepId: 's1',
       context: {},

@@ -74,6 +74,17 @@ export interface UserDataCounts {
   directSends?: number;
   /** ADR-0415 — the person's upload bindings and the audit rows about them. */
   turnUploads?: number;
+  /** ADR 0438 — workflow run and step rows whose discretion labels name the person as a reader. */
+  workflowLabels?: number;
+}
+
+/**
+ * ADR 0438 — the stored discretion labels of workflow runs and steps name
+ * readers by idaria user id: the purge removes the person from those lists.
+ */
+export interface WorkflowLabelReaderPurge {
+  readonly count: (idariaUserId: string) => Promise<number>;
+  readonly purge: (idariaUserId: string) => Promise<number>;
 }
 
 /**
@@ -103,6 +114,8 @@ export interface UserDataDeps {
   directSends?: DirectSendsPurge;
   /** ADR-0415 — see {@link TurnUploadsPurge}; also before the identity nodes go. */
   turnUploads?: TurnUploadsPurge;
+  /** ADR 0438 — see {@link WorkflowLabelReaderPurge}. */
+  workflowLabels?: WorkflowLabelReaderPurge;
 }
 
 /** Page size for walking a person's datasets. */
@@ -132,6 +145,7 @@ export async function countUserData(deps: UserDataDeps, idariaUserId: string): P
     ...(deps.turnUploads && deps.turnUploads !== 'unsupported'
       ? { turnUploads: await deps.turnUploads.count(idariaUserId) }
       : {}),
+    ...(deps.workflowLabels ? { workflowLabels: await deps.workflowLabels.count(idariaUserId) } : {}),
   };
 }
 
@@ -161,6 +175,9 @@ export async function purgeUserData(
   }
   if (deps.turnUploads && deps.turnUploads !== 'unsupported') {
     deleted.turnUploads = await deps.turnUploads.purge(idariaUserId);
+  }
+  if (deps.workflowLabels) {
+    deleted.workflowLabels = await deps.workflowLabels.purge(idariaUserId);
   }
   if (kg?.purgeUserIdentity) {
     deleted.identity = (await kg.purgeUserIdentity(idariaUserId)).deletedNodes;

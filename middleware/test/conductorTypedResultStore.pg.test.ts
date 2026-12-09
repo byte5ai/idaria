@@ -80,7 +80,7 @@ describe('ConductorRunStore — typed action results (pg)', { skip: !pgAvailable
     const graph = { entryStepId: 's1', steps: [{ id: 's1', kind: 'action', actionId: 'pleo_read' }], transitions: [] };
     const { workflow, version } = await workflowStore.createOrPublish({ slug, name: slug, graph: graph as never, enable: true });
     const claimedBy = randomUUID();
-    const run = await runStore.create({ workflowVersionId: version.id, entryStepId: 's1', context: {}, triggerKind: 'manual', claimedBy });
+    const run = await runStore.create({ workflowVersionId: version.id, entryStepId: 's1', context: {}, triggerKind: 'manual', claimedBy, discretionLabels: { labels: [] } });
     return { runId: run.id, workflowId: workflow.id, claimedBy };
   }
 
