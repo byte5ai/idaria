@@ -19,8 +19,8 @@ import { Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-import { ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator/src/registry/migrator.js';
+import { ConfigStore } from '@idaria/orchestrator/dist/registry/configStore.js';
+import { runMultiOrchestratorMigrations } from '@idaria/orchestrator/dist/registry/migrator.js';
 import {
   createExecutionAuthorizationService,
   type ExecutionAgent,
@@ -29,7 +29,7 @@ import { createExecutionGrantsService, createGrantVerificationService } from '..
 import { ExecutionScopeStore } from '../src/execution/scopeStore.js';
 import { SessionConversationStore } from '../src/execution/sessionConversationStore.js';
 import { createScopedSendService } from '../src/channels/scopedSendService.js';
-import { wrapFacilitatorAgent } from '../packages/harness-orchestrator/src/facilitatorAgent.js';
+import { wrapFacilitatorAgent } from '@idaria/orchestrator/dist/facilitatorAgent.js';
 import { admitModelCall } from '../packages/llm-provider-api/src/index.js';
 import { meterModelCalls } from '../packages/harness-usage-telemetry/src/index.js';
 import { AgentTurnBudget, AgentTurnHistory, createScopedAgentTurnService } from '../src/agents/agentTurnService.js';

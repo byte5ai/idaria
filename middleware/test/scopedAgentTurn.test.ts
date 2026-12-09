@@ -25,7 +25,7 @@ import { meterModelCalls as builtMeter } from '@idaria/usage-telemetry';
 
 import { admitModelCall, isModelCallNotCovered } from '../packages/llm-provider-api/src/index.js';
 import { meterModelCalls } from '../packages/harness-usage-telemetry/src/index.js';
-import { wrapFacilitatorAgent } from '../packages/harness-orchestrator/src/facilitatorAgent.js';
+import { wrapFacilitatorAgent } from '@idaria/orchestrator/dist/facilitatorAgent.js';
 import {
   AgentTurnBudget,
   AgentTurnHistory,

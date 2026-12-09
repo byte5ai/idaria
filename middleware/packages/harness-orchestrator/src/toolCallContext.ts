@@ -14,15 +14,23 @@
  * (`CliChatAgent.captureTurnContext`).
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { formatPrincipal, type ChatTurnInput } from '@idaria/channel-sdk';
 import type { NativeToolCallContext } from '@idaria/plugin-api';
 
 import { channelConversationId } from './channelConversationId.js';
 import { conversationPrincipal } from './conversationPrincipal.js';
-import { currentEngineTurn, processWideStore } from './facilitatorAgent.js';
+import { currentEngineTurn } from './facilitatorAgent.js';
 import { turnContext } from './turnContext.js';
 
-const toolCalls = processWideStore<NativeToolCallContext>('idaria.toolCallContext');
+/**
+ * #2602 — module-private: no key in the global symbol registry reaches it, so
+ * only this module's `runWithToolCallContext` sets what a handler is told
+ * about its call (and what `turnContext@1.toolCall()` reports on the
+ * subscription-CLI path).
+ */
+const toolCalls = new AsyncLocalStorage<NativeToolCallContext>();
 
 /** The context of the turn this code runs in, if it runs in one. */
 export function currentToolCallContext(): NativeToolCallContext | undefined {

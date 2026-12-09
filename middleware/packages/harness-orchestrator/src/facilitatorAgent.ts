@@ -46,10 +46,8 @@ export interface EngineTurnScope {
 }
 
 /**
- * One store per PROCESS, not per module instance. This package can be loaded
- * twice (the kernel imports the build, a bundled plugin may resolve another
- * copy); a scope entered through one copy must be visible through the other,
- * or an engine turn would be refused as a private request.
+ * Kept beside the module's other stores until every caller is module-private
+ * (#2662). New code does not use it.
  */
 export function processWideStore<T>(key: string): AsyncLocalStorage<T> {
   const registry = globalThis as unknown as Record<symbol, AsyncLocalStorage<T> | undefined>;
@@ -61,7 +59,13 @@ export function processWideStore<T>(key: string): AsyncLocalStorage<T> {
   return created;
 }
 
-const engineTurns = processWideStore<EngineTurnScope>('idaria.facilitator.engineTurn');
+/**
+ * #2602 — module-private: no key in the global symbol registry reaches it.
+ * The kernel loads this package once; a second copy (a plugin bundling its
+ * own) gets a store of its own and sees no engine turn, so its turns are
+ * refused as private requests (fail closed).
+ */
+const engineTurns = new AsyncLocalStorage<EngineTurnScope>();
 
 /**
  * Run `fn` as a turn of the facilitation engine. Kernel-only: the `agentTurn`

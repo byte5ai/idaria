@@ -24,25 +24,25 @@ import type {
   NativeToolCallContext,
 } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import { CliChatAgent } from '../packages/harness-orchestrator/src/cliChatAgent.js';
+import type { OrchestratorDeps } from '@idaria/orchestrator/dist/buildOrchestrator.js';
+import { CliChatAgent } from '@idaria/orchestrator/dist/cliChatAgent.js';
 import {
   currentEngineTurn,
   runAsEngineTurn,
   wrapFacilitatorAgent,
-} from '../packages/harness-orchestrator/src/facilitatorAgent.js';
-import { liveTurnStartOf, type LiveTurnOrigin } from '../packages/harness-orchestrator/src/liveTurns.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
-import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { getArchetype, registerArchetype } from '../packages/harness-orchestrator/src/registry/archetype.js';
+} from '@idaria/orchestrator/dist/facilitatorAgent.js';
+import { liveTurnStartOf, type LiveTurnOrigin } from '@idaria/orchestrator/dist/liveTurns.js';
+import { NativeToolRegistry } from '@idaria/orchestrator/dist/nativeToolRegistry.js';
+import { buildForAgent } from '@idaria/orchestrator/dist/registry/applyDiff.js';
+import type { AgentRow } from '@idaria/orchestrator/dist/registry/configStore.js';
+import { getArchetype, registerArchetype } from '@idaria/orchestrator/dist/registry/archetype.js';
 import {
   buildToolCallContext,
   currentToolCallContext,
   runWithToolCallContext,
-} from '../packages/harness-orchestrator/src/toolCallContext.js';
-import { ToolDispatchService } from '../packages/harness-orchestrator/src/toolDispatchService.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+} from '@idaria/orchestrator/dist/toolCallContext.js';
+import { ToolDispatchService } from '@idaria/orchestrator/dist/toolDispatchService.js';
+import { turnContext } from '@idaria/orchestrator/dist/turnContext.js';
 import {
   AgentTurnBudget,
   AgentTurnHistory,

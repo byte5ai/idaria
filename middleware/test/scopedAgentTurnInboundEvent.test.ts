@@ -17,7 +17,7 @@ import type { ExecutionAuthorizationService, ScopedAgentTurnRequest } from '@ida
 
 import { meterModelCalls } from '../packages/harness-usage-telemetry/src/index.js';
 import { admitModelCall } from '../packages/llm-provider-api/src/index.js';
-import { wrapFacilitatorAgent } from '../packages/harness-orchestrator/src/facilitatorAgent.js';
+import { wrapFacilitatorAgent } from '@idaria/orchestrator/dist/facilitatorAgent.js';
 import { AgentTurnBudget, AgentTurnHistory, createScopedAgentTurnService } from '../src/agents/agentTurnService.js';
 import { ConversationMessageHub, type ProcessAccess } from '../src/channels/conversationMessages/hub.js';
 import { createProcessConversationMessagesService } from '../src/channels/conversationMessages/service.js';
