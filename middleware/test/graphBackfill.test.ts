@@ -6,7 +6,7 @@ import { SessionLogger } from '@idaria/orchestrator';
 import { backfillGraph } from '@idaria/orchestrator-extras';
 
 describe('backfillGraph', () => {
-  it('rebuilds a graph identical in shape to live ingest', async () => {
+  it('restores the session and its turns, tail-only and without entities (#2724)', async () => {
     // 1. Create an "original" session by logging through the real pipeline.
     const store = new InMemoryMemoryStore();
     const liveGraph = new InMemoryKnowledgeGraph();
@@ -19,7 +19,7 @@ describe('backfillGraph', () => {
       toolCalls: 2,
       iterations: 1,
       entityRefs: [
-        { system: 'odoo', model: 'hr.employee', id: 42, displayName: 'Anna', op: 'read' },
+        { system: 'odoo', model: 'hr.employee', id: 42, displayName: 'Employee 42', op: 'read' },
       ],
     });
     await logger.log({
@@ -41,18 +41,22 @@ describe('backfillGraph', () => {
     assert.equal(result.turns, 2);
     assert.equal(result.skippedFiles.length, 0);
 
-    // 3. The restored graph should match the live one on the node/edge
-    //    counts that matter — same session, same turns, same entities.
-    const liveStats = await liveGraph.stats();
-    const restoredStats = await restored.stats();
-    assert.deepEqual(restoredStats.byNodeType, liveStats.byNodeType);
-    assert.deepEqual(restoredStats.byEdgeType, liveStats.byEdgeType);
-
+    // 3. Same session, same turns in order; the turns are continuity only:
+    //    tail-only, unprotected, no entity anchors.
     const view = await restored.getSession('backfill');
     assert.ok(view);
-    assert.equal(view.turns.length, 2);
-    assert.equal(view.turns[0]?.entities[0]?.props['displayName'], 'Anna');
-    assert.equal(view.turns[1]?.entities[0]?.props['displayName'], 'Wiki');
+    assert.deepEqual(
+      view.turns.map((t) => t.turn.props['userMessage']),
+      ['Q1', 'Q2'],
+    );
+    for (const { turn, entities } of view.turns) {
+      assert.equal(turn.props['tailOnly'], true);
+      assert.equal(turn.props['unprotected'], true);
+      assert.equal(entities.length, 0);
+    }
+    const restoredStats = await restored.stats();
+    assert.equal(restoredStats.byNodeType['Turn'], 2);
+    assert.equal(restoredStats.byNodeType['OdooEntity'] ?? 0, 0);
   });
 
   it('returns an empty result when no sessions directory exists', async () => {
@@ -108,23 +112,24 @@ describe('backfillGraph keeps tail-only turns tail-only (#2612)', () => {
     assert.equal(markdown.split('<!-- tail-only -->').length - 1, 2);
   });
 
-  it('a replayed tail-only turn stays out of cross-session recall; a remembered one is found', async () => {
+  it('no replayed turn reaches cross-session recall, marked or not (#2724)', async () => {
     const { restored } = await loggedAndReplayed();
     const hits = async (query: string) =>
       (await restored.searchTurns({ query, excludeScope: 'conv-b', limit: 5 })).length;
-    assert.equal(await hits('zebra'), 1, 'a remembered turn is still recalled');
+    assert.equal(await hits('zebra'), 0, 'a restored remembered turn is not recalled either');
     assert.equal(await hits('walrus'), 0, 'a switch-off turn is not recalled after the backfill');
     assert.equal(await hits('narwhal'), 0, 'a scoped turn is not recalled after the backfill');
   });
 
-  it('the conversation keeps all three turns as its tail, with no entity of a tail-only turn', async () => {
+  it('the conversation keeps all three turns as its tail, all tail-only, with no entity', async () => {
     const { restored } = await loggedAndReplayed();
     const view = await restored.getSession('conv-a');
     assert.ok(view);
     assert.equal(view.turns.length, 3);
-    assert.equal(view.turns[0]?.entities.length, 1);
-    assert.equal(view.turns[1]?.entities.length, 0);
-    assert.equal(view.turns[1]?.turn.props['tailOnly'], true);
+    for (const { turn, entities } of view.turns) {
+      assert.equal(turn.props['tailOnly'], true);
+      assert.equal(entities.length, 0);
+    }
   });
 });
 
@@ -213,3 +218,108 @@ for (const agentSlug of [undefined, 'default'] as const) {
     });
   });
 }
+
+// #2724 — a restored turn has no known origin (no owners, no user, no
+// provenance), so no recall that runs without a viewer filter may pick it up.
+// A turn the graph already held is left exactly as stored and stays
+// recallable.
+describe('backfillGraph keeps restored turns out of recall (#2724)', () => {
+  async function storedAndRestored(): Promise<InMemoryKnowledgeGraph> {
+    const store = new InMemoryMemoryStore();
+    const graph = new InMemoryKnowledgeGraph();
+    // A live turn of the default agent, still in the graph.
+    const live = new SessionLogger(store, graph, undefined, 'default');
+    await live.log({
+      scope: 'conv-kept',
+      userMessage: 'kept question',
+      assistantAnswer: 'the ibis budget is approved',
+      entityRefs: [{ system: 'odoo', model: 'res.partner', id: 5, displayName: 'Partner 5', op: 'read' }],
+    });
+    // A conversation only the transcript still holds.
+    const lost = new SessionLogger(store, new InMemoryKnowledgeGraph());
+    await lost.log({
+      scope: 'conv-gone',
+      userMessage: 'gone question',
+      assistantAnswer: 'the quokka contract is signed',
+      entityRefs: [{ system: 'odoo', model: 'res.partner', id: 6, displayName: 'Partner 6', op: 'read' }],
+    });
+    const result = await backfillGraph(store, graph);
+    assert.equal(result.turns, 1);
+    assert.equal(result.existingTurns, 1);
+    return graph;
+  }
+
+  it('a turn search without a viewer filter finds no restored turn', async () => {
+    const graph = await storedAndRestored();
+    const search = async (query: string, agentScopePrefix?: string) =>
+      (await graph.searchTurns({ query, limit: 10, ...(agentScopePrefix ? { agentScopePrefix } : {}) }))
+        .map((h) => h.scope);
+    assert.deepEqual(await search('quokka'), [], 'no recall of any scope');
+    assert.deepEqual(await search('quokka', 'default::'), [], 'not the default agent, which owns bare scopes');
+    const semantic = await graph.searchTurnsByEmbedding({
+      queryEmbedding: [1, 0, 0],
+      ftsQuery: 'quokka',
+      limit: 10,
+    });
+    assert.deepEqual(semantic, []);
+    const anchored = await graph.findEntityCapturedTurns({ terms: ['Partner 6', 'quokka'] });
+    assert.deepEqual(anchored.flatMap((h) => h.turns), []);
+  });
+
+  it('a stored turn stays as it was and stays recallable', async () => {
+    const graph = await storedAndRestored();
+    const view = await graph.getSession('default::conv-kept');
+    assert.equal(view?.turns.length, 1);
+    assert.notEqual(view?.turns[0]?.turn.props['tailOnly'], true);
+    assert.equal(view?.turns[0]?.entities.length, 1);
+    const hits = await graph.searchTurns({ query: 'ibis', limit: 10 });
+    assert.deepEqual(hits.map((h) => h.scope), ['default::conv-kept']);
+  });
+});
+
+// #2724 — the backfill's viewer-less read (allow-listed in
+// eslint/viewerlessGraphReads.mjs) may read turn ids only. Every other field
+// of a stored turn throws here.
+describe('backfillGraph reads stored turns by id only (#2724)', () => {
+  it('touches no field of a stored turn but its id', async () => {
+    const store = new InMemoryMemoryStore();
+    const graph = new InMemoryKnowledgeGraph();
+    await new SessionLogger(store, graph, undefined, 'default').log({
+      scope: 'conv-ids',
+      userMessage: 'ids question',
+      assistantAnswer: 'ids answer',
+    });
+    const touched: string[] = [];
+    const idsOnly = <T extends object>(value: T, path: string, allowed: ReadonlySet<string>): T =>
+      new Proxy(value, {
+        get(target, key, receiver) {
+          if (typeof key === 'string' && !allowed.has(key)) {
+            touched.push(`${path}.${key}`);
+            throw new Error(`backfill read ${path}.${key}`);
+          }
+          return Reflect.get(target, key, receiver) as unknown;
+        },
+      });
+    const guarded = new Proxy(graph, {
+      get(target, key, receiver) {
+        if (key === 'getSession') {
+          return async (scope: string) => {
+            const view = await target.getSession(scope);
+            if (!view) return view;
+            return {
+              ...view,
+              turns: view.turns.map((t) =>
+                idsOnly({ turn: idsOnly(t.turn, 'turn', new Set(['id'])) }, 'entry', new Set(['turn'])),
+              ),
+            };
+          };
+        }
+        const member = Reflect.get(target, key, receiver) as unknown;
+        return typeof member === 'function' ? (member as (...a: unknown[]) => unknown).bind(target) : member;
+      },
+    });
+    const result = await backfillGraph(store, guarded);
+    assert.deepEqual(touched, []);
+    assert.equal(result.existingTurns, 1);
+  });
+});
