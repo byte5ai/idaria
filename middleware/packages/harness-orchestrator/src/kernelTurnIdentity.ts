@@ -16,6 +16,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { currentActingAgent, currentActingIdentity } from './actingAgent.js';
+import { isUnattendedWork } from './unattendedWork.js';
 import {
   TURN_IDENTITY_FIELDS,
   agentTurnGraphRead,
@@ -83,12 +84,15 @@ export function kernelTurnRecord(): AgentTurnRecord | undefined {
 }
 
 /**
- * #2578 / ADR-0427 — nobody is there to answer in the work in progress
- * (ADR-0206). The kernel's identity decides; the turn scope may add the mark,
- * never lift it (ADR-0409 rule 3).
+ * #2578 / #2603 / ADR-0427 — nobody is there to answer in the work in
+ * progress (ADR-0206). Answered from the kernel's record only: the identity
+ * of the agent turn the kernel opened, and the unattended work a kernel entry
+ * point (routine, trigger, Conductor step, engine turn without an inbound
+ * event) is running. The turn scope is not read: a plugin can run code
+ * under a scope of its own making.
  */
 export function kernelTurnUnattended(): boolean {
-  return kernelTurnIdentity()?.mcpUnattended === true || turnContext.current()?.mcpUnattended === true;
+  return kernelTurnIdentity()?.mcpUnattended === true || isUnattendedWork();
 }
 
 /** #2551 — what a graph read in the work in progress may see, as the kernel decided it. */
@@ -149,7 +153,7 @@ export function turnIdentityOf(
     ...(scope?.resolvedIdariaUserId ? { resolvedIdariaUserId: scope.resolvedIdariaUserId } : {}),
     ...(scope?.accountUserId ? { accountUserId: scope.accountUserId } : {}),
     ...(scope?.mcpUserKey ? { mcpUserKey: scope.mcpUserKey } : {}),
-    ...(scope?.mcpUnattended === true ? { mcpUnattended: true } : {}),
+    ...(scope?.mcpUnattended === true || isUnattendedWork() ? { mcpUnattended: true } : {}),
   };
 }
 
@@ -186,7 +190,7 @@ export function scopeWithIdentity(
  * plugin starts from an unattended run stays unattended.
  */
 export function scopeWithoutIdentity(base: TurnContextValue | undefined): TurnContextValue | undefined {
-  const unattended = kernelTurnIdentity()?.mcpUnattended === true;
+  const unattended = kernelTurnUnattended();
   if (base === undefined) {
     return unattended ? { turnId: '', turnDate: today(), mcpUnattended: true } : undefined;
   }

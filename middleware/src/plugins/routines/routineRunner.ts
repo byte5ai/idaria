@@ -17,6 +17,7 @@ import {
   turnFailureDetail,
   webAccountOrigin,
   type CallAudience,
+  runAsUnattendedWork,
 } from '@idaria/orchestrator';
 
 import { redactRunErrorMessage } from '../../conductor/runError.js';
@@ -1274,10 +1275,13 @@ export class RoutineRunner {
       // templated branch, which does open one, would behave differently for the
       // same routine. Same routine, same owner, two identities, decided by
       // whether an output template happens to be configured.
+      // #2603 — a routine run is unattended work on the kernel's record too.
       const plain = await routineTurnContext.outside(() =>
-        turnContext.run(
-          { ...routineTurnScope(routine), abortSignal: signal },
-          () => runAgentTurn(orchestrator, input(routine.prompt), routine),
+        runAsUnattendedWork(() =>
+          turnContext.run(
+            { ...routineTurnScope(routine), abortSignal: signal },
+            () => runAgentTurn(orchestrator, input(routine.prompt), routine),
+          ),
         ),
       );
       if (plain.result.degraded === true) return plain;
@@ -1300,7 +1304,7 @@ export class RoutineRunner {
     const llmTurn = await routineTurnContext.outside(() => routineTurnContext.withRawToolResults(
       rawToolResults,
       () =>
-        turnContext.run(
+        runAsUnattendedWork(() => turnContext.run(
           {
             // Placeholder turnId/turnDate — `orchestrator.runTurn`
             // builds its own child scope; it inherits our
@@ -1311,7 +1315,7 @@ export class RoutineRunner {
             abortSignal: signal,
           },
           () => runAgentTurn(orchestrator, input(augmentedPrompt), routine),
-        ),
+        )),
     ));
 
     // ADR-0404 — a degraded turn has no slots to fill: its notice goes out

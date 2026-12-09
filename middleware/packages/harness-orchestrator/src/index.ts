@@ -971,6 +971,8 @@ export {
   resetConductorOnlyLogFold,
 } from './conductorOnlyGate.js';
 export type { ConductorOnlyLogSink, ConductorOnlyRefusal, ConductorOnlyRoute } from './conductorOnlyGate.js';
+// #2603 — unattended work as the kernel's entry points state it.
+export { isUnattendedWork, runAsUnattendedWork, runGeneratorAsUnattendedWork } from './unattendedWork.js';
 // #2507 / ADR-0409 — the identity the kernel established for the work in progress.
 export {
   kernelTurnIdentity,

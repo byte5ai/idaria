@@ -9,6 +9,7 @@ import {
   type LiveTurnOrigin,
   type OrchestratorRegistry,
   type ReaderIdentity,
+  runAsUnattendedWork,
 } from '@idaria/orchestrator';
 import {
   addressedBotKey,
@@ -478,7 +479,10 @@ export class RealStepEffects implements StepEffects {
  */
 export function runUnattendedStep<T>(fn: () => Promise<T>): Promise<T> {
   const open = turnContext.current();
-  return turnContext.run({ ...(open ?? { turnId: '', turnDate: today() }), mcpUnattended: true }, fn);
+  // #2603 — the kernel's record carries the mark too (`turnContext@1.isUnattended`).
+  return runAsUnattendedWork(() =>
+    turnContext.run({ ...(open ?? { turnId: '', turnDate: today() }), mcpUnattended: true }, fn),
+  );
 }
 
 export function stepTurnOrigin(meta: StepMeta, isDiscussion: boolean): LiveTurnOrigin {

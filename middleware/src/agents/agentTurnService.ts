@@ -36,6 +36,7 @@ import {
   turnFailureDetail,
   turnIncompleteMarker,
   type OrchestratorRegistry,
+  runAsUnattendedWork,
 } from '@idaria/orchestrator';
 import type {
   ExecutionAuthorizationService,
@@ -250,7 +251,10 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
         },
       };
       try {
-        const answer = await runAsEngineTurn(
+        // #2603 — an engine turn without an inbound event (a timer, a phase
+        // change) has nobody to answer: unattended work on the kernel's record.
+        const asEngineTurn = inbound ? <T>(fn: () => T): T => fn() : runAsUnattendedWork;
+        const answer = await asEngineTurn(() => runAsEngineTurn(
           {
             pluginId,
             toolContext: {
@@ -284,7 +288,7 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
               run,
             );
           },
-        );
+        ));
         // ADR-0404 — a tool committed and a later step threw: the notice is
         // no answer for the engine to post or keep in its history. Failed,
         // with tool ids and the reference; the engine must not repeat it.

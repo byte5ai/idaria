@@ -33,6 +33,7 @@ import {
   violationSummary,
   type FieldRightSources,
   type Readers,
+  runAsUnattendedWork,
 } from '@idaria/orchestrator';
 
 import { redactRunErrorMessage } from '../conductor/runError.js';
@@ -55,7 +56,8 @@ import type { Trigger } from './types.js';
  */
 function runUnattended<T>(trigger: Trigger, work: () => Promise<T>): Promise<T> {
   return runWithCallAudience(triggerAudience(trigger), () =>
-    turnContext.run({ turnId: '', turnDate: today(), mcpUnattended: true }, work),
+    // #2603 — unattended work on the kernel's record, not only in the scope.
+    runAsUnattendedWork(() => turnContext.run({ turnId: '', turnDate: today(), mcpUnattended: true }, work)),
   );
 }
 

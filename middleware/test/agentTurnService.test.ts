@@ -31,6 +31,7 @@ import {
   runAsEngineTurn,
   wrapFacilitatorAgent,
 } from '@idaria/orchestrator/dist/facilitatorAgent.js';
+import { isUnattendedWork } from '@idaria/orchestrator/dist/unattendedWork.js';
 import { liveTurnStartOf, type LiveTurnOrigin } from '@idaria/orchestrator/dist/liveTurns.js';
 import { NativeToolRegistry } from '@idaria/orchestrator/dist/nativeToolRegistry.js';
 import { buildForAgent } from '@idaria/orchestrator/dist/registry/applyDiff.js';
@@ -203,6 +204,7 @@ describe('agentTurn service', () => {
     origin: LiveTurnOrigin | undefined;
     engine: ReturnType<typeof currentEngineTurn>;
     toolCall: NativeToolCallContext;
+    unattended: boolean;
   }
 
   async function setup(
@@ -229,6 +231,7 @@ describe('agentTurn service', () => {
           origin: liveTurnStartOf('mara', input).origin,
           engine: currentEngineTurn(),
           toolCall: buildToolCallContext('mara', input),
+          unattended: isUnattendedWork(),
         });
         return typeof nextAnswer === 'string'
           ? Promise.resolve({ text: nextAnswer, ...(nextDisclosure ? { aiDisclosure: nextDisclosure } : {}) })
@@ -300,6 +303,13 @@ describe('agentTurn service', () => {
     assert.deepEqual(seen[1]!.input.priorTurns, [
       { userMessage: request.input, assistantAnswer: 'Recorded for you: A > C > B.' },
     ]);
+  });
+
+  it('an engine turn without an inbound event is unattended work, one with an event is not (#2603)', async () => {
+    const { service, request, seen } = await setup();
+    assert.equal((await service.runTurn(request)).outcome, 'completed');
+    assert.equal((await service.runTurn({ ...request, inboundEventId: undefined, input: 'Timer.' })).outcome, 'completed');
+    assert.deepEqual(seen.map((s) => s.unattended), [false, true]);
   });
 
   it('states the facilitation process as the origin of its listed turn (ADR 0376)', async () => {
