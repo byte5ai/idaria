@@ -76,6 +76,7 @@ describe('ConductorAwaitStore — open notice (pg, #2569)', { skip: !pgAvailable
     const graph = { entryStepId: 's1', steps: [{ id: 's1', kind: 'action', actionId: 'noop' }], transitions: [] };
     const { version } = await workflowStore.createOrPublish({ slug, name: slug, graph: graph as never, enable: true });
     const run = await runStore.create({
+      discretionLabels: { labels: [] },
       workflowVersionId: version.id,
       entryStepId: 's1',
       context: {},

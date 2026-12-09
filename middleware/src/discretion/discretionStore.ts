@@ -239,8 +239,12 @@ export class DiscretionStore implements DiscretionPort {
     if (!pool) return;
     pool
       .query(
-        `INSERT INTO discretion_flow_audit (turn_id, agent_slug, egress, target, allowed, labels, violations)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        // ADR 0438 — a run's decision names the run and the step (conductor migration 0021).
+        entry.runId !== undefined
+          ? `INSERT INTO discretion_flow_audit (turn_id, agent_slug, egress, target, allowed, labels, violations, run_id, step_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
+          : `INSERT INTO discretion_flow_audit (turn_id, agent_slug, egress, target, allowed, labels, violations)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)`,
         [
           entry.turnId ?? null,
           entry.agentSlug ?? null,
@@ -249,6 +253,7 @@ export class DiscretionStore implements DiscretionPort {
           entry.allowed,
           entry.labels,
           entry.violations,
+          ...(entry.runId !== undefined ? [entry.runId, entry.stepId ?? null] : []),
         ],
       )
       .catch((err: unknown) => this.log(`[discretion] audit insert failed: ${String(err)}`));

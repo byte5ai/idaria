@@ -59,11 +59,11 @@ describe('publish — declared trigger kinds (ADR 0435)', () => {
     assert.match(eph.errors[0]!.message, /ephemeral/);
   });
 
-  it('refuses a pass path into an agent step of the source, accepts one into an action step', async () => {
+  it('accepts a pass path into an agent step of the source (ADR 0438) and into an action step', async () => {
     const lib = [{ slug: 'invoice-intake', graph: graph() }];
+    // The follow-up run inherits the source run's label set instead (ADR 0438 §4).
     const agent = await check(graph({ ...follows('invoice-intake'), pass: { answer: 'steps.draft.text' } }), lib);
-    assert.deepEqual(agent.errors.map((e) => e.code), ['invalid_workflow_trigger']);
-    assert.match(agent.errors[0]!.message, /output of an agent step of 'invoice-intake'/);
+    assert.equal(agent.ok, true);
     const action = await check(graph({ ...follows('invoice-intake'), pass: { batchId: 'steps.read.data.batchId' } }), lib);
     assert.equal(action.ok, true);
   });
