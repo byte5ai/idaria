@@ -26,8 +26,20 @@ export interface InternalErrorAnswer {
   readonly extra?: Readonly<Record<string, unknown>>;
 }
 
+/**
+ * The log line for `err`: its name, a driver code when there is one (a pg
+ * SQLSTATE such as `40P01`), and its message. Deliberately not a pg error's
+ * `detail` or `where`, which can quote row values.
+ */
+export function describeInternalError(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+  const code = (err as { code?: unknown }).code;
+  const withCode = typeof code === 'string' && code.length > 0 ? `${err.name}(${code})` : err.name;
+  return `${withCode}: ${err.message}`;
+}
+
 /** Log `err` under `logTag` and answer `answer` without the error's text. */
 export function answerInternalError(res: Response, answer: InternalErrorAnswer, err: unknown, logTag: string): void {
-  console.error(`[${logTag}] ${answer.code}:`, err instanceof Error ? err.message : String(err));
+  console.error(`[${logTag}] ${answer.code}: ${describeInternalError(err)}`);
   res.status(500).json({ ...answer.extra, code: answer.code, message: answer.text });
 }

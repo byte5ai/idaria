@@ -522,7 +522,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
           return;
         }
         if (answerConfigChangeRefused(res, err)) return;
-        answerInternalError(res, { code: 'runtime.update_failed', text: CHANGE_FAILED_TEXT }, err, `runtime ${id}`);
+        answerInternalError(res, { code: 'runtime.update_failed', text: CHANGE_FAILED_TEXT }, err, `runtime ${JSON.stringify(id)}`);
       }
     },
   );
@@ -767,7 +767,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
         res.json({ id, audit_mode: mode });
       } catch (err) {
         if (answerConfigChangeRefused(res, err)) return;
-        answerInternalError(res, { code: 'runtime.update_failed', text: CHANGE_FAILED_TEXT }, err, `runtime ${id}`);
+        answerInternalError(res, { code: 'runtime.update_failed', text: CHANGE_FAILED_TEXT }, err, `runtime ${JSON.stringify(id)}`);
       }
     },
   );
@@ -823,7 +823,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
           config_values: configValues,
         });
       } catch (err) {
-        answerInternalError(res, { code: 'runtime.vault_read_failed', text: READ_FAILED_TEXT }, err, `runtime ${id}`);
+        answerInternalError(res, { code: 'runtime.vault_read_failed', text: READ_FAILED_TEXT }, err, `runtime ${JSON.stringify(id)}`);
       }
     },
   );
@@ -1076,10 +1076,13 @@ const JSON_FILE_ERROR_CODES: Record<JsonFileFailureCode, string> = {
 /**
  * #2727 — the audit or a vault write after the config write failed; the
  * config was restored. Neutral text; the cause is in the server log.
+ * `vaultTouched`: a vault write or delete had started, so part of the change
+ * may be kept (a vault applies a batch in memory before it persists it, and
+ * a delete after a `setMany` keeps the new secrets).
  */
 class SetupValuesWriteError extends Error {
-  constructor() {
-    super(WRITE_FAILED_TEXT);
+  constructor(readonly vaultTouched: boolean) {
+    super(vaultTouched ? CHANGE_FAILED_TEXT : WRITE_FAILED_TEXT);
     this.name = 'SetupValuesWriteError';
   }
 }
@@ -1376,12 +1379,14 @@ async function applySetupValues(
     // the new secrets; a config change by another request between the write
     // above and the restore below is overwritten by the restore.
     let configAudited = false;
+    let vaultTouched = false;
     try {
       if (writtenConfig) {
         await auditPluginConfigChange(deps, req, id, installed.config ?? {}, writtenConfig);
         configAudited = true;
       }
       if (Object.keys(vaultSet).length > 0) {
+        vaultTouched = true;
         await vault.setMany(id, vaultSet);
         await recordOperatorAudit(deps.audit, req, {
           action: 'plugin.secret_change',
@@ -1390,6 +1395,7 @@ async function applySetupValues(
         });
       }
       for (const key of vaultDelete) {
+        vaultTouched = true;
         await vault.deleteKey(id, key);
         if (storedVaultKeys.has(key)) {
           await recordOperatorAudit(deps.audit, req, {
@@ -1413,7 +1419,7 @@ async function applySetupValues(
           );
         }
       }
-      throw new SetupValuesWriteError();
+      throw new SetupValuesWriteError(vaultTouched);
     }
     // #1076 — same dependent rebuild as PATCH /installed/:id/config.
     // #2240 / ADR-0215 — a provider key written to the kernel scope (the
@@ -1448,11 +1454,12 @@ async function applySetupValues(
     }
     if (answerConfigChangeRefused(res, err)) return;
     if (err instanceof SetupValuesWriteError) {
-      // Logged where it was thrown; the config was restored, nothing was kept.
-      res.status(500).json({ code: 'runtime.vault_write_failed', message: WRITE_FAILED_TEXT });
+      // Logged where it was thrown. The config was restored; the text says
+      // whether a vault write had started (see SetupValuesWriteError).
+      res.status(500).json({ code: 'runtime.vault_write_failed', message: err.message });
       return;
     }
-    answerInternalError(res, { code: 'runtime.vault_write_failed', text: CHANGE_FAILED_TEXT }, err, `runtime ${id}`);
+    answerInternalError(res, { code: 'runtime.vault_write_failed', text: CHANGE_FAILED_TEXT }, err, `runtime ${JSON.stringify(id)}`);
   }
 }
 

@@ -1076,7 +1076,7 @@ async function commitGrantsExclusively(
       });
       return null;
     }
-    answerInternalError(res, { code: 'runtime.update_failed', text: CHANGE_FAILED_TEXT }, err, `runtime-grants ${id}`);
+    answerInternalError(res, { code: 'runtime.update_failed', text: CHANGE_FAILED_TEXT }, err, `runtime-grants ${JSON.stringify(id)}`);
     return null;
   }
 

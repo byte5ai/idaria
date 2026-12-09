@@ -12,7 +12,7 @@ import type {
   PluginCatalogEntry,
 } from '../src/plugins/manifestLoader.js';
 import { InMemorySecretVault } from '../src/secrets/vault.js';
-import { CHANGE_FAILED_TEXT, READ_FAILED_TEXT, WRITE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
+import { CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
 
 /**
  * Theme D: post-install credential editing via
@@ -734,9 +734,35 @@ describe('#2727 · a refused config change leaves the vault as it was', () => {
     assert.equal(res.status, 500);
     const answer = (await res.json()) as { code: string; message: string };
     assert.equal(answer.code, 'runtime.vault_write_failed');
-    assert.equal(answer.message, WRITE_FAILED_TEXT);
+    // the vault write had started: a vault applies a batch before it persists it
+    assert.equal(answer.message, CHANGE_FAILED_TEXT);
     assert.doesNotMatch(answer.message, /vault locked/);
     assert.equal(h.registry.get('de.byte5.agent.test')?.config?.['base_url'], 'https://a.example');
+  });
+
+  // #2734 — a delete that fails after setMany keeps the new secret: the
+  // answer must not say nothing was saved.
+  it('a vault delete failing after the set answers that part may be saved', async () => {
+    h = await makeHarness({
+      setupFields: [
+        { key: 'api_key', type: 'secret' },
+        { key: 'old_key', type: 'secret' },
+      ],
+    });
+    await h.vault.setMany('de.byte5.agent.test', { old_key: 'o1' });
+    h.vault.deleteKey = () => Promise.reject(new Error('internal-detail: vault file locked'));
+    const res = await fetch(`${h.baseUrl}/api/v1/admin/runtime/installed/de.byte5.agent.test/secrets`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ set: { api_key: 'k1' }, delete: ['old_key'] }),
+    });
+    assert.equal(res.status, 500);
+    const text = await res.text();
+    assert.doesNotMatch(text, /internal-detail/);
+    const answer = JSON.parse(text) as { code: string; message: string };
+    assert.equal(answer.code, 'runtime.vault_write_failed');
+    assert.equal(answer.message, CHANGE_FAILED_TEXT);
+    assert.deepEqual((await h.vault.listKeys('de.byte5.agent.test')).sort(), ['api_key', 'old_key']);
   });
 
   // #2730 — an error after the setup write (here: reading the key names
