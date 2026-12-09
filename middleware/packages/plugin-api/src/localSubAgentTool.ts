@@ -1,8 +1,8 @@
 /**
  * Sub-agent tool surface, shared between the kernel-side `LocalSubAgent`
  * runner (which consumes a list of tools) and any plugin that wants to
- * register a tool with that runner. The `harness-verifier` plugin's
- * `createGraphLookupTool` factory is the first plugin-side producer.
+ * register a tool with that runner. integration-odoo's `query_graph`
+ * factory (`createGraphLookupTool`) is a plugin-side producer.
  *
  * The `input_schema` shape mirrors what Anthropic's `messages.create({
  * tools })` expects — duplicated here instead of importing the SDK type

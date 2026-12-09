@@ -53,7 +53,7 @@ import { personalFieldsWithheld } from './discretion/fieldRights.js';
 
 // `LocalSubAgentTool` and `LocalSubAgentToolSpec` were inlined here
 // pre-S+9.3. They have moved to `@idaria/plugin-api` so plugin-side
-// tool factories (e.g. `createGraphLookupTool` in `@idaria/verifier`)
+// tool factories (e.g. the `query_graph` factory in integration-odoo)
 // can produce values of those shapes without reaching back into kernel
 // source. Re-exported for kernel-internal consumers that previously
 // imported from `./localSubAgent.js`.
