@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-08
 - **Deciders:** Owner (Marcel Wege): labels for runs get a record of their own (decided with

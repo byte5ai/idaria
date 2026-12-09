@@ -422,7 +422,7 @@ that date.
 | 0435 | [A workflow can start when another workflow's run ends; `channel` and `agent` are no declared trigger kinds](0435-a-workflow-can-start-when-another-workflows-run-ends.md) | Accepted | 2026-12-08 |
 | 0436 | [Plugin memory files keep the labels of their turn; outside a turn only a bundled module reads a labelled file](0436-plugin-memory-files-keep-turn-labels-outside-a-turn-only-bundled-modules-read-them.md) | Accepted | 2026-12-08 |
 | 0437 | [`main` lands without "up to date" via REST squash merge; the merge queue is off](0437-main-lands-without-up-to-date-via-rest-squash-merge.md) | Accepted | 2026-12-08 |
-| 0438 | [A conductor run carries a discretion label set](0438-a-conductor-run-carries-a-discretion-label-set.md) | Proposed | 2026-12-08 |
+| 0438 | [A conductor run carries a discretion label set](0438-a-conductor-run-carries-a-discretion-label-set.md) | Accepted | 2026-12-08 |
 | 0439 | [The verifier reads scoped data on behalf of the checked turn](0439-the-verifier-reads-scoped-data-on-behalf-of-the-checked-turn.md) | Accepted | 2026-12-08 |
 
 ### The agent model (0012–0022)
