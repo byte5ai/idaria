@@ -66,7 +66,6 @@ function parseTurnBlock(day: string, block: string): ParsedTurn | undefined {
   // the end of the block — whichever comes first.
   const cutIndex = earliestIndex(rest, [
     '\n*Telemetrie:',
-    `\n${TRANSCRIPT_TAIL_ONLY_MARK}`,
     '\n<!-- entities:',
   ]);
   const assistantAnswer = (cutIndex === -1 ? rest : rest.slice(0, cutIndex)).trim();
@@ -75,10 +74,10 @@ function parseTurnBlock(day: string, block: string): ParsedTurn | undefined {
   const toolCalls = telemetry && telemetry[1] !== '?' ? Number(telemetry[1]) : undefined;
   const iterations = telemetry && telemetry[2] !== '?' ? Number(telemetry[2]) : undefined;
 
-  // A mark line anywhere after the answer's start counts; an answer that
-  // itself holds the mark line is cut there and read tail-only (the safe side).
-  const afterAnswer = cutIndex === -1 ? '' : rest.slice(cutIndex);
-  const tailOnly = afterAnswer.split('\n').some((line) => line.trim() === TRANSCRIPT_TAIL_ONLY_MARK);
+  // #2612 — the mark sits between the heading and the user message, the part
+  // of a block a `---` inside the answer cannot split off.
+  const head = block.slice(headingMatch.index, block.indexOf('\n**User:**\n\n'));
+  const tailOnly = head.split('\n').some((line) => line.trim() === TRANSCRIPT_TAIL_ONLY_MARK);
   const entityRefs = tailOnly ? [] : extractEntityRefs(block);
 
   return {

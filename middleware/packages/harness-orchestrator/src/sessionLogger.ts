@@ -532,9 +532,11 @@ function renderTurn(args: {
       ? `\n<!-- entities: ${JSON.stringify(args.entityRefs.map(serialiseRef))} -->\n`
       : '';
   // #2612 — read back by `parseSessionTranscript` (orchestrator-extras).
-  const tailOnlyComment = args.tailOnly === true ? `\n${TAIL_ONLY_MARK}\n` : '';
+  // Right under the heading, before the answer: the parser splits blocks on
+  // `---`, which an answer may contain; the heading's fragment always keeps it.
   return [
     `### ${args.time}Z`,
+    ...(args.tailOnly === true ? [TAIL_ONLY_MARK] : []),
     '',
     `**${speakerLabel(args.speaker, args.source)}:**`,
     '',
@@ -544,7 +546,6 @@ function renderTurn(args: {
     '',
     args.assistantAnswer,
     telemetry,
-    tailOnlyComment,
     entitiesComment,
     '',
     '---',

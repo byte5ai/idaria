@@ -12924,7 +12924,9 @@ Tests: `test/fastLaneIdentityGuard.test.ts`, `test/dataPlanBoundaries.test.ts`,
   (`src/platform/planStepEvidence.ts`, Reader = `configStore.readAutoMemory`), Plan-Runner und
   plugin-api unverändert. Das Transkript markiert tail-only Turns mit `<!-- tail-only -->`
   (`SessionLogger`, auch ADR-0424-Scoped-Turns); `BACKFILL_AT_STARTUP` spielt sie tail-only
-  ohne Entities zurück. Ältere Transkripte haben keine Marke.
+  ohne Entities zurück. Die Marke steht direkt unter der Überschrift des Blocks (ein `---` in der
+  Antwort trennt sie nicht ab). Ältere Transkripte haben keine Marke; ein Backfill macht ihre
+  tail-only Turns wieder abrufbar.
 
 ## Canvas: generische Zeilendetails (`canvas.detail-tool`, 2026-11-03)
 

@@ -84,7 +84,7 @@ describe('backfillGraph keeps tail-only turns tail-only (#2612)', () => {
     await logger.log({
       scope: 'conv-a',
       userMessage: 'private question',
-      assistantAnswer: 'the walrus salary is confidential',
+      assistantAnswer: 'the walrus salary is confidential\n\n---\n\nsecond part',
       tailOnly: true,
       entityRefs: [{ system: 'odoo', model: 'hr.employee', id: 9, displayName: 'Employee 9', op: 'read' }],
     });

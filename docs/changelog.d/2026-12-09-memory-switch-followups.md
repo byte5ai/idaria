@@ -11,5 +11,7 @@ The three residuals ADR 0428 listed now honour `agents.auto_memory`, read live a
   result text either. The plan runner and plugin-api are unchanged.
 - **Startup backfill (#2612):** a session transcript block now carries `<!-- tail-only -->` for a
   turn the graph held tail-only (switch off, or a scoped tool read under ADR 0424 §10), and
-  `BACKFILL_AT_STARTUP=1` replays such turns tail-only, without entities. Transcripts written
-  before this change carry no mark and replay as before.
+  `BACKFILL_AT_STARTUP=1` replays such turns tail-only, without entities. The mark sits under the block's heading, so an answer containing
+  a `---` rule cannot split it off. Transcripts written before this change carry no mark: a
+  backfill replays their turns as normal turns, also ones the graph held tail-only, and makes
+  them recallable again — keep `BACKFILL_AT_STARTUP` off on an instance with such turns.
