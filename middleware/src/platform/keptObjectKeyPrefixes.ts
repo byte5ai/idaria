@@ -93,14 +93,17 @@ export interface TeamsKeptPrefixRecorderDeps {
   readonly pool: () => Queryable | undefined;
   /** A database is configured: without the pool yet, a record fails closed. */
   readonly databaseConfigured: boolean;
+  /** `TEAMS_ATTACHMENT_KEY_PREFIX`: the prefix while the setup field is unset. */
+  readonly envPrefix: string;
 }
 
 /**
  * The two moments the Teams attachment prefix of the setup field stops being
  * the current one: the uninstall (the field leaves with the entry) and a
  * config change that replaces or clears it. Both record the prefix that was
- * current; a throw refuses the uninstall or the change. Other plugins and an
- * unset field (the environment's prefix is always read) record nothing.
+ * current, the environment's included when the field was unset (#2727): the
+ * environment may name another prefix after a restart. A throw refuses the
+ * uninstall or the change. Other plugins record nothing.
  */
 export function teamsKeptPrefixRecorder(deps: TeamsKeptPrefixRecorderDeps): {
   onUninstall(pluginId: string, config: Readonly<Record<string, unknown>>): Promise<void>;
@@ -120,16 +123,17 @@ export function teamsKeptPrefixRecorder(deps: TeamsKeptPrefixRecorderDeps): {
     }
     await recordKeptObjectKeyPrefix(pool, pluginId, prefix);
   };
+  const effective = (config: Readonly<Record<string, unknown>>): string =>
+    configuredAttachmentKeyPrefix(config) ?? deps.envPrefix;
   return {
     async onUninstall(pluginId, config) {
       if (pluginId !== TEAMS_CHANNEL_PLUGIN_ID) return;
-      const prefix = configuredAttachmentKeyPrefix(config);
-      if (prefix !== undefined) await record(pluginId, prefix);
+      await record(pluginId, effective(config));
     },
     async onConfigChange(pluginId, before, after) {
       if (pluginId !== TEAMS_CHANNEL_PLUGIN_ID) return;
-      const previous = configuredAttachmentKeyPrefix(before);
-      if (previous !== undefined && previous !== configuredAttachmentKeyPrefix(after)) await record(pluginId, previous);
+      const previous = effective(before);
+      if (previous !== effective(after)) await record(pluginId, previous);
     },
   };
 }

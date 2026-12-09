@@ -1710,6 +1710,7 @@ async function main(): Promise<void> {
   const teamsKeptPrefix = teamsKeptPrefixRecorder({
     pool: () => serviceRegistry.get<Pool>('graphPool'),
     databaseConfigured: Boolean(config.DATABASE_URL),
+    envPrefix: config.TEAMS_ATTACHMENT_KEY_PREFIX,
   });
   installedRegistry.setConfigChangeGuard((id, before, after) => teamsKeptPrefix.onConfigChange(id, before, after));
   // Spec 2042 §5.10 — the network sandbox of installed plugins, before any
