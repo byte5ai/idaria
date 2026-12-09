@@ -25,7 +25,11 @@ import type { ConnectionProbeOutcome } from '../plugins/connectionProbe.js';
 import { coerceSetupFieldValue, extractSetupSchema } from '../plugins/installService.js';
 import { checkMcpServerSetting, type McpServerSettingSource } from '../plugins/mcpServerSetting.js';
 import type { PluginMcpToolGrantStore } from '../plugins/pluginMcpToolGrants.js';
-import type { InstalledAgent, InstalledRegistry } from '../plugins/installedRegistry.js';
+import {
+  ConfigChangeRefusedError,
+  type InstalledAgent,
+  type InstalledRegistry,
+} from '../plugins/installedRegistry.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import { pluginLlmProviderId } from '../platform/llmProviderManifest.js';
 import {
@@ -516,6 +520,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
           res.status(500).json(dependentRebuildFailure(err));
           return;
         }
+        if (answerConfigChangeRefused(res, err)) return;
         const message = err instanceof Error ? err.message : String(err);
         res
           .status(500)
@@ -763,6 +768,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
         }
         res.json({ id, audit_mode: mode });
       } catch (err) {
+        if (answerConfigChangeRefused(res, err)) return;
         const message = err instanceof Error ? err.message : String(err);
         res.status(500).json({ code: 'runtime.update_failed', message });
       }
@@ -1071,6 +1077,16 @@ const JSON_FILE_ERROR_CODES: Record<JsonFileFailureCode, string> = {
   invalid_spec: 'runtime.json_file_invalid_spec',
 };
 
+/**
+ * #2727 — the config change guard (ADR 0446) refused the write: a neutral
+ * code and text, never the cause. Returns whether it answered.
+ */
+function answerConfigChangeRefused(res: Response, err: unknown): boolean {
+  if (!(err instanceof ConfigChangeRefusedError)) return false;
+  res.status(err.status).json({ code: err.code, message: err.message });
+  return true;
+}
+
 function readId(req: Request): string | null {
   const raw = req.params['id'];
   return typeof raw === 'string' && raw.length > 0 ? raw : null;
@@ -1332,6 +1348,21 @@ async function applySetupValues(
       }
     }
 
+    // #2727 — the config first: its write runs the config change guard
+    // (ADR 0446), and a refusal there must leave the vault as it was.
+    let providerChanged = false;
+    const providerWritten =
+      Object.hasOwn(configSet, 'llm_provider') || configDelete.includes('llm_provider');
+    if (Object.keys(configSet).length > 0 || configDelete.length > 0) {
+      const nextConfig: Record<string, unknown> = {
+        ...installed.config,
+        ...configSet,
+      };
+      for (const k of configDelete) delete nextConfig[k];
+      await deps.installedRegistry.updateConfig(id, nextConfig);
+      await auditPluginConfigChange(deps, req, id, installed.config ?? {}, nextConfig);
+      providerChanged = isEffectiveProviderChange(installed.config, nextConfig);
+    }
     if (Object.keys(vaultSet).length > 0) {
       await vault.setMany(id, vaultSet);
       await recordOperatorAudit(deps.audit, req, {
@@ -1350,19 +1381,6 @@ async function applySetupValues(
           after: { operation: 'delete', present: false },
         });
       }
-    }
-    let providerChanged = false;
-    const providerWritten =
-      Object.hasOwn(configSet, 'llm_provider') || configDelete.includes('llm_provider');
-    if (Object.keys(configSet).length > 0 || configDelete.length > 0) {
-      const nextConfig: Record<string, unknown> = {
-        ...installed.config,
-        ...configSet,
-      };
-      for (const k of configDelete) delete nextConfig[k];
-      await deps.installedRegistry.updateConfig(id, nextConfig);
-      await auditPluginConfigChange(deps, req, id, installed.config ?? {}, nextConfig);
-      providerChanged = isEffectiveProviderChange(installed.config, nextConfig);
     }
     // #1076 — same dependent rebuild as PATCH /installed/:id/config.
     // #2240 / ADR-0215 — a provider key written to the kernel scope (the
@@ -1395,6 +1413,7 @@ async function applySetupValues(
       res.status(500).json(dependentRebuildFailure(err));
       return;
     }
+    if (answerConfigChangeRefused(res, err)) return;
     const message = err instanceof Error ? err.message : String(err);
     res.status(500).json({ code: 'runtime.vault_write_failed', message });
   }
