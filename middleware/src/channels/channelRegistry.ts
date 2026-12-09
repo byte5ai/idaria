@@ -299,7 +299,17 @@ export class DefaultChannelRegistry implements ChannelRegistry {
           ...(this.deps.personDataDeclarationStore ? { declarations: this.deps.personDataDeclarationStore } : {}),
         }),
     });
-    const handle = await impl.activate(ctx, coreApi);
+    let handle: ChannelHandle;
+    try {
+      handle = await impl.activate(ctx, coreApi);
+    } catch (err) {
+      // A channel that registered something and THEN threw never reaches
+      // `handles`, so no later deactivate() would clean up: its channel-type
+      // claims, directory entry, providers and routes would outlive it, and a
+      // retry would meet its own leftovers. Roll back, as the tool runtime does.
+      this.rollBackActivation(agentId);
+      throw err;
+    }
     // S3-G — claim the declared public paths AFTER activate(), exactly like the
     // tool runtime; without the claim a granted `auth:'custom'` route is never
     // served (the public-path mount only dispatches to claimed prefixes).
@@ -319,9 +329,7 @@ export class DefaultChannelRegistry implements ChannelRegistry {
           },
         );
       } catch (err) {
-        grants.releaseBySource(agentId);
-        this.deps.pluginRouteRegistry.disposeBySource(agentId);
-        this.deps.uiRouteCatalog.disposeBySource(agentId);
+        this.rollBackActivation(agentId);
         await Promise.resolve(handle.close()).catch(() => undefined);
         throw err;
       }
@@ -356,6 +364,37 @@ export class DefaultChannelRegistry implements ChannelRegistry {
 
   async deactivate(agentId: string): Promise<void> {
     const handle = this.handles.get(agentId);
+    this.releaseChannelContributions(agentId);
+    // Drop the cached ChannelPlugin implementation BEFORE the rest of
+    // teardown so an immediately-following re-activate (upgrade flow)
+    // can never observe the stale module. Without this, the resolver's
+    // agentId-keyed cache hands back the old dist/plugin.js even though
+    // a newer version was just unpacked at /data/uploaded-packages/.
+    this.deps.resolver.invalidate?.(agentId);
+    if (!handle) return;
+    this.handles.delete(agentId);
+    try {
+      await handle.close();
+      console.log(`[channels] · deactivated ${agentId}`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(
+        `[channels] error closing ${agentId}:`,
+        message,
+      );
+    }
+    // Symmetric belt-and-braces with the other runtimes — see
+    // toolPluginRuntime.ts for the rationale.
+    this.deps.jobScheduler.stopForPlugin(agentId);
+  }
+
+  /**
+   * What a channel contributed to the kernel's channel registries while it
+   * was (being) activated: routes, sockets, providers, its channel-type
+   * claims and directory entry, UI routes, status, event ids, public paths.
+   * Shared by deactivate() and a failed activation.
+   */
+  private releaseChannelContributions(agentId: string): void {
     this.deps.routes.deactivateChannel(agentId);
     this.deps.webSockets?.deactivateChannel(agentId);
     // #330 B1 — drop this channel's roster + targeted-send contributions.
@@ -371,12 +410,6 @@ export class DefaultChannelRegistry implements ChannelRegistry {
     this.deps.agentIdentities?.unregisterChannel(agentId);
     this.deps.defaultChannelKeys?.unregisterChannel(agentId);
     this.deps.coInvites?.unregisterChannel(agentId);
-    // Drop the cached ChannelPlugin implementation BEFORE the rest of
-    // teardown so an immediately-following re-activate (upgrade flow)
-    // can never observe the stale module. Without this, the resolver's
-    // agentId-keyed cache hands back the old dist/plugin.js even though
-    // a newer version was just unpacked at /data/uploaded-packages/.
-    this.deps.resolver.invalidate?.(agentId);
     // Fail-safe: drop any uiRoute descriptors this plugin published.
     // Plugin close() should dispose its own handles, but a leaked one
     // would otherwise outlive its plugin in the catalogue and surface
@@ -386,20 +419,20 @@ export class DefaultChannelRegistry implements ChannelRegistry {
     this.deps.eventCatalogRegistry?.unregister(agentId);
     // S3-G — ownership goes with the plugin; re-activation claims again.
     this.deps.publicPathGrants?.releaseBySource(agentId);
-    if (!handle) return;
-    this.handles.delete(agentId);
-    try {
-      await handle.close();
-      console.log(`[channels] · deactivated ${agentId}`);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      console.error(
-        `[channels] error closing ${agentId}:`,
-        message,
-      );
-    }
-    // Symmetric belt-and-braces with the other runtimes — see
-    // toolPluginRuntime.ts for the rationale.
+  }
+
+  /**
+   * A failed activation leaves nothing behind: what deactivate() releases,
+   * plus what the context handed out that a running plugin's close() would
+   * dispose (`ctx.routes`, `ctx.services.provide`, `ctx.tools`, jobs), as in
+   * the tool runtime. Without it a retry fails on its own leftovers
+   * ("duplicate provider", "duplicate native-tool name").
+   */
+  private rollBackActivation(agentId: string): void {
+    this.releaseChannelContributions(agentId);
+    this.deps.pluginRouteRegistry.disposeBySource(agentId);
+    this.deps.serviceRegistry.disposeBySource(agentId);
+    this.deps.nativeToolRegistry.unregisterBySource(agentId);
     this.deps.jobScheduler.stopForPlugin(agentId);
   }
 

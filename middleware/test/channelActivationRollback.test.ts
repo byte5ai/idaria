@@ -1,0 +1,139 @@
+import { describe, it } from 'node:test';
+import { strict as assert } from 'node:assert';
+
+import { ChannelDirectoryRegistry } from '../src/channels/channelDirectoryRegistry.js';
+import { DefaultChannelRegistry } from '../src/channels/channelRegistry.js';
+import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
+
+/**
+ * A channel plugin whose `activate()` throws after it registered something
+ * never reaches the handle map, so no later deactivate() cleans up after it.
+ * The registry rolls back on the failure instead: the channel-type claim, the
+ * directory entry and what the context handed out (routes, services, tools,
+ * jobs) go, as in the tool runtime. A retry then starts clean, and another
+ * plugin is not shut out of the type by a plugin that never came up.
+ */
+
+const CHANNEL_ID = '@test/channel-rollback';
+const OTHER_ID = '@test/channel-other';
+const CHANNEL_TYPE = 'rollback-chat';
+
+interface Disposed {
+  routes: string[];
+  services: string[];
+  tools: string[];
+  jobs: string[];
+}
+
+function makeRegistry(activate: (registry: DefaultChannelRegistry, directories: ChannelDirectoryRegistry) => Promise<unknown>): {
+  registry: DefaultChannelRegistry;
+  directories: ChannelDirectoryRegistry;
+  disposed: Disposed;
+} {
+  const noop = (): void => undefined;
+  const unsub = (): (() => void) => () => undefined;
+  const disposed: Disposed = { routes: [], services: [], tools: [], jobs: [] };
+  const entry = {
+    plugin: {
+      kind: 'channel',
+      domain: 'channel.test',
+      depends_on: [],
+      permissions_summary: {},
+      setup_fields: [],
+      integrations_summary: [],
+      provides: [],
+      requires: [],
+      jobs: [],
+    },
+    manifest: { schema_version: '1', identity: { id: CHANNEL_ID, kind: 'channel', domain: 'channel.test' } },
+  };
+  const directories = new ChannelDirectoryRegistry(noop);
+  // the resolver runs after construction; it reads the registry from here
+  const ref: { registry?: DefaultChannelRegistry } = {};
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const deps: any = {
+    catalog: { get: () => entry, has: () => true, list: () => [entry], isBundledId: () => false },
+    installedRegistry: new InMemoryInstalledRegistry(),
+    vault: { get: noop, set: noop, list: () => [] },
+    serviceRegistry: {
+      get: () => undefined,
+      has: () => false,
+      provide: unsub,
+      replace: unsub,
+      disposeBySource: (id: string) => disposed.services.push(id),
+    },
+    nativeToolRegistry: {
+      register: noop,
+      unregister: noop,
+      list: () => [],
+      unregisterBySource: (id: string) => disposed.tools.push(id),
+    },
+    pluginRouteRegistry: { register: noop, disposeBySource: (id: string) => disposed.routes.push(id) },
+    notificationRouter: { registerChannel: unsub },
+    uiRouteCatalog: { disposeBySource: noop },
+    jobScheduler: { stopForPlugin: (id: string) => disposed.jobs.push(id) },
+    pluginStatusRegistry: { clear: noop },
+    channelKeyDirectories: directories,
+    resolver: {
+      resolve: async () => ({ activate: () => activate(ref.registry!, directories) }),
+      invalidate: noop,
+    },
+    coreApi: { log: noop, registerRoute: noop, registerRouter: noop },
+    routes: { setActive: noop, deactivateChannel: noop },
+    webSockets: { setActive: noop, deactivateChannel: noop },
+  };
+  const registry = new DefaultChannelRegistry(deps);
+  ref.registry = registry;
+  return { registry, directories, disposed };
+}
+
+/** What a channel does early in activate(): claim its type, list its keys. */
+function contribute(registry: DefaultChannelRegistry, directories: ChannelDirectoryRegistry): void {
+  assert.equal(registry.claimChannelType(CHANNEL_ID, CHANNEL_TYPE), true);
+  directories.register({ channelType: CHANNEL_TYPE, originPluginId: CHANNEL_ID, listKeys: async () => [] });
+}
+
+void describe('a failed channel activation leaves nothing behind', () => {
+  void it('releases the claim, the directory entry and what the context handed out', async () => {
+    const { registry, directories, disposed } = makeRegistry(async (reg, dirs) => {
+      contribute(reg, dirs);
+      throw new Error('sentinel: activate failed after registering');
+    });
+
+    await assert.rejects(registry.activate(CHANNEL_ID), /sentinel: activate failed after registering/);
+
+    assert.equal(registry.isActive(CHANNEL_ID), false);
+    assert.equal(registry.channelTypeOwner(CHANNEL_TYPE), undefined, 'the claim is released');
+    assert.deepEqual(directories.types(), [], 'the directory entry is gone');
+    assert.deepEqual(disposed, { routes: [CHANNEL_ID], services: [CHANNEL_ID], tools: [CHANNEL_ID], jobs: [CHANNEL_ID] });
+  });
+
+  void it('another plugin can claim the type the failed one had claimed', async () => {
+    const { registry } = makeRegistry(async (reg, dirs) => {
+      contribute(reg, dirs);
+      throw new Error('sentinel');
+    });
+
+    await assert.rejects(registry.activate(CHANNEL_ID), /sentinel/);
+
+    assert.equal(registry.claimChannelType(OTHER_ID, CHANNEL_TYPE), true);
+    assert.equal(registry.channelTypeOwner(CHANNEL_TYPE), OTHER_ID);
+  });
+
+  void it('a retry starts clean and comes up', async () => {
+    let attempt = 0;
+    const { registry, directories } = makeRegistry(async (reg, dirs) => {
+      attempt += 1;
+      contribute(reg, dirs);
+      if (attempt === 1) throw new Error('sentinel: first attempt');
+      return { close: async () => undefined };
+    });
+
+    await assert.rejects(registry.activate(CHANNEL_ID), /sentinel: first attempt/);
+    await registry.activate(CHANNEL_ID);
+
+    assert.equal(registry.isActive(CHANNEL_ID), true);
+    assert.equal(registry.channelTypeOwner(CHANNEL_TYPE), CHANNEL_ID);
+    assert.deepEqual(directories.types(), [CHANNEL_TYPE]);
+  });
+});
