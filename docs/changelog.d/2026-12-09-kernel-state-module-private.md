@@ -12,7 +12,9 @@ Hardening of the kernel's turn state (#2602, #2603, #2662, #2663; #2601 open):
   and engine turns without an inbound event run as unattended work (`runAsUnattendedWork`). The
   agent turn opened inside records the mark, and `turnContext@1.isUnattended()` reads that record
   and the store, not the turn scope. Engine turns without an inbound event (a timer, a phase
-  change) are now unattended: an MCP sign-in or input request there ends as a typed refusal.
+  change) are now unattended (ADR 0442): an MCP sign-in or input request there ends as a typed
+  refusal, no team-lead consultation starts from it, and its tool list drops `ask_user_choice` and
+  `suggest_follow_ups`.
 - **Conductor action scope:** only the handle `installConductorActionScope()` returns opens a
   scope. The kernel takes it when `src/index.ts` loads and passes it to the run executor
   (`wireConductor` → `RealStepEffectsDeps.conductorActions`); a second install throws.
