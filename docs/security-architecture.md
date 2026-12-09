@@ -1239,6 +1239,16 @@ kernel service without a plugin contract joins the set before the kernel
 registers it; a service plugins need gets a contract and a facade
 (ADR-0408). Further kernel services are reviewed against this rule in #2707.
 
+**Kernel service names are the kernel's (#2707, ADR-0445).** A plugin that is
+not bundled may neither `provide` nor `replace` a name the kernel registers
+(`KERNEL_PUBLISHED_SERVICE_NAMES`, `platform/kernelServiceNames.ts`), also
+before the kernel has registered it. `test/kernelServiceNames.test.ts` keeps
+the set equal to the kernel's `serviceRegistry.provide` call sites. Both verbs
+judge a versioned key by its capability name, as `get` does. The per-turn
+receipt store joins the bundled-only set, and `generatedObjects@1` reaches a
+plugin as a facade with the contract's two members, bound to the plugin's own
+producer id (ADR-0408).
+
 **Kernel tool names are the kernel's (#2511).** The rules above recognise a
 kernel tool by its name (`KERNEL_NATIVE_TOOL_NAMES` are never run here, the
 grant check classifies kernel tools by name), and the kernel registers its own

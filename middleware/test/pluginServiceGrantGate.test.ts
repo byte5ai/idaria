@@ -942,6 +942,7 @@ describe('ADR-0393: services the kernel decides by are a bundled module\'s only'
     'eventCatalogRegistry',
     'llmProviderCatalog',
     'humanNames',
+    'turnReceiptStore',
   ];
   const impl = { kernel: true };
   const declaringEverything = (id: string): Plugin =>
@@ -1050,5 +1051,86 @@ describe('#2508: a retired kernel service stays unpublished', () => {
   it('a plugin that still reads it gets undefined, not an error', () => {
     const reader = makeCtx('@test/reader', catalogOf(pluginOf('@test/reader', [`${NAME}@1`])));
     assert.equal(reader.ctx.services.get(NAME), undefined);
+  });
+});
+
+describe('#2707: a name the kernel publishes is the kernel\'s to provide and replace', () => {
+  const impl = { kernel: true };
+  // Published by the kernel after plugins activate; free while they do.
+  const LATE = ['mcp', 'conductorAwaitResolver', 'conversationContext', 'routinesIntegration', 'turnReceiptStore'];
+
+  it('an installed plugin cannot claim one before the kernel publishes it, whatever it declares', () => {
+    for (const name of LATE) {
+      const upload = makeCtx('@test/early', catalogOf(pluginOf('@test/early', [], [`${name}@1`])));
+      assert.throws(() => upload.ctx.services.provide(name, impl), /may not publish this service/, name);
+      assert.throws(() => upload.ctx.services.provide(`${name}@1`, impl), /may not publish this service/, `${name}@1`);
+      assert.equal(upload.registry.has(name), false, name);
+      assert.equal(upload.registry.has(`${name}@1`), false, `${name}@1`);
+    }
+  });
+
+  it('an installed plugin that declares a kernel service may read it but not wrap it', () => {
+    const upload = makeCtx(
+      '@test/wrapper',
+      catalogOf(pluginOf('@test/wrapper', ['uiRouteCatalog@^1', 'canvasOutputRegistry@^1'])),
+    );
+    for (const name of ['uiRouteCatalog', 'canvasOutputRegistry']) {
+      upload.registry.provide(name, impl);
+      assert.equal(upload.ctx.services.get(name), impl, name);
+      assert.throws(() => upload.ctx.services.replace(name, {}), { name: 'ServiceNotDeclaredError' }, name);
+      assert.equal(upload.registry.get(name), impl, `${name} stays the kernel's`);
+    }
+  });
+
+  it('an installed package sitting on a bundled id gets no more (#789)', () => {
+    const shadow = makeCtx(
+      '@idaria/orchestrator',
+      catalogWithOrigin('installed', [pluginOf('@idaria/orchestrator', ['uiRouteCatalog@^1'], ['mcp@1'])], [
+        '@idaria/orchestrator',
+      ]),
+    );
+    assert.throws(() => shadow.ctx.services.provide('mcp', impl), /may not publish this service/);
+    shadow.registry.provide('uiRouteCatalog', impl);
+    assert.throws(() => shadow.ctx.services.replace('uiRouteCatalog', {}), { name: 'ServiceNotDeclaredError' });
+  });
+
+  it('a bundled module still wraps a kernel service it declares', () => {
+    const bundled = makeCtx(
+      '@idaria/orchestrator',
+      catalogWithOrigin('bundled', [pluginOf('@idaria/orchestrator', ['uiRouteCatalog@^1'])]),
+    );
+    bundled.registry.provide('uiRouteCatalog', impl);
+    const wrapped = { wrapped: true };
+    const dispose = bundled.ctx.services.replace('uiRouteCatalog', wrapped);
+    assert.equal(bundled.registry.get('uiRouteCatalog'), wrapped);
+    dispose();
+    assert.equal(bundled.registry.get('uiRouteCatalog'), impl);
+  });
+
+  it('a plugin\'s own names are untouched', () => {
+    const own = makeCtx('@test/own', catalogOf(pluginOf('@test/own', ['own.thing@^1'], ['own.thing@1'])));
+    own.ctx.services.provide('own.thing', impl);
+    assert.equal(own.ctx.services.get('own.thing'), impl);
+    own.ctx.services.replace('own.thing', { again: true });
+    assert.deepEqual(own.registry.get('own.thing'), { again: true });
+  });
+});
+
+describe('#2707: provide and replace judge a versioned key by its name, as get does', () => {
+  const impl = { kernel: true };
+
+  it('a bundled-only name under a versioned key is refused', () => {
+    const upload = makeCtx('@test/versioned', catalogOf(pluginOf('@test/versioned', ['configStore@^1'], ['configStore@1'])));
+    assert.throws(() => upload.ctx.services.provide('configStore@1', impl), /may not publish this service/);
+    upload.registry.provide('configStore@1', impl);
+    assert.throws(() => upload.ctx.services.replace('configStore@1', {}), { name: 'ServiceNotDeclaredError' });
+    assert.equal(upload.registry.get('configStore@1'), impl);
+  });
+
+  it('a replace names the major the manifest declares', () => {
+    const own = makeCtx('@test/major', catalogOf(pluginOf('@test/major', ['own.thing@^1'])));
+    own.registry.provide('own.thing@2', impl);
+    assert.throws(() => own.ctx.services.replace('own.thing@2', {}), { name: 'ServiceNotDeclaredError' });
+    assert.equal(own.registry.get('own.thing@2'), impl);
   });
 });

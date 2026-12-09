@@ -395,6 +395,11 @@ export const KERNEL_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
  *    `humanNames` (the user name roster). One entry here closes `get`,
  *    `replace` and `provide` together, also while the name is still free.
  *
+ *  - `turnReceiptStore` (#2707): the kernel's per-turn privacy receipt store.
+ *    Its plugin-api contract describes the write the agent runtime makes at
+ *    turn end; no other plugin states a turn's receipt, and the store object
+ *    holds the kernel's database pool.
+ *
  * Audit 2026-12-07: among the plugin repositories only the bundled
  * `@idaria/orchestrator` consumes `nativeToolRegistry` and `consultation` and
  * publishes `orchestratorRegistry`. Audit 2026-12-08: only it consumes
@@ -404,7 +409,8 @@ export const KERNEL_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
  * no plugin outside this repository that declares one of the other names;
  * their readers (`@idaria/orchestrator`, `@idaria/orchestrator-extras`,
  * `@idaria/plugin-plan-runner`) are bundled and keep them through their
- * manifests or the bundled legacy rows.
+ * manifests or the bundled legacy rows. Audit 2026-12-09 (#2707): only the
+ * bundled `@idaria/orchestrator` reads `turnReceiptStore`.
  */
 export const BUNDLED_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
   'nativeToolRegistry',
@@ -429,10 +435,26 @@ export const BUNDLED_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
   'eventCatalogRegistry',
   'llmProviderCatalog',
   'humanNames',
+  'turnReceiptStore',
 ]);
 
 export function isBundledOnlyServiceName(name: string): boolean {
   return BUNDLED_ONLY_SERVICE_NAMES.has(name);
+}
+
+/**
+ * #2707 — the capability name a service key stands for: `configStore@1` is
+ * `configStore`. `get` judges a versioned key by its name (#2090); `provide`
+ * and `replace` judge it the same way, so a plugin cannot publish or wrap a
+ * closed name under a versioned key a bundled reader might ask for. A key
+ * that is not a well-formed capability ref is judged as written.
+ */
+export function serviceNameOf(key: string): string {
+  try {
+    return versionedServiceRef(key)?.name ?? key;
+  } catch {
+    return key;
+  }
 }
 
 /**

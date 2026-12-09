@@ -1095,6 +1095,18 @@ Agenten- und Teams-Stores, `teamsDelegatedTokenStore`, `audienceGrants`, `attach
 `conductorChannelBindings`, `conductorEventRouter`, `turnHookRegistry`, `eventCatalogRegistry`,
 `llmProviderCatalog` und `humanNames` (vollständige Liste im Set). Ein neuer Kernel-Dienst ohne
 Plugin-Vertrag gehört in dieses Set, bevor er per `serviceRegistry.provide` erscheint.
+Seit #2707 auch `turnReceiptStore` (schreibt nur die gebündelte Agenten-Laufzeit).
+
+**Kernel-Dienstnamen gehören dem Kernel (#2707, ADR 0445).** `KERNEL_PUBLISHED_SERVICE_NAMES`
+(`platform/kernelServiceNames.ts`) listet jeden Namen, den der Kernel per
+`serviceRegistry.provide` registriert. Ein nicht gebündeltes Plugin darf diese Namen weder
+`provide`n noch `replace`n, auch solange der Kernel sie noch nicht veröffentlicht hat; Lesen
+bleibt Sache des Grant-Gates. `test/kernelServiceNames.test.ts` parst alle
+`serviceRegistry.provide`-Aufrufe in `src/` und scheitert, wenn ein Name fehlt oder veraltet
+ist: Ein neuer Kernel-Dienst braucht einen String-Literal- oder exportierten Konstanten-Namen
+und eine Zeile im Set. `provide`/`replace` beurteilen `name@N` wie `get` nach dem Namen.
+`generatedObjects@1` erreicht Plugins als Fassade (ADR 0408) mit genau `record` und
+`registerDeleter`, gebunden an die eigene Plugin-ID als `producer`.
 
 **Kernel-Tool-Namen sind reserviert (#2511).** Die Regel oben fragt Kernel-Tools nach ihrem
 Namen; der Kernel registriert seine eigenen Tools aber erst beim ersten Agenten-Build und
