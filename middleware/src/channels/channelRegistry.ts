@@ -120,6 +120,8 @@ export interface ChannelRegistryDeps {
   peopleDirectories?: PeopleDirectoryRegistry;
   /** ADR-0300 — directory sources a channel contributed, dropped on deactivation. */
   directories?: { unregisterChannel(channelId: string): void };
+  /** ADR 0446 — the `channelDirectoryRegistry@1` entries; a plugin's go when it deactivates. */
+  channelKeyDirectories?: { unregisterPlugin(originPluginId: string): void };
   targetedSends?: TargetedSendRegistry;
   conversationSends?: ConversationSendRegistry;
   /** #2043 — readiness providers and meeting sources, dropped the same way. */
@@ -360,6 +362,7 @@ export class DefaultChannelRegistry implements ChannelRegistry {
     this.deps.rosterRegistry?.unregisterChannel(agentId);
     this.deps.peopleDirectories?.unregisterChannel(agentId);
     this.deps.directories?.unregisterChannel(agentId);
+    this.deps.channelKeyDirectories?.unregisterPlugin(agentId);
     this.deps.targetedSends?.unregisterChannel(agentId);
     this.deps.conversationSends?.unregisterChannel(agentId);
     this.channelTypeClaims.release(agentId);

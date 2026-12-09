@@ -25,6 +25,7 @@ import type { Pool, PoolClient } from 'pg';
 
 import type { KernelTableDeclaration } from '../platform/kernelPersonData.js';
 import type { PersonDataDeclarationStore } from '../platform/personDataDeclarationStore.js';
+import { currentKeyPrefix } from '../platform/teamsAttachmentKeyPrefix.js';
 import type { EvidenceIndex } from '../platform/pluginDataMigrationScan.js';
 import {
   deleteObjects,
@@ -188,8 +189,8 @@ export interface PluginPersonDataDeps {
   readonly evidence?: () => Promise<EvidenceIndex>;
   /** The attachment store (`tigrisStore`); resolved per run. */
   readonly objectStore?: () => ObjectDeleter | undefined;
-  /** `TEAMS_ATTACHMENT_KEY_PREFIX`. */
-  readonly objectKeyPrefix: string;
+  /** The Teams attachment prefix (ADR 0446: setup field, else `TEAMS_ATTACHMENT_KEY_PREFIX`), read per purge. */
+  readonly objectKeyPrefix: string | (() => string);
   readonly log?: (msg: string) => void;
   /** Defaults to `public`; tests run in a schema of their own. */
   readonly sharedSchema?: string;
@@ -442,7 +443,7 @@ export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginP
           tables.push({ pluginId: target.pluginId, table: target.table, action, rows });
         }
         // ADR 0425 D1's rules, after the deletes: a remaining row is someone else's.
-        split = await planObjectKeys(client, objectKeys, deps.objectKeyPrefix, {
+        split = await planObjectKeys(client, objectKeys, currentKeyPrefix(deps.objectKeyPrefix), {
           schema: deps.sharedSchema ?? SHARED_SCHEMA,
           extraReferences: REMAINING_ROW_REFERENCES,
           wrapError: (table, err) => new PluginDataPurgeError('kernel', table, sqlStateOf(err), 'object_references'),

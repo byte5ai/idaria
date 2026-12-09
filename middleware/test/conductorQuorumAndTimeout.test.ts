@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 
 import { RealStepEffects, StepTimeoutError, DEFAULT_STEP_TIMEOUT_MS } from '../src/conductor/realStepEffects.js';
 import { DEFAULT_RESUME_STALE_MS } from '../src/conductor/runResumeWorker.js';
-import { ConductorRunExecutor } from '../src/conductor/runExecutor.js';
+import { AwaitResponderNotHolderError, ConductorRunExecutor } from '../src/conductor/runExecutor.js';
 
 describe('resume-safety invariant', () => {
   it('the default per-step timeout is strictly less than the resume worker stale window', () => {
@@ -108,6 +108,22 @@ describe('ConductorRunExecutor.resolveAwait quorum=all', () => {
     const exec = makeExecutor({ responders: ['alice'], holders: ['alice', 'bob'], onClose: () => { closed = true; } });
     await exec.resolveAwait('aw1', 'alice', { approved: true });
     assert.equal(closed, false);
+  });
+
+  // ADR 0446 — the kernel passes the addresses of one resolved person; the first holder answers.
+  it('takes the first of a person\'s addresses that is a current holder, and refuses when none is', async () => {
+    let closed = false;
+    const exec = makeExecutor({ responders: ['alice', 'bob'], holders: ['alice', 'bob'], onClose: () => { closed = true; } });
+    await exec.resolveAwait('aw1', ['bob.upn@contoso.example', 'BOB'], { approved: true });
+    assert.equal(closed, true);
+    await assert.rejects(
+      () => makeExecutor({ responders: [], holders: ['alice'], onClose: () => {} }).resolveAwait('aw1', ['mallory', 'eve'], { approved: true }),
+      AwaitResponderNotHolderError,
+    );
+    await assert.rejects(
+      () => makeExecutor({ responders: [], holders: ['alice'], onClose: () => {} }).resolveAwait('aw1', [], { approved: true }),
+      AwaitResponderNotHolderError,
+    );
   });
 
   it('closes + resumes once every current holder has responded', async () => {

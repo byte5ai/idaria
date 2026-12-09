@@ -34,6 +34,7 @@ import { countObjectFiles, type KeptDataSummary } from './pluginKeptData.js';
 import { purgePluginData, type ObjectDeleter, type PurgeRequest, type PurgeResult } from './pluginDataPurge.js';
 import { PLUGIN_MIGRATION_STATEMENT_TIMEOUT_MS } from './pluginMigrations.js';
 import type { PluginSqlGrantStore } from './pluginSqlGrantStore.js';
+import { currentKeyPrefix } from './teamsAttachmentKeyPrefix.js';
 
 export interface PluginDataServiceDeps {
   readonly pool: () => Pool | undefined;
@@ -46,8 +47,8 @@ export interface PluginDataServiceDeps {
   readonly personDataDeclarations?: Pick<PersonDataDeclarationStore, 'list'>;
   readonly memoryStore: () => MemoryStore | undefined;
   readonly objectStore: () => ObjectDeleter | undefined;
-  /** `TEAMS_ATTACHMENT_KEY_PREFIX`; default `teams-attachments`. */
-  readonly objectKeyPrefix?: string;
+  /** The Teams attachment prefix (ADR 0446: setup field, else `TEAMS_ATTACHMENT_KEY_PREFIX`); default `teams-attachments`. */
+  readonly objectKeyPrefix?: string | (() => string);
   readonly log?: (msg: string) => void;
 }
 
@@ -344,7 +345,7 @@ export function createPluginDataService(deps: PluginDataServiceDeps): PluginData
           isInstalled: (id) => deps.installedRegistry.has(id),
           memoryStore: deps.memoryStore,
           objectStore: deps.objectStore,
-          objectKeyPrefix: deps.objectKeyPrefix ?? DEFAULT_OBJECT_KEY_PREFIX,
+          objectKeyPrefix: deps.objectKeyPrefix === undefined ? DEFAULT_OBJECT_KEY_PREFIX : currentKeyPrefix(deps.objectKeyPrefix),
           log,
         },
         req,

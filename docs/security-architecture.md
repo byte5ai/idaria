@@ -1114,6 +1114,34 @@ A holding channel plugin still states `canTargetOthers` from its own
 governance (the trust ADR-0302 places in it). Refusals are `[security-audit]`
 log lines.
 
+### Plugin-facing services bind to the caller (ADR-0446)
+
+A kernel service a plugin outside the image resolves is a facade minted per
+calling plugin (`perCallerService`), and what a member acts on belongs to that
+caller; the kernel names the owner from `ServiceCaller` and its own records,
+never from an argument. Wiring in `platform/callerBoundServicesWiring.ts`.
+
+| Service | What the caller owns | Outside it |
+|---|---|---|
+| `tigrisStore@1` (`platform/tigrisStoreFacade.ts`) | its key space: `plugins/<encoded id>/`; `@idaria/channel-teams` its attachment prefix (setup field, else `TEAMS_ATTACHMENT_KEY_PREFIX`) | `exists` false, `getStream` not found, `put`/`delete` refused |
+| `conductorAwaitResolver@2` (`conductor/awaitResolverV2.ts`, channel plugins only) | awaits of a channel type it holds (ADR-0302, no claim); the responder is the person the kernel resolves for the stated channel user (operator link of ADR-0280 to an active account or directory person, else a Teams user the directory lists) | `already_resolved`; an unresolvable user `not_a_holder` |
+| `channelDirectoryRegistry@1` (`channels/channelDirectoryFacade.ts`, channel plugins only) | entries for channel types it holds (a free type is claimed); `originPluginId` is its id | `register` refused, `unregister` a no-op |
+| `uiRouteCatalog@1`, `canvasOutputRegistry@1` (`platform/kernelCatalogFacades.ts`) | read-only: `list()` (copies), `has` | no write member |
+
+The kind gate (`platform/pluginKindGate.ts`) refuses the resolution of a
+channel-only service to another kind; a module whose catalogue origin is
+bundled passes. A refused write is a `PluginServiceRefusedError` and a
+`[security-audit]` line. The kernel's reads and the bundled agent runtime
+(`tigrisStore`, reading bound attachments for the kernel, ADR-0178) keep the
+kernel object. `conductorAwaitResolver@1`, where the plugin stated the
+responder's address, is retired and no longer registered. A configured Teams
+prefix that equals or overlaps a kernel root (`plugins/`, `web-chat/`,
+`diagrams/`) is no key space. `test/pluginServiceFacades.test.ts` holds each
+facade to its members and refuses one call per member outside the caller's
+own. Residual risk (accepted in ADR-0446): which person of its channel answered
+is the channel plugin's statement, trusted as far as a turn's sender; the
+facades are a contract boundary, not isolation (ADR-0411).
+
 ### Recipient grants: where a proactive message may go (criterion 24)
 
 A trigger posts into the conversation it was created in, or into a target an

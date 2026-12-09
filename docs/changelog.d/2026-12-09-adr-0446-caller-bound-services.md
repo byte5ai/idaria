@@ -1,0 +1,16 @@
+### Plugin-facing kernel services bind to the caller (ADR 0446)
+
+`tigrisStore`, `channelDirectoryRegistry`, `uiRouteCatalog` and `canvasOutputRegistry` reach a
+plugin as a facade minted per calling plugin, and `conductorAwaitResolver@2` replaces the first
+major. The object store serves a plugin only its own key space (`plugins/<encoded id>/`, for
+`@idaria/channel-teams` its attachment prefix: setup field `teams_attachment_key_prefix`, else
+`TEAMS_ATTACHMENT_KEY_PREFIX`; the uninstall and user purges read the same source). A channel
+plugin registers a directory only for a channel type it holds, and the kernel drops its entries on
+deactivation. The UI route catalogue and the canvas lookup are read-only (`list`, `has`). An
+approval answered in a chat names the channel user; the kernel resolves the person through the
+account link or the directory, and only for an await of the plugin's own channel type.
+**Breaking for the Teams channel:** `conductorAwaitResolver@1` is no longer registered; approval
+cards answer that the Conductor is not available until `@idaria/channel-teams` is updated to the
+version that uses `@2`. Kernel and plugin ship together. A refused call throws
+`PluginServiceRefusedError` and logs a `[security-audit]` line. `@idaria/plugin-api` 1.139.0 and
+`@idaria/channel-sdk` 0.4.0 (both provisional until the release).

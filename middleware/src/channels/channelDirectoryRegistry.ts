@@ -66,6 +66,22 @@ export class ChannelDirectoryRegistry {
     }
   }
 
+  /**
+   * ADR 0446 — drop `channelType` only when `originPluginId` contributed it.
+   * A plugin removes its own entry; another plugin's stays.
+   */
+  unregisterOwned(channelType: string, originPluginId: string): void {
+    if (this.directories.get(channelType)?.originPluginId !== originPluginId) return;
+    this.unregister(channelType);
+  }
+
+  /** ADR 0446 — drop every entry `originPluginId` contributed (its deactivation). */
+  unregisterPlugin(originPluginId: string): void {
+    for (const [channelType, directory] of [...this.directories]) {
+      if (directory.originPluginId === originPluginId) this.unregister(channelType);
+    }
+  }
+
   /** Number of known channel types. */
   size(): number {
     return this.directories.size;

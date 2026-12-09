@@ -72,3 +72,22 @@ export interface ChannelKeyDirectory {
    *  degrades to "no keys" without breaking the page. */
   listKeys(): Promise<readonly ChannelKeyEntry[]>;
 }
+
+/** ADR 0446 — the service key of the directory registry (`channelDirectoryRegistry@1`). */
+export const CHANNEL_DIRECTORY_REGISTRY_SERVICE_NAME = 'channelDirectoryRegistry';
+
+/**
+ * ADR 0446 — `channelDirectoryRegistry@1`, channel plugins only. A channel
+ * plugin contributes the directory of a channel type it holds (what it
+ * claimed, else what its manifest derives; a type nobody holds yet is claimed
+ * by the call). The kernel binds the entry to the caller: `originPluginId` is
+ * the caller's kernel-known id, whatever the directory states.
+ */
+export interface ChannelDirectoryRegistry {
+  /** Contribute `directory`. Refused (`PluginServiceRefusedError` of
+   *  `@idaria/plugin-api`) for a channel type the caller does not hold. */
+  register(directory: ChannelKeyDirectory): void;
+  /** Remove the caller's own entry for `channelType`. A no-op for a type
+   *  without an entry of the caller; never removes another plugin's entry. */
+  unregister(channelType: string): void;
+}

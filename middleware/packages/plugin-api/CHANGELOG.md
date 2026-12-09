@@ -10,6 +10,32 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 1.139.0 — 2026-12-09 (version provisional until release)
+
+ADR 0446: kernel services that published plugins resolve are bound to the caller. Additive in the
+types; at run time the kernel answers each plugin only for what it owns.
+
+- `TigrisStore.keyPrefix` (optional, read-only) and `TIGRIS_STORE_SERVICE_NAME`. A plugin's
+  `tigrisStore@1` serves keys only inside its key space (`plugins/<encoded plugin id>/`;
+  `@idaria/channel-teams`: its attachment prefix). Outside it `exists` answers `false`, `getStream`
+  fails as `isNotFound`, `put` and `delete` throw `PluginServiceRefusedError`.
+- `PluginServiceRefusedError` (`code: 'plugin_service.refused'`, `service`, `member`, `pluginId`) and
+  `isPluginServiceRefusal`: the typed refusal of a caller-bound service, also when a service that is
+  one plugin kind's is resolved by another kind.
+- `ConductorAwaitResolverV2`, `ConductorAwaitResponderRef` and
+  `CONDUCTOR_AWAIT_RESOLVER_V2_SERVICE_NAME` (`conductorAwaitResolver@2`, channel plugins only): the
+  plugin names the channel user of its own channel, the kernel resolves the person. **The first
+  major is retired** with this kernel: it is no longer registered and a read answers `undefined`.
+  `ConductorAwaitResolver` and `CONDUCTOR_AWAIT_RESOLVER_SERVICE_NAME` stay exported, deprecated.
+- `UiRouteCatalogReader` (`list()`, copies) with `UI_ROUTE_CATALOG_SERVICE_NAME`, and
+  `CanvasOutputLookup` (`has`) with `CANVAS_OUTPUT_REGISTRY_SERVICE_NAME`: read-only contracts of
+  `uiRouteCatalog@1` and `canvasOutputRegistry@1`. A plugin writes routes through `ctx.uiRoutes` and
+  canvas tools through its manifest.
+
+`@idaria/channel-sdk` 0.4.0 (provisional) adds `ChannelDirectoryRegistry` and
+`CHANNEL_DIRECTORY_REGISTRY_SERVICE_NAME` (`channelDirectoryRegistry@1`, channel plugins only, for the
+channel types the caller holds; `originPluginId` is the caller's kernel-known id).
+
 ## 1.138.0 — 2026-12-08
 
 ADR 0433: `permissions.turn_uploads.requires_upload_ingest_off: true` lets a plugin read uploads
