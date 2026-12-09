@@ -12917,8 +12917,14 @@ Tests: `test/fastLaneIdentityGuard.test.ts`, `test/dataPlanBoundaries.test.ts`,
 - **Auch tail-only bei aus:** Fast-Lane-Antworten, Aufnahme-Transkripte, die Session-Summary
   des Briefings über tail-only Turns; `query_knowledge_graph` lässt tail-only Turns anderer
   Gespräche weg. Eine tail-only geschriebene Zeile bekommt keine Fakten-Extraktion.
-- **Offen (Folge-Issues):** Scratch-Reaper (Notizen → MK), Step-Zusammenfassungen des
-  Plan-Runners und der Opt-in-Backfill `BACKFILL_AT_STARTUP` lesen den Schalter noch nicht.
+- **Folge-Issues erledigt (#2610–#2612, 2026-12-09):** Der Scratch-Reaper liest den Schalter
+  live je Agent vor einem Lauf (`orchestrator-extras/src/agentAutoMemory.ts`, fail closed); bei
+  aus bleiben Notizen Notizen, `due` = 0. Plan-Step-`resultSummary` behält Ergebnistext nur bei
+  an: der Kernel kürzt am begrenzten `knowledgeGraph@1` auf `<tool>:`
+  (`src/platform/planStepEvidence.ts`, Reader = `configStore.readAutoMemory`), Plan-Runner und
+  plugin-api unverändert. Das Transkript markiert tail-only Turns mit `<!-- tail-only -->`
+  (`SessionLogger`, auch ADR-0424-Scoped-Turns); `BACKFILL_AT_STARTUP` spielt sie tail-only
+  ohne Entities zurück. Ältere Transkripte haben keine Marke.
 
 ## Canvas: generische Zeilendetails (`canvas.detail-tool`, 2026-11-03)
 
