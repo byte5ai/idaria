@@ -43,6 +43,7 @@ import { InstallError, InstallService } from '../src/plugins/installService.js';
 import { adaptManifestV1 } from '../src/plugins/manifestLoader.js';
 import { buildOperatorArchetypes } from '../src/routes/operatorArchetypes.js';
 import { syncArchetypesAndAttachEngine } from '../src/platform/facilitatorEngineAttach.js';
+import { registerArchetype } from './_helpers/kernelBootHandles.js';
 
 const ENGINE = '@idaria/agent-facilitator';
 const CONTRACT = '## Neutrality contract (plugin)\nYou moderate. You hold no opinion on the content.';
@@ -189,6 +190,7 @@ describe('registration: what is installed is what is enforced', () => {
     /** The archetype ids of every "the kernel delivers these again" reset. */
     const resets: unknown[] = [];
     const sync = createArchetypeRegistrySync({
+      register: registerArchetype,
       sources: () => sources(installed()),
       rows: () => ({
         query: (text: string, values?: readonly unknown[]) => {
@@ -331,6 +333,7 @@ describe('registration: what is installed is what is enforced', () => {
     let installed = [{ id: ENGINE, doc: manifest() }];
     const logs: string[] = [];
     const sync = createArchetypeRegistrySync({
+      register: registerArchetype,
       sources: () => sources(installed),
       rows: () => ({ query: () => Promise.reject(new Error('relation "agent_archetypes" does not exist')) }),
       log: (m) => logs.push(m),
@@ -353,7 +356,7 @@ describe('the role contract of an archetype', () => {
 
     const installed = [{ id: ENGINE, doc: manifest() }];
     let current = installed;
-    const sync = createArchetypeRegistrySync({ sources: () => sources(current) });
+    const sync = createArchetypeRegistrySync({ register: registerArchetype, sources: () => sources(current) });
     await sync.sync();
     try {
       const stored = `You are Mara.\n\n${FACILITATOR_NEUTRALITY_BLOCK}`;
@@ -479,7 +482,7 @@ describe('GET /operator/archetypes', () => {
     assert.deepEqual(before[1]?.adds, [...ARCHETYPE_ADDITIONS]);
 
     let current = [{ id: ENGINE, status: 'active', doc: manifest() }];
-    const sync = createArchetypeRegistrySync({ sources: () => sources(current) });
+    const sync = createArchetypeRegistrySync({ register: registerArchetype, sources: () => sources(current) });
     await sync.sync();
     try {
       const list = buildOperatorArchetypes(listArchetypes(), installedArchetypePlugins(sources(current)), undefined);

@@ -611,7 +611,8 @@ import {
   PLUGIN_BUILDER_PREVIEW,
 } from './platform/modelWorkKinds.js';
 import { onUncoveredModelCall, setModelGatewayMode } from '@idaria/usage-telemetry';
-import { decideCliProfile, setCliProfileDir } from '@idaria/orchestrator';
+import { decideCliProfile } from '@idaria/orchestrator';
+import { installArchetypeRegistry, installCliProfile } from './platform/bootHandles.js';
 import type { ConductorDiscussionAdmin } from './conductor/discussionAdmin.js';
 import {
   wireConversationMessages,
@@ -898,6 +899,10 @@ import type {
 const conductorActions = installConductorActionScope();
 // ADR 0438 / ADR 0442 — the same for the workflow-step turn scope of agent steps.
 const workflowStepTurns = installWorkflowStepTurns();
+// #2696 / ADR 0442 — the one setter of the CLI profile every spawn uses.
+const setCliProfileDir = installCliProfile();
+// #2696 / ADR 0442 — the one writer of the archetype registry, for the archetype sync.
+const registerArchetype = installArchetypeRegistry();
 
 const WEB_UI_LOCALES = ['en', 'de'] as const;
 /** How often the model gateway re-reads the kill switches (spec 2042 §5.10). */
@@ -1671,6 +1676,7 @@ async function main(): Promise<void> {
   // its manifest describes; see `platform/archetypeRegistrySync.ts`.
   const archetypeRegistry = createArchetypeRegistrySync({
     sources: () => ({ installedRegistry, catalog: pluginCatalog }),
+    register: registerArchetype,
     rows: () => serviceRegistry.get<Pool>('graphPool'),
     log: (m) => console.log(m),
   });

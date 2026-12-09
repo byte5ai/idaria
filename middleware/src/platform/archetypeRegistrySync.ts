@@ -22,8 +22,8 @@
 import {
   getArchetype,
   listArchetypes,
-  registerArchetype,
   type ArchetypeDescriptor,
+  type ArchetypeRegistrar,
 } from '@idaria/orchestrator';
 
 import type { PluginArchetype } from '../api/admin-v1.js';
@@ -110,6 +110,8 @@ export interface ArchetypeRegistrySync {
 
 export function createArchetypeRegistrySync(deps: {
   readonly sources: () => ArchetypePluginSources;
+  /** #2696 — the registry's one writer, the boot handle `src/index.ts` takes. */
+  readonly register: ArchetypeRegistrar;
   /** Absent = no database (in-memory backend): descriptors only. */
   readonly rows?: () => ArchetypeRowStore | undefined;
   readonly log?: (message: string) => void;
@@ -159,7 +161,7 @@ export function createArchetypeRegistrySync(deps: {
         if (current && current.pluginId === plugin.pluginId && current.signature === signature) continue;
         try {
           current?.dispose();
-          const dispose = registerArchetype(toDescriptor(plugin));
+          const dispose = deps.register(toDescriptor(plugin));
           held.set(archetypeId, { pluginId: plugin.pluginId, signature, dispose });
           registered.push(archetypeId);
           log(`[archetypes] '${archetypeId}' registered by '${plugin.pluginId}'`);

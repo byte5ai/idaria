@@ -22,10 +22,13 @@ import {
   applyCliProfile,
   assertCliProfileClean,
   decideCliProfile,
-  setCliProfileDir,
+  installCliProfile,
 } from '../../packages/harness-orchestrator/src/cliProfile.js';
 import { buildGatedCliEnv } from '../../packages/harness-orchestrator/src/cliSpawnGate.js';
 import { causeOf } from '../_helpers/turnFailureCause.js';
+
+// #2696 — the profile setter is a boot handle; this test process takes it.
+const setCliProfileDir = installCliProfile();
 
 describe('CLI profile', () => {
   let root: string;

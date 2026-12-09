@@ -52,16 +52,31 @@ export interface CliProfileDecision {
   readonly reason: string;
 }
 
-const PROFILE_SLOT = Symbol.for('idaria.cli.profileDir');
-type Slots = Record<symbol, unknown>;
+// #2696 / ADR 0442 — module-private: no key in the global symbol registry
+// reaches the profile, and only the boot handle (`installCliProfile`) sets it.
+// The kernel loads this package once; a second copy keeps a profile of its own
+// that no kernel spawn reads.
+let profileDir: string | undefined;
+let profileInstalled = false;
 
-/** The profile every spawn uses. Set once by the kernel at boot. */
-export function setCliProfileDir(dir: string | undefined): void {
-  (globalThis as unknown as Slots)[PROFILE_SLOT] = dir;
+/** Sets the profile every spawn uses. Held by the kernel's boot code only. */
+export type CliProfileSetter = (dir: string | undefined) => void;
+
+/**
+ * The one setter of the CLI profile. The kernel takes it when its module
+ * loads, before any plugin is loaded; every later call throws, so no other
+ * code gets a setter. Not in the package index.
+ */
+export function installCliProfile(): CliProfileSetter {
+  if (profileInstalled) throw new Error('the CLI profile setter is already installed');
+  profileInstalled = true;
+  return (dir) => {
+    profileDir = dir;
+  };
 }
 
 export function cliProfileDir(): string | undefined {
-  return (globalThis as unknown as Slots)[PROFILE_SLOT] as string | undefined;
+  return profileDir;
 }
 
 /** `HOME` and `CLAUDE_CONFIG_DIR` of the profile over `env`. */

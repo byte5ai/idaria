@@ -49,7 +49,12 @@ const GATED_SERVICES: ReadonlyMap<string, ReadonlyMap<PropertyKey, ModelOperatio
   ],
 ]);
 
-const GATED = Symbol.for('idaria.modelGateway.gated');
+/**
+ * #2696 / ADR 0442 — the wrappers this module made. Module-private: whether an
+ * object counts as already gated is this module's record, not a property the
+ * object carries, so nothing outside can mark an object as gated.
+ */
+const gatedWrappers = new WeakSet<object>();
 
 /**
  * #1817 / ADR-0194 — gated wrappers whose registration was disposed. A
@@ -95,7 +100,7 @@ export class ModelServiceWithdrawnError extends Error {
  */
 export function withdrawModelService(impl: unknown): void {
   if (impl === null || typeof impl !== 'object') return;
-  if ((impl as Record<symbol, unknown>)[GATED] !== true) return;
+  if (!gatedWrappers.has(impl)) return;
   const token = factoryTokenOf.get(impl);
   if (token !== undefined) withdrawnTokens.add(token);
   else withdrawnServices.add(impl);
@@ -115,7 +120,7 @@ function baseName(name: PropertyKey): string {
 export function gateModelService<T>(name: PropertyKey, impl: T): T {
   const methods = GATED_SERVICES.get(baseName(name));
   if (!methods || impl === null || typeof impl !== 'object') return impl;
-  if ((impl as Record<symbol, unknown>)[GATED] === true) return impl;
+  if (gatedWrappers.has(impl)) return impl;
   if (isPerCallerService(impl)) return gatePerCallerFactory(name, impl) as T;
   return gateObject(name, methods, impl);
 }
@@ -139,7 +144,7 @@ function gatePerCallerFactory(name: PropertyKey, factory: object): object {
     gatedOf.set(instance, proxy);
     return proxy;
   });
-  Object.defineProperty(gated, GATED, { value: true });
+  gatedWrappers.add(gated);
   factoryTokenOf.set(gated, token);
   return gated;
 }
@@ -152,7 +157,6 @@ function gateObject<T>(
   const serviceName = baseName(name);
   const proxy: T = new Proxy(impl as object, {
     get(target, prop, receiver) {
-      if (prop === GATED) return true;
       const value = Reflect.get(target, prop, receiver) as unknown;
       const operation = methods.get(prop);
       if (operation === undefined || typeof value !== 'function') return value;
@@ -177,6 +181,7 @@ function gateObject<T>(
       };
     },
   }) as T;
+  gatedWrappers.add(proxy as object);
   return proxy;
 }
 

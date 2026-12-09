@@ -36,7 +36,7 @@ import { liveTurnStartOf, type LiveTurnOrigin } from '@idaria/orchestrator/dist/
 import { NativeToolRegistry } from '@idaria/orchestrator/dist/nativeToolRegistry.js';
 import { buildForAgent } from '@idaria/orchestrator/dist/registry/applyDiff.js';
 import type { AgentRow } from '@idaria/orchestrator/dist/registry/configStore.js';
-import { getArchetype, registerArchetype } from '@idaria/orchestrator/dist/registry/archetype.js';
+import { getArchetype } from '@idaria/orchestrator/dist/registry/archetype.js';
 import {
   buildToolCallContext,
   currentToolCallContext,
@@ -57,6 +57,7 @@ import {
   messageEvent,
   readAll,
 } from './_helpers/conversationMessagesFixture.js';
+import { registerArchetype } from './_helpers/kernelBootHandles.js';
 
 /** The process of the engine that runs the turns of this suite. */
 const PROCESS = 'facilitation-7';

@@ -9,12 +9,15 @@ import {
   CliIncompatibleError,
   CliProfileNotCleanError,
   clearCliVersionCache,
-  setCliProfileDir,
 } from '@idaria/orchestrator';
+import { installCliProfile } from '@idaria/orchestrator/dist/cliProfile.js';
 import { flushUsageRecorder, initUsageRecorder } from '@idaria/usage-telemetry';
 import type { Pool } from 'pg';
 
 import { claudeCliAdapter } from '../src/platform/claudeCliAdapter.js';
+
+// #2696 — the profile setter is a boot handle; this test process takes it.
+const setCliProfileDir = installCliProfile();
 
 /**
  * #309 Shape 2 / OM-85 / OM-103 / #1077 — the completion path of the

@@ -87,6 +87,7 @@ import { wireExecutionAuthorization, type ExecutionWiring } from '../../src/exec
 import { createAgentEndOfService } from '../../src/platform/agentEndOfService.js';
 import { createSystemNoticeOutbox, type SystemNoticeOutbox } from '../../src/platform/systemNoticeOutbox.js';
 import { createArchetypeRegistrySync } from '../../src/platform/archetypeRegistrySync.js';
+import { registerArchetype } from './kernelBootHandles.js';
 import { guardArchetypePluginUninstall } from '../../src/platform/archetypeUninstallGuard.js';
 import { attachEngineToFacilitators } from '../../src/platform/facilitatorEngineAttach.js';
 import {
@@ -198,6 +199,7 @@ const archetypeSources: { current: () => FacilitationEngineSources; pool?: Pool 
 };
 const archetypeRegistry = createArchetypeRegistrySync({
   sources: () => archetypeSources.current(),
+  register: registerArchetype,
   rows: () => archetypeSources.pool,
 });
 

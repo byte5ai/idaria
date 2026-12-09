@@ -224,12 +224,14 @@ export {
   isArchetypeId,
   listArchetypes,
   parseArchetype,
-  registerArchetype,
   validateArchetypeAgentSettings,
 } from './registry/archetype.js';
+// #2696 — the registry's writer is a boot handle (`installArchetypeRegistry`),
+// imported from the module; the index exports its type only.
 export type {
   ArchetypeAddition,
   ArchetypeAgentSetting,
+  ArchetypeRegistrar,
   ArchetypeAgentSettingIssue,
   ArchetypeAgentSettingOption,
   ArchetypeAgentSettingType,
@@ -800,7 +802,8 @@ export {
   type LiveTurnSnapshot,
   type LiveTurnTool,
 } from './liveTurns.js';
-// Spec 2042 §5.10 — the isolated profile of every CLI spawn.
+// Spec 2042 §5.10 — the isolated profile of every CLI spawn. #2696 — the
+// setter is a boot handle (`installCliProfile`), imported from the module.
 export {
   CLI_PROFILE_INSTRUCTION_FILES,
   CliProfileNotCleanError,
@@ -809,7 +812,6 @@ export {
   cliProfileDir,
   cliProfileInstructionFiles,
   decideCliProfile,
-  setCliProfileDir,
   type CliProfileDecision,
   type CliProfileMode,
 } from './cliProfile.js';

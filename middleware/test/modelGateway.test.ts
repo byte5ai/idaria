@@ -205,6 +205,25 @@ describe('model gateway — embedding and transcription services', () => {
     assert.equal(calls, 2);
   });
 
+  it('#2696 — whether a service is gated is this module\'s record, not a marker it carries', async () => {
+    setModelGatewayMode('enforce');
+    let calls = 0;
+    const service = {
+      provider: 'self-marked',
+      choose: async () => {
+        calls += 1;
+        return { choice: 'a', confidence: 1 };
+      },
+      decideAll: async () => ({ answers: [] }),
+      [Symbol.for('idaria.modelGateway.gated')]: true,
+    };
+    const gated = gateModelService('decisionModel', service);
+    assert.notEqual(gated, service, 'the old marker does not make an object count as gated');
+    await assert.rejects(gated.choose(), (err: unknown) => isModelCallNotCovered(err));
+    assert.equal(calls, 0);
+    assert.equal(gateModelService('decisionModel', gated), gated, 'a wrapper of this module is not wrapped twice');
+  });
+
   it('transcription passes the gate as `transcribe`: refused in a maintenance run', async () => {
     const service = gateModelService('transcription', {
       providerId: 'test',
