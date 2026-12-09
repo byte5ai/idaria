@@ -1078,6 +1078,17 @@ const JSON_FILE_ERROR_CODES: Record<JsonFileFailureCode, string> = {
 };
 
 /**
+ * #2727 — the audit or a vault write after the config write failed; the
+ * config was restored. Neutral text; the cause is in the server log.
+ */
+class SetupValuesWriteError extends Error {
+  constructor() {
+    super('the values could not be saved; try again later');
+    this.name = 'SetupValuesWriteError';
+  }
+}
+
+/**
  * #2727 — the config change guard (ADR 0446) refused the write: a neutral
  * code and text, never the cause. Returns whether it answered.
  */
@@ -1362,11 +1373,18 @@ async function applySetupValues(
       };
       for (const k of configDelete) delete nextConfig[k];
       await deps.installedRegistry.updateConfig(id, nextConfig);
-      await auditPluginConfigChange(deps, req, id, installed.config ?? {}, nextConfig);
       providerChanged = isEffectiveProviderChange(installed.config, nextConfig);
       writtenConfig = nextConfig;
     }
+    // Known partial states: a vault delete that fails after `setMany` keeps
+    // the new secrets; a config change by another request between the write
+    // above and the restore below is overwritten by the restore.
+    let configAudited = false;
     try {
+      if (writtenConfig) {
+        await auditPluginConfigChange(deps, req, id, installed.config ?? {}, writtenConfig);
+        configAudited = true;
+      }
       if (Object.keys(vaultSet).length > 0) {
         await vault.setMany(id, vaultSet);
         await recordOperatorAudit(deps.audit, req, {
@@ -1387,18 +1405,19 @@ async function applySetupValues(
         }
       }
     } catch (err) {
+      console.error(`[runtime] writing the setup values of ${id} failed:`, err instanceof Error ? err.message : err);
       if (writtenConfig) {
         try {
           await deps.installedRegistry.updateConfig(id, installed.config ?? {});
-          await auditPluginConfigChange(deps, req, id, writtenConfig, installed.config ?? {});
+          if (configAudited) await auditPluginConfigChange(deps, req, id, writtenConfig, installed.config ?? {});
         } catch (restoreErr) {
           console.error(
-            `[runtime] restoring the config of ${id} after a failed vault write failed:`,
+            `[runtime] restoring the config of ${id} after a failed write failed:`,
             restoreErr instanceof Error ? restoreErr.message : restoreErr,
           );
         }
       }
-      throw err;
+      throw new SetupValuesWriteError();
     }
     // #1076 — same dependent rebuild as PATCH /installed/:id/config.
     // #2240 / ADR-0215 — a provider key written to the kernel scope (the

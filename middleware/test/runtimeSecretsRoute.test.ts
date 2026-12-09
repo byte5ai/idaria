@@ -43,6 +43,8 @@ interface HarnessOpts {
   }>;
   /** Initial registry config — simulates non-secret values seeded at install time. */
   initialConfig?: Record<string, unknown>;
+  /** The operator audit log; absent by default. */
+  audit?: { record: (...args: never[]) => Promise<unknown> };
 }
 
 async function makeHarness(opts: HarnessOpts = {}): Promise<Harness> {
@@ -99,6 +101,7 @@ async function makeHarness(opts: HarnessOpts = {}): Promise<Harness> {
     promptContributionRegistry: { labels: () => [], count: () => 0 } as never,
     ...(wireVault ? { vault } : {}),
     ...(catalog ? { catalog } : {}),
+    ...(opts.audit ? { audit: opts.audit as never } : {}),
   });
   app.use('/api/v1/admin/runtime', router);
 
@@ -728,6 +731,29 @@ describe('#2727 · a refused config change leaves the vault as it was', () => {
       body: JSON.stringify({ set: { api_key: 'k1', base_url: 'https://b.example' } }),
     });
     assert.equal(res.status, 500);
+    assert.doesNotMatch(((await res.json()) as { message: string }).message, /vault locked/);
     assert.equal(h.registry.get('de.byte5.agent.test')?.config?.['base_url'], 'https://a.example');
   });
+
+  it('a failing audit write leaves the change whole: config and secret written, no cause in the answer', async () => {
+    // `recordOperatorAudit` logs a failed audit write and carries on.
+    h = await makeHarness({
+      setupFields: [
+        { key: 'api_key', type: 'secret' },
+        { key: 'base_url', type: 'url' },
+      ],
+      initialConfig: { base_url: 'https://a.example' },
+      audit: { record: () => Promise.reject(new Error('audit table unavailable')) },
+    });
+    const res = await fetch(`${h.baseUrl}/api/v1/admin/runtime/installed/de.byte5.agent.test/secrets`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ set: { api_key: 'k1', base_url: 'https://b.example' } }),
+    });
+    assert.equal(res.status, 200);
+    assert.doesNotMatch(await res.text(), /audit table/);
+    assert.equal(h.registry.get('de.byte5.agent.test')?.config?.['base_url'], 'https://b.example');
+    assert.deepEqual(await h.vault.listKeys('de.byte5.agent.test'), ['api_key']);
+  });
+
 });
