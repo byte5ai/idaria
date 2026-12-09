@@ -704,8 +704,14 @@ export class ConductorRunExecutor {
     return this.finalizeIfEnded((await this.runStore.get(runId)) ?? run);
   }
 
-  /** A human responded — resolve the await and resume the run. */
-  async resolveAwait(awaitId: string, responderId: string, response: JsonValue): Promise<ConductorRun> {
+  /**
+   * A human responded — resolve the await and resume the run.
+   *
+   * ADR 0446 — `responderId` may list the addresses of one person (a directory
+   * person's mail and UPN): the first that is a current holder answers, and
+   * none is the same refusal as a single non-holder.
+   */
+  async resolveAwait(awaitId: string, responderId: string | readonly string[], response: JsonValue): Promise<ConductorRun> {
     const aw = await this.awaitStore.get(awaitId);
     if (!aw) throw new AwaitNotFoundError(`await '${awaitId}' not found`);
     if (aw.status !== 'waiting') throw new AwaitNotPendingError(`await '${awaitId}' is not pending`);
@@ -725,13 +731,17 @@ export class ConductorRunExecutor {
     const required = [...roleHolders.holders].map(canonicalizePrincipalId);
     const holdersPartial = roleHolders.partial;
     const requiredSet = new Set(required);
-    const responder = canonicalizePrincipalId(responderId);
+    const candidates = (typeof responderId === 'string' ? [responderId] : [...responderId]).map(canonicalizePrincipalId);
+    // ADR 0446 — the candidates are the addresses of ONE person (mail, UPN). Every one a holder is
+    // written with counts as answered, so a role that lists the person twice completes 'all'.
+    const answering = [...new Set(candidates.filter((id) => requiredSet.has(id)))];
+    const responder = answering[0];
 
     // Authorization gate: only a current holder may resolve an await. Without this, the Action.Submit
     // payload (client-controllable, carries only awaitId) let any recipient of the card resolve a step
     // they don't own — including non-holders in a shared chat (review: Forge HIGH-1 / Claude M1).
-    if (!requiredSet.has(responder)) {
-      throw new AwaitResponderNotHolderError(`responder '${responderId}' is not a holder of await '${awaitId}'`);
+    if (responder === undefined) {
+      throw new AwaitResponderNotHolderError(`responder '${candidates.join(', ')}' is not a holder of await '${awaitId}'`);
     }
 
     // Loaded before the response is recorded: the step's #2639 `responseSchema` decides
@@ -744,7 +754,7 @@ export class ConductorRunExecutor {
       if (!check.ok) throw new AwaitResponseInvalidError(awaitId, check.problems);
     }
 
-    await this.awaitStore.recordResponse(awaitId, responder, response);
+    for (const id of answering) await this.awaitStore.recordResponse(awaitId, id, response);
 
     // Quorum: 'any' resumes on the first response (feeding that response on). 'all' records each
     // response and resumes only once EVERY current holder has answered — holders resolved live, so a

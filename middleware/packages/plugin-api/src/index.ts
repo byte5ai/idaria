@@ -241,6 +241,10 @@ export * from './recallQuery.js';
 // ADR 0405 decision 2 — the `tigrisStore` service contract and its not-found
 // check, moved from `@idaria/diagrams` so plugins compile against the SDK.
 export * from './objectStore.js';
+// ADR 0446 — the typed refusal of a caller-bound kernel service and the
+// read-only catalogues (`uiRouteCatalog@1`, `canvasOutputRegistry@1`).
+export * from './pluginServiceRefusal.js';
+export * from './kernelCatalogs.js';
 
 // ADR 0419 — a plugin's Conductor action names the cause of its failure.
 export * from './conductorActionError.js';

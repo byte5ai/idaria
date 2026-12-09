@@ -21,11 +21,27 @@ interface RegistryFile {
   agents: Record<AgentId, InstalledAgent>;
 }
 
+/**
+ * ADR 0446 — runs before a config change is stored; a throw aborts the change.
+ * The kernel records there what a later data purge needs of the old values.
+ */
+export type ConfigChangeGuard = (
+  id: AgentId,
+  before: Readonly<Record<string, unknown>>,
+  after: Readonly<Record<string, unknown>>,
+) => Promise<void>;
+
 export class FileInstalledRegistry implements InstalledRegistry {
   private agents = new Map<AgentId, InstalledAgent>();
   private loaded = false;
+  private configChangeGuard: ConfigChangeGuard | undefined;
 
   constructor(private readonly filePath: string) {}
+
+  /** ADR 0446 — set once at boot; every `updateConfig` and `updateVersion` passes it first. */
+  setConfigChangeGuard(guard: ConfigChangeGuard): void {
+    this.configChangeGuard = guard;
+  }
 
   async load(): Promise<void> {
     try {
@@ -161,6 +177,7 @@ export class FileInstalledRegistry implements InstalledRegistry {
     if (!current) {
       throw new Error(`FileInstalledRegistry: no agent with id '${id}'`);
     }
+    await this.configChangeGuard?.(id, current.config, config);
     this.agents.set(id, { ...current, config });
     await this.persist();
   }
@@ -175,6 +192,7 @@ export class FileInstalledRegistry implements InstalledRegistry {
     if (!current) {
       throw new Error(`FileInstalledRegistry: no agent with id '${id}'`);
     }
+    await this.configChangeGuard?.(id, current.config, newConfig);
     this.agents.set(id, {
       ...current,
       installed_version: newVersion,

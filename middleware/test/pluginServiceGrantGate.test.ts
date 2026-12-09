@@ -36,6 +36,7 @@ import {
 import type { Plugin } from '../src/api/admin-v1.js';
 import { adaptManifestV1 } from '../src/plugins/manifestLoader.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
+import { provideConductorAwaitResolverV2 } from '../src/platform/callerBoundServicesWiring.js';
 import { createPluginContext } from '../src/platform/pluginContext.js';
 import type { CreatePluginContextOptions } from '../src/platform/pluginContext.js';
 import {
@@ -1056,7 +1057,8 @@ describe('#2508: a retired kernel service stays unpublished', () => {
 
 describe('#2707: a name the kernel publishes is the kernel\'s to provide and replace', () => {
   const impl = { kernel: true };
-  // Published by the kernel after plugins activate; free while they do.
+  // Published by the kernel after plugins activate; free while they do
+  // (`conductorAwaitResolver` as its second major since ADR 0446).
   const LATE = ['mcp', 'conductorAwaitResolver', 'conversationContext', 'routinesIntegration', 'turnReceiptStore'];
 
   it('an installed plugin cannot claim one before the kernel publishes it, whatever it declares', () => {
@@ -1183,5 +1185,33 @@ describe('#2707: provide and replace judge a versioned key by its name, as get d
     const wrapped = { wrapped: true };
     own.ctx.services.replace('own.thing@1', wrapped);
     assert.equal(own.registry.get('own.thing@1'), wrapped);
+  });
+});
+
+describe('ADR 0446: conductorAwaitResolver@2 through the plugin context', () => {
+  const NAME = 'conductorAwaitResolver';
+  function registryWithV2(): ServiceRegistry {
+    const registry = new ServiceRegistry();
+    provideConductorAwaitResolverV2(
+      registry,
+      { kindOf: () => 'channel', isBundled: () => false },
+      {
+        pendingAwaitChannelType: async () => undefined,
+        holdsChannelType: () => false,
+        responderHolderIds: async () => [],
+        resolve: async () => 'resumed',
+      },
+      () => {},
+    );
+    return registry;
+  }
+
+  it('a plugin declaring the second major gets the facade; one declaring only the first reads undefined', () => {
+    const registry = registryWithV2();
+    const v2 = makeCtx('@test/v2', catalogOf(pluginOf('@test/v2', [], [], {}, [`${NAME}@2`])), registry);
+    const facade = v2.ctx.services.get<{ resolve: unknown }>(`${NAME}@2`);
+    assert.equal(typeof facade?.resolve, 'function');
+    const v1 = makeCtx('@test/v1', catalogOf(pluginOf('@test/v1', [], [], {}, [`${NAME}@1`])), registry);
+    assert.equal(v1.ctx.services.get(NAME), undefined);
   });
 });

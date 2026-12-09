@@ -320,6 +320,13 @@ const PLUGIN_ID_MAX_LENGTH = 214;
 export function isValidPluginId(id: string): boolean {
   return id.length > 0 && id.length <= PLUGIN_ID_MAX_LENGTH && PLUGIN_ID_PATTERN.test(id);
 }
+/**
+ * The id the kernel calls its own services under (`KERNEL_SERVICE_CALLER`,
+ * `platform/serviceRegistry.ts`). A per-caller service hands that caller the
+ * kernel's object, so no manifest may take the id.
+ */
+export const KERNEL_CALLER_PLUGIN_ID = '@idaria/core';
+
 /** `identity.version` — semver `x.y.z` with optional prerelease/build. */
 const PLUGIN_VERSION_PATTERN =
   /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -412,6 +419,10 @@ export function adaptManifestV1(
     console.warn(
       `[catalog] manifest rejected: identity.id ${JSON.stringify(id)} is not a lowercase npm-style package name (optionally @scoped, max ${PLUGIN_ID_MAX_LENGTH} chars).`,
     );
+    return null;
+  }
+  if (id === KERNEL_CALLER_PLUGIN_ID) {
+    console.warn(`[catalog] manifest rejected: identity.id '${id}' is the kernel's own id.`);
     return null;
   }
   if (!PLUGIN_VERSION_PATTERN.test(version)) {

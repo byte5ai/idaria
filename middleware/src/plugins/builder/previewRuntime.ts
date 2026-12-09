@@ -417,7 +417,7 @@ export interface PreviewHandle {
  * previewRuntime stays decoupled from the platform ServiceRegistry type.
  */
 export interface PreviewHostServices {
-  /** `caller`: the draft plugin, for per-caller services (as an installed plugin asks). */
+  /** `caller`: the preview's own caller ({@link previewServiceCaller}), for per-caller services. */
   get<T>(name: string, caller?: { readonly agentId: string; readonly pluginId: string }): T | undefined;
   has(name: string): boolean;
 }
@@ -655,6 +655,7 @@ export class PreviewRuntime {
     const serviceGate = await previewServiceGateFor(packageRoot, agentId, (...args) => this.log(`[${agentId}/services]`, ...args));
     const ctx = createStubContext({
       agentId,
+      draftId: opts.draftId,
       serviceGate,
       configValues: opts.configValues,
       secretValues: opts.secretValues,
@@ -940,8 +941,24 @@ export function createPreviewLlmAccessor(opts: {
   };
 }
 
+/** The prefix of the caller id a Builder preview asks host services under. */
+export const BUILDER_PREVIEW_CALLER_PREFIX = 'builder-preview:';
+
+/**
+ * ADR 0446 — the caller a Builder preview asks per-caller host services as:
+ * its own form, never the draft's plugin id, so a preview never inherits
+ * what the kernel records for a plugin of that id (catalogue kind, origin,
+ * key space, channel types). The form is not a plugin id the loader accepts.
+ */
+export function previewServiceCaller(draftId: string): { readonly agentId: string; readonly pluginId: string } {
+  const id = `${BUILDER_PREVIEW_CALLER_PREFIX}${draftId}`;
+  return Object.freeze({ agentId: id, pluginId: id });
+}
+
 function createStubContext(opts: {
   agentId: string;
+  /** The draft; names the preview's own service caller. */
+  draftId: string;
   configValues: Readonly<Record<string, unknown>>;
   secretValues: Readonly<Record<string, string>>;
   smokeMode: boolean;
@@ -964,7 +981,7 @@ function createStubContext(opts: {
   // integrations resolve.
   const localServices = new Map<string, unknown>();
   const host = opts.hostServices;
-  const caller = Object.freeze({ agentId: opts.agentId, pluginId: opts.agentId });
+  const caller = previewServiceCaller(opts.draftId);
   /** A kernel service, only past the gates an installed plugin passes. */
   // Names the draft provided itself stay its own after it disposed them:
   // they are never looked up in the kernel registry.

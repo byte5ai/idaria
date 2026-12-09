@@ -16,7 +16,9 @@
  *      purge that cannot be recorded deletes nothing;
  *   5. object keys collected, then DROP / TRUNCATE / archetype drops, then
  *      the plugin's rows of `plugin_person_data_declarations` (ADR 0426 D2:
- *      the declaration outlives the uninstall and goes only with the data);
+ *      the declaration outlives the uninstall and goes only with the data)
+ *      and its rows of `plugin_kept_object_key_prefixes` (ADR 0446: the
+ *      prefixes recorded at uninstall, read for step 5's object keys);
  *   6. COMMIT. A COMMIT that fails is `outcome_unknown`, never "nothing
  *      deleted" (S11).
  *
@@ -43,6 +45,7 @@ import {
   type MemoryReading,
   type PluginDataInventory,
 } from './pluginDataInventory.js';
+import { deleteKeptObjectKeyPrefixes, readKeptObjectKeyPrefixes } from './keptObjectKeyPrefixes.js';
 import { deletePluginMemoryTrees, type MemoryDeleteOutcome } from './pluginDataMemory.js';
 import {
   collectObjectKeys,
@@ -139,7 +142,9 @@ export interface PurgeDeps {
   readonly memoryStore: () => MemoryStore | undefined;
   /** The attachment object store (ADR-0115); `delete` is optional on it. */
   readonly objectStore: () => ObjectDeleter | undefined;
-  /** `TEAMS_ATTACHMENT_KEY_PREFIX`: only keys under it are deleted. */
+  /** The current attachment prefix (`TEAMS_ATTACHMENT_KEY_PREFIX` once the
+   *  plugin is gone); with the prefixes recorded at its uninstall (ADR 0446),
+   *  only keys under one of them are deleted. */
   readonly objectKeyPrefix: string;
   readonly log: (msg: string) => void;
 }
@@ -244,7 +249,9 @@ async function runDeletes(client: PoolClient, inv: PluginDataInventory): Promise
     }
   }
   for (const statement of archetypeDropStatements(inv)) await client.query(statement);
-  return deleteDeclarations(client, inv.plugin_id);
+  const declarations = await deleteDeclarations(client, inv.plugin_id);
+  await deleteKeptObjectKeyPrefixes(client, inv.plugin_id);
+  return declarations;
 }
 
 /** What the SQL part did, for the after-commit part and the result. */
@@ -275,7 +282,9 @@ async function runSqlPart(
   );
   await checkSelection(client, deps, req, inv);
   await writeAuditRow(client, deps, req, inv);
-  const objects = await collectObjectKeys(client, inv, deps.objectKeyPrefix);
+  // ADR 0446 — the current prefix and those recorded at the plugin's uninstall.
+  const prefixes = [deps.objectKeyPrefix, ...(await readKeptObjectKeyPrefixes(client, req.pluginId))];
+  const objects = await collectObjectKeys(client, inv, prefixes);
   // The registry is not transactional and not every install path takes the
   // lock: ask again right before anything is dropped (rolls back the audit row).
   if (deps.isInstalled(req.pluginId)) throw new PluginDataPurgeError('plugin_data.installed');

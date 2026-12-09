@@ -24,7 +24,9 @@
 import type { Pool, PoolClient } from 'pg';
 
 import type { KernelTableDeclaration } from '../platform/kernelPersonData.js';
+import { readKeptObjectKeyPrefixes } from '../platform/keptObjectKeyPrefixes.js';
 import type { PersonDataDeclarationStore } from '../platform/personDataDeclarationStore.js';
+import { currentKeyPrefix } from '../platform/teamsAttachmentKeyPrefix.js';
 import type { EvidenceIndex } from '../platform/pluginDataMigrationScan.js';
 import {
   deleteObjects,
@@ -188,8 +190,9 @@ export interface PluginPersonDataDeps {
   readonly evidence?: () => Promise<EvidenceIndex>;
   /** The attachment store (`tigrisStore`); resolved per run. */
   readonly objectStore?: () => ObjectDeleter | undefined;
-  /** `TEAMS_ATTACHMENT_KEY_PREFIX`. */
-  readonly objectKeyPrefix: string;
+  /** The Teams attachment prefix (ADR 0446: setup field, else `TEAMS_ATTACHMENT_KEY_PREFIX`), read per purge;
+   *  the prefixes recorded at an uninstall (`plugin_kept_object_key_prefixes`) apply as well. */
+  readonly objectKeyPrefix: string | (() => string);
   readonly log?: (msg: string) => void;
   /** Defaults to `public`; tests run in a schema of their own. */
   readonly sharedSchema?: string;
@@ -442,7 +445,17 @@ export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginP
           tables.push({ pluginId: target.pluginId, table: target.table, action, rows });
         }
         // ADR 0425 D1's rules, after the deletes: a remaining row is someone else's.
-        split = await planObjectKeys(client, objectKeys, deps.objectKeyPrefix, {
+        // ADR 0446 — under the current prefix or one recorded at an uninstall
+        // of a plugin whose rows name files.
+        const prefixes = [currentKeyPrefix(deps.objectKeyPrefix)];
+        for (const pluginId of new Set(plan.targets.filter((t) => t.objectKeyColumn).map((t) => t.pluginId))) {
+          try {
+            prefixes.push(...(await readKeptObjectKeyPrefixes(client, pluginId, deps.sharedSchema ?? SHARED_SCHEMA)));
+          } catch (err) {
+            throw new PluginDataPurgeError('kernel', 'plugin_kept_object_key_prefixes', sqlStateOf(err), 'object_references');
+          }
+        }
+        split = await planObjectKeys(client, objectKeys, prefixes, {
           schema: deps.sharedSchema ?? SHARED_SCHEMA,
           extraReferences: REMAINING_ROW_REFERENCES,
           wrapError: (table, err) => new PluginDataPurgeError('kernel', table, sqlStateOf(err), 'object_references'),

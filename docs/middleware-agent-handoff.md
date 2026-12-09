@@ -1109,6 +1109,25 @@ und eine Zeile im Set. `provide`/`replace` beurteilen `name@N` wie `get` nach de
 `generatedObjects@1` erreicht Plugins als Fassade (ADR 0408) mit genau `record` und
 `registerDeleter`, gebunden an die eigene Plugin-ID als `producer`.
 
+**Plugin-seitige Kernel-Dienste binden an den Aufrufer (ADR 0446).** `tigrisStore`,
+`conductorAwaitResolver@2`, `channelDirectoryRegistry`, `uiRouteCatalog` und
+`canvasOutputRegistry` werden pro aufrufendem Plugin als Fassade erzeugt
+(`platform/callerBoundServicesWiring.ts`); was ein Member anfasst, gehört dem Aufrufer.
+`tigrisStore`: Schlüsselraum `plugins/<kodierte Plugin-ID>/` (`keyPrefix`), für
+`@idaria/channel-teams` das Attachment-Präfix aus dem Setup-Feld `teams_attachment_key_prefix`,
+sonst `TEAMS_ATTACHMENT_KEY_PREFIX` (`platform/teamsAttachmentKeyPrefix.ts`, dieselbe Quelle für
+die Objektlöschung von ADR 0425/0426). Ein Präfix des Setup-Felds, das nicht mehr gilt (Feld
+geändert oder Plugin deinstalliert), hält der Kernel in `plugin_kept_object_key_prefixes`
+(Migration 0150, `platform/keptObjectKeyPrefixes.ts`) fest; beide Löschungen lesen es zusätzlich.
+Schlägt das Festhalten fehl, wird die Änderung bzw. die Deinstallation abgelehnt. `conductorAwaitResolver@2` (nur Kanal-Plugins): das Plugin
+nennt den Kanal-User, der Kernel löst die Person über Account-Link oder Directory auf
+(`conductor/awaitResolverV2.ts`); `resolveAwait` nimmt dafür die Adressen einer Person
+(Mail, UPN) und zählt die erste, die Halter ist. **`conductorAwaitResolver@1` ist abgeschaltet**
+(nicht mehr registriert, Lesen liefert `undefined`). `channelDirectoryRegistry` (nur
+Kanal-Plugins): nur für gehaltene Kanaltypen, `originPluginId` vom Kernel, Einträge fallen beim
+Deaktivieren weg. `uiRouteCatalog`/`canvasOutputRegistry`: nur lesend (`list`, `has`).
+Verweigerung: `PluginServiceRefusedError` (plugin-api) plus `[security-audit]`-Zeile.
+
 **Kernel-Tool-Namen sind reserviert (#2511).** Die Regel oben fragt Kernel-Tools nach ihrem
 Namen; der Kernel registriert seine eigenen Tools aber erst beim ersten Agenten-Build und
 überspringt einen schon belegten Namen. Deshalb lehnen `ctx.tools.register` und
@@ -3926,7 +3945,7 @@ Seit #2639 prüft `resolveAwait` jede Antwort gegen `human.responseSchema` (JSON
 `recordResponse`: passt sie nicht, wirft der Executor `AwaitResponseInvalidError`, nichts
 wird gespeichert, der Await bleibt offen; die Operator-Route antwortet 422
 `conductor.response_invalid` mit `problems` (Pfad + Regel, keine Werte). Der Karten-Resolver
-(`conductorAwaitResolver@1`) reicht den Fehler weiter. Ein Schema, das nicht kompiliert,
+(seit ADR 0446 `conductorAwaitResolver@2`) reicht den Fehler weiter. Ein Schema, das nicht kompiliert,
 lehnt die Publish-Prüfung ab (`human_response_schema_invalid`). Tests:
 `test/conductorResponseSchema.test.ts`.
 Known limitations: (a) im engen Expire-vs-Cancel-Race kann `notifyRunEnded`

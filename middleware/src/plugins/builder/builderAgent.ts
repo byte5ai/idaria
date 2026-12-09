@@ -250,6 +250,8 @@ export interface BuilderAgentDeps {
   /** Provider for installed/built-in plugin ids — feeds the B.8
    *  manifestLinter via BuilderToolContext.knownPluginIds. */
   knownPluginIds: KnownPluginIdsProvider;
+  /** ADR 0446 — ids of the bundled modules; the linter refuses them as a draft id. */
+  bundledPluginIds?: KnownPluginIdsProvider;
   /**
    * tsc-gate for `fill_slot` (B.7-2). After a slot write, the tool runs
    * codegen → staging → tsc and surfaces errors so the agent can self-
@@ -383,6 +385,7 @@ export class BuilderAgent {
   private readonly rebuildScheduler: RebuildScheduler;
   private readonly catalogToolNames: CatalogToolNamesProvider;
   private readonly knownPluginIds: KnownPluginIdsProvider;
+  private readonly bundledPluginIds: KnownPluginIdsProvider | undefined;
   private readonly slotTypechecker: SlotTypecheckService;
   private readonly audit: AuditLogger;
   private readonly resolveReferenceCatalog: () => BuilderReferenceCatalog;
@@ -420,6 +423,7 @@ export class BuilderAgent {
     this.rebuildScheduler = deps.rebuildScheduler;
     this.catalogToolNames = deps.catalogToolNames;
     this.knownPluginIds = deps.knownPluginIds;
+    this.bundledPluginIds = deps.bundledPluginIds;
     this.slotTypechecker = deps.slotTypechecker;
     this.resolveReferenceCatalog =
       typeof deps.referenceCatalog === 'function'
@@ -548,6 +552,7 @@ export class BuilderAgent {
       rebuildScheduler: this.rebuildScheduler,
       catalogToolNames: this.catalogToolNames,
       knownPluginIds: this.knownPluginIds,
+      ...(this.bundledPluginIds ? { bundledPluginIds: this.bundledPluginIds } : {}),
       referenceCatalog: this.resolveReferenceCatalog(),
       slotTypechecker: this.slotTypechecker,
       slotRetryTracker,
