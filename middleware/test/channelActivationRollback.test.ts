@@ -25,7 +25,14 @@ interface Disposed {
   jobs: string[];
 }
 
-function makeRegistry(activate: (registry: DefaultChannelRegistry, directories: ChannelDirectoryRegistry) => Promise<unknown>): {
+/** The part of the plugin context the test plugin uses. */
+interface TestCtx {
+  services: { provide: (name: string, impl: unknown) => () => void };
+}
+
+type TestActivate = (registry: DefaultChannelRegistry, directories: ChannelDirectoryRegistry, ctx: TestCtx) => Promise<unknown>;
+
+function makeRegistry(activate: TestActivate): {
   registry: DefaultChannelRegistry;
   directories: ChannelDirectoryRegistry;
   disposed: Disposed;
@@ -48,6 +55,7 @@ function makeRegistry(activate: (registry: DefaultChannelRegistry, directories: 
     manifest: { schema_version: '1', identity: { id: CHANNEL_ID, kind: 'channel', domain: 'channel.test' } },
   };
   const directories = new ChannelDirectoryRegistry(noop);
+  const providers = new Map<string, string>();
   // the resolver runs after construction; it reads the registry from here
   const ref: { registry?: DefaultChannelRegistry } = {};
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -55,12 +63,20 @@ function makeRegistry(activate: (registry: DefaultChannelRegistry, directories: 
     catalog: { get: () => entry, has: () => true, list: () => [entry], isBundledId: () => false },
     installedRegistry: new InMemoryInstalledRegistry(),
     vault: { get: noop, set: noop, list: () => [] },
+    // like the real ServiceRegistry: a live name cannot be provided twice
     serviceRegistry: {
       get: () => undefined,
-      has: () => false,
-      provide: unsub,
+      has: (name: string) => providers.has(name),
+      provide: (name: string, _impl: unknown, owner: string) => {
+        if (providers.has(name)) throw new Error(`duplicate provider for '${name}'`);
+        providers.set(name, owner);
+        return () => providers.delete(name);
+      },
       replace: unsub,
-      disposeBySource: (id: string) => disposed.services.push(id),
+      disposeBySource: (id: string) => {
+        disposed.services.push(id);
+        for (const [name, owner] of providers) if (owner === id) providers.delete(name);
+      },
     },
     nativeToolRegistry: {
       register: noop,
@@ -75,7 +91,7 @@ function makeRegistry(activate: (registry: DefaultChannelRegistry, directories: 
     pluginStatusRegistry: { clear: noop },
     channelKeyDirectories: directories,
     resolver: {
-      resolve: async () => ({ activate: () => activate(ref.registry!, directories) }),
+      resolve: async () => ({ activate: (ctx: TestCtx) => activate(ref.registry!, directories, ctx) }),
       invalidate: noop,
     },
     coreApi: { log: noop, registerRoute: noop, registerRouter: noop },
@@ -87,16 +103,17 @@ function makeRegistry(activate: (registry: DefaultChannelRegistry, directories: 
   return { registry, directories, disposed };
 }
 
-/** What a channel does early in activate(): claim its type, list its keys. */
-function contribute(registry: DefaultChannelRegistry, directories: ChannelDirectoryRegistry): void {
+/** What a channel does early in activate(): claim its type, list its keys, publish a service. */
+function contribute(registry: DefaultChannelRegistry, directories: ChannelDirectoryRegistry, ctx: TestCtx): void {
   assert.equal(registry.claimChannelType(CHANNEL_ID, CHANNEL_TYPE), true);
   directories.register({ channelType: CHANNEL_TYPE, originPluginId: CHANNEL_ID, listKeys: async () => [] });
+  ctx.services.provide('rollbackTestService', {});
 }
 
 void describe('a failed channel activation leaves nothing behind', () => {
   void it('releases the claim, the directory entry and what the context handed out', async () => {
-    const { registry, directories, disposed } = makeRegistry(async (reg, dirs) => {
-      contribute(reg, dirs);
+    const { registry, directories, disposed } = makeRegistry(async (reg, dirs, ctx) => {
+      contribute(reg, dirs, ctx);
       throw new Error('sentinel: activate failed after registering');
     });
 
@@ -109,8 +126,8 @@ void describe('a failed channel activation leaves nothing behind', () => {
   });
 
   void it('another plugin can claim the type the failed one had claimed', async () => {
-    const { registry } = makeRegistry(async (reg, dirs) => {
-      contribute(reg, dirs);
+    const { registry } = makeRegistry(async (reg, dirs, ctx) => {
+      contribute(reg, dirs, ctx);
       throw new Error('sentinel');
     });
 
@@ -120,11 +137,12 @@ void describe('a failed channel activation leaves nothing behind', () => {
     assert.equal(registry.channelTypeOwner(CHANNEL_TYPE), OTHER_ID);
   });
 
+  // Without the rollback the retry fails on its own leftover: "duplicate provider".
   void it('a retry starts clean and comes up', async () => {
     let attempt = 0;
-    const { registry, directories } = makeRegistry(async (reg, dirs) => {
+    const { registry, directories } = makeRegistry(async (reg, dirs, ctx) => {
       attempt += 1;
-      contribute(reg, dirs);
+      contribute(reg, dirs, ctx);
       if (attempt === 1) throw new Error('sentinel: first attempt');
       return { close: async () => undefined };
     });
