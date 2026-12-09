@@ -137,6 +137,9 @@ export interface ChannelRegistryDeps {
 
 export class DefaultChannelRegistry implements ChannelRegistry {
   private readonly handles = new Map<string, ChannelHandle>();
+  /** Activations in progress, per id: a second call joins the running one, so
+   *  the rollback of a failed activation never meets a live instance. */
+  private readonly activating = new Map<string, Promise<void>>();
   /** #2043 — which channel plugin acts for which channel type. */
   private readonly channelTypeClaims = new ChannelTypeClaims();
 
@@ -191,7 +194,18 @@ export class DefaultChannelRegistry implements ChannelRegistry {
     }
   }
 
-  async activate(agentId: string): Promise<void> {
+  activate(agentId: string): Promise<void> {
+    if (this.handles.has(agentId)) return Promise.resolve();
+    const running = this.activating.get(agentId);
+    if (running) return running;
+    const activation = this.activateOnce(agentId).finally(() => {
+      this.activating.delete(agentId);
+    });
+    this.activating.set(agentId, activation);
+    return activation;
+  }
+
+  private async activateOnce(agentId: string): Promise<void> {
     if (this.handles.has(agentId)) return;
 
     const catalogEntry = this.deps.catalog.get(agentId);
@@ -299,7 +313,17 @@ export class DefaultChannelRegistry implements ChannelRegistry {
           ...(this.deps.personDataDeclarationStore ? { declarations: this.deps.personDataDeclarationStore } : {}),
         }),
     });
-    const handle = await impl.activate(ctx, coreApi);
+    let handle: ChannelHandle;
+    try {
+      handle = await impl.activate(ctx, coreApi);
+    } catch (err) {
+      // A channel that registered something and THEN threw never reaches
+      // `handles`, so no later deactivate() would clean up: its channel-type
+      // claims, directory entry, providers and routes would outlive it, and a
+      // retry would meet its own leftovers. Roll back, as the tool runtime does.
+      this.rollBackActivation(agentId, err);
+      throw err;
+    }
     // S3-G — claim the declared public paths AFTER activate(), exactly like the
     // tool runtime; without the claim a granted `auth:'custom'` route is never
     // served (the public-path mount only dispatches to claimed prefixes).
@@ -319,10 +343,10 @@ export class DefaultChannelRegistry implements ChannelRegistry {
           },
         );
       } catch (err) {
-        grants.releaseBySource(agentId);
-        this.deps.pluginRouteRegistry.disposeBySource(agentId);
-        this.deps.uiRouteCatalog.disposeBySource(agentId);
-        await Promise.resolve(handle.close()).catch(() => undefined);
+        this.rollBackActivation(agentId, err);
+        await Promise.resolve()
+          .then(() => handle.close())
+          .catch(() => undefined);
         throw err;
       }
     }
@@ -356,36 +380,13 @@ export class DefaultChannelRegistry implements ChannelRegistry {
 
   async deactivate(agentId: string): Promise<void> {
     const handle = this.handles.get(agentId);
-    this.deps.routes.deactivateChannel(agentId);
-    this.deps.webSockets?.deactivateChannel(agentId);
-    // #330 B1 — drop this channel's roster + targeted-send contributions.
-    this.deps.rosterRegistry?.unregisterChannel(agentId);
-    this.deps.peopleDirectories?.unregisterChannel(agentId);
-    this.deps.directories?.unregisterChannel(agentId);
-    this.deps.channelKeyDirectories?.unregisterPlugin(agentId);
-    this.deps.targetedSends?.unregisterChannel(agentId);
-    this.deps.conversationSends?.unregisterChannel(agentId);
-    this.channelTypeClaims.release(agentId);
-    this.deps.readinessProviders?.unregisterChannel(agentId);
-    this.deps.meetingSources?.unregisterChannel(agentId);
-    this.deps.agentIdentities?.unregisterChannel(agentId);
-    this.deps.defaultChannelKeys?.unregisterChannel(agentId);
-    this.deps.coInvites?.unregisterChannel(agentId);
+    this.releaseChannelContributions(agentId);
     // Drop the cached ChannelPlugin implementation BEFORE the rest of
     // teardown so an immediately-following re-activate (upgrade flow)
     // can never observe the stale module. Without this, the resolver's
     // agentId-keyed cache hands back the old dist/plugin.js even though
     // a newer version was just unpacked at /data/uploaded-packages/.
     this.deps.resolver.invalidate?.(agentId);
-    // Fail-safe: drop any uiRoute descriptors this plugin published.
-    // Plugin close() should dispose its own handles, but a leaked one
-    // would otherwise outlive its plugin in the catalogue and surface
-    // a stale entry in channel-teams' Hub + Tab-Config dropdown.
-    this.deps.uiRouteCatalog.disposeBySource(agentId);
-    this.deps.pluginStatusRegistry?.clear(agentId);
-    this.deps.eventCatalogRegistry?.unregister(agentId);
-    // S3-G — ownership goes with the plugin; re-activation claims again.
-    this.deps.publicPathGrants?.releaseBySource(agentId);
     if (!handle) return;
     this.handles.delete(agentId);
     try {
@@ -401,6 +402,65 @@ export class DefaultChannelRegistry implements ChannelRegistry {
     // Symmetric belt-and-braces with the other runtimes — see
     // toolPluginRuntime.ts for the rationale.
     this.deps.jobScheduler.stopForPlugin(agentId);
+  }
+
+  /**
+   * What a channel contributed to the kernel's channel registries while it
+   * was (being) activated: routes, sockets, providers, its channel-type
+   * claims and directory entry, UI routes, status, event ids, public paths.
+   * Shared by deactivate() and a failed activation.
+   */
+  private releaseChannelContributions(agentId: string): void {
+    this.deps.routes.deactivateChannel(agentId);
+    this.deps.webSockets?.deactivateChannel(agentId);
+    // #330 B1 — drop this channel's roster + targeted-send contributions.
+    this.deps.rosterRegistry?.unregisterChannel(agentId);
+    this.deps.peopleDirectories?.unregisterChannel(agentId);
+    this.deps.directories?.unregisterChannel(agentId);
+    this.deps.channelKeyDirectories?.unregisterPlugin(agentId);
+    this.deps.targetedSends?.unregisterChannel(agentId);
+    this.deps.conversationSends?.unregisterChannel(agentId);
+    this.channelTypeClaims.release(agentId);
+    this.deps.readinessProviders?.unregisterChannel(agentId);
+    this.deps.meetingSources?.unregisterChannel(agentId);
+    this.deps.agentIdentities?.unregisterChannel(agentId);
+    this.deps.defaultChannelKeys?.unregisterChannel(agentId);
+    this.deps.coInvites?.unregisterChannel(agentId);
+    // Fail-safe: drop any uiRoute descriptors this plugin published.
+    // Plugin close() should dispose its own handles, but a leaked one
+    // would otherwise outlive its plugin in the catalogue and surface
+    // a stale entry in channel-teams' Hub + Tab-Config dropdown.
+    this.deps.uiRouteCatalog.disposeBySource(agentId);
+    this.deps.pluginStatusRegistry?.clear(agentId);
+    this.deps.eventCatalogRegistry?.unregister(agentId);
+    // S3-G — ownership goes with the plugin; re-activation claims again.
+    this.deps.publicPathGrants?.releaseBySource(agentId);
+  }
+
+  /**
+   * A failed activation leaves nothing behind: what deactivate() releases,
+   * plus what the context handed out that a running plugin's close() would
+   * dispose (`ctx.routes`, `ctx.services.provide`, `ctx.tools`, jobs), as in
+   * the tool runtime. Without it a retry fails on its own leftovers
+   * ("duplicate provider", "duplicate native-tool name").
+   */
+  private rollBackActivation(agentId: string, cause: unknown): void {
+    try {
+      this.releaseChannelContributions(agentId);
+      this.deps.pluginRouteRegistry.disposeBySource(agentId);
+      this.deps.serviceRegistry.disposeBySource(agentId);
+      this.deps.nativeToolRegistry.unregisterBySource(agentId);
+      this.deps.jobScheduler.stopForPlugin(agentId);
+    } catch (rollbackErr) {
+      // The activation error is what the operator needs; a failing cleanup
+      // must not replace it.
+      console.error(
+        `[channels] rollback after the failed activation of ${agentId} failed:`,
+        rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
+        '— activation error:',
+        cause instanceof Error ? cause.message : String(cause),
+      );
+    }
   }
 
   /**
