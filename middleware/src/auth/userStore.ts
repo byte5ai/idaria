@@ -311,7 +311,7 @@ export class UserStore {
     const offset = Math.max(0, opts.offset ?? 0);
     const res = await this.pool.query<UserRow>(
       `SELECT * FROM users
-       ORDER BY created_at ASC
+       ORDER BY created_at ASC, id ASC
        LIMIT $1 OFFSET $2`,
       [limit, offset],
     );
