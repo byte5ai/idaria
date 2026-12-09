@@ -22,8 +22,10 @@ import { CliIncompatibleError } from '../../packages/harness-orchestrator/src/cl
 import { KERNEL_NATIVE_TOOL_NAMES } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
 import { REPLAYED_ANSWER_MASKED_NOTE } from '../../packages/harness-orchestrator/src/replayedAnswerNote.js';
-import { resetModelGatewayForTests, setModelCallHalts } from '@idaria/usage-telemetry';
+import { setModelCallHalts } from '@idaria/usage-telemetry';
 import { causeOf, rejectsWithCause } from '../_helpers/turnFailureCause.js';
+import { resetModelGatewayForTests } from '../_helpers/kernelModuleHandles.js';
+import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 // Unit tests for the M2 stream-json → idaria mapping. The `claude -p
 // --output-format stream-json` terminal `result` line is the authoritative

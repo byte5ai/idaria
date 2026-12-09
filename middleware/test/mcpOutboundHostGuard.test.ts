@@ -15,8 +15,9 @@ import {
   type OutboundLookupFn,
   unmapIpv4,
 } from '../src/services/mcpOutboundHostGuard.js';
-import { resetMcpGrantPolicyForTests } from '../src/services/mcpGrantPolicy.js';
 import { rescanAllMcpServers } from '../src/services/mcpRescan.js';
+import { resetMcpGrantPolicyForTests } from './_helpers/kernelModuleHandles.js';
+import { McpManager } from './_helpers/kernelBuiltHolders.js';
 
 /**
  * Issues #1341 / #1342 — the operator outbound host rule (shared by registry

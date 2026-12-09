@@ -1824,7 +1824,7 @@ export function createAgentBuilderRouter(
       if (!l.graph) return;
       // Same recipe as a status change: the call guard (policy refresh) and
       // the visible tool surface (epoch bumps + rebuild) both follow.
-      await refreshMcpGrantPolicy(l.graph);
+      await refreshMcpGrantPolicy();
       await l.graph.bumpMcpGrantEpoch(serverId);
       await l.graph.bumpSkillBindingEpoch(serverId);
       if (l.registry) {
@@ -2020,7 +2020,7 @@ export function createAgentBuilderRouter(
       }
       // Status changes must reach both enforcement layers: the dispatch guard
       // (policy refresh) and the visible tool surface (epoch bump + rebuild).
-      await refreshMcpGrantPolicy(l.graph);
+      await refreshMcpGrantPolicy();
       await l.graph.bumpMcpGrantEpoch(id);
       await l.graph.bumpSkillBindingEpoch(id);
       await reload(l);
@@ -2184,7 +2184,7 @@ export function createAgentBuilderRouter(
       // alone are invisible to the graph signature (codex finding). The
       // dispatch guard in McpManager enforces the new policy immediately
       // either way; the rebuild re-aligns the visible tool surface.
-      await refreshMcpGrantPolicy(l.graph);
+      await refreshMcpGrantPolicy();
       await l.graph.bumpMcpGrantEpoch(row.id);
       await l.graph.bumpSkillBindingEpoch(row.id);
       await reload(l);
@@ -2306,7 +2306,7 @@ export function createAgentBuilderRouter(
       await auditMcpServer(req, id, 'mcp_server.config_change',
         { headers: Object.keys(row.headers ?? {}) },
         { headers: Object.keys(changed.headers ?? {}) });
-      await refreshMcpGrantPolicy(l.graph);
+      await refreshMcpGrantPolicy();
       await l.graph.bumpMcpGrantEpoch(id);
       // The live connection still carries the old headers.
       await invalidateMcpServer(id);
@@ -2410,7 +2410,7 @@ export function createAgentBuilderRouter(
         }
       }
       // Config feeds connect-time substitution — refresh + reload so it applies.
-      await refreshMcpGrantPolicy(l.graph);
+      await refreshMcpGrantPolicy();
       await l.graph.bumpMcpGrantEpoch(id);
       // …and drop the live connection, which still holds the OLD env/headers.
       await invalidateMcpServer(id);
@@ -2463,7 +2463,7 @@ export function createAgentBuilderRouter(
         // dispatch guard allows immediately), then bump the grant epoch +
         // reload so hydration re-materializes the previously-filtered tool
         // spec without a restart.
-        await refreshMcpGrantPolicy(l.graph);
+        await refreshMcpGrantPolicy();
         await l.graph.bumpMcpGrantEpoch(id);
         await l.graph.bumpSkillBindingEpoch(id);
         await reload(l);
@@ -3189,7 +3189,7 @@ export function createAgentBuilderRouter(
         // Same recipe as server status/ack changes: policy refresh + epoch
         // bump so the reload below actually rebuilds the agents whose MCP
         // tool surface changed.
-        await refreshMcpGrantPolicy(l.graph);
+        await refreshMcpGrantPolicy();
         await l.graph.bumpMcpGrantEpoch(mcpServerId);
       }
       await reload(l);
@@ -3239,7 +3239,7 @@ export function createAgentBuilderRouter(
         // A revoke changes the holder's tool surface: refresh the dispatch
         // policy and bump the server's grant epoch so the reload rebuilds the
         // affected agents (a bare reload can miss config-only deltas).
-        await refreshMcpGrantPolicy(l.graph);
+        await refreshMcpGrantPolicy();
         await l.graph.bumpMcpGrantEpoch(grant.mcpServerId);
       }
       await reload(l);

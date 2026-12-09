@@ -16,6 +16,12 @@
  *    here (not unknowns), so existing installs keep their tool surface
  *    visible while the dispatch guard enforces scanning.
  *
+ * ADR 0447 rule 6 — the store the policy reads is bound once, at boot,
+ * through the one-time handle {@link installMcpGrantPolicy}; a refresh takes
+ * no argument and only re-reads that store. Before a store is bound the policy
+ * is empty: every MCP call is refused as unscanned, and no server is named for
+ * the privacy bypass or the knowledge-graph ingest.
+ *
  * Refresh points: boot, after every discover scan, after every ack. The
  * discover/ack routes additionally bump the affected grants' config epoch so
  * the registry diff actually rebuilds the agents whose tool surface changed
@@ -56,12 +62,23 @@ let pluginOnlyServers: ReadonlySet<string> = new Set<string>();
  *  `pluginOnly` server. */
 let pluginToolLists: ReadonlyMap<string, ReadonlySet<string>> = new Map<string, ReadonlySet<string>>();
 let refreshGeneration = 0;
+/** ADR 0447 rule 6 — the store the policy reads, bound at boot (resolved late). */
+let boundGraph: (() => AgentGraphStore | undefined) | undefined;
 
-/** Recompute the policy state from the persisted verdicts + acks. Concurrent
- *  refreshes are serialized by generation: only the most recently STARTED
- *  refresh publishes, so an older read finishing late can never overwrite a
- *  newer blocklist with stale data (codex fold 2, race finding). */
-export async function refreshMcpGrantPolicy(graph: AgentGraphStore): Promise<void> {
+/** Recompute the policy state from the persisted verdicts + acks of the bound
+ *  store; without a bound store (or before it resolves) nothing changes.
+ *  Concurrent refreshes are serialized by generation: only the most recently
+ *  STARTED refresh publishes, so an older read finishing late can never
+ *  overwrite a newer blocklist with stale data (codex fold 2, race finding). */
+export async function refreshMcpGrantPolicy(): Promise<void> {
+  if (boundGraph === undefined) {
+    // ADR 0447 rule 6 — the boot binds the store before the first refresh; a
+    // refresh before that keeps the empty policy (every MCP call refused).
+    console.warn('[mcp-grant-policy] refresh before the store is bound; the policy stays empty');
+    return;
+  }
+  const graph = boundGraph();
+  if (graph === undefined) return;
   refreshGeneration += 1;
   const generation = refreshGeneration;
   const [verdicts, acks, servers, pluginGrants] = await Promise.all([
@@ -196,12 +213,40 @@ export function runtimeMcpCallDenial(serverId: string, toolName: string): string
   return mcpReachDenial(serverId, toolName, caller);
 }
 
-/** Test seam: reset the module state. */
-export function resetMcpGrantPolicyForTests(): void {
+function resetMcpGrantPolicy(): void {
   blockedBySeverity = new Map<string, Severity>();
   scannedPairs = new Set<string>();
   disabledServers = new Set<string>();
   pluginOnlyServers = new Set<string>();
   pluginToolLists = new Map<string, ReadonlySet<string>>();
   refreshGeneration = 0;
+  boundGraph = undefined;
+  setMcpPrivacyBypassServers([]);
+  setMcpKgIngestServers([]);
+}
+
+/** The writer of the grant policy (ADR 0447 rules 6–7). */
+export interface McpGrantPolicyWriter {
+  /** Binds the store every later refresh reads (late-resolved: an accessor). */
+  bindGraph(graph: () => AgentGraphStore | undefined): void;
+  /** Empties the policy and unbinds the store (tests reach it through the handle helpers). */
+  reset(): void;
+}
+
+let grantPolicyInstalled = false;
+
+/**
+ * ADR 0447 rule 6 — the one-time handle of the grant policy's writer.
+ * `src/index.ts` takes it when it loads, before any plugin is loaded, and
+ * binds the store before it constructs the MCP manager. A second take throws.
+ */
+export function installMcpGrantPolicy(): McpGrantPolicyWriter {
+  if (grantPolicyInstalled) throw new Error('the MCP grant policy handle is already taken');
+  grantPolicyInstalled = true;
+  return {
+    bindGraph: (graph) => {
+      boundGraph = graph;
+    },
+    reset: resetMcpGrantPolicy,
+  };
 }

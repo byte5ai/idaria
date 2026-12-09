@@ -171,6 +171,7 @@ import { createAgentBuilderRouter } from './routes/agentBuilder.js';
 import {
   isMcpGrantHiddenFromAgents,
   mcpDispatchDenial,
+  installMcpGrantPolicy,
   refreshMcpGrantPolicy,
   runtimeMcpCallDenial,
 } from './services/mcpGrantPolicy.js';
@@ -931,6 +932,20 @@ const setToolAccessAuthority = installToolAccessAuthority();
 const setSharedMcpInputReplayer = installSharedMcpInputReplayer();
 const setDatasetVaultKeyFallback = installDatasetVaultKeyFallback();
 closeKernelSlots();
+// ADR 0447 rules 1–2 — the marker of the holders the kernel builds. Held here
+// and handed only to the kernel's builders (dispatcher, origin guard, chat
+// routes, trigger executors, plugin contexts, MCP managers, the Builder's CLI
+// sub-agents, the agent registry) and, as the bundled-only service
+// `kernelBuiltMark`, to the bundled agent runtime.
+const markKernelBuilt = installKernelBuiltMark();
+// ADR 0447 rule 6 — the writer of the MCP grant policy (its store binding).
+const mcpGrantPolicy = installMcpGrantPolicy();
+// ADR 0447 rule 6 — the setter of the access-scope answers and the writer of
+// the plugin egress guard.
+const setAccessScopeAnswers = installAccessScopeAnswers();
+const pluginEgressGuard = installPluginEgressGuard();
+// ADR 0447 rule 8 — the MCP manager's slot of the pending MCP input store.
+const pendingMcpInputStore = installPendingMcpInputStore('mcpManager');
 
 const WEB_UI_LOCALES = ['en', 'de'] as const;
 /** How often the model gateway re-reads the kill switches (spec 2042 §5.10). */
@@ -1221,6 +1236,9 @@ async function main(): Promise<void> {
     const pool = serviceRegistry.get<Pool>('graphPool');
     return pool ? new AgentGraphStore(pool) : undefined;
   };
+  // ADR 0447 rule 6 — the grant policy reads this store; bound before the MCP
+  // manager is built, so its first refresh (below) reads it.
+  mcpGrantPolicy.bindGraph(lazyMcpGraph);
   const requireMcpGraph = (): AgentGraphStore => {
     const graph = lazyMcpGraph();
     if (!graph) throw new Error('MCP grants require a database — none is configured');
@@ -1236,7 +1254,7 @@ async function main(): Promise<void> {
     },
     async () => {
       const graph = lazyMcpGraph();
-      if (graph) await refreshMcpGrantPolicy(graph);
+      if (graph) await refreshMcpGrantPolicy();
     },
   );
   const mcpServerSettingSource: McpServerSettingSource = {
@@ -1719,7 +1737,7 @@ async function main(): Promise<void> {
   // ADR-0017 — Builder previews run in-process too; their extracts are
   // guarded like installed packages (`previewEgressRoots.ts`).
   const previewEgressRoots = createPreviewEgressRoots(BUILDER_PREVIEWS_DIR);
-  installPluginEgressGuard({
+  pluginEgressGuard.apply({
     mode: 'enforce',
     source: createPluginEgressSource({
       catalog: pluginCatalog,
@@ -3403,7 +3421,7 @@ async function main(): Promise<void> {
   routeAccessRef.current = createRouteAccess({ resolver: accessScopeResolver, identity: accessScopeIdentity });
   // ADR 0424 §11 — `ctx.accessScopes` answers from the same resolver; only a
   // kernel that checks routes AND tools publishes it.
-  installAccessScopeAnswers(accessScopeResolver);
+  setAccessScopeAnswers(accessScopeResolver);
   // ADR 0424 §9 — read-only key store for the owner of an API key run (the
   // store has no lookup by id; keys are few).
   const accessScopeKeyStore = createVerifyOnlyApiKeyStore(secretVault);
@@ -4447,7 +4465,7 @@ async function main(): Promise<void> {
     // The Builder routes refresh it after discover/ack and trigger reloads.
     if (graphPool) {
       try {
-        await refreshMcpGrantPolicy(new AgentGraphStore(graphPool));
+        await refreshMcpGrantPolicy();
       } catch (err) {
         console.warn(
           `[middleware] mcp grant policy initial load failed (continuing warn-only): ${String(err)}`,

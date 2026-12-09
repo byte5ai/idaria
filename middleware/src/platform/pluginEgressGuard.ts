@@ -409,15 +409,18 @@ async function fetchFollowingCheckedHops(
   });
 }
 
+/** What the guard is installed with: mode, source and listener. */
+export interface PluginEgressGuardOptions {
+  readonly mode: PluginEgressMode;
+  readonly source: PluginEgressSource;
+  readonly onObservation?: (o: PluginEgressObservation & { readonly mode: PluginEgressMode }) => void;
+}
+
 /**
  * Install the guard on `globalThis.fetch` and `node:http(s)`'s `request` and
  * `get`. Idempotent: a second call only updates mode, source and listener.
  */
-export function installPluginEgressGuard(options: {
-  readonly mode: PluginEgressMode;
-  readonly source: PluginEgressSource;
-  readonly onObservation?: (o: PluginEgressObservation & { readonly mode: PluginEgressMode }) => void;
-}): void {
+function applyPluginEgressGuard(options: PluginEgressGuardOptions): void {
   const s = state();
   s.mode = options.mode;
   s.source = options.source;
@@ -470,8 +473,8 @@ export function pluginEgressMode(): PluginEgressMode {
   return state().mode;
 }
 
-/** Tests only: uninstall and forget. */
-export function resetPluginEgressGuardForTests(): void {
+/** Uninstall and forget (a member of the writer, ADR 0447 rule 7). */
+function resetPluginEgressGuard(): void {
   const s = state();
   s.restore?.();
   s.restore = undefined;
@@ -479,4 +482,24 @@ export function resetPluginEgressGuardForTests(): void {
   s.onObservation = undefined;
   s.mode = 'observe';
   s.observed.clear();
+}
+
+/** The writer of the plugin egress guard (ADR 0447 rules 6–7). */
+export interface PluginEgressGuardWriter {
+  /** Installs the guard, or updates its mode, source and listener once installed. */
+  apply(options: PluginEgressGuardOptions): void;
+  /** Uninstalls the guard and forgets what it saw (tests, through the handle helpers). */
+  reset(): void;
+}
+
+let egressGuardTaken = false;
+
+/**
+ * ADR 0447 rule 6 — the one-time handle of the guard's writer. `src/index.ts`
+ * takes it when it loads, before any plugin is loaded; a second take throws.
+ */
+export function installPluginEgressGuard(): PluginEgressGuardWriter {
+  if (egressGuardTaken) throw new Error('the plugin egress guard handle is already taken');
+  egressGuardTaken = true;
+  return { apply: applyPluginEgressGuard, reset: resetPluginEgressGuard };
 }

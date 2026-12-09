@@ -4,7 +4,6 @@ import { afterEach, describe, it } from 'node:test';
 import { admitModelCall } from '@idaria/llm-provider';
 import {
   currentExecutionContext,
-  resetModelGatewayForTests,
   setModelGatewayMode,
   uncoveredModelCalls,
 } from '@idaria/usage-telemetry';
@@ -13,7 +12,8 @@ import type { ChannelResolveResult, ChatAgent, ChatStreamEvent, ChatTurnInput } 
 import { currentRoutedSender, type RoutedSender } from '@idaria/orchestrator';
 
 import type { ChannelManifestBlock } from '../src/api/admin-v1.js';
-import { createOrchestratorDispatcher } from '../src/channels/orchestratorDispatcher.js';
+import { resetModelGatewayForTests } from './_helpers/kernelModuleHandles.js';
+import { createOrchestratorDispatcher } from './_helpers/kernelBuiltFactories.js';
 
 /**
  * #2059 — a canvas turn that names an agent reaches THAT agent's envelope,

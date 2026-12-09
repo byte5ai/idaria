@@ -16,10 +16,11 @@ import type { ChatParticipant, ChatParticipantsProvider } from '../../packages/h
 import { createToolAccessAuthority, type AccountRecord } from '../../src/accessScopes/toolAuthority.js';
 import { createAccessScopeResolver } from '../../src/accessScopes/accessScopeResolver.js';
 import { InMemoryAccessScopeGrantStore } from '../../src/accessScopes/accessScopeGrantStore.js';
-import { accessScopesFacadeFor, installAccessScopeAnswers } from '../../src/accessScopes/facade.js';
+import { accessScopesFacadeFor } from '../../src/accessScopes/facade.js';
 import type { AuditEntryInput } from '../../src/auth/adminAuditLog.js';
 import { setToolAccessAuthority as setPackageAuthority } from '../_helpers/kernelBootHandles.js';
 import { runWithCallAudience, setToolAccessAuthority } from '../_helpers/kernelBootHandlesSrc.js';
+import { setAccessScopeAnswers } from '../_helpers/kernelModuleHandles.js';
 
 const PLUGIN = '@acme/hr';
 const ACCOUNT = '5e4d3c2b-1a09-48f7-a6e5-d4c3b2a19087';
@@ -270,7 +271,7 @@ void describe('ADR 0424 — the kernel’s answers', () => {
 
 afterEach(() => {
   setToolAccessAuthority(undefined);
-  installAccessScopeAnswers(undefined);
+  setAccessScopeAnswers(undefined);
 });
 
 void describe('ADR 0424 — the scope label at an egress, and ctx.accessScopes', () => {
@@ -294,7 +295,7 @@ void describe('ADR 0424 — the scope label at an egress, and ctx.accessScopes',
   void it('publishes exactly two members, and answers by the kernel’s records', async () => {
     const { resolver, authority } = kernel();
     assert.equal(accessScopesFacadeFor(PLUGIN), undefined);
-    installAccessScopeAnswers(resolver);
+    setAccessScopeAnswers(resolver);
     // The facade is kernel code and reaches the package build of the check:
     // the authority is that module's own, so it is installed there.
     setPackageAuthority(authority);

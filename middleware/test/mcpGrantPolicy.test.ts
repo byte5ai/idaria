@@ -5,8 +5,6 @@ import {
   isMcpGrantBlocked,
   MCP_SEVERITIES_NEEDING_ACK,
   mcpDispatchDenial,
-  refreshMcpGrantPolicy,
-  resetMcpGrantPolicyForTests,
 } from '../src/services/mcpGrantPolicy.js';
 import { computeMcpToolVerdict } from '../src/services/mcpToolGuard.js';
 import { CURRENT_VERIFIER_VERSION, type Severity } from '../src/services/skillVerdict.js';
@@ -17,6 +15,7 @@ import type {
   McpToolVerdictAckRow,
   McpToolVerdictRow,
 } from '@idaria/orchestrator';
+import { refreshMcpGrantPolicyFrom, resetMcpGrantPolicyForTests } from './_helpers/kernelModuleHandles.js';
 
 const SERVER = '00000000-0000-4000-8000-0000000000aa';
 
@@ -59,7 +58,7 @@ afterEach(() => resetMcpGrantPolicyForTests());
 
 describe('mcpGrantPolicy', () => {
   it('blocks high_risk without ack, allows benign', async () => {
-    await refreshMcpGrantPolicy(
+    await refreshMcpGrantPolicyFrom(
       fakeGraph([verdict('evil', 'high_risk'), verdict('sum', 'no_signals')], []),
     );
     assert.equal(isMcpGrantBlocked(SERVER, 'evil'), true);
@@ -67,7 +66,7 @@ describe('mcpGrantPolicy', () => {
   });
 
   it('unblocks a hash-matching ack, keeps blocking a stale one', async () => {
-    await refreshMcpGrantPolicy(
+    await refreshMcpGrantPolicyFrom(
       fakeGraph(
         [verdict('acked', 'high_risk', 'h1'), verdict('stale', 'high_risk', 'h2')],
         [ack('acked', 'h1'), ack('stale', 'h-old')],
@@ -91,34 +90,34 @@ describe('mcpGrantPolicy', () => {
     assert.equal(scanned.severity, 'high_risk');
     const row = verdict(scanned.toolName, scanned.severity, scanned.contentHash);
 
-    await refreshMcpGrantPolicy(fakeGraph([row], []));
+    await refreshMcpGrantPolicyFrom(fakeGraph([row], []));
     assert.ok(mcpDispatchDenial(SERVER, tool.name)?.includes('unacknowledged "high_risk"'));
 
-    await refreshMcpGrantPolicy(fakeGraph([row], [ack(tool.name, scanned.contentHash)]));
+    await refreshMcpGrantPolicyFrom(fakeGraph([row], [ack(tool.name, scanned.contentHash)]));
     assert.equal(mcpDispatchDenial(SERVER, tool.name), null);
   });
 
   it('treats scan_failed and too_large_to_scan as ack-requiring, not silently clean', async () => {
     assert.ok(MCP_SEVERITIES_NEEDING_ACK.has('scan_failed'));
     assert.ok(MCP_SEVERITIES_NEEDING_ACK.has('too_large_to_scan'));
-    await refreshMcpGrantPolicy(fakeGraph([verdict('crashy', 'scan_failed')], []));
+    await refreshMcpGrantPolicyFrom(fakeGraph([verdict('crashy', 'scan_failed')], []));
     assert.equal(isMcpGrantBlocked(SERVER, 'crashy'), true);
   });
 
   it('a refresh replaces the previous blocklist wholesale', async () => {
-    await refreshMcpGrantPolicy(fakeGraph([verdict('evil', 'high_risk')], []));
+    await refreshMcpGrantPolicyFrom(fakeGraph([verdict('evil', 'high_risk')], []));
     assert.equal(isMcpGrantBlocked(SERVER, 'evil'), true);
-    await refreshMcpGrantPolicy(fakeGraph([verdict('evil', 'no_signals')], []));
+    await refreshMcpGrantPolicyFrom(fakeGraph([verdict('evil', 'no_signals')], []));
     assert.equal(isMcpGrantBlocked(SERVER, 'evil'), false);
   });
 
   it('unknown pairs are not hydration-blocked (specs stay visible on existing installs)', async () => {
-    await refreshMcpGrantPolicy(fakeGraph([], []));
+    await refreshMcpGrantPolicyFrom(fakeGraph([], []));
     assert.equal(isMcpGrantBlocked(SERVER, 'never_scanned'), false);
   });
 
   it('dispatch denial: blocked pair names the severity, unscanned pair demands discover, clean pair passes', async () => {
-    await refreshMcpGrantPolicy(
+    await refreshMcpGrantPolicyFrom(
       fakeGraph([verdict('evil', 'high_risk'), verdict('sum', 'no_signals')], []),
     );
     assert.ok(mcpDispatchDenial(SERVER, 'evil')?.includes('high_risk'));
@@ -127,7 +126,7 @@ describe('mcpGrantPolicy', () => {
   });
 
   it('dispatch denial: a disabled server blocks every tool on it', async () => {
-    await refreshMcpGrantPolicy(
+    await refreshMcpGrantPolicyFrom(
       fakeGraph([verdict('sum', 'no_signals')], [], [{ id: SERVER, status: 'disabled' }]),
     );
     assert.ok(mcpDispatchDenial(SERVER, 'sum')?.includes('disabled'));
@@ -150,8 +149,8 @@ describe('mcpGrantPolicy', () => {
     // New refresh: sees the tool as high_risk, resolves immediately.
     const newGraph = fakeGraph([verdict('evil', 'high_risk')], []);
 
-    const oldRefresh = refreshMcpGrantPolicy(oldGraph);
-    await refreshMcpGrantPolicy(newGraph);
+    const oldRefresh = refreshMcpGrantPolicyFrom(oldGraph);
+    await refreshMcpGrantPolicyFrom(newGraph);
     assert.equal(isMcpGrantBlocked(SERVER, 'evil'), true);
     releaseOld();
     await oldRefresh;

@@ -18,7 +18,7 @@ import express from 'express';
 import type { Pool } from 'pg';
 
 import { admitModelCall, isModelCallNotCovered } from '@idaria/llm-provider';
-import { resetModelGatewayForTests, setModelGatewayMode } from '@idaria/usage-telemetry';
+import { setModelGatewayMode } from '@idaria/usage-telemetry';
 
 import { ModelWorkBudgetError, createModelWorkRuns, type ModelWorkKind } from '../src/platform/modelWorkRuns.js';
 import {
@@ -30,6 +30,7 @@ import {
   TOPIC_REGROUPING,
 } from '../src/platform/modelWorkKinds.js';
 import { rawModelServiceAccess } from '../src/platform/pluginServiceGrants.js';
+import { resetModelGatewayForTests } from './_helpers/kernelModuleHandles.js';
 
 afterEach(() => resetModelGatewayForTests());
 

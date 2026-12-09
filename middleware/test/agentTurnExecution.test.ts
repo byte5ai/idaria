@@ -18,15 +18,15 @@ import type { ChatAgent, ChatStreamEvent, ChatTurnInput, SemanticAnswer } from '
 import { isModelCallNotCovered, type LlmProvider } from '@idaria/llm-provider';
 import {
   currentExecutionContext,
-  resetModelGatewayForTests,
   setModelCallHalts,
   setModelGatewayMode,
 } from '@idaria/usage-telemetry';
 
-import { CliChatAgent } from '../packages/harness-orchestrator/src/cliChatAgent.js';
 import type { CliChatAgentDeps } from '../packages/harness-orchestrator/src/cliChatAgent.js';
 import { withAgentTurnExecution } from '../packages/harness-orchestrator/src/agentTurnExecution.js';
 import { scriptedModel } from './_helpers/scriptedModel.js';
+import { resetModelGatewayForTests } from './_helpers/kernelModuleHandles.js';
+import { CliChatAgent } from './_helpers/kernelBuiltHoldersSrc.js';
 
 afterEach(() => resetModelGatewayForTests());
 

@@ -31,6 +31,8 @@ import { installDispatchCaller } from '@idaria/orchestrator/dist/toolCallerConte
 import { installPluginSandbox } from '@idaria/orchestrator/dist/tools/pluginSandboxScope.js';
 import { installAgentTurns } from '@idaria/orchestrator/dist/turnContext.js';
 import { installUploadIngest } from '@idaria/orchestrator/dist/uploadIngest.js';
+import { installModelGatewayReset } from '@idaria/usage-telemetry/dist/modelCallMeter.js';
+import { installPendingMcpInputStore as takePendingMcpInputStore } from '@idaria/orchestrator/dist/mcp/pendingMcpInput.js';
 
 /**
  * #2716 / ADR 0442 rule 14 — takes and drops the `kernel` slot of every writer
@@ -55,4 +57,8 @@ export function closeKernelSlots(): void {
   installSeededDiscretion('kernel');
   installUploadIngest('kernel');
   installWebSessionAccounts('kernel');
+  takePendingMcpInputStore('kernel');
+  // ADR 0447 rule 7 — the gateway's reset is for tests only; the kernel takes
+  // and drops it so no later caller can.
+  installModelGatewayReset();
 }
