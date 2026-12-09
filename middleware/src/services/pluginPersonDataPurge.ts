@@ -26,7 +26,7 @@ import type { Pool, PoolClient } from 'pg';
 import type { KernelTableDeclaration } from '../platform/kernelPersonData.js';
 import { readKeptObjectKeyPrefixes } from '../platform/keptObjectKeyPrefixes.js';
 import type { PersonDataDeclarationStore } from '../platform/personDataDeclarationStore.js';
-import { currentKeyPrefix } from '../platform/teamsAttachmentKeyPrefix.js';
+import { TEAMS_CHANNEL_PLUGIN_ID, currentKeyPrefix } from '../platform/teamsAttachmentKeyPrefix.js';
 import type { EvidenceIndex } from '../platform/pluginDataMigrationScan.js';
 import {
   deleteObjects,
@@ -345,7 +345,6 @@ async function readEvidence(
   }
 }
 
-
 export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginPersonDataLayer {
   const log = deps.log ?? ((m: string) => console.log(m));
 
@@ -453,7 +452,9 @@ export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginP
         // plugin (#2727: never another plugin's recorded prefix).
         const schema = deps.sharedSchema ?? SHARED_SCHEMA;
         split = await planObjectKeysPerPlugin(client, objectKeys, {
-          currentPrefix: currentKeyPrefix(deps.objectKeyPrefix),
+          // The configured prefix is the Teams attachment prefix (ADR 0446).
+          currentPrefix: (pluginId) =>
+            pluginId === TEAMS_CHANNEL_PLUGIN_ID ? currentKeyPrefix(deps.objectKeyPrefix) : undefined,
           keptPrefixes: async (pluginId) => {
             try {
               return await readKeptObjectKeyPrefixes(client, pluginId, schema);

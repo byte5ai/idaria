@@ -6,7 +6,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { createRuntimeRouter } from '../src/routes/runtime.js';
-import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
+import { ConfigChangeRefusedError, InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import type {
   PluginCatalog,
   PluginCatalogEntry,
@@ -148,4 +148,31 @@ describe('runtime audit-mode route — PATCH /installed/:id/audit-mode', () => {
     });
     assert.equal(res.status, 404);
   });
+});
+
+describe('#2727 · a refused config change answers a neutral code', () => {
+  let h: Harness;
+  afterEach(async () => {
+    if (h) await h.close();
+  });
+
+  for (const [route, body] of [
+    ['audit-mode', { mode: 'public-web' }],
+    ['config', { other: 'next' }],
+  ] as const) {
+    it(`PATCH /installed/:id/${route} answers install.write_failed (503) without the cause`, async () => {
+      h = await makeHarness({ webScanner: true, initialConfig: { other: 'keep' } });
+      h.registry.updateConfig = () => Promise.reject(new ConfigChangeRefusedError(TEST_ID));
+      const res = await fetch(`${h.baseUrl}/api/v1/admin/runtime/installed/${encodeURIComponent(TEST_ID)}/${route}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      assert.equal(res.status, 503);
+      const answer = (await res.json()) as { code: string; message: string };
+      assert.equal(answer.code, 'install.write_failed');
+      assert.equal(answer.message, new ConfigChangeRefusedError(TEST_ID).message);
+      assert.equal(h.registry.get(TEST_ID)?.config?.['other'], 'keep');
+    });
+  }
 });

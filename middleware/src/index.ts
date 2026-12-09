@@ -3479,6 +3479,16 @@ async function main(): Promise<void> {
     );
   }
   const graphPool = serviceRegistry.get<Pool>('graphPool');
+  // #2727 — record the Teams prefix that is current at this boot: a later
+  // restart with another `TEAMS_ATTACHMENT_KEY_PREFIX` keeps it for the purges.
+  {
+    const teams = installedRegistry.get(TEAMS_CHANNEL_PLUGIN_ID);
+    if (graphPool && teams) {
+      await teamsKeptPrefix.onBoot(teams.id, teams.config).catch((err: unknown) => {
+        console.warn('[kept-prefixes] recording the current Teams prefix failed:', err instanceof Error ? err.message : err);
+      });
+    }
+  }
   // #2066 — per-agent archetype settings (migration 0106); none without a database.
   const agentArchetypeSettingsStore = graphPool ? createAgentArchetypeSettingsStore(graphPool) : undefined;
   const graphTenantId = process.env['GRAPH_TENANT_ID'] ?? 'default';

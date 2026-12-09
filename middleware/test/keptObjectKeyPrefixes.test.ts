@@ -52,6 +52,15 @@ describe('ADR 0446 · the Teams prefix is recorded when it stops being current',
     assert.deepEqual(rows, [`${TEAMS} a`, `${TEAMS} b`, `${TEAMS} ${ENV_PREFIX}`]);
   });
 
+  it('the boot records the current effective prefix of an installed Teams plugin', async () => {
+    const { pool, rows } = recordingPool();
+    const r = recorder(pool);
+    await r.onBoot(TEAMS, {});
+    await r.onBoot(TEAMS, { teams_attachment_key_prefix: 'own-files' });
+    await r.onBoot('@fixture/other', {});
+    assert.deepEqual(rows, [`${TEAMS} ${ENV_PREFIX}`, `${TEAMS} own-files`]);
+  });
+
   it('a prefix that names no key space held no file and is not recorded', async () => {
     const { pool, rows } = recordingPool();
     const r = recorder(pool);
@@ -122,16 +131,28 @@ describe('#2727 · the user purge judges each key against its own plugin\'s reco
         [TEAMS, ['teams-attachments/t/a.png', 'own-files/t/b.png', 'foreign-files/t/c.png']],
         ['@fixture/other', ['foreign-files/t/d.png', 'own-files/t/e.png']],
       ]),
-      { currentPrefix: ENV_PREFIX, keptPrefixes: (id) => Promise.resolve(recorded[id] ?? []) },
+      {
+        currentPrefix: (id) => (id === TEAMS ? ENV_PREFIX : undefined),
+        keptPrefixes: (id) => Promise.resolve(recorded[id] ?? []),
+      },
     );
     assert.deepEqual(plan.toDelete, ['teams-attachments/t/a.png', 'own-files/t/b.png', 'foreign-files/t/d.png']);
     assert.deepEqual(plan.skipped, ['foreign-files/t/c.png', 'own-files/t/e.png']);
   });
 
+  it("another plugin's current prefix never makes a key deletable either", async () => {
+    const plan = await planObjectKeysPerPlugin(client, new Map([['@fixture/other', ['teams-attachments/t/f.png']]]), {
+      currentPrefix: (id) => (id === TEAMS ? ENV_PREFIX : undefined),
+      keptPrefixes: () => Promise.resolve([]),
+    });
+    assert.deepEqual(plan.toDelete, []);
+    assert.deepEqual(plan.skipped, ['teams-attachments/t/f.png']);
+  });
+
   it('a failing read of the recorded prefixes fails the plan', async () => {
     await assert.rejects(
       planObjectKeysPerPlugin(client, new Map([[TEAMS, ['own-files/t/b.png']]]), {
-        currentPrefix: ENV_PREFIX,
+        currentPrefix: () => ENV_PREFIX,
         keptPrefixes: () => Promise.reject(new Error('read failed')),
       }),
       /read failed/,

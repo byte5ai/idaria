@@ -444,6 +444,8 @@ export function createAdminSettingsRouter(deps: AdminSettingsDeps): Router {
     } catch (err) {
       // #2727 — the config change guard (ADR 0446) refused a write: neutral
       // code and text. Config is written before the vault, so no secret changed.
+      // The settings catalog names no setup field a guard watches today; with
+      // several plugins in one request an earlier one's config would stay.
       if (err instanceof ConfigChangeRefusedError) {
         res.status(err.status).json({ code: err.code, message: err.message, errors });
         return;

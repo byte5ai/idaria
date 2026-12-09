@@ -1350,9 +1350,11 @@ async function applySetupValues(
 
     // #2727 — the config first: its write runs the config change guard
     // (ADR 0446), and a refusal there must leave the vault as it was.
+    // A failed vault write then restores the previous config.
     let providerChanged = false;
     const providerWritten =
       Object.hasOwn(configSet, 'llm_provider') || configDelete.includes('llm_provider');
+    let writtenConfig: Record<string, unknown> | undefined;
     if (Object.keys(configSet).length > 0 || configDelete.length > 0) {
       const nextConfig: Record<string, unknown> = {
         ...installed.config,
@@ -1362,25 +1364,41 @@ async function applySetupValues(
       await deps.installedRegistry.updateConfig(id, nextConfig);
       await auditPluginConfigChange(deps, req, id, installed.config ?? {}, nextConfig);
       providerChanged = isEffectiveProviderChange(installed.config, nextConfig);
+      writtenConfig = nextConfig;
     }
-    if (Object.keys(vaultSet).length > 0) {
-      await vault.setMany(id, vaultSet);
-      await recordOperatorAudit(deps.audit, req, {
-        action: 'plugin.secret_change',
-        target: 'plugin:' + id,
-        after: { operation: 'set', count: Object.keys(vaultSet).length },
-      });
-    }
-    for (const key of vaultDelete) {
-      await vault.deleteKey(id, key);
-      if (storedVaultKeys.has(key)) {
+    try {
+      if (Object.keys(vaultSet).length > 0) {
+        await vault.setMany(id, vaultSet);
         await recordOperatorAudit(deps.audit, req, {
           action: 'plugin.secret_change',
           target: 'plugin:' + id,
-          before: { present: true },
-          after: { operation: 'delete', present: false },
+          after: { operation: 'set', count: Object.keys(vaultSet).length },
         });
       }
+      for (const key of vaultDelete) {
+        await vault.deleteKey(id, key);
+        if (storedVaultKeys.has(key)) {
+          await recordOperatorAudit(deps.audit, req, {
+            action: 'plugin.secret_change',
+            target: 'plugin:' + id,
+            before: { present: true },
+            after: { operation: 'delete', present: false },
+          });
+        }
+      }
+    } catch (err) {
+      if (writtenConfig) {
+        try {
+          await deps.installedRegistry.updateConfig(id, installed.config ?? {});
+          await auditPluginConfigChange(deps, req, id, writtenConfig, installed.config ?? {});
+        } catch (restoreErr) {
+          console.error(
+            `[runtime] restoring the config of ${id} after a failed vault write failed:`,
+            restoreErr instanceof Error ? restoreErr.message : restoreErr,
+          );
+        }
+      }
+      throw err;
     }
     // #1076 — same dependent rebuild as PATCH /installed/:id/config.
     // #2240 / ADR-0215 — a provider key written to the kernel scope (the

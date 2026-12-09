@@ -141,16 +141,16 @@ export async function planObjectKeys(
 }
 
 export interface PerPluginPlanOptions extends ReferenceReadOptions {
-  /** The prefix the plugin writes under now. */
-  readonly currentPrefix: string;
+  /** The prefix a plugin writes under now; undefined when it has none. */
+  readonly currentPrefix: (pluginId: string) => string | undefined;
   /** The prefixes recorded for one plugin (`keptObjectKeyPrefixes.ts`). */
   readonly keptPrefixes: (pluginId: string) => Promise<readonly string[]>;
 }
 
 /**
- * #2727 — keys collected from several plugins' rows, each judged against the
- * current prefix and the prefixes recorded for its own plugin only: another
- * plugin's recorded prefix never makes a key deletable.
+ * #2727 — keys collected from several plugins' rows, each judged against its
+ * own plugin's current prefix and the prefixes recorded for that plugin only:
+ * another plugin's prefix never makes a key deletable.
  */
 export async function planObjectKeysPerPlugin(
   client: PoolClient,
@@ -161,7 +161,8 @@ export async function planObjectKeysPerPlugin(
   const skipped: string[] = [];
   for (const [pluginId, keys] of keysByPlugin) {
     if (keys.length === 0) continue;
-    const prefixes = [opts.currentPrefix, ...(await opts.keptPrefixes(pluginId))];
+    const current = opts.currentPrefix(pluginId);
+    const prefixes = [...(current === undefined ? [] : [current]), ...(await opts.keptPrefixes(pluginId))];
     const plan = await planObjectKeys(client, keys, prefixes, opts);
     toDelete.push(...plan.toDelete);
     skipped.push(...plan.skipped);

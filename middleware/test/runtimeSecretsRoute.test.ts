@@ -712,4 +712,22 @@ describe('#2727 · a refused config change leaves the vault as it was', () => {
     assert.deepEqual(await h.vault.listKeys('de.byte5.agent.test'), []);
     assert.equal(registry.get('de.byte5.agent.test')?.config?.['base_url'], 'https://a.example');
   });
+
+  it('a failed vault write restores the previous config', async () => {
+    h = await makeHarness({
+      setupFields: [
+        { key: 'api_key', type: 'secret' },
+        { key: 'base_url', type: 'url' },
+      ],
+      initialConfig: { base_url: 'https://a.example' },
+    });
+    h.vault.setMany = () => Promise.reject(new Error('vault locked'));
+    const res = await fetch(`${h.baseUrl}/api/v1/admin/runtime/installed/de.byte5.agent.test/secrets`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ set: { api_key: 'k1', base_url: 'https://b.example' } }),
+    });
+    assert.equal(res.status, 500);
+    assert.equal(h.registry.get('de.byte5.agent.test')?.config?.['base_url'], 'https://a.example');
+  });
 });
