@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Proposed; superseded in part by [ADR-0447](0447-only-holders-the-kernel-built-write-kernel-turn-state.md) (proposed: rule 12, the last sentence on the CLI binder; rule 14, the closing paragraph on exported holders and the order of the two tool call carriers)
 
 - **Date:** 2026-12-09
 - **Deciders:** Owner (byte5), kernel maintainers
