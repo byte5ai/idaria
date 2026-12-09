@@ -45,6 +45,7 @@ import { runGeneratorInTurnScope, runInTurnScope, scopeWithoutIdentity, turnCont
 
 import { CHANNEL_TYPE_BY_USER_KIND, PUBLIC_API_CHANNEL_ID, isApiKeyUserRef } from './turnOriginGuard.js';
 import type { SessionCapabilitySnapshot } from '@idaria/plugin-api';
+import type { ActivationLease } from '../plugins/activationLease.js';
 
 /** Which channel plugin acts for which channel type. First claim wins; a
  *  deactivated plugin's claims are released. */
@@ -107,14 +108,26 @@ function refusedTurn(message: string): AsyncGenerator<ChatStreamEvent> {
   })();
 }
 
+/**
+ * `lease` (ADR 0448) is the activation this view belongs to. Once it is
+ * revoked, every `register*` member throws `ActivationRevokedError`, events
+ * are dropped, turns are refused and no channel type is claimed any more.
+ */
 export function scopeCoreApiToChannel(
   core: CoreApi,
   channelId: string,
   claims: ChannelTypeClaims,
   log: (message: string) => void = () => undefined,
+  lease?: ActivationLease,
 ): CoreApi {
-  /** `true` (and logged) when the type belongs to another channel plugin. */
+  const live = (): boolean => lease?.isLive !== false;
+  /** `true` (and logged) when the type belongs to another channel plugin, or
+   *  when the activation this view belongs to has ended. */
   const foreign = (what: string, stated: unknown): boolean => {
+    if (!live()) {
+      log(`[channels] ${channelId} tried to ${what} after its activation ended — ignored`);
+      return true;
+    }
     if (typeof stated === 'string' && stated.length > 0 && claims.claim(channelId, stated)) return false;
     log(
       `[channels] ${channelId} tried to ${what} for channel type '${String(stated)}', which ${
@@ -153,6 +166,9 @@ export function scopeCoreApiToChannel(
   if (typeof core.handleTurnStream === 'function') {
     const handleTurnStream = core.handleTurnStream.bind(core);
     scoped.handleTurnStream = (stated: IncomingTurn): AsyncIterable<ChatStreamEvent> => {
+      if (!live()) {
+        return refusedTurn(`channel '${channelId}' cannot start a turn: the activation this core API belongs to has ended`);
+      }
       const turn = snapshotIncomingTurn(stated);
       const userKindType = turn?.userRef ? CHANNEL_TYPE_BY_USER_KIND[turn.userRef.kind] : undefined;
       if (userKindType !== undefined && foreign('start a turn as a sender', userKindType)) {
@@ -238,7 +254,7 @@ export function scopeCoreApiToChannel(
     const ask = core.isAllMessagesSubscribed;
     // A plugin learns about subscriptions of its own channel type only.
     scoped.isAllMessagesSubscribed = (type, conversationId, channelKey): boolean =>
-      typeof type === 'string' && claims.claim(channelId, type) && ask(type, conversationId, channelKey);
+      live() && typeof type === 'string' && claims.claim(channelId, type) && ask(type, conversationId, channelKey);
   }
   if (core.channelIdentityLinks) {
     scoped.channelIdentityLinks = scopeIdentityLinks(core.channelIdentityLinks, (type) =>
@@ -278,6 +294,19 @@ export function scopeCoreApiToChannel(
   };
   for (const [name, fn] of Object.entries(withClaim)) {
     if (fn) (scoped as unknown as Record<string, unknown>)[name] = fn;
+  }
+  // ADR 0448 — every registration, the stamped ones above and the ones passed
+  // through from `core` (routes, routers, sockets, directories), checks the
+  // activation first: an ended one registers nothing and claims no type.
+  if (lease) {
+    const members = scoped as unknown as Record<string, unknown>;
+    for (const [name, fn] of Object.entries(members)) {
+      if (!name.startsWith('register') || typeof fn !== 'function') continue;
+      members[name] = (...args: unknown[]): unknown => {
+        lease.assertLive(`coreApi.${name}`);
+        return (fn as (...a: unknown[]) => unknown).apply(core, args);
+      };
+    }
   }
   return scoped;
 }

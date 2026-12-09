@@ -3002,9 +3002,11 @@ async function main(): Promise<void> {
       }
       switch (pluginRuntimeOf(pluginCatalog.get(agentId)?.plugin.kind)) {
         case 'channel':
-          if (channelRegistryRef?.isActive(agentId)) {
-            await channelRegistryRef.deactivate(agentId);
-          }
+          // #2733 — unconditional: `deactivate` waits for an activation that
+          // is still running and takes down what it brought up. `isActive`
+          // reads false during that activation, and the channel came up after
+          // its uninstall.
+          await channelRegistryRef?.deactivate(agentId);
           return;
         case 'tool':
           // #2088 — includes kind `archetype`. It used to fall through to the
@@ -8474,9 +8476,11 @@ async function main(): Promise<void> {
             return;
           }
           case 'tool': {
-            if (toolPluginRuntime.isActive(agentId)) {
-              await toolPluginRuntime.deactivate(agentId);
-            }
+            // #2733 — unconditional: `deactivate` waits for a running
+            // activation of the old version first. `isActive` reads false
+            // during it, and `activate` below would join it and report the
+            // old version as the new one.
+            await toolPluginRuntime.deactivate(agentId);
             // #2088 — an update may be the version that turns the plugin into
             // an archetype plugin, or one that changes its descriptor. Same
             // order as a first install: the registry first, whatever the

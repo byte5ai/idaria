@@ -47,6 +47,15 @@ import type { TargetedSendRegistry } from './targetedSendRegistry.js';
 import type { ConversationSendRegistry } from './conversationSendRegistry.js';
 import { describeActivationFailure } from '../plugins/activationFailure.js';
 import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
+import {
+  ActivationLeases,
+  closeWithin,
+  LATE_CLOSE_TIMEOUT_MS,
+  runReleaseSteps,
+  settleActivation,
+  type ActivationLease,
+  type ReleaseStep,
+} from '../plugins/activationLease.js';
 
 /**
  * Runtime registry for installed channel packages. At middleware startup it
@@ -136,13 +145,28 @@ export interface ChannelRegistryDeps {
   defaultChannelKeys?: { unregisterChannel(channelId: string): void };
   /** ADR-0386 — co-invite providers, dropped the same way. */
   coInvites?: { unregisterChannel(channelId: string): void };
+  /** How long a channel's `activate()` may take before it counts as failed and
+   *  is rolled back. Default {@link CHANNEL_ACTIVATE_TIMEOUT_MS}. */
+  activateTimeoutMs?: number;
 }
+
+/**
+ * ADR 0448 — a channel's `activate()` that does not settle in this time fails
+ * and is rolled back; its context is revoked, so a late call registers
+ * nothing. Longer than the tool runtime's 10 s: a channel connects to its
+ * platform (bot registration, socket handshake) while it activates.
+ */
+export const CHANNEL_ACTIVATE_TIMEOUT_MS = 30_000;
+
+const log = (message: string): void => console.warn(message);
 
 export class DefaultChannelRegistry implements ChannelRegistry {
   private readonly handles = new Map<string, ChannelHandle>();
   /** Activations in progress, per id: a second call joins the running one, so
    *  the rollback of a failed activation never meets a live instance. */
   private readonly activating = new Map<string, Promise<void>>();
+  /** ADR 0448 — the lease of the running or active activation, per id. */
+  private readonly leases = new ActivationLeases();
   /** #2043 — which channel plugin acts for which channel type. */
   private readonly channelTypeClaims = new ChannelTypeClaims();
 
@@ -209,15 +233,25 @@ export class DefaultChannelRegistry implements ChannelRegistry {
     if (this.handles.has(agentId)) return Promise.resolve();
     const running = this.activating.get(agentId);
     if (running) return running;
-    const activation = this.activateOnce(agentId).finally(() => {
-      this.activating.delete(agentId);
-    });
+    const lease = this.leases.begin(agentId);
+    const activation = this.activateOnce(agentId, lease)
+      .then((active) => {
+        // Nothing came up (no ChannelPlugin): the lease ends with the call.
+        if (!active) this.leases.revoke(lease, 'not activated');
+      })
+      .catch((err: unknown) => {
+        this.leases.revoke(lease, 'failed');
+        throw err;
+      })
+      .finally(() => {
+        this.activating.delete(agentId);
+      });
     this.activating.set(agentId, activation);
     return activation;
   }
 
-  private async activateOnce(agentId: string): Promise<void> {
-    if (this.handles.has(agentId)) return;
+  /** `true` once the channel is up; `false` when there was nothing to run. */
+  private async activateOnce(agentId: string, lease: ActivationLease): Promise<boolean> {
 
     const catalogEntry = this.deps.catalog.get(agentId);
     if (!catalogEntry || catalogEntry.plugin.kind !== 'channel') {
@@ -240,7 +274,7 @@ export class DefaultChannelRegistry implements ChannelRegistry {
       console.warn(
         `[channels] no ChannelPlugin implementation registered for ${agentId} — manifest loaded, runtime skipped (expected until Slice 2.3)`,
       );
-      return;
+      return false;
     }
 
     // idaria#838 — the same database steps as the tool runtime: read the
@@ -294,13 +328,13 @@ export class DefaultChannelRegistry implements ChannelRegistry {
       flowPublicBaseUrl: this.deps.flowPublicBaseUrl,
       pluginStatusRegistry: this.deps.pluginStatusRegistry,
       operatorAuth: this.deps.operatorAuth,
+      activationLease: lease,
     });
 
     // #2043 — each channel gets the CoreApi bound to itself: what it emits
     // carries its own id and only its own channel type (`scopedCoreApi.ts`).
-    const coreApi = scopeCoreApiToChannel(this.deps.coreApi, agentId, this.channelTypeClaims, (m) =>
-      console.warn(m),
-    );
+    // ADR 0448 — bound to this activation too: revoked with its lease.
+    const coreApi = scopeCoreApiToChannel(this.deps.coreApi, agentId, this.channelTypeClaims, log, lease);
     if (declaredSql && packageRoot !== undefined) {
       await runDeclaredSqlBoot({
         agentId,
@@ -327,13 +361,26 @@ export class DefaultChannelRegistry implements ChannelRegistry {
     });
     let handle: ChannelHandle;
     try {
-      handle = await impl.activate(ctx, coreApi);
+      // ADR 0448 — under a time bound. A throw or a timeout revokes the lease
+      // first, so nothing the activation does later takes effect; a handle it
+      // returns after the timeout is closed unless a newer activation of the
+      // channel runs or is active by then.
+      handle = await settleActivation({
+        pluginId: agentId,
+        lease,
+        leases: this.leases,
+        start: () => impl.activate(ctx, coreApi),
+        timeoutMs: this.deps.activateTimeoutMs ?? CHANNEL_ACTIVATE_TIMEOUT_MS,
+        newerActivationHolds: () => this.activating.has(agentId) || this.handles.has(agentId),
+        log,
+        tag: 'channels',
+      });
     } catch (err) {
       // A channel that registered something and THEN threw never reaches
       // `handles`, so no later deactivate() would clean up: its channel-type
       // claims, directory entry, providers and routes would outlive it, and a
       // retry would meet its own leftovers. Roll back, as the tool runtime does.
-      this.rollBackActivation(agentId, err);
+      this.rollBackActivation(agentId, lease, err);
       throw err;
     }
     // S3-G — claim the declared public paths AFTER activate(), exactly like the
@@ -355,10 +402,13 @@ export class DefaultChannelRegistry implements ChannelRegistry {
           },
         );
       } catch (err) {
-        this.rollBackActivation(agentId, err);
-        await Promise.resolve()
-          .then(() => handle.close())
-          .catch(() => undefined);
+        this.rollBackActivation(agentId, lease, err);
+        // Still this activation's own: no newer one can start while it runs.
+        await closeWithin(handle, LATE_CLOSE_TIMEOUT_MS, `close(${agentId})`).catch((closeErr: unknown) => {
+          log(
+            `[channels] closing ${agentId} after the failed public-path claim failed: ${closeErr instanceof Error ? closeErr.message : String(closeErr)}`,
+          );
+        });
         throw err;
       }
     }
@@ -388,9 +438,16 @@ export class DefaultChannelRegistry implements ChannelRegistry {
       );
     }
     console.log(`[channels] ✓ activated ${agentId}`);
+    return true;
   }
 
   async deactivate(agentId: string): Promise<void> {
+    // #2733 — a hot swap or an uninstall during a running activation acts on
+    // its outcome, not around it: wait for it (bounded by the activation
+    // timeout), then take down whatever came up. Its error is the caller's of
+    // `activate()`, not ours.
+    const running = this.activating.get(agentId);
+    if (running) await running.catch(() => undefined);
     const handle = this.handles.get(agentId);
     this.releaseChannelContributions(agentId);
     // Drop the cached ChannelPlugin implementation BEFORE the rest of
@@ -399,77 +456,96 @@ export class DefaultChannelRegistry implements ChannelRegistry {
     // agentId-keyed cache hands back the old dist/plugin.js even though
     // a newer version was just unpacked at /data/uploaded-packages/.
     this.deps.resolver.invalidate?.(agentId);
-    if (!handle) return;
-    this.handles.delete(agentId);
-    try {
-      await handle.close();
-      console.log(`[channels] · deactivated ${agentId}`);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      console.error(
-        `[channels] error closing ${agentId}:`,
-        message,
-      );
+    if (handle) {
+      this.handles.delete(agentId);
+      try {
+        await handle.close();
+        console.log(`[channels] · deactivated ${agentId}`);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        console.error(
+          `[channels] error closing ${agentId}:`,
+          message,
+        );
+      }
     }
-    // Symmetric belt-and-braces with the other runtimes — see
-    // toolPluginRuntime.ts for the rationale.
-    this.deps.jobScheduler.stopForPlugin(agentId);
+    // ADR 0448 — revoked after close(), which may still use its context to
+    // tear down. From here on nothing the old instance does registers, and
+    // what it registered is released by plugin id, also what a close() forgot
+    // (as the tool runtime does) and what it contributed while closing.
+    this.leases.revokeCurrent(agentId, 'deactivated');
+    this.releaseChannelContributions(agentId);
+    this.releaseContextContributions(agentId);
   }
 
   /**
    * What a channel contributed to the kernel's channel registries while it
    * was (being) activated: routes, sockets, providers, its channel-type
    * claims and directory entry, UI routes, status, event ids, public paths.
-   * Shared by deactivate() and a failed activation.
+   * Shared by deactivate() and a failed activation. One step each, so a
+   * failing step does not keep the others from running.
    */
-  private releaseChannelContributions(agentId: string): void {
-    this.deps.routes.deactivateChannel(agentId);
-    this.deps.webSockets?.deactivateChannel(agentId);
-    // #330 B1 — drop this channel's roster + targeted-send contributions.
-    this.deps.rosterRegistry?.unregisterChannel(agentId);
-    this.deps.peopleDirectories?.unregisterChannel(agentId);
-    this.deps.directories?.unregisterChannel(agentId);
-    this.deps.channelKeyDirectories?.unregisterPlugin(agentId);
-    this.deps.targetedSends?.unregisterChannel(agentId);
-    this.deps.conversationSends?.unregisterChannel(agentId);
-    this.channelTypeClaims.release(agentId);
-    this.deps.readinessProviders?.unregisterChannel(agentId);
-    this.deps.meetingSources?.unregisterChannel(agentId);
-    this.deps.agentIdentities?.unregisterChannel(agentId);
-    this.deps.defaultChannelKeys?.unregisterChannel(agentId);
-    this.deps.coInvites?.unregisterChannel(agentId);
-    // Fail-safe: drop any uiRoute descriptors this plugin published.
-    // Plugin close() should dispose its own handles, but a leaked one
-    // would otherwise outlive its plugin in the catalogue and surface
-    // a stale entry in channel-teams' Hub + Tab-Config dropdown.
-    this.deps.uiRouteCatalog.disposeBySource(agentId);
-    this.deps.pluginStatusRegistry?.clear(agentId);
-    this.deps.eventCatalogRegistry?.unregister(agentId);
-    // S3-G — ownership goes with the plugin; re-activation claims again.
-    this.deps.publicPathGrants?.releaseBySource(agentId);
+  private releaseChannelContributions(agentId: string): string[] {
+    const steps: ReleaseStep[] = [
+      ['channel routes', () => this.deps.routes.deactivateChannel(agentId)],
+      ['web sockets', () => this.deps.webSockets?.deactivateChannel(agentId)],
+      // #330 B1 — drop this channel's roster + targeted-send contributions.
+      ['roster providers', () => this.deps.rosterRegistry?.unregisterChannel(agentId)],
+      ['people directories', () => this.deps.peopleDirectories?.unregisterChannel(agentId)],
+      ['directory sources', () => this.deps.directories?.unregisterChannel(agentId)],
+      ['channel directory entries', () => this.deps.channelKeyDirectories?.unregisterPlugin(agentId)],
+      ['targeted-send providers', () => this.deps.targetedSends?.unregisterChannel(agentId)],
+      ['conversation-send providers', () => this.deps.conversationSends?.unregisterChannel(agentId)],
+      ['channel-type claims', () => this.channelTypeClaims.release(agentId)],
+      ['readiness providers', () => this.deps.readinessProviders?.unregisterChannel(agentId)],
+      ['meeting sources', () => this.deps.meetingSources?.unregisterChannel(agentId)],
+      ['agent identities', () => this.deps.agentIdentities?.unregisterChannel(agentId)],
+      ['default channel keys', () => this.deps.defaultChannelKeys?.unregisterChannel(agentId)],
+      ['co-invite providers', () => this.deps.coInvites?.unregisterChannel(agentId)],
+      // Fail-safe: drop any uiRoute descriptors this plugin published.
+      // Plugin close() should dispose its own handles, but a leaked one
+      // would otherwise outlive its plugin in the catalogue and surface
+      // a stale entry in channel-teams' Hub + Tab-Config dropdown.
+      ['ui routes', () => this.deps.uiRouteCatalog.disposeBySource(agentId)],
+      ['status', () => this.deps.pluginStatusRegistry?.clear(agentId)],
+      ['event ids', () => this.deps.eventCatalogRegistry?.unregister(agentId)],
+      // S3-G — ownership goes with the plugin; re-activation claims again.
+      ['public paths', () => this.deps.publicPathGrants?.releaseBySource(agentId)],
+    ];
+    return runReleaseSteps(agentId, steps, log, 'channels');
   }
 
   /**
-   * A failed activation leaves nothing behind: what deactivate() releases,
-   * plus what the context handed out that a running plugin's close() would
-   * dispose (`ctx.routes`, `ctx.services.provide`, `ctx.tools`, jobs), as in
-   * the tool runtime. Without it a retry fails on its own leftovers
-   * ("duplicate provider", "duplicate native-tool name").
+   * What the plugin context handed out that a running plugin's close() would
+   * dispose (`ctx.routes`, `ctx.services.provide`, `ctx.tools`, jobs,
+   * `ctx.notifications.registerChannel`), released by plugin id. One step each.
    */
-  private rollBackActivation(agentId: string, cause: unknown): void {
-    try {
-      this.releaseChannelContributions(agentId);
-      this.deps.pluginRouteRegistry.disposeBySource(agentId);
-      this.deps.serviceRegistry.disposeBySource(agentId);
-      this.deps.nativeToolRegistry.unregisterBySource(agentId);
-      this.deps.jobScheduler.stopForPlugin(agentId);
-    } catch (rollbackErr) {
-      // The activation error is what the operator needs; a failing cleanup
-      // must not replace it.
+  private releaseContextContributions(agentId: string): string[] {
+    const steps: ReleaseStep[] = [
+      ['plugin routes', () => this.deps.pluginRouteRegistry.disposeBySource(agentId)],
+      ['services', () => this.deps.serviceRegistry.disposeBySource(agentId)],
+      ['tools', () => this.deps.nativeToolRegistry.unregisterBySource(agentId)],
+      ['jobs', () => this.deps.jobScheduler.stopForPlugin(agentId)],
+      // #2733 — keyed by channel type, so it needs the owner record.
+      ['notification handlers', () => this.deps.notificationRouter.unregisterByOwner(agentId)],
+    ];
+    return runReleaseSteps(agentId, steps, log, 'channels');
+  }
+
+  /**
+   * A failed activation leaves nothing behind: its lease is revoked (nothing
+   * it does later registers), then what deactivate() releases, plus what the
+   * context handed out, as in the tool runtime. Without it a retry fails on
+   * its own leftovers ("duplicate provider", "duplicate native-tool name").
+   * A failing step is logged next to the activation error, which is what
+   * propagates.
+   */
+  private rollBackActivation(agentId: string, lease: ActivationLease, cause: unknown): void {
+    this.leases.revoke(lease, 'rolled back');
+    const failed = [...this.releaseChannelContributions(agentId), ...this.releaseContextContributions(agentId)];
+    if (failed.length > 0) {
       console.error(
-        `[channels] rollback after the failed activation of ${agentId} failed:`,
-        rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
-        '— activation error:',
+        `[channels] rollback after the failed activation of ${agentId} left ${failed.join(', ')} — activation error:`,
         cause instanceof Error ? cause.message : String(cause),
       );
     }
@@ -490,6 +566,9 @@ export class DefaultChannelRegistry implements ChannelRegistry {
    * uses under a channel type, as registering a provider claims one.
    */
   claimChannelType(channelId: string, channelType: string): boolean {
+    // ADR 0448 — only a plugin whose activation runs or is active claims; the
+    // late call of an ended activation holds nothing.
+    if (!this.leases.isLive(channelId)) return false;
     return this.channelTypeClaims.claim(channelId, channelType);
   }
 

@@ -58,6 +58,15 @@ import {
   type ConnectionProbeOutcome,
 } from './connectionProbe.js';
 import { describeActivationFailure } from './activationFailure.js';
+import {
+  ActivationLeases,
+  closeWithin,
+  LATE_CLOSE_TIMEOUT_MS,
+  runReleaseSteps,
+  settleActivation,
+  type ActivationLease,
+  type ReleaseStep,
+} from './activationLease.js';
 import { assertStartable, PluginNotStartableError } from './coreCompat.js';
 import type { InstalledRegistry } from './installedRegistry.js';
 import type { JobScheduler } from './jobScheduler.js';
@@ -234,6 +243,8 @@ export interface ToolPluginRuntimeDeps {
   selfExtendRegistry?: SelfExtendRegistry;
   extensionStore?: ExtensionStore;
   log?: (msg: string) => void;
+  /** How long a plugin's `activate()` may take. Default {@link TOOL_ACTIVATE_TIMEOUT_MS}. */
+  activateTimeoutMs?: number;
 }
 
 
@@ -253,8 +264,16 @@ export function assertConductorOnlyDeclarations(agentId: string, manifest: unkno
   }
 }
 
+/** ADR-0046 — the time a tool plugin's `activate()` has. */
+export const TOOL_ACTIVATE_TIMEOUT_MS = 10_000;
+
 export class ToolPluginRuntime {
   private readonly active = new Map<string, ActiveEntry>();
+  /** #2733 — activations in progress, per id: a second call joins the running
+   *  one instead of activating the plugin twice in parallel. */
+  private readonly activating = new Map<string, Promise<void>>();
+  /** ADR 0448 — the lease of the running or active activation, per id. */
+  private readonly leases = new ActivationLeases();
 
   /** Issue #1453 — binds and backgrounds each plugin's credential check. The
    *  sink guard asks `active` on every write, so a verdict cannot outlive the
@@ -420,8 +439,26 @@ export class ToolPluginRuntime {
   }
 
   /** Activate a single tool/extension plugin. Idempotent — returns early
-   *  if the plugin is already active. */
-  async activate(agentId: string): Promise<void> {
+   *  if the plugin is already active, and joins an activation of the same id
+   *  that is already running (#2733). */
+  activate(agentId: string): Promise<void> {
+    if (this.active.has(agentId)) return Promise.resolve();
+    const running = this.activating.get(agentId);
+    if (running) return running;
+    const lease = this.leases.begin(agentId);
+    const activation = this.activateOnce(agentId, lease)
+      .catch((err: unknown) => {
+        this.leases.revoke(lease, 'failed');
+        throw err;
+      })
+      .finally(() => {
+        this.activating.delete(agentId);
+      });
+    this.activating.set(agentId, activation);
+    return activation;
+  }
+
+  private async activateOnce(agentId: string, lease: ActivationLease): Promise<void> {
     const log = this.deps.log ?? ((m) => console.log(m));
     if (this.active.has(agentId)) return;
 
@@ -573,6 +610,7 @@ export class ToolPluginRuntime {
       pluginStatusRegistry: this.deps.pluginStatusRegistry,
       operatorAuth: this.deps.operatorAuth,
       logger: (...args) => console.log(`[${agentId}]`, ...args),
+      activationLease: lease,
     });
 
     // Epic #470 C15 + C7 / G4 — the declared ledger handoff, then the
@@ -606,11 +644,20 @@ export class ToolPluginRuntime {
 
     let handle: ToolPluginHandle;
     try {
-      handle = await withTimeout(
-        activateFn(ctx),
-        10_000,
-        `activate(${agentId}) timed out after 10s`,
-      );
+      // ADR 0448 — a throw or a timeout revokes the lease before the rollback
+      // below, so nothing the activation does later takes effect; a handle it
+      // returns after the timeout is closed unless a newer activation of the
+      // plugin runs or is active by then.
+      handle = await settleActivation({
+        pluginId: agentId,
+        lease,
+        leases: this.leases,
+        start: () => activateFn(ctx),
+        timeoutMs: this.deps.activateTimeoutMs ?? TOOL_ACTIVATE_TIMEOUT_MS,
+        newerActivationHolds: () => this.activating.has(agentId) || this.active.has(agentId),
+        log,
+        tag: 'tool-runtime',
+      });
     } catch (err) {
       // A plugin that registered a router or a nav entry and THEN threw (or
       // timed out) never reaches `active.set`, so deactivate() would later
@@ -628,10 +675,12 @@ export class ToolPluginRuntime {
       // (the facilitation engine registers its tools before its routes) left
       // them in the registry; the retry after the operator fixed the cause
       // then failed with "duplicate native-tool name" for good.
-      this.deps.nativeToolRegistry.unregisterBySource(agentId);
-      this.deps.jobScheduler.stopForPlugin(agentId);
-      this.deps.pluginStatusRegistry?.clear(agentId);
-      await this.deps.archetypeDatabase?.release(agentId);
+      this.rollBack(agentId, lease);
+      await this.deps.archetypeDatabase?.release(agentId).catch((releaseErr: unknown) => {
+        log(
+          `[tool-runtime] releasing the database of ${agentId} after the failed activation failed: ${releaseErr instanceof Error ? releaseErr.message : String(releaseErr)}`,
+        );
+      });
       throw err;
     }
 
@@ -663,17 +712,15 @@ export class ToolPluginRuntime {
             tag: 'tool-runtime',
           });
         } catch (err) {
-          this.deps.publicPathGrants.releaseBySource(agentId);
-          this.deps.pluginRouteRegistry.disposeBySource(agentId);
-          this.deps.uiRouteCatalog.disposeBySource(agentId);
-          this.deps.serviceRegistry.disposeBySource(agentId);
-          this.deps.nativeToolRegistry.unregisterBySource(agentId);
-          this.deps.jobScheduler.stopForPlugin(agentId);
-          this.deps.pluginStatusRegistry?.clear(agentId);
+          this.rollBack(agentId, lease);
           // The plugin's own close() still has to run — it may hold a socket or
           // a timer that activate() opened. Best-effort; the claim error is
-          // what propagates.
-          await Promise.resolve(handle.close()).catch(() => undefined);
+          // what propagates; a failing close() is logged.
+          await closeWithin(handle, LATE_CLOSE_TIMEOUT_MS, `close(${agentId})`).catch((closeErr: unknown) => {
+            log(
+              `[tool-runtime] closing ${agentId} after the failed public-path claim failed: ${closeErr instanceof Error ? closeErr.message : String(closeErr)}`,
+            );
+          });
           if (err instanceof PublicPathClaimError) {
             throw new Error(
               `tool-runtime: ${agentId} cannot activate — ${err.message}`,
@@ -831,6 +878,11 @@ export class ToolPluginRuntime {
 
   async deactivate(agentId: string): Promise<boolean> {
     const log = this.deps.log ?? ((m) => console.log(m));
+    // #2733 — a hot swap or an uninstall during a running activation acts on
+    // its outcome: wait for it (bounded by the activation timeout), then take
+    // down whatever came up. Its error belongs to the caller of `activate()`.
+    const running = this.activating.get(agentId);
+    if (running) await running.catch(() => undefined);
     const entry = this.active.get(agentId);
     if (!entry) return false;
     // Dispose self-extension registrations first (they registered tools), then
@@ -885,16 +937,32 @@ export class ToolPluginRuntime {
         `[tool-runtime] close FAILED for ${agentId}: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+    // ADR 0448 — revoked after close(), which may still use its context to
+    // tear down; from here on nothing the old instance does registers.
+    this.leases.revokeCurrent(agentId, 'deactivated');
     // Same for tools: a close() that forgot (or failed before) its disposers
     // must not leave the plugin's tools offered and block its next activation.
-    this.deps.nativeToolRegistry.unregisterBySource(agentId);
     // Bulk-stop any background jobs the plugin registered. Belt-and-braces
     // alongside the per-registration dispose handles that the plugin's own
     // close() should already invoke — a leaked dispose still won't outlive
-    // its plugin's lifecycle.
-    this.deps.jobScheduler.stopForPlugin(agentId);
-    this.deps.pluginStatusRegistry?.clear(agentId);
-    this.deps.oauthConnectionTracker?.clear(agentId);
+    // its plugin's lifecycle. Then, by plugin id, whatever close() left or
+    // registered while closing. One step each (#2733).
+    runReleaseSteps(
+      agentId,
+      [
+        ['tools', () => this.deps.nativeToolRegistry.unregisterBySource(agentId)],
+        ['jobs', () => this.deps.jobScheduler.stopForPlugin(agentId)],
+        ['status', () => this.deps.pluginStatusRegistry?.clear(agentId)],
+        ['oauth connection status', () => this.deps.oauthConnectionTracker?.clear(agentId)],
+        ['notification handlers', () => this.deps.notificationRouter.unregisterByOwner(agentId)],
+        ['plugin routes', () => this.deps.pluginRouteRegistry.disposeBySource(agentId)],
+        ['ui routes', () => this.deps.uiRouteCatalog.disposeBySource(agentId)],
+        ['services', () => this.deps.serviceRegistry.disposeBySource(agentId)],
+        ['public paths', () => this.deps.publicPathGrants?.releaseBySource(agentId)],
+      ],
+      log,
+      'tool-runtime',
+    );
     // #2088 — close the plugin's own database pool. Schema, tables and roles
     // stay: they are the plugin's last state, kept for the operator.
     await this.deps.archetypeDatabase?.release(agentId);
@@ -911,6 +979,28 @@ export class ToolPluginRuntime {
     }
     log(`[tool-runtime] DEACTIVATED ${agentId}`);
     return true;
+  }
+
+  /**
+   * A failed activation leaves nothing behind: its lease is revoked (nothing
+   * it does later registers), then everything the context handed out is
+   * released by plugin id, one step each so one failing step does not skip
+   * the rest (#2733).
+   */
+  private rollBack(agentId: string, lease: ActivationLease): void {
+    const log = this.deps.log ?? ((m) => console.log(m));
+    this.leases.revoke(lease, 'rolled back');
+    const steps: ReleaseStep[] = [
+      ['public paths', () => this.deps.publicPathGrants?.releaseBySource(agentId)],
+      ['plugin routes', () => this.deps.pluginRouteRegistry.disposeBySource(agentId)],
+      ['ui routes', () => this.deps.uiRouteCatalog.disposeBySource(agentId)],
+      ['services', () => this.deps.serviceRegistry.disposeBySource(agentId)],
+      ['tools', () => this.deps.nativeToolRegistry.unregisterBySource(agentId)],
+      ['jobs', () => this.deps.jobScheduler.stopForPlugin(agentId)],
+      ['status', () => this.deps.pluginStatusRegistry?.clear(agentId)],
+      ['notification handlers', () => this.deps.notificationRouter.unregisterByOwner(agentId)],
+    ];
+    runReleaseSteps(agentId, steps, log, 'tool-runtime');
   }
 
   isActive(agentId: string): boolean {

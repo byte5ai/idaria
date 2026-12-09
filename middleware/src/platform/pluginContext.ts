@@ -109,6 +109,7 @@ import { declaredRegistrationScope } from './accessScopeRegistration.js';
 import { accessScopesFacadeFor } from '../accessScopes/facade.js';
 import type { PluginRouteRegistry } from './pluginRouteRegistry.js';
 import type { NotificationRouter } from './notificationRouter.js';
+import type { ActivationLease } from '../plugins/activationLease.js';
 import type { UiRouteCatalog } from './uiRouteCatalog.js';
 import {
   createHttpAccessor,
@@ -333,6 +334,13 @@ export interface CreatePluginContextOptions {
    */
   archetypeDatabase?: ArchetypeDatabaseHandle;
   logger?: (...args: unknown[]) => void;
+  /**
+   * ADR 0448 — the activation this context belongs to. Once the runtime
+   * revokes it (rollback, timeout, deactivate), every registering call below
+   * throws `ActivationRevokedError` instead of registering. Absent (preview,
+   * migration and test contexts): nothing is revoked.
+   */
+  activationLease?: ActivationLease;
 }
 
 /**
@@ -377,6 +385,8 @@ export function createPluginContext(
   opts: CreatePluginContextOptions,
 ): PluginContext {
   const { agentId, vault, registry, catalog, serviceRegistry } = opts;
+  // ADR 0448 — a context of an ended activation registers nothing.
+  const assertLive = (what: string): void => opts.activationLease?.assertLive(what);
   const log = opts.logger ?? ((...args) => console.log(`[${agentId}]`, ...args));
   const chain = buildResolutionChain(agentId, catalog);
 
@@ -569,6 +579,7 @@ export function createPluginContext(
     // The exception is a name the kernel itself decides by (ADR-0393): only a
     // bundled module publishes those, also while the name is still free.
     provide<T>(key: string, impl: T): () => void {
+      assertLive('ctx.services.provide');
       // #2707 — judged by its capability name, as `get` judges it.
       const name = serviceNameOf(key);
       // #2508 — a retired kernel service stays unpublished for good.
@@ -607,6 +618,7 @@ export function createPluginContext(
     // (`@idaria/orchestrator-extras` declares `knowledgeGraph@^1`), and a
     // plugin re-wrapping its OWN registration is already 'self-provided'.
     replace<T>(key: string, impl: T): () => void {
+      assertLive('ctx.services.replace');
       // #2707 — judged by its capability name, as `get` judges it.
       const name = serviceNameOf(key);
       assertServiceGranted(name, 'replace');
@@ -899,6 +911,7 @@ export function createPluginContext(
   // and calls it from its AgentHandle.close() for symmetric hot-unregister.
   const tools: ToolsAccessor = {
     register(spec, handler, options) {
+      assertLive('ctx.tools.register');
       assertMayRegisterToolName(agentId, spec.name, bundled, 'register');
       // ADR 0424 — a tool scope must be one the installed manifest declares;
       // the registry stores the checking wrapper, never this handler itself.
@@ -966,6 +979,7 @@ export function createPluginContext(
       // -available. Kernel-internal callers never reach this shim (they
       // call `nativeToolRegistry.registerHandler()` directly without an
       // agentId), so this only ever attaches a real plugin's own id.
+      assertLive('ctx.tools.registerHandler');
       assertMayRegisterToolName(agentId, name, bundled, 'registerHandler');
       // ADR 0424 — same rule as `register()` above.
       const accessScope = declaredRegistrationScope(agentId, 'tool', name, options?.accessScope, declaredAccessScopeIds);
@@ -1125,6 +1139,7 @@ export function createPluginContext(
   // session; undeclared is not registerable at all.
   const routes: RoutesAccessor = {
     register(prefix, router, options) {
+      assertLive('ctx.routes.register');
       // ADR 0424 — a route scope must be one the installed manifest declares;
       // the route registry then checks it per request, after authentication.
       declaredRegistrationScope(agentId, 'route', prefix, options?.scope, declaredAccessScopeIds);
@@ -1303,6 +1318,7 @@ export function createPluginContext(
   const statusRegistry = opts.pluginStatusRegistry;
   const status: StatusAccessor = {
     report(next) {
+      assertLive('ctx.status.report');
       if (!statusRegistry) return;
       const state =
         next?.state === 'ok' || next?.state === 'needs_action' || next?.state === 'error'
@@ -1326,6 +1342,10 @@ export function createPluginContext(
       statusRegistry.set(agentId, normalized);
     },
     clear() {
+      // ADR 0448 — a late clear would wipe the status of the activation that
+      // followed. A no-op rather than a throw: a plugin's close() clears its
+      // status, and close() runs after the lease of a timed-out activation ended.
+      if (opts.activationLease?.isLive === false) return;
       statusRegistry?.clear(agentId);
     },
   };
@@ -1336,6 +1356,7 @@ export function createPluginContext(
   // the plugin still won't outlive its own lifecycle.
   const jobs: JobsAccessor = {
     register(spec, handler) {
+      assertLive('ctx.jobs.register');
       return opts.jobScheduler.register(agentId, spec, handler);
     },
   };
@@ -1349,7 +1370,10 @@ export function createPluginContext(
       return opts.notificationRouter.dispatch(agentId, payload);
     },
     registerChannel(channelId, handler) {
-      return opts.notificationRouter.registerChannel(channelId, handler);
+      assertLive('ctx.notifications.registerChannel');
+      // #2733 — the handler is recorded under this plugin, so a rollback or a
+      // deactivation releases it with the rest of the plugin's contributions.
+      return opts.notificationRouter.registerChannel(channelId, handler, agentId);
     },
   };
 
@@ -1359,9 +1383,11 @@ export function createPluginContext(
   // from this context's agentId so plugins can't spoof each other.
   const uiRoutes: UiRoutesAccessor = {
     register(input) {
+      assertLive('ctx.uiRoutes.register');
       return opts.uiRouteCatalog.register(agentId, input);
     },
     registerNav(input) {
+      assertLive('ctx.uiRoutes.registerNav');
       return opts.uiRouteCatalog.registerNav(agentId, input);
     },
   };
