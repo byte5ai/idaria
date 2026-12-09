@@ -453,4 +453,10 @@ describe('ConductorEphemeralRunService — the run starts with the agent turn la
     await service.createEphemeralRun(VALID_INPUT);
     assert.deepEqual(started[0]!.discretionLabels, UNREADABLE_RUN_LABELS);
   });
+
+  it('starts with the labels a kernel caller names, even without a turn (an operator start)', async () => {
+    const { service, started } = harness();
+    await service.createEphemeralRun({ ...VALID_INPUT, discretionLabels: { labels: [] } });
+    assert.deepEqual(started[0]!.discretionLabels, { labels: [] });
+  });
 });

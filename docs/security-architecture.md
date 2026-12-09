@@ -9520,14 +9520,17 @@ column value (`NULL`, started before the migration) keeps the rules of ADR-0435.
 - **Where labels come from.** A channel-triggered run starts with the context label of its
   conversation and that room's readers (`eventRouter.ts`, `channelEventLabels`; no conversation id
   gives an unreadable label). A run an agent starts begins with what the agent's turn holds
-  (`ephemeralRunService.ts`; without a turn state, the unreadable label). A start payload and a human step's answer add no label. An agent
+  (`ephemeralRunService.ts`; without a turn state, the unreadable label). An operator's
+  start (`POST /discussions`) begins with an empty set, like a start payload. A start payload and a human step's answer add no label. An agent
   step runs its turn inside a workflow-step scope (`runAsWorkflowStep`,
   `@idaria/orchestrator`): the turn starts with the run's labels and exports what it read at its
   end; no export reads as unreadable. An action step adds the source label of the system it
   read (`actionResultLabels`, restricted when the integration declares `restricted`).
 - **Agent egress before an agent step.** `RunDiscretion.checkAgentStep` checks the run's source
-  and classification labels with the flow rule (ADR-0019, egress `agent`); an unreadable label
-  refuses. The phase is the switch `CONDUCTOR_AGENT_EGRESS_MODE`: `audit` (default) records the
+  and classification labels with the flow rule (ADR-0019, egress `agent`) against the systems the
+  agent holds (enabled plugins, base modules, `mcp:<serverId>` for each MCP server it holds a tool
+  grant on); an unreadable label refuses. The phase is the switch `CONDUCTOR_AGENT_EGRESS_MODE` (any value other than `audit` or
+  `enforce` stops the kernel at start): `audit` (default) records the
   decision with the marker `mode:audit_only` and runs the step; `enforce` refuses it with
   `discretion_refused`. Inside the turn the step started (no channel origin), the agent's
   own answer guards stay off; the run's egresses are checked where they leave the run. Another
@@ -9544,7 +9547,8 @@ column value (`NULL`, started before the migration) keeps the rules of ADR-0435.
   refusal is `discretion_refused` and takes the step's fallback like any action failure. A webhook
   subscription receives the run's context only when that check passes for a labelled run.
 - **Human steps.** The await message renders the run's context only for holders the labels allow;
-  otherwise it names the step without content (`withheldAwaitMessage`). Holders that are not all
+  otherwise it is a fixed text without the step id or any template token
+  (`WITHHELD_AWAIT_MESSAGE`), which a later read never renders. Holders that are not all
   canonical user ids count as unknown readers (fail closed).
 - **Follow-up runs (ADR-0435).** A `pass` path may now point at an agent step's result. The
   follow-up inherits the source run's labels, and only when at least one `pass` value resolved;
@@ -9556,11 +9560,16 @@ column value (`NULL`, started before the migration) keeps the rules of ADR-0435.
   step label set, turns the user's own context label (`owner:<id>`) into the unreadable label,
   and removes that id from refusals recorded on steps (`ConductorRunStore.removeLabelReader`);
   it reports the row count. A step's write grows the stored set under a row lock, so a purge
-  during a run is not undone by the run's next step.
+  during a run is not undone by the run's next step. The purge first records the SHA-256 of the
+  id for 30 days (`conductor_label_reader_purges`); a step that read the person before the
+  purge filters them out of what it adds. Only a write already in flight at that moment can
+  slip past.
 - **Fail closed.** Missing dependencies (no discretion port, no grant lookup, no field-right
   sources) refuse instead of allowing; a stored set that does not parse, or one above 256 labels,
   reads as unreadable.
-- **Residual risk.** Until the switch is set to `enforce`, an agent step runs even when its run
+- **Residual risk.** `runAsWorkflowStep` is exported by the kernel package `@idaria/orchestrator`;
+  in-process code that imports it could mark a turn as a workflow step (plugins run in the
+  kernel's process, ADR-0411). Until the switch is set to `enforce`, an agent step runs even when its run
   holds labels the agent may not receive; the audit trail records each such case.
 
 ## 11. Reviewer checklist

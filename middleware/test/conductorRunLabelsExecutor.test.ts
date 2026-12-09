@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 import type { JsonObject, WorkflowGraph } from '@idaria/conductor-core';
 import { EMPTY_LABEL_SET, readersOf, UNKNOWN_READERS, type LabelSet } from '@idaria/orchestrator';
 
-import { ConductorRunExecutor, holderReaders, withheldAwaitMessage } from '../src/conductor/runExecutor.js';
+import { ConductorRunExecutor, holderReaders, WITHHELD_AWAIT_MESSAGE } from '../src/conductor/runExecutor.js';
 import type { ConductorRunError } from '../src/conductor/runError.js';
 import { RunDiscretion, RunDiscretionRefusedError } from '../src/conductor/runDiscretion.js';
 import type { StepExecution, StepMeta } from '../src/conductor/stepEffects.js';
@@ -240,7 +240,7 @@ describe('ConductorRunExecutor — human step message as a people egress (ADR 04
   it('withholds rendered content from holders outside the label; the step still opens', async () => {
     const h = harness(humanGraph({ kind: 'role', ref: 'approvers' }), { step: async () => ok(), discretion: new RunDiscretion() });
     await h.executor.startRun({ slug: 'wf', payload, awaitCompletion: true, discretionLabels: ROOM_ANNA });
-    assert.deepEqual(h.awaits, [{ stepId: 'approve', message: withheldAwaitMessage('approve') }]);
+    assert.deepEqual(h.awaits, [{ stepId: 'approve', message: WITHHELD_AWAIT_MESSAGE }]);
     assert.ok(!h.awaits[0]!.message.includes('R-4711'));
     assert.equal(h.run.status, 'waiting');
   });
@@ -248,7 +248,7 @@ describe('ConductorRunExecutor — human step message as a people egress (ADR 04
   it('withholds for a labelled run when no flow rule is wired (fail closed)', async () => {
     const h = harness(humanGraph({ kind: 'user', ref: ANNA }), { step: async () => ok() });
     await h.executor.startRun({ slug: 'wf', payload, awaitCompletion: true, discretionLabels: ROOM_ANNA });
-    assert.equal(h.awaits[0]!.message, withheldAwaitMessage('approve'));
+    assert.equal(h.awaits[0]!.message, WITHHELD_AWAIT_MESSAGE);
   });
 
   it('renders as before for an empty set and for a legacy run', async () => {
@@ -260,10 +260,24 @@ describe('ConductorRunExecutor — human step message as a people egress (ADR 04
     assert.equal(legacy.awaits[0]!.message, 'Bitte Rechnung R-4711 prüfen');
   });
 
+  it('a withheld message never carries the step id, so no template token in it renders later', async () => {
+    const tokenId = '{{steps.a.output}}';
+    const graph: WorkflowGraph = {
+      entryStepId: tokenId,
+      steps: [{ id: tokenId, kind: 'human', human: { principal: { kind: 'role', ref: 'approvers' }, channel: 'teams', message: 'Bitte {{ctx.note}} prüfen' } }],
+      transitions: [],
+    };
+    const h = harness(graph, { step: async () => ok(), discretion: new RunDiscretion() });
+    await h.executor.startRun({ slug: 'wf', payload, awaitCompletion: true, discretionLabels: ROOM_ANNA });
+    assert.equal(h.awaits[0]!.message, WITHHELD_AWAIT_MESSAGE);
+    // `storedMessage` renders a stored message only when it holds `{{`.
+    assert.ok(!WITHHELD_AWAIT_MESSAGE.includes('{{'));
+  });
+
   it('a holder named by e-mail is not a known reader: a labelled message is withheld', async () => {
     const h = harness(humanGraph({ kind: 'user', ref: 'pia@example.test' }), { step: async () => ok(), discretion: new RunDiscretion() });
     await h.executor.startRun({ slug: 'wf', payload, awaitCompletion: true, discretionLabels: ROOM_ANNA });
-    assert.equal(h.awaits[0]!.message, withheldAwaitMessage('approve'));
+    assert.equal(h.awaits[0]!.message, WITHHELD_AWAIT_MESSAGE);
   });
 });
 

@@ -4018,7 +4018,8 @@ auf `discretion_flow_audit`. `NULL` = Lauf von vor der Migration, alte Regeln (A
 
 **Herkunft.** Kanal-Event: Kontext-Label der Unterhaltung mit deren Lesern
 (`eventRouter.ts`, Dep `conversationLabelReaders`). Agent-gestarteter Lauf: Labels des
-Turns (`ephemeralRunService.ts`). Agent-Schritt: Turn im Workflow-Schritt-Scope
+Turns (`ephemeralRunService.ts`; ohne Turn-State `unreadable`; Operator-Start über
+`POST /discussions`: leer). Agent-Schritt: Turn im Workflow-Schritt-Scope
 (`runAsWorkflowStep`, `packages/harness-orchestrator/src/discretion/workflowStepTurn.ts`);
 der Turn startet mit den Labels des Laufs und exportiert am Ende, was er gelesen hat
 (fehlt der Export: `unreadable`). Nur der vom Schritt gestartete Turn (ohne `origin`, ohne
@@ -4026,7 +4027,8 @@ Trigger-Seed) überspringt die People-Prüfung am Antwortende (`claimWorkflowSte
 Start-Payload und Antworten auf Human-Schritte bringen keine Labels.
 
 **Prüfungen.** Vor einem Agent-Schritt `checkAgentStep` (Schalter
-`CONDUCTOR_AGENT_EGRESS_MODE`, `audit` Standard: nur Audit mit `mode:audit_only`;
+`CONDUCTOR_AGENT_EGRESS_MODE`, nur `audit`|`enforce`, sonst Startfehler; `audit` Standard;
+gewährte Systeme: aktive Plugins, Basismodule, `mcp:<serverId>` je MCP-Tool-Grant; nur Audit mit `mode:audit_only`;
 `enforce`: `discretion_refused`). `say`: Leser der Ziel-Unterhaltung, ihre Feldrechte und
 Access-Scopes; abgelehnt ⇒ unbeaufsichtigt nichts gepostet, Schritt trägt
 `discretion_refused`, Incident beim Laufende (ADR 0419); Kanal-Lauf ⇒ neutraler
@@ -4045,7 +4047,9 @@ wurde. Formgrenzen von `pass` bleiben.
 Label-Sätze, ersetzt das eigene Kontext-Label `owner:<id>` durch `unreadable` und tilgt die Id
 aus gespeicherten Ablehnungen; Vorschau `workflowLabelRowCount`, Löschung
 `workflowLabelRowsCleared`. `recordStepAndAdvance` lässt das **gespeicherte** Set unter
-Zeilensperre wachsen, damit ein Purge während des Laufs nicht überschrieben wird.
+Zeilensperre wachsen, damit ein Purge während des Laufs nicht überschrieben wird; der
+Purge legt vorher den SHA-256 der Id in `conductor_label_reader_purges` ab (30 Tage), gegen den
+ein laufender Schritt seine Ergänzung filtert.
 
 Verdrahtung: `wireConductor({ runDiscretion: { port, grantedSystemsOf, fieldClassesOf,
 conversationLabelReaders, agentEgressMode } })` in `src/index.ts`. Sicherheitsseite:

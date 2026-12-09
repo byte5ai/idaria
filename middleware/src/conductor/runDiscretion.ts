@@ -92,21 +92,34 @@ export function conversationContextKeyOf(channelType: string, conversationId: st
   return `${channelType}:${conversationId}`;
 }
 
+/**
+ * The systems an agent may receive data from (the `agent` egress target):
+ * its enabled plugins, the base modules every agent holds, and each MCP server
+ * it holds a tool grant on, as `mcp:<serverId>` (the system an MCP action reads as).
+ */
+export function agentGrantedSystems(input: {
+  readonly plugins: ReadonlyArray<{ readonly pluginId: string; readonly enabled: boolean }>;
+  readonly toolGrants: ReadonlyArray<{ readonly toolKind: string; readonly mcpServerId?: string | null }>;
+  readonly baseModules: Iterable<string>;
+}): Set<string> {
+  const plugins = input.plugins.filter((p) => p.enabled).map((p) => p.pluginId);
+  const mcpServers = input.toolGrants.flatMap((g) =>
+    g.toolKind === 'mcp' && g.mcpServerId ? [`mcp:${g.mcpServerId}`] : [],
+  );
+  return new Set([...plugins, ...input.baseModules, ...mcpServers]);
+}
+
 // ── the agent egress switch ─────────────────────────────────────────────────
 
 /**
  * ADR 0438 §3 / owner decision 2c — the agent egress between steps is
  * evaluated and audited in the first release (`audit`) and enforced in the
- * next (`enforce`). Read from `CONDUCTOR_AGENT_EGRESS_MODE`.
+ * next (`enforce`). Read from `CONDUCTOR_AGENT_EGRESS_MODE` (config schema:
+ * `audit` or `enforce`; any other value stops the kernel at start).
  */
 export type AgentEgressMode = 'audit' | 'enforce';
 
 export const DEFAULT_AGENT_EGRESS_MODE: AgentEgressMode = 'audit';
-
-/** `enforce` only when set so; anything else is the default. */
-export function parseAgentEgressMode(raw: string | undefined): AgentEgressMode {
-  return raw?.trim().toLowerCase() === 'enforce' ? 'enforce' : DEFAULT_AGENT_EGRESS_MODE;
-}
 
 /** The violation an audit-only refusal is recorded with, beside the real ones. */
 export const AUDIT_ONLY_MARKER = 'mode:audit_only';

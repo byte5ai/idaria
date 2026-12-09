@@ -205,6 +205,30 @@ describe('ConductorRunStore — discretion labels (pg, ADR 0438)', { skip: !pgAv
     assert.deepEqual((await runStore.get(runId))?.discretionLabels, { labels: [...room(BEN).labels, ...SOURCE_ODOO.labels] });
   });
 
+  it('a step that read a person before their purge does not write them back (purge marker)', async () => {
+    const ANNA = randomUUID();
+    const BEN = randomUUID();
+    const { runId, claimedBy } = await newRun(room(BEN));
+    assert.equal(await runStore.removeLabelReader(ANNA), 0);
+    // The marker keeps only the hash of the id.
+    const marker = await pool.query('SELECT user_hash FROM conductor_label_reader_purges');
+    assert.ok(!JSON.stringify(marker.rows).includes(ANNA));
+    // The step read Anna's room and Anna's own context before the purge.
+    const stale: LabelSet = {
+      labels: [
+        { kind: 'context', key: 'teams:conv-2', readers: readersOf([ANNA, BEN]) },
+        { kind: 'context', key: `owner:${ANNA}`, readers: readersOf([ANNA]) },
+      ],
+    };
+    await step(runId, claimedBy, 1, { runLabels: { labels: [...room(BEN).labels, ...stale.labels] }, stepLabels: stale });
+    const runRow = await pool.query('SELECT discretion_labels FROM conductor_runs WHERE id = $1', [runId]);
+    const stepRow = await pool.query('SELECT discretion_labels FROM conductor_run_steps WHERE run_id = $1', [runId]);
+    assert.ok(!JSON.stringify(runRow.rows[0].discretion_labels).includes(ANNA), 'not in the run set');
+    assert.ok(!JSON.stringify(stepRow.rows[0].discretion_labels).includes(ANNA), 'not in the step addition');
+    const read = await runStore.get(runId);
+    assert.ok(read?.discretionLabels && holdsUnreadable(read.discretionLabels), 'the own context reads as unreadable');
+  });
+
   it("the person's own context (owner:<id>) becomes unreadable and the refusal detail names owner:removed", async () => {
     const PIA = randomUUID();
     const OTHER = randomUUID();

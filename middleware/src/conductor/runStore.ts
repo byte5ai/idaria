@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
+
 import type { Pool, PoolClient } from 'pg';
 import { DEFAULT_PERSONAL_DATA_RETENTION_DAYS, type JsonObject, type JsonValue } from '@idaria/conductor-core';
 import type { WorkflowActionResult } from '@idaria/plugin-api';
-import type { LabelSet } from '@idaria/orchestrator';
+import type { DiscretionLabel, LabelSet } from '@idaria/orchestrator';
 
 import { asRunErrorCode, type ConductorRunError, type ConductorRunErrorCode } from './runError.js';
 import type { StoredActionResult } from './typedActionResult.js';
@@ -307,6 +309,42 @@ const LABEL_MATCH = `((${LABEL_READER_MATCH}) OR (${OWNER_CONTEXT_MATCH}))`;
 /** A step whose recorded refusal names the person's own context label id. */
 const VIOLATION_MATCH = `error_code = 'discretion_refused' AND strpos(error_detail::text, 'owner:' || $1::text) > 0`;
 
+/** How long a purge marker filters the additions of steps that were running. */
+const LABEL_PURGE_MARKER_DAYS = 30;
+
+const OWNER_KEY_PREFIX = 'owner:';
+
+/** The hash a purge marker keeps instead of the user id. */
+function userHash(userId: string): string {
+  return createHash('sha256').update(userId).digest('hex');
+}
+
+/** The user ids a label set names: readers and the owner of an own context. */
+function namedUserIds(set: LabelSet): string[] {
+  const ids = new Set<string>();
+  for (const label of set.labels) {
+    if (label.kind !== 'context') continue;
+    if (label.readers.kind === 'set') label.readers.ids.forEach((id) => ids.add(id));
+    if (label.key.startsWith(OWNER_KEY_PREFIX)) ids.add(label.key.slice(OWNER_KEY_PREFIX.length));
+  }
+  return [...ids];
+}
+
+/** `set` without the purged persons, as the purge leaves a stored set. */
+function withoutPurged(set: LabelSet, purged: ReadonlySet<string>): LabelSet {
+  if (purged.size === 0) return set;
+  const labels = set.labels.map((label): DiscretionLabel => {
+    if (label.kind !== 'context') return label;
+    if (label.key.startsWith(OWNER_KEY_PREFIX) && purged.has(label.key.slice(OWNER_KEY_PREFIX.length))) {
+      return { kind: 'context', key: 'unreadable', readers: { kind: 'unknown' } };
+    }
+    return label.readers.kind === 'set'
+      ? { ...label, readers: { kind: 'set', ids: label.readers.ids.filter((id) => !purged.has(id)) } }
+      : label;
+  });
+  return { labels };
+}
+
 /** Persistence for runs + their durable per-step record (resume checkpoint + audit trace). */
 export class ConductorRunStore {
   constructor(private readonly pool: Pool) {}
@@ -460,13 +498,17 @@ export class ConductorRunStore {
       // user purge that narrowed the set while the step ran is not overwritten by the
       // drive's in-memory copy. Without a stored set the drive's copy is written.
       let runLabels = input.runLabels;
+      let stepLabels = input.stepLabels;
       if (runLabels !== undefined) {
         const { rows } = await client.query<{ discretion_labels: unknown }>(
           'SELECT discretion_labels FROM conductor_runs WHERE id = $1 AND claimed_by = $2 FOR UPDATE',
           [input.runId, input.claimedBy],
         );
+        // After the lock (a purge holds it until it commits): a person purged while
+        // the step ran is filtered out of what the step adds.
+        if (stepLabels !== undefined) stepLabels = await this.withoutPurgedReaders(client, stepLabels);
         const stored = rows.length > 0 ? readRunLabels(rows[0]!.discretion_labels) : null;
-        if (stored !== null) runLabels = growRunLabels(stored, input.stepLabels);
+        if (stored !== null) runLabels = growRunLabels(stored, stepLabels);
       }
       await client.query(
         `INSERT INTO conductor_run_steps
@@ -489,9 +531,9 @@ export class ConductorRunStore {
           input.error?.detail == null ? null : JSON.stringify(input.error.detail),
           input.result === undefined ? null : JSON.stringify(input.result),
           input.personalDataDays ?? DEFAULT_PERSONAL_DATA_RETENTION_DAYS,
-          input.stepLabels === undefined || input.stepLabels.labels.length === 0
+          stepLabels === undefined || stepLabels.labels.length === 0
             ? null
-            : JSON.stringify(storableRunLabels(input.stepLabels)),
+            : JSON.stringify(storableRunLabels(stepLabels)),
         ],
       );
       const ended =
@@ -742,6 +784,18 @@ export class ConductorRunStore {
     return Number(rows[0]?.n ?? 0);
   }
 
+  /** `set` without every person a purge marker names (see migration 0021). */
+  private async withoutPurgedReaders(client: PoolClient, set: LabelSet): Promise<LabelSet> {
+    const ids = namedUserIds(set);
+    if (ids.length === 0) return set;
+    const byHash = new Map(ids.map((id) => [userHash(id), id]));
+    const { rows } = await client.query<{ user_hash: string }>(
+      'SELECT user_hash FROM conductor_label_reader_purges WHERE user_hash = ANY($1::text[])',
+      [[...byHash.keys()]],
+    );
+    return withoutPurged(set, new Set(rows.map((r) => byHash.get(r.user_hash)!)));
+  }
+
   /**
    * ADR 0438 / ADR 0186 — remove the person from every reader list of the
    * stored run and step label sets. Removing a reader narrows a label, so a
@@ -749,6 +803,18 @@ export class ConductorRunStore {
    * may read it. One transaction for both tables; returns the rows changed.
    */
   async removeLabelReader(userId: string): Promise<number> {
+    // A step running now adds what it read before. The marker is committed first,
+    // so a step whose write starts after it filters the person out; only a write
+    // already in flight at that moment (one transaction) can slip past.
+    await this.pool.query(
+      `INSERT INTO conductor_label_reader_purges (user_hash) VALUES ($1)
+       ON CONFLICT (user_hash) DO UPDATE SET purged_at = now()`,
+      [userHash(userId)],
+    );
+    await this.pool.query(
+      `DELETE FROM conductor_label_reader_purges WHERE purged_at < now() - make_interval(days => $1::int)`,
+      [LABEL_PURGE_MARKER_DAYS],
+    );
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');

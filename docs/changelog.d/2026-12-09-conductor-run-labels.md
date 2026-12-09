@@ -2,7 +2,7 @@
 
 A workflow run now holds one discretion label set, and each step's contribution is stored
 (conductor migration 0021: `discretion_labels` on `conductor_runs` and `conductor_run_steps`,
-`run_id`/`step_id` on `discretion_flow_audit`). Runs started before the migration keep the
+`run_id`/`step_id` on `discretion_flow_audit`, `conductor_label_reader_purges` for the user purge). Runs started before the migration keep the
 previous rules. Labels come from the triggering conversation, the starting agent's turn, what an
 agent step's turn read and what an action step read; a `say`, an action step's write, a webhook
 subscription's context and a human step's message are checked against them, and a refusal is the

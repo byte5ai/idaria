@@ -123,6 +123,7 @@ import { createBotPresenceStore } from './conductor/botPresenceStore.js';
 import { defaultChannelBotKeyFrom } from './conductor/channelBotOwnership.js';
 import { createChatPeerAgentsProvider, createPeerGate } from './conductor/peerPolicy.js';
 import { wireConductor, AwaitNotFoundError, AwaitNotPendingError, AwaitResponderNotHolderError, ConductorRoleStore, ConductorEphemeralAttachmentsStore, ambientTurnFrom, createDiscussionsCapability, bindEphemeralRunsToCaller } from './conductor/index.js';
+import { agentGrantedSystems } from './conductor/runDiscretion.js';
 import { createMissReportRoutes } from './privacy/missReportRoutes.js';
 import { readNonPersonalFieldsConfig } from './privacy/fieldClassification/guardConfig.js';
 import {
@@ -7260,10 +7261,16 @@ async function main(): Promise<void> {
       // switch names (default audit).
       runDiscretion: {
         port: discretionStore,
-        grantedSystemsOf: (agentSlug) => {
+        // Enabled plugins, the base modules and the MCP servers the agent holds
+        // tool grants on (`mcp:<serverId>`, the system an MCP action reads as).
+        grantedSystemsOf: async (agentSlug) => {
           const entry = getRegistry()?.get(agentSlug);
-          const plugins = entry ? entry.plugins.filter((p) => p.enabled).map((p) => p.pluginId) : [];
-          return new Set([...plugins, ...baseModuleSystems()]);
+          if (!entry) return new Set<string>();
+          return agentGrantedSystems({
+            plugins: entry.plugins,
+            toolGrants: await new AgentGraphStore(graphPool).listToolGrantsForAgent(entry.agent.id),
+            baseModules: baseModuleSystems(),
+          });
         },
         fieldClassesOf: (readers) => {
           const grants = serviceRegistry.get<GrantStore>('audienceGrants');

@@ -34,9 +34,8 @@ import type { AggregateHolderLookup } from '@idaria/channel-sdk';
 import { growRunLabels, type RunDiscretion } from './runDiscretion.js';
 
 /** ADR 0438 — what a human step shows when the run's labels may not reach its holders. */
-export function withheldAwaitMessage(stepId: string): string {
-  return `The workflow step '${stepId}' is waiting for your response. Its details are withheld here; open the run to see them.`;
-}
+export const WITHHELD_AWAIT_MESSAGE =
+  'A workflow step is waiting for your response. Its details are withheld here; open the run to see them.';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -1050,7 +1049,7 @@ export class ConductorRunExecutor {
       // content when the run's labels may not reach them. The step still opens.
       message: (await this.awaitMayRender(runId, step.id, runLabels, holders))
         ? renderAwaitMessage(h?.message ?? '', context)
-        : withheldAwaitMessage(step.id),
+        : WITHHELD_AWAIT_MESSAGE,
       quorum: h?.quorum ?? 'any',
       reminderIntervalMs: reminderMs,
       deadlineAt: deadlineMs ? new Date(Date.now() + deadlineMs) : null,

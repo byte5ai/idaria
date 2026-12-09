@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
+import { ConfigSchema } from '../src/config.js';
+
 import {
   ANY_FIELD_CLASS,
   EMPTY_LABEL_SET,
@@ -19,12 +21,12 @@ import {
   conversationContextKeyOf,
   growRunLabels,
   holdsUnreadable,
-  parseAgentEgressMode,
   readRunLabels,
   RunDiscretion,
   RunDiscretionRefusedError,
   storableRunLabels,
   UNREADABLE_RUN_LABELS,
+  agentGrantedSystems,
 } from '../src/conductor/runDiscretion.js';
 import { runErrorFromThrow, actionRunError, runErrorCategory } from '../src/conductor/runError.js';
 import { countUserData, purgeUserData, type UserDataCounts } from '../src/services/memoryPurgeUser.js';
@@ -106,11 +108,31 @@ describe('run labels — stored form (ADR 0438 §6)', () => {
 });
 
 describe('agent egress switch (owner decision 2c)', () => {
-  it('enforces only when set so; everything else is audit', () => {
-    assert.equal(parseAgentEgressMode('enforce'), 'enforce');
-    assert.equal(parseAgentEgressMode('  ENFORCE '), 'enforce');
-    for (const raw of [undefined, '', 'audit', 'on', 'true']) assert.equal(parseAgentEgressMode(raw), 'audit');
+  it('defaults to audit; the config accepts audit or enforce and refuses anything else at start', () => {
     assert.equal(new RunDiscretion().agentEgressMode, 'audit');
+    const mode = ConfigSchema.shape.CONDUCTOR_AGENT_EGRESS_MODE;
+    assert.equal(mode.parse(undefined), 'audit');
+    assert.equal(mode.parse('enforce'), 'enforce');
+    for (const raw of ['', 'ENFORCE', 'on', 'true']) assert.equal(mode.safeParse(raw).success, false);
+  });
+});
+
+describe('agentGrantedSystems', () => {
+  it('names enabled plugins, base modules and each MCP server with a tool grant', () => {
+    const systems = agentGrantedSystems({
+      plugins: [
+        { pluginId: 'erp-reader', enabled: true },
+        { pluginId: 'crm-reader', enabled: false },
+      ],
+      toolGrants: [
+        { toolKind: 'mcp', mcpServerId: 'srv-1' },
+        { toolKind: 'mcp', mcpServerId: 'srv-1' },
+        { toolKind: 'mcp', mcpServerId: null },
+        { toolKind: 'native', mcpServerId: 'srv-2' },
+      ],
+      baseModules: ['memory-plugin'],
+    });
+    assert.deepEqual([...systems].sort(), ['erp-reader', 'mcp:srv-1', 'memory-plugin']);
   });
 });
 

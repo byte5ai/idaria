@@ -75,6 +75,12 @@ export interface CreateEphemeralRunInput {
   payload?: JsonObject;
   /** Requested TTL; clamped to [1ms, maxTtlMs], defaulted to defaultTtlMs. */
   ttlMs?: number;
+  /**
+   * ADR 0438 — the label set the run starts with, set by a kernel caller that
+   * knows it (an operator's start: empty). Absent: what the calling agent's
+   * turn holds, or the unreadable label without a turn (fail closed).
+   */
+  discretionLabels?: LabelSet;
 }
 
 export interface EphemeralRunHandle {
@@ -380,7 +386,7 @@ export class ConductorEphemeralRunService {
         triggerSource: { agentId, patternId: input.patternId },
         // ADR 0438 — a run the agent starts begins with what its turn holds;
         // without a turn's discretion state what it read is not known (fail closed).
-        discretionLabels: await startLabelsOfAgentTurn(),
+        discretionLabels: input.discretionLabels ?? (await startLabelsOfAgentTurn()),
       });
       return {
         runId: run.id,
