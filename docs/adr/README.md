@@ -426,7 +426,7 @@ that date.
 | 0439 | [The verifier reads scoped data on behalf of the checked turn](0439-the-verifier-reads-scoped-data-on-behalf-of-the-checked-turn.md) | Accepted | 2026-12-08 |
 | 0440 | [Personnel data in Odoo is reached only behind `hr.records`: what the accounting scope leaves out, how it recognises it, and what remains](0440-personnel-data-in-odoo-is-reached-only-behind-hr-records-the-accounting-scope-leaves-it-out.md) | Accepted | 2026-12-08 |
 | 0441 | [A reinstall asks before it adopts kept memory, kernel rows and files](0441-a-reinstall-asks-before-it-adopts-kept-memory-kernel-rows-and-files.md) | Proposed | 2026-12-09 |
-| 0442 | [Kernel turn state lives in module-private stores, unattended work is the kernel's own mark, and only a boot handle opens the Conductor action scope](0442-kernel-turn-state-is-module-private-and-unattended-work-is-the-kernels-mark.md) | Proposed | 2026-12-09 |
+| 0442 | [Kernel turn state lives in module-private stores, unattended work is the kernel's own mark, and only a boot handle opens the Conductor action scope](0442-kernel-turn-state-is-module-private-and-unattended-work-is-the-kernels-mark.md) | Accepted | 2026-12-09 |
 | 0443 | [A finished run's content leaves after the workflow's retention period](0443-a-finished-runs-content-leaves-after-the-workflows-retention.md) | Proposed | 2026-12-09 |
 | 0444 | [A kernel service without a plugin contract is bundled-only](0444-kernel-services-without-a-plugin-contract-are-bundled-only.md) | Accepted | 2026-12-09 |
 | 0445 | [Only bundled modules provide or replace a kernel service name](0445-only-bundled-modules-provide-or-replace-a-kernel-service-name.md) | Accepted | 2026-12-09 |
