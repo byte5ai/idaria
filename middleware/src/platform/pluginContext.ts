@@ -485,7 +485,7 @@ export function createPluginContext(
         found !== undefined && catalogEntry?.plugin.kind === 'channel' && isInboundProcessingService(name)
           ? inboundProcessing(name, found, agentId)
           : found;
-      // ADR 0424 — only a channel opens a turn's outer scope; any other
+      // ADR 0446 rule 4 — only a channel opens a turn's outer scope; any other
       // installed plugin reads the turn and never runs work in one it made.
       // `kind` is the manifest's own statement (ADR-0411 trusts it); a bundled
       // module is one by its origin, not by its id, so an upload that shadows

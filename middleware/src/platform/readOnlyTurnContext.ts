@@ -1,5 +1,5 @@
 /**
- * ADR 0424 §8/§10 — the `turnContext` service as a plugin that is no channel
+ * ADR 0446 rule 4 — the `turnContext` service as a plugin that is no channel
  * gets it: it reads the running turn, it never opens or replaces one.
  *
  * A channel adapter opens the outer scope of its turns (the conversation's
