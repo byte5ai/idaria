@@ -34,6 +34,12 @@ export interface UploadIngestTurn {
   readonly ingest: UploadIngestValue;
   /** Files of this turn's message the model gets as a placeholder only. */
   readonly withheld: number;
+  /**
+   * The names of those files, in placeholder order (`#1` first): what the
+   * name net of {@link withUploadNamesMasked} replaces in the turn's tool
+   * results. Kernel memory of the turn only; never part of a request.
+   */
+  readonly uploadNames?: readonly string[];
 }
 
 // Module-private (see `conductorActionScope.ts` on global keys).
@@ -87,22 +93,144 @@ export function withoutUploadBlockRules(text: string): string {
   return kept.join('\n').split(FRESH_CHECK_BLOCK_MENTION).join('');
 }
 
+/** One file of a turn: what its placeholder states, and its name (kernel only). */
+type TurnFile = UploadPlaceholderFile & { readonly name?: string };
+
 /** The files of `input` the placeholder stands for: stored uploads and
  *  channel attachments, a file in both lists once (by name, as the ingest
  *  de-duplicates inline images). */
-function filesOf(input: ChatTurnInput): UploadPlaceholderFile[] {
+function filesOf(input: ChatTurnInput): TurnFile[] {
   const storedNames = new Set((input.storedAttachments ?? []).map((a) => a.fileName.trim().toLowerCase()));
   const stored = (input.storedAttachments ?? []).map((a) => ({
     mediaType: a.contentType,
     ...(typeof a.sizeBytes === 'number' ? { sizeBytes: a.sizeBytes } : {}),
+    name: a.fileName,
   }));
   const attached = (input.attachments ?? [])
     .filter((a) => typeof a.name !== 'string' || !storedNames.has(a.name.trim().toLowerCase()))
     .map((a) => ({
       mediaType: a.mediaType,
       ...(typeof a.sizeBytes === 'number' ? { sizeBytes: a.sizeBytes } : {}),
+      ...(typeof a.name === 'string' ? { name: a.name } : {}),
     }));
   return [...stored, ...attached];
+}
+
+/** Shorter names are not replaced: two characters match inside ordinary words. */
+const MIN_MASKED_NAME_LENGTH = 3;
+
+/** The text a file's name becomes in a tool result: its placeholder number. */
+export function uploadNameReplacement(index: number): string {
+  return `[file #${String(index + 1)}]`;
+}
+
+/** The text the name of an earlier message's file becomes: it has no placeholder number here. */
+export const EARLIER_UPLOAD_NAME_REPLACEMENT = '[file]';
+
+/**
+ * Names of files of earlier messages a kernel service handed a plugin on an
+ * `off` turn (`turnUploads@1` reaches uploads within its window or by reply),
+ * per turn. Keyed by the turn's store object, so it ends with the turn.
+ */
+const earlierNames = new WeakMap<UploadIngestTurn, Set<string>>();
+
+/**
+ * ADR-0433 — a kernel service handed a plugin the name of an upload on this
+ * turn (`turnUploads@1` `list`/`read`). On a turn that keeps uploads from its
+ * model the name joins the name net, so a plugin result that quotes the file
+ * of an earlier message is masked too. Elsewhere a no-op.
+ */
+export function noteUploadNameHandedOut(name: string): void {
+  const turn = store.getStore();
+  if (turn?.ingest !== 'off' || typeof name !== 'string' || name.trim() === '') return;
+  if (turn.uploadNames?.includes(name) === true) return;
+  let names = earlierNames.get(turn);
+  if (names === undefined) {
+    names = new Set();
+    earlierNames.set(turn, names);
+  }
+  names.add(name);
+}
+
+/**
+ * ADR-0433 §4 — the name net. On a turn that keeps uploads from its model,
+ * occurrences of the turn's upload names in a tool result become the file's
+ * placeholder number (`[file #n]`; `[file]` for a file of an earlier message
+ * a kernel service handed a plugin on this turn). Matched as whole words,
+ * case-insensitively, also in JSON-escaped, URL-encoded and NFC/NFD forms. A
+ * net under the rule for plugin code (a plugin does not put a file's name
+ * into a tool result), not the rule: a name the tool changed (shortened,
+ * glued to other text) passes. Outside such a turn the text is returned as
+ * it is.
+ */
+export function withUploadNamesMasked(text: string): string {
+  const turn = store.getStore();
+  if (turn?.ingest !== 'off') return text;
+  const names = turn.uploadNames ?? [];
+  const earlier = [...(earlierNames.get(turn) ?? [])];
+  if (names.length === 0 && earlier.length === 0) return text;
+  return maskUploadNames(text, names, earlier);
+}
+
+/** The written forms of one name the net looks for. */
+function formsOf(name: string): Set<string> {
+  const forms = new Set<string>();
+  for (const normal of new Set([name.normalize('NFC'), name.normalize('NFD')])) {
+    const escaped = JSON.stringify(normal).slice(1, -1);
+    forms.add(normal);
+    forms.add(escaped);
+    forms.add(escaped.replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`));
+    forms.add(encodeURIComponent(normal));
+    forms.add(encodeURI(normal));
+  }
+  return forms;
+}
+
+/** The replacement of {@link withUploadNamesMasked} for given names. Pure; exported for tests. */
+export function maskUploadNames(text: string, names: readonly string[], earlier: readonly string[] = []): string {
+  const byForm = new Map<string, string>();
+  const add = (raw: string, replacement: string): void => {
+    const name = raw.trim();
+    if (name.length < MIN_MASKED_NAME_LENGTH) return;
+    for (const form of formsOf(name)) {
+      const key = form.toLowerCase();
+      if (!byForm.has(key)) byForm.set(key, replacement);
+    }
+  };
+  names.forEach((name, index) => add(name, uploadNameReplacement(index)));
+  for (const name of earlier) add(name, EARLIER_UPLOAD_NAME_REPLACEMENT);
+  if (byForm.size === 0) return text;
+  // One pass over the text, longest form first: a name that contains another
+  // is replaced whole, and a replacement is never matched again (a name such
+  // as `file` must not rewrite the `[file #1]` of another).
+  const keys = [...byForm.keys()].sort((a, b) => b.length - a.length);
+  // Whole names only: a name next to a letter, digit or `_` is part of
+  // another word (`file` in `profile`, `receipt` in `receipt_id`) and stays.
+  const alternatives = keys.map(escapeRegExp).join('|');
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${alternatives})(?![\\p{L}\\p{N}_])`, 'giu');
+  // A match the lower-case lookup misses (Unicode case folding differs from
+  // `toLowerCase` for a few letters) is still a name: masked without a number.
+  return text.replace(pattern, (match) => byForm.get(match.toLowerCase()) ?? EARLIER_UPLOAD_NAME_REPLACEMENT);
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * `text` without every `[attachments-info]` block of the builder's shape, not
+ * only the last: a message can carry two (a replayed original plus a new
+ * message, a quoted earlier message). Each cut runs to the end of the text,
+ * so an earlier block takes what follows it along: fail closed on a turn that
+ * keeps uploads from its model.
+ */
+function withoutEveryAttachmentsBlock(text: string): string {
+  let current = text;
+  for (;;) {
+    const next = stripAttachmentsInfoBlock(current, 'builder-shape');
+    if (next === current) return current;
+    current = next;
+  }
 }
 
 /**
@@ -110,14 +238,18 @@ function filesOf(input: ChatTurnInput): UploadPlaceholderFile[] {
  * A turn without files and block keeps its message; it still gets the
  * instruction.
  */
-export function withheldUploadsInput(input: ChatTurnInput): { input: ChatTurnInput; withheld: number } {
+export function withheldUploadsInput(input: ChatTurnInput): {
+  input: ChatTurnInput;
+  withheld: number;
+  uploadNames: readonly string[];
+} {
   const files = filesOf(input);
   // On a turn that keeps uploads from its model the block is cut by the
   // builder's shape, also without stated files (a Teams topic ask that
   // replays the original message after a restart; security review #2664).
-  const stripped = stripAttachmentsInfoBlock(input.userMessage, 'builder-shape');
+  const stripped = withoutEveryAttachmentsBlock(input.userMessage);
   const priorTurns = input.priorTurns?.map((turn) => {
-    const userMessage = stripAttachmentsInfoBlock(turn.userMessage, 'builder-shape');
+    const userMessage = withoutEveryAttachmentsBlock(turn.userMessage);
     return userMessage === turn.userMessage ? turn : { ...turn, userMessage };
   });
   const priorChanged = priorTurns?.some((turn, i) => turn !== input.priorTurns?.[i]) === true;
@@ -128,7 +260,7 @@ export function withheldUploadsInput(input: ChatTurnInput): { input: ChatTurnInp
     .filter((h): h is string => h !== undefined && h.length > 0)
     .join('\n\n');
   if (files.length === 0 && stripped === input.userMessage && !priorChanged) {
-    return { input: { ...input, fixedSystemHint }, withheld: 0 };
+    return { input: { ...input, fixedSystemHint }, withheld: 0, uploadNames: [] };
   }
   const placeholders = uploadPlaceholderLines(files);
   const userMessage = placeholders.length > 0 ? `${stripped}\n\n${placeholders.join('\n')}` : stripped;
@@ -136,11 +268,100 @@ export function withheldUploadsInput(input: ChatTurnInput): { input: ChatTurnInp
   if (priorTurns !== undefined) next.priorTurns = priorTurns;
   // Inline bytes and URL-only files never reach the model and get no binding.
   delete next.attachments;
-  return { input: next, withheld: files.length };
+  return { input: next, withheld: files.length, uploadNames: files.map((f) => f.name ?? '') };
 }
 
 /** Reads the agent's setting; `undefined` = no database (no setting: `on`). */
 export type UploadIngestDecider = () => Promise<UploadIngestValue>;
+
+/** Where a wrapped chat agent exposes its decider (read by {@link uploadIngestDeciderOf}). */
+const DECIDER = Symbol('idaria.uploadIngestDecider');
+
+/**
+ * The `upload_ingest` decider of an agent's chat agent, when it was built
+ * with one ({@link wrapChatAgentWithUploadIngest}; the outer layers are
+ * proxies and pass the symbol through). For paths that run work of the agent
+ * outside `chat`/`chatStream`: a routine's direct `runTurn`, a tool call on
+ * the public MCP endpoint (ADR-0433).
+ */
+export function uploadIngestDeciderOf(agent: ChatAgent | undefined): UploadIngestDecider | undefined {
+  return (agent as { readonly [DECIDER]?: UploadIngestDecider } | undefined)?.[DECIDER];
+}
+
+/**
+ * {@link uploadIngestDeciderOf}, closed when the agent exposes none: every
+ * agent the registry builds has the layer, so a missing decider means a
+ * wrapper on the way lost it (a facade that is no pass-through proxy). Its
+ * work then runs as `off`, logged, rather than silently as `on`.
+ */
+export function uploadIngestDeciderOrClosed(
+  agent: ChatAgent | undefined,
+  where: string,
+  log: (line: string) => void = (m) => console.warn(m),
+): UploadIngestDecider {
+  const decide = uploadIngestDeciderOf(agent);
+  if (decide !== undefined) return decide;
+  log(`[upload-ingest] ${where}: the agent exposes no upload_ingest decision; its files stay from the model (ADR-0433)`);
+  return () => Promise.resolve('off');
+}
+
+/**
+ * The input and decision of one turn. A team lead's turn handed to a member:
+ * `off` holds when either has it; the lead's layer already built the
+ * withheld input, so it is kept as it is.
+ */
+async function prepareTurn(
+  decide: UploadIngestDecider,
+  input: ChatTurnInput,
+): Promise<{ input: ChatTurnInput; turn: UploadIngestTurn }> {
+  const outer = store.getStore();
+  if (outer?.ingest === 'off') return { input, turn: outer };
+  const ingest = await decide();
+  if (ingest === 'on') return { input, turn: Object.freeze({ ingest, withheld: 0 }) };
+  const withheld = withheldUploadsInput(input);
+  return {
+    input: withheld.input,
+    turn: Object.freeze({
+      ingest,
+      withheld: withheld.withheld,
+      uploadNames: Object.freeze([...withheld.uploadNames]),
+    }),
+  };
+}
+
+/**
+ * ADR-0433 — runs a turn that does not pass the agent's chat agent (a
+ * routine's direct `runTurn`) under the agent's decision, exactly as the
+ * chat agent's layer would: decided once, the withheld input with `off`.
+ * Without a decider (an agent built without the layer) `run` gets the input
+ * unchanged.
+ */
+export async function runTurnWithUploadIngest<T>(
+  decide: UploadIngestDecider | undefined,
+  input: ChatTurnInput,
+  run: (input: ChatTurnInput) => Promise<T>,
+): Promise<T> {
+  if (decide === undefined) return run(input);
+  const prepared = await prepareTurn(decide, input);
+  return store.run(prepared.turn, () => run(prepared.input));
+}
+
+/**
+ * ADR-0433 — runs a call of the agent that is no turn (a tool call on the
+ * public MCP endpoint) under the agent's decision, so a reader tool or a
+ * kernel reader refuses there as it does in the agent's turns. An enclosing
+ * `off` holds.
+ */
+export async function runCallWithUploadIngest<T>(
+  decide: UploadIngestDecider | undefined,
+  fn: () => Promise<T>,
+): Promise<T> {
+  if (decide === undefined) return fn();
+  const outer = store.getStore();
+  if (outer?.ingest === 'off') return fn();
+  const ingest = await decide();
+  return store.run(Object.freeze({ ingest, withheld: 0 }), fn);
+}
 
 /**
  * Wraps an agent's chat agent so every turn decides `upload_ingest` once, at
@@ -149,16 +370,7 @@ export type UploadIngestDecider = () => Promise<UploadIngestValue>;
  * inner chain, tool lists) passes through unchanged.
  */
 export function wrapChatAgentWithUploadIngest(inner: ChatAgent, decide: UploadIngestDecider): ChatAgent {
-  const prepare = async (input: ChatTurnInput): Promise<{ input: ChatTurnInput; turn: UploadIngestTurn }> => {
-    // A team lead's turn handed to a member: `off` holds when either has it.
-    // The lead's layer already built the withheld input; keep it as it is.
-    const outer = store.getStore();
-    if (outer?.ingest === 'off') return { input, turn: outer };
-    const ingest = await decide();
-    if (ingest === 'on') return { input, turn: Object.freeze({ ingest, withheld: 0 }) };
-    const withheld = withheldUploadsInput(input);
-    return { input: withheld.input, turn: Object.freeze({ ingest, withheld: withheld.withheld }) };
-  };
+  const prepare = (input: ChatTurnInput) => prepareTurn(decide, input);
   const chat = async (input: ChatTurnInput): Promise<SemanticAnswer> => {
     const prepared = await prepare(input);
     return store.run(prepared.turn, () => inner.chat(prepared.input));
@@ -197,6 +409,7 @@ export function wrapChatAgentWithUploadIngest(inner: ChatAgent, decide: UploadIn
     get(target, prop, receiver) {
       if (prop === 'chat') return chat;
       if (prop === 'chatStream') return chatStream;
+      if (prop === DECIDER) return decide;
       const value = Reflect.get(target, prop, receiver) as unknown;
       return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
     },

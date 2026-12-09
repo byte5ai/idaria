@@ -1392,11 +1392,18 @@ export type { ConversationContextLookup } from './conversationContextAgent.js';
 // ADR-0433 — an agent can keep uploads from its model: the turn's decision.
 export {
   currentUploadIngest,
+  EARLIER_UPLOAD_NAME_REPLACEMENT,
+  noteUploadNameHandedOut,
   UPLOADS_WITHHELD_INSTRUCTION,
   UPLOADS_WITHHELD_TOOL_ANSWER,
+  runCallWithUploadIngest,
+  runTurnWithUploadIngest,
   uploadIngestDecider,
+  uploadIngestDeciderOf,
+  uploadIngestDeciderOrClosed,
   uploadsWithheldFromModel,
   withheldUploadsInput,
+  withUploadNamesMasked,
   wrapChatAgentWithUploadIngest,
 } from './uploadIngest.js';
 export type { UploadIngestDecider, UploadIngestTurn, UploadIngestValue } from './uploadIngest.js';
