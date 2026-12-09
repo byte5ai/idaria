@@ -31,6 +31,7 @@ import {
   type ArchetypeAgentSettingValue,
   chatParticipantsFromRoster,
   runWithLiveTurnOrigin,
+  today,
   turnContext,
   turnFailureDetail,
   turnIncompleteMarker,
@@ -187,6 +188,14 @@ export interface GuardedAgentTurnService {
   getProfile(agentSlug: string): Promise<AgentProfile | undefined>;
 }
 
+/** Unattended work on the kernel's record, with `mcpUnattended` on the turn scope (ADR 0442 rule 7). */
+function runUnattendedEngineTurn<T>(fn: () => Promise<T>): Promise<T> {
+  const open = turnContext.current();
+  return runAsUnattendedWork(() =>
+    turnContext.run({ ...(open ?? { turnId: '', turnDate: today() }), mcpUnattended: true }, fn),
+  );
+}
+
 export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgentTurnService {
   const log = deps.log ?? (() => undefined);
   const now = deps.now ?? Date.now;
@@ -289,8 +298,11 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
       try {
         // #2603 — an engine turn without an inbound event (a timer, a phase
         // change) has nobody to answer: unattended work on the kernel's record.
-        // #2698 — the same for an event past the attended bound.
-        const asEngineTurn = attended ? <T>(fn: () => T): T => fn() : runAsUnattendedWork;
+        // #2698 — the same for an event past the attended bound. Like a
+        // Conductor agent step, the turn scope gains `mcpUnattended` too: the
+        // MCP client, the team-lead check and the consultation broker read the
+        // scope, and the CLI runtime does not derive it from the record.
+        const asEngineTurn = attended ? <T>(fn: () => Promise<T>): Promise<T> => fn() : runUnattendedEngineTurn;
         const answer = await asEngineTurn(() => deps.engineTurns(
           {
             pluginId,

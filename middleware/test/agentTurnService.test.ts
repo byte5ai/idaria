@@ -205,6 +205,8 @@ describe('agentTurn service', () => {
     engine: ReturnType<typeof currentEngineTurn>;
     toolCall: NativeToolCallContext;
     unattended: boolean;
+    /** What the MCP client and the consultation checks read: the turn scope's mark. */
+    scopeUnattended: boolean;
   }
 
   async function setup(
@@ -233,6 +235,7 @@ describe('agentTurn service', () => {
           engine: currentEngineTurn(),
           toolCall: buildToolCallContext('mara', input),
           unattended: isUnattendedWork(),
+          scopeUnattended: turnContext.current()?.mcpUnattended === true,
         });
         return typeof nextAnswer === 'string'
           ? Promise.resolve({ text: nextAnswer, ...(nextDisclosure ? { aiDisclosure: nextDisclosure } : {}) })
@@ -313,6 +316,8 @@ describe('agentTurn service', () => {
     assert.equal((await service.runTurn(request)).outcome, 'completed');
     assert.equal((await service.runTurn({ ...request, inboundEventId: undefined, input: 'Timer.' })).outcome, 'completed');
     assert.deepEqual(seen.map((s) => s.unattended), [false, true]);
+    // The turn scope carries it too, for readers that do not ask the record.
+    assert.deepEqual(seen.map((s) => s.scopeUnattended), [false, true]);
     // ADR 0442 — and the timer turn's input is unattended: no interactive tools.
     assert.deepEqual(seen.map((s) => s.input.unattended === true), [false, true]);
   });
@@ -322,6 +327,7 @@ describe('agentTurn service', () => {
     const { service, request, seen, stored } = await setup({ now: () => late });
     assert.equal((await service.runTurn(request)).outcome, 'completed', 'not refused');
     assert.equal(seen[0]?.unattended, true);
+    assert.equal(seen[0]?.scopeUnattended, true, 'MCP prompts are not parked, no team-lead consultation');
     assert.equal(seen[0]?.input.unattended, true, 'no interactive tools, the unattended directive');
     // Still the event the turn answers: its author stays the caller.
     assert.equal(seen[0]?.toolCall.inboundEventId, stored.eventId);

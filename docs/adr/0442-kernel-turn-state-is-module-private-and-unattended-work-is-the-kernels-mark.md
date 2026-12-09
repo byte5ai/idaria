@@ -207,11 +207,15 @@ how the package is imported.
 13. **An inbound event makes an engine turn attended only while it is recent (#2698).** Rule 7
     reads: an engine turn is attended when it answers an inbound event the kernel stored at most
     **ten minutes** before the turn starts (`ATTENDED_INBOUND_EVENT_MS`), measured by the
-    kernel's own `receivedAt`, not the platform's `occurredAt`; a clock step of up to one minute
-    back is tolerated. Outside the bound the turn is not refused: it still answers the event and
+    kernel's own `receivedAt` (stamped by the store that recorded the event: the database clock
+    with Postgres), not the platform's `occurredAt`; up to one minute of difference the other
+    way is tolerated, more counts as not attended. Outside the bound the turn is not refused: it still answers the event and
     its author stays the caller (tool call context, principal), but it runs as unattended work
     with the consequences of rule 7 (typed MCP refusal, no team-lead consultation, no
-    interactive tools, the unattended directive). A turn that needs a person's answer to an
+    interactive tools, the unattended directive). Like a Conductor agent step, such a turn —
+    and one without an inbound event — also carries `mcpUnattended` on its turn scope, so
+    readers that ask the scope (the MCP client, the team-lead check, the consultation broker)
+    see it on every backend, the subscription CLI included. A turn that needs a person's answer to an
     older message waits for that person's next one.
 
     Why ten minutes and not the channel's reply window (`replyWindowMs`, channel-sdk pace
@@ -249,11 +253,13 @@ how the package is imported.
 - 🟢 **Good (addendum):** the lookup setters and the runners of the module-private stores
   are no longer package exports (rule 12, #2697), and an old inbound event no longer makes
   an engine turn attended (rule 13, #2698).
-- 🔴 **Bad (accepted residual risk):** other writers in the package index are still plain
-  exports: `runAsRoutedSender` and `runGeneratorAsRoutedSender` (`routing/routedSender.ts`),
-  `runWithLiveTurnOrigin` (`liveTurns.ts`) and `setToolAccessAuthority`
-  (`toolAccessScope.ts`). Module privacy keeps a second package copy out; code that holds the
-  kernel's own instance can still call them. They are candidates for the same treatment.
+- 🔴 **Bad (accepted residual risk):** the addendum covers the writers #2696 and #2697 named.
+  The package index still exports further openers and setters of kernel turn state (among
+  them the agent-turn and acting-agent openers, the channel attestation opener, scope runners
+  such as `runAsRoutedSender`, `runWithLiveTurnOrigin` and `runWithCallAudience`, and global
+  setters such as `setToolAccessAuthority` and the MCP server lists). Module privacy keeps a
+  second package copy out; code that holds the kernel's own instance can still call them.
+  Reviewing them for the same treatment is a follow-up.
 - 🔴 **Bad (accepted):** an engine turn that answers a message older than ten minutes no
   longer parks a sign-in request or offers a choice card (rule 13).
 - 🔴 **Bad (accepted residual risk):** the process-wide slots of rule 3 stay reachable by
