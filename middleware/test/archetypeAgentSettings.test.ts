@@ -23,15 +23,15 @@ import { parse as parseYaml } from 'yaml';
 import {
   effectiveArchetypeAgentSettings,
   getArchetype,
-  registerArchetype,
   validateArchetypeAgentSettings,
   type ArchetypeAgentSetting,
   type ArchetypeAgentSettingValue,
-} from '../packages/harness-orchestrator/src/registry/archetype.js';
+} from '@idaria/orchestrator/dist/registry/archetype.js';
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import type { AgentArchetypeSettingsStore } from '../src/platform/agentArchetypeSettingsStore.js';
 import { readArchetypeManifest } from '../src/plugins/archetypeManifest.js';
 import { createOperatorAgentArchetypeSettingsRouter } from '../src/routes/operatorAgentArchetypeSettings.js';
+import { registerArchetype } from './_helpers/kernelBootHandles.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 
 async function fixtureBlock(): Promise<Record<string, unknown>> {

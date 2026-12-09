@@ -33,7 +33,7 @@ import {
   attestationOf,
   runWithChannelAttestation,
 } from '../packages/harness-orchestrator/src/attestedChannelTurn.js';
-import { runAsConsultation } from '../packages/harness-orchestrator/src/consultation/consultationScope.js';
+import { installConsultationRuns } from '../packages/harness-orchestrator/src/consultation/consultationScope.js';
 import { updateConfirmationReasons } from '../src/plugins/archetypeUpdateConfirmation.js';
 import { addsTurnUploads, parseTurnUploadsDeclaration } from '../src/turnUploads/declaration.js';
 import { canonicalMediaType, detectMediaType } from '../src/turnUploads/mediaSignature.js';
@@ -45,6 +45,9 @@ import {
   TURN_UPLOAD_SETTINGS_TTL_MS,
 } from '../src/turnUploads/wiring.js';
 import type { Plugin } from '../src/api/admin-v1.js';
+
+// #2697 — the consultation opener is a boot handle; this test process takes it.
+const runAsConsultation = installConsultationRuns();
 
 const SCOPE = 'personal:teams-user-1';
 const CHANNEL_INPUT = {

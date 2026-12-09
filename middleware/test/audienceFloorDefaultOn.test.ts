@@ -40,7 +40,7 @@ import {
 } from '../packages/harness-orchestrator/src/audienceFloorProvider.js';
 import type { ChatParticipant } from '../packages/harness-orchestrator/src/chatParticipants.js';
 import {
-  runAsConsultation,
+  installConsultationRuns,
   type ConsultationRunScope,
 } from '../packages/harness-orchestrator/src/consultation/consultationScope.js';
 import {
@@ -59,6 +59,9 @@ import {
   toolCalls,
   toolResultContents,
 } from './_helpers/replayTurnFixture.js';
+
+// #2697 — the consultation opener is a boot handle; this test process takes it.
+const runAsConsultation = installConsultationRuns();
 
 const ANNA = makePrincipal('user', 'anna') as Principal;
 const BEN = makePrincipal('user', 'ben') as Principal;

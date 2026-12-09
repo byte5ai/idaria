@@ -21,7 +21,6 @@ import {
   facilitationNotSetUpText,
   facilitatorRefusalText,
   isGroupTurn,
-  runAsEngineTurn,
   wrapFacilitatorAgent,
 } from '@idaria/orchestrator/dist/facilitatorAgent.js';
 import { NativeToolRegistry } from '@idaria/orchestrator/dist/nativeToolRegistry.js';
@@ -32,6 +31,7 @@ import type {
   AgentRow,
 } from '@idaria/orchestrator/dist/registry/configStore.js';
 import { OrchestratorRegistry } from '@idaria/orchestrator/dist/registry/index.js';
+import { runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 import { createPeerGate } from '../src/conductor/peerPolicy.js';
 import { RealStepEffects } from '../src/conductor/realStepEffects.js';
 

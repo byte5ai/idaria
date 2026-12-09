@@ -30,6 +30,7 @@ import {
 } from '../src/consultation/consultationBroker.js';
 import { webTurnTimeZone } from '../src/routes/chat.js';
 import { webPersonaDelivery } from './_helpers/contributionDelivery.js';
+import { runAsConsultation } from './_helpers/kernelBootHandles.js';
 
 const SERVER_ID = '00000000-0000-4000-8000-0000000000aa';
 
@@ -100,6 +101,7 @@ describe('#2379 · a consultation runs in the asker\'s user zone', () => {
       ['ben', entry('b', 'ben')],
     ]);
     const broker = createConsultationBroker({
+      consultationRuns: runAsConsultation,
       getDelivery: webPersonaDelivery,
       store: {
         getSwitches: async () => ({ consultable: true, mayConsult: true }),

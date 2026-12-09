@@ -43,6 +43,7 @@ import type { Trigger } from '../src/triggers/types.js';
 import { webPersonaDelivery } from './_helpers/contributionDelivery.js';
 import { createVerifierHarness } from './_helpers/verifierServiceHarness.js';
 import { approved } from './_helpers/verifierVerdictFixtures.js';
+import { runAsConsultation } from './_helpers/kernelBootHandles.js';
 
 const NOTICE = 'Dieser Turn wurde nicht abgeschlossen. Diese Aktionen waren bereits ausgeführt und sind wirksam: tool_a.';
 const DEGRADED: SemanticAnswer = {
@@ -195,6 +196,7 @@ describe('ADR-0404 kernel callers: a degraded turn is no result and is not repea
     ]);
     const lines: string[] = [];
     const broker = createConsultationBroker({
+      consultationRuns: runAsConsultation,
       getDelivery: webPersonaDelivery,
       store,
       getRegistry: () => registry,

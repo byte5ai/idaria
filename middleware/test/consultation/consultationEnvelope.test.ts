@@ -23,7 +23,7 @@ import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nati
 import { Orchestrator, type OrchestratorOptions } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import type { AgentRow } from '../../packages/harness-orchestrator/src/registry/configStore.js';
 import { buildForAgent } from '../../packages/harness-orchestrator/src/registry/applyDiff.js';
-import { runAsConsultation } from '../../packages/harness-orchestrator/src/consultation/consultationScope.js';
+import { installConsultationRuns } from '../../packages/harness-orchestrator/src/consultation/consultationScope.js';
 import type { ConsultationPort } from '../../packages/harness-orchestrator/src/consultation/consultTool.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
 import {
@@ -39,6 +39,9 @@ import type {
   IntegrationDeclaration,
 } from '../../packages/harness-orchestrator/src/discretion/port.js';
 import { scriptedModel, text, toolCalls, toolResultContents } from '../_helpers/replayTurnFixture.js';
+
+// #2697 — the consultation opener is a boot handle; this test process takes it.
+const runAsConsultation = installConsultationRuns();
 
 const HR = '@idaria/odoo-hr';
 const CRM = '@idaria/crm';

@@ -33,6 +33,7 @@ import { wrapFacilitatorAgent } from '@idaria/orchestrator/dist/facilitatorAgent
 import { admitModelCall } from '../packages/llm-provider-api/src/index.js';
 import { meterModelCalls } from '../packages/harness-usage-telemetry/src/index.js';
 import { AgentTurnBudget, AgentTurnHistory, createScopedAgentTurnService } from '../src/agents/agentTurnService.js';
+import { runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'executionScopes',
@@ -409,6 +410,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
         },
       };
       const service = createScopedAgentTurnService({
+        engineTurns: runAsEngineTurn,
         getRegistry: () => ({ get: (slug: string) => (slug === 'mara' ? entry : undefined), channelTypesWithIdentity: () => [] }) as never,
         callerPluginId: ENGINE,
         isEngine: () => true,

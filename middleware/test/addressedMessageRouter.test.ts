@@ -11,7 +11,8 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { ChatAgent, ChatTurnInput } from '@idaria/channel-sdk';
-import { runAsEngineTurn, wrapFacilitatorAgent } from '@idaria/orchestrator';
+import { wrapFacilitatorAgent } from '@idaria/orchestrator';
+import { runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 import type { AddressedMessageRequest, ProcessConversationMessageRecord } from '@idaria/plugin-api';
 
 import { AddressedMessageRouter, type AddressedListener } from '../src/channels/addressedMessageRouter.js';

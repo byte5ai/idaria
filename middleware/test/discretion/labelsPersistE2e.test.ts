@@ -40,6 +40,7 @@ import type { ConsultationGrant } from '../../src/consultation/consultationStore
 import { textResponse } from '../_helpers/privacyEgressHarness.js';
 import { toolResultContents } from '../_helpers/replayTurnFixture.js';
 import { webPersonaDelivery } from '../_helpers/contributionDelivery.js';
+import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
 
 const HR = '@idaria/odoo-hr';
 const CRM = '@idaria/crm';
@@ -170,6 +171,7 @@ describe('labels persist through a summary (criterion 27)', () => {
       ['ben', entry('b', 'ben', [CRM])],
     ]);
     const broker = createConsultationBroker({
+      consultationRuns: runAsConsultation,
       getDelivery: webPersonaDelivery,
       store: {
         getSwitches: async () => ({ consultable: true, mayConsult: true }),

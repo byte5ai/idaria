@@ -23,6 +23,7 @@ import { ConversationMessageHub, type ProcessAccess } from '../src/channels/conv
 import { createProcessConversationMessagesService } from '../src/channels/conversationMessages/service.js';
 import { InMemoryConversationMessageStore } from '../src/channels/conversationMessages/store.js';
 import { CONVERSATION, ENGINE, MARA_KEY, messageEvent } from './_helpers/conversationMessagesFixture.js';
+import { runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 
 const OTHER_PLUGIN = '@acme/other-archetype';
 
@@ -64,6 +65,7 @@ function setup() {
   } as unknown as ExecutionAuthorizationService;
   const turnService = (callerPluginId = ENGINE) =>
     createScopedAgentTurnService({
+      engineTurns: runAsEngineTurn,
       getRegistry: () => ({ get: (slug: string) => (slug === 'mara' ? entry : undefined), channelTypesWithIdentity: () => ['teams'] }) as never,
       callerPluginId,
       isEngine: () => true,

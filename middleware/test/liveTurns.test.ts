@@ -11,10 +11,7 @@ import type { ChatAgent, ChatStreamEvent, ChatTurnInput, SemanticAnswer } from '
 import express from 'express';
 
 import { withAgentTurnExecution } from '@idaria/orchestrator/dist/agentTurnExecution.js';
-import {
-  runAsConsultation,
-  type ConsultationRunScope,
-} from '@idaria/orchestrator/dist/consultation/consultationScope.js';
+import type { ConsultationRunScope } from '@idaria/orchestrator/dist/consultation/consultationScope.js';
 import {
   LIVE_TURN_LINGER_MS,
   LIVE_TURN_MAX_AGE_MS,
@@ -26,6 +23,7 @@ import {
 import { NativeToolRegistry } from '@idaria/orchestrator/dist/nativeToolRegistry.js';
 import { Orchestrator, type OrchestratorOptions } from '@idaria/orchestrator/dist/orchestrator.js';
 import { createOperatorTurnsRouter } from '../src/routes/operatorTurns.js';
+import { runAsConsultation } from './_helpers/kernelBootHandles.js';
 import { scriptedModel, text, toolCalls } from './_helpers/replayTurnFixture.js';
 
 const ofAgent = (slug: string) => liveTurns().snapshot().running.filter((turn) => turn.agentSlug === slug);

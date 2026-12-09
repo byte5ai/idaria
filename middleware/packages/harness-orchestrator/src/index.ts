@@ -113,12 +113,11 @@ export {
   defaultEntryFor,
   routeRoomOf,
   installedPrincipalRoles,
-  setPrincipalRoles,
-  setRoleMembership,
-  setRoomAccess,
-  setTeamRoomAccess,
 } from './routing/managementRouter.js';
+// #2697 / ADR 0442 — the lookup setters are one boot handle
+// (`installRouterLookups`), imported from the module; the index exports none.
 export type {
+  RouterLookupSetters,
   PrincipalRoles,
   RoleMembership,
   RoomAccess,
@@ -224,12 +223,14 @@ export {
   isArchetypeId,
   listArchetypes,
   parseArchetype,
-  registerArchetype,
   validateArchetypeAgentSettings,
 } from './registry/archetype.js';
+// #2696 — the registry's writer is a boot handle (`installArchetypeRegistry`),
+// imported from the module; the index exports its type only.
 export type {
   ArchetypeAddition,
   ArchetypeAgentSetting,
+  ArchetypeRegistrar,
   ArchetypeAgentSettingIssue,
   ArchetypeAgentSettingOption,
   ArchetypeAgentSettingType,
@@ -241,19 +242,20 @@ export type {
   ArchetypeId,
   ArchetypeOmission,
 } from './registry/archetype.js';
-// #2043 — kernel-side seams of the facilitator runtime. `runAsEngineTurn` is
-// for the kernel's `agentTurn` service only; it is not a plugin surface.
+// #2043 — kernel-side seams of the facilitator runtime. #2697 — the engine-turn
+// opener is a boot handle (`installEngineTurns`) for the kernel's `agentTurn`
+// service only, imported from the module; it is not in the index.
 export { channelConversationId, conversationIdCandidates } from './channelConversationId.js';
 export {
   currentEngineTurn,
   facilitationNotSetUpText,
   facilitatorRefusalText,
   isGroupTurn,
-  runAsEngineTurn,
   wrapFacilitatorAgent,
 } from './facilitatorAgent.js';
 export type {
   EngineDrivenConversationLookup,
+  EngineTurnRunner,
   EngineTurnScope,
   FacilitatorRuntimeLookup,
   OwnPostCountLookup,
@@ -261,11 +263,13 @@ export type {
   AddressedTurnLookup,
 } from './facilitatorAgent.js';
 export { conversationPrincipal } from './conversationPrincipal.js';
+// #2697 — the binder (`installToolCallContext`) is taken by the CLI runtime
+// when it loads; the index exports the builder and the reader only.
 export {
   buildToolCallContext,
   currentToolCallContext,
-  runWithToolCallContext,
 } from './toolCallContext.js';
+export type { ToolCallContextRunner } from './toolCallContext.js';
 export {
   FACILITATOR_NEUTRALITY_BLOCK,
   FACILITATOR_NEUTRALITY_HEADING,
@@ -800,7 +804,8 @@ export {
   type LiveTurnSnapshot,
   type LiveTurnTool,
 } from './liveTurns.js';
-// Spec 2042 §5.10 — the isolated profile of every CLI spawn.
+// Spec 2042 §5.10 — the isolated profile of every CLI spawn. #2696 — the
+// setter is a boot handle (`installCliProfile`), imported from the module.
 export {
   CLI_PROFILE_INSTRUCTION_FILES,
   CliProfileNotCleanError,
@@ -809,7 +814,6 @@ export {
   cliProfileDir,
   cliProfileInstructionFiles,
   decideCliProfile,
-  setCliProfileDir,
   type CliProfileDecision,
   type CliProfileMode,
 } from './cliProfile.js';
@@ -1379,7 +1383,19 @@ export {
 export { callAudienceForTurn } from './turnCallAudience.js';
 export { scopeEgressFor } from './toolAccessScope.js';
 export { guardScopeLabelsAtTool } from './discretion/toolFlow.js';
-export * from './consultation/consultationScope.js';
+// #2697 / ADR 0442 — the readers only. The opener is a boot handle
+// (`installConsultationRuns`) for the consultation broker, imported from the
+// module; it is not in the index.
+export {
+  consultationAllowsTool,
+  consultationToolRefusal,
+  currentConsultation,
+  isConsultationRunOf,
+  type ConsultationMemoryAccess,
+  type ConsultationRunner,
+  type ConsultationRunResult,
+  type ConsultationRunScope,
+} from './consultation/consultationScope.js';
 export * from './consultation/consultTool.js';
 export * from './discretion/toolFlow.js';
 export * from './discretion/labelledProcessMemory.js';

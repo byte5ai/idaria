@@ -15,7 +15,8 @@ import { describe, it } from 'node:test';
 
 import { applyAiDisclosure, InMemoryDisclosureSeenStore, resolveAiDisclosure } from '@idaria/channel-sdk';
 import type { ChatAgent, ChatStreamEvent, ChatTurnInput } from '@idaria/channel-sdk';
-import { runAsEngineTurn, wrapFacilitatorAgent } from '@idaria/orchestrator';
+import { wrapFacilitatorAgent } from '@idaria/orchestrator';
+import { runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 
 import { ConversationSendRegistry } from '../src/channels/conversationSendRegistry.js';
 import { createConversationSendService } from '../src/channels/conversationSendService.js';

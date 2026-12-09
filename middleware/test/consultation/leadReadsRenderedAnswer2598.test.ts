@@ -21,13 +21,16 @@ import { describe, it } from 'node:test';
 import type { PrivacyGuardService, PrivacyRenderedAnswer } from '@idaria/plugin-api';
 
 import {
-  runAsConsultation,
+  installConsultationRuns,
   type ConsultationRunScope,
 } from '../../packages/harness-orchestrator/src/consultation/consultationScope.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
 import { REQUEST, scriptedModel, text } from '../_helpers/replayTurnFixture.js';
+
+// #2697 — the consultation opener is a boot handle; this test process takes it.
+const runAsConsultation = installConsultationRuns();
 
 const CLOSING = 'The values for opportunity 48 are in the table above.';
 const PROSE = 'Opportunity 48 at a glance:';

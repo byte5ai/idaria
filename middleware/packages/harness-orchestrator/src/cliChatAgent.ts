@@ -63,7 +63,7 @@ import {
 } from './cliTurnRecord.js';
 // Aliased: `turnContext` is already a parameter name inside this module
 // (the caller's captured async context), and the store is a different thing.
-import { buildToolCallContext, runWithToolCallContext } from './toolCallContext.js';
+import { buildToolCallContext, installToolCallContext } from './toolCallContext.js';
 import { turnIdentityOf } from './kernelTurnIdentity.js';
 import { uploadTurnFieldOf } from './uploadTurnFacts.js';
 import type { StatedUpload } from './attachmentBinding.js';
@@ -600,6 +600,13 @@ const EMPTY_MCP_CONFIG = JSON.stringify({ mcpServers: {} });
 
 /** How often a running CLI turn checks the kill switches (spec 2042 §5.10). */
 const CLI_HALT_POLL_MS = 1_000;
+
+/**
+ * #2697 / ADR 0442 — the one binder of the tool call context, taken when this
+ * module loads (the kernel loads the package before any plugin). Only CLI
+ * turns bind a tool call this way; any later install in the process throws.
+ */
+const runWithToolCallContext = installToolCallContext();
 
 /**
  * #1581, spec 2042 §5.10 — the error that ends a turn whose CLI did not load
@@ -1509,8 +1516,12 @@ export class CliChatAgent implements ChatAgent {
    * snapshot taken in the body therefore freezes whatever context is ambient
    * at first iteration, which is not necessarily the context `chat()` was
    * called in. Taking it here binds the snapshot to the actual caller.
+   *
+   * #2697 — an ES private method: the captured context binds the tool call
+   * context (the CLI runtime holds the one binder), so nothing outside this
+   * class reaches it except by running a turn.
    */
-  private captureTurnContext(input: ChatTurnInput): CapturedTurnContext {
+  #captureTurnContext(input: ChatTurnInput): CapturedTurnContext {
     const snapshot = AsyncLocalStorage.snapshot();
     // #2043 — the tool call context is bound INSIDE the restored snapshot: the
     // snapshot predates it, so binding outside would be overwritten.
@@ -1788,7 +1799,7 @@ export class CliChatAgent implements ChatAgent {
   }
 
   private async chatOutsideAction(input: ChatTurnInput, hooks?: CliChatHooks): Promise<SemanticAnswer> {
-    const turnContext = this.captureTurnContext(input);
+    const turnContext = this.#captureTurnContext(input);
     try {
       return await this.chatCaptured(input, turnContext, hooks);
     } catch (error) {
@@ -2097,7 +2108,7 @@ export class CliChatAgent implements ChatAgent {
     input: ChatTurnInput,
     observer?: ChatStreamObserver,
   ): AsyncGenerator<ChatStreamEvent> {
-    const turnContext = this.captureTurnContext(input);
+    const turnContext = this.#captureTurnContext(input);
     if (turnContext.refused) {
       turnContext.endAgentTurn();
       return refusedTurnStream(this.refusalAnswer(input), this.deps.drainTurnCards);

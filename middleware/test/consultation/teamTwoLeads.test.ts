@@ -33,6 +33,7 @@ import {
 } from '../../src/consultation/consultationBroker.js';
 import { COLLEAGUE_HIDDEN_MESSAGE } from '../../src/consultation/contributionDelivery.js';
 import { webPersonaDelivery } from '../_helpers/contributionDelivery.js';
+import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
 
 const LEDGER = '@idaria/agent-odoo-accounting';
 const CHAT = 'teams:dm-board';
@@ -84,6 +85,7 @@ function twoLeads() {
     ['legal', agent('l', [])],
   ]);
   const broker = createConsultationBroker({
+    consultationRuns: runAsConsultation,
     getDelivery: webPersonaDelivery,
     store: {
       // No switch and no grant row anywhere: only the assignment permits.

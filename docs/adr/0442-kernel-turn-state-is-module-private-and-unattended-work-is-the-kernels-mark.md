@@ -149,7 +149,8 @@ how the package is imported.
      (`ask_user_choice`, `suggest_follow_ups`; `UNATTENDED_DROPPED_TOOLS`) and the turn carries
      the unattended directive (ADR-0242).
 
-   An engine turn that answers an inbound event is attended, as before.
+   An engine turn that answers a recent inbound event is attended, as before (the bound is
+   rule 13).
 
 **Conductor action scope**
 
@@ -170,6 +171,71 @@ how the package is imported.
    read no run and no step (ADR-0420). Fail closed.
 10. **No `exports` map for `@idaria/orchestrator`.** Tests and one kernel module import
     `@idaria/orchestrator/dist/…` paths, and the handle already closes the opener.
+
+**Addendum (2026-12-09, #2696, #2697, #2698)**
+
+11. **The last `globalThis` state slots are module-private too (#2696).** None of them has to
+    be seen by a second package copy:
+    - the CLI profile directory (`cliProfile.ts`): a module variable. Its setter is a boot
+      handle, `installCliProfile()`;
+    - the archetype registry (`registry/archetype.ts`, ADR-0015/0023): a module `Map` seeded
+      with the kernel's descriptors. Its writer is a boot handle, `installArchetypeRegistry()`,
+      which the kernel hands to the archetype sync (`createArchetypeRegistrySync({ register })`);
+    - the model gateway's record of the wrappers it made (`src/platform/modelGatewayServices.ts`,
+      ADR-0194): a module `WeakSet`, not a property the object carries. An object is gated
+      because this module wrapped it, not because it says so.
+
+    Rule 3 is unchanged: the model-call gate and the usage meters stay process-wide. Brand
+    symbols that mark an object (`agentSpeaker`, `agentEmitter`, `turnFailureCause`,
+    `perCallerService`, the agent-turn execution brand) stay under `Symbol.for` as #2696 scoped
+    them out; a pre-marked object can skip a kernel decoration, which needs a kernel-built
+    object to begin with.
+12. **Setters and runners are one-time boot handles (#2697).** Like rule 8, each returns its
+    writer once and throws on a second call; none of them is in the package index, which keeps
+    the readers (`currentConsultation`, `isConsultationRunOf`, `currentEngineTurn`,
+    `currentToolCallContext`, `installedPrincipalRoles`, `getArchetype`, `cliProfileDir`):
+    - `installRouterLookups()` (`routing/managementRouter.ts`) returns the four lookup setters
+      (`setRoleMembership`, `setPrincipalRoles`, `setRoomAccess`, `setTeamRoomAccess`);
+    - `installEngineTurns()` (`facilitatorAgent.ts`) returns the engine-turn opener, passed to
+      the `agentTurn` service (`AgentTurnServiceDeps.engineTurns`);
+    - `installConsultationRuns()` (`consultation/consultationScope.ts`) returns the consultation
+      opener, passed to the consultation broker (`ConsultationBrokerDeps.consultationRuns`);
+    - `installToolCallContext()` (`toolCallContext.ts`) returns the CLI tool call binder. Its
+      only user is in the package: `cliChatAgent.ts` takes it when that module loads, which is
+      when the kernel loads the package, before any plugin. It binds only the context a CLI
+      turn builds from its own turn input, inside the class's ES-private turn capture
+      (`#captureTurnContext`); nothing outside the class reaches the bound context except by
+      running a CLI turn. Code that constructs and runs a CLI turn itself states that turn's
+      input, as it could for any turn it runs (ADR-0411).
+
+    `src/index.ts` takes the other handles (and those of rule 11) when it loads, through
+    `src/platform/bootHandles.ts`, which imports each installer from its module path; with
+    `src/conductor/actionScope.ts` that makes two kernel modules importing `dist/…` paths
+    (rule 10). Tests take
+    the `dist` handles once per process (`test/_helpers/kernelBootHandles.ts`) and bind a CLI
+    tool call through the CLI runtime (`test/_helpers/cliToolCallBinding.ts`).
+13. **An inbound event makes an engine turn attended only while it is recent (#2698).** Rule 7
+    reads: an engine turn is attended when it answers an inbound event the kernel stored at most
+    **ten minutes** before the turn starts (`ATTENDED_INBOUND_EVENT_MS`), measured by the
+    kernel's own `receivedAt` (stamped by the store that recorded the event: the database clock
+    with Postgres), not the platform's `occurredAt`. No plugin or platform sets that stamp, so
+    a stamp up to the same ten minutes ahead of the kernel process's clock is clock skew and
+    counts as fresh; one further ahead counts as not attended. Outside the bound the turn is not refused: it still answers the event and
+    its author stays the caller (tool call context, principal), but it runs as unattended work
+    with the consequences of rule 7 (typed MCP refusal, no team-lead consultation, no
+    interactive tools, the unattended directive). Like a Conductor agent step, such a turn —
+    and one without an inbound event — also carries `mcpUnattended` on its turn scope, so
+    readers that ask the scope (the MCP client, the team-lead check, the consultation broker)
+    see it on every backend, the subscription CLI included. A turn that needs a person's answer to an
+    older message waits for that person's next one.
+
+    Why ten minutes and not the channel's reply window (`replyWindowMs`, channel-sdk pace
+    profile): the reply window is how long a channel waits for a synchronous answer, seconds,
+    and the kernel does not know it per conversation; an engine that debounces or batches
+    events (a vote round) answers later than that while the person is still there. Ten minutes
+    covers a debounce and a short backlog after a restart; an engine that replays older events
+    (a long outage) answers them unattended. No bound (as before) let an event of any age make
+    a turn attended.
 
 ### Consequences
 
@@ -195,14 +261,15 @@ how the package is imported.
   isolation. Code in the kernel's process can patch the runtime it shares
   (`AsyncLocalStorage.prototype`), import a module path of the kernel's package instance, or
   call `runAsUnattendedWork` — the last only restricts.
-- 🔴 **Bad (accepted residual risk):** the package index still exports the router's lookup
-  setters (`setRoleMembership`, `setPrincipalRoles`, `setRoomAccess`, `setTeamRoomAccess`) and
-  the runners of the module-private stores (`runAsEngineTurn`, `runWithToolCallContext`,
-  `runAsConsultation`). Module privacy keeps a second package copy out; code that holds the
-  kernel's own instance can still call them. Turning them into one-time boot handles like
-  rule 8 is the follow-up #2697.
-- 🔴 **Bad (accepted residual risk):** an inbound event makes an engine turn attended
-  (rule 7) regardless of its age. A time bound is the follow-up #2698.
+- 🟢 **Good (addendum):** the lookup setters and the runners of the module-private stores
+  are no longer package exports (rule 12, #2697), and an old inbound event no longer makes
+  an engine turn attended (rule 13, #2698).
+- 🔴 **Bad (accepted residual risk):** the addendum covers the writers #2696 and #2697 named.
+  The package index still exports further openers and setters of kernel turn state. Module
+  privacy keeps a second package copy out; code that holds the kernel's own instance can
+  still call them. Reviewing them for the same treatment is the follow-up #2716.
+- 🔴 **Bad (accepted):** an engine turn that answers a message older than ten minutes no
+  longer parks a sign-in request or offers a choice card (rule 13).
 - 🔴 **Bad (accepted residual risk):** the process-wide slots of rule 3 stay reachable by
   every module in the process. A plugin could replace the gate's check or feed a meter.
   Same class as ADR-0411; the alternative (private slots) breaks metering for bundled copies.
@@ -276,6 +343,7 @@ how the package is imported.
 
 - Issues: #2602 and #2662 (module-private stores), #2603 (unattended mark on the kernel's
   record), #2663 (boot handle), #2601 (bridge readers, open). Earlier: #2649, #2658, #2578.
+  Addendum: #2696 (remaining slots), #2697 (boot handles), #2698 (attended bound).
 - Related: ADR-0206 (unattended callers get typed outcomes),
   [ADR-0242](0242-unattended-turns-for-routines-and-triggers.md),
   [ADR-0368](0368-running-turns-are-a-process-local-list-read-by-operators.md),
@@ -292,9 +360,13 @@ how the package is imported.
   `.../src/consultation/consultationScope.ts`, `.../src/routing/routedSender.ts`,
   `.../src/routing/managementRouter.ts`, `.../src/toolsOffTurn.ts`
   (`UNATTENDED_DROPPED_TOOLS`), `middleware/src/platform/pluginEgressGuard.ts`,
-  `middleware/src/agents/agentTurnService.ts`, `middleware/src/conductor/realStepEffects.ts`,
+  `middleware/src/agents/agentTurnService.ts` (`ATTENDED_INBOUND_EVENT_MS`,
+  `inboundEventIsAttended`), `middleware/src/conductor/realStepEffects.ts`,
+  `middleware/src/platform/bootHandles.ts`, `middleware/src/platform/modelGatewayServices.ts`,
+  `.../src/cliProfile.ts`, `.../src/registry/archetype.ts`,
   `middleware/src/conductor/actionScope.ts`, `middleware/src/index.ts`.
-- Tests: `middleware/test/moduleOwnTurnStores.test.ts`, `middleware/test/turnContextFacade.test.ts`,
+- Tests: `middleware/test/moduleOwnTurnStores.test.ts`, `middleware/test/modelGateway.test.ts`,
+  `middleware/test/turnContextFacade.test.ts`,
   `middleware/test/agentTurnService.test.ts`, `middleware/test/conductorOnly.test.ts`,
   `middleware/test/conductorAgentStepUnattended.test.ts`,
   `middleware/test/triggerKernelPieces.test.ts`, `middleware/test/routineRunner.test.ts`.
