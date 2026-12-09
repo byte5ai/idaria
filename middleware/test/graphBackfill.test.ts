@@ -130,72 +130,86 @@ describe('backfillGraph keeps tail-only turns tail-only (#2612)', () => {
 
 // #2692 / ADR-0428 — the transcript lacks fields the live turn has (owners,
 // user, provenance, the tail-only mark of a pre-#2612 transcript). A backfill
-// against a graph that already holds the turn leaves the stored turn as it is.
-describe('backfillGraph keeps a stored turn as stored (#2692)', () => {
-  const OWNERS = ['user:member-a', 'user:member-b'];
+// against a graph that already holds the turn leaves the stored turn as it is,
+// both for an unqualified scope and for the agent-qualified one production
+// writes (`<agent>::<scope>`), and writes no second, reduced copy.
+for (const agentSlug of [undefined, 'default'] as const) {
+  const graphScope = (scope: string): string => (agentSlug ? `${agentSlug}::${scope}` : scope);
 
-  async function liveThenReplayed(): Promise<{
-    graph: InMemoryKnowledgeGraph;
-    result: Awaited<ReturnType<typeof backfillGraph>>;
-  }> {
-    const store = new InMemoryMemoryStore();
-    const graph = new InMemoryKnowledgeGraph();
-    const logger = new SessionLogger(store, graph);
-    await logger.log({
-      scope: 'conv-owned',
-      userMessage: 'owned question',
-      assistantAnswer: 'the okapi ledger is closed',
-      userId: 'user-member-a',
-      owners: OWNERS,
-      unprotected: true,
-      tailOnly: true,
-      entityRefs: [{ system: 'odoo', model: 'hr.employee', id: 11, displayName: 'Employee 11', op: 'read' }],
+  describe(`backfillGraph keeps a stored turn as stored (#2692, agent ${agentSlug ?? 'none'})`, () => {
+    const OWNERS = ['user:member-a', 'user:member-b'];
+
+    async function liveThenReplayed(): Promise<{
+      graph: InMemoryKnowledgeGraph;
+      result: Awaited<ReturnType<typeof backfillGraph>>;
+    }> {
+      const store = new InMemoryMemoryStore();
+      const graph = new InMemoryKnowledgeGraph();
+      const logger = new SessionLogger(store, graph, undefined, agentSlug);
+      await logger.log({
+        scope: 'conv-owned',
+        userMessage: 'owned question',
+        assistantAnswer: 'the okapi ledger is closed',
+        userId: 'user-member-a',
+        owners: OWNERS,
+        unprotected: true,
+        tailOnly: true,
+        entityRefs: [{ system: 'odoo', model: 'hr.employee', id: 11, displayName: 'Employee 11', op: 'read' }],
+      });
+      // A transcript from before #2612 carries no tail-only mark: drop it, so
+      // a replay would read the turn as remembered.
+      const day = new Date().toISOString().slice(0, 10);
+      const path = `/memories/sessions/conv-owned/${day}.md`;
+      const markdown = await store.readFile(path);
+      await store.writeFile(path, markdown.split('<!-- tail-only -->\n').join(''));
+      assert.ok(!(await store.readFile(path)).includes('<!-- tail-only -->'));
+
+      // A second conversation the graph lost (only in the transcript).
+      const transcriptOnly = new SessionLogger(store, new InMemoryKnowledgeGraph());
+      await transcriptOnly.log({
+        scope: 'conv-lost',
+        userMessage: 'lost question',
+        assistantAnswer: 'the tapir record is restored',
+      });
+
+      const result = await backfillGraph(store, graph);
+      return { graph, result };
+    }
+
+    it('a replay keeps owners, user and provenance of the stored turn', async () => {
+      const { graph } = await liveThenReplayed();
+      const view = await graph.getSession(graphScope('conv-owned'));
+      assert.ok(view);
+      assert.equal(view.turns.length, 1);
+      const turn = view.turns[0]?.turn;
+      assert.deepEqual([...((turn?.props['owners'] as string[] | undefined) ?? [])].sort(), [...OWNERS].sort());
+      assert.equal(turn?.props['userId'], 'user-member-a');
+      assert.equal(turn?.props['unprotected'], true);
     });
-    // A transcript from before #2612 carries no tail-only mark: drop it, so
-    // a replay would read the turn as remembered.
-    const day = new Date().toISOString().slice(0, 10);
-    const path = `/memories/sessions/conv-owned/${day}.md`;
-    const markdown = await store.readFile(path);
-    await store.writeFile(path, markdown.split('<!-- tail-only -->\n').join(''));
-    assert.ok(!(await store.readFile(path)).includes('<!-- tail-only -->'));
 
-    // A second conversation the graph lost (only in the transcript).
-    const transcriptOnly = new SessionLogger(store, new InMemoryKnowledgeGraph());
-    await transcriptOnly.log({
-      scope: 'conv-lost',
-      userMessage: 'lost question',
-      assistantAnswer: 'the tapir record is restored',
+    it('a replay of an unmarked transcript keeps a stored tail-only turn tail-only', async () => {
+      const { graph } = await liveThenReplayed();
+      const view = await graph.getSession(graphScope('conv-owned'));
+      assert.equal(view?.turns[0]?.turn.props['tailOnly'], true);
+      assert.equal(view?.turns[0]?.entities.length, 0, 'no entity anchor appears on replay');
+      const hits = await graph.searchTurns({ query: 'okapi', excludeScope: 'conv-x', limit: 5 });
+      assert.equal(hits.length, 0, 'the turn stays out of cross-session recall');
     });
 
-    const result = await backfillGraph(store, graph);
-    return { graph, result };
-  }
+    it('writes no second, reduced copy next to the stored turn', async () => {
+      const { graph } = await liveThenReplayed();
+      const sessions = (await graph.listSessions()).map((x) => x.scope).sort();
+      assert.deepEqual(sessions, ['conv-lost', graphScope('conv-owned')].sort());
+    });
 
-  it('a replay keeps owners, user and provenance of the stored turn', async () => {
-    const { graph } = await liveThenReplayed();
-    const view = await graph.getSession('conv-owned');
-    assert.ok(view);
-    assert.equal(view.turns.length, 1);
-    const turn = view.turns[0]?.turn;
-    assert.deepEqual([...((turn?.props['owners'] as string[] | undefined) ?? [])].sort(), [...OWNERS].sort());
-    assert.equal(turn?.props['userId'], 'user-member-a');
-    assert.equal(turn?.props['unprotected'], true);
+    it('counts the stored turn as existing and still restores a missing one as unprotected', async () => {
+      const { graph, result } = await liveThenReplayed();
+      assert.equal(result.existingTurns, 1);
+      assert.equal(result.turns, 1);
+      const lost = await graph.getSession('conv-lost');
+      assert.equal(lost?.turns.length, 1);
+      // ADR-0097 — the transcript does not say whether a shield guarded the turn.
+      assert.equal(lost?.turns[0]?.turn.props['unprotected'], true, 'a restored turn is unprotected');
+    });
   });
-
-  it('a replay of an unmarked transcript keeps a stored tail-only turn tail-only', async () => {
-    const { graph } = await liveThenReplayed();
-    const view = await graph.getSession('conv-owned');
-    assert.equal(view?.turns[0]?.turn.props['tailOnly'], true);
-    assert.equal(view?.turns[0]?.entities.length, 0, 'no entity anchor appears on replay');
-    const hits = await graph.searchTurns({ query: 'okapi', excludeScope: 'conv-x', limit: 5 });
-    assert.equal(hits.length, 0, 'the turn stays out of cross-session recall');
-  });
-
-  it('counts the stored turn as existing and still restores a missing one', async () => {
-    const { graph, result } = await liveThenReplayed();
-    assert.equal(result.existingTurns, 1);
-    assert.equal(result.turns, 1);
-    const lost = await graph.getSession('conv-lost');
-    assert.equal(lost?.turns.length, 1);
-  });
-});
+}

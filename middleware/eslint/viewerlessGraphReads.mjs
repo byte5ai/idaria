@@ -93,7 +93,7 @@ export const VIEWERLESS_GRAPH_READ_ALLOWLIST = {
   'packages/harness-orchestrator-extras/src/mergeCandidateDetector.ts':
     'background detector: compares memories; findings surface through /admin/duplicates, gated per viewer',
   'packages/harness-orchestrator-extras/src/graphBackfill.ts':
-    'boot backfill: reads only the stored turn ids of a scope to skip them (#2692); nothing reaches a person or model',
+    'boot backfill: reads only the stored turn ids of every session to skip them (#2692); nothing reaches a person or model',
 
   // Routes.
   'src/routes/duplicates.ts':

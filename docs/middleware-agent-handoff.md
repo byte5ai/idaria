@@ -7010,10 +7010,12 @@ Write unterdrücken den Graph-Ingest (keine halb-konsistenten Zustände).
 `graphBackfill.ts`: walkt alle `<scope>/*.md`, parst jeden Turn-Block mit
 `sessionTranscriptParser.ts`, ruft `graph.ingestTurn()` pro Turn. Wird in
 `index.ts` direkt nach Graph-Erzeugung aufgerufen, bevor der HTTP-Server
-startet (nur mit `BACKFILL_AT_STARTUP=1`). Ein Turn, den der Graph schon hält (gleiche
-Turn-ID, gelesen per `getSession(scope)`), bleibt wie gespeichert und wird übersprungen
-(#2692): das Transkript trägt `owners`, `userId`, `unprotected`, die Zurückhaltung des
-Identity-Guards und vor #2612 die Tail-only-Marke nicht. Logged
+startet (nur mit `BACKFILL_AT_STARTUP=1`). Ein Turn, den der Graph schon hält, bleibt wie
+gespeichert und wird übersprungen (#2692): Abgleich über Gespräch und Zeit in jedem Scope
+des Gesprächs, bloß oder agent-qualifiziert (`<agent>::<scope>`, `listSessions` +
+`getSession`, nur IDs). Grund: das Transkript trägt `owners`, `userId`, `unprotected`, die Zurückhaltung des
+Identity-Guards und vor #2612 die Tail-only-Marke nicht. Ein fehlender Turn kommt als
+`unprotected` zurück (ADR-0097, unbekannte Provenienz). Logged
 `scopes=N files=N turns=N existing=N skipped=N`.
 
 ### Dev-Query-API (nur lokal)
