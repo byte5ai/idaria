@@ -20,7 +20,7 @@ import type { Dataset } from '@idaria/plugin-privacy-guard/dist/v4/types.js';
 
 const HR_LEAVE = [
   { employee: 'Marvin Vomberg', days: 24 },
-  { employee: 'Anna Rüsche', days: 30 },
+  { employee: 'Matthias Bärwald', days: 30 },
   { employee: 'Thomas Görres', days: 18 },
 ];
 
@@ -38,7 +38,7 @@ function dataset(rows: unknown): Dataset {
 
 describe('createPseudonymMap', () => {
   it('assigns one distinct pseudonym per real value, bijectively', () => {
-    const map = createPseudonymMap(['Marvin Vomberg', 'Anna Rüsche']);
+    const map = createPseudonymMap(['Marvin Vomberg', 'Matthias Bärwald']);
     assert.equal(map.forward.size, 2);
     assert.equal(map.reverse.size, 2);
     for (const [real, fake] of map.forward) {
@@ -47,8 +47,8 @@ describe('createPseudonymMap', () => {
   });
 
   it('is deterministic — same input yields the same mapping', () => {
-    const a = createPseudonymMap(['Anna Rüsche', 'Marvin Vomberg']);
-    const b = createPseudonymMap(['Marvin Vomberg', 'Anna Rüsche']);
+    const a = createPseudonymMap(['Matthias Bärwald', 'Marvin Vomberg']);
+    const b = createPseudonymMap(['Marvin Vomberg', 'Matthias Bärwald']);
     assert.deepEqual([...a.forward.entries()], [...b.forward.entries()]);
   });
 

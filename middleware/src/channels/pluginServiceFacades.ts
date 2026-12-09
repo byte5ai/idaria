@@ -24,8 +24,9 @@ type TurnInputGuard = (input: ChatTurnInput) => ChatTurnInput;
  * own async context.
  */
 export interface TurnCallScope {
-  call<T>(fn: () => T): T;
-  callStream<T>(make: () => AsyncGenerator<T>): AsyncGenerator<T>;
+  /** `input` is the checked turn the call runs (ADR-0415 attests from it). */
+  call<T>(fn: () => T, input: ChatTurnInput): T;
+  callStream<T>(make: () => AsyncGenerator<T>, input: ChatTurnInput): AsyncGenerator<T>;
 }
 
 /** A JSON-shaped value, copied so the receiver shares nothing with the kernel. */
@@ -76,16 +77,20 @@ export function chatAgentFacade(agent: ChatAgent, guard: TurnInputGuard, scope?:
   const facade: ChatAgent = {
     chat: (input) => {
       const checked = guard(snapshotTurnInput(input));
-      return scope ? scope.call(() => agent.chat(checked)) : agent.chat(checked);
+      return scope ? scope.call(() => agent.chat(checked), checked) : agent.chat(checked);
     },
     chatStream: (input, observer) => {
       // checked here, like the kernel call it stands for; the plugin iterates
       // a generator of its own, not the kernel's
       const checked = guard(snapshotTurnInput(input));
-      const inner = scope
-        ? scope.callStream(() => agent.chatStream(checked, observer))
-        : agent.chatStream(checked, observer);
+      // #2550 — the kernel call starts at the first advance, in the scope
+      // current then, as an in-process agent's generator body does. A caller
+      // that fills its scope right after the call (the canvas helper sets
+      // `canvasSentinelSink` once `chatStream` returned) reaches the turn.
       return (async function* () {
+        const inner = scope
+          ? scope.callStream(() => agent.chatStream(checked, observer), checked)
+          : agent.chatStream(checked, observer);
         return yield* inner;
       })();
     },
@@ -139,7 +144,25 @@ function resolveResultFacade(
     ...(typeof r.match === 'string' && MATCHES.has(r.match)
       ? { match: r.match as NonNullable<ChannelResolveResult['match']> }
       : {}),
+    ...(typeof r.uploadIngest === 'function'
+      ? { uploadIngest: uploadIngestFacade(r.uploadIngest as () => Promise<unknown>) }
+      : {}),
   });
+}
+
+/**
+ * ADR-0433 — the routed agent's `upload_ingest` for a channel plugin: only
+ * `on` or `off`, and `off` when the kernel's read fails or answers anything
+ * else (a channel then derives nothing from a file).
+ */
+function uploadIngestFacade(read: () => Promise<unknown>): () => Promise<'on' | 'off'> {
+  return async () => {
+    try {
+      return (await read()) === 'on' ? 'on' : 'off';
+    } catch {
+      return 'off';
+    }
+  };
 }
 
 /** The kernel resolver, structurally: the two SDK methods, any answer shape. */

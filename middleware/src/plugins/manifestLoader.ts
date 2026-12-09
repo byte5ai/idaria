@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs';
+import { readConductorOnlyDeclarations } from '@idaria/plugin-api';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
@@ -14,6 +15,7 @@ import type {
   ChannelManifestBlock,
   ChannelTransportKind,
   ChannelTransportRoute,
+  DirectoryResolveKey,
   OAuthProviderDescriptor,
   Plugin,
   PluginArchetype,
@@ -35,9 +37,14 @@ import {
 } from '../platform/httpRateLimit.js';
 import { isKernelReservedSystem } from '../platform/kernelNodeNamespaces.js';
 import { parseKernelCapabilitiesDeclaration } from '../platform/pluginKernelCapabilityGrants.js';
+import { readAccessScopesDeclaration } from '../accessScopes/declaration.js';
+import { parseDirectMessagesDeclaration } from '../channels/operatorDirectSend/policy.js';
+import { parseTurnUploadsDeclaration } from '../turnUploads/declaration.js';
 import { isDeclarableMemoryTree } from '../platform/memoryTrees.js';
 import { parseSqlPermission } from '../platform/pluginSqlGrants.js';
+import { readPersonDataSummary } from '../platform/pluginPersonData.js';
 import { readArchetypeManifest, type ArchetypeManifestDescriptor } from './archetypeManifest.js';
+import { readMcpDependencies, readSetupCatalogId } from './mcpDependencies.js';
 import { readAgentTemplates, type AgentTemplate } from './agentTemplateManifest.js';
 import {
   MAX_DECLARED_PUBLIC_PATHS,
@@ -308,6 +315,11 @@ async function loadManifestV1Entries(
 const PLUGIN_ID_PATTERN = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 /** npm's own package-name cap, including the scope. */
 const PLUGIN_ID_MAX_LENGTH = 214;
+/** Whether `id` is a plugin id the loader would accept (`identity.id`).
+ *  #2574 — the plugin-data routes validate the id from the URL with it. */
+export function isValidPluginId(id: string): boolean {
+  return id.length > 0 && id.length <= PLUGIN_ID_MAX_LENGTH && PLUGIN_ID_PATTERN.test(id);
+}
 /** `identity.version` — semver `x.y.z` with optional prerelease/build. */
 const PLUGIN_VERSION_PATTERN =
   /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -333,6 +345,25 @@ function warnManifestI18nGaps(id: string, version: string, doc: unknown): void {
     gaps.length > I18N_WARN_MAX_PATHS ? ` (+${gaps.length - I18N_WARN_MAX_PATHS} more)` : '';
   console.warn(
     `[catalog] plugin '${id}' ${version}: ${gaps.length} visible text(s) are not {en, de} maps and show as written in every UI language: ${shown}${more}. Loaded anyway (#1401).`,
+  );
+}
+
+/** Plugin ids already told that `lifecycle.uninstall_policy` is deprecated. */
+const uninstallPolicyWarned = new Set<string>();
+
+/**
+ * #2574 (ADR 0425, D5) — `lifecycle.uninstall_policy` is accepted and never
+ * evaluated: an uninstall keeps a plugin's data, and deleting it is a
+ * separate operator action. Said once per plugin and process.
+ */
+function warnDeprecatedUninstallPolicy(id: string, doc: Record<string, unknown>): void {
+  const lifecycle = doc['lifecycle'];
+  if (typeof lifecycle !== 'object' || lifecycle === null) return;
+  if ((lifecycle as Record<string, unknown>)['uninstall_policy'] === undefined) return;
+  if (uninstallPolicyWarned.has(id)) return;
+  uninstallPolicyWarned.add(id);
+  console.warn(
+    `[catalog] plugin '${id}': lifecycle.uninstall_policy is deprecated and ignored (ADR 0425). An uninstall keeps the plugin's data; an operator deletes it under plugin data. Remove the field from the manifest.`,
   );
 }
 
@@ -471,6 +502,13 @@ export function adaptManifestV1(
       const defaultValue = asString(f['default']);
       if (defaultValue !== undefined) entry.default = defaultValue;
     }
+    if (type === 'mcp_server') {
+      // ADR-0418 — the catalog id the chosen server must carry. Same rule as
+      // installService's projection: an unusable id is dropped with a warning,
+      // and the field then accepts any connected server.
+      const catalogId = readSetupCatalogId(f['catalog_id'], `${id}/${key}`);
+      if (catalogId) entry.catalog_id = catalogId;
+    }
     if (type === 'json_file') {
       // #603 (OM-17) — the upload's extraction map. Validated HERE, at load
       // time, for the same reason `pattern` is: a manifest is untrusted input,
@@ -574,6 +612,19 @@ export function adaptManifestV1(
     return null;
   }
   const agentTemplates: readonly AgentTemplate[] = templatesRead.templates;
+  // ADR-0418 — the curated MCP services the plugin needs. Strict, for the same
+  // reason: the block bounds what the operator may grant the plugin.
+  const mcpDependenciesRead = readMcpDependencies(
+    doc['mcp_dependencies'],
+    // Same opt-in rule as `extractPermissions` (`permissions.mcp`: true or a block).
+    permissions?.['mcp'] === true ||
+      (typeof permissions?.['mcp'] === 'object' && permissions['mcp'] !== null),
+  );
+  if ('error' in mcpDependenciesRead) {
+    console.warn(`[catalog] manifest rejected: plugin '${id}': ${mcpDependenciesRead.error}.`);
+    return null;
+  }
+  const mcpDependencies = mcpDependenciesRead.dependencies;
   const toolSideEffects = extractToolSideEffects(doc['capabilities'], id);
   const dependsOn = extractStringArray(doc['depends_on']);
   const jobs = extractJobs(doc['jobs']);
@@ -723,9 +774,20 @@ export function adaptManifestV1(
   if (channel) result = { ...result, channel };
   if (archetype) result = { ...result, archetype: toPluginArchetype(archetype) };
   if (agentTemplates.length > 0) result = { ...result, agent_templates: [...agentTemplates] };
+  if (mcpDependencies.length > 0) {
+    result = {
+      ...result,
+      mcp_dependencies: mcpDependencies.map((d) => ({ catalog_id: d.catalog_id, tools: [...d.tools] })),
+    };
+  }
   if (Object.keys(toolSideEffects).length > 0) result = { ...result, tool_side_effects: toolSideEffects };
   if (adminUiPath) result = { ...result, admin_ui_path: adminUiPath };
   if (isReferenceOnly) result = { ...result, is_reference_only: true };
+  // ADR-0423 — tools that run only as a workflow action step: for the
+  // manifest panel, the install step and the update confirmation. An invalid
+  // declaration names nothing here; the activation refuses it.
+  const conductorOnlyTools = readConductorOnlyDeclarations(doc).ids;
+  if (conductorOnlyTools.length > 0) result = { ...result, conductor_only_tools: [...conductorOnlyTools] };
   if (multiInstanceJustification) {
     result = {
       ...result,
@@ -734,6 +796,7 @@ export function adaptManifestV1(
   }
   // Last, so only a manifest that actually loads is reported (#1401).
   warnManifestI18nGaps(id, version, doc);
+  warnDeprecatedUninstallPolicy(id, doc);
   return result;
 }
 
@@ -1125,7 +1188,54 @@ export function extractPermissions(
     // not a grantable capability is dropped with a warning — the safe
     // direction, one capability fewer, never one more.
     kernel_capabilities: parseKernelCapabilitiesDeclaration(permissions?.['kernel_capabilities'], pluginId),
+    // ADR-0416 — `directoryPeople@1` answers only a plugin that declares how
+    // it resolves people. A declaration, not a grant: the install and update
+    // steps show it, the service reads it on each call.
+    directory_resolve: parseDirectoryDeclaration(permissions?.['directory'], pluginId),
+    // ADR 0424 — the access scopes the plugin names. A declaration grants
+    // nothing; the operator binds a scope on the consent surface. An entry
+    // that is not valid is dropped with a warning, and a route or tool that
+    // names it then fails to register: the closed direction.
+    access_scopes: readAccessScopesDeclaration(permissions?.['access_scopes'], pluginId),
+    // ADR-0420 — the plugin ASKS to let agents write to directory people.
+    // A request only: the operator answers with a policy on the consent
+    // surface. Malformed = dropped with a warning (the safe direction).
+    direct_messages: parseDirectMessagesDeclaration(permissions?.['direct_messages'], pluginId),
+    // ADR-0415 — the plugin reads files people hand its agents through
+    // `turnUploads@1`. A declaration: assigning the plugin to an agent is the
+    // consent. Malformed = dropped with a warning (the plugin reads nothing).
+    turn_uploads: parseTurnUploadsDeclaration(permissions?.['turn_uploads'], pluginId),
+    // ADR 0426 — the tables and memory files a user purge reaches. Read for
+    // shape here and kept with its issues: unlike the blocks above, a
+    // malformed declaration is not dropped but fails the activation
+    // (`pluginPersonData.ts`), because a dropped one would leave the person's
+    // data behind with nobody told.
+    ...readPersonDataSummary(permissions),
   };
+}
+
+const DIRECTORY_RESOLVE_KEYS: ReadonlySet<string> = new Set<DirectoryResolveKey>(['email']);
+
+/**
+ * ADR-0416 — `permissions.directory: { resolve: [email] }`. An unknown entry
+ * is dropped with a warning (one way of resolving fewer, never one more).
+ */
+function parseDirectoryDeclaration(raw: unknown, pluginId: string): DirectoryResolveKey[] {
+  if (raw === undefined) return [];
+  const resolve = asRecord(raw)?.['resolve'];
+  if (!Array.isArray(resolve)) {
+    console.warn(`[catalog] plugin '${pluginId}': permissions.directory.resolve must be a list (e.g. [email]) — ignored.`);
+    return [];
+  }
+  const keys: DirectoryResolveKey[] = [];
+  for (const entry of resolve) {
+    if (typeof entry === 'string' && DIRECTORY_RESOLVE_KEYS.has(entry)) {
+      if (!keys.includes(entry as DirectoryResolveKey)) keys.push(entry as DirectoryResolveKey);
+    } else {
+      console.warn(`[catalog] plugin '${pluginId}': permissions.directory.resolve entry ${JSON.stringify(entry)} is not one of: email — ignored.`);
+    }
+  }
+  return keys;
 }
 
 /**
@@ -1140,6 +1250,12 @@ export function extractPermissions(
  * schema. It is now VISIBLE, which is the part that was missing.
  */
 const KNOWN_PERMISSION_KEYS: ReadonlySet<string> = new Set([
+  // ADR 0424 — access scopes the operator binds to people and groups.
+  'access_scopes',
+  // ADR-0416 — `directoryPeople@1` (resolve directory people by mail).
+  'directory',
+  // ADR-0420 — operator-granted direct messages to directory people.
+  'direct_messages',
   'events',
   // OM-89 — a live ctx.scratch gate, read from the raw manifest at activation;
   // absence from permissions_summary does not make this a retired permission.
@@ -1157,6 +1273,8 @@ const KNOWN_PERMISSION_KEYS: ReadonlySet<string> = new Set([
   'sql',
   'subAgents',
   'templates',
+  // ADR-0415 — `turnUploads@1` (files people hand an agent of the plugin).
+  'turn_uploads',
 ]);
 
 /**
@@ -1474,6 +1592,8 @@ function isSetupFieldType(value: string): value is PluginSetupField['type'] {
     value === 'integer' ||
     value === 'host_list' ||
     // #603 (OM-17) — upload a JSON credential file instead of transcribing it.
-    value === 'json_file'
+    value === 'json_file' ||
+    // ADR-0418 — the id of a connected MCP server.
+    value === 'mcp_server'
   );
 }

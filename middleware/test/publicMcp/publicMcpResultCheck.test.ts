@@ -70,7 +70,7 @@ function options(result: string, verdict: Verdict, finalized: string[]): Harness
       },
     ],
     dispatchers: {
-      office: realDispatcher([{ name: TOOL, handle: async () => ({ content: result }) }]),
+      office: realDispatcher([{ name: TOOL, provider: '@idaria/plugin-office', handle: async () => ({ content: result }) }]),
     },
     allowWithoutPrivacyMasking: false,
     privacyService: privacyWith(verdict, finalized),

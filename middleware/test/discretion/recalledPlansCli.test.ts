@@ -38,6 +38,7 @@ import { ServiceRegistry } from '../../src/platform/serviceRegistry.js';
 import { scriptedModel, text } from '../_helpers/replayTurnFixture.js';
 import { enforcedVerifiedStream } from '../../packages/harness-orchestrator/src/verifierDelivery.js';
 import { answerWithheldText } from '../../packages/harness-orchestrator/src/discretion/disclosure.js';
+import { inKernelAgentTurn } from '../_helpers/kernelAgentTurnSrc.js';
 
 const HR_DM = 'teams:dm-hr';
 const hrReaders = readersOf(['hr-mgr', 'p']);
@@ -219,7 +220,7 @@ describe('recalled plans and processes carry discretion labels (#2194)', () => {
       history: async () => [record],
     } as unknown as ProcessMemoryService;
     const inTurn = <T>(contextKey: string, readers: ReturnType<typeof readersOf>, fn: () => Promise<T>) =>
-      turnContext.run(
+      inKernelAgentTurn(
         {
           turnId: `t-${contextKey}`,
           turnDate: '2026-11-24',

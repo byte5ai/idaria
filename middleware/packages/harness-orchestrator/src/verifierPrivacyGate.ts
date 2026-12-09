@@ -28,6 +28,7 @@ import type { VerifierPrivacy, VerifierVerdict } from '@idaria/verifier';
 import { buildCorrectionPrompt } from '@idaria/verifier';
 
 import { mcpInputReplyLabel, parseMcpInputReply } from './mcp/pendingMcpInput.js';
+import { uploadsWithheldFromModel } from './uploadIngest.js';
 import type { PrivacyEgressContinuation } from './privacyEgress.js';
 
 /**
@@ -283,7 +284,9 @@ export async function privacySafeCorrection(
   verdict: VerifierVerdict,
   egress: PrivacyEgressContinuation | undefined,
 ): Promise<{ readonly correction?: string; readonly withheld: boolean }> {
-  const correction = buildCorrectionPrompt(verdict);
+  // ADR-0433 — on a turn that keeps uploads from its model the hint points
+  // at the placeholder lines, not at a block the message does not have.
+  const correction = buildCorrectionPrompt(verdict, { uploadsWithheld: uploadsWithheldFromModel() });
   if (correction === undefined) return { withheld: false };
   if (egress !== undefined && (await egress.maskWouldAlter(correction))) {
     return { withheld: true };

@@ -15,7 +15,9 @@ import {
  *
  * What goes in: the agent's archetype, its name, its authored identity
  * (descriptions, instructions, language, verbosity, persona, quality) and the
- * ids of the capability plugins it is granted. What never goes in: the avatar,
+ * ids of the capability plugins it is granted, and its `upload_ingest` when it
+ * is `off` (ADR-0433: the setting is part of an exported template; `on` is the
+ * default and is left out). What never goes in: the avatar,
  * plugin configuration (it may hold credentials), memory, channel bindings,
  * availability, model policy, or anything else about the running agent.
  * The template format has no field for the accent colour; it stays with the
@@ -30,6 +32,8 @@ export interface AgentTemplateExportInput {
   readonly identity: AgentIdentityRecord | undefined;
   /** Ids of the capability plugins the agent is granted (enabled rows). */
   readonly capabilities: readonly string[];
+  /** ADR-0433 — the agent's setting; only `off` is written into the entry. */
+  readonly uploadIngest?: 'on' | 'off';
 }
 
 /** A template id derived from an agent slug: a lowercase letter first,
@@ -82,6 +86,7 @@ export function agentTemplateFromAgent(input: AgentTemplateExportInput): AgentTe
     name: present(i?.displayName) ?? input.name,
     ...Object.fromEntries(Object.entries(optional).filter(([, v]) => v !== undefined)),
     capabilities: [...input.capabilities],
+    ...(input.uploadIngest === 'off' ? { upload_ingest: 'off' } : {}),
   } as AgentTemplateManifest;
   const read = readAgentTemplates([entry], 'agent-template');
   if ('error' in read) throw new AgentTemplateExportError(input.slug, read.error);

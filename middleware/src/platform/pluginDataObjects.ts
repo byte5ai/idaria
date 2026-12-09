@@ -1,0 +1,177 @@
+/**
+ * #2574 (ADR 0425, D1 + S6) — object-store files behind plugin-owned kernel
+ * rows (`teams_attachments.storage_key`, ADR-0115).
+ *
+ * Keys are collected inside the purge's transaction, before the rows go.
+ * Only keys under the Teams attachment prefix are deleted, and none that a
+ * kernel row still points at (a dataset's source file, a generated-object
+ * record, an attachment scope binding). The files are deleted after the
+ * commit, best effort. Every key that stays is named in the second audit row
+ * (admin-only); logs carry counts only.
+ *
+ * The user purge (ADR 0426 D5) deletes single `teams_attachments` rows and
+ * uses the same rules through {@link referencedObjectKeys},
+ * {@link splitObjectKeys} and {@link deleteObjects}; it adds the remaining
+ * `teams_attachments` rows as a reference, because other people's rows stay.
+ */
+
+import type { PoolClient } from 'pg';
+
+import { OBJECT_KEY_COLUMNS, type PluginDataInventory } from './pluginDataInventory.js';
+import { SHARED_SCHEMA } from './pluginDataMigrationScan.js';
+import { quoteIdentifier as q } from './pluginMigrations.js';
+
+/** A kernel column whose value keeps an object alive. */
+export interface ObjectKeyReference {
+  readonly table: string;
+  readonly column: string;
+}
+
+/** Kernel rows that keep an object alive: deleting the file would break them. */
+export const OBJECT_KEY_REFERENCES: readonly ObjectKeyReference[] = Object.freeze([
+  { table: 'datasets', column: 'source_storage_key' },
+  { table: 'generated_objects', column: 'storage_key' },
+  { table: 'attachment_scope_bindings', column: 'storage_key' },
+]);
+
+export interface ObjectKeyPlan {
+  readonly toDelete: readonly string[];
+  /** Outside the attachment prefix, or still referenced by a kernel row. */
+  readonly skipped: readonly string[];
+}
+
+export interface ObjectDeleter {
+  delete?(key: string): Promise<void>;
+}
+
+export interface ObjectDeleteOutcome {
+  readonly deleted: number;
+  readonly failed: number;
+  /** Left in place because the kernel has no object store that deletes. */
+  readonly not_deleted: number;
+  /** Outside the attachment prefix, or still referenced by a kernel row. */
+  readonly skipped: number;
+}
+
+export interface ReferenceReadOptions {
+  /** Schema of the kernel tables; tests run in a schema of their own. */
+  readonly schema?: string;
+  /** Read in addition to {@link OBJECT_KEY_REFERENCES}. */
+  readonly extraReferences?: readonly ObjectKeyReference[];
+  /** Turns a failed read of one reference table into the caller's error. */
+  readonly wrapError?: (table: string, err: unknown) => Error;
+}
+
+/** Whether a key lies under the attachment prefix and climbs no directory. */
+function isUnderPrefix(key: string, keyPrefix: string): boolean {
+  const prefix = `${keyPrefix.replace(/\/+$/, '')}/`;
+  return key.startsWith(prefix) && !key.split('/').includes('..');
+}
+
+/** The keys among `keys` that a kernel row still references. */
+export async function referencedObjectKeys(
+  client: PoolClient,
+  keys: readonly string[],
+  opts: ReferenceReadOptions = {},
+): Promise<Set<string>> {
+  const referenced = new Set<string>();
+  if (keys.length === 0) return referenced;
+  const schema = opts.schema ?? SHARED_SCHEMA;
+  for (const ref of [...OBJECT_KEY_REFERENCES, ...(opts.extraReferences ?? [])]) {
+    try {
+      const present = await client.query<{ ok: boolean }>('SELECT to_regclass($1) IS NOT NULL AS ok', [
+        `${q(schema)}.${q(ref.table)}`,
+      ]);
+      if (present.rows[0]?.ok !== true) continue;
+      const res = await client.query<{ k: string }>(
+        `SELECT DISTINCT ${q(ref.column)}::text AS k FROM ${q(schema)}.${q(ref.table)} WHERE ${q(ref.column)}::text = ANY($1::text[])`,
+        [[...keys]],
+      );
+      for (const row of res.rows) referenced.add(row.k);
+    } catch (err) {
+      throw opts.wrapError ? opts.wrapError(ref.table, err) : err;
+    }
+  }
+  return referenced;
+}
+
+/**
+ * Split keys by the deletion rules: under the attachment prefix and not
+ * referenced → deleted; everything else → skipped (kept, named in the audit).
+ */
+export function splitObjectKeys(
+  keys: readonly string[],
+  keyPrefix: string,
+  referenced: ReadonlySet<string>,
+): ObjectKeyPlan {
+  const toDelete: string[] = [];
+  const skipped: string[] = [];
+  for (const key of keys) (isUnderPrefix(key, keyPrefix) && !referenced.has(key) ? toDelete : skipped).push(key);
+  return { toDelete, skipped };
+}
+
+/** Apply the rules to collected keys: read the references of the keys under
+ *  the prefix (only those can be deleted), then split. */
+export async function planObjectKeys(
+  client: PoolClient,
+  keys: readonly string[],
+  keyPrefix: string,
+  opts: ReferenceReadOptions = {},
+): Promise<ObjectKeyPlan> {
+  const underPrefix = keys.filter((k) => isUnderPrefix(k, keyPrefix));
+  return splitObjectKeys(keys, keyPrefix, await referencedObjectKeys(client, underPrefix, opts));
+}
+
+/** The keys of the plugin's kernel rows, split into deletable and kept. */
+export async function collectObjectKeys(
+  client: PoolClient,
+  inv: PluginDataInventory,
+  keyPrefix: string,
+): Promise<ObjectKeyPlan> {
+  const keys: string[] = [];
+  for (const table of inv.kernel_tables) {
+    const column = OBJECT_KEY_COLUMNS[table.name];
+    if (!column) continue;
+    const res = await client.query<{ k: string }>(
+      `SELECT ${q(column)} AS k FROM ${q(SHARED_SCHEMA)}.${q(table.name)} WHERE ${q(column)} IS NOT NULL`,
+    );
+    keys.push(...res.rows.map((r) => r.k));
+  }
+  return planObjectKeys(client, keys, keyPrefix);
+}
+
+/** Delete the files after the commit. Never throws; returns counts and the
+ *  keys that stay (for the audit row only). */
+export async function deleteObjects(
+  store: ObjectDeleter | undefined,
+  plan: ObjectKeyPlan,
+  log: (msg: string) => void,
+  logTag = '[plugin-data]',
+): Promise<{ outcome: ObjectDeleteOutcome; keysLeft: string[] }> {
+  const keysLeft = [...plan.skipped];
+  if (!store?.delete) {
+    if (plan.toDelete.length > 0) {
+      log(`${logTag} ${String(plan.toDelete.length)} object file(s) left in place: no attachment store that deletes`);
+    }
+    return {
+      outcome: { deleted: 0, failed: 0, not_deleted: plan.toDelete.length, skipped: plan.skipped.length },
+      keysLeft: [...keysLeft, ...plan.toDelete],
+    };
+  }
+  let deleted = 0;
+  let failed = 0;
+  let lastErrorName = '';
+  for (const key of plan.toDelete) {
+    try {
+      await store.delete(key);
+      deleted += 1;
+    } catch (err) {
+      failed += 1;
+      keysLeft.push(key);
+      // The name only: an object-store message can carry the key.
+      lastErrorName = err instanceof Error ? err.name : typeof err;
+    }
+  }
+  if (failed > 0) log(`${logTag} ${String(failed)} object file(s) could not be deleted (last error: ${lastErrorName})`);
+  return { outcome: { deleted, failed, not_deleted: 0, skipped: plan.skipped.length }, keysLeft };
+}

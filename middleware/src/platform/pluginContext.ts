@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
+import { readOnlyTurnContext, TURN_CONTEXT_SERVICE } from './readOnlyTurnContext.js';
 import { scopeOperatorAuthToPlugin } from '../auth/operatorAuthAccessor.js';
 
 import {
@@ -66,7 +67,7 @@ import {
   GraphServiceRefusedError,
 } from '@idaria/plugin-api';
 import type { Pool } from 'pg';
-import type { DomainTool } from '@idaria/orchestrator';
+import type { DiscretionPort, DomainTool } from '@idaria/orchestrator';
 import {
   MEMORY_TOOL_NAME,
   kernelTurnIdentity,
@@ -104,7 +105,9 @@ import { createLlmProviderFromNeutral } from './anthropicLlmProvider.js';
 import { pluginLlmUsageSource, recordPluginLlmUsage } from './pluginLlmUsage.js';
 import { shieldPluginLlmCall } from './pluginLlmPrivacy.js';
 import { builtinClassDefault } from './builtinLlmProviders.js';
-import type { NativeToolRegistry } from '@idaria/orchestrator';
+import { guardScopeLabelsAtTool, type NativeToolRegistry } from '@idaria/orchestrator';
+import { declaredRegistrationScope } from './accessScopeRegistration.js';
+import { accessScopesFacadeFor } from '../accessScopes/facade.js';
 import type { PluginRouteRegistry } from './pluginRouteRegistry.js';
 import type { NotificationRouter } from './notificationRouter.js';
 import type { UiRouteCatalog } from './uiRouteCatalog.js';
@@ -125,12 +128,17 @@ import {
   createPluginMemoryToolStore,
 } from './memoryAccessor.js';
 import { SCRATCH_DIR } from './paths.js';
+import { assertMayRegisterToolName } from './reservedKernelToolNames.js';
+import { warnSystemModuleTool } from './systemModuleTools.js';
 import {
   BOUNDED_GRAPH_SERVICE_NAMES,
   boundGraphService,
   entityWriteGuard,
   boundedTurnReads,
   holdsRawGraphServices,
+  labelledPluginMemory,
+  refusesLabelledReadsOutsideTurn,
+  type PluginMemoryLabels,
 } from './boundedGraphServices.js';
 import type { ServiceRegistry } from './serviceRegistry.js';
 import {
@@ -185,7 +193,8 @@ export {
   type ToolsAccessor,
   type UiRoutesAccessor,
 } from '@idaria/plugin-api';
-import { nativeToolResultText } from '@idaria/plugin-api';
+import { CONDUCTOR_ONLY_REFUSAL_CODE, nativeToolResultText, readConductorOnlyDeclarations } from '@idaria/plugin-api';
+import { logConductorOnlyRefusal } from '@idaria/orchestrator';
 import {
   ToolInvokePermissionError,
   createToolInvokeGate,
@@ -319,6 +328,15 @@ export function buildResolutionChain(
   return chain;
 }
 
+/**
+ * ADR 0430 — a copy of a tool's `nonPersonalFields`, frozen at
+ * registration: the plugin cannot change what the operator reviews after
+ * the tool is registered. Anything that is not an array declares nothing.
+ */
+function frozenDeclaration(fields: unknown): readonly string[] {
+  return Object.freeze(Array.isArray(fields) ? fields.filter((f): f is string => typeof f === 'string') : []);
+}
+
 export function createPluginContext(
   opts: CreatePluginContextOptions,
 ): PluginContext {
@@ -333,6 +351,12 @@ export function createPluginContext(
   // Mirror the manifestLoader's regex-valid fallback so PLUGIN_DOMAIN_REGEX
   // holds for every PluginContext we hand out.
   const catalogEntry = catalog.get(agentId);
+  // #2637 — how this plugin's memory files are labelled: the kernel's label
+  // store (bundled-only in the registry) and the outside-a-turn policy.
+  const memoryLabels = (): PluginMemoryLabels | undefined => {
+    const port = serviceRegistry.get<DiscretionPort>('discretion');
+    return port ? { port, refuseOutsideTurn: refusesLabelledReadsOutsideTurn(catalogEntry?.origin) } : undefined;
+  };
   let domain: string;
   if (catalogEntry?.plugin.domain) {
     domain = catalogEntry.plugin.domain;
@@ -436,6 +460,19 @@ export function createPluginContext(
         found !== undefined && catalogEntry?.plugin.kind === 'channel' && isInboundProcessingService(name)
           ? inboundProcessing(name, found, agentId)
           : found;
+      // ADR 0424 — only a channel opens a turn's outer scope; any other
+      // installed plugin reads the turn and never runs work in one it made.
+      // `kind` is the manifest's own statement (ADR-0411 trusts it); a bundled
+      // module is one by its origin, not by its id, so an upload that shadows
+      // a bundled id is judged as an upload.
+      if (
+        resolved !== undefined &&
+        name === TURN_CONTEXT_SERVICE &&
+        catalogEntry?.plugin.kind !== 'channel' &&
+        catalogEntry?.origin !== 'bundled'
+      ) {
+        return readOnlyTurnContext(resolved as object) as T;
+      }
       // Epic #470 C7 / G4 — a pool-shaped capability is BORROWED, not handed
       // over. Passing the raw `pg.Pool` would mean one `.end()` in one plugin
       // tears down the connection pool core writes user data through. Applied
@@ -453,6 +490,9 @@ export function createPluginContext(
       // outside a turn, no private memory tree. Only the providers and the
       // modules that implement the boundary hold the raw services.
       // A provider reading back its own registration holds the object anyway.
+      // #2637 — `memoryStore@1` files keep the turn's discretion labels; the
+      // kernel's label store comes from the registry, where only a bundled
+      // module may read or wrap it (`BUNDLED_ONLY_SERVICE_NAMES`).
       const holdsRaw = rawGraphServices || serviceRegistry.providedBy(agentId, name);
       return resolved !== undefined && !holdsRaw
         ? boundGraphService(
@@ -461,6 +501,7 @@ export function createPluginContext(
             agentId,
             extractEntitySystems(agentId, catalog),
             catalogEntry?.plugin.permissions_summary.memory_trees ?? [],
+            name === 'memoryStore' ? memoryLabels() : undefined,
           )
         : resolved;
     },
@@ -550,10 +591,15 @@ export function createPluginContext(
   // — the active Agent slug is resolved from the turn context at call time, so
   // the same plugin invoked under two Agents writes to two disjoint trees.
   // Plugins cannot see each other's — or another orchestrator's — memory.
-  const memoryStoreService = serviceRegistry.get<MemoryStore>(
+  // #2637 — what the plugin writes there keeps the turn's discretion labels,
+  // and what it reads adds them to the turn, as for `memoryStore@1`.
+  const rawMemoryStore = serviceRegistry.get<MemoryStore>(
     'memoryStore',
     serviceCaller,
   );
+  const memoryStoreService = rawMemoryStore
+    ? labelledPluginMemory(rawMemoryStore, agentId, memoryLabels())
+    : undefined;
   const memory: MemoryAccessor | undefined =
     memoryStoreService && memoryDeclared(agentId, catalog)
       ? createMemoryAccessor({
@@ -751,6 +797,12 @@ export function createPluginContext(
       ? createNetAccessor({ agentId, allowed: tcpTargets })
       : undefined;
 
+  // ADR 0424 — the access scopes the installed manifest declares, read once
+  // like the public paths above.
+  const declaredAccessScopeIds: readonly string[] = (
+    catalog.get(agentId)?.plugin.permissions_summary?.access_scopes ?? []
+  ).map((scope) => scope.id);
+
   // ADR-0393 — what `tools.invoke` may run. The manifest facts are read once,
   // from the catalogue entry of the INSTALLED plugin: a changed manifest
   // reaches a plugin only through a new activation, and nothing the plugin
@@ -763,16 +815,38 @@ export function createPluginContext(
     warn: (line) => console.warn(line),
   });
 
+  // #2511 (ADR-0393) — a kernel tool name is the kernel's, also while it is
+  // still free (the kernel registers its own tools only when the first agent
+  // is built). Only a bundled module registers one, by design (`memory`).
+  const bundled = catalogEntry?.origin === 'bundled';
+  // ADR-0423 — the capabilities this plugin's INSTALLED manifest declares
+  // `conductor_only`. Read before `activate()`; the plugin cannot switch it.
+  // An invalid declaration refuses the context, for every runtime (tool,
+  // channel, …): dropping it would drop a restriction.
+  const conductorOnlyDeclarations = readConductorOnlyDeclarations(catalogEntry?.manifest);
+  if (conductorOnlyDeclarations.errors.length > 0) {
+    throw new Error(
+      `plugin '${agentId}' cannot start — ${conductorOnlyDeclarations.errors.join('; ')} (ADR-0423)`,
+    );
+  }
+  const conductorOnlyIds: ReadonlySet<string> = new Set(conductorOnlyDeclarations.ids);
+  const conductorOnlyFlag = (name: string): { conductorOnly?: true } =>
+    conductorOnlyIds.has(name) ? { conductorOnly: true } : {};
+
   // Tools accessor: funnel plugin-contributed tool registrations into the
   // kernel's NativeToolRegistry. Plugin captures the returned dispose handle
   // and calls it from its AgentHandle.close() for symmetric hot-unregister.
   const tools: ToolsAccessor = {
     register(spec, handler, options) {
+      assertMayRegisterToolName(agentId, spec.name, bundled, 'register');
+      // ADR 0424 — a tool scope must be one the installed manifest declares;
+      // the registry stores the checking wrapper, never this handler itself.
+      const accessScope = declaredRegistrationScope(agentId, 'tool', spec.name, options?.accessScope, declaredAccessScopeIds);
       // OB-77 — domain priority: spec-level override (rare, plugins
       // contributing tools across domains) > manifest-level (`ctx.domain`).
       // Always defined here because `domain` is non-optional on PluginContext.
       const resolvedDomain = spec.domain ?? domain;
-      return opts.nativeToolRegistry.register(spec.name, {
+      const dispose = opts.nativeToolRegistry.register(spec.name, {
         spec,
         handler,
         domain: resolvedDomain,
@@ -800,6 +874,11 @@ export function createPluginContext(
         // Spec 2042 §5.10 — the tool's declared PII fields, handed to the
         // Privacy Shield with every interned result of this tool.
         ...(options?.piiFields !== undefined ? { piiFields: options.piiFields } : {}),
+        // ADR 0430 — columns the plugin declares not personal: shown on the
+        // field-classification page as a proposal, never applied by itself.
+        ...(options?.nonPersonalFields !== undefined
+          ? { nonPersonalFields: frozenDeclaration(options.nonPersonalFields) }
+          : {}),
         // #2338 / ADR-0299 — the effect decided at activation, for the
         // discretion integration egress (`Orchestrator.toolSystemOf`).
         ...(options?.sideEffects !== undefined ? { sideEffects: options.sideEffects } : {}),
@@ -808,7 +887,14 @@ export function createPluginContext(
         ...(options?.isAvailable !== undefined
           ? { isAvailable: options.isAvailable }
           : {}),
+        ...(accessScope !== undefined ? { accessScope } : {}),
+        // ADR-0423 — stamped from the manifest, on both registration calls.
+        ...conductorOnlyFlag(spec.name),
       });
+      // ADR 0413 — a system module's model-facing tool can be granted to no
+      // agent; name it once it is registered.
+      warnSystemModuleTool(catalogEntry?.plugin.kind, agentId, spec.name);
+      return dispose;
     },
     registerHandler(name, handler, options) {
       // Issue #474 (round 8) — thread the calling plugin's agentId through
@@ -819,6 +905,9 @@ export function createPluginContext(
       // -available. Kernel-internal callers never reach this shim (they
       // call `nativeToolRegistry.registerHandler()` directly without an
       // agentId), so this only ever attaches a real plugin's own id.
+      assertMayRegisterToolName(agentId, name, bundled, 'registerHandler');
+      // ADR 0424 — same rule as `register()` above.
+      const accessScope = declaredRegistrationScope(agentId, 'tool', name, options?.accessScope, declaredAccessScopeIds);
       return opts.nativeToolRegistry.registerHandler(name, {
         handler,
         agentId,
@@ -836,6 +925,11 @@ export function createPluginContext(
         // Spec 2042 §5.10 — the tool's declared PII fields, handed to the
         // Privacy Shield with every interned result of this tool.
         ...(options?.piiFields !== undefined ? { piiFields: options.piiFields } : {}),
+        // ADR 0430 — columns the plugin declares not personal: shown on the
+        // field-classification page as a proposal, never applied by itself.
+        ...(options?.nonPersonalFields !== undefined
+          ? { nonPersonalFields: frozenDeclaration(options.nonPersonalFields) }
+          : {}),
         // #2338 / ADR-0299 — the effect decided at activation, for the
         // discretion integration egress (`Orchestrator.toolSystemOf`).
         ...(options?.sideEffects !== undefined ? { sideEffects: options.sideEffects } : {}),
@@ -844,9 +938,26 @@ export function createPluginContext(
         ...(options?.isAvailable !== undefined
           ? { isAvailable: options.isAvailable }
           : {}),
+        ...(accessScope !== undefined ? { accessScope } : {}),
+        // ADR-0423 — stamped from the manifest, on both registration calls.
+        ...conductorOnlyFlag(name),
       });
     },
     async invoke(name, input, options) {
+      // ADR-0423 — a workflow step is never a `tools.invoke` target: ahead of
+      // the grant check, for the owning plugin too, inside an action step too.
+      if (isConductorOnlyTool(opts.nativeToolRegistry, name)) {
+        logConductorOnlyRefusal({
+          tool: name,
+          owner: opts.nativeToolRegistry.getAction?.(name)?.agentId,
+          route: 'tools_invoke',
+          caller: agentId,
+        });
+        throw new ToolInvokePermissionError(
+          `tools.invoke: plugin '${agentId}' may not invoke '${name}' — it runs only as a workflow action step`,
+          CONDUCTOR_ONLY_REFUSAL_CODE,
+        );
+      }
       // ADR-0393 — who may name an agent is decided before any tool is looked
       // at, `memory` included.
       toolInvokeGate.assertMayNameAgent(name, options?.agentId);
@@ -895,6 +1006,17 @@ export function createPluginContext(
             })
           : undefined;
       const via = toolInvokeGate.assertCovered(name, entry, options?.agentId, operatorKernelCapabilities);
+      // ADR 0424 §10 — a scope label in the running turn makes this call an
+      // egress like the model's own tool call: it passes only back into a tool
+      // of the declaring plugin registered with that same scope.
+      const scopeRefusal = entry.agentId
+        ? await guardScopeLabelsAtTool(serviceRegistry.get<DiscretionPort>('discretion'), name, {
+            system: entry.agentId,
+            effect: 'unknown',
+            ...(entry.accessScope !== undefined ? { scope: `scope:${entry.agentId}:${entry.accessScope}` } : {}),
+          })
+        : undefined;
+      if (scopeRefusal !== undefined) throw new ToolInvokePermissionError(scopeRefusal);
       const handler = entry.handler;
       // S3c — the caller gets the model-facing text of a structured result.
       // #2507 / ADR-0409 — the handler runs for the agent the decision ran it
@@ -942,6 +1064,9 @@ export function createPluginContext(
   // session; undeclared is not registerable at all.
   const routes: RoutesAccessor = {
     register(prefix, router, options) {
+      // ADR 0424 — a route scope must be one the installed manifest declares;
+      // the route registry then checks it per request, after authentication.
+      declaredRegistrationScope(agentId, 'route', prefix, options?.scope, declaredAccessScopeIds);
       const auth = options?.auth ?? 'session';
       const body = options?.body ?? 'json';
       if (auth !== 'session' || body === 'raw') {
@@ -1282,6 +1407,7 @@ export function createPluginContext(
         })
       : undefined;
 
+  const accessScopes = accessScopesFacadeFor(agentId);
   return {
     agentId,
     domain,
@@ -1310,6 +1436,9 @@ export function createPluginContext(
     ...(opts.operatorAuth
       ? { operatorAuth: scopeOperatorAuthToPlugin(opts.operatorAuth, agentId) }
       : {}),
+    // ADR 0424 — present iff this kernel enforces scopes and the plugin
+    // declares one: the one feature test.
+    ...(accessScopes ? { accessScopes } : {}),
     status,
     log,
   };
@@ -1534,6 +1663,8 @@ interface McpHostServerRow {
   readonly endpoint: string | null;
   readonly headers: Record<string, unknown>;
   readonly status: 'enabled' | 'disabled';
+  /** ADR-0418 — reserved for plugins with a granted tool list. */
+  readonly pluginOnly?: boolean;
 }
 
 interface McpHostServiceConfig {
@@ -1554,6 +1685,10 @@ interface McpHostService {
   ): Promise<string>;
   listServers(): Promise<readonly McpHostServerRow[]>;
   listGrantedServerIds(pluginId: string): Promise<readonly string[]>;
+  /** ADR-0418 — the tool list of the plugin's grant on the server; `null` for
+   *  a server-wide grant (or none). Absent on a host without tool lists, which
+   *  then refuses every `pluginOnly` server. */
+  grantedToolsFor?(pluginId: string, serverId: string): Promise<readonly string[] | null>;
 }
 
 /**
@@ -1594,7 +1729,9 @@ export function createPluginMcpAccessor(
     }
     return service;
   };
-  const resolveGranted = async (serverId: string): Promise<McpHostServiceConfig> => {
+  const resolveGranted = async (
+    serverId: string,
+  ): Promise<{ cfg: McpHostServiceConfig; tools: ReadonlySet<string> | null }> => {
     const service = host();
     const granted = await service.listGrantedServerIds(pluginId);
     if (!granted.includes(serverId)) {
@@ -1606,22 +1743,36 @@ export function createPluginMcpAccessor(
     if (!row || row.status === 'disabled') {
       throw new Error(`MCP server "${serverId}" is not available (missing or disabled)`);
     }
-    return mcpHostRowToConfig(row);
+    // ADR-0418 — a grant with a tool list admits exactly those tools. A
+    // server-wide grant (null) still opens an open server, never a reserved one.
+    const list = service.grantedToolsFor ? await service.grantedToolsFor(pluginId, serverId) : null;
+    if (row.pluginOnly === true && (list === null || list.length === 0)) {
+      throw new Error(
+        `MCP server "${serverId}" is reserved for plugins with a granted tool list; plugin "${pluginId}" holds none`,
+      );
+    }
+    return { cfg: mcpHostRowToConfig(row), tools: list === null ? null : new Set(list) };
   };
   return {
     async listServers(): Promise<readonly string[]> {
       return host().listGrantedServerIds(pluginId);
     },
     async listTools(serverId: string): Promise<readonly McpAccessorToolDescriptor[]> {
-      const cfg = await resolveGranted(serverId);
-      return host().listTools(cfg);
+      const { cfg, tools } = await resolveGranted(serverId);
+      const all = await host().listTools(cfg);
+      return tools === null ? all : all.filter((t) => tools.has(t.name));
     },
     async callTool(
       serverId: string,
       toolName: string,
       args: Record<string, unknown>,
     ): Promise<string> {
-      const cfg = await resolveGranted(serverId);
+      const { cfg, tools } = await resolveGranted(serverId);
+      if (tools !== null && !tools.has(toolName)) {
+        // Fail closed: a tool the operator did not list is not callable, even
+        // when the server would offer it.
+        throw new Error(`MCP tool "${toolName}" is not on the tool list granted to plugin "${pluginId}"`);
+      }
       const current = turnContext.current();
       // #2507 / ADR-0409 — whose token and which agent: what the kernel
       // established for the work in progress, never the plugin's scope.
@@ -2450,4 +2601,12 @@ function createScratchAccessor(agentId: string): ScratchDirAccessor {
       return dir;
     },
   };
+}
+
+/**
+ * ADR-0423 — is `name` a `conductor_only` tool? Asked of the kernel's registry;
+ * a registry without the question (a test double) has none.
+ */
+function isConductorOnlyTool(registry: Partial<Pick<NativeToolRegistry, 'isConductorOnly'>>, name: string): boolean {
+  return typeof registry.isConductorOnly === 'function' && registry.isConductorOnly(name);
 }

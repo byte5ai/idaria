@@ -9,9 +9,51 @@
     "entryStepId": { "type": "string", "minLength": 1 },
     "steps": { "type": "array", "items": { "$ref": "#/$defs/step" } },
     "transitions": { "type": "array", "items": { "$ref": "#/$defs/transition" } },
-    "triggers": { "type": "array", "items": { "$ref": "#/$defs/trigger" } }
+    "triggers": { "type": "array", "items": { "$ref": "#/$defs/trigger" } },
+    "phases": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/phase" } },
+    "retention": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "personalDataDays": { "type": "integer", "minimum": 1, "maximum": 365 }
+      }
+    }
   },
   "$defs": {
+    "displayLabel": {
+      "oneOf": [
+        { "type": "string", "minLength": 1, "maxLength": 120 },
+        {
+          "type": "object",
+          "required": ["en"],
+          "maxProperties": 20,
+          "propertyNames": { "maxLength": 16 },
+          "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 120 }
+        }
+      ]
+    },
+    "displayDescription": {
+      "oneOf": [
+        { "type": "string", "minLength": 1, "maxLength": 500 },
+        {
+          "type": "object",
+          "required": ["en"],
+          "maxProperties": 20,
+          "propertyNames": { "maxLength": 16 },
+          "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 500 }
+        }
+      ]
+    },
+    "phase": {
+      "type": "object",
+      "required": ["id", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "label": { "$ref": "#/$defs/displayLabel" },
+        "description": { "$ref": "#/$defs/displayDescription" }
+      }
+    },
     "step": {
       "type": "object",
       "required": ["id", "kind"],
@@ -38,7 +80,10 @@
         "position": {
           "type": "object",
           "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
-        }
+        },
+        "label": { "$ref": "#/$defs/displayLabel" },
+        "description": { "$ref": "#/$defs/displayDescription" },
+        "phase": { "type": "string", "minLength": 1, "maxLength": 64 }
       }
     },
     "say": {
@@ -70,7 +115,8 @@
         "deadline": { "type": ["string", "null"] },
         "quorum": { "enum": ["any", "all"] },
         "responseSchema": { "type": "object" },
-        "strictApproval": { "type": "boolean" }
+        "strictApproval": { "type": "boolean" },
+        "notifyOnOpen": { "type": "boolean" }
       }
     },
     "transition": {
@@ -81,11 +127,13 @@
         "id": { "type": "string", "minLength": 1 },
         "source": { "type": "string", "minLength": 1 },
         "target": { "type": "string", "minLength": 1 },
-        "guard": { "$ref": "#/$defs/predicate" }
+        "guard": { "$ref": "#/$defs/predicate" },
+        "label": { "$ref": "#/$defs/displayLabel" }
       }
     },
     "trigger": {
       "type": "object",
+      "$comment": "ADR 0435: kinds 'channel' and 'agent' are deprecated. They stay readable in stored graphs, never start a run, and validate refuses them in a new version (unsupported_trigger_kind).",
       "required": ["id", "kind"],
       "additionalProperties": false,
       "properties": {
@@ -93,7 +141,11 @@
         "kind": { "enum": ["manual", "cron", "channel", "agent", "webhook", "workflow", "event"] },
         "eventId": { "type": "string" },
         "filter": { "$ref": "#/$defs/predicate" },
-        "cron": { "type": "string" }
+        "cron": { "type": "string" },
+        "timezone": { "type": "string" },
+        "sourceWorkflows": { "type": "array", "items": { "type": "string" } },
+        "outcomes": { "type": "array", "items": { "type": "string" } },
+        "pass": { "type": "object", "additionalProperties": { "type": "string" } }
       }
     },
     "predicate": {

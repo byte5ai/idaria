@@ -16,6 +16,7 @@ import { readersOf, unionLabels, type DiscretionLabel, type LabelSet } from '../
 import type { DiscretionPort } from '../../packages/harness-orchestrator/src/discretion/port.js';
 import { createDiscretionTurnState } from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
 import { guardIntegrationEgress } from '../../packages/harness-orchestrator/src/discretion/toolFlow.js';
+import { DiscretionStore } from '../../src/discretion/discretionStore.js';
 
 const hrRecord: DiscretionLabel = { kind: 'source', system: '@idaria/odoo-hr', restricted: true };
 const otherRoom: DiscretionLabel = { kind: 'context', key: 'teams:dm-ab', readers: readersOf(['a', 'b']) };
@@ -75,5 +76,21 @@ describe('declared tool effects at the integration egress (criterion 17)', () =>
       );
     assert.ok(await run('@idaria/crm'), 'a declared write in the plugin: checked against every label');
     assert.ok(await run('@idaria/wiki'), 'nothing declared: like a write');
+  });
+});
+
+describe('ADR-0431: which plugin counts as writing for a consulted member', () => {
+  const declared: Record<string, Record<string, 'read' | 'write' | 'none'>> = {
+    '@idaria/crm': { crm_read: 'read', crm_confirm: 'write' },
+    '@idaria/wiki': { wiki_read: 'read', wiki_status: 'none' },
+    '@idaria/empty': {},
+  };
+  const store = new DiscretionStore(() => undefined, () => undefined, (system) => declared[system]);
+
+  it('only a declared write counts; read and none, an empty declaration and a plugin not in the catalog do not', () => {
+    assert.equal(store.pluginMayWrite('@idaria/crm'), true);
+    assert.equal(store.pluginMayWrite('@idaria/wiki'), false);
+    assert.equal(store.pluginMayWrite('@idaria/empty'), false);
+    assert.equal(store.pluginMayWrite('@idaria/unknown'), false);
   });
 });

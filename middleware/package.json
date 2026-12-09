@@ -20,7 +20,8 @@
   ],
   "scripts": {
     "preinstall": "node scripts/check-node-version.mjs",
-    "build": "npm run build -w @idaria/sandbox && npm run build -w @idaria/publish && npm run build -w @idaria/plugin-api && npm run build -w @idaria/llm-provider-api && npm run build -w @idaria/llm-provider && npm run build -w @idaria/llm-adapter-anthropic && npm run build -w @idaria/llm-adapter-openai && npm run build -w @idaria/llm-adapter-openai-responses && npm run build -w @idaria/conductor-core && npm run build -w @idaria/plugin-ui-helpers && npm run build -w @idaria/api-key-auth && npm run build -w @idaria/channel-sdk && npm run build -w @idaria/diagrams && npm run build -w @idaria/memory && npm run build -w @idaria/memory-postgres && npm run build -w @idaria/embeddings && npm run build -w @idaria/embedding-adapter-openai && npm run build -w @idaria/embedding-adapter-local && npm run build -w @idaria/transcription-adapter-openai && npm run build -w @idaria/knowledge-graph-inmemory && npm run build -w @idaria/knowledge-graph-neon && npm run build -w @idaria/usage-telemetry && npm run build -w @idaria/orchestrator-extras && npm run build -w @idaria/verifier && npm run build -w @idaria/plugin-privacy-guard && npm run build -w @idaria/fast-path && npm run build -w @idaria/orchestrator && npm run build -w @idaria/channel-api && npm run build -w @idaria/plugin-office && npm run build -w @idaria/plugin-web-search && npm run build -w @idaria/plugin-discussion && npm run build -w @idaria/plugin-quality-guard && npm run build -w @idaria/agent-seo-analyst && npm run build -w @idaria/agent-reference-maximum && npm run build -w @idaria/plugin-plan-runner && tsc && node scripts/copy-build-assets.mjs",
+    "build": "node scripts/heavy-run.mjs npm run build:unlocked",
+    "build:unlocked": "npm run build -w @idaria/sandbox && npm run build -w @idaria/publish && npm run build -w @idaria/plugin-api && npm run build -w @idaria/llm-provider-api && npm run build -w @idaria/llm-provider && npm run build -w @idaria/llm-adapter-anthropic && npm run build -w @idaria/llm-adapter-openai && npm run build -w @idaria/llm-adapter-openai-responses && npm run build -w @idaria/conductor-core && npm run build -w @idaria/plugin-ui-helpers && npm run build -w @idaria/api-key-auth && npm run build -w @idaria/channel-sdk && npm run build -w @idaria/diagrams && npm run build -w @idaria/memory && npm run build -w @idaria/memory-postgres && npm run build -w @idaria/embeddings && npm run build -w @idaria/embedding-adapter-openai && npm run build -w @idaria/embedding-adapter-local && npm run build -w @idaria/transcription-adapter-openai && npm run build -w @idaria/knowledge-graph-inmemory && npm run build -w @idaria/knowledge-graph-neon && npm run build -w @idaria/usage-telemetry && npm run build -w @idaria/orchestrator-extras && npm run build -w @idaria/verifier && npm run build -w @idaria/plugin-privacy-guard && npm run build -w @idaria/fast-path && npm run build -w @idaria/orchestrator && npm run build -w @idaria/channel-api && npm run build -w @idaria/plugin-office && npm run build -w @idaria/plugin-web-search && npm run build -w @idaria/plugin-discussion && npm run build -w @idaria/plugin-quality-guard && npm run build -w @idaria/agent-seo-analyst && npm run build -w @idaria/agent-reference-maximum && npm run build -w @idaria/plugin-plan-runner && tsc && node scripts/copy-build-assets.mjs",
     "start": "node dist/index.js",
     "manifest:i18n:check": "node --import tsx scripts/check-manifest-i18n.ts",
     "plugin-ui:css": "node scripts/build-plugin-ui-css.mjs",
@@ -42,10 +43,11 @@
     "eval:adversarial": "node --import tsx test/adversarial/adversarialSuite.eval.ts",
     "setup:tigris-lifecycle": "tsx scripts/setup-tigris-lifecycle.ts",
     "pretest": "node scripts/check-node-version.mjs",
-    "test": "node --import tsx --test --test-timeout=120000 --test-concurrency=4 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/testFileDurations.reporter.mjs --test-reporter-destination=test-file-durations.json 'test/**/*.test.ts' 'packages/plugin-api/test/**/*.test.ts'",
+    "test": "node scripts/heavy-run.mjs node --import tsx --test --test-timeout=120000 --test-concurrency=4 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/testFileDurations.reporter.mjs --test-reporter-destination=test-file-durations.json 'test/**/*.test.ts' 'packages/plugin-api/test/**/*.test.ts'",
+    "test:file": "node scripts/heavy-run.mjs --no-lock node --import tsx --test --test-timeout=120000 --test-concurrency=4",
     "test:filetimes": "node scripts/check-test-file-durations.mjs",
     "test:pg:names": "node scripts/check-pg-test-names.mjs",
-    "test:pg": "node --import tsx --test --test-timeout=120000 --test-concurrency=1 --test-reporter=spec 'test/**/*.pg.test.ts'",
+    "test:pg": "node scripts/heavy-run.mjs node --import tsx --test --test-timeout=120000 --test-concurrency=1 --test-reporter=spec 'test/**/*.pg.test.ts'",
     "test:updater": "node --test 'sidecars/updater/test/*.test.mjs'"
   },
   "engines": {
@@ -118,6 +120,7 @@
     "postcss": "8.5.34",
     "sharp": "^0.35.5",
     "tar": "^8.0.5",
+    "unzipper": "^0.12.5",
     "@azure/identity": {
       "@azure/msal-node": "7.1.2"
     }

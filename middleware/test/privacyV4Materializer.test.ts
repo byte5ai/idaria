@@ -24,7 +24,7 @@ import {
 
 const HR_LEAVE = [
   { employee: 'Marvin Vomberg', days: 24 },
-  { employee: 'Anna Rüsche', days: 30 },
+  { employee: 'Matthias Bärwald', days: 30 },
   { employee: 'Thomas Görres', days: 18 },
 ];
 
@@ -52,7 +52,7 @@ describe('Materializer — formats', () => {
     assert.equal(rowCount, 3);
     assert.ok(text.includes('| employee | days |'));
     assert.ok(text.includes('Marvin Vomberg'));
-    assert.ok(text.includes('Anna Rüsche'));
+    assert.ok(text.includes('Matthias Bärwald'));
   });
 
   it('renders a list', () => {
@@ -133,8 +133,8 @@ describe('Materializer — end-to-end data path', () => {
       columns: cols('employee', 'days'),
       format: 'table',
     });
-    // Real, complete names in correct rank order — Anna (30) before Marvin (24).
-    assert.ok(text.indexOf('Anna Rüsche') < text.indexOf('Marvin Vomberg'));
+    // Real, complete names in correct rank order — Matthias (30) before Marvin (24).
+    assert.ok(text.indexOf('Matthias Bärwald') < text.indexOf('Marvin Vomberg'));
     assert.ok(!text.includes('Thomas Görres'), 'top_n=2 dropped the 3rd row');
   });
 });
@@ -181,7 +181,7 @@ describe('Materializer — maskedValues', () => {
     // safe-cleartext — only the names are reported as masked.
     assert.deepEqual(
       [...maskedValues].sort(),
-      ['Anna Rüsche', 'Marvin Vomberg', 'Thomas Görres'],
+      ['Marvin Vomberg', 'Matthias Bärwald', 'Thomas Görres'],
     );
   });
 
@@ -317,8 +317,8 @@ describe('Materializer — display polish', () => {
       rankColumn: 'Rang',
     });
     assert.ok(text.includes('| Rang | Mitarbeiter |'));
-    // First data row is rank 1 — Anna Rüsche (30 days, the max).
-    assert.ok(text.split('\n')[2]?.startsWith('| 1 | Anna Rüsche'));
+    // First data row is rank 1 — Matthias Bärwald (30 days, the max).
+    assert.ok(text.split('\n')[2]?.startsWith('| 1 | Matthias Bärwald'));
   });
 });
 

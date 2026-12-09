@@ -41,7 +41,9 @@ CREATE TABLE IF NOT EXISTS attachment_scope_bindings (
   scope_kind  TEXT        NOT NULL,
   scope_ref   TEXT        NOT NULL,
   bound_at    TIMESTAMPTZ NOT NULL DEFAULT now()
-);`;
+);
+-- ADR-0433 (migration 0143).
+ALTER TABLE attachment_scope_bindings ADD COLUMN IF NOT EXISTS withheld_from_models BOOLEAN NOT NULL DEFAULT FALSE;`;
 
 describe('#575 PostgresAttachmentBindingStore', { skip: !pgAvailable }, () => {
   let pool: Pool;
@@ -52,6 +54,8 @@ describe('#575 PostgresAttachmentBindingStore', { skip: !pgAvailable }, () => {
   before(async () => {
     pool = new Pool({ connectionString: PG_URL, max: 4 });
     await pool.query(SCHEMA);
+    // ADR-0415 — the store writes the upload facts of migration 0148.
+    await pool.query(readFileSync(new URL('../migrations/0148_turn_uploads.sql', import.meta.url), 'utf8'));
     store = new PostgresAttachmentBindingStore(pool);
   });
 

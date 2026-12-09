@@ -144,6 +144,9 @@ interface AgentMem {
   agentToAgent?: 'off' | 'on';
   /** #1033 — optional like the real row; absent models a pre-0059 agent. */
   modelPolicy?: Record<string, unknown>;
+  /** ADR-0428 — optional like the real row; absent models a pre-0145 agent. */
+  autoMemory?: boolean;
+  uploadIngest?: 'on' | 'off';
   /** #2055 — optional like the real row; absent = available to nobody. */
   availableToEveryone?: boolean;
   availableChannels?: string[] | null;
@@ -299,6 +302,8 @@ class FakeConfigStore {
       contextMemory: 'off' | 'enforce' | 'enforce-strict' | 'members';
       agentToAgent: 'off' | 'on';
       modelPolicy: Record<string, unknown>;
+      autoMemory: boolean;
+      uploadIngest: 'on' | 'off';
     }>,
   ): Promise<AgentMem> {
     const row = this.agents.get(id);
@@ -784,6 +789,8 @@ describe('createOperatorAgentsRouter', () => {
   let chatDirectory: Array<{ channelType: string; key: string; label: string; members?: string[] }> | undefined;
   let chatRosters: Record<string, ConversationRoster | undefined> | undefined;
   let rosterRequests: { channelType: string; id: string; asChannelKey?: string }[] = [];
+  /** ADR-0420 — what removing a deleted agent from direct-message grants does. */
+  let directMessageGrantRemoval: (slug: string) => Promise<string[]> = () => Promise.resolve([]);
 
   before(async () => {
     store = new FakeConfigStore();
@@ -809,6 +816,7 @@ describe('createOperatorAgentsRouter', () => {
         onTeamChanged: () => {
           couplingCalls.push('team changed');
         },
+        removeAgentFromDirectMessageGrants: (slug: string) => directMessageGrantRemoval(slug),
         onOperatorTeamsInstall: (agentId: string, targetId: string, operator: string) => {
           notes += 1;
           couplingCalls.push(`install note:${agentId}:${targetId}:${operator}`);
@@ -1123,6 +1131,8 @@ describe('createOperatorAgentsRouter', () => {
       await store.createAgent({ slug: 'public', name: 'Public' });
       const cases: Array<{ path: string; body: Record<string, unknown> }> = [
         { path: 'fast-lane', body: { enabled: false } },
+        { path: 'auto-memory', body: { enabled: false } },
+        { path: 'upload-ingest', body: { upload_ingest: 'off' } },
         { path: 'context-memory', body: { mode: 'members' } },
         { path: 'plugins', body: { plugins: [] } },
         { path: 'bindings', body: { bindings: [] } },
@@ -1146,6 +1156,55 @@ describe('createOperatorAgentsRouter', () => {
       assert.equal(all.revisions['bindings'], 1);
       assert.equal(all.revisions['availability'], 1);
       assert.equal(all.revisions['model_policy'], 0);
+    });
+
+    it('ADR-0428: the automatic memory switch reads as the runtime does and writes the column', async () => {
+      const created = await store.createAgent({ slug: 'public', name: 'Public' });
+      const read = async (): Promise<{ enabled: boolean; revision: number }> =>
+        (await (await fetch(`${baseUrl}/public/auto-memory`)).json()) as { enabled: boolean; revision: number };
+      // A row without the column (pre-0145) is not readable: shown as off,
+      // exactly as the kernel gate treats it.
+      assert.equal((await read()).enabled, false);
+      store.agents.set(created.id, { ...created, autoMemory: true });
+      assert.deepEqual(await read(), { slug: 'public', enabled: true, revision: 0 } as never);
+      const put = (body: unknown): Promise<Response> =>
+        fetch(`${baseUrl}/public/auto-memory`, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      const off = await put({ enabled: false });
+      assert.equal(off.status, 200);
+      assert.deepEqual(await off.json(), { ok: true, enabled: false, revision: 1 });
+      assert.equal((await store.getAgentBySlug('public'))?.autoMemory, false);
+      assert.equal((await read()).enabled, false);
+      // Strict body: no other field rides along, and the value is a boolean.
+      assert.equal((await put({ enabled: 'false' })).status, 400);
+      assert.equal((await put({ enabled: true, mode: 'x' })).status, 400);
+      assert.equal((await fetch(`${baseUrl}/nobody/auto-memory`)).status, 404);
+    });
+
+    it('ADR-0433: the upload ingest setting reads as a turn does and writes the column', async () => {
+      const created = await store.createAgent({ slug: 'public', name: 'Public' });
+      const read = async (): Promise<{ upload_ingest: string; revision: number }> =>
+        (await (await fetch(`${baseUrl}/public/upload-ingest`)).json()) as { upload_ingest: string; revision: number };
+      // A row without the column is not readable: shown as off, as a turn reads it.
+      assert.equal((await read()).upload_ingest, 'off');
+      store.agents.set(created.id, { ...created, uploadIngest: 'on' });
+      assert.deepEqual(await read(), { slug: 'public', upload_ingest: 'on', revision: 0 } as never);
+      const put = (body: unknown): Promise<Response> =>
+        fetch(`${baseUrl}/public/upload-ingest`, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      const off = await put({ upload_ingest: 'off' });
+      assert.equal(off.status, 200);
+      assert.deepEqual(await off.json(), { ok: true, upload_ingest: 'off', revision: 1 });
+      assert.equal((await store.getAgentBySlug('public'))?.uploadIngest, 'off');
+      assert.equal((await put({ upload_ingest: 'maybe' })).status, 400);
+      assert.equal((await put({ upload_ingest: 'on', extra: 1 })).status, 400);
+      assert.equal((await fetch(`${baseUrl}/nobody/upload-ingest`)).status, 404);
     });
 
     it('ADR-0384: the list names the lead and the members of every agent; deleting an agent ends its teams', async () => {
@@ -1725,6 +1784,31 @@ describe('createOperatorAgentsRouter', () => {
     const res = await fetch(`${baseUrl}/public`, { method: 'DELETE' });
     assert.equal(res.status, 200);
     assert.equal(await store.getAgentBySlug('public'), undefined);
+  });
+
+  it('ADR-0420: DELETE /:slug removes the agent from direct-message grants first, and deletes nothing when that fails', async () => {
+    const removed: string[] = [];
+    directMessageGrantRemoval = (slug) => {
+      removed.push(slug);
+      return Promise.reject(new Error('database down'));
+    };
+    try {
+      await store.createAgent({ slug: 'belegbert', name: 'Belegbert' });
+      const refused = await fetch(`${baseUrl}/belegbert`, { method: 'DELETE' });
+      assert.equal(refused.status, 503);
+      assert.equal(((await refused.json()) as { error: string }).error, 'direct_message_grants_cleanup_failed');
+      assert.ok(await store.getAgentBySlug('belegbert'), 'fail closed: the agent stays');
+      directMessageGrantRemoval = (slug) => {
+        removed.push(slug);
+        return Promise.resolve(['@acme/pleo']);
+      };
+      const done = await fetch(`${baseUrl}/belegbert`, { method: 'DELETE' });
+      assert.equal(done.status, 200);
+      assert.equal(await store.getAgentBySlug('belegbert'), undefined);
+      assert.deepEqual(removed, ['belegbert', 'belegbert']);
+    } finally {
+      directMessageGrantRemoval = () => Promise.resolve([]);
+    }
   });
 
   it('#2055: PATCH /:slug may DISABLE the instance default agent (no fallback_protected)', async () => {

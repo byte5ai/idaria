@@ -110,6 +110,9 @@ export interface ChatProactiveMarker {
    */
   droppedAttachments?: number;
   droppedInteractive?: string;
+  /** ADR 0424 §10 — the delivery carries data of an access scope: it is not
+   *  given to later turns as conversation context (ADR-0279). */
+  accessScoped?: true;
 }
 
 /**
@@ -720,6 +723,8 @@ export class ChatSessionStore {
       routineName?: string;
       droppedAttachments?: number;
       droppedInteractive?: string;
+      /** ADR 0424 — see `ChatProactiveMarker.accessScoped`. */
+      accessScoped?: boolean;
       /** #1775 — the run's Privacy Shield receipt, when the shield acted. */
       privacyReceipt?: PrivacyReceipt;
     },
@@ -738,6 +743,7 @@ export class ChatSessionStore {
         ...(message.droppedInteractive !== undefined
           ? { droppedInteractive: message.droppedInteractive }
           : {}),
+        ...(message.accessScoped === true ? { accessScoped: true as const } : {}),
       };
       const appended: ChatMessage = {
         id: `proactive-${message.routineId ?? 'reminder'}-${String(message.deliveredAt)}`,

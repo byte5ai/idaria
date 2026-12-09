@@ -64,6 +64,7 @@ import {
   type ConversationContextLookup,
 } from './conversationContextAgent.js';
 import { wrapChatAgentWithFastPath, type FastPathTriagePort } from './fastPathAgent.js';
+import { uploadIngestDecider, wrapChatAgentWithUploadIngest } from './uploadIngest.js';
 import type { Microsoft365Accessor } from './microsoft365-shim.js';
 import type { NativeToolRegistry } from './nativeToolRegistry.js';
 import type { ModelRoutingConfig } from './modelRouter.js';
@@ -132,8 +133,10 @@ import { AnswerDetailsMemory, withAnswerDetailsNote, withAnswerDetailsRecall } f
 import { maskRestoredValues, withIdentityGuard } from './identityGuard/guardedChatAgent.js';
 import { createLlmIdentityJudge } from './identityGuard/llmJudge.js';
 import { assembleAgentIdentity, identityPreamble } from './agentIdentityLayers.js';
+import { asRemembered, autoMemoryGate, type AutoMemoryReader } from './autoMemoryGate.js';
 import { AgentAnswerEmitter } from './management/answerEmitter.js';
 import { withSpeaker } from './management/speakingChatAgent.js';
+import type { StatedUpload } from './attachmentBinding.js';
 
 /** A guard check slower than this is logged even when it passes (trace). */
 const IDENTITY_GUARD_SLOW_MS = 1_500;
@@ -464,6 +467,18 @@ export interface OrchestratorDeps {
   readonly contextRetriever?: ContextRetriever;
   readonly sessionBriefing?: SessionBriefingService;
   readonly factExtractor?: FactExtractor;
+  /**
+   * #2582 / ADR-0428 — live read of `agents.auto_memory` by slug, asked before
+   * every fact extraction and auto-promotion of an agent. Absent (no agent
+   * registry: no Postgres) → no automatic memory for any agent (fail closed).
+   */
+  readonly readAutoMemory?: AutoMemoryReader;
+  /**
+   * ADR-0433 — live read of `agents.upload_ingest` by slug, asked when a
+   * turn's message arrives. Absent (no agent registry: no Postgres) → `on`
+   * for every agent (no setting, today's behaviour); a failing read → `off`.
+   */
+  readonly readUploadIngest?: (slug: string) => Promise<'on' | 'off' | undefined>;
   readonly excerptExtractor?: PalaiaExcerptExtractor;
   /** #1815 / ADR-0194 — a fixed client or a per-call resolver. */
   readonly embeddingClient?: EmbeddingClientSource;
@@ -684,6 +699,9 @@ export function buildOrchestratorForAgent(
     inner: transcriptStore,
   });
   const chatSessionStore = new ChatSessionStore(transcriptStore);
+  // #2582 / ADR-0428 — the agent's automatic memory switch, read live before
+  // every automatic memory write of this agent (fail closed).
+  const rememberTurns = autoMemoryGate(deps.readAutoMemory, config.agentId);
   const sessionLogger = new SessionLogger(
     transcriptStore,
     deps.knowledgeGraph,
@@ -775,7 +793,9 @@ export function buildOrchestratorForAgent(
           checkPlan: dataPlanGuard,
           // Criterion 33 — and every summary, new or cached, before release.
           checkSummary: summaryGuard,
-          logSession: (entry) => sessionLogger.log(entry),
+          // ADR-0428 — a fast-lane answer is a turn like any other: with the
+          // agent's automatic memory off it is kept tail-only.
+          logSession: async (entry) => sessionLogger.log(await asRemembered(rememberTurns, entry)),
           privacyGuarded: () => deps.privacyGuard() !== undefined,
           log: (m) => console.log(m),
         });
@@ -858,9 +878,13 @@ export function buildOrchestratorForAgent(
   // turn for the model gateway.
   // Criterion 29 — one record per conversation of this agent's last answer.
   const answerDetails = new AnswerDetailsMemory();
+  // ADR-0433 — the turn decides `upload_ingest` once, when its message
+  // arrives, outside everything that reads the message (fast lane, verifier,
+  // identity guard, the runtime).
+  const decideUploadIngest = uploadIngestDecider(deps.readUploadIngest, config.agentId);
   const finalize = (agent: ChatAgent): ChatAgent =>
     withAgentTurnExecution(
-      withSpeaker(
+      wrapChatAgentWithUploadIngest(withSpeaker(
         // Criterion 29 — outside the guard: only what the user received is
         // recalled when they ask "how do you know?".
         withAnswerDetailsRecall(
@@ -872,7 +896,7 @@ export function buildOrchestratorForAgent(
         ),
         agentSpeaker,
         emitter,
-      ),
+      ), decideUploadIngest),
       config.agentId,
     );
 
@@ -1029,6 +1053,8 @@ export function buildOrchestratorForAgent(
   // Agent's DB-defined sub-agent tools once the registry exists.
   const orchestrator = new Orchestrator({
     agentId: config.agentId,
+    // #2582 / ADR-0428 — the operator's per-agent switch, read live.
+    memoryExtractionAllowed: rememberTurns,
     // Spec 2042 §6 criterion 1 — every run trace names the agent that answers.
     traceAgentId: agentSpeaker.agentId,
     // Never masked by the privacy shield in this agent's own turn; read per
@@ -1198,6 +1224,8 @@ export function buildOrchestratorForAgent(
         : {}),
       // #1598 — and the per-Agent plugin assignment, for the same reason.
       isToolGranted: (name, agentId, scope) => orchestrator.isToolGranted(name, agentId, scope),
+      // ADR 0424 §10 — a scope label in the turn makes every tool call an egress.
+      scopeLabelEgress: (name, input) => orchestrator.guardScopeLabelsAtTool(name, input),
       // A channel turn's routine has to name this Agent, see `initRoutines`.
       agentSlug: config.agentId,
       // #1763 — a templated routine run captures raw tool results here too:
@@ -1251,8 +1279,8 @@ export function buildOrchestratorForAgent(
           discretionTurnFields: (input) => orchestrator.cliDiscretionTurnFields(input),
           ...(deps.attachmentReader?.bindToCurrentConversation
             ? {
-                bindStatedUpload: (key: string) =>
-                  deps.attachmentReader!.bindToCurrentConversation!(key),
+                bindStatedUpload: (key: string, stated?: StatedUpload) =>
+                  deps.attachmentReader!.bindToCurrentConversation!(key, stated),
               }
             : {}),
           guardAnswer: (answer, input) => orchestrator.guardCliAnswer(answer, input),

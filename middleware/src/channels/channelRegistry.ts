@@ -1,8 +1,16 @@
 import { createPluginContext } from '../platform/pluginContext.js';
+import {
+  assertConductorOnlyAccepted,
+  recordConductorOnlyAccepted,
+  UpdateConfirmationRequiredError,
+} from '../plugins/conductorOnlyAcceptance.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import { pruneUndeclaredDirectMessageGrant, type DirectMessageGrantStore } from './operatorDirectSend/grantStore.js';
 import { pruneUndeclaredKernelCapabilityGrants } from '../platform/pluginKernelCapabilityGrants.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import { readSqlGrant, runDeclaredSqlBoot } from '../plugins/pluginSqlBoot.js';
+import { knownPluginIds, recordPersonDataDeclarations } from '../platform/pluginPersonData.js';
+import type { PersonDataDeclarationStore } from '../platform/personDataDeclarationStore.js';
 import { ChannelTypeClaims, scopeCoreApiToChannel } from './scopedCoreApi.js';
 import { eventEmitIds } from '../platform/eventCatalogRegistry.js';
 import type { EventCatalogRegistry } from '../platform/eventCatalogRegistry.js';
@@ -92,10 +100,14 @@ export interface ChannelRegistryDeps {
    * ungranted and no migration runs.
    */
   sqlGrantStore?: PluginSqlGrantStore;
+  /** ADR 0426 — where a channel's person-data declaration is stored. */
+  personDataDeclarationStore?: PersonDataDeclarationStore;
   /** ADR-0407 — operator grants of kernel capabilities without an agent:
    *  handed to the plugin's context (read per call) and cleaned up at
    *  activation for capabilities the installed manifest no longer declares. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** ADR-0420 — narrowed to the declaration at activation. */
+  directMessageGrantStore?: DirectMessageGrantStore;
   /** The installed package root of a channel, where its migrations live. */
   packagePathOf?: (agentId: string) => string | undefined;
   coreApi: CoreApi;
@@ -156,11 +168,17 @@ export class DefaultChannelRegistry implements ChannelRegistry {
         // first try), exactly as the tool runtime's boot loop does it.
         // The operator-triggered seams flip immediately instead.
         try {
-          await this.deps.installedRegistry.markActivationFailed(
-            entry.id,
-            describeActivationFailure(err),
-            entry.unresolved_requires,
-          );
+          // ADR-0423 — waiting for the operator is no transient failure:
+          // blocked at once, as in the tool runtime.
+          if (err instanceof UpdateConfirmationRequiredError) {
+            await this.deps.installedRegistry.markActivationBlocked(entry.id, describeActivationFailure(err));
+          } else {
+            await this.deps.installedRegistry.markActivationFailed(
+              entry.id,
+              describeActivationFailure(err),
+              entry.unresolved_requires,
+            );
+          }
         } catch (regErr) {
           console.error(
             `[channels] registry markActivationFailed FAILED for ${entry.id}:`,
@@ -178,6 +196,10 @@ export class DefaultChannelRegistry implements ChannelRegistry {
     if (!catalogEntry || catalogEntry.plugin.kind !== 'channel') {
       throw new Error(`channel not in catalog: ${agentId}`);
     }
+
+    // ADR-0423 — a dropped `conductor_only` flag waits for the operator, as
+    // in the tool runtime (before the resolver imports the package: no plugin code runs).
+    assertConductorOnlyAccepted(this.deps.installedRegistry, agentId, catalogEntry.plugin);
 
     // Phase 5B: resolver may be sync (FixedChannelPluginResolver) or async
     // (DynamicChannelPluginResolver — dynamic-imports dist/plugin.js).
@@ -216,6 +238,14 @@ export class DefaultChannelRegistry implements ChannelRegistry {
       log: (m) => console.log(m),
       tag: 'channels',
     });
+    // ADR-0420 — likewise for the direct-message grant.
+    await pruneUndeclaredDirectMessageGrant({
+      pluginId: agentId,
+      declaredChannels: this.deps.catalog.get(agentId)?.plugin.permissions_summary.direct_messages?.channels,
+      store: this.deps.directMessageGrantStore,
+      log: (m) => console.log(m),
+      tag: '[channels]',
+    });
     const ctx = createPluginContext({
       agentId,
       ...(this.deps.kernelCapabilityGrantStore
@@ -253,6 +283,20 @@ export class DefaultChannelRegistry implements ChannelRegistry {
         tag: 'channels',
       });
     }
+    // ADR 0426 — the person-data declaration, as in the tool runtime.
+    await recordPersonDataDeclarations({
+      agentId,
+      plugin: catalogEntry.plugin,
+      store: this.deps.personDataDeclarationStore,
+      log: (m) => console.log(m),
+      tag: 'channels',
+      knownPluginIds: () =>
+        knownPluginIds({
+          catalog: this.deps.catalog,
+          ...(this.deps.sqlGrantStore ? { sqlGrants: this.deps.sqlGrantStore } : {}),
+          ...(this.deps.personDataDeclarationStore ? { declarations: this.deps.personDataDeclarationStore } : {}),
+        }),
+    });
     const handle = await impl.activate(ctx, coreApi);
     // S3-G — claim the declared public paths AFTER activate(), exactly like the
     // tool runtime; without the claim a granted `auth:'custom'` route is never
@@ -298,6 +342,7 @@ export class DefaultChannelRegistry implements ChannelRegistry {
     // — a registry write must not undo an activation that already happened.
     try {
       await recordActivationSuccess(this.deps.installedRegistry, agentId);
+      await recordConductorOnlyAccepted(this.deps.installedRegistry, agentId, catalogEntry.plugin);
     } catch (err) {
       console.error(
         `[channels] registry markActivationSucceeded FAILED for ${agentId}:`,
@@ -362,6 +407,15 @@ export class DefaultChannelRegistry implements ChannelRegistry {
    */
   channelTypesOf(channelId: string): readonly string[] {
     return this.channelTypeClaims.typesOf(channelId);
+  }
+
+  /**
+   * #2552 — whether `channelId` holds `channelType`, claiming it when nobody
+   * does (ADR-0302: first claim wins). For a kernel service a channel plugin
+   * uses under a channel type, as registering a provider claims one.
+   */
+  claimChannelType(channelId: string, channelType: string): boolean {
+    return this.channelTypeClaims.claim(channelId, channelType);
   }
 
   isActive(agentId: string): boolean {

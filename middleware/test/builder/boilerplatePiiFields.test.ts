@@ -54,3 +54,44 @@ describe('Builder boilerplate registerTools — piiFields', () => {
     });
   }
 });
+
+describe('Builder boilerplate registerTools — access scopes (ADR 0424)', () => {
+  for (const [kind, register] of [
+    ['tool', registerToolToolkit],
+    ['integration', registerIntegrationToolkit],
+  ] as const) {
+    it(`${kind}: a tool with an access scope registers with it where the host enforces scopes`, () => {
+      const { ctx, registered } = fakeCtx();
+      const withScopes = { ...ctx, accessScopes: {}, log: () => undefined };
+      register(withScopes as never, toolkit() as never, { list_people: 'people.list' });
+      assert.deepEqual(registered, [
+        { name: 'list_people', options: { piiFields: PII, accessScope: 'people.list' } },
+        { name: 'count_rows', options: undefined },
+      ]);
+    });
+
+    it(`${kind}: a tool with an access scope is not registered on a host without ctx.accessScopes`, () => {
+      const { ctx, registered } = fakeCtx();
+      const logs: string[] = [];
+      register({ ...ctx, log: (line: string) => void logs.push(line) } as never, toolkit() as never, { list_people: 'people.list' });
+      assert.deepEqual(registered, [{ name: 'count_rows', options: undefined }]);
+      assert.ok(logs.some((l) => l.includes('list_people') && l.includes('not registered')));
+    });
+  }
+});
+
+describe('Builder boilerplate registerTools — a scope for an unknown tool (ADR 0424)', () => {
+  for (const [kind, register] of [
+    ['tool', registerToolToolkit],
+    ['integration', registerIntegrationToolkit],
+  ] as const) {
+    it(`${kind}: refuses the activation instead of running a tool unscoped`, () => {
+      const { ctx, registered } = fakeCtx();
+      assert.throws(
+        () => register({ ...ctx, accessScopes: {}, log: () => undefined } as never, toolkit() as never, { list_persons: 'people.list' }),
+        /list_persons/,
+      );
+      assert.deepEqual(registered, []);
+    });
+  }
+});

@@ -10,9 +10,12 @@ import type {
   ValidationWarning,
   WorkflowGraph,
 } from './types.js';
+import { responseSchemaProblem } from './responseSchema.js';
 import { validateGraphShape } from './schema.js';
 import { isTemplateExpression } from './runTokens.js';
 import { unguardedHappyTransitions } from './transitions.js';
+import { displayErrors } from './display.js';
+import { triggerKindErrors } from './workflowTrigger.js';
 
 function unique(xs: string[]): string[] {
   return [...new Set(xs)];
@@ -193,6 +196,16 @@ export function validate(graph: WorkflowGraph, knownRefs?: KnownRefs): Validatio
     if (s.kind === 'human' && s.human && s.human.deadline != null && s.fallbackTransitionId === undefined) {
       errors.push({ code: 'deadline_without_fallback', message: `human step '${s.id}' has a deadline but no fallbackTransitionId`, nodeIds: [s.id] });
     }
+    if (s.kind === 'human' && s.human?.responseSchema !== undefined) {
+      const problem = responseSchemaProblem(s.human.responseSchema);
+      if (problem !== undefined) {
+        errors.push({
+          code: 'human_response_schema_invalid',
+          message: `human step '${s.id}': responseSchema is not a valid JSON Schema (${problem})`,
+          nodeIds: [s.id],
+        });
+      }
+    }
     if (s.kind === 'human' && s.human) {
       for (const field of ['deadline', 'reminderInterval'] as const) {
         const duration = s.human[field];
@@ -324,6 +337,36 @@ export function validate(graph: WorkflowGraph, knownRefs?: KnownRefs): Validatio
     }
   }
 
+  // 5a. ADR 0435 — `channel` and `agent` never started a run and are refused in a new
+  //     version; a `workflow` trigger's own fields are checked, and kept off other kinds.
+  for (const tr of graph.triggers ?? []) {
+    errors.push(...triggerKindErrors(tr, knownRefs?.workflowSlugs));
+  }
+
+  // 5b. cron zones (ADR 0250). Schedules are stored per expression, so one expression
+  //     cannot carry two zones.
+  const zoneByCron = new Map<string, string>();
+  for (const tr of graph.triggers ?? []) {
+    // A workflow trigger's time zone is reported by 5a (invalid_workflow_trigger).
+    if (tr.timezone === undefined || tr.kind === 'workflow') continue;
+    if (tr.kind !== 'cron') {
+      errors.push({ code: 'invalid_cron_timezone', message: `${tr.kind} trigger '${tr.id}' carries a time zone, which only a cron trigger can use`, nodeIds: [tr.id] });
+      continue;
+    }
+    const zone = canonicalTimeZone(tr.timezone);
+    if (zone === undefined) {
+      errors.push({ code: 'invalid_cron_timezone', message: `trigger '${tr.id}' has unknown time zone '${tr.timezone}' (expected an IANA name such as 'Europe/Berlin' or 'UTC')`, nodeIds: [tr.id] });
+      continue;
+    }
+    if (!tr.cron) continue;
+    const cron = tr.cron.trim();
+    const seen = zoneByCron.get(cron);
+    if (seen !== undefined && seen !== zone) {
+      errors.push({ code: 'conflicting_cron_timezone', message: `trigger '${tr.id}' repeats cron '${cron}' with another time zone ('${seen}' and '${zone}')`, nodeIds: [tr.id] });
+    }
+    zoneByCron.set(cron, zone);
+  }
+
   // 6. reachability (only meaningful when entry resolves)
   if (stepIds.has(graph.entryStepId)) {
     const reachable = computeReachable(graph.entryStepId, transitions, stepIds);
@@ -340,9 +383,28 @@ export function validate(graph: WorkflowGraph, knownRefs?: KnownRefs): Validatio
     errors.push({ code: 'unguarded_cycle', message: `unguarded cycle: ${cycle.join(' -> ')}`, nodeIds: unique(cycle) });
   }
 
+  // 8. ADR 0417 — display metadata stays coherent (the engine never reads it).
+  errors.push(...displayErrors(graph));
+
   return {
     ok: errors.length === 0,
     errors,
     ...(warnings.length > 0 ? { warnings } : {}),
   };
+}
+
+/**
+ * The canonical IANA name of `timeZone`, or undefined for an unknown name, a UTC offset
+ * ('+01:00') or an abbreviation ('EST', 'CET'). Only `Area/City`, `Etc/*` and `UTC` pass.
+ *
+ * Deliberately not `isValidTimeZone` from the kernel's `scheduler/zonedCron.ts`: this
+ * package is pure and imports nothing from the kernel (ADR 0131).
+ */
+export function canonicalTimeZone(timeZone: string): string | undefined {
+  if (!timeZone.includes('/') && timeZone.toUpperCase() !== 'UTC') return undefined;
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone;
+  } catch {
+    return undefined;
+  }
 }

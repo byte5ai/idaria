@@ -49,7 +49,6 @@ function runRow(overrides: Record<string, unknown> = {}): Record<string, unknown
     context: {},
     trigger_kind: 'manual',
     trigger_source: null,
-    is_dry_run: false,
     started_at: new Date('2026-11-01T10:00:00.000Z'),
     ended_at: null,
     cancel_requested_by: null,
@@ -146,7 +145,7 @@ function waitingRun(overrides: Partial<ConductorRunListEntry> = {}): ConductorRu
     context: {},
     triggerKind: 'manual',
     triggerSource: null,
-    isDryRun: false,
+   
     startedAt: new Date('2026-11-01T10:00:00.000Z'),
     endedAt: null,
     cancelRequestedBy: null,

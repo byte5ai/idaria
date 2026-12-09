@@ -71,6 +71,19 @@ export function isInternalIp(ip: string): boolean {
 }
 
 /**
+ * ADR-0415 — `true` when `rawUrl` names an internal host by its literal host
+ * (sync, no DNS) or does not parse. For checks on redirect targets of a
+ * fetch whose first URL a channel handed over.
+ */
+export function urlNamesInternalHost(rawUrl: string): boolean {
+  try {
+    return isInternalHost(new URL(rawUrl).hostname);
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Assert a URL is safe to fetch server-side: https, non-internal literal host,
  * and (via DNS) non-internal resolved addresses. Throws SsrfBlockedError
  * otherwise. Callers must ALSO pass `redirect: 'error'` to their fetch so a

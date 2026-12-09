@@ -25,6 +25,7 @@ import {
   mcpToolNameFromRef,
   type AgentGraphStore,
   AGENT_TO_AGENT_MODES,
+  UPLOAD_INGEST_VALUES,
   archetypeOmits,
   assertArchetypeAllows,
   FACILITATOR_ARCHETYPE,
@@ -320,6 +321,12 @@ const ContextMemorySchema = z.object({
 // context-memory, for the same reason: a peer-talk switch must not ride along
 // on an unrelated rename.
 const FastLaneSchema = z.object({ enabled: z.boolean() }).strict();
+
+// #2582 / ADR-0428 — the automatic memory switch, same shape as the fast lane.
+const AutoMemorySchema = z.object({ enabled: z.boolean() }).strict();
+
+// ADR-0433 — may the agent's model read files people send.
+const UploadIngestSchema = z.object({ upload_ingest: z.enum(UPLOAD_INGEST_VALUES) }).strict();
 
 const AgentToAgentSchema = z.object({
   mode: z.enum(AGENT_TO_AGENT_MODES),
@@ -1958,6 +1965,9 @@ export interface OperatorAgentsRouterOptions {
    * Absent (minimal mounts, unit tests) = neither happens.
    */
   readonly slugState?: AgentSlugState;
+  /** ADR-0420 — a deleted agent leaves every direct-message grant that names
+   *  it; returns the plugin ids whose grant changed. Absent = nothing to do. */
+  readonly removeAgentFromDirectMessageGrants?: (agentSlug: string) => Promise<string[]>;
   /** The admin audit; absent = no database for it, the change is logged only. */
   readonly recordAudit?: (entry: AuditEntryInput) => Promise<void>;
   /** A tombstone younger than this needs a typed confirmation to be purged. Default 30. */
@@ -3172,6 +3182,40 @@ export function createOperatorAgentsRouter(
       // every list and from routing. The hard delete is `POST
       // /deleted/:id/purge`.
       const actor = auditActorFromRequest(req);
+      // ADR-0420 — first, and fail closed: no direct-message grant may keep
+      // naming the agent (a later agent under the same slug would inherit
+      // it). When that cannot be done, nothing is deleted.
+      if (options.removeAgentFromDirectMessageGrants) {
+        let changed: string[];
+        try {
+          changed = await options.removeAgentFromDirectMessageGrants(existing.slug);
+        } catch (err) {
+          const cause = err instanceof Error ? err.message : String(err);
+          console.error(`[operator-agents] could not remove '${existing.slug}' from direct-message grants:`, cause);
+          await recordAudit({
+            actor,
+            action: 'agent.delete',
+            target: `agent:${existing.id}`,
+            before: { slug: existing.slug },
+            after: { refused: 'direct_message_grants_cleanup_failed' },
+          });
+          res.status(503).json({
+            error: 'direct_message_grants_cleanup_failed',
+            slug: existing.slug,
+            message: `could not remove "${existing.slug}" from the direct-message grants; nothing was deleted, try again`,
+          });
+          return;
+        }
+        if (changed.length > 0) {
+          await recordAudit({
+            actor,
+            action: 'plugin.grants_change',
+            target: `agent:${existing.id}`,
+            before: { direct_messages_agent: existing.slug, plugins: changed },
+            after: { direct_messages_agent: null },
+          });
+        }
+      }
       // ADR-0386 — while its bots are still known: the rooms it led a team
       // into, or came along into, end, and the bots the kernel brought go.
       try {
@@ -3439,6 +3483,121 @@ export function createOperatorAgentsRouter(
       await live.registry.reload();
       if (previous !== body.enabled) {
         console.warn(`[security-audit] fast_lane ${String(previous)} -> ${String(body.enabled)} for agent ${agent.slug}`);
+      }
+      res.json({ ok: true, enabled: body.enabled, revision });
+    } catch (err) {
+      badRequest(res, err);
+    }
+  });
+
+  // ── upload ingest (ADR-0433) ──────────────────────────────────────────
+  // `off`: no model request of the agent's turns carries the content, name,
+  // key or link of a file a person sent; plugins still read it through
+  // `turnUploads@1`. A turn reads the value when its message arrives, so the
+  // next turn already goes by it; no registry reload is needed.
+  router.get('/:slug/upload-ingest', async (req: Request, res: Response) => {
+    const live = svc();
+    if (!live) return unavailable(res);
+    try {
+      const slug = slugParam(req, res);
+      if (!slug) return;
+      const agent = await live.store.getAgentBySlug(slug);
+      if (!agent) {
+        res.status(404).json({ error: 'not_found' });
+        return;
+      }
+      res.json({
+        slug: agent.slug,
+        // As a turn reads it: anything but an explicit 'on' is off.
+        upload_ingest: agent.uploadIngest === 'on' ? 'on' : 'off',
+        revision: await revisionOf(live.store, agent.id, 'upload_ingest'),
+      });
+    } catch (err) {
+      badRequest(res, err);
+    }
+  });
+
+  router.put('/:slug/upload-ingest', async (req: Request, res: Response) => {
+    const live = svc();
+    if (!live) return unavailable(res);
+    try {
+      const { expected, rest } = splitExpectedRevision(req.body);
+      const body = UploadIngestSchema.parse(rest);
+      const slug = slugParam(req, res);
+      if (!slug) return;
+      const agent = await live.store.getAgentBySlug(slug);
+      if (!agent) {
+        res.status(404).json({ error: 'not_found' });
+        return;
+      }
+      const previous = agent.uploadIngest === 'on' ? 'on' : 'off';
+      const revision = await claimRevision(live.store, agent.id, 'upload_ingest', expected);
+      await live.store.updateAgent(agent.id, { uploadIngest: body.upload_ingest });
+      if (previous !== body.upload_ingest) {
+        await auditAgent(
+          req,
+          agent.slug,
+          'agent.upload_ingest_change',
+          { upload_ingest: previous },
+          { upload_ingest: body.upload_ingest },
+        );
+        // Whether files reach a model is a privacy decision an incident review wants to find.
+        console.warn(`[security-audit] upload_ingest ${previous} -> ${body.upload_ingest} for agent ${agent.slug}`);
+      }
+      res.json({ ok: true, upload_ingest: body.upload_ingest, revision });
+    } catch (err) {
+      badRequest(res, err);
+    }
+  });
+
+  // ── automatic memory (#2582, ADR-0428) ───────────────────────────────
+  // Fact extraction and auto-promotion write what a turn said — including
+  // what a tool returned — into long-term memory. The operator switches them
+  // per agent. The kernel reads the column live before every extraction, so
+  // no registry reload is needed: the next extraction already sees the value.
+  router.get('/:slug/auto-memory', async (req: Request, res: Response) => {
+    const live = svc();
+    if (!live) return unavailable(res);
+    try {
+      const slug = slugParam(req, res);
+      if (!slug) return;
+      const agent = await live.store.getAgentBySlug(slug);
+      if (!agent) {
+        res.status(404).json({ error: 'not_found' });
+        return;
+      }
+      res.json({
+        slug: agent.slug,
+        // As the runtime reads it: anything but an explicit true is off.
+        enabled: agent.autoMemory === true,
+        revision: await revisionOf(live.store, agent.id, 'auto_memory'),
+      });
+    } catch (err) {
+      badRequest(res, err);
+    }
+  });
+
+  router.put('/:slug/auto-memory', async (req: Request, res: Response) => {
+    const live = svc();
+    if (!live) return unavailable(res);
+    try {
+      const { expected, rest } = splitExpectedRevision(req.body);
+      const body = AutoMemorySchema.parse(rest);
+      const slug = slugParam(req, res);
+      if (!slug) return;
+      const agent = await live.store.getAgentBySlug(slug);
+      if (!agent) {
+        res.status(404).json({ error: 'not_found' });
+        return;
+      }
+      const previous = agent.autoMemory === true;
+      const revision = await claimRevision(live.store, agent.id, 'auto_memory', expected);
+      await live.store.updateAgent(agent.id, { autoMemory: body.enabled });
+      if (previous !== body.enabled) {
+        await auditAgent(req, agent.slug, 'agent.auto_memory_change', { enabled: previous }, { enabled: body.enabled });
+        // What an agent may keep is a privacy decision an incident review
+        // wants to find — same audit prefix as context_memory.
+        console.warn(`[security-audit] auto_memory ${String(previous)} -> ${String(body.enabled)} for agent ${agent.slug}`);
       }
       res.json({ ok: true, enabled: body.enabled, revision });
     } catch (err) {
@@ -3823,6 +3982,9 @@ export function createOperatorAgentsRouter(
         archetype: archetypeOf(agent),
         identity,
         capabilities,
+        // ADR-0433 — the setting as a turn reads it (anything but an
+        // explicit 'on' is off); only `off` goes into the entry.
+        uploadIngest: agent.uploadIngest === 'on' ? 'on' : 'off',
       });
       if (format === 'yaml') {
         res.setHeader('content-type', 'application/yaml; charset=utf-8');

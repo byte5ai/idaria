@@ -4,9 +4,14 @@
  * that decide reach or ownership read the agent turn's identity, not the
  * turn scope; a test that stands in for a turn has to open both, as the
  * orchestrator does.
+ *
+ * #2551 — a graph read boundary in `scope` (`graphReadScope.value`) is also
+ * recorded on the agent turn, as the orchestrator's memory binding does:
+ * the boundary readers ask the kernel's record, not the scope.
  */
 import {
   openAgentTurn,
+  publishAgentTurnGraphRead,
   turnContext,
   turnIdentityOf,
   type AgentTurnGrants,
@@ -27,5 +32,17 @@ export function inKernelAgentTurn<T>(
 ): Promise<T> {
   const identity = scope.agentSlug ? turnIdentityOf(scope.agentSlug, scope, scope.userId) : undefined;
   const turn = openAgentTurn(grants, identity);
-  return turn.run(() => turnContext.run(scope, fn));
+  const boundary = scope.graphReadScope?.value;
+  return turn.run(() => {
+    if (boundary !== undefined) {
+      publishAgentTurnGraphRead(grants, {
+        boundary,
+        shielded: scope.privacyHandle !== undefined,
+        ...(scope.privacyHandle !== undefined ? { privacyHandle: scope.privacyHandle } : {}),
+        turnId: scope.turnId,
+        ...(scope.sessionScope !== undefined ? { sessionScope: scope.sessionScope } : {}),
+      });
+    }
+    return turnContext.run(scope, fn);
+  });
 }

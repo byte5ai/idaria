@@ -37,6 +37,8 @@ export type AuditAction =
   | 'conductor.template_submitted'
   | 'conductor.template_approved'
   | 'conductor.template_rejected'
+  // ADR 0419 — an operator marked a workflow incident as seen.
+  | 'conductor.incident_acknowledged'
   // #330 C2a — plugin-driven conversation bind/unbind: a binding decides
   // which Agent answers a group, so the auto-bind lifecycle belongs in the
   // same trail as the role batons.
@@ -51,6 +53,10 @@ export type AuditAction =
   | 'agent.model_policy_change'
   | 'agent.identity_change'
   | 'agent.fast_lane_change'
+  // ADR-0428 — the per-agent automatic memory switch.
+  | 'agent.auto_memory_change'
+  // ADR-0433 — may the agent's model read files people send.
+  | 'agent.upload_ingest_change'
   | 'agent.area_change'
   // ADR-0384 — a team member added or removed (once per agent of the edge).
   | 'agent.team_change'
@@ -72,6 +78,8 @@ export type AuditAction =
   | 'provider.assignment_change'
   | 'plugin.config_change'
   | 'plugin.secret_change'
+  // ADR-0423 — an operator confirmed that a version no longer runs tools only as workflow steps.
+  | 'plugin.conductor_only_removed'
   // #330 round 4 — the operator terminated a live facilitation from the admin
   // lens. The lens is gone (#2067); the action stays for the rows it wrote.
   | 'conductor.facilitation_terminate'
@@ -202,6 +210,13 @@ export type AuditAction =
   | 'agent.channel_identity.set'
   | 'agent.channel_identity.delete'
   | 'plugin.uninstall'
+  // #2574 (ADR 0425) — an operator deleted what an uninstalled plugin left
+  // (tables, archetype schema and roles, rows of its kernel tables, memory
+  // trees, object files). Two rows, `target` `plugin:<id>`: the first in the
+  // purge's own transaction (`before` the inventory: names and counts, never
+  // row data), so a purge that cannot be recorded deletes nothing; the second
+  // after the commit with the outcome of memory and object deletion.
+  | 'plugin.data_purge'
   // #1510/#1508 — a plugin's Privacy Shield setting (`_privacy_mode`,
   // `_privacy_bypass_scopes`) changed. A switch to `bypass` sends that
   // plugin's raw results to the LLM, so who flipped it belongs in the trail.
@@ -219,6 +234,12 @@ export type AuditAction =
   // (`privacy-field:<tool>:<scope>/<path>`), `after` only the number of
   // values shown. Never a value.
   | 'privacy.field_preview'
+  // ADR 0430 — an admin released a field the classifier rates personal
+  // with an explicit override (`POST /:id/decision`, `override: true`).
+  // `before` carries the shown status and the reason codes it overrode,
+  // `after` the decision, basis `operator_override` and the setting.
+  // Never a field value.
+  | 'privacy.field_override'
   // Field classification auto-approval — the recompute (actor
   // `system:auto-classifier`, `systemAuditActor`) wrote one field's scoped
   // `non_personal_fields` entry itself (`field_auto_approve`, `after`:
@@ -259,6 +280,13 @@ export type AuditAction =
   | 'mcp_server.verdict_ack'
   | 'mcp_server.agent_grant_change'
   | 'mcp_server.plugin_grant_change'
+  // ADR-0418 — a server was reserved for plugins with a tool list, or opened
+  // again. `before`/`after` carry the flag.
+  | 'mcp_server.plugin_only_change'
+  // ADR-0418 — the wizard's test route called one of a catalog entry's reading
+  // test tools. `after` carries the tool name and the typed status, never the
+  // arguments or the result.
+  | 'mcp_server.catalog_test'
   | 'mcp_server.skill_binding_change'
   | 'mcp_server.oauth_connect'
   | 'mcp_server.oauth_client_change'
@@ -314,7 +342,17 @@ export type AuditAction =
   | 'agent.context_memory_change'
   // #2066 — per-agent settings of the agent's archetype (a facilitator's
   // default methods and reminder policy).
-  | 'agent.archetype_settings_change';
+  | 'agent.archetype_settings_change'
+  // ADR 0424 — access scopes. `grant`/`revoke`: an operator bound or unbound
+  // one scope of one plugin to one person or group (`target` `plugin:<id>`,
+  // plugin, scope and principal in `before`/`after`). `admin_use`: an
+  // administrator's access rested on their status alone, one row per account,
+  // scope and UTC day. `unattended_use`: a scoped tool ran in a turn no
+  // person started, written before the tool runs (`system:access-scope`).
+  | 'access_scope.grant'
+  | 'access_scope.revoke'
+  | 'access_scope.admin_use'
+  | 'access_scope.unattended_use';
 
 /**
  * #1329 — the actions a PLUGIN may write via

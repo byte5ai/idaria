@@ -1,8 +1,14 @@
 import {
   assertArchetypeAllows,
+  outsideAgentTurn,
+  runWithCallAudience,
   runWithLiveTurnOrigin,
+  type CallAudience,
+  today,
+  turnContext,
   type LiveTurnOrigin,
   type OrchestratorRegistry,
+  type ReaderIdentity,
 } from '@idaria/orchestrator';
 import {
   addressedBotKey,
@@ -13,9 +19,17 @@ import {
 import type { SemanticAnswer } from '@idaria/channel-sdk';
 import type { JsonObject, JsonValue, Step } from '@idaria/conductor-core';
 
+import { openConductorAction } from './actionScope.js';
 import { renderActionInput, renderAgentPrompt, renderAgentRef } from './runInterpolation.js';
 import type { ConductorSayOutcome, ConductorSayService } from './sayService.js';
-import type { StepEffects, StepExecution, StepMeta } from './stepEffects.js';
+import type { ActionInvocationOutput, StepEffects, StepExecution, StepMeta } from './stepEffects.js';
+import type { WorkflowTriggerOrigin } from './workflowTriggerSource.js';
+import {
+  parseWorkflowActionResult,
+  summaryCounts,
+  WORKFLOW_ACTION_RESULT_KIND,
+  type StoredActionResult,
+} from './typedActionResult.js';
 import { WEBHOOK_POST_ACTION_ID, WEBHOOK_POST_DEFAULT_POSTCONDITION } from './webhookPostAction.js';
 import { DISCUSSION_AUTHORIZATION } from './discussionService.js';
 
@@ -24,6 +38,30 @@ export class StepTimeoutError extends Error {
   constructor(label: string, ms: number) {
     super(`${label} exceeded the ${ms}ms step timeout`);
     this.name = 'StepTimeoutError';
+  }
+}
+
+/**
+ * ADR 0419 — the host cannot run this action at all (no id, no invoker wired,
+ * nothing registered under the id). A configuration fault, not a failure of the
+ * service the action talks to; classified as `action_refused` by name.
+ */
+export class ActionUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ActionUnavailableError';
+  }
+}
+
+/**
+ * ADR 0417 — an action that declares `output_schema` returned no valid typed
+ * result. Classified as `action_result_invalid` by name (`actionRunError`,
+ * ADR 0419): the step takes its fallback when it has one, else the run fails.
+ */
+export class ActionResultInvalidError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ActionResultInvalidError';
   }
 }
 
@@ -61,13 +99,30 @@ export interface RealStepEffectsDeps {
    *  Absent: only provisioned bots can start an agent step. */
   defaultChannelBotKey?: DefaultChannelBotKey;
   /** invoke a deterministic-action / connector tool by id (a plugin-registered tool). */
-  invokeAction?: (toolId: string, input: unknown) => Promise<string | undefined>;
+  invokeAction?: (toolId: string, input: unknown) => Promise<ActionInvocationOutput | undefined>;
+  /** ADR-0423 — the plugin whose manifest declares an action id (the action scope carries it). */
+  declaringPluginOf?: (toolId: string) => string | undefined;
+  /** ADR 0417 — the result schema an action's capability declares (`output_schema`),
+   *  `undefined` when it declares none. Absent: no action has a typed result. */
+  actionOutputSchema?: (toolId: string) => string | undefined;
   /** Per-step hard budget in ms. MUST be < the resume worker's staleMs (default 900_000). 0 disables. */
   stepTimeoutMs?: number;
   /** Publishes a `say` step's answer into the run's bound conversation. Absent
    *  (no database / no channel plugin) = agent dialogue degrades to silent
    *  turns: the run still works, nothing reaches the chat. */
   say?: ConductorSayService;
+  /**
+   * ADR 0424 §8 — the people of a channel conversation, enumerated again at
+   * every call (`undefined` when they cannot be read in full). A run a
+   * person's channel message set off is for them.
+   */
+  conversationReaders?: (channelType: string, conversationId: string) => Promise<readonly ReaderIdentity[] | undefined>;
+  /**
+   * ADR 0424 §10 — whether scoped tools may run in workflow steps. Off until
+   * a run's state and step outputs carry discretion labels; the audiences
+   * below are what a step gets once it is on.
+   */
+  scopedToolsInWorkflows?: boolean;
   log?: (msg: string) => void;
 }
 
@@ -91,6 +146,42 @@ export class RealStepEffects implements StepEffects {
 
   constructor(private readonly deps: RealStepEffectsDeps) {
     this.stepTimeoutMs = deps.stepTimeoutMs ?? DEFAULT_STEP_TIMEOUT_MS;
+  }
+
+  /**
+   * ADR 0424 §8/§9 — whom a step's tool calls are for. A run a person's
+   * channel message set off is for the readers of that conversation, read
+   * again at every call through the reference the run carries; without it
+   * nobody is. Any other run is unattended, and its originator is the account
+   * that saved the version.
+   */
+  private audienceOf(context: JsonObject, meta: StepMeta): CallAudience {
+    // ADR 0424 §10 — a step's output goes into the run's state, which carries
+    // no discretion labels yet: scoped data could reach later steps and
+    // `say` posts without its scope. Until labels travel with the run state,
+    // no scoped tool runs in a workflow (owner decision, 2026-12-08).
+    if (this.deps.scopedToolsInWorkflows !== true) {
+      return { kind: 'closed', why: 'workflow run state carries no labels' };
+    }
+    const eventId = meta.triggerEventId;
+    const channelTriggered =
+      (meta.triggerKind === 'event' || meta.triggerKind === 'webhook') && eventId !== undefined && isChannelEvent(eventId);
+    if (channelTriggered) {
+      const conversationId = typeof context['conversationId'] === 'string' ? context['conversationId'] : undefined;
+      const readersOf = this.deps.conversationReaders;
+      return {
+        kind: 'readers',
+        // The channel-event rule names Teams only (`isChannelEvent`).
+        readers: () =>
+          conversationId && readersOf ? readersOf('teams', conversationId) : Promise.resolve(undefined),
+      };
+    }
+    return {
+      kind: 'unattended',
+      run: 'workflow',
+      ref: meta.runId,
+      ...(meta.publishedBy ? { originator: { accountUserId: meta.publishedBy } } : {}),
+    };
   }
 
   async runAgentStep(step: Step, context: JsonObject, meta: StepMeta): Promise<StepExecution> {
@@ -184,7 +275,7 @@ export class RealStepEffects implements StepEffects {
     let answer;
     try {
       answer = await withTimeout(
-        runWithLiveTurnOrigin(stepTurnOrigin(meta, participants !== undefined), () =>
+        runWithCallAudience(this.audienceOf(context, meta), () => runUnattendedStep(() => runWithLiveTurnOrigin(stepTurnOrigin(meta, participants !== undefined), () =>
           entry.built.bundle.agent.chat(
             // #2217 — a preview turn runs without tools and without a session
             // scope: no transcript row, no graph turn, no recall into a later
@@ -193,7 +284,7 @@ export class RealStepEffects implements StepEffects {
               ? { userMessage, toolsOff: true }
               : { userMessage, sessionScope: `conductor:${meta.runId}:${step.id}` },
           ),
-        ),
+        ))),
         this.stepTimeoutMs,
         `agent step '${step.id}'`,
       );
@@ -272,8 +363,10 @@ export class RealStepEffects implements StepEffects {
 
   async runActionStep(step: Step, context: JsonObject, meta: StepMeta): Promise<StepExecution> {
     const toolId = step.actionId;
-    if (!toolId) throw new Error(`action step '${step.id}' has no actionId`);
-    if (!this.deps.invokeAction) throw new Error('action execution is not wired (no deterministic-action invoker)');
+    if (!toolId) throw new ActionUnavailableError(`action step '${step.id}' has no actionId`);
+    if (!this.deps.invokeAction) {
+      throw new ActionUnavailableError('action execution is not wired (no deterministic-action invoker)');
+    }
 
     // #1709 — the input is authored in the graph and carries `{{ctx.*}}` /
     // `{{steps.*}}` the same way a prompt does. Rendered HERE, per call, against
@@ -281,16 +374,40 @@ export class RealStepEffects implements StepEffects {
     // template text to whatever it talks to.
     const input = renderActionInput(step.input ?? {}, context);
     this.deps.log?.(`[conductor] action step '${step.id}' → tool '${toolId}' (run ${meta.runId})`);
-    const out = await withTimeout(this.deps.invokeAction(toolId, input), this.stepTimeoutMs, `action step '${step.id}'`);
-    if (out === undefined) {
-      throw new Error(`action '${toolId}' is not registered or returned nothing`);
+    // ADR-0420 / ADR-0423 — kernel services the action calls read run, step,
+    // action id and declaring plugin from here; the scope ends when the step
+    // settles, timeout included. ADR 0424 — the run's audience decides a
+    // scoped tool, outside any agent turn the run was driven from.
+    const invoke = this.deps.invokeAction;
+    const declaringPluginId = this.deps.declaringPluginOf?.(toolId);
+    const action = openConductorAction({
+      runId: meta.runId,
+      stepId: step.id,
+      actionId: toolId,
+      ...(declaringPluginId !== undefined ? { declaringPluginId } : {}),
+    });
+    const audience = this.audienceOf(context, meta);
+    let out: Awaited<ReturnType<typeof invoke>>;
+    try {
+      out = await withTimeout(
+        runWithCallAudience(audience, () => outsideAgentTurn(() => action.run(() => invoke(toolId, input)))),
+        this.stepTimeoutMs,
+        `action step '${step.id}'`,
+      );
+    } finally {
+      action.end();
     }
+    if (out === undefined) {
+      throw new ActionUnavailableError(`action '${toolId}' is not registered or returned nothing`);
+    }
+    const text = typeof out === 'string' ? out : out.text;
+    const typedResult = this.typedResult(toolId, typeof out === 'string' ? undefined : out.structured);
 
     let data: JsonValue;
     try {
-      data = JSON.parse(out) as JsonValue;
+      data = JSON.parse(text) as JsonValue;
     } catch {
-      data = out;
+      data = text;
     }
     // #1703 — `webhook.post` reports a refused delivery in its result instead of
     // throwing (a throw never reaches the engine, so no fallback could fire). Give
@@ -303,10 +420,44 @@ export class RealStepEffects implements StepEffects {
         ? WEBHOOK_POST_DEFAULT_POSTCONDITION
         : undefined;
     return {
-      result: { text: out, data },
+      // ADR 0417 — the run context gets the counts and the mode only; positions
+      // and messages carry person data and stay with the step row.
+      result: {
+        text,
+        data,
+        ...(typedResult
+          ? { counts: summaryCounts(typedResult.data), ...(typedResult.data.mode ? { mode: typedResult.data.mode } : {}) }
+          : {}),
+      },
       actor: { kind: 'action', actionId: toolId },
       ...(defaultPostcondition ? { defaultPostcondition } : {}),
+      ...(typedResult ? { typedResult } : {}),
     };
+  }
+
+  /**
+   * ADR 0417 — the checked typed result of an action that declares one. An action
+   * without the declaration keeps today's behaviour (`structured` ignored); one
+   * with it fails its step when the result is missing, of another kind or invalid,
+   * because the run view would otherwise show nothing without saying why.
+   */
+  private typedResult(
+    toolId: string,
+    structured: { kind: string; data: unknown } | undefined,
+  ): StoredActionResult | undefined {
+    const declared = this.deps.actionOutputSchema?.(toolId);
+    if (declared === undefined) return undefined;
+    if (declared !== WORKFLOW_ACTION_RESULT_KIND) {
+      throw new ActionResultInvalidError(`action '${toolId}' declares output_schema '${declared}', which this kernel does not know`);
+    }
+    if (structured?.kind !== declared) {
+      throw new ActionResultInvalidError(`action '${toolId}' declares ${declared} but returned no structured result of that kind`);
+    }
+    const parsed = parseWorkflowActionResult(structured.data);
+    if (!parsed.ok) {
+      throw new ActionResultInvalidError(`action '${toolId}' returned an invalid ${declared} result: ${parsed.problem}`);
+    }
+    return { kind: WORKFLOW_ACTION_RESULT_KIND, data: parsed.value };
   }
 }
 
@@ -317,6 +468,19 @@ export class RealStepEffects implements StepEffects {
  * ADR 0376 — what starts an agent step's turn: an agent discussion (#2067, a
  * run agents started themselves) or a workflow, named by its workflow id.
  */
+/**
+ * #2564 (ADR-0206, ADR-0242) — an agent step of a run has nobody to answer an MCP sign-in or
+ * input request, whatever started the run (the action invoker passes `unattended` for the
+ * same reason). Its turn runs with `mcpUnattended`, so such an outcome ends as a typed
+ * `auth_required` / `input_required` refusal instead of starting an OAuth flow or parking a
+ * question. The open scope is kept as it is (identity, privacy handle, capture callbacks:
+ * the turn inherited them before) and only gains the flag, which nothing lifts.
+ */
+export function runUnattendedStep<T>(fn: () => Promise<T>): Promise<T> {
+  const open = turnContext.current();
+  return turnContext.run({ ...(open ?? { turnId: '', turnDate: today() }), mcpUnattended: true }, fn);
+}
+
 export function stepTurnOrigin(meta: StepMeta, isDiscussion: boolean): LiveTurnOrigin {
   const kind = isDiscussion ? 'discussion' : 'workflow';
   return meta.workflowId ? { kind, ref: meta.workflowId } : { kind };
@@ -362,6 +526,15 @@ function assertChannelOriginAllows(
   defaultBotKey: DefaultChannelBotKey | undefined,
   log?: (msg: string) => void,
 ): void {
+  // ADR 0435 — a follow-up of a chain that began on a channel stays bound to the agent
+  // that channel event was addressed to, at every hop.
+  if (meta.triggerKind === 'workflow') {
+    // `undefined` = the caller could not say where the chain began. Fail closed like an
+    // unreadable record (ADR 0127): only an explicit null means "not a channel chain".
+    const origin = meta.triggerOrigin === undefined ? { eventId: 'unknown', addressedAgent: null } : meta.triggerOrigin;
+    assertWorkflowOriginAllows(step, origin, log);
+    return;
+  }
   const eventId = meta.triggerEventId;
   const isChannelTrigger =
     (meta.triggerKind === 'event' || meta.triggerKind === 'webhook') &&
@@ -409,6 +582,42 @@ function assertChannelOriginAllows(
         `Agent '${owner.agentSlug}'. Work started by a message to a bot runs with that bot's ` +
         `permissions only — configure this step for '${owner.agentSlug}', or trigger the workflow ` +
         `another way.`,
+    );
+  }
+}
+
+/**
+ * ADR 0435 — the origin rule for a run a `workflow` trigger started. No origin: the
+ * chain began with a manual, scheduled, webhook or non-channel event run, and nothing
+ * binds it. An origin whose agent is unknown refuses every agent step (an origin that
+ * cannot be established is refused, not guessed — ADR 0127). Otherwise the step must
+ * run as the agent the first run's message was addressed to.
+ */
+function assertWorkflowOriginAllows(
+  step: Step,
+  origin: WorkflowTriggerOrigin | null,
+  log?: (msg: string) => void,
+): void {
+  if (origin === null) return;
+  if (origin.addressedAgent === null) {
+    log?.(
+      `[conductor] agent step '${step.id}' refused — the workflow chain began with '${origin.eventId}', ` +
+        `whose addressed bot resolves to no active Agent`,
+    );
+    throw new Error(
+      `agent step '${step.id}' cannot run: the workflow chain began with the channel event '${origin.eventId}', ` +
+        `and the Agent it was addressed to could not be established`,
+    );
+  }
+  if (origin.addressedAgent !== step.agentId) {
+    log?.(
+      `[conductor] agent step '${step.id}' refused — the workflow chain began with a message to Agent ` +
+        `'${origin.addressedAgent}' but the step is configured to run as '${String(step.agentId)}'`,
+    );
+    throw new Error(
+      `agent step '${step.id}' cannot run as '${String(step.agentId)}': the workflow chain began with a ` +
+        `message to Agent '${origin.addressedAgent}', and work started by a message to a bot runs with ` +
+        `that bot's permissions only — also in the workflows that follow it`,
     );
   }
 }

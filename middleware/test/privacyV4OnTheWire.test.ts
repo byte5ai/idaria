@@ -22,10 +22,10 @@ import {
 
 const HR_LEAVE = [
   { employee: 'Marvin Vomberg', employee_id: '4471', days: 24 },
-  { employee: 'Anna Rüsche', employee_id: '5582', days: 30 },
+  { employee: 'Matthias Bärwald', employee_id: '5582', days: 30 },
   { employee: 'Thomas Görres', employee_id: '6693', days: 18 },
 ];
-const REAL_NAMES = ['Marvin Vomberg', 'Anna Rüsche', 'Thomas Görres'];
+const REAL_NAMES = ['Marvin Vomberg', 'Matthias Bärwald', 'Thomas Görres'];
 
 /** An Anthropic-shaped messages.create payload with one tool_result block. */
 function llmParams(toolResultContent: string) {

@@ -27,6 +27,7 @@ import {
   mcpNativeHandler,
   mcpToolNameFromRef,
   mcpToolToNativeSpec,
+  recordHelperToolProvider,
   splitCommand,
   turnContext,
   MEMORY_TOOL_NAME,
@@ -363,7 +364,7 @@ export function adaptNativeToolForSubAgent(
   // check nor read labelling, so it is never granted one.
   if (reg.modelDispatchOnly === true) return undefined;
   const handler = reg.handler;
-  return {
+  const tool: LocalSubAgentTool = {
     spec: {
       name: reg.spec.name,
       description: reg.spec.description,
@@ -375,6 +376,10 @@ export function adaptNativeToolForSubAgent(
     },
     handle: (input: unknown) => handler(input),
   };
+  // #2511 — the Privacy Shield exempts a plugin-provided tool only for its
+  // provider; the helper's dispatch reads which registration this wraps.
+  recordHelperToolProvider(tool, reg.agentId);
+  return tool;
 }
 
 /** Resolve the discovered descriptor for a granted tool from the server row,

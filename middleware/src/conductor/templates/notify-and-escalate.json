@@ -1,5 +1,6 @@
 {
   "id": "notify-and-escalate",
+  "version": 2,
   "name": {
     "en": "Notify and escalate on incident",
     "de": "Benachrichtigen und eskalieren bei Vorfall"
@@ -60,7 +61,7 @@
         "id": "t-acknowledged",
         "source": "acknowledge",
         "target": "announce",
-        "guard": { "op": "eq", "path": "stepResult.acknowledged", "value": true }
+        "guard": { "op": "eq", "path": "stepResult.approved", "value": true }
       },
       { "id": "t-ack-timeout", "source": "acknowledge", "target": "escalate" },
       { "id": "t-escalated", "source": "escalate", "target": "announce", "guard": { "op": "always" } }

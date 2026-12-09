@@ -11,7 +11,7 @@
 // shape is defined once on the plugin-api surface and re-exported here rather
 // than restated. A second declaration would drift from the one plugin authors
 // actually compile against.
-import type { SqlPermission } from '@idaria/plugin-api';
+import type { DeclaredAccessScope, PersonDataDeclarationIssue, SqlPermission, SqlTableDeclaration } from '@idaria/plugin-api';
 import type { ArchetypeAgentSetting } from '@idaria/orchestrator';
 
 export type { SqlPermission };
@@ -75,7 +75,14 @@ export type SetupFieldType =
    * and a masked field stacked beneath it is the visual pattern of a login, and
    * a tester duly typed their real password into it.
    */
-  | 'json_file';
+  | 'json_file'
+  /**
+   * ADR-0418: the id of a connected MCP server. The UI offers a choice among
+   * connected servers (narrowed to `catalog_id` when the field states one);
+   * the kernel checks on save that the server exists and its catalog id
+   * matches. The setting grants nothing: reach needs a plugin MCP grant.
+   */
+  | 'mcp_server';
 
 export interface PluginSetupField {
   key: string;
@@ -135,6 +142,9 @@ export interface PluginSetupField {
   provider?: string;
   /** Spec 005 — OAuth scopes requested for a `type === 'oauth'` field. */
   scopes?: string[];
+  /** ADR-0418 — `type === 'mcp_server'` only: the curated catalog id the
+   *  chosen server must carry (`mcp_servers.catalog_id`). */
+  catalog_id?: string;
   /** Dynamic post-install options: the toolkit-tool id (on the SAME plugin)
    *  that returns selectable `SetupOption[]` for this field. The field `type`
    *  stays a normal union member (typically `string`); the post-install editor
@@ -352,7 +362,62 @@ export interface PluginPermissionsSummary {
    * time. Loader defaults to `[]`.
    */
   kernel_capabilities?: string[];
+  /**
+   * ADR-0416 (`permissions.directory.resolve`): how the plugin asks to resolve
+   * people through `directoryPeople@1`. Only `email` exists; other entries
+   * are dropped at load time. Empty/missing → the service answers
+   * `not_declared`. Loader defaults to `[]`.
+   */
+  directory_resolve?: DirectoryResolveKey[];
+  /**
+   * ADR 0424 (`permissions.access_scopes`): the access scopes the plugin
+   * declares, read by `parseAccessScopesDeclaration` (`@idaria/plugin-api`).
+   * A declaration grants nothing: the operator binds a scope to people and
+   * groups on the consent surface, and the kernel checks it at routes and
+   * tool calls. Entries that are not valid are dropped at load time with a
+   * warning. Loader defaults to `[]`.
+   */
+  access_scopes?: DeclaredAccessScope[];
+  /**
+   * ADR-0420 (`permissions.direct_messages`): the channel types on which the
+   * plugin asks to let agents write to people of the directory, and the
+   * reason shown to the operator. A request, never a grant: only the
+   * operator's policy on the consent surface puts it in effect. `null` (or
+   * absent) = the plugin does not ask.
+   */
+  direct_messages?: { readonly channels: readonly string[]; readonly reason: string } | null;
+  /**
+   * ADR-0415 (`permissions.turn_uploads`): the media types and the largest
+   * size the plugin reads from files people hand an agent that holds it
+   * (`turnUploads@1`). A declaration, not a grant: assigning the plugin to an
+   * agent is the consent. `null` (or absent) = the plugin reads none.
+   * ADR-0433 — `requires_upload_ingest_off`: reads only in turns of an agent
+   * that keeps uploads from its model.
+   */
+  turn_uploads?: {
+    readonly media_types: readonly string[];
+    readonly max_bytes: number;
+    readonly requires_upload_ingest_off?: true;
+  } | null;
+  /**
+   * ADR 0426 — what a user purge does to the plugin's data: its tables with
+   * their person keys (`permissions.sql.tables`) and its per-person memory
+   * files (`permissions.memory.person_paths`). `issues` lists what the shape
+   * reader refused; a plugin with any issue does not activate. Absent when the
+   * manifest declares neither key.
+   */
+  person_data?: PluginPersonDataSummary;
 }
+
+/** ADR 0426 — the person-data declaration as the loader read it. */
+export interface PluginPersonDataSummary {
+  readonly tables: readonly SqlTableDeclaration[];
+  readonly person_paths: readonly string[];
+  readonly issues: readonly PersonDataDeclarationIssue[];
+}
+
+/** ADR-0416 — what `permissions.directory.resolve` may name. */
+export type DirectoryResolveKey = 'email';
 
 export type PluginInstallState =
   | 'available'
@@ -508,6 +573,8 @@ export interface PluginAgentTemplate {
   readonly quality?: Readonly<Record<string, unknown>>;
   /** Plugin ids the template suggests granting; never granted by it. */
   readonly capabilities: readonly string[];
+  /** ADR-0433 — `off`: agents from this preset keep uploads from their model. */
+  readonly upload_ingest?: 'on' | 'off';
 }
 
 export type ChannelTransportKind = 'webhook' | 'websocket' | 'long-poll';
@@ -688,6 +755,14 @@ export interface PluginReadiness {
  */
 export type PluginInstallOrigin = 'bundled' | 'operator';
 
+/** ADR-0418 — one entry of a manifest's `mcp_dependencies:` block. */
+export interface PluginMcpDependency {
+  /** The curated catalog id of the service (`pleo`). */
+  catalog_id: string;
+  /** The tools the plugin will call on the server, in manifest order. */
+  tools: string[];
+}
+
 export interface Plugin {
   id: AgentId;
   kind: PluginKind;
@@ -697,6 +772,11 @@ export interface Plugin {
    *  operator turns into agents in the Agent Builder. Absent when the
    *  manifest declares none. */
   agent_templates?: PluginAgentTemplate[];
+  /** ADR-0418 — the `mcp_dependencies:` block: the curated MCP services the
+   *  plugin needs and the tools it declares it will call on each. Consent (the
+   *  operator's plugin MCP grant) never exceeds this list. Absent when the
+   *  manifest declares none. */
+  mcp_dependencies?: PluginMcpDependency[];
   /** Spec 2042 §5.10/§5.11 — what each tool of the plugin declares it does,
    *  from `capabilities[].side_effects`, keyed by the tool id. A tool not
    *  listed declared nothing (`declaredToolEffect` → `unknown`). Absent when
@@ -881,6 +961,12 @@ export interface Plugin {
    * BuilderAgent reaches them via `BUILDER_REFERENCE_ESSENTIALS` instead.
    */
   is_reference_only?: boolean;
+  /**
+   * ADR-0423 — capability ids the manifest declares `conductor_only: true`:
+   * tools that run only as a workflow action step ("runs only as a workflow
+   * step" in the manifest panel). Absent = none.
+   */
+  conductor_only_tools?: string[];
   /**
    * Multi-orchestrator runtime — may this plugin be activated for more
    * than one Agent in a single process? Defaults to `true` (the loader
@@ -1093,12 +1179,24 @@ export type InstallJobState =
  * by coincidence. Both are produced by `plugins/grantGap.ts`.
  */
 export type MissingGrant =
-  | { readonly kind: 'sql'; readonly ledger: string }
+  // #2574 (ADR 0425, D4) — `existing_data`: an earlier installation left SQL
+  // data, so the grant needs `adopt_existing_data: true` (install job only).
+  | { readonly kind: 'sql'; readonly ledger: string; readonly existing_data?: true }
   | { readonly kind: 'public_path'; readonly path: string }
   // ADR-0407 — a declared kernel capability (`kernel:<capability>`) the
   // operator has not granted. Never fails the activation: the plugin runs and
   // the capability is refused when it is used without an agent.
-  | { readonly kind: 'kernel_capability'; readonly capability: string };
+  | { readonly kind: 'kernel_capability'; readonly capability: string }
+  // ADR-0418 — tools a plugin declares in `mcp_dependencies` for a catalog
+  // entry that the operator has not granted. `server_id` is the connected
+  // server from that entry, `null` when none is connected yet. Never fails the
+  // activation: the plugin runs and its `ctx.mcp` call is refused.
+  | {
+      readonly kind: 'mcp_tools';
+      readonly catalog_id: string;
+      readonly server_id: string | null;
+      readonly tools: readonly string[];
+    };
 
 /**
  * #1456 — WHY an activation failed, as a closed set the UI can translate.
@@ -1147,6 +1245,12 @@ export type ActivationErrorCode =
   // runs no such plugin; a newer version of a capability or template kind
   // replaces it.
   | 'kind_retired'
+  // ADR-0423 — the version would stop declaring a tool `conductor_only` (its
+  // tool would reach agents) and no operator confirmed that yet.
+  | 'update_confirmation_required'
+  // ADR 0426 — the person-data declaration (`permissions.sql.tables`,
+  // `permissions.memory.person_paths`) is malformed; the author fixes it.
+  | 'person_data_invalid'
   | 'unknown';
 
 /**
@@ -1285,6 +1389,8 @@ export interface InstallSetupField {
    * assertions the uploaded document must satisfy before anything is extracted.
    */
   expect?: Record<string, unknown>;
+  /** ADR-0418 — `mcp_server` only. Mirrors {@link PluginSetupField.catalog_id}. */
+  catalog_id?: string;
 }
 
 export interface InstallSetupSchema {

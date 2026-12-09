@@ -38,6 +38,32 @@ describe('Conductor publish validation', () => {
     assert.equal((await validatePublishGraph(graphFor(step), {})).ok, true);
   });
 
+  it('refuses a cron trigger that the schedule check of ADR 0240 rejects (#2566)', async () => {
+    const now = new Date('2026-12-08T09:00:00.000Z');
+    const withCron = (cron: string, timezone?: string): WorkflowGraph => ({
+      ...graphFor({ id: 's', kind: 'action', actionId: 'noop' }),
+      triggers: [{ id: 't', kind: 'cron', cron, ...(timezone ? { timezone } : {}) }],
+    });
+    const refused: Array<[string, string]> = [
+      ['not a cron', 'unsupported_syntax'],
+      ['@daily', 'unsupported_syntax'],
+      ['0 9 ? * 1', 'question_mark'],
+      ['0 9 * * 5L', 'unsupported_syntax'],
+      ['0 0 30 2 *', 'fires_at_most_once'],
+    ];
+    for (const [cron, reason] of refused) {
+      const result = await validatePublishGraph(withCron(cron), {}, now);
+      assert.equal(result.ok, false, cron);
+      assert.equal(result.errors[0]?.code, 'invalid_cron', cron);
+      assert.deepEqual(result.errors[0]?.nodeIds, ['t']);
+      assert.ok(result.errors[0]?.message.includes(`(${reason})`), `${cron}: ${result.errors[0]?.message}`);
+    }
+    const empty: WorkflowGraph = { ...withCron('x'), triggers: [{ id: 't', kind: 'cron' }] };
+    assert.equal((await validatePublishGraph(empty, {}, now)).errors[0]?.code, 'invalid_cron');
+    assert.equal((await validatePublishGraph(withCron('0 8 * * 1'), {}, now)).ok, true);
+    assert.equal((await validatePublishGraph(withCron('*/5 * * * *', 'europe/berlin'), {}, now)).ok, true);
+  });
+
   it('refuses internal account UUIDs and keeps channel-directory UUIDs', async () => {
     const ref = '55197aac-0332-4978-9b11-bbae73fc2994';
     const graph = graphFor({ id: 's', kind: 'human', human: {

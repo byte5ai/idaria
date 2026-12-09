@@ -1,4 +1,5 @@
 import type { TurnIdentityDirectory } from './resolveTurnOwnerIdentity.js';
+import { uploadsWithheldFromModel } from './uploadIngest.js';
 import type { ConsultationPort } from './consultation/consultTool.js';
 import type { DiscretionPort } from './discretion/port.js';
 import {
@@ -79,6 +80,7 @@ import type { Pool } from 'pg';
 import { initUsageRecorder, setAmbientExecutionContext, setUsageContextProvider } from '@idaria/usage-telemetry';
 import { currentAgentTurnExecutionContext, currentUsageContext } from './turnContext.js';
 import { turnMayCarryUploads } from './attachmentToolAvailability.js';
+import { autoMemoryGate, type AutoMemoryReader } from './autoMemoryGate.js';
 
 import {
   buildOrchestratorForAgent,
@@ -89,9 +91,11 @@ import type { ChatPeerAgentsProvider } from './chatParticipants.js';
 import { DEFAULT_CLI_BINARY } from './cliChatAgent.js';
 import { createScopedChatAgent } from './scopedChatAgent.js';
 import {
+  ATTACHMENT_STORE_URLS_SERVICE,
   audienceGuardedAttachmentReader,
   createAttachmentReader,
   type AttachmentByteStore,
+  type AttachmentStoreUrls,
 } from './attachmentReaderFactory.js';
 import type { AttachmentBindingStore } from './attachmentBinding.js';
 import type { TurnHookRunner } from './turnHooks.js';
@@ -748,9 +752,16 @@ export async function activate(
   // absent means that second check stands down, and the reader behaves exactly
   // as it did before.
   const attachmentBindings = ctx.services.get<AttachmentBindingStore>('attachmentBindings');
+  // ADR-0178 / ADR-0415 — the kernel names the URLs of its own object store;
+  // `readByUrl` refuses them (an upload is read by key, through its binding).
+  const attachmentStoreUrls = ctx.services.get<AttachmentStoreUrls>(ATTACHMENT_STORE_URLS_SERVICE);
   const attachmentReader = audienceGuardedAttachmentReader(
-    createAttachmentReader(attachmentByteStore),
+    createAttachmentReader(attachmentByteStore, {
+      refusesRedirectTo: (url) =>
+        attachmentStoreUrls?.refusesRedirectTo?.(url) ?? attachmentStoreUrls?.isOwnStoreUrl(url) ?? false,
+    }),
     attachmentBindings,
+    attachmentStoreUrls ? { isOwnStoreUrl: (url) => attachmentStoreUrls.isOwnStoreUrl(url) } : {},
   );
   // Phase-1 of the Kemia integration. Late-bound `responseGuard@1` getter —
   // the orchestrator generally activates BEFORE its tool plugins, so a
@@ -1001,6 +1012,13 @@ export async function activate(
   // orchestrator + sub-agent usage is captured inside streamMessageEvents;
   // this just ensures the recorder has a pool to flush to. Idempotent.
   if (graphPool) initUsageRecorder(graphPool);
+  // #2582 / ADR-0428 — the per-agent automatic memory switch lives on the
+  // `agents` row; without a database there is no switch to read, and the
+  // gate keeps automatic memory off.
+  const agentConfigStore = graphPool ? new ConfigStore(graphPool) : undefined;
+  const readAutoMemory: AutoMemoryReader | undefined = agentConfigStore
+    ? (slug) => agentConfigStore.readAutoMemory(slug)
+    : undefined;
 
   // #1098: teach the recorder to read turn attribution from the ambient turn
   // context, so a row picks up its turn_id/session without threading ids
@@ -1247,6 +1265,9 @@ export async function activate(
       )?.(),
     makeSessionLogger: (agentSlug): SessionLogger =>
       new SessionLogger(memoryStore, knowledgeGraph, undefined, agentSlug, runTraceStats),
+    // ADR-0428 — the transcript turns follow the turn's agent's switch.
+    rememberTurns: (agentSlug) =>
+      agentSlug === undefined ? Promise.resolve(false) : autoMemoryGate(readAutoMemory, agentSlug)(),
   });
   const disposeTranscribeTool = nativeToolRegistry.register(
     TRANSCRIBE_RECORDING_TOOL_NAME,
@@ -1254,7 +1275,8 @@ export async function activate(
       handler: (input): Promise<string> => transcribeRecordingTool.handle(input),
       spec: transcribeRecordingToolSpec,
       // #1976 — offered only on a turn that can carry an uploaded recording.
-      isAvailable: turnMayCarryUploads,
+      // ADR-0433 — and never on a turn that keeps uploads from its model.
+      isAvailable: () => turnMayCarryUploads() && !uploadsWithheldFromModel(),
     },
   );
   ctx.log(
@@ -1328,6 +1350,9 @@ export async function activate(
     ...(contextRetriever ? { contextRetriever } : {}),
     ...(sessionBriefing ? { sessionBriefing } : {}),
     ...(factExtractor ? { factExtractor } : {}),
+    ...(readAutoMemory ? { readAutoMemory } : {}),
+    // ADR-0433 — the agent's upload ingest setting, read at each message.
+    ...(agentConfigStore ? { readUploadIngest: (slug: string) => agentConfigStore.readUploadIngest(slug) } : {}),
     ...(excerptExtractor ? { excerptExtractor } : {}),
     embeddingClient: resolveEmbeddingClient,
     ...(microsoft365 ? { microsoft365 } : {}),
@@ -1478,7 +1503,7 @@ export async function activate(
       const pluginLookup = ctx.services.get<PluginCapabilityLookup>(
         PLUGIN_CAPABILITIES_SERVICE,
       );
-      const store = new ConfigStore(graphPool);
+      const store = agentConfigStore ?? new ConfigStore(graphPool);
       // US9 / T037 — publish the configStore so the operator REST router
       // can perform writes without re-instantiating its own store
       // (singleton; cheaper than reconnecting, and write events flow

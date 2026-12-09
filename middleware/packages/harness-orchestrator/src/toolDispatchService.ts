@@ -11,6 +11,7 @@
  * closed and what is still deliberately orchestrator-only.
  */
 
+import { logConductorOnlyRefusal } from './conductorOnlyGate.js';
 import { fieldExemptModelCopy, internFailedNotice, isInternExemptCall } from './privacyInternPolicy.js';
 import { capToolResultText } from './toolResultCap.js';
 import {
@@ -26,6 +27,7 @@ import {
 } from '@idaria/plugin-api';
 import { repeatRefusedNotice } from './subAgentUnknownOutcome.js';
 import { replayMissNotice, runHandlerAtMostOnce } from './toolReplayLedger.js';
+import { withUploadNamesMasked } from './uploadIngest.js';
 import { McpAuthPromptMint, notePendingMcpConnect, runWithMcpAuthPromptMint } from './mcp/mcpAuthPromptMint.js';
 import {
   errorClassForLog,
@@ -225,6 +227,12 @@ export class ToolDispatchService {
   constructor(
     private readonly deps: {
       readonly nativeTools: NativeToolRegistry;
+      /**
+       * ADR 0424 §10 — the running turn's scope labels against a tool call
+       * (`Orchestrator.guardScopeLabelsAtTool`): with a scope label in the
+       * turn, every plugin and MCP tool call is an egress. The refusal text.
+       */
+      readonly scopeLabelEgress?: (name: string, input: unknown) => Promise<string | undefined>;
       /** Static sub-agent tools (M1 tests / fixed sets). */
       readonly domainTools?: readonly DomainTool[];
       /** Live sub-agent tools — read on every dispatch/list so sub-agents that
@@ -433,6 +441,8 @@ export class ToolDispatchService {
     const nativeRegistration = this.deps.nativeTools.get(name);
     const nativeHandler =
       this.deps.kernelNativeHandler?.(name) ?? nativeRegistration?.handler;
+    const scopeRefusal = await this.deps.scopeLabelEgress?.(name, input);
+    if (scopeRefusal !== undefined) return { content: scopeRefusal, isError: true, origin: 'dispatcher' };
     // Mirrors Orchestrator ordering: plugin/native handlers win first.
     if (nativeRegistration !== undefined && nativeHandler !== undefined) {
       // #1598 — grant first: the readiness message names the plugin.
@@ -481,6 +491,10 @@ export class ToolDispatchService {
       return this.invoke(name, input, () => domainTool.handle(input), options);
     }
 
+    // ADR-0423 — a workflow step is unknown to a tool server; the refusal is logged.
+    if (this.deps.nativeTools.isConductorOnly?.(name) === true) {
+      logConductorOnlyRefusal({ tool: name, owner: this.deps.nativeTools.getAction?.(name)?.agentId, route: 'tool_server' });
+    }
     return { content: `Error: unknown tool \`${name}\`.`, isError: true, origin: 'dispatcher' };
   }
 
@@ -553,7 +567,8 @@ export class ToolDispatchService {
     // CLI turn's result (`mcpConnectRequired`), as on the in-process path.
     notePendingMcpConnect(authPromptMint, text);
     try {
-      return await this.afterDispatch(name, input, text, authPromptMint, options, replay !== undefined);
+      // ADR-0433 §4 — the name net, as on `Orchestrator.dispatchTool`.
+      return await this.afterDispatch(name, input, withUploadNamesMasked(text), authPromptMint, options, replay !== undefined);
     } catch (error) {
       return this.thrownResult(name, error, options);
     }
@@ -611,7 +626,10 @@ export class ToolDispatchService {
     // auditable allowlist the orchestrator uses.
     // The exemption covers the normal result only: an exempt tool's `Error:`
     // text takes the same redaction as below.
-    if (isInternExemptCall(name, input)) {
+    // #2511 — the plugin whose registration served the call, as in
+    // `dispatchInner` (a native handler wins over a domain tool).
+    const served = this.deps.nativeTools.get(name);
+    if (isInternExemptCall(name, input, served?.handler !== undefined ? served.agentId : undefined)) {
       if (isGuardedControlFlowResult(result, authPromptMint)) {
         return fromToolError(
           await guardControlFlowResult({

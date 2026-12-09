@@ -37,7 +37,9 @@ export function routineDeliveriesHint(
 ): string | undefined {
   return formatDeliveriesHint(
     messages
-      .filter((m) => m.proactive !== undefined)
+      // ADR 0424 §10 — a delivery that carries scoped data is never read
+      // again as context: it would reach the next turn without its label.
+      .filter((m) => m.proactive !== undefined && m.proactive.accessScoped !== true)
       .map((m) => ({
         ...(m.proactive!.routineName ? { routineName: m.proactive!.routineName } : {}),
         deliveredAt: m.proactive!.deliveredAt,

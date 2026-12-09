@@ -1,6 +1,122 @@
 // Golden API snapshot for @idaria/plugin-api — generated, do not hand-edit.
 // Regenerate deliberately: npm run api:update -w packages/plugin-api
 
+// ===== accessScopes.d.ts =====
+export declare const ACCESS_SCOPE_ID_PATTERN: RegExp;
+export declare const ACCESS_SCOPE_ID_MAX_LENGTH = 64;
+export declare const ACCESS_SCOPES_MAX_DECLARED = 16;
+export declare const ACCESS_SCOPE_LABEL_MAX_LENGTH = 80;
+export declare const ACCESS_SCOPE_REASON_MAX_LENGTH = 400;
+export declare const ACCESS_SCOPE_CAPABILITY_PREFIX = "scope:";
+export declare const ACCESS_SCOPE_REQUIRED_CODE = "access.scope_required";
+export declare const ACCESS_SCOPE_REQUIRED_STATUS = 403;
+export declare const ROUTE_CALLER_REQUEST_KEY = "idariaCaller";
+export type AccessScopeText = string | Readonly<Record<string, string>>;
+export interface AccessScopeDeclaration {
+readonly id: string;
+readonly label: AccessScopeText;
+readonly reason: AccessScopeText;
+}
+export interface DeclaredAccessScope {
+readonly id: string;
+readonly label: Readonly<Record<string, string>>;
+readonly reason: Readonly<Record<string, string>>;
+}
+export type AccessScopeDeclarationProblem =
+'not_a_list'
+| 'not_an_entry'
+| 'invalid_id'
+| 'duplicate_id'
+| 'invalid_label'
+| 'invalid_reason'
+| 'too_many';
+export interface RejectedAccessScope {
+readonly index: number;
+readonly id?: string;
+readonly problem: AccessScopeDeclarationProblem;
+}
+export interface ParsedAccessScopes {
+readonly scopes: readonly DeclaredAccessScope[];
+readonly rejected: readonly RejectedAccessScope[];
+}
+export declare function isAccessScopeId(id: unknown): id is string;
+export declare function parseAccessScopesDeclaration(raw: unknown): ParsedAccessScopes;
+export declare function accessScopeCapability(pluginId: string, scopeId: string): string;
+export declare function parseAccessScopeCapability(capability: string): {
+readonly pluginId: string;
+readonly scopeId: string;
+} | undefined;
+export type RouteCallerKind = 'session' | 'teams-sso';
+export type AccessScopeHolding = 'binding' | 'administrator';
+export interface HeldAccessScope {
+readonly id: string;
+readonly via: AccessScopeHolding;
+}
+export interface RouteCaller {
+readonly kind: RouteCallerKind;
+readonly principal?: string;
+readonly administrator: boolean;
+readonly scopes: readonly HeldAccessScope[];
+}
+export declare function readRouteCaller(req: unknown): RouteCaller | undefined;
+export type RouteScopeRefusal =
+'no_caller'
+| 'not_held';
+export declare class AccessScopeRequiredError extends Error {
+readonly status = 403;
+readonly code = "access.scope_required";
+readonly refusal: RouteScopeRefusal;
+readonly scopeId: string;
+constructor(scopeId: string, refusal: RouteScopeRefusal);
+toResponseBody(): {
+readonly code: string;
+readonly message: string;
+};
+}
+export declare function requireRouteScope(req: unknown, scopeId: string): RouteCaller;
+export interface RouteScopeGuardResponse {
+status(code: number): {
+json(body: unknown): unknown;
+};
+}
+export declare function routeScopeGuard(scopeId: string): (req: unknown, res: RouteScopeGuardResponse, next: (err?: unknown) => void) => void;
+export type AccessScopeRefusalReason =
+'unknown_scope'
+| 'no_caller'
+| 'unattributed'
+| 'no_originator'
+| 'not_held'
+| 'unavailable';
+export type UnattendedRunKind =
+'schedule'
+| 'trigger'
+| 'workflow'
+| 'api_key';
+export type RouteScopeCheck = {
+readonly outcome: 'held';
+readonly via: AccessScopeHolding;
+} | {
+readonly outcome: 'refused';
+readonly reason: AccessScopeRefusalReason;
+};
+export type TurnScopeCheck =
+{
+readonly outcome: 'held';
+readonly by: 'readers';
+}
+| {
+readonly outcome: 'held';
+readonly by: 'originator';
+readonly run: UnattendedRunKind;
+} | {
+readonly outcome: 'refused';
+readonly reason: AccessScopeRefusalReason;
+};
+export interface AccessScopesAccessor {
+routeCallerHolds(req: unknown, scopeId: string): Promise<RouteScopeCheck>;
+turnAudienceHolds(scopeId: string): Promise<TurnScopeCheck>;
+}
+
 // ===== agentDirectory.d.ts =====
 export declare const AGENT_DIRECTORY_SERVICE_NAME = "agentDirectory";
 export interface AgentDirectoryRequest {
@@ -404,6 +520,20 @@ export type UnretireOutcome = 'unretired' | 'not_found' | 'no_person_owner';
 export declare const BULK_PROMOTION_SERVICE_NAME = "bulkPromotion";
 export declare const BULK_PROMOTION_CAPABILITY = "bulkPromotion@1";
 
+// ===== conductorActionError.d.ts =====
+export type ConductorActionErrorCode =
+'auth_required'
+| 'unreachable'
+| 'refused'
+| 'tool_error';
+export declare const CONDUCTOR_ACTION_ERROR_CODES: readonly ConductorActionErrorCode[];
+export declare const CONDUCTOR_ACTION_ERROR_NAME = "ConductorActionError";
+export declare class ConductorActionError extends Error {
+readonly code: ConductorActionErrorCode;
+constructor(code: ConductorActionErrorCode, message: string);
+}
+export declare function conductorActionErrorCode(err: unknown): ConductorActionErrorCode | undefined;
+
 // ===== conductorApproval.d.ts =====
 export interface ApprovalReminder {
 awaitId: string;
@@ -420,6 +550,14 @@ export type ConductorAwaitOutcome = 'resumed' | 'recorded' | 'already_resolved' 
 export interface ConductorAwaitResolver {
 resolve(awaitId: string, responderId: string, approved: boolean): Promise<ConductorAwaitOutcome>;
 }
+
+// ===== conductorOnly.d.ts =====
+export declare const CONDUCTOR_ONLY_REFUSAL_CODE: "conductor_only";
+export interface ConductorOnlyDeclarations {
+readonly ids: readonly string[];
+readonly errors: readonly string[];
+}
+export declare function readConductorOnlyDeclarations(manifest: unknown): ConductorOnlyDeclarations;
 
 // ===== conversation.d.ts =====
 export interface ConversationTurn {
@@ -633,7 +771,8 @@ export type ConversationSendOutcome =
 outcome: 'delivered';
 messageId?: string;
 cardMessageId?: string;
-} | {
+}
+| {
 outcome: 'unreachable';
 code: string;
 message: string;
@@ -834,6 +973,53 @@ export declare function normalizeDecisionBatch(req: Pick<DecisionBatchRequest, '
 answers?: unknown;
 model?: unknown;
 }): DecisionBatchResult;
+
+// ===== directoryPeople.d.ts =====
+export declare const DIRECTORY_PEOPLE_SERVICE_NAME = "directoryPeople";
+export declare const DIRECTORY_RESOLVE_MAX_EMAILS = 200;
+export interface DirectoryPersonRef {
+readonly personId: string;
+readonly tenantId: string;
+readonly objectId: string;
+}
+export type DirectoryMatchField =
+'mail'
+| 'upn';
+export type DirectoryUnresolvedReason =
+'not_found'
+| 'ambiguous'
+| 'inactive'
+| 'invalid_email';
+export type DirectoryEmailResolution = {
+readonly outcome: 'resolved';
+readonly email: string;
+readonly person: DirectoryPersonRef;
+readonly matchedOn: DirectoryMatchField;
+} | {
+readonly outcome: 'unresolved';
+readonly email: string;
+readonly reason: DirectoryUnresolvedReason;
+};
+export type DirectoryUnavailableCode =
+'not_declared'
+| 'no_directory'
+| 'never_synced'
+| 'invalid_request'
+| 'quota_exceeded'
+| 'failed';
+export type DirectoryResolveResult = {
+readonly outcome: 'answered';
+readonly results: readonly DirectoryEmailResolution[];
+readonly syncedAt: string;
+} | {
+readonly outcome: 'unavailable';
+readonly code: DirectoryUnavailableCode;
+readonly message: string;
+};
+export interface DirectoryPeopleService {
+resolveByEmail(emails: readonly string[]): Promise<DirectoryResolveResult>;
+currentTurnPerson(): Promise<DirectoryPersonRef | undefined>;
+}
 
 // ===== embeddingClient.d.ts =====
 export interface EmbeddingClient {
@@ -1331,6 +1517,15 @@ export * from './agentDirectory.js';
 export * from './batchJobs.js';
 export * from './recallQuery.js';
 export * from './objectStore.js';
+export * from './conductorActionError.js';
+export * from './operatorDirectSend.js';
+export * from './turnUploads.js';
+export * from './directoryPeople.js';
+export * from './turnContext.js';
+export * from './workflowActionResult.js';
+export * from './accessScopes.js';
+export * from './conductorOnly.js';
+export * from './personData.js';
 
 // ===== knowledgeGraph.d.ts =====
 import type { EntityRef } from './entityRef.js';
@@ -2496,6 +2691,114 @@ delete?(key: string): Promise<void>;
 }
 export declare function isNotFound(err: unknown): boolean;
 
+// ===== operatorDirectSend.d.ts =====
+export declare const OPERATOR_DIRECT_SEND_SERVICE_NAME = "operatorDirectSend";
+export declare const OPERATOR_DIRECT_SEND_MAX_TEXT_LENGTH = 4000;
+export declare const OPERATOR_DIRECT_SEND_MAX_IDEMPOTENCY_KEY_LENGTH = 200;
+export declare const OPERATOR_DIRECT_SEND_PURPOSE_PATTERN = "^[a-z0-9_-]{1,64}$";
+export interface OperatorDirectSendRequest {
+readonly agentSlug: string;
+readonly channelType: string;
+readonly personId: string;
+readonly message: {
+readonly text: string;
+};
+readonly idempotencyKey: string;
+readonly dryRun?: boolean;
+readonly purpose?: string;
+}
+export type OperatorDirectSendRefusalCode =
+'not_granted'
+| 'agent_not_allowed'
+| 'recipient_not_allowed'
+| 'no_identity'
+| 'in_model_turn'
+| 'invalid_request'
+| 'idempotency_conflict'
+| 'in_flight'
+| 'unavailable';
+export type OperatorDirectSendDeferralCode =
+'outside_window'
+| 'daily_limit'
+| 'daily_limit_total'
+| 'rate_limit';
+export type OperatorDirectSendUnreachableCode =
+'person_not_found'
+| 'person_inactive'
+| 'user_not_found'
+| 'app_not_installed'
+| 'blocked'
+| 'channel_error'
+| 'outcome_unknown';
+export type OperatorDirectSendOutcome = {
+readonly outcome: 'delivered';
+readonly messageId?: string;
+readonly conversationId?: string;
+readonly deliveredAt: string;
+readonly replayed: boolean;
+}
+| {
+readonly outcome: 'would_deliver';
+} | {
+readonly outcome: 'deferred';
+readonly code: OperatorDirectSendDeferralCode;
+readonly notBefore: string;
+readonly message: string;
+} | {
+readonly outcome: 'refused';
+readonly code: OperatorDirectSendRefusalCode;
+readonly message: string;
+} | {
+readonly outcome: 'unreachable';
+readonly code: OperatorDirectSendUnreachableCode;
+readonly message: string;
+};
+export type OperatorDirectSendWeekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export interface OperatorDirectSendWindow {
+readonly timezone: string;
+readonly weekdays: readonly OperatorDirectSendWeekday[];
+readonly from: string;
+readonly until: string;
+}
+export type OperatorDirectSendRecipients =
+{
+readonly mode: 'list';
+readonly personIds: readonly string[];
+}
+| {
+readonly mode: 'directory';
+};
+export interface OperatorDirectSendPolicy {
+readonly channelTypes: readonly string[];
+readonly agentSlugs: readonly string[];
+readonly recipients: OperatorDirectSendRecipients;
+readonly dailyLimitPerRecipient: number;
+readonly dailyLimitTotal?: number;
+readonly ratePerMinute: number;
+readonly window: OperatorDirectSendWindow;
+}
+export interface OperatorDirectSendCorrelation {
+readonly runId?: string;
+readonly stepId?: string;
+readonly purpose?: string;
+}
+export interface OperatorDirectSendRecord {
+readonly id: string;
+readonly agentSlug: string;
+readonly channelType: string;
+readonly personId: string;
+readonly at: string;
+readonly dryRun: boolean;
+readonly outcome: 'delivered' | 'would_deliver' | 'deferred' | 'refused' | 'unreachable' | 'sending';
+readonly code?: OperatorDirectSendDeferralCode | OperatorDirectSendRefusalCode | OperatorDirectSendUnreachableCode;
+readonly messageId?: string;
+readonly correlation?: OperatorDirectSendCorrelation;
+}
+export interface OperatorDirectSendService {
+send(request: OperatorDirectSendRequest): Promise<OperatorDirectSendOutcome>;
+policy(): Promise<OperatorDirectSendPolicy | undefined>;
+}
+
 // ===== palaiaExcerpt.d.ts =====
 import type { EntryType, MemorableKind } from './knowledgeGraph.js';
 export interface PalaiaExcerpt {
@@ -2516,6 +2819,81 @@ extract(input: PalaiaExcerptExtractInput): Promise<PalaiaExcerpt | undefined>;
 }
 export declare const PALAIA_EXCERPT_SERVICE_NAME = "palaiaExcerpt";
 export declare const PALAIA_EXCERPT_CAPABILITY = "palaiaExcerpt@1";
+
+// ===== personData.d.ts =====
+export declare const PERSON_IDENTITY_FORMS: readonly ["idaria_user_id", "account_id", "channel_identity", "channel_user_id", "aad_object_id", "principal", "routing_principal", "email"];
+export type PersonIdentityForm = (typeof PERSON_IDENTITY_FORMS)[number];
+export declare const PERSON_DATA_IDENTIFIER_PATTERN: RegExp;
+export declare const PERSON_DATA_CHANNEL_PATTERN: RegExp;
+export declare const PERSON_DATA_MAX_TABLES = 128;
+export declare const PERSON_DATA_MAX_KEYS = 16;
+export declare const PERSON_DATA_MAX_JSON_PATH = 8;
+export declare const PERSON_DATA_JSON_SEGMENT_MAX_LENGTH = 128;
+export declare const PERSON_DATA_JSON_ARRAY_STEP = "*";
+export declare const PERSON_DATA_SET_VALUE_MAX_LENGTH = 200;
+export declare const PERSON_PATHS_MAX = 32;
+export declare const PERSON_PATH_MAX_LENGTH = 256;
+export interface PersonKeyDeclaration {
+readonly column: string;
+readonly json_path?: readonly string[];
+readonly form: PersonIdentityForm;
+readonly channel?: string;
+}
+export type PersonColumnReplacement = null | {
+readonly value: string;
+} | 'pseudonym';
+export interface PersonRowDeclaration {
+readonly keys: readonly PersonKeyDeclaration[];
+readonly action: 'delete' | 'anonymize';
+readonly set?: Readonly<Record<string, PersonColumnReplacement>>;
+readonly free_text?: readonly string[];
+}
+export interface SqlTableDeclaration {
+readonly name: string;
+readonly person: PersonRowDeclaration | 'none';
+}
+export interface MemoryPermission {
+readonly reads?: readonly string[];
+readonly writes?: readonly string[];
+readonly trees?: readonly string[];
+readonly person_paths?: readonly string[];
+}
+export type PersonDataDeclarationProblem =
+'not_a_list'
+| 'too_many'
+| 'not_an_entry'
+| 'invalid_name'
+| 'duplicate_name'
+| 'invalid_person'
+| 'invalid_keys'
+| 'invalid_column'
+| 'invalid_json_path'
+| 'invalid_form'
+| 'invalid_channel'
+| 'invalid_action'
+| 'invalid_set'
+| 'set_with_delete'
+| 'key_column_not_set'
+| 'json_key_pseudonym'
+| 'invalid_free_text'
+| 'invalid_person_path';
+export interface PersonDataDeclarationIssue {
+readonly at: string;
+readonly problem: PersonDataDeclarationProblem;
+}
+export interface ParsedSqlTables {
+readonly tables: readonly SqlTableDeclaration[];
+readonly issues: readonly PersonDataDeclarationIssue[];
+}
+export interface ParsedPersonPaths {
+readonly paths: readonly string[];
+readonly issues: readonly PersonDataDeclarationIssue[];
+}
+export declare function isPersonIdentityForm(value: unknown): value is PersonIdentityForm;
+export declare function parseSqlTablesDeclaration(raw: unknown): ParsedSqlTables;
+export declare const PERSON_PATH_PLACEHOLDER_PATTERN: RegExp;
+export declare function personPathForm(template: string): PersonIdentityForm | undefined;
+export declare function parsePersonPathsDeclaration(raw: unknown): ParsedPersonPaths;
 
 // ===== piiAnnotation.d.ts =====
 export type PIIFieldType = 'PERSON' | 'EMAIL' | 'PHONE' | 'IBAN' | 'CARD' | 'ADDRESS' | 'ORG' | 'APIKEY';
@@ -2540,6 +2918,8 @@ import type { Socket } from 'node:net';
 import type { ToolPIIField } from './piiAnnotation.js';
 import type { WriteCapability } from './writeCapabilities.js';
 import type { NativeToolOutput } from './nativeToolResult.js';
+import type { AccessScopesAccessor } from './accessScopes.js';
+import type { SqlTableDeclaration } from './personData.js';
 import type { EntityCapturedTurnsHit, EntityCapturedTurnsOptions, EntityIngest, EntityIngestResult, FactIngest, FactIngestResult, GraphNode, GraphStats, SearchTurnsOptions, TurnSearchHit } from './knowledgeGraph.js';
 export interface PluginContext {
 readonly agentId: string;
@@ -2566,6 +2946,7 @@ readonly mcp?: McpAccessor;
 readonly flows?: FlowsAccessor;
 readonly oauthTokens?: OAuthTokensAccessor;
 readonly operatorAuth?: OperatorAuthAccessor;
+readonly accessScopes?: AccessScopesAccessor;
 readonly status: StatusAccessor;
 log(...args: unknown[]): void;
 }
@@ -2676,6 +3057,7 @@ readonly kind: string;
 readonly id: string;
 readonly displayName?: string;
 };
+readonly replyToMessageId?: string;
 }
 export type NativeToolAttachmentSink = () => NativeToolAttachment[] | undefined;
 export interface NativeToolAttachment {
@@ -2695,6 +3077,8 @@ readonly promptDoc?: string;
 readonly attachmentSink?: NativeToolAttachmentSink;
 readonly writeCapabilities?: readonly WriteCapability[];
 readonly piiFields?: readonly ToolPIIField[];
+readonly accessScope?: string;
+readonly nonPersonalFields?: readonly string[];
 readonly sideEffects?: 'read' | 'write' | 'none';
 readonly isAvailable?: () => boolean;
 }
@@ -2710,6 +3094,7 @@ export interface RouteRegisterOptions {
 readonly auth?: RouteAuthMode;
 readonly body?: RouteBodyMode;
 readonly bodyLimit?: string;
+readonly scope?: string;
 }
 export interface RoutesAccessor {
 register(prefix: string, router: unknown, options?: RouteRegisterOptions): () => void;
@@ -3047,6 +3432,7 @@ export interface SqlPermission {
 readonly migrations?: string;
 readonly ledger: string;
 readonly handoff?: string;
+readonly tables?: readonly SqlTableDeclaration[];
 }
 export interface MigrationReport {
 readonly applied: readonly string[];
@@ -3288,6 +3674,7 @@ export interface PrivacyRenderedAnswer {
 readonly text: string;
 readonly maskedValues: readonly string[];
 readonly prose?: string;
+readonly modelText?: string;
 readonly isError?: boolean;
 }
 export interface PrivacyBypassedToolRequest {
@@ -3652,7 +4039,8 @@ card: QuestionCard;
 };
 export type CardUpdateOutcome = {
 outcome: 'updated';
-} | {
+}
+| {
 outcome: 'unreachable';
 code: string;
 message: string;
@@ -4095,7 +4483,8 @@ export type TargetedSendDeliveryOutcome =
 outcome: 'delivered';
 messageId?: string;
 conversationId?: string;
-} | {
+}
+| {
 outcome: 'unreachable';
 code: string;
 message: string;
@@ -4263,6 +4652,20 @@ readonly now?: () => number;
 }
 export declare function withTranscriptionGuardrails(inner: TranscriptionService, options?: TranscriptionGuardrailOptions): TranscriptionService;
 
+// ===== turnContext.d.ts =====
+export declare const TURN_CONTEXT_SERVICE_NAME = "turnContext";
+export interface TurnContextToolCall {
+readonly agentSlug: string;
+readonly channelType?: string;
+readonly conversationId?: string;
+readonly callerPrincipalId?: string;
+}
+export interface TurnContextService {
+turnId(): string | undefined;
+isUnattended(): boolean;
+toolCall(): TurnContextToolCall | undefined;
+}
+
 // ===== turnReceiptStore.d.ts =====
 import type { PrivacyReceipt } from './privacyReceipt.js';
 export declare const TURN_RECEIPT_STORE_SERVICE_NAME = "turnReceiptStore";
@@ -4277,6 +4680,117 @@ readonly receipt: PrivacyReceipt;
 }
 export interface TurnReceiptStore {
 record(entry: TurnReceiptRecordInput): Promise<void>;
+}
+
+// ===== turnUploads.d.ts =====
+export declare const TURN_UPLOADS_SERVICE_NAME = "turnUploads";
+export declare const TURN_UPLOAD_MAX_BYTES: number;
+export declare const TURN_UPLOAD_MAX_FILE_NAME_LENGTH = 120;
+export interface TurnUpload {
+readonly uploadId: string;
+readonly fileName: string;
+readonly mediaType: string;
+readonly sizeBytes: number;
+readonly uploadedAt: string;
+readonly inCurrentTurn: boolean;
+readonly replyToMessageId?: string;
+}
+export type TurnUploadReadFailure =
+'not_found'
+| 'not_declared'
+| 'too_large'
+| 'media_type_not_declared'
+| 'media_type_mismatch'
+| 'unavailable'
+| 'model_ingest_on';
+export type TurnUploadReadResult = {
+readonly ok: true;
+readonly upload: TurnUpload;
+readonly bytes: Uint8Array;
+readonly detectedMediaType?: string;
+readonly sha256: string;
+} | {
+readonly ok: false;
+readonly reason: TurnUploadReadFailure;
+};
+export type TurnUploadReleaseReason =
+'delivered'
+| 'discarded';
+export type TurnUploadReleaseResult =
+{
+readonly ok: true;
+} | {
+readonly ok: false;
+readonly reason: 'not_found' | 'not_declared' | 'unavailable' | 'model_ingest_on';
+};
+export interface TurnUploadsService {
+list(): Promise<readonly TurnUpload[]>;
+read(uploadId: string): Promise<TurnUploadReadResult>;
+release(uploadId: string, reason: TurnUploadReleaseReason): Promise<TurnUploadReleaseResult>;
+}
+
+// ===== workflowActionResult.d.ts =====
+export declare const WORKFLOW_ACTION_RESULT_KIND = "workflowActionResult@1";
+export declare const WORKFLOW_ITEM_STATUSES: readonly ["open", "reminded", "second_reminder", "escalated", "resolved", "unreachable", "no_receipt"];
+export type WorkflowItemStatus = (typeof WORKFLOW_ITEM_STATUSES)[number];
+export declare const WORKFLOW_MESSAGE_OUTCOMES: readonly ["delivered", "would_deliver", "deferred", "refused", "unreachable"];
+export type WorkflowMessageOutcome = (typeof WORKFLOW_MESSAGE_OUTCOMES)[number];
+export type WorkflowResultText = string | WorkflowResultTextMap;
+export interface WorkflowResultTextMap {
+readonly en: string;
+readonly [locale: string]: string;
+}
+export interface WorkflowResultSummaryEntry {
+readonly key: string;
+readonly label: WorkflowResultText;
+readonly value: number;
+readonly tone?: 'success' | 'warning' | 'danger' | 'neutral';
+}
+export interface WorkflowResultItemField {
+readonly key: string;
+readonly label: WorkflowResultText;
+readonly value: string;
+readonly kind?: 'date' | 'money' | 'text';
+}
+export interface WorkflowResultHistoryEntry {
+readonly at: string;
+readonly status?: WorkflowItemStatus;
+readonly text?: string;
+}
+export interface WorkflowResultItem {
+readonly id: string;
+readonly subject: string;
+readonly status: WorkflowItemStatus;
+readonly statusAt?: string;
+readonly reason?: string;
+readonly person?: {
+readonly name?: string;
+readonly email?: string;
+};
+readonly fields?: readonly WorkflowResultItemField[];
+readonly history?: readonly WorkflowResultHistoryEntry[];
+readonly link?: {
+readonly label: WorkflowResultText;
+readonly url: string;
+};
+}
+export interface WorkflowResultMessage {
+readonly id?: string;
+readonly to: string;
+readonly channel: string;
+readonly agent?: string;
+readonly at: string;
+readonly outcome: WorkflowMessageOutcome;
+readonly code?: string;
+readonly notBefore?: string;
+readonly text?: string;
+readonly itemIds?: readonly string[];
+}
+export interface WorkflowActionResult {
+readonly mode?: 'report' | 'live';
+readonly summary: readonly WorkflowResultSummaryEntry[];
+readonly items: readonly WorkflowResultItem[];
+readonly messages?: readonly WorkflowResultMessage[];
 }
 
 // ===== writeCapabilities.d.ts =====

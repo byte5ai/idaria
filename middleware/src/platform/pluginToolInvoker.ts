@@ -11,7 +11,12 @@
  * own native tools are not, they belong to a turn.
  */
 
-import { nativeToolResultText, type NativeToolOutput } from '@idaria/plugin-api';
+import {
+  nativeToolResultText,
+  normalizeNativeToolResult,
+  type NativeToolOutput,
+  type NormalizedNativeToolResult,
+} from '@idaria/plugin-api';
 
 /** The slice of a native tool registration the invoker reads. */
 export interface PluginToolEntry {
@@ -42,4 +47,51 @@ export async function invokePluginTool(
   const entry = tools.get(toolId);
   if (entry?.agentId === undefined || entry.handler === undefined) return undefined;
   return nativeToolResultText(await entry.handler(input));
+}
+
+/**
+ * ADR 0417 — like {@link invokePluginTool}, but keeps the handler's
+ * `structured` result next to its text, for a caller that reads it (the
+ * Conductor's action steps). `undefined` when no plugin registered the id.
+ */
+export async function invokePluginToolResult(
+  tools: PluginToolLookup,
+  toolId: string,
+  input: unknown,
+): Promise<NormalizedNativeToolResult | undefined> {
+  const entry = tools.get(toolId);
+  if (entry?.agentId === undefined || entry.handler === undefined) return undefined;
+  return normalizeNativeToolResult(await entry.handler(input));
+}
+
+/** ADR-0423 — the registry lookups the action path and the canvas read. */
+export interface ActionToolLookup extends PluginToolLookup {
+  /** Every registration, `conductor_only` tools included (the run executor). */
+  getAction(name: string): PluginToolEntry | undefined;
+  isConductorOnly(name: string): boolean;
+}
+
+/** ADR-0423 — which plugin's manifest declares an action id (exactly one, else none). */
+export interface DeclaredActions {
+  has(toolId: string): boolean;
+  declaringPlugin(toolId: string): string | undefined;
+}
+
+/**
+ * ADR-0423 — a Conductor action step runs the tool of the plugin whose
+ * manifest declared the action, and no other: `undefined` (nothing runs) for
+ * an id no plugin declares, one two plugins declare, or one registered by
+ * another plugin or by the kernel. `getAction` is the one lookup that finds a
+ * `conductor_only` tool; its handler then runs only inside this step's scope.
+ */
+export async function invokeDeclaredAction(
+  tools: ActionToolLookup,
+  actions: DeclaredActions,
+  toolId: string,
+  input: unknown,
+): Promise<NormalizedNativeToolResult | undefined> {
+  if (!actions.has(toolId)) return undefined;
+  const declaring = actions.declaringPlugin(toolId);
+  if (declaring === undefined || tools.getAction(toolId)?.agentId !== declaring) return undefined;
+  return invokePluginToolResult({ get: (name) => tools.getAction(name) }, toolId, input);
 }

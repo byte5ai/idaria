@@ -24,6 +24,7 @@ const inMinutes = (m: number): string => new Date(NOW.getTime() + m * 60_000).to
 const inDays = (d: number): string => new Date(NOW.getTime() + d * 86_400_000).toISOString();
 
 const env = (over: Partial<TriggerEnvelope> = {}): TriggerEnvelope => ({
+  originator: null,
   agentId: '00000000-0000-0000-0000-000000000001',
   agentSlug: 'erika',
   origin: 'agent',

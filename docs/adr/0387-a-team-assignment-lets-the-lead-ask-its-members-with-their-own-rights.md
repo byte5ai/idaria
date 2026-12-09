@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — amended by [ADR-0389](0389-inviting-an-agent-into-a-room-lets-the-people-in-that-room-use-it-there.md) (the shared room: a person the room access covers counts as a person who may use the lead)
+Accepted — amended by [ADR-0389](0389-inviting-an-agent-into-a-room-lets-the-people-in-that-room-use-it-there.md) (the shared room: a person the room access covers counts as a person who may use the lead); amended by [ADR-0431](0431-a-consultation-whose-member-can-write-carries-only-this-conversations-labels.md) (what a member that can write starts with); amended by [ADR-0432](0432-a-lead-reads-a-members-server-rendered-answer-in-the-members-model-view.md) (item 5: a server-rendered answer is read in the member's model view)
 
 - **Date:** 2026-12-04
 - **Deciders:** Marcel Wege (owner), kernel maintainers

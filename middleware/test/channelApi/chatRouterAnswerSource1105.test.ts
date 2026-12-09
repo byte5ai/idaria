@@ -217,7 +217,7 @@ describe('channelApi/chatRouter — #1105 answerSource on a server-rendered turn
   });
 
   it('leaves answerIsError unset when the render is an ordinary answer', async () => {
-    const { client, apiKeys } = buildClient('Anna Rüsche: 30 Tage', false);
+    const { client, apiKeys } = buildClient('Matthias Bärwald: 30 Tage', false);
     const { done } = await runTurn(client, apiKeys);
 
     assert.equal(done['answerSource'], 'privacy-render');

@@ -144,8 +144,8 @@ function collectIdentityValues(value: unknown, out: Set<string>): void {
 }
 
 /**
- * The canvas orchestrator's producer tools (`@idaria/ui-orchestrator`
- * plugin.ts). Their results are still INTERNED — a `datasetId` publish
+ * The canvas producer tools (`@idaria/ui-orchestrator` up to 0.6.x, from its
+ * 0.7.0 on `@idaria/canvas-publish`, ADR 0413). Their results are still INTERNED — a `datasetId` publish
  * resolves real rows — but they skip the Haiku schema classifier: its verdict
  * only feeds the receipt's `identityValuesOnWire` count (never masking), and
  * the rows they publish come from a source tool result whose values were
@@ -1224,6 +1224,8 @@ export function createPrivacyGuardServices(deps?: PrivacyGuardServiceDeps): Priv
             // tell "no prose" (system data only) from a provider that predates
             // the field (fails closed).
             prose: directive.prose?.trim() ? directive.prose : '',
+            // #2598 — what the model may see of it, for a team lead.
+            modelText: rendered.modelText,
             ...(renderIsError ? { isError: true } : {}),
           };
           renderedAnswers.set(request.turnId, [

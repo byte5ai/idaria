@@ -13,13 +13,21 @@
  * published service.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { currentActingAgent, currentActingIdentity } from './actingAgent.js';
 import {
   TURN_IDENTITY_FIELDS,
+  agentTurnGraphRead,
   currentAgentTurn,
+  currentAgentTurnKey,
+  currentAgentTurnRecord,
   today,
   turnContext,
+  type AgentTurnGraphRead,
   type AgentTurnIdentity,
+  type AgentTurnRecord,
+  type GraphReadScope,
   type TurnContextValue,
 } from './turnContext.js';
 
@@ -35,6 +43,92 @@ import {
 export function kernelTurnIdentity(): AgentTurnIdentity | undefined {
   if (currentActingAgent() !== undefined) return currentActingIdentity();
   return currentAgentTurn()?.identity;
+}
+
+/**
+ * #2578 / ADR-0427 — the agent turn a handler was started in by a plugin
+ * (`ctx.tools.invoke`), not by the turn's own tool loop. Kernel-private.
+ */
+const pluginInvokedIn = new AsyncLocalStorage<{ readonly turn: object | null | undefined }>();
+
+/**
+ * Runs `fn` as a tool handler a plugin started through `ctx.tools.invoke`.
+ * Inside it {@link kernelTurnRecord} answers none for the turn the call was
+ * made in: the turn's model did not dispatch this call, so the handler must
+ * not read "this turn, this caller, this conversation" as a statement about
+ * its own call. A turn that starts inside `fn` answers for itself.
+ */
+export function runAsPluginInvokedHandler<T>(fn: () => T): T {
+  return pluginInvokedIn.run({ turn: currentAgentTurnKey() }, fn);
+}
+
+/**
+ * #2578 / ADR-0427 — the id and tool call context of the agent turn the
+ * current call runs in, from the kernel's record ({@link AgentTurnRecord}),
+ * never from the turn scope. `undefined` outside every agent turn, once the
+ * turn ended, on a plugin's own account (`runForNoAgent`), where kernel
+ * code acts for another agent than the turn's (that agent has no turn here:
+ * the fast lane of a consulted agent, `ctx.tools.invoke` for a named agent),
+ * and in a handler a plugin started in the turn through `ctx.tools.invoke`
+ * ({@link runAsPluginInvokedHandler}).
+ */
+export function kernelTurnRecord(): AgentTurnRecord | undefined {
+  const turn = currentAgentTurnRecord();
+  if (turn === undefined) return undefined;
+  const acting = currentActingAgent();
+  if (acting !== undefined && acting !== turn.grants) return undefined;
+  const invoked = pluginInvokedIn.getStore();
+  if (invoked !== undefined && invoked.turn === currentAgentTurnKey()) return undefined;
+  return turn.record;
+}
+
+/**
+ * #2578 / ADR-0427 — nobody is there to answer in the work in progress
+ * (ADR-0206). The kernel's identity decides; the turn scope may add the mark,
+ * never lift it (ADR-0409 rule 3).
+ */
+export function kernelTurnUnattended(): boolean {
+  return kernelTurnIdentity()?.mcpUnattended === true || turnContext.current()?.mcpUnattended === true;
+}
+
+/** #2551 — what a graph read in the work in progress may see, as the kernel decided it. */
+export interface KernelGraphReadView {
+  /** The boundary the turn's memory binding computed (ADR-0044). */
+  readonly boundary: GraphReadScope;
+  /** The turn had a privacy handle when its memory was bound. */
+  readonly shielded: boolean;
+  /** The agent and person of the turn ({@link kernelTurnIdentity}'s record). */
+  readonly identity: AgentTurnIdentity | undefined;
+  /** The turn's id and own conversation, as the kernel bound them. */
+  readonly turnId?: string;
+  readonly sessionScope?: string;
+  /** The turn's privacy handle, as the kernel recorded it. */
+  readonly privacyHandle?: AgentTurnGraphRead['privacyHandle'];
+}
+
+/**
+ * #2551 / ADR-0409 — the graph read boundary of the agent turn the current
+ * call runs in, from the kernel's record, never from the turn scope (which a
+ * plugin can run code under). `undefined` — no boundary, reads refused
+ * (ADR-0044, fail closed) — outside every agent turn, before the turn's
+ * memory is bound, on a plugin's own account (`runForNoAgent`), and where
+ * kernel code acts for another agent than the turn's (that agent's boundary
+ * is not this turn's).
+ */
+export function kernelGraphReadView(): KernelGraphReadView | undefined {
+  const turn = agentTurnGraphRead();
+  if (turn === undefined) return undefined;
+  const acting = currentActingAgent();
+  if (acting !== undefined && acting !== turn.grants) return undefined;
+  const { boundary, shielded, turnId, sessionScope, privacyHandle } = turn.graphRead;
+  return {
+    boundary,
+    shielded,
+    identity: turn.identity,
+    ...(turnId !== undefined ? { turnId } : {}),
+    ...(sessionScope !== undefined ? { sessionScope } : {}),
+    ...(privacyHandle !== undefined ? { privacyHandle } : {}),
+  };
 }
 
 /**
@@ -72,9 +166,15 @@ export function scopeWithIdentity(
   for (const field of TURN_IDENTITY_FIELDS) delete copy[field];
   // `mcpUnattended` restricts (ADR-0206): a scope may add it, nothing lifts it.
   const unattended = base?.mcpUnattended === true || identity?.mcpUnattended === true;
+  // Only the scope's identity fields: the kernel record also holds what a
+  // scope must not carry (ADR-0416 `directoryPersonKey`).
+  const fields: Record<string, unknown> = {};
+  for (const field of TURN_IDENTITY_FIELDS) {
+    if (identity?.[field] !== undefined) fields[field] = identity[field];
+  }
   return {
     ...(copy as unknown as TurnContextValue),
-    ...(identity ?? {}),
+    ...(fields as Partial<TurnContextValue>),
     ...(unattended ? { mcpUnattended: true } : {}),
   };
 }

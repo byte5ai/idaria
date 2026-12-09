@@ -14,13 +14,14 @@ import type { Pool, PoolClient, QueryResult } from 'pg';
 
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import { NeonKnowledgeGraph } from '@idaria/knowledge-graph-neon';
-import { createPrivacyTurnHandle, turnContext } from '@idaria/orchestrator';
+import { createPrivacyTurnHandle } from '@idaria/orchestrator';
 import type { SearchTurnsOptions } from '@idaria/plugin-api';
 import { boundTurnSearch } from '../src/platform/pluginContext.js';
 import { ContextRetriever } from '@idaria/orchestrator-extras';
 import { createSessionBriefingService } from '@idaria/orchestrator-extras/dist/index.js';
 import { SESSION_SUMMARY_MARKER } from '@idaria/orchestrator-extras/dist/sessionSummaryGenerator.js';
 import type { PrivacyGuardService, TurnIngest } from '@idaria/plugin-api';
+import { inKernelAgentTurn } from './_helpers/kernelAgentTurn.js';
 
 function turn(
   scope: string,
@@ -302,9 +303,41 @@ describe('#1507 session-briefing summaries inherit the flag', () => {
   });
 });
 
+describe('ADR-0428 session-briefing summaries of tail-only turns are tail-only', () => {
+  async function summaryTailOnly(tailOnly: boolean): Promise<unknown> {
+    const kg = new InMemoryKnowledgeGraph();
+    await kg.ingestTurn({
+      scope: 's-t',
+      time: '2024-01-01T08:00:00.000Z',
+      userMessage: 'Kreditlimit von K-4711?',
+      assistantAnswer: '25.000 EUR',
+      entityRefs: [],
+      ...(tailOnly ? { tailOnly: true } : {}),
+    });
+    const svc = createSessionBriefingService({
+      kg,
+      summaryGenerator: { generate: async () => 'K-4711 hat 25.000 EUR Kreditlimit.' },
+      log: () => {},
+    });
+    await svc.loadSessionBriefing({ scope: 's-t', agentId: 'a' });
+    const session = await kg.getSession('s-t');
+    const summary = session?.turns.find((t) => t.turn.props['userMessage'] === SESSION_SUMMARY_MARKER);
+    assert.ok(summary, 'summary turn persisted');
+    return summary.turn.props['tailOnly'];
+  }
+
+  it('a summary of a turn written with automatic memory off stays in its conversation', async () => {
+    assert.equal(await summaryTailOnly(true), true);
+  });
+
+  it('CONTROL: a summary of remembered turns is knowledge as before', async () => {
+    assert.equal(await summaryTailOnly(false), false);
+  });
+});
+
 describe('#1507 a plugin turn search follows the turn shield', () => {
   const inTurn = <T>(shielded: boolean, fn: () => T): Promise<T> =>
-    turnContext.run(
+    inKernelAgentTurn(
       {
         turnId: 't',
         turnDate: '2026-10-28',

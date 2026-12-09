@@ -140,6 +140,9 @@ function prefillDto(
       persona: template.persona ?? null,
       quality: template.quality ?? null,
     },
+    // ADR-0433 — the third body: the agent's upload ingest, written through
+    // its own route (`PUT …/agents/:slug/upload-ingest`) after the agent exists.
+    upload_ingest: template.upload_ingest ?? 'on',
   };
 }
 

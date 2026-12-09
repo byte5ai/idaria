@@ -359,6 +359,74 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — a failed workflow action takes its fallback; unattended failures open an incident (ADR 0419)
+
+- **Behaviour change for existing workflows.** An `action` step that **throws** (an MCP call
+  that answers `auth_required`, `failed`, `tool_error`, `blocked`, `input_required` or
+  `outcome_unknown`, a plugin action that throws, an action the host cannot run, a step
+  timeout) now takes the step's `fallbackTransitionId` when it declares one, exactly like an
+  unmet postcondition. Until now such a run ended `failed` at that step, whatever the graph
+  said. Affected are only action steps **with** a fallback; check those workflows: their
+  error path now also runs when the action itself fails, and the run can end `completed`.
+  The failed step's result is `{ ok: false, error: { code, category, message } }`, so the
+  error path can branch on `steps.<id>.error.category` (for example `auth`); `message` is the
+  kernel's fixed sentence for the code, the service's own text is only on the step row (run
+  trace) and in the server log. Agent steps are
+  unchanged: a failed turn still fails the run. A fallback that leads back to the same action is
+  bounded: the third throw of a step ends the run `failed`. Retrying over the fallback is safe
+  only for an idempotent action; after `action_outcome_unknown` the call may already have
+  taken effect.
+- **Plugin authors.** A deterministic action can name its cause by throwing plugin-api's
+  `ConductorActionError` with `code` `auth_required`, `unreachable`, `refused` or `tool_error`
+  (`@idaria/plugin-api`, from this release); the kernel reads it by `name` and `code` and keeps
+  its sentence only when it is one plain line (ADR 0406). Any other throw is recorded as
+  `action_plugin_error`.
+- **New run error codes.** `error_code` of runs and steps can now be `action_auth_required`,
+  `action_unreachable`, `action_outcome_unknown`, `action_refused`, `action_tool_error`,
+  `action_plugin_error`, `action_result_invalid` (ADR 0417; all instead of `effect_threw` for
+  these actions) and `start_failed`. Their messages on the step row and the incident are bounded
+  like a channel plugin's failure text (ADR 0406: one line, 300 characters, the kernel's
+  sentence in place of anything exception-shaped or carrying a URL or credential). `webhook.post` throws keep
+  `effect_threw`. A reader that switches on `error_code` should add them; an unknown code is
+  still read as "cause not recorded".
+- **Incidents.** Conductor migration `0017_workflow_incidents.sql` (applied at boot) adds
+  `conductor_workflow_incidents`. A non-manual run of a library workflow that fails, or
+  completes only through a failed action's fallback, opens one incident per workflow; so does
+  a scheduled start that fails before a run exists. The next clean run closes it. Each
+  incident names the failed step and action (`stepId`, `actionId`, and `mcpServerId` for an
+  MCP action). Resolved incidents are deleted 90 days after they were resolved.
+  `GET /api/v1/operator/conductors` now carries `incident` (or `null`) on every workflow;
+  new are `GET /api/v1/operator/conductors/incidents` and
+  `POST /api/v1/operator/conductors/:slug/incident/acknowledge` (admin audit
+  `conductor.incident_acknowledged`).
+- **Reserved slug.** `incidents` is now a reserved workflow slug. A workflow that already uses
+  it can no longer be opened by `GET /conductors/incidents`; rename it.
+- No new environment variable.
+
+## Next release — canvas publishing is a grant (ADR 0413)
+
+A system module brings no model-facing tools
+([ADR-0413](adr/0413-a-system-module-brings-no-model-facing-tools.md)): only capability plugins
+can be granted to an agent, so a system module's tools reached no agent that could be granted them
+(idaria#2510). The canvas publish tools (`canvas_publish_rows`, `canvas_publish_choice`,
+`canvas_publish_lumen`) move from the canvas helper into the capability plugin
+`@idaria/canvas-publish` (`idaria-ui-support`).
+
+- **Canvas operators.** Update `ui-orchestrator` to 0.7.0, install `@idaria/canvas-publish`,
+  and grant it to every agent a canvas is bound to. The instance default agent holds the base
+  modules only ([ADR-0366](adr/0366-the-instance-default-agent-holds-only-the-base-modules.md))
+  and cannot fill canvas views; bind the canvas to a named agent. An agent offered no
+  canvas-output tool answers a new canvas view as plain chat, and the canvas says which grant
+  is missing; deterministic actions of other plugins and refreshes keep working. Grant rows
+  for `@idaria/ui-orchestrator` from before #2054 stop giving the tools once the helper is on
+  0.7.0. Older helper versions keep working on the new kernel as before.
+- **Plugin authors.** A system module that calls `ctx.tools.register` still gets its tool
+  registered, and the kernel log names it once: `system module '…' registered the
+  model-facing tool '…'`. Move such a tool into a capability plugin that requires a service of
+  the system module. To learn whether an agent's model is offered a tool right now (registered,
+  active and granted), a system module reads `offeredToolNames()` of the envelope's agent.
+- No migration, no new environment variable.
+
 ## Next release — `ctx.tools.invoke` runs a tool only inside a grant (ADR 0393)
 
 plugin-api 1.118.0. A plugin's `ctx.tools.invoke` now runs a tool only when a grant covers
@@ -382,6 +450,30 @@ the call ([ADR-0393](adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md)).
 - **Services.** `nativeToolRegistry` and `orchestratorRegistry` are no longer resolvable by a
   plugin that is not bundled, whatever its manifest declares
   (`ServiceNotDeclaredError`). Register tools with `ctx.tools.register`.
+- No migration, no new environment variable.
+
+## Next release — helper and MCP tool names are reserved (#2554)
+
+- **Plugin authors.** `ctx.tools.register` and `ctx.tools.registerHandler` also refuse every name
+  that starts with `ask_` (the kernel's helper tools) or `mcp__` (MCP tools), for bundled modules
+  too; the activation fails with `ReservedKernelToolNameError`, and the Builder refuses such an
+  id in a spec. Rename the tool; no plugin in the idaria repositories is affected.
+- **Channel plugins (ADR 0406).** The kernel bounds the failure text a channel plugin returns
+  (one line, 300 characters, withheld when it looks like a raw error or carries a URL), keeps
+  only lower-snake-case codes and never quotes a provider that throws. Return a stable `code`
+  and a fixed sentence; log the original. `@idaria/channel-sdk` 0.3.29 adds the optional
+  `ConversationRoster.statusCode`.
+- No migration, no new environment variable.
+
+## Next release — kernel tool names are reserved (#2511)
+
+- **Plugin authors.** `ctx.tools.register` and `ctx.tools.registerHandler` refuse a name the
+  kernel registers itself (for example `memory`, `ask_user_choice`, `consult`, `execute`,
+  `publish`, `manage_routine`, `book_meeting`), also before the first agent is built. The
+  plugin's activation fails with an error named `ReservedKernelToolNameError`, and the Builder
+  refuses such a tool id in a spec. Rename the tool; no plugin in the idaria repositories is
+  affected. The bundled memory providers, which provide `memory` by design, are unchanged; a
+  local-dev package (`PLUGIN_DEV_DIR`) that reuses their id is refused like an upload.
 - No migration, no new environment variable.
 
 ## Next release — `agentToolInvoker@1` is gone (#2508)

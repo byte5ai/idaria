@@ -1,0 +1,3 @@
+### Admin UI: sign-out clears other accounts' chat caches, Teams connect card, grant revisions
+
+The admin UI pin moves to idaria-admin `592ec000` (idaria-admin#57–#60): signing out clears the chat caches of every account on the installation (closes the residual risk "caches of other accounts" noted in ADR 0397), a "Connect Microsoft Teams" card appears where ADR 0398 hides the Teams surfaces (ADR 0412), the grants panel sends the expected revision and reloads on `runtime.grants_revision_conflict`, the update dialog explains `becomes_system_module`, and closing the workforce dialog aborts the plan request.

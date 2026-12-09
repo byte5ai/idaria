@@ -84,6 +84,7 @@ export type { BoundVerdict } from './verdictBinding.js';
 
 // correctionPrompt
 export { buildCorrectionPrompt } from './correctionPrompt.js';
+export type { CorrectionPromptOptions } from './correctionPrompt.js';
 
 // DeterministicChecker
 export { DeterministicChecker } from './deterministicChecker.js';
@@ -111,10 +112,9 @@ export { detectFailureReplay } from './failureReplayDetector.js';
 export { GraphEvidenceFetcher } from './graphEvidenceFetcher.js';
 export type { GraphEvidenceFetcherOptions } from './graphEvidenceFetcher.js';
 
-// graphLookupTool — sub-agent tool factory consumed by the accounting/HR
-// LocalSubAgent constructions in the kernel. Returns a
-// `LocalSubAgentTool` (shape lifted to `@idaria/plugin-api` in
-// sub-commit 2a).
+// graphLookupTool — sub-agent tool factory. No kernel code uses it any more;
+// integration-odoo ≤ 0.8.x still imports it from the host (0.9.0 ships its own
+// copy). Returns a `LocalSubAgentTool`; goes away with #2545.
 export { createGraphLookupTool } from './graphLookupTool.js';
 
 // triggerRouter

@@ -35,7 +35,7 @@ const RUN = {
   },
   triggerKind: 'agent',
   triggerSource: {},
-  isDryRun: false,
+ 
   startedAt: new Date('2026-11-19T07:00:00.000Z'),
   endedAt: null,
   cancelRequestedBy: null,

@@ -77,7 +77,7 @@ given away by invitation: "später" (follow-up below).
    has an agent only through a room cannot give it to another room. Unknown inviter: nothing.
    - **An install the kernel does** (amends ADR-0386 item 2). Teams installs an app through
      Graph without a user, and may still name a person in the event (seen 2026-12-04: the
-     chat said "Teresita Biel hat hinzugefügt" for an install nobody of that name did; whether
+     chat said "Henrike Quast hat hinzugefügt" for an install nobody of that name did; whether
      the event's `from` carries the same person is not verified). So while the kernel's own
      install of that agent into that room is running or recorded (the operator's note of
      ADR-0386 item 2, ten minutes, used once), the inviter is the operator who called the

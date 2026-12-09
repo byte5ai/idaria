@@ -60,10 +60,6 @@ lifecycle:
     onDeactivate: true
     onUninstall: true
     onMigrate: true
-  uninstall_policy:
-    entities: "quarantine"               # keep | quarantine | delete
-    memory: "delete"
-    secrets: "delete"
 
 # Eigene Secrets/Config-Felder dieses Plugins. Erbt sonst von depends_on.
 setup:

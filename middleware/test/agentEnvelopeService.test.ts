@@ -50,10 +50,15 @@ describe('agentEnvelope@1', () => {
       '@acme/tool': 'tool',
     };
     const registry = new ServiceRegistry();
-    registry.provide(AGENT_ENVELOPE_SERVICE_NAME, agentEnvelopeService((id) => kinds[id] as never, () => source));
+    registry.provide(
+      AGENT_ENVELOPE_SERVICE_NAME,
+      agentEnvelopeService<string>((id) => kinds[id] as never, () => source, (agent) => `facade of ${agent}`),
+    );
     const caller = (id: string) => ({ agentId: id, pluginId: id });
     const forHelper = registry.get<AgentEnvelopeResolver>(AGENT_ENVELOPE_SERVICE_NAME, caller('@idaria/ui-orchestrator'));
     assert.equal(forHelper?.resolve('id-mira')?.agentId, 'id-mira');
+    // #2550 — the caller gets the facade the kernel built, never the agent itself
+    assert.equal(forHelper?.resolve('id-mira')?.agent, 'facade of mira-chat');
     assert.ok(registry.get(AGENT_ENVELOPE_SERVICE_NAME, caller('@idaria/legacy-ext')));
     for (const id of ['@acme/tool', '@acme/unknown']) {
       assert.throws(

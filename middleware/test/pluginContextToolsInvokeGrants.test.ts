@@ -22,6 +22,7 @@ import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-a
 import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
 import { kernelCapabilityGrantId } from '../packages/harness-orchestrator/src/kernelCapabilities.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { runInConductorAction } from '../packages/harness-orchestrator/src/conductorActionScope.js';
 import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
 import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import type { Plugin } from '../src/api/admin-v1.js';
@@ -46,6 +47,7 @@ const QUERY_KNOWLEDGE_GRAPH = 'query_knowledge_graph';
 const DELIVER_DATA = 'deliver_data';
 const MEMORY = 'memory';
 const MODEL_ONLY_TOOL = 'credential_request';
+const CONDUCTOR_ONLY_TOOL = 'caller_send_reminders';
 const DEFAULT_SLUG = 'empfang';
 const RUNTIME = {
   model: 'm',
@@ -232,6 +234,16 @@ function harness(
   tool(QUERY_KNOWLEDGE_GRAPH);
   // The provider's root-bound handler: `invoke('memory')` must never reach it.
   tool(MEMORY);
+  // ADR-0423 — the calling plugin's own workflow step: no tools.invoke route reaches it.
+  nativeToolRegistry.register(CONDUCTOR_ONLY_TOOL, {
+    spec: { name: CONDUCTOR_ONLY_TOOL, description: CONDUCTOR_ONLY_TOOL, input_schema: { type: 'object', properties: {} } },
+    handler: async () => {
+      ran.push(CONDUCTOR_ONLY_TOOL);
+      return 'stepped';
+    },
+    agentId: CALLER,
+    conductorOnly: true,
+  });
   // A tool only the model's own tool loop may run (#2319).
   nativeToolRegistry.register(MODEL_ONLY_TOOL, {
     spec: { name: MODEL_ONLY_TOOL, description: MODEL_ONLY_TOOL, input_schema: { type: 'object', properties: {} } },
@@ -447,12 +459,21 @@ describe("inside an agent's turn, the agent's grant decides", () => {
 });
 
 describe('a turn scope no orchestrator opened names no agent', () => {
-  // What any plugin can do with `optional_requires: ["turnContext@1"]`.
+  // What a channel plugin can do with the full `turnContext` service (ADR
+  // 0424: any other installed plugin gets it read-only, see below), and what
+  // in-process code reaching the module can do.
   const forged = <T>(h: Harness, agentSlug: string, fn: () => Promise<T>): Promise<T> => {
-    const service = h.ctx.services.get<typeof turnContext>('turnContext');
-    assert.ok(service, 'the plugin holds the turnContext service');
-    return service.run({ turnId: 'x', turnDate: '2026-12-07', agentSlug }, fn);
+    assert.ok(h.ctx.services.get('turnContext'), 'the plugin holds the turnContext service');
+    return turnContext.run({ turnId: 'x', turnDate: '2026-12-07', agentSlug }, fn);
   };
+
+  it('gives a plugin that is no channel the service without a way to open a scope', () => {
+    const service = harness().ctx.services.get<Record<string, unknown>>('turnContext');
+    assert.ok(service);
+    for (const name of ['run', 'runScoped', 'runGenerator', 'runWithChatParticipants', 'enter']) {
+      assert.equal(service[name], undefined, name);
+    }
+  });
 
   it('gives a plugin nothing of the agent whose slug it writes into the scope', async () => {
     const h = harness();
@@ -852,3 +873,63 @@ describe('ADR-0407 — a kernel capability the operator granted the plugin', () 
     assert.ok(warnings.some((l) => /grant read for '@acme\/caller' failed: database down/.test(l)), warnings.join('\n'));
   });
 });
+
+describe('ADR 0413 — a system module brings no model-facing tools', () => {
+  const SM_TOOL = 'adr0413_system_module_tool';
+  const register = (h: Harness, name: string): void => {
+    const fn = h.ctx.tools.register;
+    assert.ok(fn, 'ctx.tools.register must be present');
+    fn({ name, description: name, input_schema: { type: 'object', properties: {} } }, async () => `${name}: ok`);
+  };
+
+  it('keeps the registration and names it once; only a legacy grant row of the module offers the tool', async () => {
+    const h = harness({ kind: 'system-module' });
+    const warnings = await capturingWarnings(async () => {
+      register(h, SM_TOOL);
+    });
+    assert.ok(h.nativeToolRegistry.get(SM_TOOL), 'published system modules keep their registration');
+    assert.equal(warnings.filter((l) => l.includes(SM_TOOL) && /ADR 0413/.test(l)).length, 1, warnings.join('\n'));
+    // its own tool stays callable for the module (ui-orchestrator ≤ 0.6.x)
+    assert.equal(await h.invoke(SM_TOOL), `${SM_TOOL}: ok`);
+    // A new grant of a system module is refused (`not_a_capability_plugin`), so
+    // an agent's grant set does not hold it, and the instance default never does.
+    assert.equal(h.grantsOf('stranger').isToolGranted(SM_TOOL, CALLER), false);
+    assert.equal(h.grantsOf(DEFAULT_SLUG).isToolGranted(SM_TOOL, CALLER), false);
+    // The residual ADR 0413 names: a grant row written before #2054 still offers it.
+    assert.equal(h.grantsOf('plain').isToolGranted(SM_TOOL, CALLER), true);
+  });
+
+  it('says nothing for a capability plugin', async () => {
+    const h = harness({ kind: 'tool' });
+    const warnings = await capturingWarnings(async () => {
+      register(h, `${SM_TOOL}_capability`);
+    });
+    assert.deepEqual(warnings.filter((l) => /ADR 0413/.test(l)), []);
+  });
+});
+
+describe('ADR-0423 · a conductor_only tool is never a tools.invoke target', () => {
+  it('refuses it with code conductor_only: own plugin, in a turn, for a named agent, inside its action step', async () => {
+    const h = harness({ dependsOn: [ODOO] });
+    const refusedAsStep = async (run: () => Promise<string>): Promise<void> => {
+      const before = h.ran.length;
+      await assert.rejects(run, (err: Error & { code?: string }) => {
+        assert.equal(err.name, 'ToolInvokePermissionError');
+        assert.equal(err.code, 'conductor_only');
+        assert.match(err.message, /runs only as a workflow action step/);
+        return true;
+      });
+      assert.equal(h.ran.length, before, 'a refused call must not reach the handler');
+    };
+    await refusedAsStep(() => h.invoke(CONDUCTOR_ONLY_TOOL));
+    await refusedAsStep(() => h.inTurn('dev', () => h.invoke(CONDUCTOR_ONLY_TOOL)));
+    await refusedAsStep(() => h.invoke(CONDUCTOR_ONLY_TOOL, idOf('dev')));
+    await refusedAsStep(() =>
+      runInConductorAction(
+        { runId: 'r', stepId: 's', actionId: CONDUCTOR_ONLY_TOOL, declaringPluginId: CALLER },
+        () => h.invoke(CONDUCTOR_ONLY_TOOL),
+      ),
+    );
+  });
+});
+

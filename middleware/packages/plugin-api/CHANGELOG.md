@@ -10,6 +10,213 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 1.138.0 — 2026-12-08
+
+ADR 0433: `permissions.turn_uploads.requires_upload_ingest_off: true` lets a plugin read uploads
+only in turns of an agent that keeps them from its model (`upload_ingest: off`). Otherwise
+`turnUploads@1` answers `read` and `release` with the new reason `model_ingest_on` (decided before
+`not_found`, with the value the turn recorded) and `list` is empty. A plugin that switches over
+every `TurnUploadReadFailure` or release reason adds the case.
+
+## 1.137.0 — 2026-12-08
+
+Additive (ADR 0426): the declaration a user purge reaches plugin data through. A plugin lists
+every table it owns and per table the person keys and what happens to a matching row; the
+kernel stores the declaration at activation and executes it itself, also after an uninstall.
+No runtime API: nothing a plugin calls changes.
+
+- `SqlPermission.tables` (`permissions.sql.tables`): `SqlTableDeclaration` with `name` and
+  `person` — `none`, or `PersonRowDeclaration` (`keys`, `action: delete | anonymize`, `set`,
+  `free_text`). A key (`PersonKeyDeclaration`) names a `column`, an optional `json_path` (object
+  keys, at most one `*` array step) and a `form` from `PERSON_IDENTITY_FORMS`; `channel` narrows
+  a `channel_user_id` key. `set` replaces a column by `null`, `{ value }` or `pseudonym`
+  (`PersonColumnReplacement`); every key column needs an entry under `anonymize`.
+- `MemoryPermission` (the shape of `permissions.memory`), new member `person_paths`: path
+  templates of per-person files inside the plugin's own trees with one `{form}` placeholder.
+- One reader for kernel and plugin contract tests: `parseSqlTablesDeclaration`,
+  `parsePersonPathsDeclaration`, `personPathForm`, with their limits
+  (`PERSON_DATA_IDENTIFIER_PATTERN`, `PERSON_DATA_MAX_TABLES`, …). A problem is reported
+  (`PersonDataDeclarationIssue`), never repaired; the kernel refuses to activate a plugin whose
+  declaration has one. A kernel before 1.137.0 ignores both keys.
+
+## 1.136.0 — 2026-12-08
+
+Additive (#2598, ADR 0432): the model view of a server-rendered answer.
+
+- `PrivacyRenderedAnswer.modelText` (optional): the rendered answer as the turn's model may
+  see it, with prose, column labels and `safe-cleartext` cells as in `text` and every cell of
+  a `sensitive-masked` column as `[masked]`. It never holds a value the shield kept from the
+  model. The kernel hands it to the lead of a team consultation as the member's readable
+  wording; the person always gets `text`. A provider that does not set it keeps the old
+  behaviour: the lead reads the model's own closing text.
+
+## 1.135.0 — 2026-12-08
+
+No type change. The first kernel with this version **enforces access scopes at routes and
+tools** (ADR 0424) and publishes `ctx.accessScopes` to a plugin that declares a scope: the one
+feature test. A plugin that uses scopes sets `compat.core` to `>=1.135.0`; a kernel from 1.126.0 up to 1.134.x
+refuses its scoped registrations, so it never runs unchecked there.
+`ctx.accessScopes.turnAudienceHolds` answering `held` now also labels the running turn with
+the scope (documented on the method).
+
+## 1.132.0 — 2026-12-08
+
+Additive (ADR 0434, amends ADR 0417): every label in a `workflowActionResult@1` result —
+`WorkflowResultSummaryEntry.label`, `WorkflowResultItemField.label`, `WorkflowResultItem.link.label`
+— is `WorkflowResultText`: a plain string (read as English, still valid) or a locale map
+`WorkflowResultTextMap` with a required `en`, e.g. `{ en: 'would remind', de: 'würde erinnern' }`.
+Keys are language tags of language, optional script and optional region (`de`, `pt-BR`, `zh-Hant-TW`, `es-419`), at most 16 locales, at most 120 characters per locale. The kernel stores
+the map as it is and the operator UI shows the reader's locale, falling back to `en`; a map
+without `en`, with a key that is no language tag or an empty or too long entry fails the step
+like any invalid result. A plugin that reads its own labels back as `string` narrows first.
+
+## 1.131.0 — 2026-12-08
+
+Additive (ADR 0423): `conductor_only: true` on a manifest capability. The kernel runs such a tool
+only as the action of a Conductor step; every other route (agents, `ctx.tools.invoke`, the
+canvas action path, tool servers, the Builder preview) treats it as unknown or refuses it with
+code `conductor_only`. `readConductorOnlyDeclarations(manifest)` reads the declarations and
+names the invalid ones (not a boolean, without `deterministic_action: true`, with
+`canvas_output: true`); the kernel refuses to activate a plugin with any.
+`CONDUCTOR_ONLY_REFUSAL_CODE` is the refusal code. A plugin that declares it sets `compat` to a
+kernel that enforces it.
+
+## 1.128.0 — 2026-12-08
+
+Additive: the contract of `turnContext@1` (ADR 0427).
+
+- `TurnContextService` (`TURN_CONTEXT_SERVICE_NAME`): `turnId()`, `isUnattended()` and
+  `toolCall()` (`TurnContextToolCall`: agent slug, channel type, conversation id, caller
+  principal) for the agent turn the calling code runs in, answered from the kernel's record of
+  that turn. Read-only: no member opens a scope or selects another turn. Outside an agent turn,
+  after it ended and in a handler another plugin started through `ctx.tools.invoke`, `turnId()`
+  and `toolCall()` are `undefined`; a placeholder id of an entry point is never answered.
+- The kernel publishes the service from this version on and no plugin provides or replaces
+  the name. Older kernels publish an untyped object under the same name without these members:
+  check `typeof service.turnId === 'function'` and treat its absence as "no turn".
+- `NativeToolCallContext.callerUserRef.displayName`: the comment no longer advises falling back
+  to the id. Without a display name, a plugin that writes into an external system uses a neutral
+  wording, never the id or the principal id (ADR-0429, #2593). Comment only.
+- The other members the resolved object still carries (`current`, `currentTurnId`, `run`, …)
+  are the kernel's turn scope accessor, kept for existing readers. They are not part of the
+  contract and will be removed; read the three members above instead.
+
+## 1.127.0 — 2026-12-08
+
+Additive (ADR 0430, #2588): `ToolRegistrationOptions.nonPersonalFields?: readonly string[]` —
+result columns a tool declares not personal (status and refusal codes, operation names). A
+proposal only: the Privacy Shield never reads it, the column stays masked until an operator takes
+the plugin's declaration over on the field-classification page. A column also listed in
+`piiFields` is never proposed. Entries with `[ ] , ; : /` or a control or format character, longer than 200 characters or beyond the
+first 200 do not count.
+
+## 1.126.0 — 2026-12-08
+
+Additive: the contract of access scopes (ADR 0424), ahead of the kernel's enforcement. A plugin
+declares what needs protecting, the operator binds it to people and groups, the kernel checks
+it at routes and tool calls. This kernel does not enforce scopes yet: it refuses a registration
+that names one and publishes no `ctx.accessScopes`, so nothing a plugin marks as restricted is
+served unchecked.
+
+- `permissions.access_scopes` in the manifest: `AccessScopeDeclaration` (`id`, `label`,
+  `reason`) and the one reader `parseAccessScopesDeclaration` with
+  its limits (`ACCESS_SCOPE_ID_PATTERN`, `ACCESS_SCOPES_MAX_DECLARED`, …). An invalid entry is
+  left out and reported (`AccessScopeDeclarationProblem`), never repaired.
+- `accessScopeCapability` / `parseAccessScopeCapability`: the capability token of a scope,
+  `scope:<plugin id>:<scope id>`.
+- `RouteRegisterOptions.scope`: the scope a caller of a `session` or `teams-sso` route must
+  hold. The stack becomes deactivation guard → auth → scope → body parser → router; a caller
+  without the scope gets `403 access.scope_required` (`ACCESS_SCOPE_REQUIRED_CODE`).
+- `ToolRegistrationOptions.accessScope`: the scope everyone a turn's answer reaches must hold
+  before the kernel calls the handler, whichever way the tool was reached. In an unattended run
+  (a routine, a trigger firing by time, a workflow run no message started, an API key call) the
+  originator of the run must hold it, and the kernel records the run first
+  (`access_scope.unattended_use`). What the tool returned keeps the scope as a discretion label.
+- `RouteCaller` (`kind`, `principal`, `administrator`, `scopes` with `via: 'binding' |
+  'administrator'`): the caller the kernel states as `req.idariaCaller` on `session` and
+  `teams-sso` routes. `readRouteCaller`, `requireRouteScope` and the middleware
+  `routeScopeGuard` read it and refuse when the host stated none (`AccessScopeRequiredError`,
+  whose `scopeId` and `refusal` are not enumerable).
+- `PluginContext.accessScopes?` (`AccessScopesAccessor`: `routeCallerHolds`,
+  `turnAudienceHolds`, with `RouteScopeCheck`, `TurnScopeCheck`, `AccessScopeRefusalReason`): a
+  facade in the sense of ADR 0408. Its presence is the one feature test for scoped
+  registrations: a kernel publishes it only once it enforces scopes at routes and at tools.
+  `turnAudienceHolds` answers `held` with `by: 'readers'`, `held` with `by: 'originator'` and
+  the `UnattendedRunKind` for an unattended run, or `refused` with a reason (`unattributed`,
+  `no_originator`, `not_held`, `unavailable`, …).
+
+## 1.125.1 — 2026-12-08
+
+Documentation only. ADR 0418: `McpAccessor` states the grant with a tool list (only listed
+tools are listed and callable; another tool throws before anything is sent), servers reserved for
+plugins (`plugin_only`), the manifest block `mcp_dependencies: [{ catalog_id, tools }]` that bounds
+consent, and the setup field type `mcp_server` (with optional `catalog_id`), which grants nothing.
+No type changes.
+
+## 1.125.0 — 2026-12-08
+
+Additive types (ADR 0417): the typed result of a workflow action.
+
+- `WorkflowActionResult` with `WorkflowResultSummaryEntry`, `WorkflowResultItem`
+  (`WorkflowResultItemField`, `WorkflowResultHistoryEntry`) and `WorkflowResultMessage`.
+- `WORKFLOW_ACTION_RESULT_KIND` (`"workflowActionResult@1"`), `WORKFLOW_ITEM_STATUSES`
+  (`open`, `reminded`, `second_reminder`, `escalated`, `resolved`, `unreachable`, `no_receipt`)
+  and `WORKFLOW_MESSAGE_OUTCOMES` (the outcomes of ADR 0420's direct send plus `would_deliver`).
+- A capability with `deterministic_action: true` opts in with `output_schema:
+  "workflowActionResult@1"` in its manifest and returns `structured: { kind, data }` from its
+  handler. The kernel keeps it with the run step and puts only its counts and mode into the run
+  context; without the declaration `structured` is ignored as before. A declared action that
+  returns no valid result fails its step (`action_result_invalid`). Person fields are removed
+  after the workflow's retention (default 90 days) and by a user purge. A plugin that relies on
+  this declares `compat.core: ">=1.125.0"`.
+
+## 1.123.0 — 2026-12-08
+
+Additive (ADR 0419): a plugin's Conductor action names why it failed.
+
+- `ConductorActionError` (`code`: `auth_required`, `unreachable`, `refused`, `tool_error`, and a
+  sentence the plugin wrote for operators), `ConductorActionErrorCode`,
+  `CONDUCTOR_ACTION_ERROR_CODES`, `CONDUCTOR_ACTION_ERROR_NAME`.
+- `conductorActionErrorCode(err)` reads the code by `name` and `code` (not `instanceof`), inside a
+  `try`, so another copy of this package is recognised and a throwing getter names no code.
+- The kernel maps the codes to `action_auth_required`, `action_unreachable`, `action_refused`,
+  `action_tool_error`; any other throw of a plugin action is `action_plugin_error`. It bounds the
+  sentence like a channel plugin's (ADR 0406) and never puts it into the run context.
+
+## 1.122.0 — 2026-12-08
+
+Additive: the contracts of three kernel services, ahead of their implementation (ADR 0415,
+0416, 0420). No kernel publishes the services yet; a plugin that resolves one gets nothing and
+must treat it as optional (`optional_requires`).
+
+- `operatorDirectSend@1` (`OPERATOR_DIRECT_SEND_SERVICE_NAME`, `OperatorDirectSendService`,
+  ADR 0420): an operator process lets an agent write a first private message to a directory
+  person, inside an operator grant (`permissions.direct_messages`). Request, policy and record
+  types; outcomes `delivered`, `would_deliver`, `deferred`, `refused`, `unreachable` with closed
+  code unions (`OperatorDirectSendDeferralCode`, `OperatorDirectSendRefusalCode`,
+  `OperatorDirectSendUnreachableCode`), among them `in_flight` and `outcome_unknown` for a
+  request whose `idempotencyKey` is being sent or was cut off.
+- `turnUploads@1` (`TURN_UPLOADS_SERVICE_NAME`, `TurnUploadsService`, ADR 0415): a tool reads the
+  bytes of a file the person its turn answers handed over, in that message or in a reply to a
+  message of the plugin (`list`, `read`, `release`); `permissions.turn_uploads` declares media
+  types and size.
+- `NativeToolCallContext.replyToMessageId` (optional, ADR 0415): the platform id of the message
+  the turn's message replies to.
+- `directoryPeople@1` (`DIRECTORY_PEOPLE_SERVICE_NAME`, `DirectoryPeopleService`, ADR 0416):
+  `resolveByEmail` turns mail addresses into directory people, with a typed reason for every
+  miss (`DirectoryUnresolvedReason`) and for a directory that cannot answer
+  (`DirectoryUnavailableCode`); `currentTurnPerson` names the directory person a turn answers;
+  `permissions.directory` declares it.
+
+## 1.121.1 — 2026-12-08
+
+Documentation only. ADR 0406: `CardUpdateOutcome` states what a channel plugin puts into an
+`unreachable` answer (a stable lower-snake-case `code`, a fixed sentence it wrote, never text of
+the platform's error); `ConversationSendOutcome` and `TargetedSendDeliveryOutcome` state what the
+kernel hands back (bounded plugin sentence or the kernel's own, a throw never quoted). #2511 and
+#2554: `ToolsAccessor.register` names the tool names the kernel refuses (its own tools, every
+`ask_` and `mcp__` name, the tools bundled modules provide). No type changes.
+
 ## 1.121.0 — 2026-12-07
 
 Additive (ADR 0405 decision 2): two symbols move here from `@idaria/diagrams`, a kernel

@@ -119,6 +119,15 @@ Bei vagem „Plugin" zuerst klären, was es liefern soll (Tabelle oben):
   genau dieses Agenten oder `undefined`, ohne Modell. Andere Kinds bekommen
   den Service nicht. Ein Plugin, das ihn nutzt, deklariert
   `compat.core: ">=1.83.0 <2.0"`.
+  Ein System-Modul bringt **keine Tools fürs Modell** (ADR 0413): Agenten
+  bekommen Tools nur über den Grant ihres Plugins, und nur Capability-Plugins
+  sind grantbar. Braucht die Infrastruktur eine Modell-Oberfläche, liefert sie
+  ein eigenes `tool`-Plugin, das einen Service des System-Moduls `requires`
+  und pro Agent gegrantet wird (Vorbild: `@idaria/canvas-publish` über
+  `canvasPublish@1` des Canvas-Helfers). Ob dem Modell eines Agenten ein Tool
+  gerade angeboten wird, sagt `offeredToolNames()` des Envelope-Agenten.
+  `ctx.tools.register` eines System-Moduls registriert noch, der Kernel
+  protokolliert es aber einmal pro Tool.
 - **`agent-template`** — nur Vorlagen (siehe unten).
 
 ### Was ein Tool tut: `capabilities[].side_effects`
@@ -157,6 +166,27 @@ ein Plugin, das sich auf die Maskierung verlässt, deklariert
 ```ts
 ctx.tools.register(spec, handler, {
   piiFields: [{ path: '[].name', idPath: '[].id', type: 'PERSON' }],
+});
+```
+
+### Strukturelle Spalten vorschlagen: `nonPersonalFields`
+
+Das Gegenstück zu `piiFields` (ADR 0430, plugin-api 1.127.0): Spalten, die
+sicher keine Personendaten tragen — Status- und Fehlercodes, Operationsnamen,
+technische Host- oder Modellnamen —, schlägt das Tool bei der Registrierung
+vor. Das ist **nur ein Vorschlag**: der Privacy Shield liest ihn nicht, die
+Spalte bleibt maskiert, bis der Operator auf der Seite der
+Feld-Klassifizierung die Erklärung des Plugins übernimmt (ein Klick je
+Plugin). Felder, die der Klassifizierer als personenbezogen einstuft, übernimmt
+die Sammel-Freigabe nicht. Eine Spalte, die auch in `piiFields` steht, wird nie
+vorgeschlagen. Einträge sind reine Spaltennamen der Ergebniszeilen (`status`,
+`manager.name`), ohne `[ ] , ; : /` und ohne Steuer- oder Formatzeichen. Streicht eine spätere Version eine
+Spalte, bleibt die Freigabe bestehen und wird dem Operator zur Prüfung
+markiert. Nie Spalten mit Freitext oder Namen vorschlagen.
+
+```ts
+ctx.tools.register(spec, handler, {
+  nonPersonalFields: ['status', 'code', 'next_step'],
 });
 ```
 

@@ -176,6 +176,7 @@ async function start(opts: HarnessOpts = {}): Promise<Harness> {
   app.use(
     '/api/v1/auth',
     createAuthRouter({
+      whitelist: { isAllowed: () => true }, // the stub IdP vouches; the allow-list is not under test here
       registry,
       userStore: store as unknown as UserStore,
       signingKey: KEY,
@@ -187,7 +188,7 @@ async function start(opts: HarnessOpts = {}): Promise<Harness> {
         ? {}
         : {
             renewal: {
-              whitelist: new EmailWhitelist(ENTRA_EMAIL),
+              whitelist: new EmailWhitelist(`${ENTRA_EMAIL},plain@example.com`),
               audit: {
                 record: async (entry: AuditEntryInput) => {
                   if (opts.auditThrows) throw new Error('audit db down');

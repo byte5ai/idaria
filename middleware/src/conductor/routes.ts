@@ -1,3 +1,4 @@
+import { publisherOf } from './workflowPublisher.js';
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 
@@ -6,6 +7,7 @@ import type { AuditEntryInput, WebhookAuditEntryInput } from '../auth/adminAudit
 import type { ConductorWebhookPosture } from './webhookRoutes.js';
 
 import type { JsonObject, WorkflowGraph } from '@idaria/conductor-core';
+import { WORKFLOW_ITEM_STATUSES, type WorkflowItemStatus } from '@idaria/plugin-api';
 
 import { ConductorBuilderUnavailableError } from './builderAgent.js';
 import type { BuilderChatMessage, ConductorBuilderAgent } from './builderAgent.js';
@@ -31,6 +33,7 @@ import {
   AwaitNotFoundError,
   AwaitNotPendingError,
   AwaitResponderNotHolderError,
+  AwaitResponseInvalidError,
   RunAlreadyEndedError,
   WorkflowDisabledError,
   WorkflowNotFoundError,
@@ -46,8 +49,15 @@ import type { ConductorWebhookSubscriptionStore } from './webhookSubscriptionSto
 import { registerWebhookRoutes } from './webhookRoutes.js';
 import { requireUuidParam } from '../http/uuidParam.js';
 import { lockPublishedRoles, PublishRoleUnavailableError, validatePublishGraph, type PublishKnownRefs } from './publishValidation.js';
+import type { PublishedWorkflowGraph } from './workflowTriggerPublish.js';
 import { actionCatalogId, type ActionCatalogEntry } from './mcpActionInvoker.js';
+import type { ConductorIncidentStore } from './incidentStore.js';
 import { recordGovernanceAudit } from './governanceAudit.js';
+import { itemsPage, MAX_ITEMS_PAGE, pageTypedResults } from './typedResultPage.js';
+
+function isWorkflowItemStatus(value: string): value is WorkflowItemStatus {
+  return (WORKFLOW_ITEM_STATUSES as readonly string[]).includes(value);
+}
 
 function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -107,9 +117,16 @@ export interface ConductorRouterDeps {
   templateStore?: ConductorTemplateStore;
   /** Live known-reference sets for workflow publish, template resolution and builder prefills. */
   templateKnownRefs?: () => Promise<PublishKnownRefs>;
+  /** ADR 0435 — the active version of every library workflow, for the publish check of a
+   *  `workflow` trigger (cycles, chain length, `pass` paths into agent steps). Absent:
+   *  those checks are skipped and the run-time bounds still hold. */
+  publishedWorkflowGraphs?: () => Promise<PublishedWorkflowGraph[]>;
   isOperatorAccountId?: (id: string) => Promise<boolean>;
   hasOtherActiveOperator?: (actor: AuditEntryInput['actor'], subject: string) => Promise<boolean>;
   auditGovernanceChange?: (entry: AuditEntryInput) => Promise<void>;
+  /** ADR 0419 — open workflow incidents (unattended runs that failed). Optional:
+   *  absent on hosts without Postgres; the list then carries no `incident`. */
+  incidentStore?: ConductorIncidentStore;
   /** Issue #437 — inbound webhook endpoints (`/api/hooks/:endpointId` reads these) and
    *  outbound subscriptions (the run-lifecycle dispatcher reads these). Optional: absent
    *  on hosts without a Postgres pool (conductor inert), same as the other stores. */
@@ -222,12 +239,64 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
 
   // List workflows. Rows with template provenance carry the additive
   // `template` update hint (#478) — viewer-scoped, one catalog read per request.
+  // ADR 0419 — every row also carries `incident`: the workflow's open incident
+  // (an unattended run failed and no clean run followed), or null.
   router.get('/', async (req: Request, res: Response): Promise<void> => {
     try {
       const workflows = await deps.workflowStore.list();
-      res.json({ workflows: await attachTemplateHints(workflows, deps, req.session?.sub ?? 'operator') });
+      const hinted = await attachTemplateHints(workflows, deps, req.session?.sub ?? 'operator');
+      // Best-effort (ADR 0419): a failing incident read must not take the
+      // workflow list down with it; the rows then carry `incident: null`.
+      const incidents = deps.incidentStore
+        ? await deps.incidentStore.listOpen().catch((err: unknown) => {
+            console.error('[conductor] listing open incidents failed:', err);
+            return [];
+          })
+        : [];
+      const byWorkflow = new Map(incidents.map((i) => [i.workflowId, i]));
+      res.json({ workflows: hinted.map((w) => ({ ...w, incident: byWorkflow.get(w.id) ?? null })) });
     } catch (err) {
       res.status(500).json({ code: 'conductor.list_failed', message: errMsg(err) });
+    }
+  });
+
+  // ADR 0419 — all open incidents, newest failure first (the navigation badge).
+  // Registered before `/:slug`; `incidents` is a reserved slug.
+  router.get('/incidents', async (_req: Request, res: Response): Promise<void> => {
+    try {
+      res.json({ incidents: deps.incidentStore ? await deps.incidentStore.listOpen() : [] });
+    } catch (err) {
+      res.status(500).json({ code: 'conductor.list_incidents_failed', message: errMsg(err) });
+    }
+  });
+
+  // ADR 0419 — the operator has seen the incident. It stays open (and listed)
+  // until a clean run closes it; a new failure clears the acknowledgement.
+  router.post('/:slug/incident/acknowledge', async (req: Request, res: Response): Promise<void> => {
+    if (!deps.incidentStore) {
+      res.status(404).json({ code: 'conductor.incident_not_found', message: 'no open incident' });
+      return;
+    }
+    try {
+      const wf = await deps.workflowStore.getBySlug(paramStr(req.params.slug));
+      if (!wf || (wf.origin ?? 'manual') !== 'manual' || wf.reapedAt) {
+        res.status(404).json({ code: 'conductor.not_found', message: 'workflow not found' });
+        return;
+      }
+      // users.id, as the audit actor (ADR 0100), never the session's display subject.
+      const incident = await deps.incidentStore.acknowledge(wf.id, auditActorFromRequest(req).id ?? null);
+      if (!incident) {
+        res.status(404).json({ code: 'conductor.incident_not_found', message: 'no open incident' });
+        return;
+      }
+      await recordGovernanceAudit(deps, req, {
+        action: 'conductor.incident_acknowledged',
+        target: `conductor-workflow:${wf.slug}`,
+        after: { incidentId: incident.id, errorCode: incident.error.code, failureCount: incident.failureCount },
+      });
+      res.json({ incident });
+    } catch (err) {
+      res.status(500).json({ code: 'conductor.incident_ack_failed', message: errMsg(err) });
     }
   });
 
@@ -249,12 +318,14 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
     }
     const graph = body.graph as unknown as WorkflowGraph;
     try {
-      const result = await validatePublishGraph(graph, deps);
+      const result = await validatePublishGraph(graph, deps, new Date(), { slug });
       if (!result.ok) {
         res.status(400).json({ code: 'conductor.invalid_graph', errors: result.errors });
         return;
       }
       const out = await deps.workflowStore.createOrPublish({
+        // ADR 0424 §9 — the originator of the workflow's unattended runs.
+        publishedBy: publisherOf(req),
         slug,
         name,
         description: typeof body.description === 'string' ? body.description : null,
@@ -356,7 +427,15 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
       const serverNames = Object.fromEntries(entries.flatMap((entry) =>
         typeof entry === 'string' || !entry.serverName ? [] : [[entry.id, entry.serverName]],
       ));
-      res.json({ actions: entries.map(actionCatalogId), ...(Object.keys(serverNames).length > 0 ? { serverNames } : {}) });
+      // ADR 0417 — which actions report typed results, so the designer can say so.
+      const outputSchemas = Object.fromEntries(entries.flatMap((entry) =>
+        typeof entry === 'string' || !entry.outputSchema ? [] : [[entry.id, entry.outputSchema]],
+      ));
+      res.json({
+        actions: entries.map(actionCatalogId),
+        ...(Object.keys(serverNames).length > 0 ? { serverNames } : {}),
+        ...(Object.keys(outputSchemas).length > 0 ? { outputSchemas } : {}),
+      });
     } catch (err) {
       res.status(500).json({ code: 'conductor.action_catalog_failed', message: errMsg(err) });
     }
@@ -450,7 +529,19 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         return { role: r.role as 'user' | 'assistant', text: r.text as string };
       });
     try {
-      const result = await deps.builderAgent.runTurn({ graph, message, history, viewer: req.session?.sub ?? 'operator' });
+      // The UI's language for the kernel's own sentences in the reply (a
+      // "did you mean …?" about a person); a short tag only, anything else ignored.
+      const locale = typeof body.locale === 'string' && /^[a-z]{2}(?:-[A-Za-z]{2})?$/.test(body.locale) ? body.locale : undefined;
+      const result = await deps.builderAgent.runTurn({
+        graph,
+        message,
+        history,
+        viewer: req.session?.sub ?? 'operator',
+        ...(locale ? { locale } : {}),
+        // The builder's directory searches count against the same per-operator
+        // budget as GET /people.
+        allowPeopleSearch: () => peopleRateAllow(req.session?.sub ?? req.ip ?? 'anonymous'),
+      });
       res.json(result);
     } catch (err) {
       if (err instanceof ConductorBuilderUnavailableError) {
@@ -686,6 +777,9 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         // A non-holder tried to answer. The authz gate already refused; surface it as 403,
         // not a generic 500.
         res.status(403).json({ code: 'conductor.await_forbidden', message: err.message });
+      } else if (err instanceof AwaitResponseInvalidError) {
+        // #2639 — the response does not match the step's responseSchema; nothing recorded.
+        res.status(422).json({ code: 'conductor.response_invalid', message: err.message, problems: err.problems });
       } else {
         console.error('[conductor] respond failed:', err);
         res.status(500).json({ code: 'conductor.respond_failed', message: errMsg(err) });
@@ -869,15 +963,66 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   // Single run with its ordered step trace (audit / US9 surface).
   router.get('/:slug/runs/:runId', async (req: Request, res: Response): Promise<void> => {
     try {
-      const run = await deps.runStore.get(paramStr(req.params.runId));
-      if (!run) {
+      // ADR 0417 — the trace carries typed-result overviews now: a run is read
+      // only under its own workflow's slug, like its positions.
+      const wf = await deps.workflowStore.getBySlug(paramStr(req.params.slug));
+      const run = wf ? await deps.runStore.get(paramStr(req.params.runId)) : null;
+      const version = run ? await deps.workflowStore.getVersion(run.workflowVersionId) : null;
+      if (!wf || !run || version?.workflowId !== wf.id) {
         res.status(404).json({ code: 'conductor.not_found', message: 'run not found' });
         return;
       }
-      const steps = await deps.runStore.stepsForRun(run.id);
+      const steps = await deps.runStore.stepsForRun(run.id, { withResult: true });
       res.json({ run, steps });
     } catch (err) {
       res.status(500).json({ code: 'conductor.get_run_failed', message: errMsg(err) });
+    }
+  });
+
+  // ADR 0417 — the positions and messages of a run's typed action results, per
+  // step execution. Behind the same admin gate as the run itself; the trace above
+  // carries only their counts. `status` filters positions, `stepId` the steps.
+  router.get('/:slug/runs/:runId/items', async (req: Request, res: Response): Promise<void> => {
+    try {
+      const wf = await deps.workflowStore.getBySlug(paramStr(req.params.slug));
+      if (!wf) {
+        res.status(404).json({ code: 'conductor.not_found', message: 'workflow not found' });
+        return;
+      }
+      const runId = paramStr(req.params.runId);
+      const stepId = typeof req.query.stepId === 'string' && req.query.stepId ? req.query.stepId : undefined;
+      // `status` filters positions; several values are comma-separated
+      // (`status=open,reminded,second_reminder`). It filters each step's ENTRY
+      // by the status it has in that step, not a position by its latest status
+      // across the run: a position escalated in a later step still shows up
+      // under `open` with its earlier entry. A view that groups positions by
+      // their latest status loads the run unfiltered and groups itself
+      // (coordination decision 2026-12-08: a Pleo run fits one page).
+      const statuses = typeof req.query.status === 'string' && req.query.status
+        ? [...new Set(req.query.status.split(',').map((s) => s.trim()).filter(Boolean))].sort()
+        : undefined;
+      if (statuses !== undefined && (statuses.length === 0 || !statuses.every(isWorkflowItemStatus))) {
+        res.status(400).json({ code: 'conductor.invalid_status', message: `status must be one of ${WORKFLOW_ITEM_STATUSES.join(', ')}` });
+        return;
+      }
+      const status = statuses?.join(',');
+      const page = itemsPage(req.query.cursor, req.query.limit, { stepId, ...(status ? { status } : {}) });
+      if (!page) {
+        res.status(400).json({ code: 'conductor.invalid_page', message: `cursor must come from nextCursor of the same filters, limit 1..${String(MAX_ITEMS_PAGE)}` });
+        return;
+      }
+      const results = await deps.runStore.typedResultsForRun(runId, wf.id, {
+        ...(stepId ? { stepId } : {}),
+        fromSeq: page.seq,
+        maxRows: page.limit + 1,
+      });
+      if (!results) {
+        res.status(404).json({ code: 'conductor.not_found', message: 'run not found' });
+        return;
+      }
+      res.json({ runId, ...pageTypedResults(results, page, statuses) });
+    } catch (err) {
+      res.status(500).json({ code: 'conductor.get_run_items_failed', message: errMsg(err) });
     }
   });
 

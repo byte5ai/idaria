@@ -136,6 +136,8 @@ export interface HumanStepConfig {
   deadline?: string | null;
   /** default 'any'. */
   quorum?: Quorum;
+  /** #2639 — JSON Schema (draft 2020-12) every response must match; the
+   *  kernel refuses a response that does not (`conductor.response_invalid`). */
   responseSchema?: JsonObject;
   /**
    * #759 — strict approval semantics. Default (false, the historical
@@ -147,6 +149,13 @@ export interface HumanStepConfig {
    * irreversible action.
    */
   strictApproval?: boolean;
+  /**
+   * #2569 (ADR 0422) — send the holders the step's message on its channel as soon
+   * as the await opens, instead of waiting for the first reminder. Default (absent
+   * or true): notify. `false` keeps the step quiet until its first reminder, or
+   * inbox-only when it has no `reminderInterval`.
+   */
+  notifyOnOpen?: boolean;
 }
 
 /**
@@ -205,6 +214,28 @@ export interface Step {
    *  guard matches. Required for a deadline-bearing human step (validated). */
   fallbackTransitionId?: string;
   position?: CanvasPosition;
+  /** ADR 0417 — display only: the node's title ("Offene Belege lesen"). The engine and
+   *  the executor never read it; absent, a UI falls back to the step id. */
+  label?: LocalizedText;
+  /** ADR 0417 — display only: one sentence on what the step does. */
+  description?: LocalizedText;
+  /** ADR 0417 — display only: id of an entry in `WorkflowGraph.phases`. */
+  phase?: string;
+}
+
+/** ADR 0417 — a display band on the canvas. Order in `WorkflowGraph.phases` is
+ *  display order; the engine never reads phases. */
+export interface WorkflowPhase {
+  id: string;
+  label: LocalizedText;
+  description?: LocalizedText;
+}
+
+/** ADR 0417 — how long a run keeps the person fields of typed action results. */
+export interface WorkflowRetention {
+  /** Days after a step ends until its result's person fields are removed. Integer
+   *  1–365; absent = 90 (`DEFAULT_PERSONAL_DATA_RETENTION_DAYS`, display.ts). */
+  personalDataDays?: number;
 }
 
 export interface Transition {
@@ -213,26 +244,63 @@ export interface Transition {
   target: string;
   /** guard evaluated against the source step's result/context; absent ≡ always true. */
   guard?: Predicate;
+  /** ADR 0417 — display only: what the edge means ("montags"), shown instead of the
+   *  guard expression. The engine never reads it. */
+  label?: LocalizedText;
 }
 
-export type TriggerKind =
+/**
+ * How a graph declares it starts (`Trigger.kind`). Not the trigger kind of a RUN
+ * (`conductor_runs.trigger_kind`, the kernel's `RunTriggerKind`), which also holds
+ * `agent` for an agent-started ephemeral run (ADR 0129) — ADR 0435 keeps the two apart.
+ *
+ * `channel` and `agent` stay in the union only so stored graphs keep reading: they
+ * never started a run, and `validate` refuses them in a new version
+ * (`unsupported_trigger_kind`, ADR 0435). See {@link REFUSED_TRIGGER_KINDS}.
+ */
+export type DeclaredTriggerKind =
   | 'manual'
   | 'cron'
+  /** @deprecated ADR 0435 — refused in new versions; use an `event` trigger on the channel's event. */
   | 'channel'
+  /** @deprecated ADR 0435 — refused in new versions; agents start curated patterns only (ADR 0129). */
   | 'agent'
   | 'webhook'
   | 'workflow'
   | 'event';
 
+/** @deprecated Use {@link DeclaredTriggerKind}; kept so older imports keep compiling. */
+export type TriggerKind = DeclaredTriggerKind;
+
+/** ADR 0435 — declared kinds a new graph version may not carry. */
+export const REFUSED_TRIGGER_KINDS: readonly DeclaredTriggerKind[] = ['channel', 'agent'];
+
+/** ADR 0435 — the run outcomes a `workflow` trigger can follow. `cancelled` starts nothing. */
+export type WorkflowTriggerOutcome = 'completed' | 'failed';
+export const WORKFLOW_TRIGGER_OUTCOMES: readonly WorkflowTriggerOutcome[] = ['completed', 'failed'];
+
 export interface Trigger {
   id: string;
-  kind: TriggerKind;
-  /** for kind='event': the catalog event id. */
+  kind: DeclaredTriggerKind;
+  /** for kind='event' / 'webhook': the catalog event id. */
   eventId?: string;
-  /** for kind='event': an optional payload filter (predicate over the event payload). */
+  /** for kind='event': an optional payload filter (predicate over the event payload).
+   *  For kind='workflow' (ADR 0435): a predicate over `{ ctx: <final context of the
+   *  ending run>, stepResult: <its sourceRun record> }`. */
   filter?: Predicate;
   /** for kind='cron': a cron expression. */
   cron?: string;
+  /** for kind='cron': the IANA zone the expression is read in (ADR 0250). Absent keeps
+   *  the zone stored with the same expression; a new expression starts in UTC. */
+  timezone?: string;
+  /** for kind='workflow' (ADR 0435): 1 to 10 slugs of the workflows whose run end starts
+   *  this one. Exact slugs, no pattern. */
+  sourceWorkflows?: string[];
+  /** for kind='workflow': which ends count. Absent means `['completed']`. */
+  outcomes?: WorkflowTriggerOutcome[];
+  /** for kind='workflow': at most 10 `targetKey → dot-path into the ending run's
+   *  context`. Only scalars cross (ids, status, short strings); never agent output. */
+  pass?: Record<string, string>;
 }
 
 export interface WorkflowGraph {
@@ -240,6 +308,10 @@ export interface WorkflowGraph {
   steps: Step[];
   transitions: Transition[];
   triggers?: Trigger[];
+  /** ADR 0417 — display bands, in display order. */
+  phases?: WorkflowPhase[];
+  /** ADR 0417 — retention of person fields in this workflow's run results. */
+  retention?: WorkflowRetention;
 }
 
 // ---------------------------------------------------------------------------
@@ -259,6 +331,16 @@ export type ValidationCode =
   | 'unguarded_cycle'
   | 'deadline_without_fallback'
   | 'human_step_invalid_duration'
+  // #2639 — `human.responseSchema` does not compile as a JSON Schema.
+  | 'human_response_schema_invalid'
+  // ADR 0435 — a declared `channel` or `agent` trigger in a new version.
+  | 'unsupported_trigger_kind'
+  // ADR 0435 — a `workflow` trigger's fields are malformed or sit on another kind.
+  | 'invalid_workflow_trigger'
+  // ADR 0435 — a `workflow` trigger names a slug no library workflow has.
+  | 'unknown_workflow_ref'
+  // ADR 0435, kernel-side (publishValidation.ts): `workflow` triggers would form a cycle.
+  | 'workflow_trigger_cycle'
   | 'timer_step_invalid_duration'
   | 'timer_requires_fallback'
   | 'quorum_all_requires_deadline_fallback'
@@ -272,6 +354,14 @@ export type ValidationCode =
   | 'invalid_user_ref'
   | 'invalid_action_input'
   | 'unknown_event_ref'
+  | 'invalid_cron_timezone'
+  // Kernel-side (publishValidation.ts, ADR 0240): checkCronSchedule refused the pattern.
+  | 'invalid_cron'
+  | 'conflicting_cron_timezone'
+  // ADR 0417 — display metadata integrity.
+  | 'duplicate_phase_id'
+  | 'unknown_phase_ref'
+  | 'invalid_display_text'
   // Template-manifest integrity codes (checkTemplateManifest in template.ts).
   | 'template_missing_metadata'
   | 'template_invalid_localized_text'
@@ -305,7 +395,10 @@ export type ValidationWarningCode =
    * same free text. A blocking error here made the bundled event templates
    * un-instantiable on any stack whose event catalog was empty.
    */
-  | 'unmatched_event_ref';
+  | 'unmatched_event_ref'
+  /** ADR 0435, kernel-side — a chain of `workflow` triggers longer than the run-time
+   *  depth bound (3 follow-ups); its tail never starts from the head. */
+  | 'workflow_trigger_chain_long';
 
 export interface ValidationWarning {
   code: ValidationWarningCode;
@@ -328,6 +421,8 @@ export interface KnownRefs {
   actionIds?: readonly string[];
   roleKeys?: readonly string[];
   eventIds?: readonly string[];
+  /** ADR 0435 — slugs of the library workflows a `workflow` trigger may name. */
+  workflowSlugs?: readonly string[];
 }
 
 // ---------------------------------------------------------------------------

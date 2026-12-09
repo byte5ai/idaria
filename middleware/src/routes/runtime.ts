@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { removedConductorOnlyTools } from '../plugins/archetypeUpdateConfirmation.js';
 import type { Request, Response } from 'express';
 
 import { isDeepStrictEqual } from 'node:util';
@@ -22,6 +23,8 @@ import type { InstallSetupField, PluginActivationResult, SetupOption } from '../
 import { SetupOptionsResolveError, type SetupOptionsResolver } from '../plugins/setupOptionsResolver.js';
 import type { ConnectionProbeOutcome } from '../plugins/connectionProbe.js';
 import { coerceSetupFieldValue, extractSetupSchema } from '../plugins/installService.js';
+import { checkMcpServerSetting, type McpServerSettingSource } from '../plugins/mcpServerSetting.js';
+import type { PluginMcpToolGrantStore } from '../plugins/pluginMcpToolGrants.js';
 import type { InstalledAgent, InstalledRegistry } from '../plugins/installedRegistry.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import { pluginLlmProviderId } from '../platform/llmProviderManifest.js';
@@ -45,7 +48,11 @@ import { extractFromJsonFile } from '../plugins/setupJsonFile.js';
 import type { JsonFileFailureCode, JsonFileFieldSpec } from '../plugins/setupJsonFile.js';
 import type { PublicPathGrantRegistry } from '../platform/publicPathGrants.js';
 import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
+import type { AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import type { DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
+import type { SendLogStore } from '../channels/operatorDirectSend/sendLog.js';
+import { registerDirectSendLogRoute } from './runtimeDirectSends.js';
 import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import type { SecretVault } from '../secrets/vault.js';
@@ -54,6 +61,9 @@ import {
   declaredPublicPathsOf,
   registerGrantRoutes,
 } from './runtimeGrants.js';
+import { registerPluginDataRoutes } from './pluginData.js';
+import type { PluginDataService } from '../platform/pluginDataService.js';
+import type { PreviewTokens } from '../platform/pluginDataPreviewToken.js';
 import { activationResultOf } from '../plugins/activationFailure.js';
 import { fieldVisitorKey } from '../privacy/fieldClassification/live.js';
 
@@ -129,6 +139,16 @@ interface RuntimeDeps {
   sqlGrantStore?: PluginSqlGrantStore;
   /** ADR-0407 — operator grants of kernel capabilities without an agent. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** ADR 0424 — operator bindings of a plugin's access scopes. */
+  accessScopeGrantStore?: AccessScopeGrantStore;
+  /** ADR-0420 — operator grants of direct messages, with their policy. */
+  directMessageGrantStore?: DirectMessageGrantStore;
+  /** ADR-0420 — see `DirectMessageGrantDeps.agentExists`. */
+  agentExists?: (agentSlug: string) => boolean;
+  /** ADR-0420 — see `DirectMessageGrantDeps.knownPersonIds`. */
+  knownPersonIds?: (personIds: readonly string[]) => Promise<ReadonlySet<string>>;
+  /** ADR-0420 — the send log behind `GET /installed/:id/direct-sends`. */
+  operatorDirectSendLog?: SendLogStore;
   /** #2522 — see `GrantRouteDeps.tearDownPluginSandbox`. */
   tearDownPluginSandbox?: PluginSandboxTeardown;
   /** #1347 — consent changes land in the admin audit trail. */
@@ -153,6 +173,17 @@ interface RuntimeDeps {
    *  "auto-approved since your last visit" count. Absent on the in-memory
    *  backend: the posture reports zeros. */
   countOpenFieldClassification?: (visitor?: string) => Promise<OpenFieldClassificationCounts>;
+  /** #2574 (ADR 0425) — inventory and purge of what an uninstalled plugin
+   *  left. Absent: the `/plugin-data` routes answer 503, and a SQL grant is
+   *  not checked for leftover data. */
+  pluginData?: PluginDataService;
+  /** #2574 — signs the purge preview token. Absent: no purge. */
+  pluginDataPreviewTokens?: PreviewTokens;
+  /** ADR-0418 — server registry for `mcp_server` setup fields. Absent: an
+   *  edit of such a field is refused (fail closed). */
+  mcpServerSettingSource?: McpServerSettingSource;
+  /** ADR-0418 — plugin MCP grants with a tool list (`mcp_tools` on the grants surface). */
+  mcpToolGrantStore?: PluginMcpToolGrantStore;
 }
 
 /** `status` of an installed entry without a package in `GET /installed`. */
@@ -246,6 +277,73 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
       last_activation_error_at: entry.last_activation_error_at ?? null,
       last_activation_error_code: activationResultOf(entry)?.error_code ?? null,
     });
+  });
+
+  // POST /installed/:id/confirm-update — ADR-0423. The installed package
+  // stopped declaring tools `conductor_only` (a bundled reconcile, or a path
+  // that asked no one); it does not start until an operator confirms that
+  // agents holding the plugin may now reach them. Records the current
+  // declaration as accepted and reactivates.
+  router.post('/installed/:id/confirm-update', async (req: Request, res: Response) => {
+    const id = readId(req);
+    if (!id) {
+      res.status(400).json({ code: 'runtime.invalid_id', message: 'missing id' });
+      return;
+    }
+    const entry = deps.installedRegistry.get(id);
+    if (!entry) {
+      res.status(404).json({ code: 'runtime.not_installed', message: `agent '${id}' is not installed` });
+      return;
+    }
+    const plugin = deps.catalog?.get(id)?.plugin;
+    if (!plugin || !deps.installedRegistry.acceptConductorOnlyTools) {
+      res.status(503).json({ code: 'runtime.confirm_unavailable', message: 'no catalog or registry to confirm against' });
+      return;
+    }
+    const dropped = removedConductorOnlyTools(entry, plugin);
+    if (dropped.length === 0) {
+      res.status(409).json({ code: 'runtime.nothing_to_confirm', message: `agent '${id}' has no update waiting for confirmation` });
+      return;
+    }
+    // The operator confirms the version they saw: a different one (a newer
+    // bundle after a restart) is not confirmed by this click.
+    const toVersion = (req.body as { to_version?: unknown } | undefined)?.to_version;
+    if (toVersion !== plugin.version) {
+      res.status(409).json({
+        code: 'runtime.version_mismatch',
+        message: `confirm the version that waits: '${plugin.version}'`,
+        details: { to_version: plugin.version, conductor_only_removed: dropped },
+      });
+      return;
+    }
+    await deps.installedRegistry.acceptConductorOnlyTools(id, plugin.conductor_only_tools ?? []);
+    await recordOperatorAudit(deps.audit, req, {
+      action: 'plugin.conductor_only_removed',
+      target: 'plugin:' + id,
+      before: { conductor_only_tools: entry.conductor_only_tools ?? [] },
+      after: { conductor_only_tools: plugin.conductor_only_tools ?? [], removed: dropped, to_version: plugin.version },
+    });
+    console.warn(`[security-audit] conductor_only removed confirmed for ${id} ${plugin.version}: ${dropped.join(', ')}`);
+    // A plugin an operator set inactive stays so; the confirmation only lets it start.
+    if (entry.status === 'inactive') {
+      res.json({ confirmed: true, conductor_only_removed: dropped, to_version: plugin.version, activated: false });
+      return;
+    }
+    await deps.installedRegistry.clearActivationError(id);
+    if (!deps.reactivate) {
+      res.json({ confirmed: true, conductor_only_removed: dropped, to_version: plugin.version, activated: false, restart_pending: true });
+      return;
+    }
+    try {
+      await deps.reactivate(id);
+      res.json({ confirmed: true, conductor_only_removed: dropped, to_version: plugin.version, activated: true });
+    } catch (err) {
+      res.status(502).json({
+        code: 'runtime.reactivate_failed',
+        message: err instanceof Error ? err.message : String(err),
+        details: { confirmed: true, conductor_only_removed: dropped, to_version: plugin.version },
+      });
+    }
   });
 
   // POST /installed/:id/verify — #1453. Re-run the plugin's OWN credential
@@ -509,6 +607,17 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
   // identity from the session, and why the plugin is re-activated in-process
   // rather than the operator being told to restart the middleware.
   registerGrantRoutes(router, deps);
+  // ADR-0420 — whom a plugin let an agent write to (no text).
+  registerDirectSendLogRoute(router, deps);
+
+  // ── #2574 (ADR 0425) — data an uninstalled plugin left behind ─────────────
+  // GET /plugin-data, GET|DELETE /plugin-data/:id — see `pluginData.ts`.
+  registerPluginDataRoutes(router, {
+    installedRegistry: deps.installedRegistry,
+    ...(deps.pluginData ? { pluginData: deps.pluginData } : {}),
+    ...(deps.pluginDataPreviewTokens ? { previewTokens: deps.pluginDataPreviewTokens } : {}),
+    ...(deps.sqlGrantStore ? { sqlGrantStore: deps.sqlGrantStore } : {}),
+  });
 
   // ── Epic #470 C4 / H1 — public-path consent (ALIAS over the same core) ────
   //
@@ -1176,6 +1285,20 @@ async function applySetupValues(
       });
       return;
     }
+    if (field.type === 'mcp_server' && typeof coerced.value === 'string') {
+      // ADR-0418 — the server must exist and match the field's catalog entry.
+      const refusal = await checkMcpServerSetting(field, coerced.value, deps.mcpServerSettingSource);
+      if (refusal) {
+        res.status(400).json({
+          code: 'runtime.setup_field_invalid',
+          message: refusal.message,
+          field: k,
+          reason: refusal.code,
+          ...(refusal.params ? { params: refusal.params } : {}),
+        });
+        return;
+      }
+    }
     typedValues[k] = coerced.value;
   }
 
@@ -1323,7 +1446,10 @@ function resolveTypedFields(
   const schema = entry ? extractSetupSchema(entry) : null;
   return new Map(
     (schema?.fields ?? [])
-      .filter((f) => f.type === 'boolean' || f.type === 'integer' || f.type === 'enum')
+      .filter(
+        (f) =>
+          f.type === 'boolean' || f.type === 'integer' || f.type === 'enum' || f.type === 'mcp_server',
+      )
       .map((f) => [f.key, f]),
   );
 }
@@ -1331,6 +1457,7 @@ function resolveTypedFields(
 /** English (no request locale) tail of the 400 message for a typed field. */
 function typedValueExpectation(field: InstallSetupField): string {
   if (field.type === 'boolean') return "must be 'true' or 'false'";
+  if (field.type === 'mcp_server') return 'must be the id of a connected MCP server';
   if (field.type === 'enum') {
     return `must be one of: ${(field.enum ?? []).map((o) => o.value).join(', ')}`;
   }

@@ -18,8 +18,50 @@ export const conductorGraphSchema = {
     steps: { type: 'array', items: { $ref: '#/$defs/step' } },
     transitions: { type: 'array', items: { $ref: '#/$defs/transition' } },
     triggers: { type: 'array', items: { $ref: '#/$defs/trigger' } },
+    phases: { type: 'array', maxItems: 20, items: { $ref: '#/$defs/phase' } },
+    retention: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        personalDataDays: { type: 'integer', minimum: 1, maximum: 365 },
+      },
+    },
   },
   $defs: {
+    displayLabel: {
+      oneOf: [
+        { type: 'string', minLength: 1, maxLength: 120 },
+        {
+          type: 'object',
+          required: ['en'],
+          maxProperties: 20,
+          propertyNames: { maxLength: 16 },
+          additionalProperties: { type: 'string', minLength: 1, maxLength: 120 },
+        },
+      ],
+    },
+    displayDescription: {
+      oneOf: [
+        { type: 'string', minLength: 1, maxLength: 500 },
+        {
+          type: 'object',
+          required: ['en'],
+          maxProperties: 20,
+          propertyNames: { maxLength: 16 },
+          additionalProperties: { type: 'string', minLength: 1, maxLength: 500 },
+        },
+      ],
+    },
+    phase: {
+      type: 'object',
+      required: ['id', 'label'],
+      additionalProperties: false,
+      properties: {
+        id: { type: 'string', minLength: 1, maxLength: 64 },
+        label: { $ref: '#/$defs/displayLabel' },
+        description: { $ref: '#/$defs/displayDescription' },
+      },
+    },
     step: {
       type: 'object',
       required: ['id', 'kind'],
@@ -47,6 +89,9 @@ export const conductorGraphSchema = {
           type: 'object',
           properties: { x: { type: 'number' }, y: { type: 'number' } },
         },
+        label: { $ref: '#/$defs/displayLabel' },
+        description: { $ref: '#/$defs/displayDescription' },
+        phase: { type: 'string', minLength: 1, maxLength: 64 },
       },
     },
     say: {
@@ -79,6 +124,7 @@ export const conductorGraphSchema = {
         quorum: { enum: ['any', 'all'] },
         responseSchema: { type: 'object' },
         strictApproval: { type: 'boolean' },
+        notifyOnOpen: { type: 'boolean' },
       },
     },
     transition: {
@@ -90,10 +136,13 @@ export const conductorGraphSchema = {
         source: { type: 'string', minLength: 1 },
         target: { type: 'string', minLength: 1 },
         guard: { $ref: '#/$defs/predicate' },
+        label: { $ref: '#/$defs/displayLabel' },
       },
     },
     trigger: {
       type: 'object',
+      $comment:
+        "ADR 0435: kinds 'channel' and 'agent' are deprecated. They stay readable in stored graphs, never start a run, and validate refuses them in a new version (unsupported_trigger_kind).",
       required: ['id', 'kind'],
       additionalProperties: false,
       properties: {
@@ -102,6 +151,12 @@ export const conductorGraphSchema = {
         eventId: { type: 'string' },
         filter: { $ref: '#/$defs/predicate' },
         cron: { type: 'string' },
+        timezone: { type: 'string' },
+        // ADR 0435 — `workflow` triggers. Types only: bounds, values and the kind they
+        // belong to are checked by `validate`, which names them (`invalid_workflow_trigger`).
+        sourceWorkflows: { type: 'array', items: { type: 'string' } },
+        outcomes: { type: 'array', items: { type: 'string' } },
+        pass: { type: 'object', additionalProperties: { type: 'string' } },
       },
     },
     predicate: {

@@ -16,6 +16,7 @@ import {
   Orchestrator,
   currentAgentTurn,
   currentAgentTurnKey,
+  kernelTurnRecord,
   openAgentTurn,
   outsideAgentTurn,
   turnContext,
@@ -224,5 +225,53 @@ describe('an orchestrator opens the agent turn for the turns it runs', () => {
     );
     assert.equal(forged, undefined);
     assert.equal(currentAgentTurn(), undefined);
+  });
+});
+
+describe('#2578 / ADR-0427 · the agent turn carries its id and tool call context', () => {
+  const input = {
+    userMessage: 'go',
+    sessionScope: 'conv-scope',
+    origin: {
+      channelType: 'teams',
+      scope: { kind: 'conversation', conversationId: 'conv-1' },
+      conversationType: 'group',
+      speaker: { kind: 'teams-aad', id: 'Anna' },
+    },
+  } as never;
+
+  it('chat(): a tool reads the turn id the scope carries from the kernel record, also under a foreign scope', async () => {
+    const seen: { record?: ReturnType<typeof kernelTurnRecord>; scopeTurnId?: string; forged?: string } = {};
+    const orchestrator = orchestratorWithTool('probe_tool', async () => {
+      seen.record = kernelTurnRecord();
+      seen.scopeTurnId = turnContext.current()?.turnId;
+      seen.forged = await turnContext.run(
+        { turnId: 't-forged', turnDate: '2026-12-08' } as TurnContextValue,
+        async () => kernelTurnRecord()?.turnId,
+      );
+    });
+    await orchestrator.chat(input);
+    assert.ok(seen.record?.turnId, 'the record names the turn');
+    assert.equal(seen.record?.turnId, seen.scopeTurnId);
+    assert.equal(seen.forged, seen.record?.turnId);
+    assert.equal(seen.record?.toolCall?.channelType, 'teams');
+    assert.equal(seen.record?.toolCall?.callerPrincipalId, 'user:anna');
+    assert.ok(Object.isFrozen(seen.record) && Object.isFrozen(seen.record?.toolCall));
+    assert.equal(kernelTurnRecord(), undefined, 'nothing after the turn');
+  });
+
+  it('chatStream(): the same, and two turns have two ids', async () => {
+    const ids: (string | undefined)[] = [];
+    for (let i = 0; i < 2; i += 1) {
+      const orchestrator = orchestratorWithTool('probe_tool', async () => {
+        ids.push(kernelTurnRecord()?.turnId);
+        assert.equal(kernelTurnRecord()?.turnId, turnContext.current()?.turnId);
+      });
+      for await (const _event of orchestrator.chatStream(input)) {
+        // drain
+      }
+    }
+    assert.equal(ids.length, 2);
+    assert.ok(ids[0] && ids[1] && ids[0] !== ids[1]);
   });
 });

@@ -112,11 +112,14 @@ export {
   ManagementRouter,
   defaultEntryFor,
   routeRoomOf,
+  installedPrincipalRoles,
+  setPrincipalRoles,
   setRoleMembership,
   setRoomAccess,
   setTeamRoomAccess,
 } from './routing/managementRouter.js';
 export type {
+  PrincipalRoles,
   RoleMembership,
   RoomAccess,
   RoomAccessGiver,
@@ -302,6 +305,8 @@ export type {
 export {
   AGENT_CONFIG_RESOURCES,
   AGENT_SLUG_RE,
+  isUploadIngest,
+  UPLOAD_INGEST_VALUES,
   AgentConfigRevisionConflictError,
   claimConfigRevisionWith,
   ConfigStore,
@@ -311,6 +316,7 @@ export {
 } from './registry/configStore.js';
 export type {
   AgentConfigResource,
+  UploadIngest,
   ConfigRevisionQueryable,
   AgentInput,
   AgentPatch,
@@ -715,12 +721,15 @@ export {
   INTERN_EXEMPT_OPERATIONS,
   INTERN_EXEMPT_TOOLS,
   INTERN_FIELD_EXEMPT_TOOLS,
+  PLUGIN_PROVIDED_EXEMPT_TOOLS,
   PROMPT_MASKED_UPLOAD_TOOLS,
   fieldExemptModelCopy,
   hasInternFieldExemption,
+  helperToolProvider,
   isInternExemptCall,
   isInternExemptTool,
   isPromptMaskedUploadCall,
+  recordHelperToolProvider,
   runsOnModelInput,
 } from './privacyInternPolicy.js';
 // Tool errors on their way to a model: the one helper every dispatch seam
@@ -945,14 +954,39 @@ export type {
 
 // ADR-0393 — the agent a kernel wrapper acts for outside that agent's turn.
 export { actingAgent, currentActingAgent, currentActingIdentity, runForNoAgent } from './actingAgent.js';
+// ADR-0420 / ADR-0423 — the Conductor action scope (run, step, action, declaring plugin).
+// Opening a scope (`openConductorAction`, `runInConductorAction`) is not in
+// the package index: the run executor imports it from the module itself.
+export {
+  currentConductorAction,
+  outsideConductorAction,
+  outsideConductorActionGenerator,
+} from './conductorActionScope.js';
+export type { ConductorAction, ConductorActionScope } from './conductorActionScope.js';
+export {
+  CONDUCTOR_ONLY_LOG_FOLD_MS,
+  ConductorOnlyError,
+  conductorOnlyHandler,
+  logConductorOnlyRefusal,
+  resetConductorOnlyLogFold,
+} from './conductorOnlyGate.js';
+export type { ConductorOnlyLogSink, ConductorOnlyRefusal, ConductorOnlyRoute } from './conductorOnlyGate.js';
 // #2507 / ADR-0409 — the identity the kernel established for the work in progress.
 export {
   kernelTurnIdentity,
+  kernelTurnRecord,
+  runAsPluginInvokedHandler,
+  kernelTurnUnattended,
+  // #2551 — the graph read boundary of the work in progress, from the kernel's record.
+  kernelGraphReadView,
   turnIdentityOf,
   scopeWithIdentity,
   scopeWithoutIdentity,
   runWithKernelIdentity,
 } from './kernelTurnIdentity.js';
+export type { KernelGraphReadView } from './kernelTurnIdentity.js';
+// #2551 — whether the current turn is shielded (kernel record, or the scope adds one).
+export { currentTurnIsShielded } from './turnProtection.js';
 // The fast lane's wrapper, the one place that states an acting agent.
 export { wrapChatAgentWithFastPath } from './fastPathAgent.js';
 export type { FastPathAgentDeps, FastPathTriagePort } from './fastPathAgent.js';
@@ -973,6 +1007,8 @@ export {
   currentAgentTurn,
   currentAgentTurnKey,
   runGeneratorInAgentTurn,
+  // #2551 — kernel-only: the agent turn's graph read boundary and shield.
+  publishAgentTurnGraphRead,
   // #2525 / ADR-0409 — kernel-only: run a plugin-stated turn outside the plugin's scope.
   runInTurnScope,
   runGeneratorInTurnScope,
@@ -981,6 +1017,7 @@ export {
 export type {
   AgentTurn,
   AgentTurnGrants,
+  AgentTurnGraphRead,
   AgentTurnIdentity,
   SubAgentMemoryHandler,
   TurnClock,
@@ -1056,8 +1093,18 @@ export {
   transcribeRecordingToolSpec,
 } from './tools/transcribeRecordingTool.js';
 export type { TranscribeRecordingToolDeps } from './tools/transcribeRecordingTool.js';
-export { createAttachmentReader } from './attachmentReaderFactory.js';
-export type { AttachmentByteStore } from './attachmentReaderFactory.js';
+export {
+  ATTACHMENT_KEY_CHECK_SERVICE,
+  ATTACHMENT_STORE_URLS_SERVICE,
+  createAttachmentKeyCheck,
+  createAttachmentReader,
+  ownStoreUrlMatcher,
+} from './attachmentReaderFactory.js';
+export type {
+  AttachmentByteStore,
+  AttachmentKeyCheck,
+  AttachmentStoreUrls,
+} from './attachmentReaderFactory.js';
 // #575 — the handle→room binding contract. Exported so the kernel can supply a
 // Postgres implementation; the enforcement itself stays inside the reader
 // wrapper, where every resolution path is covered by construction.
@@ -1080,11 +1127,25 @@ export {
   bindingForRawScope,
   bindingForScope,
   bindingsEqual,
+  cleanUploadFileName,
+  normaliseMediaType,
 } from './attachmentBinding.js';
 export type {
   AttachmentBindingStore,
   AttachmentScopeBinding,
+  AttachmentUploadFacts,
+  StatedUpload,
 } from './attachmentBinding.js';
+// ADR-0415 — the kernel's record of a turn that answers a person.
+export { uploadTurnFactsOf } from './uploadTurnFacts.js';
+export {
+  attestationOf,
+  currentAttestedChannelTurn,
+  runGeneratorWithChannelAttestation,
+  runWithChannelAttestation,
+} from './attestedChannelTurn.js';
+export type { AttestedChannelTurn } from './attestedChannelTurn.js';
+export type { UploadTurnFacts } from './turnContext.js';
 export {
   QUERY_DATASET_TOOL_NAME,
   QueryDatasetTool,
@@ -1278,13 +1339,42 @@ export * from './discretion/fieldRights.js';
 export * from './privacyAudience.js';
 // Spec 2042 §5.4 (#2047) — consultation instead of delegation.
 export * from './routing/routedSender.js';
+// ADR 0424 — people present, named in the routing form.
+export { participantRoutingPrincipal, type RoutedTurnSender } from './turnReaders.js';
+// ADR 0424 §8–§10 — whom a tool call is for, and the one check of a scoped tool.
+export type { CallAudience, ReaderIdentity, RunOriginator, UnattendedRunKind } from './callAudience.js';
+export {
+  ACCESS_SCOPE_TOOL_REFUSAL,
+  carriedScopedData,
+  checkToolAccessScope,
+  currentCallAudience,
+  currentOriginatorCandidate,
+  markScopedResult,
+  parseStoredOriginator,
+  currentWebSessionAccount,
+  runAsWebSessionAccount,
+  runGeneratorAsWebSessionAccount,
+  runWithCallAudience,
+  setToolAccessAuthority,
+  statedRunAudience,
+  type ScopeDecision,
+  type ToolAccessAuthority,
+  type WebSessionAccount,
+  type ToolScopeCheck,
+  type UnattendedUse,
+} from './toolAccessScope.js';
+export { callAudienceForTurn } from './turnCallAudience.js';
+export { scopeEgressFor } from './toolAccessScope.js';
+export { guardScopeLabelsAtTool } from './discretion/toolFlow.js';
 export * from './consultation/consultationScope.js';
 export * from './consultation/consultTool.js';
 export * from './discretion/toolFlow.js';
 export * from './discretion/labelledProcessMemory.js';
 export * from './discretion/bulkPromotionGate.js';
+// #2582 / ADR-0428 — the per-agent automatic memory switch.
+export * from './autoMemoryGate.js';
 // #1881 — a deleted agent's memory moves with its discretion labels.
-export { LabelledMemoryStore } from './discretion/labelledMemoryStore.js';
+export { LabelledMemoryStore, canonicalMemoryPath } from './discretion/labelledMemoryStore.js';
 
 // #1983 / #1987 — stored form of transcript entries (marker + chunking).
 export {
@@ -1299,3 +1389,21 @@ export {
 export { turnMayCarryUploads } from './attachmentToolAvailability.js';
 export { wrapChatAgentWithConversationContext } from './conversationContextAgent.js';
 export type { ConversationContextLookup } from './conversationContextAgent.js';
+// ADR-0433 — an agent can keep uploads from its model: the turn's decision.
+export {
+  currentUploadIngest,
+  EARLIER_UPLOAD_NAME_REPLACEMENT,
+  noteUploadNameHandedOut,
+  UPLOADS_WITHHELD_INSTRUCTION,
+  UPLOADS_WITHHELD_TOOL_ANSWER,
+  runCallWithUploadIngest,
+  runTurnWithUploadIngest,
+  uploadIngestDecider,
+  uploadIngestDeciderOf,
+  uploadIngestDeciderOrClosed,
+  uploadsWithheldFromModel,
+  withheldUploadsInput,
+  withUploadNamesMasked,
+  wrapChatAgentWithUploadIngest,
+} from './uploadIngest.js';
+export type { UploadIngestDecider, UploadIngestTurn, UploadIngestValue } from './uploadIngest.js';

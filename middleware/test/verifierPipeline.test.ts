@@ -698,7 +698,9 @@ describe('verifier/pipeline - privacy view', () => {
       domainToolsCalled: ['query_odoo_accounting'],
       privacy: view,
     });
-    assert.deepEqual(checkerArgs, [[]]);
+    // The only argument besides the claims is the check context (records,
+    // the scoped HR reader): never the privacy view.
+    assert.deepEqual(checkerArgs, [[{}]]);
   });
 });
 

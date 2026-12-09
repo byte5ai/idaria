@@ -1,22 +1,65 @@
-import { isTemplateExpression, validate } from '@idaria/conductor-core';
+import { canonicalTimeZone, isTemplateExpression, validate } from '@idaria/conductor-core';
 import type { KnownRefs, ValidationError, ValidationResult, WorkflowGraph } from '@idaria/conductor-core';
 import type { PoolClient } from 'pg';
 
 import { isUuid } from '../http/uuidParam.js';
+import { checkCronSchedule, UTC_ZONE } from '../scheduler/zonedCron.js';
 import type { ConductorRouterDeps } from './routes.js';
 import { WEBHOOK_POST_ACTION_ID, webhookPostInputError } from './webhookPostAction.js';
+import { workflowTriggerPublishFindings } from './workflowTriggerPublish.js';
 
 export interface PublishKnownRefs extends KnownRefs {
   requiredActionInputs?: ReadonlyMap<string, readonly string[]>;
 }
 
+/**
+ * #2566 (ADR 0240) — the Conductor polls schedules once a minute, so a pattern that fires more
+ * often could never run as written.
+ */
+export const CONDUCTOR_CRON_MIN_GAP_SECONDS = 60;
+
+/**
+ * #2566 — every cron trigger passes the one schedule check of ADR 0240 before the publish stores
+ * it. Before, `scheduleStore.reconcileOnClient` dropped a pattern that `isValidCron` refused
+ * without a word, and accepted ones the check refuses (`?`, a pattern that fires once).
+ */
+function cronTriggerErrors(graph: WorkflowGraph, now: Date): ValidationError[] {
+  const errors: ValidationError[] = [];
+  for (const trigger of graph.triggers ?? []) {
+    if (trigger.kind !== 'cron') continue;
+    const cron = typeof trigger.cron === 'string' ? trigger.cron.trim() : '';
+    if (!cron) {
+      errors.push({ code: 'invalid_cron', message: `cron trigger '${trigger.id}' has no cron pattern`, nodeIds: [trigger.id] });
+      continue;
+    }
+    // `validate` already refused an unknown zone; the store keeps the canonical name.
+    const zone = trigger.timezone === undefined ? UTC_ZONE : (canonicalTimeZone(trigger.timezone) ?? trigger.timezone);
+    const check = checkCronSchedule(cron, zone, now, {
+      minGapSeconds: CONDUCTOR_CRON_MIN_GAP_SECONDS,
+    });
+    if (!check.ok) {
+      errors.push({ code: 'invalid_cron', message: `cron trigger '${trigger.id}' (${check.code}): ${check.message}`, nodeIds: [trigger.id] });
+    }
+  }
+  return errors;
+}
+
 export async function validatePublishGraph(
   graph: WorkflowGraph,
-  deps: Pick<ConductorRouterDeps, 'templateKnownRefs' | 'isOperatorAccountId'>,
+  deps: Pick<ConductorRouterDeps, 'templateKnownRefs' | 'isOperatorAccountId' | 'publishedWorkflowGraphs'>,
+  now: Date = new Date(),
+  /** ADR 0435 — the slug being published, for the own-slug and cycle checks of a
+   *  `workflow` trigger. Absent (a builder draft, a template preview): those are skipped. */
+  opts: { slug?: string } = {},
 ): Promise<ValidationResult> {
   const knownRefs = await deps.templateKnownRefs?.();
   const result = validate(graph, knownRefs);
   if (!result.ok) return result;
+  result.errors.push(...cronTriggerErrors(graph, now));
+  const published = graph.triggers?.some((tr) => tr.kind === 'workflow') ? await deps.publishedWorkflowGraphs?.() : undefined;
+  const triggerFindings = workflowTriggerPublishFindings(graph, opts.slug, published);
+  result.errors.push(...triggerFindings.errors);
+  if (triggerFindings.warnings.length > 0) result.warnings = [...(result.warnings ?? []), ...triggerFindings.warnings];
 
   const accountIds = new Map<string, Promise<boolean>>();
   for (const step of graph.steps) {

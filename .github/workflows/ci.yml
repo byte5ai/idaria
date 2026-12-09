@@ -717,7 +717,21 @@ jobs:
           # fresh database.
           # 952 → 969: main measured ran=969 skipped=0 (CI run 47808787403 at
           # a62ef8ad; earlier runs 962, 962, 957) after the Sweep 5 merges.
-          PG_TEST_FLOOR: '969'
+          # 969 → 974: +5 directoryPeopleService.pg.test.ts (ADR 0416,
+          # facade + daily bound in migration 0142)
+          # 974 → 978: +4 pluginPersonDataPurge.pg.test.ts (ADR 0426,
+          # declarations in migration 0149 and the purge's plugin layer)
+          # 978 → 983: ADR 0426 review — +3 pluginPersonDataPurge.pg.test.ts
+          # (refused shapes, failed count, busy lock), +2
+          # pluginPersonDataArchetype.pg.test.ts (own schema, non-superuser kernel)
+          # 983 → 986: ADR 0426 K5 — +2 pluginDataPurge.pg.test.ts (a stored
+          # declaration is evidence e; the purge deletes the declaration rows),
+          # +1 pluginPersonDataPurge.pg.test.ts (D6 from ADR 0425 evidence b)
+          # 986 → 990: ADR 0426 K5 review — +3 pluginPersonDataPurge.pg.test.ts
+          # (locked ledger skipped, evidence unavailable, other plugin's
+          # migration evidence contests), +1 pluginDataPurge.pg.test.ts
+          # (declaration-only leftover, count by the DELETE's predicate)
+          PG_TEST_FLOOR: '990'
         run: |
           set -euo pipefail
           shopt -s nullglob

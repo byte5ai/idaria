@@ -22,7 +22,7 @@ import { turnContext } from '../turnContext.js';
 import { checkFlow, violationSummary } from './flowRule.js';
 import { EMPTY_LABEL_SET, labelSummary, unionLabels, UNKNOWN_READERS, type DiscretionLabel, type LabelSet, type Readers } from './labels.js';
 import type { DiscretionPort, LabelSubjectKind } from './port.js';
-import { addTurnLabels, currentDiscretion, resolvedTurnLabels } from './turnLabels.js';
+import { addTurnLabels, currentDiscretion, labelsToKeep, resolvedTurnLabels } from './turnLabels.js';
 
 /** What a tool declared it does to its system (`unknown`: nothing declared). */
 export type ToolEffect = 'read' | 'write' | 'none' | 'unknown';
@@ -39,6 +39,8 @@ export interface ToolSystem {
   readonly effect: ToolEffect;
   /** A plugin's sub-agent (domain tool): refined by the plugin's declarations as a whole. */
   readonly subAgent?: boolean;
+  /** ADR 0424 — the tool's own access scope (`scope:<plugin>:<id>`), if any. */
+  readonly scope?: string;
 }
 
 function effectOf(port: DiscretionPort | undefined, toolName: string, tool: ToolSystem): ToolEffect {
@@ -67,6 +69,11 @@ export async function guardIntegrationEgress(
 ): Promise<string | undefined> {
   const state = currentDiscretion();
   if (!state || !tool) return undefined;
+  // ADR 0424 §10 — with a scope label in the turn every plugin and MCP tool
+  // call leaves, whatever it declares it does: a read sends its input out as
+  // a write sends its payload.
+  const scopeRefusal = await guardScopeLabelEgress(port, toolName, tool, state.labels);
+  if (scopeRefusal !== undefined) return scopeRefusal;
   const effect = effectOf(port, toolName, tool);
   if (effect === 'read' || effect === 'none') return undefined;
   // `write` and `unknown` alike: every label of the turn.
@@ -92,6 +99,56 @@ export async function guardIntegrationEgress(
     });
   }
   return decision.allowed ? undefined : integrationRefusal(toolName);
+}
+
+/**
+ * ADR 0424 §10 — the scope labels of the turn against a tool call. It passes
+ * back into a tool of the declaring plugin registered with that same scope;
+ * nowhere else (a system's declared readership is kept by knowledge-graph
+ * ids, which no scope binding names, so it cannot be shown to hold a scope).
+ */
+async function guardScopeLabelEgress(
+  port: DiscretionPort | undefined,
+  toolName: string,
+  tool: ToolSystem,
+  labels: LabelSet,
+): Promise<string | undefined> {
+  const scoped = labels.labels.filter((label) => label.kind === 'access_scope');
+  if (scoped.length === 0) return undefined;
+  const declaration = await port?.declarationOf(tool.system).catch(() => undefined);
+  const decision = checkFlow(unionLabels(scoped), {
+    kind: 'integration',
+    system: tool.system,
+    ...(declaration ? { readership: declaration.readership } : {}),
+    ...(tool.scope !== undefined ? { toolScope: tool.scope } : {}),
+  });
+  if (decision.allowed) return undefined;
+  const ctx = turnContext.current();
+  port?.audit({
+    ...(ctx?.turnId ? { turnId: ctx.turnId } : {}),
+    ...(ctx?.agentSlug ? { agentSlug: ctx.agentSlug } : {}),
+    egress: 'integration',
+    target: tool.system,
+    allowed: false,
+    labels: labelSummary(unionLabels(scoped)),
+    violations: violationSummary(decision),
+  });
+  return integrationRefusal(toolName);
+}
+
+/**
+ * ADR 0424 §10 — the scope-label part of {@link guardIntegrationEgress}
+ * alone, for dispatch paths that do not run the whole integration check
+ * (the subscription-CLI loopback server).
+ */
+export async function guardScopeLabelsAtTool(
+  port: DiscretionPort | undefined,
+  toolName: string,
+  tool: ToolSystem | undefined,
+): Promise<string | undefined> {
+  const state = currentDiscretion();
+  if (!state || !tool) return undefined;
+  return guardScopeLabelEgress(port, toolName, tool, state.labels);
 }
 
 /** Label what a tool call brought into the turn. */
@@ -171,7 +228,7 @@ export async function labelSubjectWithTurn(
 ): Promise<void> {
   const state = currentDiscretion();
   if (!port || !state) return;
-  const labels = unionLabels(await resolvedTurnLabels(state), extra);
+  const labels = unionLabels(await labelsToKeep(state), extra);
   if (labels.labels.length === 0) return;
   await port.persistLabels(kind, id, agentSlug, labels).catch((err: unknown) => {
     console.error(`[discretion] persisting the labels of ${kind} ${id} failed:`, err);
@@ -236,7 +293,7 @@ export async function mergeSubjectWithTurn(
 ): Promise<void> {
   const state = currentDiscretion();
   if (!port || !state) return;
-  const labels = await resolvedTurnLabels(state);
+  const labels = await labelsToKeep(state);
   if (labels.labels.length === 0) return;
   await mergeSubjectLabels(port, kind, id, agentSlug, labels).catch((err: unknown) => {
     console.error(`[discretion] adding to the labels of ${kind} ${id} failed:`, err);

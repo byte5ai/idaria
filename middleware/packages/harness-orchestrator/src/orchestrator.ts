@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { uploadsWithheldFromModel, withoutUploadBlockRules, withUploadNamesMasked } from './uploadIngest.js';
 import { DEFAULT_AGENT_IDENTITY, withIdentityRules } from './management/agentIdentityPrompt.js';
 import type { Contribution } from '@idaria/plugin-api';
 import type { Pool } from 'pg';
@@ -105,6 +106,14 @@ import type { MemoryToolHandler } from '@idaria/memory';
 import type { BoundTurnMemory, MemoryBinder } from './memoryBinder.js';
 import { memoryIndexHint, prefetchMemoryIndex } from './memoryIndexPrefetch.js';
 import { buildToolCallContext, currentToolCallContext } from './toolCallContext.js';
+import type { CallAudience } from './callAudience.js';
+import { currentWebSessionAccount, statedRunAudience } from './toolAccessScope.js';
+import { scopedHrReader, type ScopedOdooReader, type VerificationContext } from './verifierScope.js';
+import { callAudienceForTurn } from './turnCallAudience.js';
+import type { ChatParticipant } from './chatParticipants.js';
+import { currentRoutedSender } from './routing/routedSender.js';
+import { installedPrincipalRoles } from './routing/managementRouter.js';
+import { participantRoutingPrincipal, type RoutedTurnSender } from './turnReaders.js';
 import type { ChatParticipantsTool } from './tools/chatParticipantsTool.js';
 import {
   CHAT_PARTICIPANTS_TOOL_NAME,
@@ -284,6 +293,7 @@ import type {
   CliRecalledContext,
   CliTurnRecord,
 } from './cliTurnRecord.js';
+import { settledGate, type MemoryExtractionAllowed } from './autoMemoryGate.js';
 import {
   fieldExemptModelCopy,
   internFailedNotice,
@@ -325,6 +335,7 @@ import { UNKNOWN_READERS, readersOf, unionLabels, type DiscretionLabel, type Lab
 import { seededDiscretionFor } from './discretion/seededTurn.js';
 import {
   guardIntegrationEgress,
+  guardScopeLabelsAtTool,
   guardMemoryEgress,
   labelSubjectWithTurn,
   labelTurnWithSubjects,
@@ -346,6 +357,7 @@ import {
   createDiscretionTurnState,
   currentDiscretion,
   currentTurnLabels,
+  labelsToKeep,
   resolvedTurnLabels,
   type DiscretionTurnState,
 } from './discretion/turnLabels.js';
@@ -441,15 +453,21 @@ function messagesCarryImages(messages: ReadonlyArray<{ content: unknown }>): boo
   );
 }
 import { steeringBus } from './steeringBus.js';
+import { kernelGraphReadView } from './kernelTurnIdentity.js';
+import { uploadTurnFieldOf } from './uploadTurnFacts.js';
 import { MEMORY_TOOL_NAME } from './registry/subAgentMemoryTool.js';
 import {
   openAgentTurn,
+  publishAgentTurnAccess,
+  publishAgentTurnGraphRead,
   runGeneratorInAgentTurn,
   turnClock,
   turnContext,
   type TurnContextValue,
   type GraphReadScope,
 } from './turnContext.js';
+import { outsideConductorAction, outsideConductorActionGenerator } from './conductorActionScope.js';
+import { logConductorOnlyRefusal } from './conductorOnlyGate.js';
 import {
   crossScopeRecallRefused,
   guardContextRecall,
@@ -984,6 +1002,13 @@ export interface OrchestratorOptions {
    * still persists cleanly, just without facts.
    */
   factExtractor?: FactExtractor;
+  /**
+   * #2582 / ADR-0428 — the agent's automatic memory switch, asked live before
+   * every automatic memory write: the turn row (off → tail-only), fact
+   * extraction, auto-promotion and MCP → graph ingestion. Absent → all as off
+   * (fail closed); `buildOrchestratorForAgent` always sets it.
+   */
+  memoryExtractionAllowed?: MemoryExtractionAllowed;
   /**
    * Optional. When set, exposes the `get_chat_participants` tool so Claude
    * can fetch the active Teams chat's roster (display names + Teams user
@@ -1995,6 +2020,29 @@ async function holdsNoSurrogate(privacy: PrivacyTurnHandle | undefined, answer: 
   }
 }
 
+/**
+ * #2598 — a consultation run whose answer the shield rendered hands the lead
+ * the render as this run's model may see it (`modelText`: safe cells clear,
+ * masked cells as `[masked]`), not the closing text its model wrote after the
+ * render, which the person never reads. Checked for surrogates like any
+ * wording (ADR-0387 item 13). A rendered failure, or a shield that reports no
+ * model view, keeps the closing text as before.
+ */
+async function keepRenderedModelView(
+  privacy: PrivacyTurnHandle,
+  rendered: PrivacyRenderedAnswer,
+): Promise<boolean> {
+  if (currentConsultation() === undefined) return false;
+  if (rendered.isError === true || rendered.modelText === undefined) return false;
+  const box = turnContext.current()?.wireView;
+  if (!box) return false;
+  box.renderedAnswer = {
+    text: rendered.modelText,
+    surrogateFree: await holdsNoSurrogate(privacy, rendered.modelText),
+  };
+  return true;
+}
+
 /** The wire view this turn recorded — both halves, or nothing to verify. */
 function recordedWireView(): TurnWireView | undefined {
   const box = turnContext.current()?.wireView;
@@ -2283,17 +2331,20 @@ async function wireExtraSystemHint(
   // `fixedSystemHint` is NOT masked: it is a compile-time constant from a
   // trusted in-process wrapper (see its doc on `ChatTurnInput`) — kernel-grade
   // prose with no user data, so it joins the static blocks, not the caller's.
-  const fixedHint = input.fixedSystemHint?.trim();
-  return composeExtraSystemHint(
+  // ADR-0433 — the upload instruction arrives in `fixedSystemHint` (set by
+  // the agent's upload-ingest layer, so the CLI runtime gets it too).
+  const fixedHint = input.fixedSystemHint?.trim() || undefined;
+  const hint = composeExtraSystemHint(
     input.freshCheck,
     wireHint,
     parseAnswerVerbosity(input.answerVerbosity),
     input.canvasSessionId !== undefined,
-    fixedHint !== undefined && fixedHint.length > 0 ? fixedHint : undefined,
+    fixedHint,
     memoryIndexBlock,
     isToolsOffTurn(input),
     isUnattendedTurn(input),
   );
+  return hint !== undefined && uploadsWithheldFromModel() ? withoutUploadBlockRules(hint) : hint;
 }
 
 /**
@@ -2927,7 +2978,7 @@ Regeln:
     - **Graphviz**: \`node [image="brand://logo", label=""]\`
     - **PlantUML**: \`<img src="brand://logo" width="120">\` in Note/Header
     - **Mermaid**: eingeschränkt, im Zweifel ohne Logo rendern.
-    Tool-Call-Shape: \`render_diagram({kind: "vegalite", source: "<spec mit brand://logo>", brand_logo_storage_key: "<aus memory>"})\`. Ohne den Parameter bleibt \`brand://logo\` ungeändert — Kroki rendert das Bild-Feld dann leer.
+    Tool-Call-Shape: \`render_diagram({kind: "vegalite", source: "<spec mit brand://logo>", brand_logo_storage_key: "<aus memory>"})\`. Ohne den Parameter bleibt \`brand://logo\` ungeändert — Kroki rendert das Bild-Feld dann leer. Das Logo lässt sich nur in dem Chat einsetzen, in dem es hochgeladen wurde; meldet das Tool, dass es hier nicht verfügbar ist, bitte den User, das Logo in diesem Chat zu schicken.
 
 **Konvergenz — keine Tool-Schleifen:** Rufe denselben Tool **nicht** wiederholt mit identischen Argumenten auf, wenn das Ergebnis sich nicht ändert. Bringt ein Tool-Aufruf keinen neuen Erkenntnisgewinn, wechsle die Strategie (andere Argumente, anderer Tool) oder gib mit den vorhandenen Informationen die bestmögliche Endantwort. Du hast pro Turn ein begrenztes Tool-Budget — arbeite zielgerichtet darauf hin, die Frage zu beantworten, statt im Kreis zu laufen.${fileGenerationBlock}`;
 }
@@ -3318,6 +3369,13 @@ function abortGuardedObserver(
   };
 }
 
+/** #2551 — what the kernel knows of its own turn when it binds the turn's memory. */
+interface KernelTurnFacts {
+  readonly turnId?: string;
+  readonly sessionScope?: string;
+  readonly privacyHandle?: PrivacyTurnHandle;
+}
+
 export class Orchestrator {
   /** The Agent (orchestrator instance) this object serves. */
   readonly agentId: string;
@@ -3380,6 +3438,8 @@ export class Orchestrator {
   private readonly discretion: DiscretionPort | undefined;
   private readonly sessionBriefing: SessionBriefingService | undefined;
   private readonly factExtractor: FactExtractor | undefined;
+  /** #2582 / ADR-0428 — see `OrchestratorOptions.memoryExtractionAllowed`. */
+  private readonly memoryExtractionAllowed: MemoryExtractionAllowed;
   /** Writes a turn's session-log row and fact extraction — now, or offered to
    *  the request's record while a verifier may re-enter it (commit-on-delivery). */
   private readonly turnRecords: TurnRecordWriter;
@@ -3501,6 +3561,13 @@ export class Orchestrator {
    * and GC'd with it.
    */
   private readonly toolReplayLedgers = new WeakMap<ChatTurnInput, ToolReplayLedger>();
+  /**
+   * ADR 0424 — per pass, whom its tool calls were for and its label state,
+   * keyed on the caller's input object like {@link toolReplayLedgers}. The
+   * verifier runs after the agent turn ended; it reads its scoped data under
+   * this (`VerifierService`, `verifierScope.ts`). Kernel only.
+   */
+  private readonly verificationContexts = new WeakMap<ChatTurnInput, VerificationContext>();
   private readonly nativeTools: NativeToolRegistry;
   /**
    * Per-turn scratchpad for the routine list smart-card emitted in-band by
@@ -3553,6 +3620,7 @@ export class Orchestrator {
       ? new QueryDatasetTool(options.knowledgeGraph)
       : undefined;
     this.factExtractor = options.factExtractor;
+    this.memoryExtractionAllowed = settledGate(options.memoryExtractionAllowed);
     this.chatParticipantsTool = options.chatParticipantsTool;
     this.askUserChoiceTool = options.askUserChoiceTool;
     this.pendingMcpInput = options.pendingMcpInput;
@@ -3599,6 +3667,7 @@ export class Orchestrator {
     this.turnRecords = new TurnRecordWriter({
       sessionLogger: options.sessionLogger,
       factExtractor: options.factExtractor,
+      memoryExtractionAllowed: this.memoryExtractionAllowed,
       // Spec 2042 §5.11 — a written turn keeps its label set (transitively).
       ...(options.discretion
         ? {
@@ -3616,7 +3685,7 @@ export class Orchestrator {
                 'turn',
                 turnId,
                 this.agentId,
-                await resolvedTurnLabels(discretion),
+                await labelsToKeep(discretion),
               );
             },
           }
@@ -3731,6 +3800,9 @@ export class Orchestrator {
     if (!this.graphPool || !this.graphTenantId) return undefined;
     if (!opts.turnId || !opts.userId) return undefined;
     if (!this.knowledgeGraph) return undefined;
+    // #2582 / ADR-0428 — the operator's per-agent switch, read live; a
+    // switch that cannot be read is off.
+    if (!(await this.memoryExtractionAllowed())) return undefined;
     // Spec 2042 §5.11 — a promoted memorable is a memory write: only into a
     // tier whose readers may know what the turn read (members: the owners;
     // otherwise the agent's own memory, whose readers are not known, so only
@@ -4631,6 +4703,10 @@ export class Orchestrator {
       turnOwner.originClusterUserId,
     );
     const floorFields = this.audienceFloorFor(input, parent, runTraceUserId);
+    // ADR 0424 — the CLI backend opened the agent turn before the room was
+    // known: record whom its tool calls are for now (the first record stays).
+    const callAudience = this.callAudienceFor(input, parent, turnAccountUserId(input, turnOwner));
+    publishAgentTurnAccess(this, callAudience);
     // ADR-0379 — the consultation state too: without the turn's origin no
     // colleague counts as connected.
     return {
@@ -5396,6 +5472,12 @@ export class Orchestrator {
    * `runTurn()` directly.
    */
   async chat(input: ChatTurnInput): Promise<SemanticAnswer> {
+    // ADR-0423 — a turn entry clears the Conductor action scope: a turn a
+    // plugin starts from inside its action step runs without it.
+    return outsideConductorAction(() => this.chatOutsideAction(input));
+  }
+
+  private async chatOutsideAction(input: ChatTurnInput): Promise<SemanticAnswer> {
     const turn = await this.runTurn(input);
     // ADR-0404 — a throw while the answer is prepared for delivery reaches the
     // channel branded as well; the turn itself already ended.
@@ -5828,6 +5910,25 @@ export class Orchestrator {
 
   /** The continuation a held turn handed over, once. See
    *  {@link markPrivacyFinalizeHeld}. */
+  /** ADR 0424 — the verification context of the pass `input` started, handed
+   *  out once: a later pass of the same input records its own (kernel only). */
+  takeVerificationContext(input: ChatTurnInput): VerificationContext | undefined {
+    const context = this.verificationContexts.get(input);
+    this.verificationContexts.delete(input);
+    return context;
+  }
+
+  /** ADR 0424 — HR records through the HR plugin's scoped tool, for the verifier (kernel only). */
+  scopedHrReader(): ScopedOdooReader {
+    return scopedHrReader(this.nativeTools);
+  }
+
+  /** ADR 0424 — scope labels a verification of `input`'s pass added, for the
+   *  request's later passes (kernel only). */
+  keepVerificationLabels(input: ChatTurnInput, labels: LabelSet): void {
+    this.toolReplayLedgers.get(input)?.addVerificationLabels(labels);
+  }
+
   takePrivacyEgress(input: ChatTurnInput): PrivacyEgressContinuation | undefined {
     return this.privacyEgress.take(input);
   }
@@ -6063,7 +6164,13 @@ export class Orchestrator {
     }
   }
 
-  async runTurn(input: ChatTurnInput): Promise<ChatTurnResult> {
+  runTurn(input: ChatTurnInput): Promise<ChatTurnResult> {
+    // ADR-0423 — every caller of `runTurn` (chat, the verifier, routines)
+    // starts its turn outside every Conductor action step.
+    return outsideConductorAction(() => this.runTurnOutsideAction(input));
+  }
+
+  private async runTurnOutsideAction(input: ChatTurnInput): Promise<ChatTurnResult> {
     let result: ChatTurnResult;
     try {
       result = await this.runTurnCore(input);
@@ -6109,6 +6216,32 @@ export class Orchestrator {
   }
 
   /**
+   * ADR 0424 §8 — whom this turn's tool calls are for, recorded with the
+   * kernel's agent turn (`openAgentTurn`) and read by the registry's check of
+   * a scoped tool. A roster is read again at every call.
+   */
+  private callAudienceFor(
+    input: ChatTurnInput,
+    parent: TurnContextValue | undefined,
+    accountUserId: string | undefined,
+  ): CallAudience {
+    // A consulted agent's turn finds the asking turn's audience stated by the
+    // consultation broker, from the kernel's record (never the turn scope).
+    const stated = statedRunAudience();
+    const routed = currentRoutedSender();
+    // ADR 0424 §4 — the web reader's account, from the kernel's chat route.
+    const sessionAccount = currentWebSessionAccount();
+    return callAudienceForTurn({
+      input,
+      ...(accountUserId ? { accountUserId } : {}),
+      ...(sessionAccount ? { sessionAccount } : {}),
+      ...(routed?.principal ? { routedPrincipal: routed.principal } : {}),
+      ...(parent?.chatParticipants ? { participants: parent.chatParticipants } : {}),
+      ...(stated ? { stated } : {}),
+    });
+  }
+
+  /**
    * #575 / #2048 — the audience floor provider for one turn, as a spread for
    * the turn context. Installed whenever the deployment supplied a grant store,
    * which since #2048 is every deployment unless the operator switched the
@@ -6135,16 +6268,32 @@ export class Orchestrator {
     if (!this.audienceGrants) return {};
     const room = audienceRoomFor(input, turnOwnerId);
     if (!room) return {};
+    // ADR 0424 — the Conductor's groups are the floor's role source, looked
+    // up under each person's routing principal (the form group holders use).
+    const principalRoles = installedPrincipalRoles();
+    const channelKind = turnChannelKind(input);
+    const routed = currentRoutedSender();
+    const sender: RoutedTurnSender = {
+      ...((input.channelIdentity?.channelUserId ?? input.userId)
+        ? { channelUserId: input.channelIdentity?.channelUserId ?? input.userId }
+        : {}),
+      ...(routed?.principal ? { principal: routed.principal } : {}),
+    };
     return {
       audienceFloor: createAudienceFloorProvider({
         participants: parent?.chatParticipants,
-        resolvePrincipal: knowledgeGraphPrincipalResolver(
-          this.identityGraph,
-          turnChannelKind(input),
-        ),
+        resolvePrincipal: knowledgeGraphPrincipalResolver(this.identityGraph, channelKind),
         roles: this.audienceRoleSources,
         grants: this.audienceGrants,
         room,
+        ...(principalRoles
+          ? {
+              principalRoles,
+              roleSubjectOf: (participant: ChatParticipant) =>
+                participantRoutingPrincipal(participant, channelKind, sender),
+              ...(routed?.principal ? { ownerRoleSubject: routed.principal } : {}),
+            }
+          : {}),
       }),
     };
   }
@@ -6156,12 +6305,31 @@ export class Orchestrator {
    * front of it. Only a turn that carries an `origin` can be context-bound, so
    * no other turn pays for the lookup.
    */
-  private async bindTurnMemoryForTurn(input: ChatTurnInput): Promise<TurnMemoryBinding> {
+  private async bindTurnMemoryForTurn(
+    input: ChatTurnInput,
+    kernelTurn?: KernelTurnFacts,
+  ): Promise<TurnMemoryBinding> {
     const binding = await this.resolveTurnMemory(input);
     // Publish the graph boundary for reads outside the kernel's own recall
     // (`TurnContextValue.graphReadScope` names the readers).
-    const box = turnContext.current()?.graphReadScope;
-    if (box) box.value = this.graphReadScopeFor(binding, input);
+    const scope = turnContext.current();
+    const boundary = this.graphReadScopeFor(binding, input);
+    if (scope?.graphReadScope) scope.graphReadScope.value = boundary;
+    // #2551 / ADR-0409 — and on the kernel's record of this agent's turn,
+    // which the boundary readers ask (the scope is the plugins' copy). The
+    // in-process turn hands its own values; the subscription-CLI path binds
+    // from the scope it captured, whose first record stands (the record keeps
+    // turn id, conversation and handle of the first binding).
+    const facts: KernelTurnFacts = kernelTurn ?? {
+      ...(scope?.turnId ? { turnId: scope.turnId } : {}),
+      ...((input.sessionScope ?? scope?.sessionScope) ? { sessionScope: input.sessionScope ?? scope?.sessionScope } : {}),
+      ...(scope?.privacyHandle ? { privacyHandle: scope.privacyHandle } : {}),
+    };
+    publishAgentTurnGraphRead(this, {
+      boundary,
+      shielded: facts.privacyHandle !== undefined,
+      ...facts,
+    });
     return binding;
   }
 
@@ -6453,8 +6621,13 @@ export class Orchestrator {
     // #2085 — the turn's side-channel data, put on the result below.
     const dataSideChannel = this.dataCollectorFor(boundLedger);
     const floorFields = this.audienceFloorFor(input, parent, runTraceUserId);
+    // ADR 0424 — whom this turn's tool calls are for.
+    const callAudience = this.callAudienceFor(input, parent, accountUserId);
     // ADR-0393 — this agent's turn, as the kernel knows it; ends with it.
     // #2507 / ADR-0409 — with the identity established above, frozen.
+    // #2578 / ADR-0427 — the turn's id and tool call context on the kernel's
+    // record of the turn; the scope below carries the same values as its copy.
+    const toolCall = buildToolCallContext(this.agentId, input);
     const agentTurn = openAgentTurn(this, {
       agentSlug: this.agentId,
       ...(input.userId ? { userId: input.userId } : {}),
@@ -6462,16 +6635,31 @@ export class Orchestrator {
       ...(accountUserId ? { accountUserId } : {}),
       ...(mcpUserKey ? { mcpUserKey } : {}),
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
+      // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
+      ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
+      // ADR-0415 — conversation, sender and message of a turn that answers a person.
+      ...uploadTurnFieldOf(input, parent?.mcpUnattended === true),
+    }, { turnId, toolCall }, callAudience);
+    const discretionFields = await this.withTeamRoom(
+      this.discretionTurnFields(input, parent, resolvedIdariaUserId, floorFields.audienceFloor, boundLedger),
+      input,
+    );
+    const passClock = turnClock(new Date(), input.userTimeZone);
+    // ADR 0424 — what a verification of this pass runs under (`verifierScope.ts`).
+    this.verificationContexts.set(callerInput, {
+      audience: callAudience,
+      discretion: discretionFields.discretion,
+      turn: { turnId, agentSlug: this.agentId, ...passClock },
     });
     const core = await agentTurn.run(async () => turnContext.run(
       {
         turnId,
         // #2376 — date and start instant frozen from one reading; #2379 /
         // ADR-0350 — in the speaker's zone when the channel reported one.
-        ...turnClock(new Date(), input.userTimeZone),
+        ...passClock,
         mcpConnectRequests: new Map(),
         // #2043 — what this turn's tool handlers are told about their caller.
-        toolCall: buildToolCallContext(this.agentId, input),
+        toolCall,
         dataSideChannel,
         // Per-orchestrator isolation: expose THIS Agent's identity to the
         // per-call MemoryAccessor (plugin/sub-agent memory namespacing).
@@ -6525,7 +6713,7 @@ export class Orchestrator {
           ? { canvasSentinelSink: parent.canvasSentinelSink }
           : {}),
         toolReplayLedger,
-        ...(await this.withTeamRoom(this.discretionTurnFields(input, parent, resolvedIdariaUserId, floorFields.audienceFloor, boundLedger), input)),
+        ...discretionFields,
       },
       () => this.closePassOnThrow(undeliveredPass, async () => {
         // W2-1 (#544) — forced replay of the parked MCP tool call, before the
@@ -6539,7 +6727,11 @@ export class Orchestrator {
         // `input` is final here: the MCP-envelope normalisation and the
         // inbound-screening gate above have both already re-bound it, so the
         // origin the binding is derived from is the origin the turn ran with.
-        const turnMemory = await this.bindTurnMemoryForTurn(input);
+        const turnMemory = await this.bindTurnMemoryForTurn(input, {
+          turnId,
+          sessionScope: sessionId,
+          ...(privacyHandle ? { privacyHandle } : {}),
+        });
         // Commit-on-delivery: the request's `onAfterTurn` runs in the first
         // run's hook context, whichever pass the verifier delivers.
         this.bindRequestAfterTurn(boundLedger, turnId, input);
@@ -6591,6 +6783,8 @@ export class Orchestrator {
           const v4Rendered = taken !== undefined ? await renderedAnswerForAudience(taken) : undefined;
           if (v4Rendered !== undefined) {
             rendered = renderedVerifierHandOver(v4Rendered);
+            // The broker's copy was taken before the swap; take it again.
+            if (await keepRenderedModelView(privacyHandle, v4Rendered)) await this.exportConsultationResult();
             result = {
               ...result,
               answer: v4Rendered.text,
@@ -8499,7 +8693,12 @@ export class Orchestrator {
    * (or `error`) event — callers should not expect further events after
    * either. Session-logging + EntityRef capture work identically to `chat`.
    */
-  async *chatStream(
+  chatStream(input: ChatTurnInput, observer?: AskObserver): AsyncGenerator<ChatStreamEvent> {
+    // ADR-0423 — as `chat`: the turn runs outside every action step.
+    return outsideConductorActionGenerator(() => this.chatStreamOutsideAction(input, observer));
+  }
+
+  private async *chatStreamOutsideAction(
     input: ChatTurnInput,
     observer?: AskObserver,
   ): AsyncGenerator<ChatStreamEvent> {
@@ -8651,8 +8850,13 @@ export class Orchestrator {
       channelTurnMcpUserKey(input, turnOwner);
 
     const streamFloorFields = this.audienceFloorFor(input, parent, runTraceUserId);
+    // ADR 0424 — whom this turn's tool calls are for.
+    const callAudience = this.callAudienceFor(input, parent, accountUserId);
     // ADR-0393 — this agent's turn, as the kernel knows it; ends with it.
     // #2507 / ADR-0409 — with the identity established above, frozen.
+    // #2578 / ADR-0427 — the turn's id and tool call context on the kernel's
+    // record of the turn; the scope below carries the same values as its copy.
+    const toolCall = buildToolCallContext(this.agentId, input);
     const agentTurn = openAgentTurn(this, {
       agentSlug: this.agentId,
       ...(input.userId ? { userId: input.userId } : {}),
@@ -8660,13 +8864,22 @@ export class Orchestrator {
       ...(accountUserId ? { accountUserId } : {}),
       ...(mcpUserKey ? { mcpUserKey } : {}),
       ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
-    });
+      // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
+      ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
+      // ADR-0415 — conversation, sender and message of a turn that answers a person.
+      ...uploadTurnFieldOf(input, parent?.mcpUnattended === true),
+    }, { turnId, toolCall }, callAudience);
+    const streamClock = turnClock(new Date(), input.userTimeZone);
+    const streamDiscretionFields = await this.withTeamRoom(
+      this.discretionTurnFields(input, parent, resolvedIdariaUserId, streamFloorFields.audienceFloor, boundLedger),
+      input,
+    );
     const context: TurnContextValue = {
       turnId,
       // #2376 / #2379 (ADR-0350) — one reading, in the speaker's zone if known.
-      ...turnClock(new Date(), input.userTimeZone),
+      ...streamClock,
       mcpConnectRequests: new Map(),
-      toolCall: buildToolCallContext(this.agentId, input),
+      toolCall,
       // #2085 — read back by `attachSideChannelData` on the `done` event.
       dataSideChannel: this.dataCollectorFor(boundLedger),
       // Per-orchestrator isolation: see the matching `turnContext.run` above.
@@ -8711,8 +8924,14 @@ export class Orchestrator {
         ? { canvasSentinelSink: parent.canvasSentinelSink }
         : {}),
       toolReplayLedger,
-      ...(await this.withTeamRoom(this.discretionTurnFields(input, parent, resolvedIdariaUserId, streamFloorFields.audienceFloor, boundLedger), input)),
+      ...streamDiscretionFields,
     };
+    // ADR 0424 — what a verification of this pass runs under (`verifierScope.ts`).
+    this.verificationContexts.set(callerInput, {
+      audience: callAudience,
+      discretion: streamDiscretionFields.discretion,
+      turn: { turnId, agentSlug: this.agentId, ...streamClock },
+    });
     // `input` is re-bound above (envelope normalisation); capture the final
     // value so the body cannot observe the pre-normalisation message.
     const turnInput = input;
@@ -8836,7 +9055,11 @@ export class Orchestrator {
       // `chatStream`). A binding lost that way would not fail; it would
       // quietly fall back to the agent-global tree.
       // Bound before `onBeforeTurn`: the recall below needs it first.
-      const turnMemory = await this.bindTurnMemoryForTurn(input);
+      const turnMemory = await this.bindTurnMemoryForTurn(input, {
+        turnId,
+        sessionScope: sessionId,
+        ...(privacyHandle ? { privacyHandle } : {}),
+      });
       // The prior-context recall overlaps `onBeforeTurn` (see
       // `startPriorContextRecall`); `chatStreamInner` awaits it. The user-
       // message mask here reuses the pre-hook mask's surrogate map, so on a
@@ -10791,7 +11014,9 @@ export class Orchestrator {
       }
       const normalized = normalizeNativeToolResult(raw);
       if (meta && normalized.postcondition) meta.postcondition = normalized.postcondition;
-      return normalized.text;
+      // ADR-0433 §4 — the name net: on a turn that keeps uploads from its
+      // model, the turn's file names become their placeholder numbers.
+      return withUploadNamesMasked(normalized.text);
     };
     if (replay !== undefined) {
       // The first run's outcome, handed back. A thrown handler replays as the
@@ -10923,7 +11148,10 @@ export class Orchestrator {
       // exemption covers the normal result only: an exempt tool's `Error:`
       // text can quote what it failed on (a memory file, an attachment's
       // rows), so it takes the same redaction as below.
-      const exempt = isInternExemptCall(name, input);
+      // #2511 — the plugin whose registration served the call: a native
+      // handler wins over a domain tool of the same name (`dispatchToolInner`).
+      const served = this.nativeTools.get(name);
+      const exempt = isInternExemptCall(name, input, served?.handler !== undefined ? served.agentId : undefined);
       const ownUpload =
         !exempt && isPromptMaskedUploadCall(name, input, turnContext.current()?.turnUploadKeys);
       if (exempt || ownUpload) {
@@ -10997,7 +11225,9 @@ export class Orchestrator {
             members ? readersOf(members) : UNKNOWN_READERS,
             `mcp-kg:${kgTool.mcpServerId}`,
           )) === undefined;
-        if (userId && owners.length > 0 && mayStore) {
+        // #2582 / ADR-0428 — a tool result stored as knowledge is automatic
+        // memory: only while the agent's switch reads on.
+        if (userId && owners.length > 0 && mayStore && (await this.memoryExtractionAllowed())) {
           const bypassed = isMcpServerBypassInForce(kgTool.mcpServerId, name);
           const detail = bypassed
             ? result.slice(0, 8000)
@@ -11327,7 +11557,9 @@ export class Orchestrator {
             : { audienceOwners: isolation.audience, agentScopePrefix: agentScopePrefix(this.agentId) },
         );
       }
-      const bound = turnContext.current()?.graphReadScope?.value;
+      // #2551 — the boundary from the kernel's record of this turn, not the
+      // scope's box, which a plugin handler earlier in the turn can rewrite.
+      const bound = kernelGraphReadView()?.boundary;
       return this.knowledgeGraphTool.handle(
         input,
         bound?.kind === 'user'
@@ -11451,6 +11683,15 @@ export class Orchestrator {
         Promise.resolve(domainTool.handle(input, observer)),
       );
     }
+    // ADR-0423 — a workflow step is unknown here; the refusal is logged.
+    if (this.nativeTools.isConductorOnly(name)) {
+      logConductorOnlyRefusal({
+        tool: name,
+        owner: this.nativeTools.getAction(name)?.agentId,
+        route: 'model_loop',
+        caller: this.agentId,
+      });
+    }
     return refuse(`Error: unknown tool \`${name}\`.`);
   }
 
@@ -11501,7 +11742,7 @@ export class Orchestrator {
     const availableDomainTools = Array.from(this.domainToolsByName.values()).filter(
       (tool) => this.isToolAvailable(tool.agentId) && this.isOfferableDomainTool(tool),
     );
-    return buildSystemPrompt(
+    const prompt = buildSystemPrompt(
       withWorkingMode(identityOverride ?? this.assistantIdentity, workingMode),
       availableDomainTools,
       this.knowledgeGraphTool !== undefined,
@@ -11521,6 +11762,9 @@ export class Orchestrator {
       this.hasOfficeFileToolThisTurn(),
       this.answerLanguage,
     );
+    // ADR-0433 — the two rules about the upload block are left out for a
+    // turn that keeps uploads from its model.
+    return uploadsWithheldFromModel() ? withoutUploadBlockRules(prompt) : prompt;
   }
 
   /**
@@ -11927,7 +12171,11 @@ export class Orchestrator {
       const stated = input.storedAttachments ?? [];
       for (const info of stated) {
         try {
-          await this.attachmentReader.bindToCurrentConversation?.(info.storageKey);
+          await this.attachmentReader.bindToCurrentConversation?.(info.storageKey, {
+            fileName: info.fileName,
+            contentType: info.contentType,
+            ...(info.sizeBytes !== undefined ? { sizeBytes: info.sizeBytes } : {}),
+          });
         } catch (err) {
           // One unbindable key must not drop the turn's other attachments;
           // it stays unbound and therefore unreadable (fail closed).
@@ -11936,6 +12184,10 @@ export class Orchestrator {
           );
         }
       }
+      // ADR-0433 — the agent keeps uploads from its model: they are bound
+      // (and marked) above, and nothing is read, extracted, transcribed or
+      // imported. The message carries the kernel's placeholder instead.
+      if (uploadsWithheldFromModel()) return empty;
       for (const info of stated) {
         const isImage = info.contentType.toLowerCase().startsWith('image/');
         if (isImage && inlineImageFileNames.has(info.fileName.trim().toLowerCase())) {
@@ -12403,7 +12655,14 @@ export class Orchestrator {
     // A consultation run starts with what the consulting turn had read.
     const consultation = currentConsultation();
     const consulted = consultation?.agentSlug === this.agentId ? consultation.initialLabels : undefined;
-    const initial = seed ? unionLabels(seed.labels, consulted ?? []) : consulted;
+    const fromSeed = seed ? unionLabels(seed.labels, consulted ?? []) : consulted;
+    // ADR 0424 — a pass after a verification that read scoped data starts
+    // with that scope (`ToolReplayLedger.verificationLabels`).
+    const verified = boundLedger?.verificationLabels;
+    const initial =
+      verified !== undefined && verified.labels.length > 0 ? unionLabels(fromSeed ?? [], verified) : fromSeed;
+    // ADR-0431 — what a writing member's run was spared, kept by what it stores.
+    const kept = consultation?.agentSlug === this.agentId ? consultation.keptLabels : undefined;
     const resolveReaders = once(async (): Promise<Readers> => {
       if (seed) return seed.readers;
       // A consultation run answers into the consulting turn's room.
@@ -12419,6 +12678,7 @@ export class Orchestrator {
       discretion: createDiscretionTurnState({
         ...(contextKey !== undefined ? { contextKey } : {}),
         ...(initial !== undefined ? { initial } : {}),
+        ...(kept !== undefined ? { kept } : {}),
         resolveReaders,
         resolveFieldClasses: () => fieldClassesForTurn(audienceFloor, seed),
         // ADR-0387 item 9 — asked only when something read through the team
@@ -12464,9 +12724,12 @@ export class Orchestrator {
     const ctx = turnContext.current();
     scope.result.labels = await resolvedTurnLabels(ctx?.discretion);
     scope.result.shielded = ctx?.privacyHandle !== undefined;
-    const wire = ctx?.wireView?.answer;
+    // #2598 — a rendered answer is read as rendered, in the model's view.
+    const rendered = ctx?.wireView?.renderedAnswer;
+    const wire = rendered?.text ?? ctx?.wireView?.answer;
     if (wire !== undefined) scope.result.wireAnswer = wire;
-    scope.result.wireSurrogateFree = ctx?.wireView?.answerSurrogateFree === true;
+    scope.result.wireSurrogateFree =
+      rendered !== undefined ? rendered.surrogateFree : ctx?.wireView?.answerSurrogateFree === true;
   }
 
   /**
@@ -12578,6 +12841,15 @@ export class Orchestrator {
   }
 
   /**
+   * ADR 0424 §10 — the scope labels of the running turn against a tool call,
+   * for the subscription-CLI loopback dispatcher (`ToolDispatchService`).
+   * The refusal text, or `undefined` when the call may run.
+   */
+  public guardScopeLabelsAtTool(name: string, input: unknown): Promise<string | undefined> {
+    return guardScopeLabelsAtTool(this.discretion, name, this.toolSystemOf(name, input));
+  }
+
+  /**
    * Spec 2042 §5.11 — the system a tool belongs to (its plugin, or the MCP
    * server) and what the runtime itself knows of its effect: `write` for a
    * declared write capability or an MCP tool without `readOnlyHint`, `read`
@@ -12591,7 +12863,13 @@ export class Orchestrator {
       // #2338 / ADR-0299 — a declared write capability is a write; else the
       // effect the plugin declared at registration; else the manifest decides.
       const effect = isWriteCapableTool(native.writeCapabilities) ? 'write' : (native.sideEffects ?? 'unknown');
-      return { system: native.agentId, effect };
+      return {
+        system: native.agentId,
+        effect,
+        // ADR 0424 §10 — a scope label passes back into the declaring plugin's
+        // tool registered with that same scope.
+        ...(native.accessScope !== undefined ? { scope: `scope:${native.agentId}:${native.accessScope}` } : {}),
+      };
     }
     // #2319 — a kernel tool that reaches an outside system (the credential
     // broker) is checked like an integration, with its declared effect.
@@ -12861,7 +13139,8 @@ export class Orchestrator {
     if (this.askUserChoiceTool) tools.push(askUserChoiceToolSpec);
     if (this.suggestFollowUpsTool) tools.push(suggestFollowUpsToolSpec);
     // #1976 — only on a turn that can carry an upload.
-    if (this.readAttachmentTool && turnMayCarryUploads()) tools.push(readAttachmentToolSpec);
+    // ADR-0433 — not offered on a turn that keeps uploads from its model.
+    if (this.readAttachmentTool && turnMayCarryUploads() && !uploadsWithheldFromModel()) tools.push(readAttachmentToolSpec);
     // ADR-0366 — the calendar reaches a third-party system: a kernel capability.
     if (this.findFreeSlotsTool && this.isKernelBuiltinGranted(FIND_FREE_SLOTS_TOOL_NAME)) {
       tools.push(findFreeSlotsToolSpec);

@@ -53,6 +53,7 @@ Datenbank-URL.
 | `idaria-dev reset [--kernel …]` | löscht beide Volumes, startet neu, verbindet Teams (falls konfiguriert) und spielt den Seed ein |
 | `idaria-dev seed [--skip-routine]` | Seed einspielen oder nachziehen (idempotent) |
 | `idaria-dev scenario [--skip-odoo] [--refresh-avatars] [--only-for <slug>=<principal>] [--lead-for-everyone] [--teams]` | Szenario „Geschäftsführung mit Team“ anlegen (idempotent), siehe unten |
+| `idaria-dev scenario --sales [--check] [--crm-read-only] [--teams] …` | Szenario „Sales-Funnel-Team“ (Vertrieb + Chancenbert) anlegen, siehe „Sales-Szenario“ |
 | `idaria-dev ui <idaria-admin-worktree>` | Admin-UI per `next dev` gegen den lokalen Kernel |
 | `idaria-dev status` / `logs [middleware]` / `psql` | Zustand, Logs, SQL-Konsole zum Lesen |
 
@@ -70,6 +71,19 @@ Das Skript setzt `MIDDLEWARE_URL` nur für den Prozess; die `.env.local` des Wor
 unberührt. Fehlt `node_modules`, läuft vorher `npm ci`. Laufen zwei Sessions im selben
 Worktree `next dev`, stören sie sich am gemeinsamen `.next`; dann einen eigenen Worktree nehmen.
 
+## Schwere Läufe auf diesem Rechner
+
+`npm test`, `npm run test:pg` und `npm run build` in `middleware/` teilen sich zwei Plätze über alle
+Worktrees (`scripts/heavy-run.mjs`, Lock-Dateien in `~/.cache/idaria-heavy-run/`). Ein dritter Lauf
+meldet „warte auf Slot“ und startet, sobald ein Platz frei ist; Plätze toter Prozesse und solche
+älter als zwei Stunden werden übernommen. In der CI (`CI=true`) gibt es keine Sperre, und der
+Docker-Build ruft `npm run build:unlocked` auf (das Sperr-Skript liegt nicht im Build-Kontext).
+
+| Befehl bzw. Variable | Wirkung |
+|---|---|
+| `npm run test:file -- <testdateien>` | nur diese Testdateien, ohne Sperre (Postgres-Suiten mit `IDARIA_TEST_CONCURRENCY=1`) |
+| `IDARIA_TEST_CONCURRENCY=4 npm test` | Zahl paralleler Testdateien lokal (Standard 2, höchstens 4; `test:pg` bleibt seriell) |
+
 ## Seed „Belegschaft“
 
 `scripts/dev-env/seed.mjs` legt alles über die Operator-API an (kein SQL) und ist idempotent.
@@ -85,6 +99,10 @@ Die Daten stehen oben in der Datei (`WORKFORCE`).
 | Runde | Facilitator | alle, Teams | Archetyp `facilitator` |
 | Otto | IT-Betrieb | Rolle `it`, Teams | deaktiviert |
 
+Die drei Rollen sind Gruppen (ADR 0424): der Seed legt `vertrieb`, `buchhaltung` und `it` über die
+Conductor-Rollenrouten an (`seed-roles.mjs`), je mit fiktiven Mitgliedern (`…@example.com`) und
+dem lokalen Admin aus `dev.env`. Ohne Gruppe erreicht `role:<key>` niemanden.
+
 Rückfrage-Freigaben: Karen → Paul (`full`), Karen → Jonas (`aggregate`, Kontext nur `existence`),
 Mira → Jonas (`redacted`, nur Teams, 20/Tag), Mira → Paul (`full`), Lea → Karen (`redacted`,
 Kontext `none`). Plugin-Freigaben nimmt der Seed aus dem, was der Kernel installiert hat;
@@ -96,8 +114,10 @@ Zwei Eigenheiten des Kernels, die der Seed berücksichtigt:
   deshalb Standard für den Kanal `teams`, nicht für die ganze Instanz.
 - **Routinen** haben keine Anlege-Route; ein Agent legt sie mit `manage_routine` an. Der Seed
   bittet Karen in einem Web-Chat darum (ein LLM-Turn). Den Chat `idaria-dev-seed`, in den die
-  Routine liefert, legt der Seed vorher an; eine pausierte Routine setzt er wieder aktiv. Ohne
-  LLM-Key: `seed --skip-routine`.
+  Routine liefert, legt der Seed vorher an; eine pausierte Routine setzt er wieder aktiv.
+  `seed --skip-routine` lässt nur diesen einen LLM-Turn aus. Einen LLM-Key braucht der Seed
+  trotzdem: jeder seiner Schritte nutzt die Agenten-Routen, und ohne Provider bricht er sofort
+  ab, bevor er etwas anlegt.
 
 Die Agenten-Routen antworten ohne LLM-Key mit 503. Ein Key, der erst nach dem ersten Start in
 `dev.env` landet, erreicht den Agenten-Laufzeit-Vault nicht von selbst; `seed` speichert ihn
@@ -303,3 +323,49 @@ läuft.
 `docker compose -p idaria-dev down -v`, dazu `devtunnel delete idaria-dev`, `~/.idaria-dev/`
 löschen und die Azure-Ressourcen (Ressourcengruppe, App-Registrierung) im Portal bzw. mit
 `az group delete` / `az ad app delete`.
+
+## Sales-Szenario
+
+`idaria-dev scenario --sales` legt das Sales-Funnel-Team an (ADR 0384–0390,
+0421). Es nutzt dasselbe Skript und dieselben Schalter wie das Management-Szenario
+(`--refresh-avatars`, `--only-for`, `--lead-for-everyone`, `--teams`); die Daten stehen im Objekt
+`SALES` in `scenario.mjs`. Die `[api]`-Ausgabe ist wieder der Bauplan für die Anlage auf Azure.
+
+| Agent | Rolle | Plugins | Erreichbar |
+|---|---|---|---|
+| Vertrieb (`vertrieb`) | Leitung: spricht mit Menschen, plant, schreibt Nachfass-Texte; fragt jede Kunden- und Chancenfrage neu ans Team, sagt nie, was der Kollege tun würde, setzt keine Kundennamen selbst ein (Platzhalter `[Ansprechpartner]`, die Leitung sieht Antworten maskiert, ADR 0387) | keine | nur benannte Personen (lokaler Admin + `IDARIA_DEV_SCENARIO_LEAD_PEOPLE`), Teams und Web |
+| Chancenbert (`chancenbert`) | Mitglied, einziger mit CRM-Zugriff: liest Kunden und Chancen, legt Chancen an und hängt Log-Notizen an, nie ohne Vorschau, die die fragende Person bestätigt | `@idaria/agent-odoo-crm`, `@idaria/plugin-privacy-guard` (`confirmBroadReach`) | wie die Leitung |
+
+Beide sind `standard`-Agenten; die Team-Kante `vertrieb → chancenbert` ist die Rückfrage-Freigabe
+(`PUT …/agents/vertrieb/team/members/chancenbert`). Odoo ist die Quelle der Wahrheit, das Memory
+hält höchstens Verweise.
+
+Zusätzlich schreibt das Skript für dieses Paar `PUT …/agents/vertrieb/consultation/grants/chancenbert`
+mit `{"maxCallsPerTurn": 1}` (nach dem Aufräumen alter Freigaben, damit sie nicht wieder gelöscht wird;
+das Management-Szenario schreibt keine). Begründung (ADR 0421 Regel 4): die Leitung darf Chancenbert
+pro Turn nur einmal fragen, damit aus einer Schreibanfrage keine Kette von Vorschau-Rückfragen wird.
+Die Zeile steht in der `[api]`-Ausgabe und gehört in die Azure-Klickanleitung. Im Web-Chat schreibt man
+direkt mit Chancenbert; über den Lead (Vertrieb) läuft das Schreiben nur in Teams.
+
+**CRM-Verbindung.** Das Skript trägt nur die CRM-Felder von `@idaria/integration-odoo` ein
+(`odoo_crm_url`, `_db`, `_login`, `_api_key`, `_writes_enabled`, `_write_hosts`) aus
+`IDARIA_DEV_ODOO_CRM_URL/_DB/_LOGIN/_API_KEY`. Die Werte kommen aus der Shell oder aus
+`~/.idaria-dev/odoo-crm-test.env` (nur diese Schlüssel, nie ausgegeben; Vorlage in
+`scripts/dev-env/dev.env.example`). Die Haupt-Odoo-Verbindung (`IDARIA_DEV_ODOO_*`, Produktiv-Odoo,
+nur lesend) bleibt unberührt.
+
+| Prüfung vor jedem Lauf (nur Lesen, nichts wird gebaut, wenn eine scheitert) | Abbruch, wenn … |
+|---|---|
+| Einstellungen | URL, DB, Login oder API-Key der CRM-Verbindung fehlen |
+| **Host-Guard** (`odoo-crm-guard.mjs`) | der Host von `IDARIA_DEV_ODOO_CRM_URL` der Host von `IDARIA_DEV_ODOO_URL` ist, oder nicht `localhost`, `127.x`, `host.docker.internal` oder ein Compose-Service-Name ist |
+| Plugins | `@idaria/integration-odoo` fehlt oder ist älter als 0.9.0, `@idaria/agent-odoo-crm` fehlt oder ist nicht vergebbar. Das Skript installiert beides **nicht** |
+
+Nach bestandenem Guard setzt das Skript `odoo_crm_write_hosts` genau auf diesen Host und
+`odoo_crm_writes_enabled` auf `true`; `--crm-read-only` lässt das Schreiben aus. Danach wartet es
+bis zu 30 s, bis `@idaria/agent-odoo-crm` `active` ist (vor der CRM-Verbindung steht das Plugin
+erwartungsgemäß auf `errored`, der Katalog listet es trotzdem als vergebbar), und bricht sonst vor
+dem Anlegen der Agenten mit dem Aktivierungsfehler ab. `--check` nennt den aktuellen Status.
+Ein erneuter Lauf schreibt die Konsultations-Freigabe an Ort und Stelle neu, statt sie erst zu löschen.
+`--sales --check` führt nur die Prüfungen aus (ohne Schreibaufruf, nur die Anmeldung am Kernel) und
+meldet das Ergebnis. Tests ohne Kernel und ohne Odoo: `node --test scripts/dev-env/odoo-crm-guard.test.mjs scripts/dev-env/scenario-sales.test.mjs`
+(Mock-Kernel im Test).

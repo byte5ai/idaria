@@ -70,11 +70,39 @@ export interface UserDataCounts {
   datasets: number;
   processes: number;
   identity: number;
+  /** ADR-0420 — rows of the operator direct-send log. */
+  directSends?: number;
+  /** ADR-0415 — the person's upload bindings and the audit rows about them. */
+  turnUploads?: number;
 }
+
+/**
+ * ADR-0420 — the person's rows of the operator direct-send log. They are
+ * reached through the person's channel identities; `'unsupported'` = the log
+ * exists but the backend cannot list those identities, so the layer is named
+ * in the purge warning instead of claimed.
+ */
+export type DirectSendsPurge =
+  | { readonly count: (idariaUserId: string) => Promise<number>; readonly purge: (idariaUserId: string) => Promise<number> }
+  | 'unsupported';
+
+/**
+ * ADR-0415 — the person's uploads (bindings, objects) and the `turnUploads@1`
+ * audit rows about them, reached through the person's channel identities.
+ * `'unsupported'` = the rows exist but the identities cannot be listed.
+ */
+export type TurnUploadsPurge =
+  | { readonly count: (idariaUserId: string) => Promise<number>; readonly purge: (idariaUserId: string) => Promise<number> }
+  | 'unsupported';
 
 export interface UserDataDeps {
   kg?: KnowledgeGraph;
   processMemory?: ProcessMemoryService;
+  /** ADR-0420 — see {@link DirectSendsPurge}. The purge runs before the
+   *  identity nodes go (it resolves the person through them). */
+  directSends?: DirectSendsPurge;
+  /** ADR-0415 — see {@link TurnUploadsPurge}; also before the identity nodes go. */
+  turnUploads?: TurnUploadsPurge;
 }
 
 /** Page size for walking a person's datasets. */
@@ -98,6 +126,12 @@ export async function countUserData(deps: UserDataDeps, idariaUserId: string): P
     datasets,
     processes: processMemory?.countByCreator ? (await processMemory.countByCreator(idariaUserId)).count : 0,
     identity: kg?.countUserIdentity ? (await kg.countUserIdentity(idariaUserId)).count : 0,
+    ...(deps.directSends && deps.directSends !== 'unsupported'
+      ? { directSends: await deps.directSends.count(idariaUserId) }
+      : {}),
+    ...(deps.turnUploads && deps.turnUploads !== 'unsupported'
+      ? { turnUploads: await deps.turnUploads.count(idariaUserId) }
+      : {}),
   };
 }
 
@@ -122,15 +156,23 @@ export async function purgeUserData(
   if (processMemory?.purgeByCreator) {
     deleted.processes = (await processMemory.purgeByCreator(idariaUserId)).deleted;
   }
+  if (deps.directSends && deps.directSends !== 'unsupported') {
+    deleted.directSends = await deps.directSends.purge(idariaUserId);
+  }
+  if (deps.turnUploads && deps.turnUploads !== 'unsupported') {
+    deleted.turnUploads = await deps.turnUploads.purge(idariaUserId);
+  }
   if (kg?.purgeUserIdentity) {
     deleted.identity = (await kg.purgeUserIdentity(idariaUserId)).deletedNodes;
   }
 }
 
-/** Which of the three layers the backends cannot reach (named in a warning). */
+/** Which layers the backends cannot reach (named in a warning). */
 export function unsupportedUserLayers(deps: UserDataDeps): string[] {
   const missing: string[] = [];
   if (!deps.processMemory?.purgeByCreator) missing.push('processes');
   if (!deps.kg?.purgeUserIdentity) missing.push('identity');
+  if (deps.directSends === 'unsupported') missing.push('direct_sends');
+  if (deps.turnUploads === 'unsupported') missing.push('turn_uploads');
   return missing;
 }

@@ -24,7 +24,7 @@ import { after, before, describe, it } from 'node:test';
 import { ServiceNotDeclaredError, SharedPoolRefusedError } from '@idaria/plugin-api';
 import { Pool } from 'pg';
 
-import { probePgTest } from './_helpers/pgTestDb.js';
+import { endAndDisconnect, probePgTest } from './_helpers/pgTestDb.js';
 
 import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator/src/registry/migrator.js';
 
@@ -94,28 +94,6 @@ function withUser(url: string, user: string, password: string, database?: string
   u.password = password;
   if (database) u.pathname = `/${database}`;
   return u.toString();
-}
-
-/**
- * End a pool and wait until every one of its sessions is gone. `pool.end()`
- * resolves as soon as it has asked its idle clients to end, before the server
- * closed their sessions; a `DROP DATABASE ... WITH (FORCE)` right after it
- * terminates them, and the FATAL 57P01 each one receives is emitted as an
- * `'error'` of a pool nobody listens on: an uncaught exception, reported
- * against the test that opened the connection.
- */
-async function endAndDisconnect(pool: Pool): Promise<void> {
-  const open = pool.totalCount;
-  let closed = 0;
-  const disconnected = new Promise<void>((resolve) => {
-    if (open === 0) resolve();
-    pool.on('remove', () => {
-      closed += 1;
-      if (closed >= open) resolve();
-    });
-  });
-  await pool.end();
-  await disconnected;
 }
 
 async function codeOf(work: () => Promise<unknown>): Promise<string | undefined> {

@@ -1,11 +1,23 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promises as fs } from 'node:fs';
+import { readConductorOnlyDeclarations } from '@idaria/plugin-api';
+
+import {
+  assertConductorOnlyAccepted,
+  recordConductorOnlyAccepted,
+  UpdateConfirmationRequiredError,
+} from './conductorOnlyAcceptance.js';
 
 import { createPluginContext } from '../platform/pluginContext.js';
 import { MIGRATION_TIMEOUT_MS, readSqlGrant, runDeclaredSqlBoot, withTimeout } from './pluginSqlBoot.js';
+import { knownPluginIds, recordPersonDataDeclarations } from '../platform/pluginPersonData.js';
+import type { PersonDataDeclarationStore } from '../platform/personDataDeclarationStore.js';
 import { canvasOutputToolIds } from '../platform/canvasOutputRegistry.js';
-import { deterministicActionToolIds } from '../platform/deterministicActionRegistry.js';
+import {
+  deterministicActionOutputSchemas,
+  deterministicActionToolIds,
+} from '../platform/deterministicActionRegistry.js';
 import { eventEmitIds } from '../platform/eventCatalogRegistry.js';
 import type { PluginRouteRegistry } from '../platform/pluginRouteRegistry.js';
 import { claimDeclaredPublicPaths } from '../platform/publicPathClaim.js';
@@ -24,6 +36,7 @@ import {
   type ArchetypeDatabaseHandle,
 } from '../platform/archetypeDatabase.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import { pruneUndeclaredDirectMessageGrant, type DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
 import { pruneUndeclaredKernelCapabilityGrants } from '../platform/pluginKernelCapabilityGrants.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
 import type { SecretVault } from '../secrets/vault.js';
@@ -150,10 +163,16 @@ export interface ToolPluginRuntimeDeps {
    *  once per activate. Optional so narrow test contexts can omit it; absent
    *  means ungranted, so a context built without it gets no database access. */
   sqlGrantStore?: PluginSqlGrantStore;
+  /** ADR 0426 — where a plugin's person-data declaration is stored at
+   *  activation. Absent without Postgres; a malformed declaration still fails
+   *  the activation. */
+  personDataDeclarationStore?: PersonDataDeclarationStore;
   /** ADR-0407 — operator grants of kernel capabilities without an agent:
    *  handed to the plugin's context (read per call) and cleaned up at
    *  activation for capabilities the installed manifest no longer declares. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
+  /** ADR-0420 — narrowed to the declaration at activation. */
+  directMessageGrantStore?: DirectMessageGrantStore;
   /** #2088 — sets up the schema and the two database roles of an archetype
    *  plugin that owns its database, before its context is built. Absent (no
    *  database, narrow test contexts): such a plugin gets no `ctx.sql`. */
@@ -172,7 +191,7 @@ export interface ToolPluginRuntimeDeps {
    *  turn (through `ctx.tools.invoke` for the turn's agent, ADR-0393). Optional
    *  — absent in narrow test contexts. */
   deterministicActionRegistry?: {
-    register(pluginId: string, toolIds: readonly string[]): void;
+    register(pluginId: string, toolIds: readonly string[], outputSchemas?: Readonly<Record<string, string>>): void;
     unregister(pluginId: string): void;
   };
   /** Event-catalog autodiscovery (US4 Conductor Surface): capability entries declaring
@@ -214,6 +233,22 @@ export interface ToolPluginRuntimeDeps {
   log?: (msg: string) => void;
 }
 
+
+// ADR-0423 — shared with the channel runtime.
+export { UpdateConfirmationRequiredError } from './conductorOnlyAcceptance.js';
+
+/**
+ * ADR-0423 — refuse a plugin whose manifest declares `conductor_only` in a
+ * way the kernel cannot enforce (not a boolean, without
+ * `deterministic_action: true`, with `canvas_output: true`). The message names
+ * the capability, where the operator sees it.
+ */
+export function assertConductorOnlyDeclarations(agentId: string, manifest: unknown): void {
+  const { errors } = readConductorOnlyDeclarations(manifest);
+  if (errors.length > 0) {
+    throw new Error(`tool-runtime: cannot activate '${agentId}' — ${errors.join('; ')} (ADR-0423)`);
+  }
+}
 
 export class ToolPluginRuntime {
   private readonly active = new Map<string, ActiveEntry>();
@@ -349,6 +384,11 @@ export class ToolPluginRuntime {
             await this.deps.registry.markActivationBlocked(id, describeActivationFailure(err));
             continue;
           }
+          // ADR-0423 — waits for the operator, not for three boots.
+          if (err instanceof UpdateConfirmationRequiredError) {
+            await this.deps.registry.markActivationBlocked(id, describeActivationFailure(err));
+            continue;
+          }
           // #2088 — a plugin without its database does not run, and waiting
           // for three failed boots would show it as active meanwhile. Recorded
           // at once; the next boot tries again (see retryErroredPlugins).
@@ -384,6 +424,15 @@ export class ToolPluginRuntime {
       throw new Error(`tool-runtime: ${agentId} not in plugin catalog`);
     }
     assertStartable(catalogEntry.plugin);
+    // ADR-0423 — an invalid `conductor_only` declaration would otherwise be
+    // dropped, which drops a restriction: refuse the activation instead.
+    assertConductorOnlyDeclarations(agentId, catalogEntry.manifest);
+    // ADR-0423 — a version that stops declaring a tool `conductor_only` hands
+    // that tool to the agents holding the plugin: it does not start until an
+    // operator confirmed it, on every path that changed the version (upload
+    // and Hub confirm in the ingest; a bundled reconcile or anything else
+    // confirms through `POST /installed/:id/confirm-update`).
+    assertConductorOnlyAccepted(this.deps.registry, agentId, catalogEntry.plugin);
     // OB-29-5 — a builder-reference plugin (now a capability plugin, spec
     // 2042 §5.10) is a read_reference pattern source only; it never runs.
     if (catalogEntry.plugin.is_reference_only === true) {
@@ -462,6 +511,14 @@ export class ToolPluginRuntime {
       log,
       tag: 'tool-runtime',
     });
+    // ADR-0420 — likewise for the direct-message grant.
+    await pruneUndeclaredDirectMessageGrant({
+      pluginId: agentId,
+      declaredChannels: catalogEntry.plugin.permissions_summary.direct_messages?.channels,
+      store: this.deps.directMessageGrantStore,
+      log,
+      tag: '[tool-runtime]',
+    });
 
     // #2088 — an archetype plugin that does not require `graphPool` has its
     // database in its own schema under its own roles. Set up here, before the
@@ -520,6 +577,21 @@ export class ToolPluginRuntime {
         tag: 'tool-runtime',
       });
     }
+    // ADR 0426 — the person-data declaration: refused when malformed, stored
+    // after the migrations (the tables exist) and before `activate()`.
+    await recordPersonDataDeclarations({
+      agentId,
+      plugin: catalogEntry.plugin,
+      store: this.deps.personDataDeclarationStore,
+      log,
+      tag: 'tool-runtime',
+      knownPluginIds: () =>
+        knownPluginIds({
+          catalog: this.deps.catalog,
+          ...(this.deps.sqlGrantStore ? { sqlGrants: this.deps.sqlGrantStore } : {}),
+          ...(this.deps.personDataDeclarationStore ? { declarations: this.deps.personDataDeclarationStore } : {}),
+        }),
+    });
 
     let handle: ToolPluginHandle;
     try {
@@ -665,7 +737,11 @@ export class ToolPluginRuntime {
     }
     const deterministicActionIds = deterministicActionToolIds(catalogEntry.manifest);
     if (deterministicActionIds.length > 0) {
-      this.deps.deterministicActionRegistry?.register(agentId, deterministicActionIds);
+      this.deps.deterministicActionRegistry?.register(
+        agentId,
+        deterministicActionIds,
+        deterministicActionOutputSchemas(catalogEntry.manifest),
+      );
       log(
         `[tool-runtime] deterministic-action capabilities registered for ${agentId}: ${deterministicActionIds.join(', ')}`,
       );
@@ -682,6 +758,8 @@ export class ToolPluginRuntime {
 
     try {
       await this.deps.registry.markActivationSucceeded(agentId);
+      // ADR-0423 — what runs now is what the next version is compared with.
+      await recordConductorOnlyAccepted(this.deps.registry, agentId, catalogEntry.plugin);
     } catch (err) {
       log(
         `[tool-runtime] registry markActivationSucceeded FAILED for ${agentId}: ${err instanceof Error ? err.message : String(err)}`,
