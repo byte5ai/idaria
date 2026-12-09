@@ -12,7 +12,7 @@ import {
   currentConductorAction,
   outsideConductorAction,
   outsideConductorActionGenerator,
-  runInConductorAction,
+  installConductorActionScope,
 } from '../packages/harness-orchestrator/src/conductorActionScope.js';
 import {
   ConductorOnlyError,
@@ -22,6 +22,9 @@ import {
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import { removedConductorOnlyTools, updateConfirmationReasons } from '../src/plugins/archetypeUpdateConfirmation.js';
 import { assertConductorOnlyDeclarations } from '../src/plugins/toolPluginRuntime.js';
+
+// #2663 — this file's handle on the source instance of the scope (one per module instance).
+const runInConductorAction = installConductorActionScope().run;
 
 const PLEO = '@byte5/integration-pleo';
 const TOOL = 'pleo_receipts_send_reminders';
@@ -224,6 +227,7 @@ describe('ADR-0423 · the run executor opens the scope', () => {
   it('carries the action id and the declaring plugin, and ends after a throw and after a timeout', async () => {
     const { RealStepEffects } = await import('../src/conductor/realStepEffects.js');
     const kernelScope = await import('../src/conductor/actionScope.js');
+    const { conductorActions } = await import('./_helpers/conductorActions.js');
     const seen: unknown[] = [];
     const late: Promise<unknown>[] = [];
     const effects = (mode: 'ok' | 'throw' | 'hang') =>
@@ -231,6 +235,7 @@ describe('ADR-0423 · the run executor opens the scope', () => {
         getRegistry: () => undefined,
         stepTimeoutMs: 20,
         declaringPluginOf: (id: string) => (id === TOOL ? PLEO : undefined),
+        conductorActions,
         invokeAction: async () => {
           seen.push(kernelScope.currentConductorAction());
           late.push(new Promise((resolve) => setTimeout(() => resolve(kernelScope.currentConductorAction()), 40)));
@@ -288,5 +293,18 @@ describe('ADR-0423 · action path and canvas (pluginToolInvoker)', () => {
     assert.deepEqual(ran, []);
     assert.equal(await invokeCanvasTool(registry, 'pleo_attach_receipt', {}, () => true, onConductorOnly), 'attached');
     assert.equal(await invokeCanvasTool(registry, 'pleo_attach_receipt', {}, () => false, onConductorOnly), undefined);
+  });
+});
+
+describe('#2663 · only the boot handle opens an action scope', () => {
+  it('a second install of the kernel instance throws; the module exports no opener', async () => {
+    const { conductorActions } = await import('./_helpers/conductorActions.js');
+    const kernelModule = await import('@idaria/orchestrator/dist/conductorActionScope.js');
+    assert.throws(() => kernelModule.installConductorActionScope(), /already installed/);
+    const exported = Object.keys(kernelModule).sort();
+    assert.ok(!exported.includes('openConductorAction') && !exported.includes('runInConductorAction'));
+    const pkg = await import('@idaria/orchestrator');
+    assert.equal((pkg as Record<string, unknown>)['installConductorActionScope'], undefined);
+    assert.equal(conductorActions.run({ runId: 'r', stepId: 's' }, () => kernelModule.currentConductorAction()?.runId), 'r');
   });
 });

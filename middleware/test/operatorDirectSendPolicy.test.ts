@@ -37,7 +37,9 @@ import { RealStepEffects } from '../src/conductor/realStepEffects.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { countUserData, purgeUserData, unsupportedUserLayers } from '../src/services/memoryPurgeUser.js';
 import { TargetedSendRegistry } from '../src/channels/targetedSendRegistry.js';
-import { currentConductorAction, runInConductorAction } from '../src/conductor/actionScope.js';
+import { currentConductorAction } from '../src/conductor/actionScope.js';
+
+import { conductorActions } from './_helpers/conductorActions.js';
 import {
   addedDirectMessageChannels,
   updateConfirmationReasons,
@@ -172,7 +174,7 @@ describe('ADR-0420 · where a call runs', () => {
 
   it('carries the Conductor run and step only inside the action call', async () => {
     assert.equal(currentConductorAction(), undefined);
-    await runInConductorAction({ runId: 'r', stepId: 's' }, async () => {
+    await conductorActions.run({ runId: 'r', stepId: 's' }, async () => {
       await Promise.resolve();
       assert.deepEqual(currentConductorAction(), { runId: 'r', stepId: 's' });
     });
@@ -247,6 +249,7 @@ describe('ADR-0420 · review follow-ups (#2590)', () => {
     let seen: unknown;
     const effects = new RealStepEffects({
       getRegistry: () => undefined,
+      conductorActions,
       invokeAction: async () => {
         await Promise.resolve();
         seen = currentConductorAction();

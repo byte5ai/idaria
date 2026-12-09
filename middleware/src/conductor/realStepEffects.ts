@@ -20,7 +20,7 @@ import {
 import type { SemanticAnswer } from '@idaria/channel-sdk';
 import type { JsonObject, JsonValue, Step } from '@idaria/conductor-core';
 
-import { openConductorAction } from './actionScope.js';
+import type { ConductorActionOpener } from './actionScope.js';
 import { renderActionInput, renderAgentPrompt, renderAgentRef } from './runInterpolation.js';
 import type { ConductorSayOutcome, ConductorSayService } from './sayService.js';
 import type { ActionInvocationOutput, StepEffects, StepExecution, StepMeta } from './stepEffects.js';
@@ -103,6 +103,12 @@ export interface RealStepEffectsDeps {
   invokeAction?: (toolId: string, input: unknown) => Promise<ActionInvocationOutput | undefined>;
   /** ADR-0423 — the plugin whose manifest declares an action id (the action scope carries it). */
   declaringPluginOf?: (toolId: string) => string | undefined;
+  /**
+   * #2663 — the kernel's handle on the Conductor action scope, taken once at
+   * boot. Absent: actions run without a scope, so a `conductor_only` action is
+   * refused and kernel services read no run or step (fail closed).
+   */
+  conductorActions?: ConductorActionOpener;
   /** ADR 0417 — the result schema an action's capability declares (`output_schema`),
    *  `undefined` when it declares none. Absent: no action has a typed result. */
   actionOutputSchema?: (toolId: string) => string | undefined;
@@ -381,7 +387,7 @@ export class RealStepEffects implements StepEffects {
     // scoped tool, outside any agent turn the run was driven from.
     const invoke = this.deps.invokeAction;
     const declaringPluginId = this.deps.declaringPluginOf?.(toolId);
-    const action = openConductorAction({
+    const action = this.deps.conductorActions?.open({
       runId: meta.runId,
       stepId: step.id,
       actionId: toolId,
@@ -391,12 +397,14 @@ export class RealStepEffects implements StepEffects {
     let out: Awaited<ReturnType<typeof invoke>>;
     try {
       out = await withTimeout(
-        runWithCallAudience(audience, () => outsideAgentTurn(() => action.run(() => invoke(toolId, input)))),
+        runWithCallAudience(audience, () =>
+          outsideAgentTurn(() => (action ? action.run(() => invoke(toolId, input)) : invoke(toolId, input))),
+        ),
         this.stepTimeoutMs,
         `action step '${step.id}'`,
       );
     } finally {
-      action.end();
+      action?.end();
     }
     if (out === undefined) {
       throw new ActionUnavailableError(`action '${toolId}' is not registered or returned nothing`);

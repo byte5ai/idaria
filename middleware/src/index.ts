@@ -122,6 +122,7 @@ import {
 import { createBotPresenceStore } from './conductor/botPresenceStore.js';
 import { defaultChannelBotKeyFrom } from './conductor/channelBotOwnership.js';
 import { createChatPeerAgentsProvider, createPeerGate } from './conductor/peerPolicy.js';
+import { installConductorActionScope } from './conductor/actionScope.js';
 import { wireConductor, AwaitNotFoundError, AwaitNotPendingError, AwaitResponderNotHolderError, ConductorRoleStore, ConductorEphemeralAttachmentsStore, ambientTurnFrom, createDiscussionsCapability, bindEphemeralRunsToCaller } from './conductor/index.js';
 import { createMissReportRoutes } from './privacy/missReportRoutes.js';
 import { readNonPersonalFieldsConfig } from './privacy/fieldClassification/guardConfig.js';
@@ -890,6 +891,11 @@ import type {
  * web-ui's catalogue; a missing entry here only costs a fallback to
  * English, never a failure.
  */
+// #2663 — the one handle that opens Conductor action scopes, taken when the
+// kernel module loads, before any plugin code runs. Only the run executor gets
+// it (`wireConductor`); a later install anywhere in the process throws.
+const conductorActions = installConductorActionScope();
+
 const WEB_UI_LOCALES = ['en', 'de'] as const;
 /** How often the model gateway re-reads the kill switches (spec 2042 §5.10). */
 const MODEL_CALL_HALT_REFRESH_MS = 10_000;
@@ -7249,6 +7255,7 @@ async function main(): Promise<void> {
     };
     const conductorWiring = await wireConductor({
       pool: graphPool,
+      conductorActions,
       mutualGrant: discussionMutualGrant,
       // ADR 0424 §8 — the readers of the conversation a channel-triggered run
       // came from, read again at every scoped tool call.

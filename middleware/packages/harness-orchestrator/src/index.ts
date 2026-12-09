@@ -955,14 +955,15 @@ export type {
 // ADR-0393 — the agent a kernel wrapper acts for outside that agent's turn.
 export { actingAgent, currentActingAgent, currentActingIdentity, runForNoAgent } from './actingAgent.js';
 // ADR-0420 / ADR-0423 — the Conductor action scope (run, step, action, declaring plugin).
-// Opening a scope (`openConductorAction`, `runInConductorAction`) is not in
-// the package index: the run executor imports it from the module itself.
+// #2663 — only readers and the clearing are exported. A scope opens through the
+// handle the kernel takes once at boot (`installConductorActionScope`, imported
+// from the module itself); a second install throws.
 export {
   currentConductorAction,
   outsideConductorAction,
   outsideConductorActionGenerator,
 } from './conductorActionScope.js';
-export type { ConductorAction, ConductorActionScope } from './conductorActionScope.js';
+export type { ConductorAction, ConductorActionOpener, ConductorActionScope } from './conductorActionScope.js';
 export {
   CONDUCTOR_ONLY_LOG_FOLD_MS,
   ConductorOnlyError,

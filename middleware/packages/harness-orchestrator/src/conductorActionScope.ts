@@ -1,7 +1,8 @@
 /**
  * ADR-0420 / ADR-0423 — which Conductor run, step and action a deterministic
- * action runs for, as the kernel knows it. Only the run executor opens one
- * (`openConductorAction`); nothing a plugin can reach writes it.
+ * action runs for, as the kernel knows it. Only the run executor opens one,
+ * through the handle the kernel takes once at boot
+ * ({@link installConductorActionScope}); nothing a plugin can reach writes it.
  *
  * - Kernel services an action calls (the operator direct send) read run and
  *   step from here instead of trusting what the plugin states.
@@ -15,8 +16,7 @@
  * turn started from inside an action runs without it.
  *
  * Lives in this package because the orchestrator's turn entries clear it.
- * The store is module-private; see the note at `store` for what that does
- * and does not protect.
+ * The module exports readers and the clearing only; see the note at `store`.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -37,12 +37,11 @@ interface ActionState {
 
 // Module-private on purpose (security review of #2658): a store under a
 // global key (`Symbol.for`) could be entered by any code in the process.
-// This is not a hard boundary: an uploaded plugin resolves `@idaria/orchestrator`
-// to the kernel's own module instance (symlinked), so it can import this
-// module and open a scope. ADR-0423 still holds (the registry hands no
-// dispatcher a `conductor_only` handler), but `runId`/`stepId` read by
-// ADR-0420 services can be forged by such code, as before. Opening is kept
-// out of the package index; a boot-time handle is the follow-up issue.
+// #2663 — and only a handle opens it: the kernel takes the one handle at boot
+// (`installConductorActionScope`), before any plugin is loaded, and hands it to
+// the run executor. Code that resolves this module instance (an uploaded
+// plugin resolves `@idaria/orchestrator` to the kernel's own) finds no opener:
+// a second `install` throws.
 const store = new AsyncLocalStorage<ActionState | null>();
 
 /** One action step the run executor opened. */
@@ -52,8 +51,15 @@ export interface ConductorAction {
   end(): void;
 }
 
-/** Opens the scope of one action step. Kernel code only (the run executor). */
-export function openConductorAction(scope: ConductorActionScope): ConductorAction {
+/** The kernel's handle on the action scope. Held by the Conductor's run executor. */
+export interface ConductorActionOpener {
+  /** Opens the scope of one action step. */
+  open(scope: ConductorActionScope): ConductorAction;
+  /** {@link ConductorActionOpener.open} around one call, ended when it settles. */
+  run<T>(scope: ConductorActionScope, fn: () => T): T;
+}
+
+function openAction(scope: ConductorActionScope): ConductorAction {
   const state: ActionState = { scope: Object.freeze({ ...scope }), active: true };
   return {
     run: (fn) => store.run(state, fn),
@@ -63,9 +69,8 @@ export function openConductorAction(scope: ConductorActionScope): ConductorActio
   };
 }
 
-/** {@link openConductorAction} around one call, ended when it settles. */
-export function runInConductorAction<T>(scope: ConductorActionScope, fn: () => T): T {
-  const action = openConductorAction(scope);
+function runInAction<T>(scope: ConductorActionScope, fn: () => T): T {
+  const action = openAction(scope);
   let result: T;
   try {
     result = action.run(fn);
@@ -76,6 +81,18 @@ export function runInConductorAction<T>(scope: ConductorActionScope, fn: () => T
   if (result instanceof Promise) return result.finally(() => action.end()) as T;
   action.end();
   return result;
+}
+
+let installed = false;
+
+/**
+ * #2663 — the one handle that opens action scopes. The kernel calls this once
+ * at boot; every later call throws, so no other code gets an opener.
+ */
+export function installConductorActionScope(): ConductorActionOpener {
+  if (installed) throw new Error('the Conductor action scope is already installed');
+  installed = true;
+  return Object.freeze({ open: openAction, run: runInAction });
 }
 
 /** The action step the current call runs for, `undefined` outside one or after it settled. */

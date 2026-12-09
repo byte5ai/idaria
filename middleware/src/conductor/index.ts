@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { Express, RequestHandler } from 'express';
 import type { Pool } from 'pg';
 import type { OrchestratorRegistry } from '@idaria/orchestrator';
+import type { ConductorActionOpener } from './actionScope.js';
 import {
   addressedAgentForEvent,
   speakingIdentityFor,
@@ -273,6 +274,8 @@ export async function wireConductor(deps: {
   conversationReaders?: (channelType: string, conversationId: string) => Promise<readonly ReaderIdentity[] | undefined>;
   /** ADR-0423 — the plugin whose manifest declares an action id. */
   declaringPluginOf?: (toolId: string) => string | undefined;
+  /** #2663 — the kernel's handle on the Conductor action scope (taken once at boot). */
+  conductorActions?: ConductorActionOpener;
   /** ADR 0417 — the `output_schema` an action's capability declares, if any. */
   actionOutputSchema?: (toolId: string) => string | undefined;
   /** lists registered deterministic-action / tool ids (incl. `mcp:<serverId>:<tool>`) for the
@@ -526,6 +529,7 @@ export async function wireConductor(deps: {
       ...(deps.invokeAction ? { invokeAction: deps.invokeAction } : {}),
       ...(deps.conversationReaders ? { conversationReaders: deps.conversationReaders } : {}),
       ...(deps.declaringPluginOf ? { declaringPluginOf: deps.declaringPluginOf } : {}),
+      ...(deps.conductorActions ? { conductorActions: deps.conductorActions } : {}),
       ...(deps.actionOutputSchema ? { actionOutputSchema: deps.actionOutputSchema } : {}),
       // The agent-dialogue seam: a `say` step's answer reaches the chat through
       // here. Absent providers = silent turns, never a failing run.
