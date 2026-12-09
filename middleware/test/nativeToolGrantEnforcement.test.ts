@@ -9,7 +9,7 @@ import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buil
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
-import { ToolDispatchService } from '../packages/harness-orchestrator/src/toolDispatchService.js';
+import { ToolDispatchService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * #1598 — per-orchestrator plugin assignment covers `ctx.tools.register`

@@ -2,6 +2,7 @@ import type { AgentSelectionService, ChatAgent } from '@idaria/channel-sdk';
 import type { AgentSpeaker, SystemNotice } from '@idaria/plugin-api';
 
 import { managementChatAgent } from '../management/managementChatAgent.js';
+import type { KernelBuiltMarker } from '../kernelBuilt.js';
 import { uploadIngestDeciderOrClosed, type UploadIngestValue } from '../uploadIngest.js';
 import { speakerFor } from '../management/speakerFor.js';
 import { buildSystemNotice } from '../management/systemNotices.js';
@@ -84,10 +85,20 @@ export interface ChannelResolverOptions {
   readonly hasRole?: RoleMembership;
   /** Carries out `/agent` commands (stores the sender's selection). */
   readonly selection?: AgentSelectionService;
+  /** ADR 0447 rule 2 — the kernel's marker for the management agents this resolver builds. */
+  readonly markKernelBuilt?: KernelBuiltMarker;
 }
 
 export class ChannelResolver {
-  constructor(private readonly options: ChannelResolverOptions) {}
+  /** ADR 0447 rule 2 — the kernel's marker, held where no member reaches it. */
+  readonly #markKernelBuilt: KernelBuiltMarker | undefined;
+  private readonly options: Omit<ChannelResolverOptions, 'markKernelBuilt'>;
+
+  constructor(options: ChannelResolverOptions) {
+    const { markKernelBuilt, ...rest } = options;
+    this.options = rest;
+    this.#markKernelBuilt = markKernelBuilt;
+  }
 
   /**
    * Resolve one inbound turn. Always emits one structured log line per call
@@ -167,7 +178,12 @@ export class ChannelResolver {
           decision: 'bound',
           agent: active,
           uploadIngest,
-          chatAgent: managementChatAgent(active.built.bundle.agent, { ...turn, ...ownBot }),
+          chatAgent: managementChatAgent(
+            active.built.bundle.agent,
+            { ...turn, ...ownBot },
+            undefined,
+            this.#markKernelBuilt,
+          ),
           speaker: speakerFor(active.agent),
           exclusive,
           match: outcome.match,
@@ -219,7 +235,7 @@ export class ChannelResolver {
     });
     return {
       decision: 'reject',
-      chatAgent: managementChatAgent(undefined, turn, notice),
+      chatAgent: managementChatAgent(undefined, turn, notice, this.#markKernelBuilt),
       exclusive: detail.exclusive,
       notice,
       ...(detail.match ? { match: detail.match } : {}),

@@ -34,7 +34,6 @@ import {
 import {
   INTERNAL_HELPER_CONTRACT,
   NativeToolRegistry,
-  Orchestrator,
   buildSubAgentDomainTools,
   turnContext,
   type ChatStreamEvent,
@@ -47,6 +46,7 @@ import {
   setUsageContextProvider,
 } from '@idaria/usage-telemetry';
 import { deriveAgentsConsulted } from '@idaria/channel-sdk';
+import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
 
 const SONNET: ModelInfo = {
   id: 'anthropic:claude-sonnet-test',

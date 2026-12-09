@@ -14,20 +14,21 @@ import { strict as assert } from 'node:assert';
 
 import type { ChatAgent, ChatStreamEvent, ChatTurnInput } from '@idaria/channel-sdk';
 import type { LlmProvider, LlmRequest, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
-import { NativeToolRegistry, Orchestrator } from '@idaria/orchestrator';
+import { NativeToolRegistry } from '@idaria/orchestrator';
 import type { CaptureDisclosure, KnowledgeGraph, TurnIngestResult } from '@idaria/plugin-api';
 
 import { InMemoryMemoryStore } from '../packages/harness-memory/src/inMemoryMemoryStore.js';
 import { InMemoryKnowledgeGraph } from '../packages/harness-knowledge-graph-inmemory/src/inMemoryKnowledgeGraph.js';
 import { CaptureFilter, type CaptureLevel } from '../packages/harness-orchestrator-extras/src/captureFilter.js';
 import { CaptureFilteringKnowledgeGraph } from '../packages/harness-orchestrator-extras/src/captureFilteringKnowledgeGraph.js';
-import { wrapChatAgentWithFastPath } from '../packages/harness-orchestrator/src/fastPathAgent.js';
 import { RequestTurnRecord } from '../packages/harness-orchestrator/src/requestTurnRecord.js';
 import { SessionLogger, type SessionLogEntry } from '../packages/harness-orchestrator/src/sessionLogger.js';
 import { TurnRecordWriter } from '../packages/harness-orchestrator/src/turnRecordWriter.js';
 import { withheldDone } from '../packages/harness-orchestrator/src/verifierDelivery.js';
 import { finishRequestDone } from '../packages/harness-orchestrator/src/verifierReentry.js';
 import type { ToolReplayLedger } from '../packages/harness-orchestrator/src/toolReplayLedger.js';
+import { wrapChatAgentWithFastPath } from './_helpers/kernelBuiltHoldersSrc.js';
+import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
 
 type DoneEvent = Extract<ChatStreamEvent, { type: 'done' }>;
 

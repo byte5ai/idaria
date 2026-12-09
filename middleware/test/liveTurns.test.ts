@@ -21,10 +21,11 @@ import {
   trackLiveTurnTool,
 } from '@idaria/orchestrator/dist/liveTurns.js';
 import { NativeToolRegistry } from '@idaria/orchestrator/dist/nativeToolRegistry.js';
-import { Orchestrator, type OrchestratorOptions } from '@idaria/orchestrator/dist/orchestrator.js';
+import { type OrchestratorOptions } from '@idaria/orchestrator/dist/orchestrator.js';
 import { createOperatorTurnsRouter } from '../src/routes/operatorTurns.js';
 import { runAsConsultation } from './_helpers/kernelBootHandles.js';
 import { scriptedModel, text, toolCalls } from './_helpers/replayTurnFixture.js';
+import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
 
 const ofAgent = (slug: string) => liveTurns().snapshot().running.filter((turn) => turn.agentSlug === slug);
 const endedOf = (slug: string) => liveTurns().snapshot().recent.filter((turn) => turn.agentSlug === slug);

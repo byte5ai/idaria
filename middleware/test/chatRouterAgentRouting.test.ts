@@ -29,9 +29,9 @@ import type {
   ChatTurnResult,
   SessionConfigSnapshot,
 } from '@idaria/orchestrator';
-import { createChatRouter } from '../src/routes/chat.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { routeTurnFrom } from './_helpers/webRouteTurn.js';
+import { createChatRouter } from './_helpers/kernelBuiltFactories.js';
 
 function fakeChatAgent(label: string): ChatAgent {
   return {

@@ -903,11 +903,15 @@ export interface AgentTurnWriters {
  * (`cli`) take theirs when their modules load; `kernel` is the kernel's,
  * closed at boot. A second take throws. Not in the package index, and not a
  * method of the published `turnContext` service.
+ *
+ * ADR 0447 rule 3 — the `orchestrator` and `cli` slots are holder slots: they
+ * write only for an orchestrator or CLI runtime the kernel built.
  */
-export const installAgentTurns = consumerHandles<'cli' | 'kernel' | 'orchestrator', AgentTurnWriters>(
+export const installAgentTurns = consumerHandles(
   'agent turn',
-  ['cli', 'kernel', 'orchestrator'],
-  { open: openAgentTurn, publishAccess: publishAgentTurnAccess, publishGraphRead: publishAgentTurnGraphRead },
+  ['cli', 'kernel', 'orchestrator'] as const,
+  { open: openAgentTurn, publishAccess: publishAgentTurnAccess, publishGraphRead: publishAgentTurnGraphRead } as AgentTurnWriters,
+  { orchestrator: 'orchestrator', cli: 'CLI runtime' },
 );
 
 /**

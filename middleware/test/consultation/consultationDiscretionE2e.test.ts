@@ -27,7 +27,6 @@ import {
   MemberBaselineGrantStore,
   MemoryBinder,
   NativeToolRegistry,
-  Orchestrator,
   readersOf,
   ToolReplayLedger,
   turnContext,
@@ -43,6 +42,7 @@ import { textResponse } from '../_helpers/privacyEgressHarness.js';
 import { toolResultContents } from '../_helpers/replayTurnFixture.js';
 import { webPersonaDelivery } from '../_helpers/contributionDelivery.js';
 import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const SECRET = 'P verlässt das Unternehmen zum Monatsende';
 const NOTHING = 'Dazu liegt mir nichts vor.';

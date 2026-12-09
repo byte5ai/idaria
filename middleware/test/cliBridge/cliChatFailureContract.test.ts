@@ -14,7 +14,6 @@ import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { PassThrough } from 'node:stream';
 
-import { CliChatAgent } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
 import type {
   CliChatAgentDeps,
   CliSpawnLogger,
@@ -31,6 +30,7 @@ import type { SemanticAnswer } from '../../packages/harness-channel-sdk/src/outg
 import { isChatTurnError } from '../../packages/harness-channel-sdk/src/chatTurnError.js';
 import type { CliTurnPrivacy } from '../../packages/harness-orchestrator/src/cliTurnPrivacy.js';
 import type { PrivacyTurnHandle } from '../../packages/harness-orchestrator/src/privacyHandle.js';
+import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SECRETS = ['internal.example', 'sk-ant-SECRET', 'ops@example.com', 'Not logged in'];

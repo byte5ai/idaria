@@ -9,7 +9,6 @@ import { InMemoryMemoryStore, MemoryToolHandler } from '@idaria/memory';
 import {
   MemoryBinder,
   NativeToolRegistry,
-  Orchestrator,
   SessionLogger,
   turnContext,
   type ChatParticipant,
@@ -19,6 +18,7 @@ import {
 import { ContextRetriever } from '@idaria/orchestrator-extras';
 import type { TurnOrigin } from '../../packages/harness-channel-sdk/src/turnOrigin.js';
 import { parseSessionScope } from '../../packages/harness-channel-sdk/src/scopeId.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 export const AGENT = 'team-agent';
 export const OTHER_AGENT = 'other-agent';

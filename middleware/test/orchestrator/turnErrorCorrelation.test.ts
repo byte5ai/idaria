@@ -30,7 +30,7 @@ import type { LlmProvider, LlmStreamEvent } from '@idaria/llm-provider';
 import type { ChatStreamEvent } from '@idaria/channel-sdk';
 
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

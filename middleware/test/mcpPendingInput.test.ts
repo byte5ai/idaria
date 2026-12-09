@@ -45,7 +45,6 @@ import {
   MCP_INPUT_REPLY_PREFIX,
   MCP_INPUT_REQUEST_MAX_FIELDS,
   MCP_INPUT_REQUIRED_SENTINEL_PREFIX,
-  McpManager,
   formatMcpInputReply,
   isInputRequiredResult,
   mcpInputRequiredSentinel,
@@ -58,6 +57,7 @@ import {
   type McpSidecarPayload,
   type PendingMcpInput,
 } from '@idaria/orchestrator';
+import { McpManager } from './_helpers/kernelBuiltHolders.js';
 
 // ── fixtures ────────────────────────────────────────────────────────────────
 

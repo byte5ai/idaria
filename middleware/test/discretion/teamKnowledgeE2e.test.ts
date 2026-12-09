@@ -24,7 +24,6 @@ import {
   MemberBaselineGrantStore,
   NativeToolRegistry,
   AnswerRecordGate,
-  Orchestrator,
   TEAM_KNOWLEDGE_LEFT_OUT_NOTICE,
   answerWithheldText,
   isAnswerWithheldText,
@@ -37,6 +36,7 @@ import {
 
 import { textResponse } from '../_helpers/privacyEgressHarness.js';
 import { runWithAnswerRecordGate } from '../_helpers/kernelBootHandles.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const LEDGER = '@idaria/agent-odoo-accounting';
 const TEAM_TURN = 'turn:board:2026-12-01';

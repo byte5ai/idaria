@@ -2,13 +2,13 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { ToolDispatchService } from '../../packages/harness-orchestrator/src/toolDispatchService.js';
 import { AskUserChoiceTool } from '../../packages/harness-orchestrator/src/tools/askUserChoiceTool.js';
 import {
   KERNEL_NATIVE_TOOL_NAMES,
   registerKernelNativeTools,
   type KernelNativeInstances,
 } from '../../packages/harness-orchestrator/src/orchestrator.js';
+import { ToolDispatchService } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 // Issue #1102 — on the subscription-CLI path the only way a spawned CLI learns
 // about a tool is the loopback MCP server, which lists exactly what carries a

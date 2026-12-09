@@ -3,7 +3,6 @@ import { describe, it } from 'node:test';
 
 import {
   MCP_NATIVE_TOOL_NAME_PATTERN,
-  McpManager,
   mcpNativeToolName,
   mcpNativeToolNameCollision,
   type McpServerConfig,
@@ -14,6 +13,7 @@ import {
   resolveSubAgentTools,
 } from '../packages/harness-orchestrator/src/registry/subAgentTools.js';
 import { persistDiscoveredTools } from '../src/services/mcpDiscoveryPersist.js';
+import { McpManager } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * W09-10 grants/hydration — #1948 native names, #1939 duplicate grants,

@@ -150,10 +150,12 @@ import { handedTurnOf, runGeneratorAsHandedTurn } from './handedTurn.js';
 
 import { installChannelAttestation } from '@idaria/orchestrator/dist/attestedChannelTurn.js';
 import { installRoutedSenders } from '@idaria/orchestrator/dist/routing/routedSender.js';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
 /** #2716 / ADR 0442 — the dispatcher's slots of the attester and the routed-sender opener, taken when this module loads. */
-const runGeneratorWithChannelAttestation = installChannelAttestation('dispatcher').runGenerator;
-const runGeneratorAsRoutedSender = installRoutedSenders('dispatcher').runGenerator;
+// ADR 0447 rule 3 — both write only for a dispatcher the kernel built.
+const channelAttestationFor = installChannelAttestation('dispatcher');
+const routedSendersFor = installRoutedSenders('dispatcher');
 
 /**
  * Minimal structural dependencies of the orchestrator dispatcher, injected so
@@ -162,6 +164,11 @@ const runGeneratorAsRoutedSender = installRoutedSenders('dispatcher').runGenerat
  * `channelResolver`, and the `serviceRegistry`.
  */
 export interface OrchestratorDispatcherDeps {
+  /**
+   * ADR 0447 rule 2 — the kernel's marker, handed by `src/index.ts`. Without
+   * it the dispatcher is built unmarked and refuses every turn (rule 4).
+   */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   /** A loaded channel plugin's manifest `channel` block, by channel id. */
   getChannelBlock(channelId: string): ChannelManifestBlock | undefined;
   /** The ChatAgentBundle registered under a bare service key, or undefined. */
@@ -313,7 +320,7 @@ export const NO_AGENT_AVAILABLE_MESSAGE = 'no agent is available for this conver
 export function createOrchestratorDispatcher(
   deps: OrchestratorDispatcherDeps,
 ): TurnDispatcher {
-  return {
+  const dispatcher: TurnDispatcher = {
     async *streamTurn(input) {
       const block = deps.getChannelBlock(input.channelId);
       const dispatchService = resolveDispatchService(block);
@@ -487,8 +494,8 @@ export function createOrchestratorDispatcher(
       if (handedTurn && handedSender) {
         const turn = handedTurn;
         yield* runGeneratorAsHandedTurn(handed, () =>
-          runGeneratorWithChannelAttestation(attestation, () =>
-            runGeneratorAsRoutedSender(handedSender, () =>
+          channelAttestationFor(dispatcher).runGenerator(attestation, () =>
+            routedSendersFor(dispatcher).runGenerator(handedSender, () =>
               runGeneratorInExecutionContext(turn, () => chosen.chatStream(turnInput)),
             ),
           ),
@@ -496,8 +503,9 @@ export function createOrchestratorDispatcher(
         return;
       }
       yield* runGeneratorAsHandedTurn(handed, () =>
-        runGeneratorWithChannelAttestation(attestation, () => chosen.chatStream(turnInput)),
+        channelAttestationFor(dispatcher).runGenerator(attestation, () => chosen.chatStream(turnInput)),
       );
     },
   };
+  return deps.markKernelBuilt ? deps.markKernelBuilt(dispatcher) : dispatcher;
 }

@@ -20,10 +20,10 @@ import { callAudienceForTurn } from '../../packages/harness-orchestrator/src/tur
 import { createAccessScopeResolver } from '../../src/accessScopes/accessScopeResolver.js';
 import { InMemoryAccessScopeGrantStore } from '../../src/accessScopes/accessScopeGrantStore.js';
 import { createToolAccessAuthority, type AccountRecord } from '../../src/accessScopes/toolAuthority.js';
-import { createChatRouter } from '../../src/routes/chat.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
 import { routeTurnFrom } from '../_helpers/webRouteTurn.js';
 import { runAsWebSessionAccount, runGeneratorAsWebSessionAccount } from '../_helpers/kernelBootHandles.js';
+import { createChatRouter } from '../_helpers/kernelBuiltFactories.js';
 
 const PLUGIN = '@acme/hr';
 /** `users.id` of the signed-in account. */

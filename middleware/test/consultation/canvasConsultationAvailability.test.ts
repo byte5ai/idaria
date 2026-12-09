@@ -5,11 +5,11 @@ import type { ChannelResolveResult, ChatAgent, ChatStreamEvent, ChatTurnInput } 
 import { unionLabels, type ConsultOutcome, type ConsultTarget, type RoutedSender } from '@idaria/orchestrator';
 
 import type { ChannelManifestBlock } from '../../src/api/admin-v1.js';
-import { createOrchestratorDispatcher } from '../../src/channels/orchestratorDispatcher.js';
 import { createConsultationBroker, type ConsultationBrokerStore } from '../../src/consultation/consultationBroker.js';
 import { COLLEAGUE_HIDDEN_MESSAGE } from '../../src/consultation/contributionDelivery.js';
 import { webPersonaDelivery } from '../_helpers/contributionDelivery.js';
 import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
+import { createOrchestratorDispatcher } from '../_helpers/kernelBuiltFactories.js';
 
 /**
  * ADR-0382 — a canvas turn addressed to an agent is taken by the channel's

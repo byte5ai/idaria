@@ -30,11 +30,13 @@ import type { AgentAnswerEmitter } from '../management/answerEmitter.js';
 import { buildSystemNotice } from '../management/systemNotices.js';
 
 import { AnswerRecordGate, installAnswerRecordGates } from './answerRecordGate.js';
+import type { KernelBuiltMarker } from '../kernelBuilt.js';
 import { SentenceGate, usedModelLayer, type IdentityGuardResult } from './guard.js';
 import type { IdentityRewriteCause } from './identityRewrite.js';
 
 /** #2716 / ADR 0442 — the guard's slot of the record-gate opener, taken when this module loads. */
-const recordGates = installAnswerRecordGates('guard');
+/** ADR 0447 rule 3 — writes only for an identity guard the kernel built. */
+const recordGatesFor = installAnswerRecordGates('guard');
 
 /** Masks values the privacy shield restored server-side (the model never saw them). */
 export function maskRestoredValues(text: string, values: readonly string[] | undefined): string {
@@ -155,7 +157,12 @@ function withheld(passed: string, notice: SystemNotice): { answer: string; syste
     : { answer: `${kept}\n\n${notice.text}`, system: false };
 }
 
-export function withIdentityGuard<A extends ChatAgent>(inner: A, emitter: AgentAnswerEmitter): A {
+export function withIdentityGuard<A extends ChatAgent>(
+  inner: A,
+  emitter: AgentAnswerEmitter,
+  /** ADR 0447 rule 2 — the kernel's marker; without it the guard is unmarked and records nothing (rule 4). */
+  markKernelBuilt?: KernelBuiltMarker,
+): A {
   const speaker = emitter.speaker;
 
   const chat = async (input: Parameters<ChatAgent['chat']>[0]): Promise<SemanticAnswer> => {
@@ -178,7 +185,7 @@ export function withIdentityGuard<A extends ChatAgent>(inner: A, emitter: AgentA
       logRewrite(speaker, `asked layer=${result.layer}${result.rule ? ` rule=${result.rule}` : ''}`);
       return firstDraft;
     });
-    const answer = await recordGates.run(recordGate, () => inner.chat(input));
+    const answer = await recordGatesFor(guarded).run(recordGate, () => inner.chat(input));
     if (answer.speaker?.kind === 'system' || !isAgentProse(answer)) {
       void recordGate.resolve({ kept: true });
       return answer;
@@ -290,7 +297,7 @@ export function withIdentityGuard<A extends ChatAgent>(inner: A, emitter: AgentA
       pending = [];
       return out;
     };
-    const stream = recordGates.runGenerator(recordGate, () => inner.chatStream(input, observer));
+    const stream = recordGatesFor(guarded).runGenerator(recordGate, () => inner.chatStream(input, observer));
     for await (const event of stream) {
       yield* flush();
       if (event.type === 'text_delta') {
@@ -379,7 +386,7 @@ export function withIdentityGuard<A extends ChatAgent>(inner: A, emitter: AgentA
     yield* flush();
   }
 
-  return new Proxy(inner, {
+  const guarded = new Proxy(inner, {
     get(target, prop, receiver) {
       if (prop === 'chat') return chat;
       if (prop === 'chatStream') return chatStream;
@@ -387,4 +394,5 @@ export function withIdentityGuard<A extends ChatAgent>(inner: A, emitter: AgentA
       return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
     },
   });
+  return markKernelBuilt ? markKernelBuilt(guarded) : guarded;
 }

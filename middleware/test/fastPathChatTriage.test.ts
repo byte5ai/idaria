@@ -36,13 +36,13 @@ import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buil
 import {
   channelOfTurn,
   passThroughReason,
-  wrapChatAgentWithFastPath,
   type FastPathTriagePort,
 } from '../packages/harness-orchestrator/src/fastPathAgent.js';
 import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import type { SessionLogEntry } from '../packages/harness-orchestrator/src/sessionLogger.js';
 import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
+import { markKernelBuilt, wrapChatAgentWithFastPath } from './_helpers/kernelBuiltHoldersSrc.js';
 
 // ── fixtures ──────────────────────────────────────────────────────────────
 
@@ -534,6 +534,7 @@ function orchestratorDeps(
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
     privacyGuard: () => undefined,
+    markKernelBuilt,
     ...(fastPath ? { fastPath } : {}),
   };
 }

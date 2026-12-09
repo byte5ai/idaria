@@ -16,9 +16,10 @@ import type { Server } from 'node:http';
 import express from 'express';
 
 import type { ChatAgent } from '@idaria/orchestrator';
-import { createChatRouter, NO_AGENTS_ACTIVE_MESSAGE } from '../src/routes/chat.js';
+import { NO_AGENTS_ACTIVE_MESSAGE } from '../src/routes/chat.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { routeTurnFrom } from './_helpers/webRouteTurn.js';
+import { createChatRouter } from './_helpers/kernelBuiltFactories.js';
 
 const SLUG = 'default';
 

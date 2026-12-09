@@ -14,7 +14,6 @@ import type { LlmProvider, LlmRequest } from '@idaria/llm-provider';
 import {
   MemberBaselineGrantStore,
   NativeToolRegistry,
-  buildOrchestratorForAgent,
   turnContext,
   webAccountOrigin,
   type ChatParticipantsProvider,
@@ -48,7 +47,6 @@ import type { TurnOrigin } from '../../packages/harness-channel-sdk/src/turnOrig
 
 import { borrowPool } from '../../src/platform/borrowedPool.js';
 import { KG_METHOD_ACCESS } from '../../src/platform/boundedGraphServices.js';
-import { createPluginContext } from '../../src/platform/pluginContext.js';
 import { ServiceRegistry } from '../../src/platform/serviceRegistry.js';
 import type { PluginCatalog } from '../../src/plugins/manifestLoader.js';
 import { scriptedModel, type ModelStep } from '../_helpers/scriptedModel.js';
@@ -74,6 +72,8 @@ import {
   type UserKey,
   type Viewer,
 } from './world.js';
+import { buildOrchestratorForAgent } from '../_helpers/kernelBuiltHolders.js';
+import { createPluginContext } from '../_helpers/kernelBuiltFactories.js';
 
 /** Where a canary reached the model. */
 export type EntryPoint =

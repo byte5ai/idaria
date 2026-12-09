@@ -115,10 +115,11 @@ export type CallAudienceSlot = (typeof CALL_AUDIENCE_SLOTS)[number];
  * and trigger tools) and the verifier's judge. `kernel` is the kernel's boot
  * slot, closed at boot. Not in the package index.
  */
-export const installCallAudiences = consumerHandles<CallAudienceSlot, CallAudienceRunner>(
+export const installCallAudiences = consumerHandles<CallAudienceSlot, CallAudienceRunner, 'verifier'>(
   'call audience',
   CALL_AUDIENCE_SLOTS,
   (audience, fn) => runAudiences.run(audience, fn),
+  { verifier: 'verifier service' },
 );
 
 /** The audience a run entry point stated around the current call, if any. */
@@ -159,7 +160,7 @@ export interface WebSessionAccountRunners {
  * that module loads); `kernel` is the kernel's boot slot. Not in the package
  * index.
  */
-export const installWebSessionAccounts = consumerHandles<'chatRoutes' | 'kernel', WebSessionAccountRunners>(
+export const installWebSessionAccounts = consumerHandles<'chatRoutes' | 'kernel', WebSessionAccountRunners, 'chatRoutes'>(
   'web session account',
   ['chatRoutes', 'kernel'],
   {
@@ -167,6 +168,7 @@ export const installWebSessionAccounts = consumerHandles<'chatRoutes' | 'kernel'
     runGenerator: <T>(account: WebSessionAccount | undefined, make: () => AsyncIterable<T>) =>
       runGeneratorInStore<WebSessionAccount | null, T>(webSessionAccounts, account ?? null, make),
   },
+  { chatRoutes: 'chat routes' },
 );
 
 /** Kernel only: the web session's account stated around the current call. */

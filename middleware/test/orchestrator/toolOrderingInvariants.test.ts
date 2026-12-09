@@ -16,12 +16,12 @@ import type { LocalSubAgentTool } from '@idaria/plugin-api';
 import type { DomainTool } from '../../packages/harness-orchestrator/src/tools/domainQueryTool.js';
 import type { ToolGrantRow } from '../../packages/harness-orchestrator/src/registry/agentGraphStore.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { ToolDispatchService } from '../../packages/harness-orchestrator/src/toolDispatchService.js';
 import { resolveSubAgentTools } from '../../packages/harness-orchestrator/src/registry/subAgentTools.js';
 import {
   normalizeDiscoveredToolOrder,
   sortByToolName,
 } from '../../packages/harness-orchestrator/src/toolOrdering.js';
+import { ToolDispatchService } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const schema = {
   type: 'object' as const,

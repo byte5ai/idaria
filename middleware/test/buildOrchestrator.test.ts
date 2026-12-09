@@ -20,7 +20,6 @@ import type {
 } from '@idaria/plugin-api';
 
 import {
-  buildOrchestratorForAgent,
   type OrchestratorDeps,
 } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
 import {
@@ -29,6 +28,7 @@ import {
 } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import { RunTraceOutcomeStats } from '../packages/harness-orchestrator/src/runTraceObservability.js';
 import { innerChatAgent } from '../packages/harness-orchestrator/src/agentTurnExecution.js';
+import { buildOrchestratorForAgent } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /** Minimal NativeToolRegistry — the Orchestrator constructor only calls
  *  `has` and `register` while seeding the kernel native-tool names. */

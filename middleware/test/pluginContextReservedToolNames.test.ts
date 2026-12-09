@@ -22,13 +22,13 @@ import {
 import type { Plugin } from '../src/api/admin-v1.js';
 import { classifyActivationError, describeActivationFailure } from '../src/plugins/activationFailure.js';
 import type { PluginCatalog, PluginCatalogEntry, PluginOrigin } from '../src/plugins/manifestLoader.js';
-import { createPluginContext } from '../src/platform/pluginContext.js';
 import {
   ReservedKernelToolNameError,
   isReservedKernelToolName,
 } from '../src/platform/reservedKernelToolNames.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { isReservedToolId } from '../src/plugins/reservedNames.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 type CtxOpts = Parameters<typeof createPluginContext>[0];
 

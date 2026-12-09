@@ -20,7 +20,7 @@ import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-a
 
 import type { OrchestratorDeps } from '../../packages/harness-orchestrator/src/buildOrchestrator.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator, type OrchestratorOptions } from '../../packages/harness-orchestrator/src/orchestrator.js';
+import { type OrchestratorOptions } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import type { AgentRow } from '../../packages/harness-orchestrator/src/registry/configStore.js';
 import { buildForAgent } from '../../packages/harness-orchestrator/src/registry/applyDiff.js';
 import { installConsultationRuns } from '../../packages/harness-orchestrator/src/consultation/consultationScope.js';
@@ -39,6 +39,7 @@ import type {
   IntegrationDeclaration,
 } from '../../packages/harness-orchestrator/src/discretion/port.js';
 import { scriptedModel, text, toolCalls, toolResultContents } from '../_helpers/replayTurnFixture.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 // #2697 — the consultation opener is a boot handle; this test process takes it.
 const runAsConsultation = installConsultationRuns();

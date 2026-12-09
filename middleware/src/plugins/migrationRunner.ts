@@ -11,6 +11,7 @@ import {
 
 import type { PluginCatalog, PluginCatalogEntry } from './manifestLoader.js';
 import { versionDirection } from './versionDirection.js';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 import { createMigrationContext } from '../platform/pluginContext.js';
 import type { PluginRouteRegistry } from '../platform/pluginRouteRegistry.js';
 import type { NotificationRouter } from '../platform/notificationRouter.js';
@@ -57,6 +58,8 @@ export interface RunMigrationParams {
 }
 
 export interface MigrationRunnerDeps {
+  /** ADR 0447 rule 2 — the kernel's marker for the migration context's `ctx.tools.invoke` gate. */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   vault: SecretVault;
   registry: InstalledRegistry;
   catalog: PluginCatalog;
@@ -77,7 +80,15 @@ interface StagedModuleShape {
 }
 
 export class MigrationRunner {
-  constructor(private readonly deps: MigrationRunnerDeps) {}
+  /** ADR 0447 rule 2 — the kernel's marker, held where no member reaches it. */
+  readonly #markKernelBuilt: KernelBuiltMarker | undefined;
+  private readonly deps: Omit<MigrationRunnerDeps, 'markKernelBuilt'>;
+
+  constructor(deps: MigrationRunnerDeps) {
+    const { markKernelBuilt, ...rest } = deps;
+    this.deps = rest;
+    this.#markKernelBuilt = markKernelBuilt;
+  }
 
   async run(params: RunMigrationParams): Promise<MigrationResult> {
     const log = this.deps.log ?? ((m) => console.log(m));
@@ -118,6 +129,7 @@ export class MigrationRunner {
     }
 
     const ctx = createMigrationContext({
+      ...(this.#markKernelBuilt ? { markKernelBuilt: this.#markKernelBuilt } : {}),
       agentId: params.agentId,
       vault: this.deps.vault,
       registry: this.deps.registry,

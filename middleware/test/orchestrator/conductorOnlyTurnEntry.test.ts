@@ -8,9 +8,10 @@ import { describe, it } from 'node:test';
 
 import type { ChatTurnInput } from '@idaria/channel-sdk';
 import type { LlmProvider, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
-import { NativeToolRegistry, Orchestrator, currentConductorAction } from '@idaria/orchestrator';
+import { NativeToolRegistry, currentConductorAction } from '@idaria/orchestrator';
 
 import { conductorActions } from '../_helpers/conductorActions.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const runInConductorAction = conductorActions.run;
 

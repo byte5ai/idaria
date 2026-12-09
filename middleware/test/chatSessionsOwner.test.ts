@@ -16,11 +16,11 @@ import { InMemoryMemoryStore } from '@idaria/memory';
 import { ChatSessionStore, steeringBus } from '@idaria/orchestrator';
 import type { ChatAgent, ChatSession, ChatTurnResult } from '@idaria/orchestrator';
 
-import { createChatRouter } from '../src/routes/chat.js';
 import { soleAccountLegacyOwner } from '../src/routes/chatSessionAccess.js';
 import { createChatSessionsRouter } from '../src/routes/chatSessions.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { routeTurnFrom } from './_helpers/webRouteTurn.js';
+import { createChatRouter } from './_helpers/kernelBuiltFactories.js';
 
 const ANNA = 'account-anna';
 const BEN = 'account-ben';

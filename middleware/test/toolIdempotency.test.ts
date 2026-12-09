@@ -2,7 +2,6 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { ToolDispatchService } from '../packages/harness-orchestrator/src/toolDispatchService.js';
 import {
   ToolIdempotencyStore,
   currentIdempotencyScope,
@@ -11,6 +10,7 @@ import {
 } from '../packages/harness-orchestrator/src/toolIdempotency.js';
 import type { WriteCapability } from '../packages/plugin-api/src/writeCapabilities.js';
 import { isWriteCapableTool } from '../packages/plugin-api/src/writeCapabilities.js';
+import { ToolDispatchService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /** The principal every single-tenant case below runs as. `run()` requires a
  *  namespace on purpose — omitting it is a cross-tenant leak, not a shorthand —

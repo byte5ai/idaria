@@ -23,7 +23,7 @@ import type {
   LlmResponse,
   LlmStreamEvent,
 } from '@idaria/llm-provider';
-import { NativeToolRegistry, Orchestrator } from '@idaria/orchestrator';
+import { NativeToolRegistry } from '@idaria/orchestrator';
 import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
 
 import { createApiKeyStore } from '../../packages/harness-api-key-auth/src/apiKeyStore.js';
@@ -32,6 +32,7 @@ import { createRateLimiter } from '../../packages/harness-api-key-auth/src/rateL
 import { createApiChatRouter } from '../../packages/harness-channel-api/src/chatRouter.js';
 import { createInProcessClient, type InProcessClient } from '../support/inProcessHttp.js';
 import { createFakeSecrets } from './testSecrets.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const providerCapabilities = {
   tools: true,

@@ -17,6 +17,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { consumerHandles } from './bootHandles.js';
+import { assertKernelBuilt, type KernelBuiltMarker } from './kernelBuilt.js';
 
 import {
   stripAttachmentsInfoBlock,
@@ -400,9 +401,20 @@ export const installUploadIngest = consumerHandles<'kernel' | 'publicMcp' | 'rou
  * the message's arrival, and runs under that decision. A proxy, like the
  * other layers of `finalize`: every other member (speaker, emitter, the
  * inner chain, tool lists) passes through unchanged.
+ *
+ * ADR 0447 rules 2–4 — the decision is written only for a wrapper the kernel
+ * built (`markKernelBuilt`, handed by the agent runtime's build); an unmarked
+ * wrapper's turn is refused before anything is decided.
  */
-export function wrapChatAgentWithUploadIngest(inner: ChatAgent, decide: UploadIngestDecider): ChatAgent {
-  const prepare = (input: ChatTurnInput) => prepareTurn(decide, input);
+export function wrapChatAgentWithUploadIngest(
+  inner: ChatAgent,
+  decide: UploadIngestDecider,
+  markKernelBuilt?: KernelBuiltMarker,
+): ChatAgent {
+  const prepare = (input: ChatTurnInput) => {
+    assertKernelBuilt(wrapped, 'upload-ingest wrapper');
+    return prepareTurn(decide, input);
+  };
   const chat = async (input: ChatTurnInput): Promise<SemanticAnswer> => {
     const prepared = await prepare(input);
     return store.run(prepared.turn, () => inner.chat(prepared.input));
@@ -437,7 +449,7 @@ export function wrapChatAgentWithUploadIngest(inner: ChatAgent, decide: UploadIn
     };
     return outer;
   };
-  return new Proxy(inner, {
+  const wrapped = new Proxy(inner, {
     get(target, prop, receiver) {
       if (prop === 'chat') return chat;
       if (prop === 'chatStream') return chatStream;
@@ -446,6 +458,7 @@ export function wrapChatAgentWithUploadIngest(inner: ChatAgent, decide: UploadIn
       return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
     },
   });
+  return markKernelBuilt ? markKernelBuilt(wrapped) : wrapped;
 }
 
 /**

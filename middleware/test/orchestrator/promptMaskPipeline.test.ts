@@ -25,7 +25,6 @@ import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import { InMemoryMemoryStore } from '@idaria/memory';
 import {
   NativeToolRegistry,
-  Orchestrator,
   SessionLogger,
   steeringBus,
 } from '@idaria/orchestrator';
@@ -44,6 +43,7 @@ import type {
   TurnIngest,
 } from '@idaria/plugin-api';
 import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const providerCapabilities = {
   tools: true,

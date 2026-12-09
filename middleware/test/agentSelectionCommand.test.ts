@@ -6,6 +6,7 @@ import { KernelAgentSelectionService } from '../packages/harness-orchestrator/sr
 import { SnapshotRoutingView } from '../packages/harness-orchestrator/src/registry/routingView.js';
 import type { AgentRow, ConfigSnapshot } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import type { AgentSelectionRow } from '../packages/harness-orchestrator/src/registry/routingTables.js';
+import { managementChatAgent } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * #2055 — choosing an agent in plain text (spec 2042 §5.3, criterion 30's
@@ -133,7 +134,6 @@ describe('managementChatAgent — the ChatAgent a channel gets from routing', ()
   }
 
   it('handles /agent itself and never runs the routed agent for it', async () => {
-    const { managementChatAgent } = await import('../packages/harness-orchestrator/src/management/managementChatAgent.js');
     let ran = 0;
     const inner = {
       chat: async () => {
@@ -158,7 +158,6 @@ describe('managementChatAgent — the ChatAgent a channel gets from routing', ()
   });
 
   it('on a refusal it answers with the notice from system, and /agent still works', async () => {
-    const { managementChatAgent } = await import('../packages/harness-orchestrator/src/management/managementChatAgent.js');
     const { buildSystemNotice } = await import('../packages/harness-orchestrator/src/management/systemNotices.js');
     const h = harness([agent('mira', 'Mira')]);
     const refused = managementChatAgent(undefined, { ...context, selection: h.service }, buildSystemNotice('no_agent'));

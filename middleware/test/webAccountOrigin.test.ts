@@ -14,9 +14,10 @@ import { buildToolCallContext, isWebAccountTurn, webAccountOrigin } from '@idari
 import type { ChatAgent, ChatTurnInput, ChatTurnResult } from '@idaria/orchestrator';
 import { resolveTurnAudience } from '@idaria/orchestrator/dist/turnAudience.js';
 
-import { createChatRouter, webTurnOrigin } from '../src/routes/chat.js';
+import { webTurnOrigin } from '../src/routes/chat.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { routeTurnFrom } from './_helpers/webRouteTurn.js';
+import { createChatRouter } from './_helpers/kernelBuiltFactories.js';
 
 const ANNA = '11111111-2222-4333-8444-555555555555';
 

@@ -13,7 +13,6 @@ import {
 import type { LlmProvider, LlmRequest, LlmStreamEvent } from '@idaria/llm-provider';
 import type { Pool } from 'pg';
 
-import { CliChatAgent } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
 import type { CliChatAgentDeps } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
 import { routeTurnModel } from '../../packages/harness-orchestrator/src/modelRouter.js';
 import { routeTurnWorkingMode } from '../../packages/harness-orchestrator/src/workingModes.js';
@@ -22,6 +21,7 @@ import {
   currentUsageContext,
   turnContext,
 } from '../../packages/harness-orchestrator/src/turnContext.js';
+import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * #1098 — a cost-ledger row could not be attributed to a turn, a session, or a

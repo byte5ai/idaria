@@ -18,13 +18,13 @@ import type {
   PluginCatalogEntry,
 } from '../src/plugins/manifestLoader.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
-import { createPluginContext } from '../src/platform/pluginContext.js';
 import type { CreatePluginContextOptions } from '../src/platform/pluginContext.js';
 import {
   writeStoredTokens,
   readStoredTokens,
 } from '../src/plugins/oauth/tokenStore.js';
 import type { SecretVault } from '../src/secrets/vault.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 const ID = '@idaria/integration-atlassian';
 

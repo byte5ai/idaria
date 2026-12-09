@@ -28,13 +28,13 @@ import { InMemoryMemoryStore, MemoryToolHandler } from '@idaria/memory';
 import {
   MemoryBinder,
   NativeToolRegistry,
-  Orchestrator,
   SessionLogger,
   type ContextMemoryMode,
 } from '@idaria/orchestrator';
 import { ContextRetriever } from '@idaria/orchestrator-extras';
 import type { TurnOrigin } from '../../packages/harness-channel-sdk/src/turnOrigin.js';
 import { parseSessionScope } from '../../packages/harness-channel-sdk/src/scopeId.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const AGENT = 'strict-agent';
 /** Only the Teams turn says this; it must not reach the Telegram turn. */

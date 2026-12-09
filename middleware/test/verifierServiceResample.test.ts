@@ -28,8 +28,8 @@ import type { ChatStreamEvent } from '../packages/harness-channel-sdk/src/chatAg
 import type { Orchestrator } from '../packages/harness-orchestrator/src/orchestrator.js';
 import {
   mergeBorderlineVerdicts,
-  VerifierService,
 } from '../packages/harness-orchestrator/src/verifierService.js';
+import { VerifierService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const VERIFIED_CLAIM: ClaimVerdict = {
   status: 'verified',

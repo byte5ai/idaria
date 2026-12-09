@@ -17,7 +17,7 @@ import type {
   PluginCatalogEntry,
 } from '../src/plugins/manifestLoader.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
-import { createPluginContext } from '../src/platform/pluginContext.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 interface VaultCall {
   agentId: string;

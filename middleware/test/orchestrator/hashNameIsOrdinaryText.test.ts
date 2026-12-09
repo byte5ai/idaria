@@ -16,10 +16,10 @@ import type {
 } from '@idaria/llm-provider';
 import {
   NativeToolRegistry,
-  Orchestrator,
   createDomainTool,
   type ChatStreamEvent,
 } from '../../packages/harness-orchestrator/src/index.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const MESSAGE = '#strategist what do you think?';
 const MODEL_ANSWER = 'Here is what I think.';

@@ -31,11 +31,11 @@ import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/ind
 
 import {
   agentOwnNames,
-  buildOrchestratorForAgent,
   type AgentRuntimeConfig,
   type OrchestratorDeps,
 } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { buildOrchestratorForAgent } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const TURN = { sessionId: 's-own-name', turnId: 't-own-name' };
 const AGENT = 'Dark Clippy';

@@ -26,9 +26,11 @@ import {
 } from './toolInvokeGrant.js';
 
 import { installActingAgent } from '@idaria/orchestrator/dist/actingAgent.js';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
 /** #2716 / ADR 0442 — the `ctx.tools.invoke` gate's slot of the acting-agent opener, taken when this module loads. */
-const actingAgent = installActingAgent('toolInvoke');
+/** ADR 0447 rule 3 — acts only for a gate the kernel built. */
+const actingAgentFor = installActingAgent('toolInvoke');
 
 /**
  * `ctx.tools.invoke` refused a call no grant covers (#909, ADR-0393).
@@ -56,6 +58,8 @@ export interface ServedAgent {
 }
 
 export interface ToolInvokeGateDeps {
+  /** ADR 0447 rule 2 — the kernel's marker; without it the gate acts for no agent and refuses such calls (rule 4). */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   readonly pluginId: string;
   /** The kind in the catalogue entry of the INSTALLED plugin; `undefined`
    *  when the catalogue does not know the plugin. Never taken from a call. */
@@ -176,7 +180,7 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
     );
   };
 
-  return {
+  const gate: ToolInvokeGate = {
     assertMayNameAgent(toolName, namedAgentId) {
       if (namedAgentId === undefined || callerIsSystemModule) return;
       throw new ToolInvokePermissionError(
@@ -198,7 +202,7 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
         return runForNoAgent(() => runWithKernelIdentity(undefined, fn));
       }
       const identity = { agentSlug: slug };
-      return actingAgent.run(served.built.orchestrator, () => runWithKernelIdentity(identity, fn), identity);
+      return actingAgentFor(gate).run(served.built.orchestrator, () => runWithKernelIdentity(identity, fn), identity);
     },
     operatorGrantCandidate(toolName, tool, namedAgentId) {
       if (namedAgentId !== undefined) return undefined;
@@ -232,4 +236,5 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
       );
     },
   };
+  return deps.markKernelBuilt ? deps.markKernelBuilt(gate) : gate;
 }

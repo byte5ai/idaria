@@ -61,6 +61,7 @@ export const KERNEL_PUBLISHED_SERVICE_NAMES: ReadonlySet<string> = new Set([
   'humanNames',
   'installedPluginConfigReader',
   'installedPluginToolsReadyReader',
+  'kernelBuiltMark',
   'llm',
   'llmProviderCatalog',
   'llmProviderPool',

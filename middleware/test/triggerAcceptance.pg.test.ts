@@ -30,7 +30,8 @@ import { InMemoryProactiveSenderRegistry } from '../src/plugins/routines/proacti
 import { routineTurnContext } from '../src/plugins/routines/routineTurnContext.js';
 import { DEFAULT_TRIGGER_LIMITS, type TriggerEnvelope } from '../src/triggers/triggerPolicy.js';
 import { TriggerService } from '../src/triggers/triggerService.js';
-import { wireTriggers, type TriggerWiring } from '../src/triggers/wiring.js';
+import { type TriggerWiring } from '../src/triggers/wiring.js';
+import { wireTriggers } from './_helpers/kernelBuiltFactories.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'triggerAcceptance',

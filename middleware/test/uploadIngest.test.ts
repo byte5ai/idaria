@@ -23,9 +23,9 @@ import {
   uploadIngestDecider,
   uploadsWithheldFromModel,
   withheldUploadsInput,
-  wrapChatAgentWithUploadIngest,
 } from '../packages/harness-orchestrator/src/uploadIngest.js';
 import { runWithUploadIngest } from './_helpers/kernelBootHandlesSrc.js';
+import { wrapChatAgentWithUploadIngest } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const STORED = [
   { fileName: 'Beleg Hotel Berlin.pdf', contentType: 'application/pdf', storageKey: 'teams/k1', sizeBytes: 200_000, signedUrl: 'https://store.example/k1?sig=1' },

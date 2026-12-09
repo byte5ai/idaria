@@ -24,7 +24,6 @@ import type { KnowledgeGraph } from '@idaria/plugin-api';
 import type { Pool } from 'pg';
 
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import type { SessionLogger } from '../../packages/harness-orchestrator/src/sessionLogger.js';
 import {
   REQUEST,
@@ -36,6 +35,7 @@ import {
   verifiedTurn,
 } from '../_helpers/replayTurnFixture.js';
 import { approved } from '../_helpers/verifierVerdictFixtures.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 /** A synthetic tool result: what the agent fetched and must not keep. */
 const TOOL_RESULT = 'Kundennummer K-4711, Kreditlimit 25.000 EUR.';

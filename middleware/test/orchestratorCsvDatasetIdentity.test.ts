@@ -16,10 +16,10 @@ import type { LlmProvider, LlmRequest, LlmResponse, LlmStreamEvent } from '@idar
 import {
   type AttachmentReader,
   NativeToolRegistry,
-  Orchestrator,
 } from '@idaria/orchestrator';
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import { statedUploads } from './_helpers/statedUploads.js';
+import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
 
 const providerCapabilities = {
   tools: true,

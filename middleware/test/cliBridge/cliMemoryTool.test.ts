@@ -10,12 +10,12 @@ import {
   withCliMemoryTool,
   type LoopbackDispatch,
 } from '../../packages/harness-orchestrator/src/cliMemoryTool.js';
-import { CliChatAgent } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
 import type {
   CliChatAgentDeps,
   CliSpawnLogger,
 } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
 import type { DispatchableToolSpec } from '../../packages/harness-orchestrator/src/toolDispatchService.js';
+import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * #1102 — the subscription CLI gets the `memory` tool, served from the handler

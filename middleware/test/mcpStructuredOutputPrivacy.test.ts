@@ -100,16 +100,15 @@ import {
 // source path also guarantees ONE module instance, so the `turnContext`
 // AsyncLocalStorage the sidecar reads is the one this file writes.
 import {
-  McpManager,
   mcpNativeHandler,
   type McpServerConfig,
   type McpSidecarPayload,
   type McpStructuredOutputSidecar,
 } from '../packages/harness-orchestrator/src/mcp/mcpClient.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { ToolDispatchService } from '../packages/harness-orchestrator/src/toolDispatchService.js';
 import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
 import type { PrivacyTurnHandle } from '../packages/harness-orchestrator/src/privacyHandle.js';
+import { McpManager, ToolDispatchService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 // ── fixtures ────────────────────────────────────────────────────────────────
 

@@ -26,7 +26,7 @@ import type {
   ConfigStore,
 } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import { OrchestratorRegistry } from '../packages/harness-orchestrator/src/registry/index.js';
-import { ChannelResolver } from '../packages/harness-orchestrator/src/routing/channelResolver.js';
+import { ChannelResolver } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const A_ID = '00000000-0000-0000-0000-00000000000a';
 const B_ID = '00000000-0000-0000-0000-00000000000b';

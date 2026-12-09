@@ -9,11 +9,11 @@ import type {
 import type { ChatStreamEvent } from '@idaria/channel-sdk';
 import {
   NativeToolRegistry,
-  Orchestrator,
   turnContext,
   type AskObserver,
   type DomainTool,
 } from '@idaria/orchestrator';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 /**
  * W0-2 — per-tool dispatch deadline.

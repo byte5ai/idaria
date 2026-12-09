@@ -15,7 +15,7 @@ import { describe, it } from 'node:test';
 import type { ChatAgent } from '@idaria/channel-sdk';
 import type { PrivacyGuardService, PrivacyPromptMaskResult } from '@idaria/plugin-api';
 
-import { wrapChatAgentWithFastPath, type FastPathTriagePort } from '../packages/harness-orchestrator/src/fastPathAgent.js';
+import { type FastPathTriagePort } from '../packages/harness-orchestrator/src/fastPathAgent.js';
 import {
   createSummaryBoundaryGuard,
   maskFigures,
@@ -27,6 +27,7 @@ import type { PlannedQuery } from '../packages/harness-plugin-fast-path/src/inde
 import { PERSON_CANARY } from '../packages/harness-plugin-fast-path/src/exampleMasking.js';
 import { createFastPathService } from '../packages/harness-plugin-fast-path/src/service.js';
 import { withRouterPlanner } from './_helpers/fastPathRouterPlanner.js';
+import { wrapChatAgentWithFastPath } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const OPEN_INVOICES = {
   tool: 'odoo_query',

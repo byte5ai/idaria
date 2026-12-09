@@ -40,11 +40,11 @@ import {
 } from '../src/consultation/consultationBroker.js';
 import type { ConsultationGrant } from '../src/consultation/consultationStore.js';
 import { createDataActionRunner } from '../src/triggers/dataActions.js';
-import { createKernelExecutors } from '../src/triggers/kernelExecutors.js';
 import type { TriggerStore } from '../src/triggers/triggerStore.js';
 import type { Trigger } from '../src/triggers/types.js';
 import { webPersonaDelivery } from './_helpers/contributionDelivery.js';
 import { runAsConsultation } from './_helpers/kernelBootHandles.js';
+import { createKernelExecutors } from './_helpers/kernelBuiltFactories.js';
 
 const runningOf = (slug: string): LiveTurn[] =>
   liveTurns().snapshot().running.filter((turn) => turn.agentSlug === slug);

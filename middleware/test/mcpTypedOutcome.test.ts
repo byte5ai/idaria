@@ -4,7 +4,6 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 
 import {
-  McpManager,
   auditCaller,
   type McpAuthProvider,
   type McpCallLogEntry,
@@ -13,6 +12,7 @@ import {
 import { InMemoryPendingMcpInputStore } from '../packages/harness-orchestrator/src/mcp/pendingMcpInput.js';
 import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
 import { isSandboxListenDenied } from './_helpers/listenLoopback.js';
+import { McpManager } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * ADR-0206 — `McpManager.callToolResult` reports what happened as a status,

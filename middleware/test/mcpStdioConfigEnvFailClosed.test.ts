@@ -12,13 +12,13 @@ import express from 'express';
 
 import {
   isMcpConfigEnvUnavailable,
-  McpManager,
   MCP_CONFIG_ENV_UNAVAILABLE,
   type McpAuthProvider,
   type McpServerConfig,
 } from '@idaria/orchestrator';
 
 import { createAgentBuilderRouter } from '../src/routes/agentBuilder.js';
+import { McpManager } from './_helpers/kernelBuiltHolders.js';
 
 /**
  * #2530 — when the environment of a stdio server's config cannot be resolved

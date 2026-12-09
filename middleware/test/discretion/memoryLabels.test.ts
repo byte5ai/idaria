@@ -18,7 +18,7 @@ import { InMemoryMemoryStore, MemoryToolHandler } from '@idaria/memory';
 
 import type { ChatTurnInput } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator, type OrchestratorOptions } from '../../packages/harness-orchestrator/src/orchestrator.js';
+import { type OrchestratorOptions } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
 import {
   readersOf,
@@ -38,6 +38,7 @@ import { MemoryBinder } from '../../packages/harness-orchestrator/src/memoryBind
 import { parseSessionScope } from '../../packages/harness-channel-sdk/src/scopeId.js';
 import { scriptedModel, text, toolCalls, verifiedTurn } from '../_helpers/replayTurnFixture.js';
 import { approved, blocked } from '../_helpers/verifierVerdictFixtures.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const HR_DM = 'teams:dm-hr';
 const SALES = 'teams:sales';

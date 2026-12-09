@@ -19,13 +19,13 @@ import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider'
 import {
   type AttachmentReader,
   NativeToolRegistry,
-  Orchestrator,
   parseXlsx,
   ReadAttachmentTool,
   turnMayCarryUploads,
 } from '@idaria/orchestrator';
 
 import { inCliToolCall } from './_helpers/cliToolCallBinding.js';
+import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
 
 function recordingProvider(requests: LlmRequest[]): LlmProvider {
   const response: LlmResponse = {

@@ -16,7 +16,6 @@ import {
 } from '@idaria/llm-adapter-anthropic';
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
 import {
-  VerifierService as BuiltVerifierService,
   type Orchestrator,
 } from '@idaria/orchestrator';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
@@ -38,11 +37,9 @@ import {
 } from '@idaria/verifier';
 
 import {
-  buildOrchestratorForAgent,
   type OrchestratorDeps,
 } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
 import type { NativeToolRegistry as NativeToolRegistryType } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { VerifierService } from '../packages/harness-orchestrator/src/verifierService.js';
 import {
   RAW_EMAIL,
   SURROGATE_EMAIL,
@@ -53,6 +50,9 @@ import {
   echoingProvider,
 } from './_helpers/privacyEgressHarness.js';
 import { BLOCKED, BORDERLINE, verdicts } from './_helpers/verifierEgressStub.js';
+import { VerifierService } from '../packages/harness-orchestrator/src/verifierService.js';
+import { buildOrchestratorForAgent } from './_helpers/kernelBuiltHoldersSrc.js';
+import { VerifierService as BuiltVerifierService } from './_helpers/kernelBuiltHolders.js';
 
 const REAL_NAME = 'Jana Beispielfrau';
 

@@ -22,12 +22,12 @@ import {
 
 import type { Plugin } from '../src/api/admin-v1.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
-import { createPluginContext } from '../src/platform/pluginContext.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
 
 import { GRANTS_EVERYTHING } from './_helpers/kernelAgentTurn.js';
 import { actingAgent, openAgentTurn } from './_helpers/kernelBootHandles.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 type CtxOpts = Parameters<typeof createPluginContext>[0];
 

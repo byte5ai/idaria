@@ -6,11 +6,11 @@ import type { PrivacyGuardService } from '@idaria/plugin-api';
 
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import {
-  Orchestrator,
   type OrchestratorOptions,
 } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import type { DomainTool } from '../../packages/harness-orchestrator/src/tools/domainQueryTool.js';
 import { setMcpKgIngestServers, setMcpPrivacyBypassServers } from '../_helpers/kernelBootHandlesSrc.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * MCP → Knowledge-Graph ingestion under the org clamp.

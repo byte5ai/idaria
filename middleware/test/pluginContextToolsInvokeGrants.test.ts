@@ -25,10 +25,11 @@ import { buildForAgent } from '../packages/harness-orchestrator/src/registry/app
 import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import type { Plugin } from '../src/api/admin-v1.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
-import { createMigrationContext, createPluginContext } from '../src/platform/pluginContext.js';
+import { createMigrationContext } from '../src/platform/pluginContext.js';
 import type { PluginKernelCapabilityGrantStore } from '../src/platform/pluginKernelCapabilityGrantStore.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { actingAgent, openAgentTurn } from './_helpers/kernelBootHandles.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 // #2663 — the kernel instance's handle: the gate `pluginContext` reads is the
 // one `@idaria/orchestrator` resolves to (dist).

@@ -20,6 +20,7 @@ import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buil
 import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
 import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import { ScriptedModel, answer } from './orchestrator/memberScopedWorld.js';
+import { markKernelBuilt } from './_helpers/kernelBootHandlesSrc.js';
 
 const NOW = new Date('2026-11-20T00:00:00Z');
 
@@ -61,6 +62,7 @@ function sharedDeps(model: ScriptedModel): OrchestratorDeps {
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
     privacyGuard: () => undefined,
+    markKernelBuilt,
   } as unknown as OrchestratorDeps;
 }
 

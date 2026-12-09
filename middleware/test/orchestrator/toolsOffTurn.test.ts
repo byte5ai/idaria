@@ -19,7 +19,6 @@ import type {
 import {
   AskUserChoiceTool,
   NativeToolRegistry,
-  Orchestrator,
   type TurnAnnotation,
   type TurnHookPoint,
   type TurnHookRunner,
@@ -30,6 +29,7 @@ import {
   assertNoToolUseInToolsOffTurn,
 } from '../../packages/harness-orchestrator/src/toolsOffTurn.js';
 import { withCorrectionHint } from '../../packages/harness-orchestrator/src/verifierEnforceStream.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
 

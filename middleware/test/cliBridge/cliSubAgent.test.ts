@@ -3,7 +3,6 @@ import { describe, it } from 'node:test';
 
 import type { LocalSubAgentTool } from '@idaria/plugin-api';
 
-import { createCliSubAgent } from '../../packages/harness-orchestrator/src/cliSubAgent.js';
 import type {
   CliChatAgentDeps,
   CliChatHooks,
@@ -17,6 +16,7 @@ import type {
   AskObserver,
   AskOptions,
 } from '../../packages/harness-orchestrator/src/tools/domainQueryTool.js';
+import { createCliSubAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 describe('createCliSubAgent', () => {
   /**

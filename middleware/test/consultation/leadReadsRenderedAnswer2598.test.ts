@@ -25,9 +25,9 @@ import {
   type ConsultationRunScope,
 } from '../../packages/harness-orchestrator/src/consultation/consultationScope.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
 import { REQUEST, scriptedModel, text } from '../_helpers/replayTurnFixture.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 // #2697 — the consultation opener is a boot handle; this test process takes it.
 const runAsConsultation = installConsultationRuns();

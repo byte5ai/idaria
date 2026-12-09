@@ -19,11 +19,11 @@ import {
 
 import {
   createOriginTypeCheck,
-  guardChatAgent,
   scopeChannelOf,
   type PluginTurnRules,
 } from '../src/channels/turnOriginGuard.js';
 import { runGeneratorWithChannelAttestation, runWithChannelAttestation } from './_helpers/kernelBootHandles.js';
+import { guardChatAgent } from './_helpers/kernelBuiltFactories.js';
 
 const TEAMS_PLUGIN = '@idaria/channel-teams';
 const OTHER_PLUGIN = '@acme/integration-expenses';

@@ -47,12 +47,10 @@ import type {
 } from '@idaria/orchestrator';
 import {
   NativeToolRegistry,
-  Orchestrator,
   turnContext,
 } from '@idaria/orchestrator';
 import type { KnowledgeGraph } from '@idaria/plugin-api';
 
-import { createChatRouter } from '../../src/routes/chat.js';
 import { routeTurnFrom } from '../_helpers/webRouteTurn.js';
 import {
   UNRESOLVED_IDENTITY,
@@ -60,6 +58,8 @@ import {
   delegationBlockedMessage,
   resolveMcpUserKey,
 } from '../../src/services/mcpDelegation.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
+import { createChatRouter } from '../_helpers/kernelBuiltFactories.js';
 
 // ── the production decision, reproduced ─────────────────────────────────────
 

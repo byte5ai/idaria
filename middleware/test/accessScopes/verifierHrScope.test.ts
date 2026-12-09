@@ -11,7 +11,6 @@ import { DeterministicChecker, VerifierStore, type HardClaim, type OdooReader, t
 
 import type { ChatStreamEvent } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import type { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
-import { VerifierService } from '../../packages/harness-orchestrator/src/verifierService.js';
 import { addTurnLabels } from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
 import { createVerifierHarness } from '../_helpers/verifierServiceHarness.js';
 import { approved, blocked } from '../_helpers/verifierVerdictFixtures.js';
@@ -34,6 +33,7 @@ import {
   type VerificationContext,
 } from '../../packages/harness-orchestrator/src/verifierScope.js';
 import { runWithCallAudience, setToolAccessAuthority } from '../_helpers/kernelBootHandlesSrc.js';
+import { VerifierService } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const HR_PLUGIN = '@idaria/agent-odoo-hr';
 const LEAVES = [

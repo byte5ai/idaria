@@ -22,8 +22,6 @@ import { strict as assert } from 'node:assert';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
-import { ToolDispatchService } from '../../packages/harness-orchestrator/src/toolDispatchService.js';
 import type { DomainTool } from '../../packages/harness-orchestrator/src/tools/domainQueryTool.js';
 import {
   REQUEST,
@@ -34,6 +32,7 @@ import {
   toolCalls,
   toolResultContents,
 } from '../_helpers/replayTurnFixture.js';
+import { Orchestrator, ToolDispatchService } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const TICKET = { title: 'Drucker defekt', priority: 'high' };
 const OTHER_TICKET = { title: 'Drucker defekt', priority: 'low' };

@@ -16,7 +16,7 @@ import type {
 } from '../src/plugins/manifestLoader.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { PluginStatusRegistry } from '../src/platform/pluginStatusRegistry.js';
-import { createPluginContext } from '../src/platform/pluginContext.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 function makeCatalog(id: string): PluginCatalog {
   const plugin = {

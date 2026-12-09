@@ -24,7 +24,6 @@ import type {
 
 import { ChatTurnError } from '@idaria/channel-sdk';
 
-import { createChatRouter } from '../../src/routes/chat.js';
 import { withTurnFailureCause } from '../../packages/harness-orchestrator/src/turnFailure.js';
 import { routeTurnFrom } from '../_helpers/webRouteTurn.js';
 import {
@@ -32,6 +31,7 @@ import {
   resetLastTurnOutcome,
 } from '../../src/platform/lastTurnOutcome.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
+import { createChatRouter } from '../_helpers/kernelBuiltFactories.js';
 
 const SLUG = 'general';
 

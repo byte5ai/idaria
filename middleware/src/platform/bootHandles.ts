@@ -22,7 +22,7 @@ export { installDatasetVaultKeyFallback } from '@idaria/orchestrator/dist/datase
 
 // ADR 0447 rule 1 — the kernel's marker on the holders it built: taken once,
 // when `src/index.ts` loads, and passed only through the kernel's wiring.
-export { installKernelBuiltMark, KERNEL_BUILT_MARK_SERVICE } from '@idaria/orchestrator/dist/kernelBuilt.js';
+export { installKernelBuiltMark } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
 import { installActingAgent } from '@idaria/orchestrator/dist/actingAgent.js';
 import { installChannelAttestation } from '@idaria/orchestrator/dist/attestedChannelTurn.js';

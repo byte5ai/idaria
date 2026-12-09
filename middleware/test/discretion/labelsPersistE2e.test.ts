@@ -25,7 +25,6 @@ import {
   EVERYONE,
   MemberBaselineGrantStore,
   NativeToolRegistry,
-  Orchestrator,
   labelSubjectWithTurn,
   readersOf,
   turnContext,
@@ -41,6 +40,7 @@ import { textResponse } from '../_helpers/privacyEgressHarness.js';
 import { toolResultContents } from '../_helpers/replayTurnFixture.js';
 import { webPersonaDelivery } from '../_helpers/contributionDelivery.js';
 import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const HR = '@idaria/odoo-hr';
 const CRM = '@idaria/crm';

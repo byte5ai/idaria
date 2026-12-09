@@ -1029,6 +1029,9 @@ async function main(): Promise<void> {
   // plugin would miss those registrations.
   const nativeToolRegistry = new NativeToolRegistry();
   serviceRegistry.provide('nativeToolRegistry', nativeToolRegistry);
+  // ADR 0447 rule 2 — the marker for the bundled agent runtime, which builds
+  // the agents' orchestrators. No plugin contract, so bundled-only (ADR 0444).
+  serviceRegistry.provide('kernelBuiltMark', markKernelBuilt);
   // Spec 2042 §5.10 — the model gateway refuses every model call outside an
   // execution context (the contract step; set before any plugin can make a
   // model call). Each refused call site is logged once.
@@ -2382,14 +2385,14 @@ async function main(): Promise<void> {
     return identity !== undefined ? identity.mcpUserKey : turnContext.current()?.mcpUserKey;
   };
   serviceRegistry.decorateOnProvide<{ readonly agent: ChatAgent }>(CHAT_AGENT_SERVICE, (bundle) =>
-    perCallerService((caller) => chatAgentBundleFor(bundle, caller, pluginTurnRules, logOriginGuard)) as unknown as {
+    perCallerService((caller) => chatAgentBundleFor(bundle, caller, pluginTurnRules, logOriginGuard, markKernelBuilt)) as unknown as {
       readonly agent: ChatAgent;
     },
     { providers: [AGENT_RUNTIME_PLUGIN_ID] },
   );
   serviceRegistry.decorateOnProvide<KernelChannelResolver>(CHANNEL_RESOLVER_SERVICE, (resolver) =>
     perCallerService((caller) =>
-      channelResolverFor(resolver, caller, pluginTurnRules, logOriginGuard),
+      channelResolverFor(resolver, caller, pluginTurnRules, logOriginGuard, markKernelBuilt),
     ) as unknown as KernelChannelResolver,
     { providers: [AGENT_RUNTIME_PLUGIN_ID] },
   );
@@ -2576,6 +2579,7 @@ async function main(): Promise<void> {
   let fieldClassificationTriggerRef: ((reason: string) => void) | undefined;
 
   const toolPluginRuntime = new ToolPluginRuntime({
+    markKernelBuilt,
     catalog: pluginCatalog,
     registry: installedRegistry,
     vault: secretVault,
@@ -3557,7 +3561,7 @@ async function main(): Promise<void> {
     agentEnvelopeService<ChatAgent>(
       kindOfPlugin,
       () => serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
-      (agent, caller) => guardChatAgent(agent, caller.agentId, pluginTurnRules, logOriginGuard),
+      (agent, caller) => guardChatAgent(agent, caller.agentId, pluginTurnRules, logOriginGuard, markKernelBuilt),
     ),
   );
   // Spec 2042 §5.3 / criterion 40 — the agents a person may address in a
@@ -4253,7 +4257,7 @@ async function main(): Promise<void> {
     };
     // Generic MCP OAuth (epic #459 W9) wired as the manager's auth provider;
     // the service instance is created at outer scope (shared with the router).
-    const mcpManager: McpManager = new McpManager({
+    const mcpManager: McpManager = markKernelBuilt(new McpManager({
       // #547 / #569 — see `mcpStructuredSink` above (accounting only).
       structuredSink: mcpStructuredSink,
       // Issues #1341 / #1342 — runtime tool calls and the periodic rescan
@@ -4440,7 +4444,7 @@ async function main(): Promise<void> {
             },
           }
         : {}),
-    });
+    }));
     // Publish the handle so the operator router can invalidate a changed
     // server and `shutdownBuilder` can close the pooled stdio children.
     runtimeMcpManager = mcpManager;
@@ -4527,6 +4531,7 @@ async function main(): Promise<void> {
           defaultModel: SUBAGENT_DEFAULT_MODEL,
           ...(config.SUB_AGENT_EFFORT !== undefined ? { defaultEffort: config.SUB_AGENT_EFFORT } : {}),
           hostIsCliProvider: providerId === 'claude-cli',
+          markKernelBuilt,
           cliModelAlias: (model: string): string =>
             model.replace(/-cli$/, '') || 'sonnet',
           // ADR-0418 — a `pluginOnly` server's tools never reach an agent's
@@ -5256,6 +5261,7 @@ async function main(): Promise<void> {
     '/api',
     requireAuth,
     createChatRouter({
+      markKernelBuilt,
       // #2336 — checks the uploads a turn names against their chat binding.
       attachmentBindings,
       // #1756 — routine delivery times in the instance zone (ADR 0240).
@@ -5303,6 +5309,7 @@ async function main(): Promise<void> {
   // inside the router is the actual authentication; the per-key tool allowlist
   // and the per-tool write scopes are the actual authorization.
   mountPublicMcp(app, requireAuth, {
+    markKernelBuilt,
     enabled: config.PUBLIC_MCP_ENABLED,
     appVersion: appVersion.version,
     allowWithoutPrivacyMasking: config.PUBLIC_MCP_ALLOW_WITHOUT_PRIVACY_MASKING,
@@ -6614,6 +6621,7 @@ async function main(): Promise<void> {
     '/api/v1/operator',
     requireAuth,
     createAgentBuilderRouter({
+      markKernelBuilt,
       // ADR-0389 item 12 — a binding gives the people of the conversation the agent there.
       roomAccess: () => roomAccess,
       // ADR-0384 — `agent.team` in the graph.
@@ -7006,6 +7014,7 @@ async function main(): Promise<void> {
     // timers with deadline, limits, budget and kill switch. The worker starts
     // after the channels registered their proactive senders.
     triggersRef.current = wireTriggers({
+      markKernelBuilt,
       pool: graphPool,
       limits: {
         ...DEFAULT_TRIGGER_LIMITS,
@@ -8350,6 +8359,7 @@ async function main(): Promise<void> {
       ...workspaceDependencies,
     };
     const migrationRunner = new MigrationRunner({
+      markKernelBuilt,
       vault: secretVault,
       registry: installedRegistry,
       catalog: pluginCatalog,
@@ -9203,6 +9213,7 @@ async function main(): Promise<void> {
   };
 
   const previewChatService = new PreviewChatService({
+    markKernelBuilt,
     resolveProvider: resolveBuilderProvider,
     draftStore,
     draftAgents: previewDraftAgents,
@@ -9351,6 +9362,7 @@ async function main(): Promise<void> {
       .map((entry) => entry.plugin.id)
       .filter((id) => pluginCatalog.isBundledId(id));
   const builderAgent = new BuilderAgent({
+    markKernelBuilt,
     resolveProvider: resolveBuilderProvider,
     draftStore,
     bus: builderSpecBus,
@@ -9654,6 +9666,7 @@ async function main(): Promise<void> {
     });
 
   const orchestratorDispatcher: TurnDispatcher = createOrchestratorDispatcher({
+    markKernelBuilt,
     getChannelBlock: (channelId) =>
       pluginCatalog.get(channelId)?.plugin.channel,
     // #1598 — the shared `chatAgent` is the grant-less legacy bundle; with a
@@ -9922,6 +9935,7 @@ async function main(): Promise<void> {
     builtInStore: builtInPackageStore,
   });
   const channelRegistry = new DefaultChannelRegistry({
+    markKernelBuilt,
     catalog: pluginCatalog,
     installedRegistry,
     vault: secretVault,

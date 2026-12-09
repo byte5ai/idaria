@@ -24,7 +24,7 @@ import type {
 } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import type { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import type { TurnHookRunner } from '../../packages/harness-orchestrator/src/turnHooks.js';
-import { VerifierService } from '../../packages/harness-orchestrator/src/verifierService.js';
+import { VerifierService } from './kernelBuiltHoldersSrc.js';
 
 /** A verdict the stub pipeline returns, or an error it rejects with. */
 export type ScriptedVerdict = VerifierVerdict | Error;

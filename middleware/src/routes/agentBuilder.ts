@@ -161,6 +161,7 @@ import type { PublicMcpKeyBindingAdminStore } from '../mcp/publicMcpKeyBindingsA
 import { withBroadReachLock } from '../agents/broadReachLock.js';
 import { registerMcpCatalogRoutes } from './mcpCatalogRoutes.js';
 import type { McpCuratedCatalog } from '../services/mcpCuratedCatalog.js';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
 /** #2459 2g — `confirmTokenIn` already answered 400. */
 const INVALID_TOKEN: unique symbol = Symbol('invalid confirmToken');
@@ -179,6 +180,8 @@ const WORKING_MODE_IDENTITY_FIELDS = [
 ] as const;
 
 export interface AgentBuilderRouterOptions {
+  /** ADR 0447 rule 2 — the kernel's marker for the MCP manager these routes build (kernel wiring only). */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   /** ADR-0384 — the agent's team in its graph (`agent.team`); absent = none. */
   readonly agentTeams?: Pick<AgentTeamStore, 'membersOf' | 'leadsOf'>;
   /** #2082 — a schedule was created or deleted: arm or end its trigger now. */
@@ -459,7 +462,8 @@ export function createAgentBuilderRouter(
   );
 
   const mcpStdioEnabled = options.mcpStdioEnabled ?? true;
-  const mcp = new McpManager({
+  const markBuiltMcp: KernelBuiltMarker = options.markKernelBuilt ?? ((holder) => holder);
+  const mcp = markBuiltMcp(new McpManager({
     ...(options.mcpCallObserver ? { onToolCall: options.mcpCallObserver } : {}),
     // Issues #1341 / #1342 — every Discover, test-call and Re-scan all connect
     // passes the operator outbound host rule and the stdio switch first.
@@ -554,7 +558,7 @@ export function createAgentBuilderRouter(
           }
         : {}),
     },
-  });
+  }));
   /** #1315 — the one actor rule for an audit row: users.id (uid claim) and the
    *  session email, not the knowledge-graph id. The sub only stands in when the
    *  session carries no email. */

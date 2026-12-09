@@ -8,7 +8,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  McpManager,
   mcpToolListCacheKey,
   mcpToolListTtlMs,
   MCP_TOOLLIST_DEFAULT_TTL_MS,
@@ -16,6 +15,7 @@ import {
   type McpAuthProvider,
   type McpServerConfig,
 } from '@idaria/orchestrator';
+import { McpManager } from './_helpers/kernelBuiltHolders.js';
 
 /**
  * Tool-list caching rules (#545, MCP 2026-07-28 `CacheableResult`; ADR-0009).

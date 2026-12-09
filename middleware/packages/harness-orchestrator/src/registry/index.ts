@@ -207,11 +207,25 @@ export class OrchestratorRegistry {
    */
   private deletedBindings: readonly { readonly binding: ChannelBindingRow; readonly agent: AgentTombstone }[] = [];
 
+  /** ADR 0447 rule 2 — the kernel's marker, held where no member reaches it. */
+  readonly #markKernelBuilt: OrchestratorDeps['markKernelBuilt'];
+  private readonly deps: Omit<OrchestratorDeps, 'markKernelBuilt'>;
+
   constructor(
     private readonly store: ConfigStore,
-    private readonly deps: OrchestratorDeps,
+    deps: OrchestratorDeps,
     private options: OrchestratorRegistryOptions,
-  ) {}
+  ) {
+    const { markKernelBuilt, ...rest } = deps;
+    this.deps = rest;
+    this.#markKernelBuilt = markKernelBuilt;
+  }
+
+  /** The build deps with the kernel's marker handed on (ADR 0447 rule 2). */
+  #buildDeps(): OrchestratorDeps {
+    const mark = this.#markKernelBuilt;
+    return mark ? { ...this.deps, markKernelBuilt: mark } : this.deps;
+  }
 
   /**
    * Initial load — call once after the plugin runtime has finished activating
@@ -568,7 +582,7 @@ export class OrchestratorRegistry {
         const plugins = pluginsByAgent.get(action.agent.id) ?? [];
         const built = buildForAgent(
           action.agent,
-          this.deps,
+          this.#buildDeps(),
           this.runtimeConfig(),
           personaSkillsFor(graph.personaSkillsByAgent.get(action.agent.id) ?? []),
           this.grantedPluginIdsFor(action.agent, plugins),
@@ -621,7 +635,7 @@ export class OrchestratorRegistry {
         const plugins = pluginsByAgent.get(action.agent.id) ?? [];
         const built = buildForAgent(
           action.agent,
-          this.deps,
+          this.#buildDeps(),
           this.runtimeConfig(),
           personaSkillsFor(graph.personaSkillsByAgent.get(action.agent.id) ?? []),
           this.grantedPluginIdsFor(action.agent, plugins),

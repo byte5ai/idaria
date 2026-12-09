@@ -21,7 +21,6 @@ import { InMemoryMemoryStore } from '@idaria/memory';
 import {
   MemoryBinder,
   NativeToolRegistry,
-  Orchestrator,
   type ContextMemoryMode,
   type GraphReadScope,
 } from '@idaria/orchestrator';
@@ -30,6 +29,7 @@ import { nativeToolResultText, type SearchTurnsOptions } from '@idaria/plugin-ap
 
 import { boundTurnSearch } from '../src/platform/pluginContext.js';
 import { inKernelAgentTurn } from './_helpers/kernelAgentTurn.js';
+import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
 
 const SECRET = 'Kranich Budget 4,2 Mio';
 

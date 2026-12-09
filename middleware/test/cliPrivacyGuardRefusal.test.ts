@@ -9,9 +9,9 @@ import { describe, it } from 'node:test';
 import {
   CLI_PRIVACY_GUARD_ACTIVE_LOG,
   CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_DE,
-  CliChatAgent,
 } from '../packages/harness-orchestrator/src/cliChatAgent.js';
 import type { ToolDispatchService } from '../packages/harness-orchestrator/src/toolDispatchService.js';
+import { CliChatAgent } from './_helpers/kernelBuiltHoldersSrc.js';
 
 function agent(privacyGuarded: () => boolean) {
   const state = { spawned: 0, warned: [] as string[] };

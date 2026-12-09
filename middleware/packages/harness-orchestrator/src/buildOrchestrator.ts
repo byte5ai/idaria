@@ -131,6 +131,7 @@ import type { GuardDirectoryEntry } from './identityGuard/deterministic.js';
 import { IdentityGuard } from './identityGuard/guard.js';
 import { AnswerDetailsMemory, withAnswerDetailsNote, withAnswerDetailsRecall } from './answerDetailsRecall.js';
 import { maskRestoredValues, withIdentityGuard } from './identityGuard/guardedChatAgent.js';
+import type { KernelBuiltMarker } from './kernelBuilt.js';
 import { createLlmIdentityJudge } from './identityGuard/llmJudge.js';
 import { assembleAgentIdentity, identityPreamble } from './agentIdentityLayers.js';
 import { asRemembered, autoMemoryGate, type AutoMemoryReader } from './autoMemoryGate.js';
@@ -349,6 +350,15 @@ export interface AgentRuntimeConfig {
  * building).
  */
 export interface OrchestratorDeps {
+  /**
+   * ADR 0447 rule 2 — the kernel's marker for the holders this build makes
+   * (orchestrator, dispatch service, CLI runtime, verifier service, fast-lane
+   * wrapper, identity guard, upload-ingest wrapper). Handed only by kernel
+   * wiring: the bundled agent runtime resolves it from a bundled-only kernel
+   * service. Without it the same objects are built, unmarked, and every
+   * write of kernel turn state they attempt is refused (rule 4).
+   */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   readonly provider: LlmProvider;
   /** #1033 W3 — resolves any provider a model policy names (primary on
    *  another provider, fallback). Absent ⇒ every agent runs on `provider`
@@ -690,6 +700,9 @@ export function buildOrchestratorForAgent(
   //     the Agent-private `/memories/orchestrators/<slug>/<x>` tree.
   // Spec 2042 §5.11 — a transcript keeps the labels of every turn written
   // into it, so a `memory` read of it (same physical path) carries them.
+  // ADR 0447 rule 2 — marks only with the marker the caller handed; without
+  // one the holders are built unmarked.
+  const markBuilt: KernelBuiltMarker = deps.markKernelBuilt ?? ((holder) => holder);
   const transcriptStore: MemoryStore = deps.discretion
     ? new LabelledMemoryStore(deps.memoryStore, deps.discretion, config.agentId, { labelReads: false })
     : deps.memoryStore;
@@ -798,6 +811,7 @@ export function buildOrchestratorForAgent(
           logSession: async (entry) => sessionLogger.log(await asRemembered(rememberTurns, entry)),
           privacyGuarded: () => deps.privacyGuard() !== undefined,
           log: (m) => console.log(m),
+          ...(deps.markKernelBuilt ? { markKernelBuilt: deps.markKernelBuilt } : {}),
         });
   // Trigger T1 — durable-rules live hook. Wrap the (shared-passthrough)
   // namespacer so writes to `/memories/_rules/` auto-promote into curated
@@ -891,12 +905,13 @@ export function buildOrchestratorForAgent(
           withIdentityGuard(
             withConversationContext(withFastPath(withAnswerDetailsNote(agent, answerDetails))),
             emitter,
+            deps.markKernelBuilt,
           ),
           answerDetails,
         ),
         agentSpeaker,
         emitter,
-      ), decideUploadIngest),
+      ), decideUploadIngest, deps.markKernelBuilt),
       config.agentId,
     );
 
@@ -1051,7 +1066,7 @@ export function buildOrchestratorForAgent(
 
   // domainTools is intentionally empty at construct — the kernel registers an
   // Agent's DB-defined sub-agent tools once the registry exists.
-  const orchestrator = new Orchestrator({
+  const orchestrator = markBuilt(new Orchestrator({
     agentId: config.agentId,
     // #2582 / ADR-0428 — the operator's per-agent switch, read live.
     memoryExtractionAllowed: rememberTurns,
@@ -1190,7 +1205,7 @@ export function buildOrchestratorForAgent(
     ...(deps.attachmentReader && !omits('tool_grant')
       ? { attachmentReader: deps.attachmentReader }
       : {}),
-  });
+  }));
 
   // #309 Shape 3: a tool-less subscription-CLI provider (`claude-cli`) CANNOT
   // drive the in-process tool loop (its `stream()`/`complete()` reject any
@@ -1205,7 +1220,7 @@ export function buildOrchestratorForAgent(
     // Security note (P2-2): the subscription CLI sees the native tool registry
     // via the loopback MCP server, filtered by readiness and (#1598) by this
     // Agent's plugin assignment.
-    const dispatch = new ToolDispatchService({
+    const dispatch = markBuilt(new ToolDispatchService({
       nativeTools: deps.nativeToolRegistry,
       // Live read: sub-agents (ask_<slug>) attach to `orchestrator` post-activate,
       // so the CLI reaches them over the loopback bridge. A sub-agent's own loop
@@ -1234,12 +1249,12 @@ export function buildOrchestratorForAgent(
       captureRawToolResult: (name, result) => {
         turnContext.current()?.captureRawToolResult?.(name, result);
       },
-    });
+    }));
     const cliModel = config.model.replace(/-cli$/, '') || 'sonnet';
     return {
       orchestrator,
       bundle: {
-        agent: finalize(new CliChatAgent({
+        agent: finalize(markBuilt(new CliChatAgent({
           dispatch,
           // ADR-0393 — a CLI turn is this agent's turn, like an
           // in-process one.
@@ -1352,7 +1367,7 @@ export function buildOrchestratorForAgent(
           ...(config.cliTurnSeconds !== undefined && config.cliTurnSeconds > 0
             ? { spawnTimeoutMs: Math.trunc(config.cliTurnSeconds * 1000) }
             : {}),
-        })),
+        }))),
         raw: orchestrator,
         externalToolLoop: true,
         sessionLogger,
@@ -1369,7 +1384,7 @@ export function buildOrchestratorForAgent(
   // Without it the bare Orchestrator IS the chatAgent.
   let agent: ChatAgent = orchestrator;
   if (deps.verifierBundle) {
-    agent = new VerifierService({
+    agent = markBuilt(new VerifierService({
       orchestrator,
       pipeline: deps.verifierBundle.pipeline,
       ...(deps.verifierBundle.store
@@ -1390,7 +1405,7 @@ export function buildOrchestratorForAgent(
       // disclosure locale; this is the fallback when the operator turned the
       // disclosure off (same rule as the turn-incomplete notice).
       ...(deps.aiDisclosure?.locale ? { locale: deps.aiDisclosure.locale } : {}),
-    });
+    }));
   }
 
   return {

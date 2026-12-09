@@ -3,11 +3,12 @@ import { strict as assert } from 'node:assert';
 import { PassThrough } from 'node:stream';
 
 import type { LlmProvider, LlmRequest, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
-import { NativeToolRegistry, Orchestrator, ToolReplayLedger } from '@idaria/orchestrator';
+import { NativeToolRegistry, ToolReplayLedger } from '@idaria/orchestrator';
 import type { ChatStreamEvent, ChatTurnInput } from '@idaria/channel-sdk';
 
-import { CliChatAgent } from '../packages/harness-orchestrator/src/cliChatAgent.js';
 import type { CliChatAgentDeps } from '../packages/harness-orchestrator/src/cliChatAgent.js';
+import { CliChatAgent } from './_helpers/kernelBuiltHoldersSrc.js';
+import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
 
 /**
  * #1578 — the first answer a user receives in a conversation carries the AI

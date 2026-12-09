@@ -6,7 +6,6 @@ import { PassThrough } from 'node:stream';
 import {
   CLI_BUILTIN_TOOL_DENYLIST,
   CLI_SPAWN_TIMEOUT_ENV_KEY,
-  CliChatAgent,
   StreamJsonParser,
   absentKernelCapabilities,
   composeCliSystemPrompt,

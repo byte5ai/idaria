@@ -29,9 +29,10 @@ import { InMemoryDirectoryResolveQuota, readDailyLimit } from '../src/directory/
 import type { DirectoryPerson, DirectorySyncState } from '../src/directory/directoryStore.js';
 import { addsDirectory, updateConfirmationReasons } from '../src/plugins/archetypeUpdateConfirmation.js';
 import { adaptManifestV1, type PluginCatalog, type PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
-import { createPluginContext, type CreatePluginContextOptions } from '../src/platform/pluginContext.js';
+import { type CreatePluginContextOptions } from '../src/platform/pluginContext.js';
 import { KERNEL_SERVICE_CALLER, ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { openAgentTurn } from './_helpers/kernelBootHandles.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 const TENANT = '11111111-2222-4333-8444-555555555555';
 const PLUGIN = '@acme/integration-expenses';

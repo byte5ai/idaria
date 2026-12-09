@@ -21,10 +21,12 @@ import {
 import { SYSTEM_SPEAKER, type NoticeAgentRef, type SystemNotice } from '@idaria/plugin-api';
 
 import { installRoutedSenders, type RoutedSender } from '../routing/routedSender.js';
+import type { KernelBuiltMarker } from '../kernelBuilt.js';
 import { buildSystemNotice } from './systemNotices.js';
 
 /** #2716 / ADR 0442 — the management layer's slot of the routed-sender opener, taken when this module loads. */
-const routedSenders = installRoutedSenders('management');
+/** ADR 0447 rule 3 — writes only for a management agent the kernel built. */
+const routedSendersFor = installRoutedSenders('management');
 
 export interface ManagementTurnContext {
   readonly channelType: string;
@@ -89,6 +91,8 @@ export function managementChatAgent(
   inner: ChatAgent | undefined,
   context: ManagementTurnContext,
   refusal?: SystemNotice,
+  /** ADR 0447 rule 2 — the kernel's marker; without it the agent is unmarked and states no routed sender (rule 4). */
+  markKernelBuilt?: KernelBuiltMarker,
 ): ChatAgent {
   const fallbackNotice = (): SystemNotice =>
     refusal ?? buildSystemNotice('no_agent', context.locale ? { locale: context.locale } : {});
@@ -104,7 +108,7 @@ export function managementChatAgent(
     const notice = await commandNotice(input.userMessage, context);
     if (notice) return systemNoticeAnswer(notice);
     return inner
-      ? routedSenders.run(sender, () => inner.chat(withLocale(input)))
+      ? routedSendersFor(agent).run(sender, () => inner.chat(withLocale(input)))
       : systemNoticeAnswer(fallbackNotice());
   };
   async function* chatStream(
@@ -120,15 +124,17 @@ export function managementChatAgent(
       yield systemNoticeDone(fallbackNotice());
       return;
     }
-    yield* routedSenders.runGenerator(sender, () => inner.chatStream(withLocale(input), observer));
+    yield* routedSendersFor(agent).runGenerator(sender, () => inner.chatStream(withLocale(input), observer));
   }
-  if (!inner) return { chat, chatStream };
-  return new Proxy(inner, {
-    get(target, prop, receiver) {
-      if (prop === 'chat') return chat;
-      if (prop === 'chatStream') return chatStream;
-      const value: unknown = Reflect.get(target, prop, receiver);
-      return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
-    },
-  });
+  const agent: ChatAgent = !inner
+    ? { chat, chatStream }
+    : new Proxy(inner, {
+        get(target, prop, receiver) {
+          if (prop === 'chat') return chat;
+          if (prop === 'chatStream') return chatStream;
+          const value: unknown = Reflect.get(target, prop, receiver);
+          return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+        },
+      });
+  return markKernelBuilt ? markKernelBuilt(agent) : agent;
 }

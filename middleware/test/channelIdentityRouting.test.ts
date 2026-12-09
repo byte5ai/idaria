@@ -39,7 +39,7 @@ import type {
   ConfigStore,
 } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import { OrchestratorRegistry } from '../packages/harness-orchestrator/src/registry/index.js';
-import { ChannelResolver } from '../packages/harness-orchestrator/src/routing/channelResolver.js';
+import { ChannelResolver } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /** The three ids from the field report, shortened. */
 const HR_ID = '3f50d98d-5349-49e1-a3fb-a8d61cb0329e';

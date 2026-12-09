@@ -28,8 +28,9 @@ import { RoutineRunsStore } from '../src/plugins/routines/routineRunsStore.js';
 import { RoutineStore } from '../src/plugins/routines/routineStore.js';
 import { createRoutineTriggerScheduler, type RoutineTriggerScheduler } from '../src/triggers/routineTriggers.js';
 import { DEFAULT_TRIGGER_LIMITS } from '../src/triggers/triggerPolicy.js';
-import { wireTriggers, type TriggerWiring } from '../src/triggers/wiring.js';
+import { type TriggerWiring } from '../src/triggers/wiring.js';
 import type { Trigger } from '../src/triggers/types.js';
+import { wireTriggers } from './_helpers/kernelBuiltFactories.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'routineTriggers',

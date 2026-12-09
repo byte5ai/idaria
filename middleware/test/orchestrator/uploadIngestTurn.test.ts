@@ -9,10 +9,9 @@ import { attachmentsInfoBlock, type ChatTurnInput } from '@idaria/channel-sdk';
 import type { LlmProvider, LlmRequest, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
 import {
   NativeToolRegistry,
-  Orchestrator,
   UPLOADS_WITHHELD_INSTRUCTION,
-  wrapChatAgentWithUploadIngest,
 } from '@idaria/orchestrator';
+import { Orchestrator, wrapChatAgentWithUploadIngest } from '../_helpers/kernelBuiltHolders.js';
 
 function response(text: string): LlmResponse {
   return {

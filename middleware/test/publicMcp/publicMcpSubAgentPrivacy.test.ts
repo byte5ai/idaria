@@ -11,7 +11,6 @@ import {
   LocalSubAgent,
   NativeToolRegistry,
   uploadsWithheldFromModel,
-  wrapChatAgentWithUploadIngest,
 } from '@idaria/orchestrator';
 import type { ChatAgent } from '@idaria/channel-sdk';
 import type { DomainTool, OrchestratorRegistry } from '@idaria/orchestrator';
@@ -26,6 +25,7 @@ import {
   type Harness,
   type HarnessOptions,
 } from './harness.js';
+import { wrapChatAgentWithUploadIngest } from '../_helpers/kernelBuiltHolders.js';
 
 /**
  * The public MCP endpoint and a domain tool's sub-agent.

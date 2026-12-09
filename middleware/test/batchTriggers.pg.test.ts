@@ -20,7 +20,8 @@ import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator
 import { currentExecutionContext, recordUsage, type ModelExecutionContext } from '../packages/harness-usage-telemetry/src/index.js';
 import { batchContextId, createBatchTriggerSync, KernelBatchJobRegistry } from '../src/triggers/batchJobs.js';
 import { DEFAULT_TRIGGER_LIMITS, parseActions } from '../src/triggers/triggerPolicy.js';
-import { wireTriggers, type TriggerWiring } from '../src/triggers/wiring.js';
+import { type TriggerWiring } from '../src/triggers/wiring.js';
+import { wireTriggers } from './_helpers/kernelBuiltFactories.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'batchTriggers',

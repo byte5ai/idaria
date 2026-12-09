@@ -52,10 +52,11 @@ export type SeededDiscretionRunner = <T>(seed: SeededTurnDiscretion, work: () =>
  * `triggers` when their module loads; `kernel` is the kernel's boot slot. A
  * second take throws. Not in the package index.
  */
-export const installSeededDiscretion = consumerHandles<'kernel' | 'triggers', SeededDiscretionRunner>(
+export const installSeededDiscretion = consumerHandles<'kernel' | 'triggers', SeededDiscretionRunner, 'triggers'>(
   'seeded discretion',
   ['kernel', 'triggers'],
   (seed, work) => storage.run(seed, work),
+  { triggers: 'trigger executors' },
 );
 
 /** The seed for `agentSlug`'s turn, or undefined. */

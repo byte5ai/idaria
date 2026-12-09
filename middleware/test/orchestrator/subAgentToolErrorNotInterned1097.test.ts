@@ -31,10 +31,10 @@ import type { PrivacyToolErrorRequest } from '@idaria/plugin-api';
 import type { PrivacyTurnHandle } from '../../packages/harness-orchestrator/src/privacyHandle.js';
 import { LocalSubAgent } from '../../packages/harness-orchestrator/src/localSubAgent.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import { createDomainTool } from '../../packages/harness-orchestrator/src/tools/domainQueryTool.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
 import { createPrivacyGuardService } from '../../packages/harness-plugin-privacy-guard/src/index.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const EMAIL = 'erika.mustermann@example.com';
 const THROWN_PII = `Fault: Invalid field 'x' on record {"email":"${EMAIL}"}`;

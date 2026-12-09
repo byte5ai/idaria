@@ -19,7 +19,6 @@ import {
   SECURITY_QUARANTINE_NOTICE,
 } from '../packages/harness-orchestrator/src/orchestrator.js';
 import { mergePrivacyReceipts } from '../packages/harness-orchestrator/src/requestReceipts.js';
-import { VerifierService } from '../packages/harness-orchestrator/src/verifierService.js';
 import {
   APPROVED,
   BLOCKED,
@@ -28,6 +27,7 @@ import {
   stubOrchestrator,
   verdicts,
 } from './_helpers/verifierEgressStub.js';
+import { VerifierService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 async function collect(
   gen: AsyncGenerator<ChatStreamEvent>,

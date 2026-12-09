@@ -28,7 +28,6 @@ import {
   type McpInputReplayer,
 } from '../../packages/harness-orchestrator/src/mcp/pendingMcpInput.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import type { FindFreeSlotsTool } from '../../packages/harness-orchestrator/src/tools/findFreeSlotsTool.js';
 import type { TurnHookRunner } from '../../packages/harness-orchestrator/src/turnHooks.js';
 import {
@@ -38,6 +37,7 @@ import {
   text,
   type ScriptedModel,
 } from '../_helpers/replayTurnFixture.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const SESSION = 'sess-prelude';
 const USER = 'user-prelude';

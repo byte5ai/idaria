@@ -11,7 +11,6 @@ import { afterEach, describe, it } from 'node:test';
 import type { Plugin } from '../../src/api/admin-v1.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../../src/plugins/manifestLoader.js';
 import { ServiceRegistry } from '../../src/platform/serviceRegistry.js';
-import { createPluginContext } from '../../src/platform/pluginContext.js';
 import { readOnlyTurnContext } from '../../src/platform/readOnlyTurnContext.js';
 import { provideTurnContextService } from '../../src/platform/turnContextService.js';
 import {
@@ -21,6 +20,7 @@ import { turnContext } from '../../packages/harness-orchestrator/src/turnContext
 import { createDiscretionTurnState } from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
 import type { CallAudience } from '../../packages/harness-orchestrator/src/callAudience.js';
 import { runWithCallAudience, runWithDispatchCaller, setToolAccessAuthority } from '../_helpers/kernelBootHandlesSrc.js';
+import { createPluginContext } from '../_helpers/kernelBuiltFactories.js';
 
 type CtxOpts = Parameters<typeof createPluginContext>[0];
 

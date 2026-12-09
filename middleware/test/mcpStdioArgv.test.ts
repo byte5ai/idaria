@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { McpManager, type McpServerRow } from '@idaria/orchestrator';
+import { type McpServerRow } from '@idaria/orchestrator';
 
 import {
   mcpRowToConfig,
@@ -13,6 +13,7 @@ import {
   unfilledMcpPlaceholders,
   pluginMcpConfig,
 } from '../src/agents/subAgentToolHydration.js';
+import { McpManager } from './_helpers/kernelBuiltHolders.js';
 
 /**
  * #2531 — a stdio command line is split into arguments BEFORE config values

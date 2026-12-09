@@ -12,9 +12,10 @@ import { describe, it } from 'node:test';
 
 import type { LlmProvider, LlmRequest, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
 import { createProviderHealth } from '@idaria/llm-provider';
-import { buildSystemNotice, NativeToolRegistry, Orchestrator } from '@idaria/orchestrator';
+import { buildSystemNotice, NativeToolRegistry } from '@idaria/orchestrator';
 import type { TurnReceiptRecordInput } from '@idaria/plugin-api';
 import { InMemoryMemoryStore, MemoryToolHandler } from '@idaria/memory';
+import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
 
 const CAPS = {
   tools: true,

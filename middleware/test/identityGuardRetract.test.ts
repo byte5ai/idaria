@@ -14,8 +14,8 @@ import type { AgentSpeaker } from '@idaria/plugin-api';
 
 import type { GuardDirectoryEntry } from '../packages/harness-orchestrator/src/identityGuard/deterministic.js';
 import { IdentityGuard, type IdentityJudge } from '../packages/harness-orchestrator/src/identityGuard/guard.js';
-import { withIdentityGuard } from '../packages/harness-orchestrator/src/identityGuard/guardedChatAgent.js';
 import { AgentAnswerEmitter } from '../packages/harness-orchestrator/src/management/answerEmitter.js';
+import { withIdentityGuard } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const mira: AgentSpeaker = { kind: 'agent', agentId: 'id-mira', slug: 'mira', displayName: 'Mira' };
 const directory: GuardDirectoryEntry[] = [{ agentId: 'id-mira', slug: 'mira', displayName: 'Mira' }];

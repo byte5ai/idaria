@@ -5,12 +5,12 @@ import { Router } from 'express';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { newTestRouteRegistry } from './_helpers/routeRegistry.js';
 import { UiRouteCatalog } from '../src/platform/uiRouteCatalog.js';
-import { createPluginContext } from '../src/platform/pluginContext.js';
 import type { CreatePluginContextOptions } from '../src/platform/pluginContext.js';
 import {
   ToolPluginRuntime,
   type ToolPluginRuntimeDeps,
 } from '../src/plugins/toolPluginRuntime.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 /**
  * Regression (B2): deactivating a plugin must take the services it provided

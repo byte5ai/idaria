@@ -40,7 +40,6 @@ import {
   type ArchetypeDatabase,
 } from '../src/platform/archetypeDatabase.js';
 import {
-  createPluginContext,
   type CreatePluginContextOptions,
 } from '../src/platform/pluginContext.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
@@ -48,6 +47,7 @@ import {
   ToolPluginRuntime,
   type ToolPluginRuntimeDeps,
 } from '../src/plugins/toolPluginRuntime.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'archetypeDatabase',

@@ -13,7 +13,7 @@ import { describe, it } from 'node:test';
 import type { ChatTurnInput } from '@idaria/channel-sdk';
 import type { LlmProvider, LlmRequest, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
 import type { MemoryToolHandler } from '@idaria/memory';
-import { NativeToolRegistry, Orchestrator } from '@idaria/orchestrator';
+import { NativeToolRegistry } from '@idaria/orchestrator';
 
 import {
   EMPTY_MEMORY_INDEX,
@@ -21,6 +21,7 @@ import {
   memoryIndexHint,
   prefetchMemoryIndex,
 } from '../../packages/harness-orchestrator/src/memoryIndexPrefetch.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const LISTING =
   "Here're the files and directories up to 2 levels deep in /memories, excluding hidden items and node_modules:\n" +

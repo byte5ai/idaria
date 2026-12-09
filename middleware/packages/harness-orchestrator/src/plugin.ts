@@ -1291,7 +1291,15 @@ export async function activate(
   // builds the single "default" Agent; the multi-orchestrator registry
   // (US4) calls the same factory once per configured Agent against the
   // same `deps`.
+  // ADR 0447 rule 2 — the kernel's marker, through a bundled-only kernel
+  // service (ADR 0444): the holders this runtime builds are the kernel's.
+  // Without it every agent is built unmarked and refuses to run a turn.
+  const markKernelBuilt = ctx.services.get<KernelBuiltMarker>(KERNEL_BUILT_MARK_SERVICE);
+  if (markKernelBuilt === undefined) {
+    ctx.log('[harness-orchestrator] kernelBuiltMark not published: agents built here run no turn (ADR 0447)');
+  }
   const orchestratorDeps: OrchestratorDeps = {
+    ...(markKernelBuilt ? { markKernelBuilt } : {}),
     // ADR-0300 / #2324 — published by the kernel inside its database block,
     // after this plugin activated: resolved per turn.
     identityDirectory: () => ctx.services.getOptional<TurnIdentityDirectory>(TURN_IDENTITY_DIRECTORY_SERVICE),
@@ -1555,6 +1563,7 @@ export async function activate(
       const routedRegistry = registry;
       const resolver = new ChannelResolver({
         registry,
+        ...(markKernelBuilt ? { markKernelBuilt } : {}),
         selection: new KernelAgentSelectionService({ registry: routedRegistry, tables: store.routing }),
         log: (msg, fields) =>
           ctx.log(

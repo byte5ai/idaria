@@ -23,7 +23,6 @@ import {
   withAnswerDetailsRecall,
 } from '../packages/harness-orchestrator/src/answerDetailsRecall.js';
 import { IdentityGuard } from '../packages/harness-orchestrator/src/identityGuard/guard.js';
-import { withIdentityGuard } from '../packages/harness-orchestrator/src/identityGuard/guardedChatAgent.js';
 import { AgentAnswerEmitter, TemplateRegistry } from '../packages/harness-orchestrator/src/management/answerEmitter.js';
 import { ConductorBuilderAgent } from '../src/conductor/builderAgent.js';
 import { AgentStepIncompleteError, RealStepEffects } from '../src/conductor/realStepEffects.js';
@@ -37,13 +36,14 @@ import type { ConsultationGrant } from '../src/consultation/consultationStore.js
 import { classifyTurnError } from '../src/platform/lastTurnOutcome.js';
 import { publishRoutineAnswer } from '../src/plugins/routines/routineRunner.js';
 import { createDataActionRunner } from '../src/triggers/dataActions.js';
-import { createKernelExecutors } from '../src/triggers/kernelExecutors.js';
 import type { TriggerStore } from '../src/triggers/triggerStore.js';
 import type { Trigger } from '../src/triggers/types.js';
 import { webPersonaDelivery } from './_helpers/contributionDelivery.js';
 import { createVerifierHarness } from './_helpers/verifierServiceHarness.js';
 import { approved } from './_helpers/verifierVerdictFixtures.js';
 import { runAsConsultation } from './_helpers/kernelBootHandles.js';
+import { withIdentityGuard } from './_helpers/kernelBuiltHoldersSrc.js';
+import { createKernelExecutors } from './_helpers/kernelBuiltFactories.js';
 
 const NOTICE = 'Dieser Turn wurde nicht abgeschlossen. Diese Aktionen waren bereits ausgeführt und sind wirksam: tool_a.';
 const DEGRADED: SemanticAnswer = {

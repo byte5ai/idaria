@@ -179,11 +179,12 @@ export interface AnswerRecordGateRunners {
  * takes `guard` when its module loads; `kernel` is the kernel's, closed at
  * boot. Not in the package index.
  */
-export const installAnswerRecordGates = consumerHandles<'guard' | 'kernel', AnswerRecordGateRunners>(
+export const installAnswerRecordGates = consumerHandles<'guard' | 'kernel', AnswerRecordGateRunners, 'guard'>(
   'answer record gate',
   ['guard', 'kernel'],
   {
     run: (gate, fn) => storage.run(gate, fn),
     runGenerator: <T>(gate: AnswerRecordGate, make: () => AsyncIterable<T>) => runGeneratorInStore(storage, gate, make),
   },
+  { guard: 'identity guard' },
 );
