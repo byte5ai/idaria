@@ -1,9 +1,18 @@
 name: auto-release
 
-# Tag-only automated releases. On each merge to `main`, inspect conventional
-# commits since the last tag; if there's a feat/fix, create the next semver
-# tag + a GitHub Release with a categorized changelog (Added/Changed/Fixed,
-# generated from commit subjects by .github/scripts/generate-changelog.mjs).
+# Tag-only releases, cut by hand (ADR 0449). A code owner runs this workflow
+# on `main` (`gh workflow run auto-release.yml --ref main`); it inspects the
+# conventional commits since the last tag and, if there's a feat/fix, creates
+# the next semver tag + a GitHub Release with a categorized changelog
+# (Added/Changed/Fixed, generated from commit subjects by
+# .github/scripts/generate-changelog.mjs). Merging into `main` releases
+# nothing. Until 2026-12-09 every push to `main` ran this (ADR 0158).
+#
+# WHO MAY RUN IT. GitHub lets anyone with write access dispatch a workflow,
+# so the `release` job checks for itself: the ref must be `main` and the
+# actor must be listed in .github/CODEOWNERS. Everyone else gets a red run
+# and no tag. The file name stays `auto-release.yml` because npm's trusted
+# publishers for the SDK packages are bound to it (ADR 0405).
 #
 # PUBLISHED WHEN ITS IMAGES ARE IN THE REGISTRY (ADR 0372). The release is
 # created as a DRAFT; `publish-release` publishes it as soon as `publish-images`
@@ -57,8 +66,7 @@ name: auto-release
 # (bump them in a normal PR when you want them to match a release).
 
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -78,7 +86,7 @@ permissions:
 # the highest published release, and `desktop-apps.yml` gives the latest flag
 # to the highest release that carries the macOS feed.
 #
-# GitHub keeps one pending job per group: a third push while one `release` job
+# GitHub keeps one pending job per group: a third run while one `release` job
 # runs and one waits cancels the waiting one. Nothing is lost, the surviving
 # job reads every commit since the last tag.
 
@@ -94,6 +102,27 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      # ADR 0449: releases come from `main`, cut by a code owner. Checked
+      # before anything is computed, so a refused run leaves no tag behind.
+      - name: Only a code owner releases, only from main
+        env:
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Releases are cut from main only; this run is on $GITHUB_REF."
+            exit 1
+          fi
+          # Owners are @login tokens on non-comment lines; logins are
+          # case-insensitive on GitHub. Matched from a variable, not a pipe
+          # into `grep -q` (see the EPIPE note in the next step).
+          owners=$(grep -v '^[[:space:]]*#' .github/CODEOWNERS | tr -s '[:space:]' '\n')
+          if ! grep -qixF "@${ACTOR}" <<< "$owners"; then
+            echo "::error::$ACTOR is not listed in .github/CODEOWNERS; only a code owner may cut a release."
+            exit 1
+          fi
+          echo "$ACTOR is a code owner; releasing from main."
 
       - uses: actions/setup-node@v7
         with:
