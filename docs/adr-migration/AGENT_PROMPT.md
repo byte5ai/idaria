@@ -7,7 +7,7 @@ the agent resumes from `PROGRESS.md` and `ledger.tsv`.
 Settings (edit before pasting):
 
 - `STOP_AFTER_CLASSIFICATION`: `no` (set `yes` to review the DECISION list before anything moves)
-- `PR`: the number of the draft PR for `docs/adr-split-migration`
+- `PR`: #2754 (the draft PR for `docs/adr-split-migration`)
 
 ---
 
@@ -15,7 +15,7 @@ You are carrying out the ADR split migration in `byte5ai/idaria`. It is a long, 
 that runs over many hours and possibly several sessions. Work autonomously; do not wait for
 confirmation between steps.
 
-Settings: STOP_AFTER_CLASSIFICATION = no. PR = #<number>.
+Settings: STOP_AFTER_CLASSIFICATION = no. PR = #2754.
 
 **Read first, in this order:**
 
@@ -66,6 +66,6 @@ start with phase 1.
 **Stop and report** (top of `PROGRESS.md`, then push) only in the cases under "When to stop" in
 the plan.
 
-**When phase 6 is done:** update the description of PR #<number> over REST with the summary from
+**When phase 6 is done:** update the description of PR #2754 over REST with the summary from
 `REPORT.md` (class totals, live ADR count, words before and after, drift count, open
 questions). Leave the PR as a draft and ADR-0451 as `Proposed`: the owner reviews and accepts.
