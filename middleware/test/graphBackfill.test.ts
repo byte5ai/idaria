@@ -278,8 +278,9 @@ describe('backfillGraph keeps restored turns out of recall (#2724)', () => {
 });
 
 // #2724 — the backfill's viewer-less read (allow-listed in
-// eslint/viewerlessGraphReads.mjs) may read turn ids only. Every other field
-// of a stored turn throws here.
+// eslint/viewerlessGraphReads.mjs) may read session scopes and turn ids only.
+// Every other field of a session summary, session view or stored turn throws
+// here.
 describe('backfillGraph reads stored turns by id only (#2724)', () => {
   it('touches no field of a stored turn but its id', async () => {
     const store = new InMemoryMemoryStore();
@@ -306,13 +307,21 @@ describe('backfillGraph reads stored turns by id only (#2724)', () => {
           return async (scope: string) => {
             const view = await target.getSession(scope);
             if (!view) return view;
-            return {
-              ...view,
-              turns: view.turns.map((t) =>
-                idsOnly({ turn: idsOnly(t.turn, 'turn', new Set(['id'])) }, 'entry', new Set(['turn'])),
-              ),
-            };
+            return idsOnly(
+              {
+                turns: view.turns.map((t) =>
+                  idsOnly({ turn: idsOnly(t.turn, 'turn', new Set(['id'])) }, 'entry', new Set(['turn'])),
+                ),
+              } as typeof view,
+              'session',
+              // `then`: the async return probes it for a thenable.
+              new Set(['turns', 'then']),
+            );
           };
+        }
+        if (key === 'listSessions') {
+          return async () =>
+            (await target.listSessions()).map((summary) => idsOnly(summary, 'summary', new Set(['scope'])));
         }
         const member = Reflect.get(target, key, receiver) as unknown;
         return typeof member === 'function' ? (member as (...a: unknown[]) => unknown).bind(target) : member;

@@ -8,5 +8,7 @@ restored turn has no known origin. Tail-only (the existing `TurnIngest.tailOnly`
 0428) keeps it out of every turn search, the graph walk, `query_knowledge_graph`, promotion and
 embedding. The turn stays in the record under the transcript's bare scope, which no live agent
 reads as its context tail, so purge and the memory view still reach it. A turn the graph already
-holds is still left as stored (#2692). The backfill's read of stored turns is pinned to turn ids
-by a test.
+holds is still left as stored (#2692). The same applies to the offline rebuild
+`scripts/backfill-from-memory-dir.ts`: it restores continuity, not recall material. The boot run
+no longer declares the `embeddings` effect. The backfill's read of stored turns is pinned to
+session scopes and turn ids by a test.

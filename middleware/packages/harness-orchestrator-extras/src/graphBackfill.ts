@@ -124,10 +124,10 @@ function turnKey(conversation: string, time: string): string {
  * ingest wrote. Accepted cost: the Neon `getSession` marks the turns it reads
  * as accessed (decay), once per opt-in backfill boot.
  *
- * Viewer-less read (allow-listed in `eslint/viewerlessGraphReads.mjs`): it
- * reads `turn.id` and nothing else, and no content leaves this function, only
- * the keys. `test/graphBackfill.test.ts` pins that. Keep it ids-only; a read
- * of any other field needs a viewer.
+ * Viewer-less read (allow-listed in `eslint/viewerlessGraphReads.mjs`): of
+ * each session it reads `scope` and `turns`, of each turn only `turn.id`; no
+ * content leaves this function, only the keys. `test/graphBackfill.test.ts`
+ * pins that. Keep it ids-only; a read of any other field needs a viewer.
  */
 async function storedTurnKeys(graph: KnowledgeGraph): Promise<Set<string>> {
   const keys = new Set<string>();

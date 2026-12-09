@@ -3996,11 +3996,12 @@ async function main(): Promise<void> {
   // 2026-05-26: Default-OFF — the 500+ turn replay was the dominant boot
   // delay (~10 min on prod), and the data it produces is already
   // persistent in KG from the original turn ingestion. Set
-  // BACKFILL_AT_STARTUP=1 to re-enable for one-off corpus-import boots.
+  // BACKFILL_AT_STARTUP=1 to restore turns missing from the graph as
+  // conversation continuity (tail-only, no recall, #2724).
   if (process.env['BACKFILL_AT_STARTUP'] === '1') {
     try {
-      // Spec 2042 §5.10 — the replay embeds every turn it ingests: one
-      // maintenance run (embed only), started by the boot.
+      // Spec 2042 §5.10 — one maintenance run started by the boot. Restored
+      // turns are tail-only (#2724), so the replay schedules no embedding.
       const backfill = await modelWork.run(GRAPH_BACKFILL, 'system:boot', () =>
         backfillGraph(memoryStore, knowledgeGraph),
       );
