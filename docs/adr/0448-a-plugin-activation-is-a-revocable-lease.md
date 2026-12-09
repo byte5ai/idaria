@@ -64,16 +64,24 @@ touching what a retry under the same id registered.
   kernel services use for a channel plugin (`holdsChannelType`), claims only for a plugin
   whose activation runs or is active, and the await facade (`conductorAwaitResolver@2`)
   answers for a channel plugin only while it holds a live lease. The lease refuses
-  registrations only: reads (`ctx.services.get`, `ctx.config`, …) and actions
+  registrations and their dispose handles only: reads (`ctx.services.get`, `ctx.config`, …) and actions
   (`ctx.events.emit`, `ctx.notifications.send`, `ctx.http`, `ctx.llm`, memory and graph
   writes, `ctx.tools.invoke`) are not refused.
+- **Dispose handles belong to the activation too.** The handle a registering `ctx` call
+  returned is a no-op once the lease is revoked: the runtime has released everything by
+  plugin id by then, and a late dispose must not take the name a retry registered again.
+  The tool registry and the job scheduler also remove only the entry a handle was issued
+  for, as the other registries already did.
 - **When a lease is revoked.** On a failed activation before its rollback, on a timeout,
-  and on a deactivation after the plugin's `close()` returned (so `close()` can still use
+  and on a deactivation after the plugin's `close()` returned or ran out of time (so `close()` can still use
   its context to tear down). After that, the runtime releases by plugin id once more,
   which takes what `close()` forgot or registered while closing.
 - **Time bounds.** A tool plugin's `activate()` keeps 10 s (ADR-0046). A channel's
   `activate()` gets 30 s (`CHANNEL_ACTIVATE_TIMEOUT_MS`), because a channel connects to its
   platform while it activates. A timeout is a failed activation with the same rollback.
+  `close()` has 5 s in both runtimes (`CLOSE_TIMEOUT_MS`), and so has closing a plugin's own
+  database pool, which waits for clients the plugin still holds. A timeout there is logged
+  and the deactivation goes on, because every later call for the id waits for it.
 - **A late handle.** A handle a timed-out activation returns later is closed only when no
   newer activation of the same plugin runs or is active (no live lease); otherwise it is
   left open and logged. A late failure is logged. Neither is swallowed.
@@ -81,12 +89,23 @@ touching what a retry under the same id registered.
   one, and a second `deactivate()` joins the running one, in both runtimes. `deactivate()`
   waits for a running activation to settle and then takes down what came up; `activate()`
   waits for a running deactivation and then starts. A deactivation revokes the lease it
-  found, never a newer one. So a hot swap, an uninstall or two overlapping reactivations
-  end in one state. The plugin's own steps are time-bounded (`activate()`, and in the tool
-  runtime each `selfExtend.apply`); the kernel's own steps of an activation (migrations,
-  registry writes) are not, so a hanging database call holds a waiting `deactivate()`.
+  found, never a newer one. So a hot swap during an activation, or two overlapping
+  restarts, leave one running instance. The plugin's own steps are time-bounded
+  (`activate()`, `close()`, and in the tool runtime each `selfExtend.apply`); the kernel's
+  own steps (migrations, registry writes, the runtime's activation hooks) are not, so a
+  hanging database call holds the calls that wait for it.
   The install paths call `deactivate()` without asking `isActive()` first, which reads
   `false` during an activation.
+- **An uninstall wins over a restart.** A restart is two calls, `deactivate()` and then
+  `activate()`, and the runtime cannot tell its second call from a new install. The install
+  service can: from the start of an uninstall until the registry entry is gone it marks the
+  plugin, and both runtimes ask `mayActivate` right before an activation starts. It is
+  `false` for a marked plugin and for one that is not installed; the call is refused with
+  `ActivationNotAllowedError` (`code: 'activation_not_allowed'`). An activation that already
+  runs is taken down by the uninstall's own `deactivate()`. A failed uninstall lifts the
+  mark; a second uninstall of the id joins the first. A `deactivate()` that is no uninstall
+  (a provider switch) has no such precedence: when it overlaps a restart, the restart's
+  `activate()` comes last and the plugin is up.
 - **Release steps.** Every release step (rollback and deactivation) runs in its own `try`
   and is logged by name when it fails, so one failing step does not skip the others.
   Notification handlers carry the registering plugin's id and are released by it.
@@ -107,10 +126,18 @@ touching what a retry under the same id registered.
   services are bound to the plugin id (ADR-0446), not to the activation: a service the
   activation resolved before the lease was revoked, or resolves afterwards through
   `ctx.services.get`, still acts as the plugin. That includes kernel services that keep a
-  registration of their own (renewers, deleters, batch jobs, message listeners). The
+  registration of their own (renewers, deleters, batch jobs, message listeners, channel
+  directory entries), also when the ended activation removes one. The
   channel-type checks (`claimChannelType`, the await facade) fail closed only while no
   activation of the plugin runs or is active. Binding services to an activation needs the
   lease in `ServiceCaller`, a plugin-api change; that is a follow-up.
+- 🔴 **Bad (accepted residual risk):** a `selfExtend.apply` that runs out of time is logged
+  as failed, but the plugin's activation is still live, so its context is too. What that
+  apply registers later takes effect, as the plugin's own and for an extension an operator
+  approved, and goes with the plugin's next deactivation. Its late dispose handle is not
+  kept.
+- 🔴 **Bad:** A `close()` that runs out of time may still be running when the next
+  activation starts, and can meet it on external state both use.
 - 🔴 **Bad:** A handle left open because a newer activation holds the plugin keeps
   whatever it holds outside the kernel (timers, sockets, a polling loop that competes with
   the successor for the same updates) until the process ends. Closing it could break the
@@ -147,7 +174,8 @@ touching what a retry under the same id registered.
   reverted there for the reason above).
 - Code: `middleware/src/plugins/activationLease.ts`, `middleware/src/plugins/toolPluginRuntime.ts`,
   `middleware/src/channels/channelRegistry.ts`, `middleware/src/channels/scopedCoreApi.ts`,
-  `middleware/src/platform/pluginContext.ts`, `middleware/src/platform/notificationRouter.ts`.
+  `middleware/src/platform/pluginContext.ts`, `middleware/src/platform/notificationRouter.ts`,
+  `middleware/src/plugins/installService.ts` (`mayActivate`).
 - Tests: `middleware/test/channelActivationLease.test.ts`,
   `middleware/test/toolPluginRuntimeActivationLease.test.ts`.
 - Related: [ADR-0046](0046-activation-soft-fail-circuit-breaker-and-typed-result.md),

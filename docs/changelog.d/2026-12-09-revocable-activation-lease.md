@@ -10,7 +10,11 @@ plugin runs or is active; late failures are logged. With that in place, a channe
 `activate()` has a time bound of 30 s (tool plugins keep 10 s), so a hanging channel no
 longer blocks its later activations until restart. A second activation of a tool plugin
 joins a running one, as channels already did; `deactivate()` waits for a running
-activation and `activate()` for a running deactivation, so a hot swap, an uninstall or two
-overlapping reactivations end in one state.
+activation and `activate()` for a running deactivation, so a hot swap during an activation
+or two overlapping restarts leave one running instance. An uninstall wins over a restart
+that overlaps it: while it runs, and once the plugin is gone, no activation starts
+(`ActivationNotAllowedError`). A channel's `close()` and closing a plugin's database pool
+have 5 s, as a tool plugin's `close()` had, so a hanging one does not block the plugin id.
+A dispose handle of an ended activation is a no-op and leaves the retry's tools and jobs.
 Notification handlers carry their plugin and go with the rest of its contributions, and
 every release step runs on its own so one failing step does not skip the others.
