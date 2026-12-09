@@ -6,11 +6,14 @@ import {
   createDiscretionTurnState,
   exportWorkflowStepLabels,
   isWorkflowStepRunOf,
-  runAsWorkflowStep,
   workflowStepFor,
   type LabelSet,
   type WorkflowStepTurnScope,
 } from '@idaria/orchestrator';
+
+import { workflowStepTurns } from './_helpers/conductorActions.js';
+
+const runAsWorkflowStep = workflowStepTurns.run;
 
 // ADR 0438 §3 — only the turn a conductor agent step started answers into the
 // run (and skips the people check at its end). Another turn of the same agent
@@ -62,5 +65,16 @@ describe('workflow step turn — claimed states only (ADR 0438)', () => {
       await exportWorkflowStepLabels('belegbert', createDiscretionTurnState({ initial: { labels: [{ kind: 'classification', class: 'salary' }] } }));
     });
     assert.deepEqual(scope.result.labels?.labels.map((l) => l.kind).sort(), ['classification', 'source']);
+  });
+});
+
+describe('workflow step turn — one boot handle (ADR 0442)', () => {
+  it('a second install throws and the package index exports no opener', async () => {
+    const mod = await import('@idaria/orchestrator/dist/discretion/workflowStepTurn.js');
+    assert.throws(() => mod.installWorkflowStepTurns(), /already installed/);
+    assert.equal('runAsWorkflowStep' in mod, false);
+    const index = await import('@idaria/orchestrator');
+    assert.equal('installWorkflowStepTurns' in index, false);
+    assert.equal('runAsWorkflowStep' in index, false);
   });
 });

@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { Express, RequestHandler } from 'express';
 import type { Pool } from 'pg';
 import type { OrchestratorRegistry } from '@idaria/orchestrator';
-import type { ConductorActionOpener } from './actionScope.js';
+import type { ConductorActionOpener, WorkflowStepTurnOpener } from './actionScope.js';
 import {
   addressedAgentForEvent,
   speakingIdentityFor,
@@ -277,6 +277,8 @@ export async function wireConductor(deps: {
   declaringPluginOf?: (toolId: string) => string | undefined;
   /** #2663 — the kernel's handle on the Conductor action scope (taken once at boot). */
   conductorActions?: ConductorActionOpener;
+  /** ADR 0442 — the kernel's handle on the workflow-step turn scope (taken once at boot). */
+  workflowStepTurns?: WorkflowStepTurnOpener;
   /** ADR 0417 — the `output_schema` an action's capability declares, if any. */
   actionOutputSchema?: (toolId: string) => string | undefined;
   /** lists registered deterministic-action / tool ids (incl. `mcp:<serverId>:<tool>`) for the
@@ -570,6 +572,7 @@ export async function wireConductor(deps: {
       ...(deps.conversationReaders ? { conversationReaders: deps.conversationReaders } : {}),
       ...(deps.declaringPluginOf ? { declaringPluginOf: deps.declaringPluginOf } : {}),
       ...(deps.conductorActions ? { conductorActions: deps.conductorActions } : {}),
+      ...(deps.workflowStepTurns ? { workflowStepTurns: deps.workflowStepTurns } : {}),
       ...(deps.actionOutputSchema ? { actionOutputSchema: deps.actionOutputSchema } : {}),
       discretion: runDiscretion,
       ...(runDiscretionDeps.conversationLabelReaders

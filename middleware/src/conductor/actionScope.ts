@@ -16,3 +16,9 @@ export {
   type ConductorActionOpener,
   type ConductorActionScope,
 } from '@idaria/orchestrator/dist/conductorActionScope.js';
+// ADR 0438 / ADR 0442 — the workflow-step turn scope opens the same way: one
+// handle at boot, passed to the run executor (`RealStepEffectsDeps.workflowStepTurns`).
+export {
+  installWorkflowStepTurns,
+  type WorkflowStepTurnOpener,
+} from '@idaria/orchestrator/dist/discretion/workflowStepTurn.js';

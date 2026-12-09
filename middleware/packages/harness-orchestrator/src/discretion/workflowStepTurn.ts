@@ -2,7 +2,7 @@
  * ADR 0438 — the turn of a conductor agent step.
  *
  * A run carries one label set (ADR 0019). The kernel runs an agent step's
- * ordinary `ChatAgent.chat()` inside {@link runAsWorkflowStep}; the step
+ * ordinary `ChatAgent.chat()` inside the workflow-step scope; the step
  * agent's orchestrator reads the scope when it builds the turn's discretion
  * state and when the turn ends:
  *
@@ -16,9 +16,12 @@
  *    labels included) is handed back in `result.labels` for the step row.
  *
  * The arrangement a consultation run has (`consultationScope.ts`). A
- * process-wide store: this package can be loaded twice, and a scope entered
- * through one copy must be visible to the other. Only the kernel's step
- * effect enters it; no plugin-facing service exposes it.
+ * module-private store (ADR 0442): a second copy of this package sees no scope
+ * and fails closed. The scope opens only through the handle the kernel takes
+ * once at boot ({@link installWorkflowStepTurns}, src/index.ts) and hands to
+ * the run executor; the package index does not export the installer. A control
+ * under ADR 0411, not isolation: in-process code can still import the module
+ * by path before the kernel installs, and then the kernel's boot fails.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -42,9 +45,24 @@ export interface WorkflowStepTurnResult {
 
 const workflowStepTurns = new AsyncLocalStorage<WorkflowStepTurnScope>();
 
-/** Kernel-only: the conductor's agent step effect is the single caller. */
-export function runAsWorkflowStep<T>(scope: WorkflowStepTurnScope, fn: () => T): T {
-  return workflowStepTurns.run(scope, fn);
+/** The one opener of the workflow-step scope; the conductor's agent step effect holds it. */
+export interface WorkflowStepTurnOpener {
+  /** Run `fn` as the turn of the conductor agent step `scope` describes. */
+  run<T>(scope: WorkflowStepTurnScope, fn: () => T): T;
+}
+
+let installed = false;
+
+/**
+ * Take the opener. Once per process: a second call throws, so code that
+ * installs before the kernel makes the kernel's boot fail instead of sharing it.
+ */
+export function installWorkflowStepTurns(): WorkflowStepTurnOpener {
+  if (installed) throw new Error('the workflow-step turn scope is already installed');
+  installed = true;
+  return Object.freeze({
+    run: <T>(scope: WorkflowStepTurnScope, fn: () => T): T => workflowStepTurns.run(scope, fn),
+  });
 }
 
 /** The scope of `agentSlug`'s turn, or undefined. */

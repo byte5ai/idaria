@@ -9612,9 +9612,10 @@ column value (`NULL`, started before the migration) keeps the rules of ADR-0435.
 - **Fail closed.** Missing dependencies (no discretion port, no grant lookup, no field-right
   sources) refuse instead of allowing; a stored set that does not parse, or one above 256 labels,
   reads as unreadable.
-- **Residual risk.** `runAsWorkflowStep` is exported by the kernel package `@idaria/orchestrator`;
-  in-process code that imports it could mark a turn as a workflow step (plugins run in the
-  kernel's process, ADR-0411). Until the switch is set to `enforce`, an agent step runs even when its run
+- **Residual risk.** The workflow-step scope opens only through the handle the kernel takes
+  once at boot (`installWorkflowStepTurns`, ADR-0442); the package index does not export it.
+  In-process code that imports the module by path before the kernel could take it, and the
+  kernel's boot then fails (plugins run in the kernel's process, ADR-0411). Until the switch is set to `enforce`, an agent step runs even when its run
   holds labels the agent may not receive; the audit trail records each such case.
 
 ## 11. Reviewer checklist

@@ -1338,7 +1338,16 @@ export * from './discretion/turnLabels.js';
 export * from './discretion/turnSetup.js';
 export * from './discretion/teamKnowledge.js';
 export * from './discretion/seededTurn.js';
-export * from './discretion/workflowStepTurn.js';
+// ADR 0442 — the readers only; `installWorkflowStepTurns` stays out of the index.
+export {
+  claimWorkflowStepTurn,
+  exportWorkflowStepLabels,
+  isWorkflowStepRunOf,
+  workflowStepFor,
+  type WorkflowStepTurnOpener,
+  type WorkflowStepTurnResult,
+  type WorkflowStepTurnScope,
+} from './discretion/workflowStepTurn.js';
 export * from './discretion/fieldRights.js';
 export * from './privacyAudience.js';
 // Spec 2042 §5.4 (#2047) — consultation instead of delegation.

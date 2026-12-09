@@ -2,7 +2,6 @@ import {
   answerWithheldText,
   assertArchetypeAllows,
   outsideAgentTurn,
-  runAsWorkflowStep,
   runWithCallAudience,
   runWithLiveTurnOrigin,
   scopeEgressFor,
@@ -16,6 +15,7 @@ import {
   type ReaderIdentity,
   type Readers,
   runAsUnattendedWork,
+  type WorkflowStepTurnOpener,
   type WorkflowStepTurnScope,
   violationSummary,
 } from '@idaria/orchestrator';
@@ -126,6 +126,12 @@ export interface RealStepEffectsDeps {
    * refused and kernel services read no run or step (fail closed).
    */
   conductorActions?: ConductorActionOpener;
+  /**
+   * ADR 0438 / ADR 0442 — the kernel's handle on the workflow-step turn scope,
+   * taken once at boot. Absent: a labelled run's agent step runs without the
+   * scope, hands back no labels and marks the run unreadable (fail closed).
+   */
+  workflowStepTurns?: WorkflowStepTurnOpener;
   /** ADR 0417 — the result schema an action's capability declares (`output_schema`),
    *  `undefined` when it declares none. Absent: no action has a typed result. */
   actionOutputSchema?: (toolId: string) => string | undefined;
@@ -334,7 +340,7 @@ export class RealStepEffects implements StepEffects {
     try {
       answer = await withTimeout(
         runWithCallAudience(this.audienceOf(context, meta), () => runUnattendedStep(() => runWithLiveTurnOrigin(stepTurnOrigin(meta, participants !== undefined), () =>
-          stepScope ? runAsWorkflowStep(stepScope, chat) : chat(),
+          stepScope && this.deps.workflowStepTurns ? this.deps.workflowStepTurns.run(stepScope, chat) : chat(),
         ))),
         this.stepTimeoutMs,
         `agent step '${step.id}'`,
@@ -527,7 +533,7 @@ export class RealStepEffects implements StepEffects {
     if (egress && meta.runLabels !== undefined) {
       const decision = await this.discretion.checkIntegration(meta.runLabels, egress, { runId: meta.runId, stepId: step.id });
       if (!decision.allowed) {
-        action.end();
+        action?.end();
         throw new RunDiscretionRefusedError('integration', egress.system, violationSummary(decision));
       }
     }

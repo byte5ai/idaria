@@ -4031,7 +4031,7 @@ auf `discretion_flow_audit`. `NULL` = Lauf von vor der Migration, alte Regeln (A
 (`eventRouter.ts`, Dep `conversationLabelReaders`). Agent-gestarteter Lauf: Labels des
 Turns (`ephemeralRunService.ts`; ohne Turn-State `unreadable`; Operator-Start über
 `POST /discussions`: leer). Agent-Schritt: Turn im Workflow-Schritt-Scope
-(`runAsWorkflowStep`, `packages/harness-orchestrator/src/discretion/workflowStepTurn.ts`);
+(Boot-Handle `installWorkflowStepTurns`, ADR 0442, `packages/harness-orchestrator/src/discretion/workflowStepTurn.ts`);
 der Turn startet mit den Labels des Laufs und exportiert am Ende, was er gelesen hat
 (fehlt der Export: `unreadable`). Nur der vom Schritt gestartete Turn (ohne `origin`, ohne
 Trigger-Seed) überspringt die People-Prüfung am Antwortende (`claimWorkflowStepTurn`). Aktions-Schritt: Quell-Label des gelesenen Systems.
