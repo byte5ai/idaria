@@ -1121,7 +1121,7 @@ takes a named slot when its module loads, the kernel closes the spare
 in-process loop is read from the kernel's agent-turn record, not the scope. The
 handles stop direct writes only: an exported holder (orchestrator, CLI
 runtime, dispatch service) writes what its caller hands it, the accepted
-ADR-0411 residual (ADR-0442 rule 14).
+ADR-0411 residual (ADR-0442 rule 14, follow-up #2722).
 A holding channel plugin still states `canTargetOthers` from its own
 governance (the trust ADR-0302 places in it). Refusals are `[security-audit]`
 log lines.

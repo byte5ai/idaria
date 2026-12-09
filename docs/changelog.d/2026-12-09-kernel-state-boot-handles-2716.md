@@ -15,7 +15,7 @@ Follow-up of ADR 0442 rule 12 (#2716), recorded as rule 14 of the ADR 0442 adden
   `src/platform/bootHandles.ts`) and takes the three single setters. The test seam
   `resetSharedMcpInputWiring` is gone; the replayer's handle unwires with `undefined`.
   An exported holder still writes what its caller hands it (ADR 0442 rule 14, accepted
-  residual).
+  residual, follow-up #2722).
 - **Tool call context from the record.** `currentToolCallContext()` reads the in-process
   turn's tool call context from the kernel's agent-turn record instead of the turn scope's
   copy.

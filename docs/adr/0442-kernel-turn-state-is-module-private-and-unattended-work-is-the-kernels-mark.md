@@ -290,7 +290,7 @@ how the package is imported.
     Code that constructs a holder of its own chooses what that holder writes, within what the
     holder computes. Rule 12 accepted this for the CLI runtime; it holds for every exported
     holder. Closing it needs the kernel to recognise the objects it built itself and is left
-    to a follow-up.
+    to the follow-up #2722.
 
 ### Consequences
 
@@ -330,7 +330,7 @@ how the package is imported.
 - 🔴 **Bad (accepted residual risk, #2716):** an exported holder writes what its constructor's
   caller hands it (rule 14). Code in the kernel's process that builds its own orchestrator,
   CLI runtime or dispatch service can state turn values through it. Same class as ADR-0411;
-  a kernel mark on the objects it built is the follow-up.
+  a kernel mark on the objects it built is the follow-up #2722.
 - 🔴 **Bad (accepted):** a new holder of a slotted writer needs a slot name in the installer
   and has to load before plugins; one that loads later finds its slot open until then.
   `test/kernelStateBootHandles.test.ts` fails when a holder is not loaded statically from
