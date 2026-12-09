@@ -266,7 +266,8 @@ export interface PluginRawBodyRoute {
 export class PluginRouteRegistry {
   private readonly entries: RouteEntry[] = [];
   private mounted = false;
-  private app: Express | null = null;
+  /** ADR 0447 rule 5 (#2744) — the kernel's app, never readable from outside. */
+  #app: Express | null = null;
   private readonly sessionAuth: SessionAuthResolver;
   private readonly teamsSsoAuth: TeamsSsoAuthResolver | undefined;
   private readonly routeAccess: (() => RouteAccess | undefined) | undefined;
@@ -422,8 +423,8 @@ export class PluginRouteRegistry {
       rawParser,
     };
     this.entries.push(entry);
-    if (this.mounted && this.app) {
-      this.mountEntry(this.app, entry);
+    if (this.mounted && this.#app) {
+      this.mountEntry(this.#app, entry);
     }
     return () => {
       entry.disposed = true;
@@ -465,9 +466,9 @@ export class PluginRouteRegistry {
    * the app instance between cases.
    */
   mountAll(app: Express): void {
-    if (this.mounted && this.app === app) return;
+    if (this.mounted && this.#app === app) return;
     this.mounted = true;
-    this.app = app;
+    this.#app = app;
     for (const entry of this.entries) {
       this.mountEntry(app, entry);
     }

@@ -425,6 +425,9 @@ bind.
     reset drops bindings; a turn then has fewer credentials, never more).
   - Rule 8: every holder of `installPendingMcpInputStore` reads a frozen view that forwards to
     the current store; only the `kernel` slot's writer has `dropStore`.
+  - Rule 8, follow-up #2743: the replayer's handle is slotted too, and the `agentRuntime` slots
+    of the store and the replayer are holder slots (rule 3) that an orchestrator reads at each
+    use. Rule 5, follow-up #2744: `src/http/kernelAppStandIn.ts`.
   - Rule 10: the guard test parses `dist/**.js` and the export declarations of the production
     sources with the TypeScript parser; the build runs before the tests in CI. The refusal of
     every holder built without the marker is `test/kernelBuiltRefusal.test.ts`; rule 9 is

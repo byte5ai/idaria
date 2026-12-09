@@ -103,9 +103,6 @@ import type { ChatSessionStore } from './chatSessionStore.js';
 import type { NativeToolRegistry } from './nativeToolRegistry.js';
 import type { Orchestrator, AiDisclosureSetup } from './orchestrator.js';
 import {
-  sharedMcpInputReplayer,
-} from './mcp/pendingMcpInput.js';
-import {
   DEFAULT_ORCHESTRATOR_MODEL,
   resolveConfiguredModel,
 } from './registry/agentRuntime.js';
@@ -169,10 +166,7 @@ import { DockerSandboxBackend, PostgresSandboxRegistry } from '@idaria/sandbox';
 import { DockerPublishRuntime, InMemoryPublishStore, PostgresPublishStore, type PublishStore } from '@idaria/publish';
 import { describeSandboxResourceLimits, readSandboxResourceLimits } from './sandboxLimitsConfig.js';
 import { KERNEL_BUILT_MARK_SERVICE, type KernelBuiltMarker } from './kernelBuilt.js';
-import { installPendingMcpInputStore } from './mcp/pendingMcpInput.js';
 
-/** ADR 0447 rule 8 — the agent runtime's slot of the pending MCP input store, taken when this module loads. */
-const pendingMcpInputStore = installPendingMcpInputStore('agentRuntime');
 /**
  * @idaria/orchestrator — plugin entry point.
  *
@@ -1400,15 +1394,10 @@ export async function activate(
     aiDisclosureMarkerStore: new InMemoryDisclosureMarkerStore(),
     ...(turnHookRegistry ? { turnHookRegistry } : {}),
     runTraceStats,
-    // W2-1 (#544) — the SAME store instance the kernel's `McpManager` parks
-    // into, plus the replayer the kernel registered once it had a manager and a
-    // server registry. Unconditional store (empty until something parks);
-    // `buildOrchestrator` only enables the path when BOTH are present, so a
-    // deployment without the kernel wiring stays fully inert.
-    pendingMcpInput: pendingMcpInputStore(),
-    ...(sharedMcpInputReplayer()
-      ? { mcpInputReplay: sharedMcpInputReplayer()! }
-      : {}),
+    // W2-1 (#544), ADR 0447 rule 8 — the agents use the kernel's one pending
+    // store and its replayer. Each orchestrator resolves them when it needs
+    // them: the kernel registers the replayer after this activation.
+    sharedMcpInput: true,
     attachmentReader,
   };
   // Per-turn Sonnet/Opus routing (opt-in). When `orchestrator_model_routing`
