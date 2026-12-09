@@ -87,7 +87,7 @@ import { wireExecutionAuthorization, type ExecutionWiring } from '../../src/exec
 import { createAgentEndOfService } from '../../src/platform/agentEndOfService.js';
 import { createSystemNoticeOutbox, type SystemNoticeOutbox } from '../../src/platform/systemNoticeOutbox.js';
 import { createArchetypeRegistrySync } from '../../src/platform/archetypeRegistrySync.js';
-import { registerArchetype, runAsEngineTurn } from './kernelBootHandles.js';
+import { markKernelBuilt, registerArchetype, runAsEngineTurn } from './kernelBootHandles.js';
 import { guardArchetypePluginUninstall } from '../../src/platform/archetypeUninstallGuard.js';
 import { attachEngineToFacilitators } from '../../src/platform/facilitatorEngineAttach.js';
 import {
@@ -248,6 +248,8 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     isEngineDrivenConversation: (slug: string, channelType: string, conversationId: string) =>
       runtimeLookup().isEngineDriven(slug, channelType, conversationId),
     isFacilitationEngineUsable: (slug: string) => runtimeLookup().isEngineUsable(slug),
+    // ADR 0447 rule 2 — the agents this registry builds are kernel-built holders.
+    markKernelBuilt,
   } as unknown as OrchestratorDeps;
   const registry = new OrchestratorRegistry(store, deps, {
     defaultRuntimeConfig: { model: 'm', maxTokens: 512, maxToolIterations: 6 },
@@ -555,7 +557,7 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
   );
   app.use(
     '/builder',
-    createAgentBuilderRouter({ getConfigStore: () => store, getGraphStore: () => graph, getRegistry }),
+    createAgentBuilderRouter({ getConfigStore: () => store, getGraphStore: () => graph, getRegistry, markKernelBuilt }),
   );
   // #2055 — the default-agent table replaced `PUT /agents/fallback`.
   app.use(

@@ -27,6 +27,7 @@ import type { OrchestratorDeps } from '../../packages/harness-orchestrator/src/b
 import type { ContextMemoryMode } from '../../packages/harness-orchestrator/src/memoryBinder.js';
 import type { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import { buildForAgent } from '../../packages/harness-orchestrator/src/registry/applyDiff.js';
+import { markKernelBuilt } from '../_helpers/kernelBootHandlesSrc.js';
 import { ConfigStore } from '../../packages/harness-orchestrator/src/registry/configStore.js';
 import { runMultiOrchestratorMigrations } from '../../packages/harness-orchestrator/src/registry/migrator.js';
 import {
@@ -74,6 +75,8 @@ function deps(): OrchestratorDeps {
     responseGuard: () => undefined,
     privacyGuard: () => undefined,
     assistantIdentity: 'You are the platform assistant.',
+    // ADR 0447 rule 2 — the built agents are kernel-built holders.
+    markKernelBuilt,
   } as unknown as OrchestratorDeps;
 }
 
