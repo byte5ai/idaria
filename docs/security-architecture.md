@@ -70,7 +70,9 @@ installs set `USAGE_FX_DISABLED=true`; the dashboard then stays in USD.
 
 Sub-agents operate with a `sessionScope` that constrains what they can read
 or write. When a sub-agent is constructed it receives a *scoped* lookup
-tool (`createGraphLookupTool(scope)`), not the raw graph client. The scope:
+tool (`createGraphLookupTool(scope)`, shipped by `idaria-integration-odoo`
+since the kernel copy in `@idaria/verifier` was removed, #2545), not the raw
+graph client. The scope:
 
 - Restricts entity reads to the current tenant / chat / user as appropriate.
 - Prevents one user's sub-agent from reading another user's turn history.
