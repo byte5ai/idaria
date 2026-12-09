@@ -1,0 +1,3 @@
+### Web-chat turns name the signed-in person to tools (#2593)
+
+A web-chat turn now carries the signed-in account as `origin.speaker` (`kind: 'idaria-user'`, the account's idaria user id). The speaker includes the session's display name when there is one, so a tool gets `NativeToolCallContext.callerUserRef` with `displayName`, as Teams turns already provide. A plugin that records for whom it acted (ADR-0421, ADR-0429) can then use the person's name. A profile name that is an e-mail address, the login id or empty is left out, and the plugin uses a neutral phrase instead, never the id. The caller principal is unchanged.
