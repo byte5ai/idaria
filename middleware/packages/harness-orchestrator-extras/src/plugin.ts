@@ -73,7 +73,7 @@ import { FactExtractor } from './factExtractor.js';
 import { createHaikuSessionSummaryGenerator } from './sessionSummaryGenerator.js';
 import { createSessionBriefingService } from './sessionBriefing.js';
 import { createHaikuSignificanceScorer } from './significanceScorer.js';
-import { agentAutoMemoryGate } from './agentAutoMemory.js';
+import { agentAutoMemoryGate, type AutoMemoryReaderSource } from './agentAutoMemory.js';
 import { createScratchPromotionReaper } from './scratchPromotionReaper.js';
 import { TopicDetector } from './topicDetector.js';
 import { ProcessPromoteProvider } from './nudgeProviders/processPromote.js';
@@ -935,8 +935,11 @@ export async function activate(
         defaultVisibility: captureDefaultVisibility,
         dropUnpromoted: scratchPromotionDropUnpromoted,
         log: (msg) => { console.error(msg); },
-        // #2610 / ADR-0428 — the agent's automatic memory switch, live.
-        memoryAllowed: agentAutoMemoryGate(reaperPool),
+        // #2610 / ADR-0428 — the agent's automatic memory switch, live,
+        // through the kernel's reader (`configStore`), resolved per read.
+        memoryAllowed: agentAutoMemoryGate(() =>
+          ctx.services.getOptional<AutoMemoryReaderSource>('configStore'),
+        ),
       });
       // #2082 (spec 2042 §5.12) — the kernel runs it as a bounded batch
       // trigger per agent (deadline, budget, breaker); no own interval.

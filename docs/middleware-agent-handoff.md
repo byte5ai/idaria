@@ -12969,7 +12969,7 @@ Tests: `test/fastLaneIdentityGuard.test.ts`, `test/dataPlanBoundaries.test.ts`,
   des Briefings über tail-only Turns; `query_knowledge_graph` lässt tail-only Turns anderer
   Gespräche weg. Eine tail-only geschriebene Zeile bekommt keine Fakten-Extraktion.
 - **Folge-Issues erledigt (#2610–#2612, 2026-12-09):** Der Scratch-Reaper liest den Schalter
-  live je Agent vor dem Lauf, vor dem Scoring und direkt vor dem Schreiben (`orchestrator-extras/src/agentAutoMemory.ts`, fail closed); bei
+  live je Agent vor dem Lauf, vor dem Scoring und direkt vor dem Schreiben (`orchestrator-extras/src/agentAutoMemory.ts` fragt `ConfigStore.readAutoMemory` über den Dienst `configStore`, je Lesen aufgelöst, `optional_requires: configStore@1`; fail closed); bei
   aus bleiben Notizen Notizen, `due` = 0. Plan-Step-`resultSummary` behält Ergebnistext nur bei
   an: der Kernel kürzt am begrenzten `knowledgeGraph@1` auf `<tool>:`
   (`src/platform/planStepEvidence.ts`, Reader = `configStore.readAutoMemory`), Plan-Runner und

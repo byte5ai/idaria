@@ -3,7 +3,8 @@
 The three residuals ADR 0428 listed now honour `agents.auto_memory`, read live and fail closed:
 
 - **Scratch reaper (#2610):** the scratch promotion batch job reads the agent's switch before a
-  run and again right before each promotion; off (or unreadable), the agent's aged `memory`-tool notes stay notes — not scored, not
+  run and again right before each promotion, through the kernel's `ConfigStore.readAutoMemory`
+  (`configStore`, resolved per read; the extras read `agents` nowhere themselves); off (or unreadable), the agent's aged `memory`-tool notes stay notes — not scored, not
   promoted, not dropped — and nothing of that agent is due.
 - **Plan step summaries (#2611):** the kernel's bounded `knowledgeGraph@1` keeps a step's
   `resultSummary` result text only while the turn's agent's switch reads on; otherwise the step
