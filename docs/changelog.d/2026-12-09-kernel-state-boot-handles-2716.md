@@ -12,7 +12,10 @@ Follow-up of ADR 0442 rule 12 (#2716), recorded as rule 14 of the ADR 0442 adden
   `packages/harness-orchestrator/src/bootHandles.ts`); the holder takes its slot when its
   module loads, a second take throws. The kernel's holders load statically with
   `src/index.ts`, which also closes each installer's `kernel` slot (`closeKernelSlots`,
-  `src/platform/bootHandles.ts`) and takes the three single setters.
+  `src/platform/bootHandles.ts`) and takes the three single setters. The test seam
+  `resetSharedMcpInputWiring` is gone; the replayer's handle unwires with `undefined`.
+  An exported holder still writes what its caller hands it (ADR 0442 rule 14, accepted
+  residual).
 - **Tool call context from the record.** `currentToolCallContext()` reads the in-process
   turn's tool call context from the kernel's agent-turn record instead of the turn scope's
   copy.

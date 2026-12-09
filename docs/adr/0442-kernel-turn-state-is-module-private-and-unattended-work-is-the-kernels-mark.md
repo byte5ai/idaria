@@ -279,8 +279,18 @@ how the package is imported.
       scope, no agent turn) a handler is told only its agent.
 
     `test/kernelStateBootHandles.test.ts` loads the package index, every kernel holder and the
-    kernel's boot step, and asserts that every slot of every installer is taken and that the
-    index exports no installer.
+    kernel's boot step, and asserts that every slot of every installer is taken, that the
+    index exports no installer, and that `src/index.ts` reaches every kernel holder through
+    static imports and closes the `kernel` slots at module level.
+
+    What the handles close is a direct write: no code outside a holder gets the writer. A
+    holder writes what it computes from its own inputs, and several holders are exported
+    classes or factories (the orchestrator, the CLI runtime, the fast-lane wrapper, the tool
+    dispatch service, the verifier service, and kernel factories reachable by module path).
+    Code that constructs a holder of its own chooses what that holder writes, within what the
+    holder computes. Rule 12 accepted this for the CLI runtime; it holds for every exported
+    holder. Closing it needs the kernel to recognise the objects it built itself and is left
+    to a follow-up.
 
 ### Consequences
 
@@ -317,9 +327,14 @@ how the package is imported.
   boot handles held by named modules (rule 14); a caller that reaches an installer by module
   path after boot gets an error. The bad consequence above stays as the record of the state
   before #2716.
+- 🔴 **Bad (accepted residual risk, #2716):** an exported holder writes what its constructor's
+  caller hands it (rule 14). Code in the kernel's process that builds its own orchestrator,
+  CLI runtime or dispatch service can state turn values through it. Same class as ADR-0411;
+  a kernel mark on the objects it built is the follow-up.
 - 🔴 **Bad (accepted):** a new holder of a slotted writer needs a slot name in the installer
   and has to load before plugins; one that loads later finds its slot open until then.
-  `test/kernelStateBootHandles.test.ts` fails when a slot stays open after boot.
+  `test/kernelStateBootHandles.test.ts` fails when a holder is not loaded statically from
+  `src/index.ts`.
 - 🔴 **Bad (accepted):** an engine turn that answers a message older than ten minutes no
   longer parks a sign-in request or offers a choice card (rule 13).
 - 🔴 **Bad (accepted residual risk):** the process-wide slots of rule 3 stay reachable by

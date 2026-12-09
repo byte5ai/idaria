@@ -8,7 +8,10 @@
 // the `kernel` slots this test expects the boot to close.
 
 import { strict as assert } from 'node:assert';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import * as orchestratorIndex from '@idaria/orchestrator';
 import { installActingAgent } from '@idaria/orchestrator/dist/actingAgent.js';
@@ -48,6 +51,46 @@ import '../src/services/mcpGrantPolicy.js';
 import '../src/triggers/kernelExecutors.js';
 import '../src/triggers/triggerTools.js';
 import { closeKernelSlots } from '../src/platform/bootHandles.js';
+
+const MIDDLEWARE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/** The kernel holders that take their own slot when they load. */
+const KERNEL_HOLDERS = [
+  'src/channels/orchestratorDispatcher.ts',
+  'src/channels/turnOriginGuard.ts',
+  'src/conductor/realStepEffects.ts',
+  'src/consultation/consultationBroker.ts',
+  'src/mcp/publicMcpServer.ts',
+  'src/mcp/wirePublicMcp.ts',
+  'src/platform/pluginContext.ts',
+  'src/platform/toolInvokeGate.ts',
+  'src/plugins/routines/routineOrchestrator.ts',
+  'src/plugins/routines/routineRunner.ts',
+  'src/routes/chat.ts',
+  'src/services/mcpGrantPolicy.ts',
+  'src/triggers/kernelExecutors.ts',
+  'src/triggers/triggerTools.ts',
+];
+
+/** The kernel modules `src/index.ts` loads through static value imports (not `import type`, not `import()`). */
+function staticallyLoadedFromIndex(): Set<string> {
+  const seen = new Set<string>();
+  const pending = ['src/index.ts'];
+  const statement = /^(import|export)\s+(?!type\b)[^;]*?\bfrom\s+'(\.[^']+)'|^import\s+'(\.[^']+)'/gms;
+  while (pending.length > 0) {
+    const file = pending.pop()!;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const source = readFileSync(path.join(MIDDLEWARE_ROOT, file), 'utf8');
+    for (const match of source.matchAll(statement)) {
+      const spec = match[2] ?? match[3]!;
+      let target = path.posix.normalize(path.posix.join(path.posix.dirname(file), spec)).replace(/\.js$/, '.ts');
+      if (!target.endsWith('.ts')) target = `${target}/index.ts`;
+      if (existsSync(path.join(MIDDLEWARE_ROOT, target))) pending.push(target);
+    }
+  }
+  return seen;
+}
 
 /** Every installer with named slots, and all of its slots. */
 const SLOTTED: ReadonlyArray<readonly [string, (slot: never) => unknown, readonly string[]]> = [
@@ -113,6 +156,15 @@ describe('#2716 kernel state writers are boot handles', () => {
         assert.throws(() => install(slot as never), /already taken/, `${what}: slot "${slot}" is still open`);
       }
     }
+  });
+
+  it('the kernel loads every holder statically and closes the kernel slots before main()', () => {
+    const loaded = staticallyLoadedFromIndex();
+    for (const holder of KERNEL_HOLDERS) {
+      assert.ok(loaded.has(holder), `${holder} is not loaded statically from src/index.ts`);
+    }
+    const index = readFileSync(path.join(MIDDLEWARE_ROOT, 'src/index.ts'), 'utf8');
+    assert.match(index, /^closeKernelSlots\(\);$/m, 'src/index.ts closes the kernel slots at module level');
   });
 
   it('a slot an installer does not name is refused', () => {

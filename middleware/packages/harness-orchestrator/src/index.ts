@@ -479,7 +479,6 @@ export {
   parseMcpInputReply,
   parseMcpInputRequests,
   parseMcpInputSentinel,
-  resetSharedMcpInputWiring,
   sharedMcpInputReplayer,
   sharedPendingMcpInputStore,
 } from './mcp/pendingMcpInput.js';

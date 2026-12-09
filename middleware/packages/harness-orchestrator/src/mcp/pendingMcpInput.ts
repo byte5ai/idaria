@@ -360,29 +360,25 @@ export function sharedPendingMcpInputStore(): PendingMcpInputStore {
   return sharedStore;
 }
 
-/** Registers the replayer. */
-export type McpInputReplayerSetter = (replayer: McpInputReplayer) => void;
+/** Registers the replayer; `undefined` unwires both replayer and shared store (tests). */
+export type McpInputReplayerSetter = (replayer: McpInputReplayer | undefined) => void;
 
 /**
  * #2716 / ADR 0442 — the replayer's setter, a boot handle. The kernel takes it
  * once and registers the replayer when the `McpManager` and the server
- * registry exist — the only things that can perform a replay. Not in the
- * package index.
+ * registry exist — the only things that can perform a replay. With
+ * `undefined` it drops replayer and store, so a test suite cannot leak state
+ * into the next one. Not in the package index.
  */
 export const installSharedMcpInputReplayer = oneTimeHandle<McpInputReplayerSetter>('MCP input replayer', (replayer) => {
   sharedReplayer = replayer;
+  if (replayer === undefined) sharedStore = undefined;
 });
 
 /** The registered replayer, or `undefined` when the kernel wired none — in
  *  which case the orchestrator leaves the whole MRTR path inert. */
 export function sharedMcpInputReplayer(): McpInputReplayer | undefined {
   return sharedReplayer;
-}
-
-/** Test seam: drop both, so a suite cannot leak state into the next one. */
-export function resetSharedMcpInputWiring(): void {
-  sharedStore = undefined;
-  sharedReplayer = undefined;
 }
 
 // ── parsing a server's `inputRequests` ──────────────────────────────────────

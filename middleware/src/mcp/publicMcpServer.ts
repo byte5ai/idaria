@@ -72,7 +72,7 @@ import {
   AI_PROVENANCE_META_KEY,
   ENVELOPE_PROVENANCE,
 } from '@idaria/channel-sdk';
-import { REPLAY_ARG_KEY, } from '@idaria/orchestrator';
+import { REPLAY_ARG_KEY } from '@idaria/orchestrator';
 import { runInExecutionContext } from '@idaria/usage-telemetry';
 import type {
   DispatchableToolSpec,

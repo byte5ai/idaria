@@ -1114,10 +1114,14 @@ wrappers in a module `WeakSet` instead of a global symbol.
 kernel decision reads (agent-turn record, acting agent, run audience, web
 session account, channel attestation, seeded discretion, routed sender,
 dispatch caller, answer record gate, MCP prompt recorder and server sets,
-plugin sandbox scope, upload ingest, tool access authority): each holder
+plugin sandbox scope, upload ingest, tool access authority, MCP input
+replayer, dataset key fallback): each holder
 takes a named slot when its module loads, the kernel closes the spare
 `kernel` slot at boot, and a later take throws. The tool call context of the
-in-process loop is read from the kernel's agent-turn record, not the scope.
+in-process loop is read from the kernel's agent-turn record, not the scope. The
+handles stop direct writes only: an exported holder (orchestrator, CLI
+runtime, dispatch service) writes what its caller hands it, the accepted
+ADR-0411 residual (ADR-0442 rule 14).
 A holding channel plugin still states `canTargetOthers` from its own
 governance (the trust ADR-0302 places in it). Refusals are `[security-audit]`
 log lines.
