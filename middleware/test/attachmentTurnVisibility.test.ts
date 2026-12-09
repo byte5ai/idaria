@@ -135,12 +135,12 @@ describe('#1976 — read_attachment only where an upload can exist', () => {
     assert.ok(toolNames(requests[0]).includes('read_attachment'));
   });
 
-  it('the subscription-CLI carrier counts too (the CLI tool call binding)', () => {
+  it('the subscription-CLI carrier counts too (the CLI tool call binding)', async () => {
     assert.equal(turnMayCarryUploads(), false, 'outside a turn: no');
     const turnOn = (channelType: string) =>
       ({ userMessage: 'x', origin: { channelType, scope: { kind: 'conversation', conversationId: 'c-1' } } }) as never;
-    assert.equal(inCliToolCall('a', turnOn('teams'), () => turnMayCarryUploads()), true);
-    assert.equal(inCliToolCall('a', turnOn('http'), () => turnMayCarryUploads()), false);
+    assert.equal(await inCliToolCall('a', turnOn('teams'), () => turnMayCarryUploads()), true);
+    assert.equal(await inCliToolCall('a', turnOn('http'), () => turnMayCarryUploads()), false);
   });
 
   it('not found: no re-upload request, no internal markup', async () => {

@@ -202,7 +202,11 @@ how the package is imported.
       opener, passed to the consultation broker (`ConsultationBrokerDeps.consultationRuns`);
     - `installToolCallContext()` (`toolCallContext.ts`) returns the CLI tool call binder. Its
       only user is in the package: `cliChatAgent.ts` takes it when that module loads, which is
-      when the kernel loads the package, before any plugin.
+      when the kernel loads the package, before any plugin. It binds only the context a CLI
+      turn builds from its own turn input, inside the class's ES-private turn capture
+      (`#captureTurnContext`); nothing outside the class reaches the bound context except by
+      running a CLI turn. Code that constructs and runs a CLI turn itself states that turn's
+      input, as it could for any turn it runs (ADR-0411).
 
     `src/index.ts` takes the other handles (and those of rule 11) when it loads, through
     `src/platform/bootHandles.ts`, which imports each installer from its module path; with
@@ -215,7 +219,8 @@ how the package is imported.
     **ten minutes** before the turn starts (`ATTENDED_INBOUND_EVENT_MS`), measured by the
     kernel's own `receivedAt` (stamped by the store that recorded the event: the database clock
     with Postgres), not the platform's `occurredAt`. No plugin or platform sets that stamp, so
-    a stamp ahead of the kernel process's clock is clock skew and counts as fresh. Outside the bound the turn is not refused: it still answers the event and
+    a stamp up to the same ten minutes ahead of the kernel process's clock is clock skew and
+    counts as fresh; one further ahead counts as not attended. Outside the bound the turn is not refused: it still answers the event and
     its author stays the caller (tool call context, principal), but it runs as unattended work
     with the consequences of rule 7 (typed MCP refusal, no team-lead consultation, no
     interactive tools, the unattended directive). Like a Conductor agent step, such a turn —
@@ -260,12 +265,9 @@ how the package is imported.
   are no longer package exports (rule 12, #2697), and an old inbound event no longer makes
   an engine turn attended (rule 13, #2698).
 - 🔴 **Bad (accepted residual risk):** the addendum covers the writers #2696 and #2697 named.
-  The package index still exports further openers and setters of kernel turn state (among
-  them the agent-turn and acting-agent openers, the channel attestation opener, scope runners
-  such as `runAsRoutedSender`, `runWithLiveTurnOrigin` and `runWithCallAudience`, and global
-  setters such as `setToolAccessAuthority` and the MCP server lists). Module privacy keeps a
-  second package copy out; code that holds the kernel's own instance can still call them.
-  Reviewing them for the same treatment is a follow-up.
+  The package index still exports further openers and setters of kernel turn state. Module
+  privacy keeps a second package copy out; code that holds the kernel's own instance can
+  still call them. Reviewing them for the same treatment is the follow-up #2716.
 - 🔴 **Bad (accepted):** an engine turn that answers a message older than ten minutes no
   longer parks a sign-in request or offers a choice card (rule 13).
 - 🔴 **Bad (accepted residual risk):** the process-wide slots of rule 3 stay reachable by

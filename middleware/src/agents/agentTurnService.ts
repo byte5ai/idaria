@@ -70,13 +70,14 @@ export const ATTENDED_INBOUND_EVENT_MS = 10 * MINUTE_MS;
 /**
  * Was `event` stored recently enough for a person to still be there?
  * `receivedAt` is the store's own stamp (the database clock with Postgres),
- * never a plugin's or a platform's, so a stamp ahead of this process's clock
- * is clock skew between the two and counts as fresh.
+ * never a plugin's or a platform's, so a stamp somewhat ahead of this
+ * process's clock is clock skew and counts as fresh. One further ahead than
+ * the bound itself is no plausible skew and counts as not attended.
  */
 export function inboundEventIsAttended(event: Pick<ConversationMessageRecord, 'receivedAt'>, nowMs: number): boolean {
   const receivedMs = Date.parse(event.receivedAt);
   if (!Number.isFinite(receivedMs)) return false;
-  return nowMs - receivedMs <= ATTENDED_INBOUND_EVENT_MS;
+  return Math.abs(nowMs - receivedMs) <= ATTENDED_INBOUND_EVENT_MS;
 }
 
 export interface AgentTurnServiceDeps {
@@ -194,7 +195,7 @@ export interface GuardedAgentTurnService {
 function runUnattendedEngineTurn<T>(fn: () => Promise<T>): Promise<T> {
   const open = turnContext.current();
   return runAsUnattendedWork(() =>
-    turnContext.run({ ...(open ?? { turnId: '', turnDate: today() }), mcpUnattended: true }, fn),
+    turnContext.run({ ...(open ?? { turnId: '', turnDate: today(), turnIdIsPlaceholder: true }), mcpUnattended: true }, fn),
   );
 }
 

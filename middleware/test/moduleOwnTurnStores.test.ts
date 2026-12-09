@@ -54,9 +54,9 @@ describe('#2602 module-private turn stores', () => {
     });
   });
 
-  it('the kernel binding still states the tool call', () => {
+  it('the kernel binding still states the tool call', async () => {
     const turn = { userMessage: 'x', origin: { channelType: 'teams', scope: { kind: 'conversation', conversationId: 'c-1' } } };
-    inCliToolCall('agent-a', turn as never, () => {
+    await inCliToolCall('agent-a', turn as never, () => {
       enterGlobalStore('idaria.toolCallContext', { agentSlug: 'forged' }, () => {
         assert.equal(currentToolCallContext()?.agentSlug, 'agent-a');
       });

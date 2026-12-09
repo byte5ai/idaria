@@ -25,7 +25,6 @@ import type {
 } from '@idaria/plugin-api';
 
 import type { OrchestratorDeps } from '@idaria/orchestrator/dist/buildOrchestrator.js';
-import { CliChatAgent } from '@idaria/orchestrator/dist/cliChatAgent.js';
 import {
   currentEngineTurn,
   wrapFacilitatorAgent,
@@ -57,6 +56,7 @@ import {
   messageEvent,
   readAll,
 } from './_helpers/conversationMessagesFixture.js';
+import { cliTurnToolCallContext } from './_helpers/cliToolCallBinding.js';
 import { registerArchetype, runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 
 /** The process of the engine that runs the turns of this suite. */
@@ -186,14 +186,11 @@ describe('NativeToolCallContext', () => {
     const toolCall = buildToolCallContext('mara', groupTurn);
     // The CLI runtime restores a snapshot before a loopback dispatch; the
     // context is bound inside it (#2697: only the CLI runtime binds it).
-    const agent = new CliChatAgent({ dispatch } as never) as unknown as {
-      captureTurnContext(input: ChatTurnInput): { runInTurnContext<T>(fn: () => T): T };
-    };
-    const captured = agent.captureTurnContext(groupTurn);
-    await captured.runInTurnContext(() => dispatch.dispatch('facilitation_status', {}));
+    const runInCliTurn = await cliTurnToolCallContext('mara', groupTurn);
+    await runInCliTurn(() => dispatch.dispatch('facilitation_status', {}));
     await dispatch.dispatch('facilitation_status', {});
     assert.deepEqual(seen, [toolCall, { agentSlug: 'mara' }]);
-    assert.deepEqual(captured.runInTurnContext(() => currentToolCallContext()), toolCall);
+    assert.deepEqual(runInCliTurn(() => currentToolCallContext()), toolCall);
     assert.equal(currentToolCallContext(), undefined);
   });
 });
@@ -340,8 +337,11 @@ describe('agentTurn service', () => {
     assert.equal(inboundEventIsAttended({ receivedAt }, at), true);
     assert.equal(inboundEventIsAttended({ receivedAt }, at + ATTENDED_INBOUND_EVENT_MS), true);
     assert.equal(inboundEventIsAttended({ receivedAt }, at + ATTENDED_INBOUND_EVENT_MS + 1), false);
-    // A store clock ahead of this process's is skew, not an old event.
-    assert.equal(inboundEventIsAttended({ receivedAt }, at - 3_600_000), true);
+    // A store clock somewhat ahead of this process's is skew, not an old event;
+    // a stamp further ahead than the bound is not attended.
+    assert.equal(inboundEventIsAttended({ receivedAt }, at - 60_000), true);
+    assert.equal(inboundEventIsAttended({ receivedAt }, at - ATTENDED_INBOUND_EVENT_MS), true);
+    assert.equal(inboundEventIsAttended({ receivedAt }, at - ATTENDED_INBOUND_EVENT_MS - 1), false);
     assert.equal(inboundEventIsAttended({ receivedAt: 'not a date' }, at), false);
   });
 
