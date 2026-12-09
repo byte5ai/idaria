@@ -2,10 +2,11 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-09
-- **Deciders:** Owner
+- **Deciders:** Owner (decision of 2026-12-09 on the responder, the retirement of the first
+  major of `conductorAwaitResolver`, the Teams key prefix, `keyPrefix` and the kind gate)
 - **Supersedes:** none. Extends [ADR-0408](0408-plugin-facing-kernel-services-are-contract-facades.md)
   (which fixes the members of a facade) by what a member acts on, and takes up the follow-up
   [ADR-0444](0444-kernel-services-without-a-plugin-contract-are-bundled-only.md) left open for
@@ -154,10 +155,9 @@ for one wrapper (C) or one gate (D).
     ([ADR-0280](0280-channel-account-link-is-an-operator-offer-redeemed-by-the-channel.md)),
     canonicalised as a holder is. A channel user the kernel cannot resolve is `not_a_holder`.
     The holder check, the quorum and the outcomes (`ConductorAwaitOutcome`) are unchanged.
-  - **`conductorAwaitResolver@1`** keeps its signature for the transition, for channel
-    plugins and under the channel-type binding above. It is retired once
-    `@idaria/channel-teams` has released against `@2`: the kernel then no longer registers
-    the first major, and a read of it answers `undefined`, which the consumer treats as "no
+  - **`conductorAwaitResolver@1`** is retired with the kernel release that brings `@2`;
+    there is no transition in which both majors answer. The kernel no longer registers the
+    first major, and a read of it answers `undefined`, which the consumer treats as "no
     Conductor". The name stays the kernel's through `@2` (ADR-0445);
     `RETIRED_KERNEL_SERVICE_NAMES` is for names without a live major and is not used.
 - **`channelDirectoryRegistry@1`** (new contract in channel-sdk, next to
@@ -186,23 +186,27 @@ for one wrapper (C) or one gate (D).
   `canvasOutputRegistry` contracts, the `@2` contract of `conductorAwaitResolver`, `keyPrefix`
   on `TigrisStore`, the typed refusal) and a minor bump of `@idaria/channel-sdk` (the
   `channelDirectoryRegistry` contract). Nothing is removed
-  from either package; `ConductorAwaitResolver` stays exported until the first major is
-  retired. Releases follow
+  from either package; the type `ConductorAwaitResolver` stays exported and is marked
+  deprecated. Releases follow
   [ADR-0405](0405-sdk-packages-are-published-to-npm-plugins-run-against-the-hosts-copy.md).
-- **Service keys.** The four `@1` names keep their key and their members as published plugins
-  call them. A second major is asked for by its versioned key (`conductorAwaitResolver@2`,
-  #2090) and declared under `optional_requires`.
+- **Service keys.** `tigrisStore`, `channelDirectoryRegistry`, `uiRouteCatalog` and
+  `canvasOutputRegistry` keep their key and their members as published plugins call them.
+  The second major of `conductorAwaitResolver` is asked for by its versioned key
+  (`conductorAwaitResolver@2`, #2090) and declared under `optional_requires`.
 - **Published plugins, without a release.** `@idaria/channel-teams` writes and reads only
-  keys under its attachment prefix, registers and removes the directory of `teams`,
-  reads `list()` and answers awaits on `teams`. `@idaria/channel-telegram` and
-  `@idaria/channel-imessage` register and remove the directory of their own type.
-  `@idaria/ui-orchestrator` reads `has`. The bundled `@idaria/channel-api` registers the
-  directory of its own type through the same facade.
-- **Follow-up releases.** `@idaria/channel-teams` moves to `conductorAwaitResolver@2`; the
-  four plugins replace their local shims with the SDK contracts. A release that imports a new
-  contract raises the lower bound of its `@idaria/plugin-api` peer range (ADR-0405).
-- **Order.** Kernel and SDK first, then the plugin releases, then the retirement of
-  `conductorAwaitResolver@1`.
+  keys under its attachment prefix, registers and removes the directory of `teams` and reads
+  `list()`. `@idaria/channel-telegram` and `@idaria/channel-imessage` register and remove the
+  directory of their own type. `@idaria/ui-orchestrator` reads `has`. The bundled
+  `@idaria/channel-api` registers the directory of its own type through the same facade.
+- **One package for the await contract.** The kernel release that brings `@2` retires the
+  first major. The version of `@idaria/channel-teams` that answers through `@2` is prepared
+  with it and is published and installed directly after that kernel release; the two ship as
+  one package.
+- **Follow-up releases.** The four plugins replace their local shims with the SDK contracts.
+  A release that imports a new contract raises the lower bound of its `@idaria/plugin-api`
+  peer range (ADR-0405).
+- **Order.** SDK and kernel release, then at once the release of `@idaria/channel-teams`
+  against `@2`, then the other plugin releases.
 
 ### Consequences
 
@@ -210,16 +214,20 @@ for one wrapper (C) or one gate (D).
   one rule for the five and for every later one.
 - 🟢 **Good:** The five services have SDK contracts; the local shims in four repositories can
   go.
-- 🟢 **Good:** No published plugin needs a release to keep working (audit 2026-12-09 of the
-  sibling repositories at their `main`, see Migration).
+- 🟢 **Good:** Attachments, channel directories, the Teams hub and the canvas tools of the
+  published plugins keep working without a release (audit 2026-12-09 of the sibling
+  repositories at their `main`, see Migration).
 - 🔴 **Bad:** Five facades and their tests are more code to keep, and a contract member
   appears to plugins only once the facade maps it (as in ADR-0408).
 - 🔴 **Bad:** A plugin's key layout is the kernel's to fix; a plugin that needs another
   layout needs a new record. The objects of `@idaria/channel-teams` are inside its key space.
 - 🔴 **Bad:** With `@2`, an answer in a chat needs a person the kernel can resolve (the
   directory of ADR-0300 or a link of ADR-0280). Where it cannot, the answer is given in the
-  admin UI. An installation of `@idaria/channel-teams` that is not updated loses answers in
-  the chat when the first major is retired.
+  admin UI.
+- 🔴 **Bad (accepted residual risk):** An installation of `@idaria/channel-teams` that is not
+  updated with the kernel has no approval in the chat until the plugin is updated; the
+  approval card answers that the Conductor is not available, and the answer is given in the
+  admin UI. Kernel and plugin are released as one package to keep that time short.
 - 🔴 **Bad (accepted residual risk):** Which person of its own channel answered an await is
   the channel plugin's statement, trusted as far as ADR-0302 and ADR-0409 trust a channel for
   the sender of a turn. A facade remains a contract boundary, not isolation (ADR-0411).

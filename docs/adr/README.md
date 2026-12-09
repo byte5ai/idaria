@@ -430,7 +430,7 @@ that date.
 | 0443 | [A finished run's content leaves after the workflow's retention period](0443-a-finished-runs-content-leaves-after-the-workflows-retention.md) | Proposed | 2026-12-09 |
 | 0444 | [A kernel service without a plugin contract is bundled-only](0444-kernel-services-without-a-plugin-contract-are-bundled-only.md) | Proposed | 2026-12-09 |
 | 0445 | [Only bundled modules provide or replace a kernel service name](0445-only-bundled-modules-provide-or-replace-a-kernel-service-name.md) | Proposed | 2026-12-09 |
-| 0446 | [Plugin-facing services bind to the caller](0446-plugin-facing-services-bind-to-the-caller.md) | Proposed | 2026-12-09 |
+| 0446 | [Plugin-facing services bind to the caller](0446-plugin-facing-services-bind-to-the-caller.md) | Accepted | 2026-12-09 |
 
 ### The agent model (0012–0022)
 
