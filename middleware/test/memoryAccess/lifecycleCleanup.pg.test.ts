@@ -84,11 +84,13 @@ describe('memory lifecycle invariants on Neon: jobs that age, replay and erase m
       );
     }
     for (const [path, body] of files) await store.createFile(path, body);
-    let turns = 0;
+    let replayed = { turns: 0, existingTurns: 0 };
     await guarded(n, 'backfill', async () => {
-      turns = (await backfillGraph(store, n.seeded.stores.main.graph)).turns;
+      replayed = await backfillGraph(store, n.seeded.stores.main.graph);
     });
-    assert.ok(turns >= beforeRows.size, `replayed ${String(turns)} of ${String(beforeRows.size)} turns`);
+    // #2692 — every turn is already stored, so the backfill leaves each as it is.
+    assert.equal(replayed.existingTurns, beforeRows.size, `kept ${String(replayed.existingTurns)} of ${String(beforeRows.size)} turns`);
+    assert.equal(replayed.turns, 0, 'a stored turn was replayed');
     const afterRows = await read();
     const changed: string[] = [];
     for (const [id, b] of beforeRows) {

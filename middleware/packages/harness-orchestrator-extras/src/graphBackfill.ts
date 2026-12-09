@@ -120,7 +120,11 @@ async function storedTurnKeys(graph: KnowledgeGraph): Promise<Set<string>> {
     const idPrefix = turnNodeId(session.scope, '');
     for (const { turn } of view?.turns ?? []) {
       if (!turn.id.startsWith(idPrefix)) continue;
-      keys.add(turnKey(conversationOf(session.scope), turn.id.slice(idPrefix.length)));
+      const time = turn.id.slice(idPrefix.length);
+      // Both the full graph scope (a directory named like it) and its
+      // conversation part (the transcript tree's bare directory) match.
+      keys.add(turnKey(session.scope, time));
+      keys.add(turnKey(conversationOf(session.scope), time));
     }
   }
   return keys;
