@@ -130,6 +130,10 @@ export interface TeamConsultationDeps {
   /** ADR-0431 — does this plugin declare a writing tool? Absent = no plugin writes. */
   readonly pluginMayWrite?: (pluginId: string) => boolean;
   readonly audit?: (entry: DiscretionAuditEntry) => void;
+}
+
+/** What the broker decides for the team rules. */
+export interface TeamConsultationRules {
   /** The broker's availability rule (availability or room access, ADR-0389). */
   readonly isAvailableTo: (agentId: string, sender: RoutedSender) => boolean;
   readonly log: (message: string) => void;
@@ -161,8 +165,8 @@ export interface TeamConsultation {
   ): { readonly kept: LabelSet; readonly dropped: LabelSet };
 }
 
-export function createTeamConsultation(deps: TeamConsultationDeps): TeamConsultation {
-  const { isAvailableTo, log } = deps;
+/** `deps` is kept, not copied: each of its functions is read when it is called. */
+export function createTeamConsultation(deps: TeamConsultationDeps, { isAvailableTo, log }: TeamConsultationRules): TeamConsultation {
   /** ADR-0387 — lead → member pairs by slug, part of the offering snapshot. */
   let leadPairs: readonly ActiveConsultationPair[] = [];
 

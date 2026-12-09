@@ -231,7 +231,7 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
     deps.isAvailableTo?.(agentId, sender) === true ||
     (sender.room !== undefined && deps.hasRoomAccess?.(agentId, sender) === true);
 
-  const team = createTeamConsultation({ ...deps, isAvailableTo, log });
+  const team = createTeamConsultation(deps, { isAvailableTo, log });
 
   /** What an agent holds for the flow rule: its grants and the base modules. */
   const heldSystems = (entry: ConsultRegistryEntry): Set<string> => heldSystemsOf(entry, deps.baseModuleSystems);

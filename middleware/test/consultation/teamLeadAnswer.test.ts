@@ -227,8 +227,8 @@ describe('ADR-0387: a lead that ends its turn silently after reading its team is
     assert.equal(model.requests.length, 2);
   });
 
-  // #2514 — both turn loops call one step: the streamed turn asks, logs and
-  // stops exactly like the buffered one.
+  // #2514 — the streamed turn asks, logs and stops exactly like the buffered
+  // one (both loops call `silenceRecheckStep`; this holds them equal).
   for (const [script, expected] of [
     [[ASK, text('NO_REPLY'), text(MERGED)], ['[consultation] silence-recheck asked', '[consultation] silence-recheck answered']],
     [[ASK, text('NO_REPLY'), text('NO_REPLY')], ['[consultation] silence-recheck asked', '[consultation] silence-recheck kept-silent']],
