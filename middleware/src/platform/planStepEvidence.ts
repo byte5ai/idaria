@@ -24,14 +24,19 @@ export const PLAN_STEP_RESULT_WITHHELD = 'result not kept: automatic memory is o
 const TOOL_LABEL = /^[A-Za-z0-9_.-]{1,128}$/;
 
 /**
- * A summary without result text: `<tool>:` when it is labelled with a tool
- * name (the bookkeeping-tool check of `isEvidencedPlanStepDone` keeps
- * working), the kernel's answer evidence unchanged, anything else replaced.
+ * A summary without result text: `<tool>:` when it has the labelled form
+ * `<tool>:` / `<tool>: …` with a tool name as label (the bookkeeping-tool
+ * check of `isEvidencedPlanStepDone` keeps working), the kernel's answer
+ * evidence unchanged, anything else — also a bare word, which may be result
+ * text — replaced.
  */
 export function withoutResultText(summary: string): string {
   if (summary === PLAN_STEP_ANSWER_EVIDENCE) return summary;
   const colon = summary.indexOf(':');
-  const label = colon === -1 ? summary : summary.slice(0, colon);
+  if (colon === -1) return PLAN_STEP_RESULT_WITHHELD;
+  const rest = summary.slice(colon + 1);
+  if (rest.length > 0 && !rest.startsWith(' ')) return PLAN_STEP_RESULT_WITHHELD;
+  const label = summary.slice(0, colon);
   return TOOL_LABEL.test(label) ? `${label}:` : PLAN_STEP_RESULT_WITHHELD;
 }
 

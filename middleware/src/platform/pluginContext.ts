@@ -142,27 +142,6 @@ import {
 } from './boundedGraphServices.js';
 import type { ServiceRegistry } from './serviceRegistry.js';
 import type { PlanAutoMemoryReader } from './planStepEvidence.js';
-
-/**
- * #2611 / ADR-0428 — the agents' automatic memory switch as the bounded
- * `knowledgeGraph@1` reads it for plan step summaries: the orchestrator's
- * `configStore` (`ConfigStore.readAutoMemory`), resolved at each read, since
- * it appears only once the orchestrator is active. No store = `undefined`
- * (not readable, so no result text). One reader per registry, so the bounded
- * wrapper's cache keeps one wrapper per plugin.
- */
-const planAutoMemoryReaders = new WeakMap<ServiceRegistry, PlanAutoMemoryReader>();
-function planAutoMemoryReader(serviceRegistry: ServiceRegistry): PlanAutoMemoryReader {
-  let reader = planAutoMemoryReaders.get(serviceRegistry);
-  if (reader === undefined) {
-    reader = async (slug) =>
-      serviceRegistry
-        .get<{ readAutoMemory?: (slug: string) => Promise<boolean | undefined> }>('configStore')
-        ?.readAutoMemory?.(slug);
-    planAutoMemoryReaders.set(serviceRegistry, reader);
-  }
-  return reader;
-}
 import {
   createServiceGrantGate,
   isBundledOnlyServiceName,
@@ -187,6 +166,7 @@ import {
   CORE_MIGRATION_DONOR_LEDGER,
   seedPluginLedgerFromDonor,
 } from './pluginMigrationHandoff.js';
+
 
 /**
  * The plugin-facing types (PluginContext, SecretsAccessor, ConfigAccessor,
@@ -223,6 +203,27 @@ import {
 } from './toolInvokeGate.js';
 import type { PluginKernelCapabilityGrantStore } from './pluginKernelCapabilityGrantStore.js';
 import { readKernelCapabilityGrant } from './pluginKernelCapabilityGrants.js';
+
+/**
+ * #2611 / ADR-0428 — the agents' automatic memory switch as the bounded
+ * `knowledgeGraph@1` reads it for plan step summaries: the orchestrator's
+ * `configStore` (`ConfigStore.readAutoMemory`), resolved at each read, since
+ * it appears only once the orchestrator is active. No store = `undefined`
+ * (not readable, so no result text). One reader per registry, so the bounded
+ * wrapper's cache keeps one wrapper per plugin.
+ */
+const planAutoMemoryReaders = new WeakMap<ServiceRegistry, PlanAutoMemoryReader>();
+function planAutoMemoryReader(serviceRegistry: ServiceRegistry): PlanAutoMemoryReader {
+  let reader = planAutoMemoryReaders.get(serviceRegistry);
+  if (reader === undefined) {
+    reader = async (slug) =>
+      serviceRegistry
+        .get<{ readAutoMemory?: (slug: string) => Promise<boolean | undefined> }>('configStore')
+        ?.readAutoMemory?.(slug);
+    planAutoMemoryReaders.set(serviceRegistry, reader);
+  }
+  return reader;
+}
 
 export interface CreatePluginContextOptions {
   agentId: string;

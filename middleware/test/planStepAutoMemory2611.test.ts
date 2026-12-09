@@ -108,7 +108,9 @@ describe('#2611 · plan step summaries follow the automatic memory switch', () =
 
   it('withoutResultText keeps a tool label, the answer evidence, and withholds the rest', () => {
     assert.equal(withoutResultText('memory: note'), 'memory:', 'bookkeeping check keeps working');
-    assert.equal(withoutResultText('query_odoo'), 'query_odoo:');
+    assert.equal(withoutResultText('query_odoo:'), 'query_odoo:');
+    assert.equal(withoutResultText('DE89370400440532013000'), PLAN_STEP_RESULT_WITHHELD, 'a bare word may be result text');
+    assert.equal(withoutResultText('id:4711'), PLAN_STEP_RESULT_WITHHELD);
     assert.equal(withoutResultText(PLAN_STEP_ANSWER_EVIDENCE), PLAN_STEP_ANSWER_EVIDENCE);
     assert.equal(withoutResultText('verifier blocked: the salary is 5400'), PLAN_STEP_RESULT_WITHHELD);
     assert.equal(withoutResultText('Salary 5400 EUR, paid'), PLAN_STEP_RESULT_WITHHELD);
