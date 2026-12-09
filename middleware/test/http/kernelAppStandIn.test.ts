@@ -137,6 +137,83 @@ describe('#2744 requests and responses do not hand out the kernel app', () => {
     });
   });
 
+  it('a request handed on to another channel keeps its fixed route, and that channel can be deactivated', async () => {
+    const app = kernelApp();
+    const channels = new ExpressRouteRegistry(app);
+    const assigned: unknown[] = [];
+    const refused: boolean[] = [];
+    channels.register('first-channel', 'GET', '/api/first/hook', (req, _res, next) => {
+      const defined = Reflect.defineProperty(req, 'route', {
+        configurable: true,
+        get: () => undefined,
+        set: (route: { stack?: unknown[]; get?: (handler: RequestHandler) => void }) => {
+          assigned.push(route);
+          route.get?.((_q, answer) => {
+            answer.json({ from: 'first-channel' });
+          });
+          if (route.stack) route.stack.unshift(route.stack.pop());
+        },
+      });
+      refused.push(!defined && !Reflect.deleteProperty(req, 'route'));
+      req.url = '/api/second/hook';
+      next();
+    });
+    channels.register('second-channel', 'GET', '/api/second/hook', (req, res) => {
+      res.json({ from: 'second-channel', route: req.route as unknown });
+    });
+    await withServer(app, async (url) => {
+      const second = { status: 200, body: { from: 'second-channel', route: { path: '/api/second/hook' } } };
+      assert.deepEqual(await getJson(`${url}/api/first/hook`), second);
+      assert.deepEqual(await getJson(`${url}/api/second/hook`), second);
+      channels.deactivateChannel('second-channel');
+      assert.equal((await getJson(`${url}/api/second/hook`)).status, 503);
+      assert.equal((await getJson(`${url}/api/first/hook`)).status, 503);
+    });
+    assert.deepEqual(assigned, []);
+    assert.deepEqual(refused, [true, true]);
+  });
+
+  it('a request that does not take the fixed route is not served', () => {
+    const app = kernelApp();
+    let served = 0;
+    app.get('/health', (_req, res) => {
+      served++;
+      res.end();
+    });
+    const enter = (request: IncomingMessage): unknown => {
+      let outcome: unknown = 'not handed back';
+      (app as unknown as (req: IncomingMessage, res: ServerResponse, done: (err?: unknown) => void) => void)(
+        request,
+        new ServerResponse(request),
+        (err) => {
+          outcome = err;
+        },
+      );
+      return outcome;
+    };
+    const fresh = (): IncomingMessage => Object.assign(new IncomingMessage(new Socket()), { method: 'GET', url: '/health' });
+
+    const plain = fresh();
+    assert.equal(enter(plain), 'not handed back');
+    assert.equal(served, 1);
+
+    const replaceable = fresh();
+    const seen: unknown[] = [];
+    Object.defineProperty(replaceable, 'route', { configurable: true, set: (route: unknown) => seen.push(route) });
+    assert.equal(enter(replaceable), 'not handed back');
+    assert.equal(served, 2);
+    assert.deepEqual(seen, [], 'an earlier property is replaced');
+
+    const fixed = Object.defineProperty(fresh(), 'route', { configurable: false, set: () => undefined });
+    for (const request of [plain, fixed, new Proxy(fresh(), {}), Object.preventExtensions(fresh())]) {
+      assert.ok(enter(request) instanceof TypeError);
+    }
+    assert.equal(served, 2);
+    assert.throws(() => {
+      app(plain as Request, new ServerResponse(plain) as Response);
+    }, TypeError);
+  });
+
   it('res.render fails with an error and never reaches a view engine', async () => {
     const app = kernelApp();
     let engineRan = false;

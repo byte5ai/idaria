@@ -1146,8 +1146,9 @@ test reads the import graph of the built kernel.
 Plugin code is handed the contract facades, not the kernel's express app or
 its routers (ADR-0408, ADR-0447 rule 5, #2744): no request or response hands
 out the app or a route object. `req.app` and `res.app` are a stand-in
-that answers settings, and `req.route` states the matched path
-(`src/http/kernelAppStandIn.ts`, set before the first mount). A control under
+that answers settings. `req.route` states the matched path; it is a fixed
+property of each request from the moment it enters the app, and a request that
+does not take it is not served (`src/http/kernelAppStandIn.ts`). A control under
 ADR-0411, not isolation. The identity part of rule 5 (the CLI backend and fast lane take
 identity from the kernel record, not the scope) lands in a later step.
 A holding channel plugin still states `canTargetOthers` from its own

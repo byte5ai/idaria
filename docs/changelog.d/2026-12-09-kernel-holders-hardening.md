@@ -7,7 +7,7 @@ normal start: the agents were built before the kernel registered the replayer an
 it until the agent runtime was activated again.
 
 No request or response hands out the kernel's express app or a route object (ADR 0447 rule 5).
-`req.app` and `res.app` are a stand-in that answers settings (`get`, `enabled`, `disabled`), and
-`req.route` has the matched `path` only. For plugins: `req.ip`, `req.query`, `res.json`,
-`res.sendFile` and the like work as before; `res.render` fails with an error, and other members of
-`req.app`, such as `locals`, do not exist.
+`req.app` and `res.app` are a stand-in that answers settings (`get`, `enabled`, `disabled`).
+`req.route` has the matched `path` only and is fixed on each request when it enters the app. For
+plugins: `req.ip`, `req.query`, `res.json`, `res.sendFile` and the like work as before;
+`res.render` fails with an error, and other members of `req.app`, such as `locals`, do not exist.

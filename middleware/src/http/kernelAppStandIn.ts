@@ -1,3 +1,6 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { types } from 'node:util';
+
 import type { Express } from 'express';
 
 /**
@@ -7,13 +10,15 @@ import type { Express } from 'express';
  * Express gives every handler the app it runs in (`req.app`, `res.app`) and
  * the matched route (`req.route`). Plugins and channels register handlers, and
  * the contract facades are their way to the kernel, so the kernel replaces both
- * once, on the two prototypes express gives every request and response, before
- * it mounts anything:
+ * before it mounts anything:
  *
- * - `app` is a stand-in. It answers the settings express reads while it serves
- *   a request, and nothing else. The kernel has no views, so `res.render`
- *   fails with an error.
- * - `req.route` states the matched path only.
+ * - `app` is a stand-in, on the two prototypes express gives every request and
+ *   response. It answers the settings express reads while it serves a request,
+ *   and nothing else. The kernel has no views, so `res.render` fails with an
+ *   error.
+ * - `req.route` states the matched path only. It is a fixed property of each
+ *   request, set when the request enters the app; a request that does not take
+ *   it is not served.
  *
  * A control under ADR 0411, not isolation.
  */
@@ -46,22 +51,46 @@ function standInFor(app: Express): KernelAppStandIn {
   return Object.freeze(standIn);
 }
 
+type Handle = (req: IncomingMessage, res: ServerResponse, done?: (err?: unknown) => void) => void;
+
+/**
+ * Gives `req` its own `route`, which keeps the path of what express assigns
+ * and cannot be defined again. Throws when the request does not take it: it is
+ * a proxy, is not extensible, or already has a fixed `route`, as one the app
+ * has served does.
+ */
+function fixRoute(req: IncomingMessage): void {
+  if (types.isProxy(req)) throw new TypeError('the request is a proxy');
+  let matched: { readonly path: unknown } | undefined;
+  Object.defineProperty(req, 'route', {
+    configurable: false,
+    enumerable: true,
+    get: () => matched,
+    set: (route: { readonly path?: unknown } | undefined) => {
+      matched = route === undefined ? undefined : Object.freeze({ path: route.path });
+    },
+  });
+}
+
 /** Replaces `req.app`, `res.app` and `req.route` of `app`. Called once, before the first mount. */
 export function hideKernelApp(app: Express): void {
   const value = standInFor(app);
-  const matched = new WeakMap<object, { readonly path: unknown }>();
-  Object.defineProperty(app.request, 'route', {
-    configurable: false,
-    get(this: object) {
-      return matched.get(this);
-    },
-    set(this: object, route: { readonly path?: unknown } | undefined) {
-      if (route === undefined) matched.delete(this);
-      else matched.set(this, Object.freeze({ path: route.path }));
-    },
-  });
   for (const prototype of [app.request, app.response]) {
     Object.defineProperty(prototype, 'app', { configurable: false, enumerable: true, writable: false, value });
     Object.freeze(prototype);
   }
+  // Express's app function calls `app.handle` for every request it is given.
+  const entry = app as unknown as { handle: Handle };
+  const serve = entry.handle.bind(app);
+  entry.handle = (req, res, done) => {
+    try {
+      fixRoute(req);
+    } catch (err) {
+      // Nothing is served: the caller's terminal handler answers the error.
+      if (done === undefined) throw err;
+      done(err);
+      return;
+    }
+    serve(req, res, done);
+  };
 }
