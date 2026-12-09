@@ -55,7 +55,12 @@ interface Harness {
 function makeHarness(
   t: TestContext,
   activate: TestActivate,
-  options: { failingDirectories?: boolean; timeoutMs?: number } = {},
+  options: {
+    failingDirectories?: boolean;
+    timeoutMs?: number;
+    closeTimeoutMs?: number;
+    mayActivate?: (id: string) => boolean;
+  } = {},
 ): Harness {
   const logs: string[] = [];
   const capture = (...args: unknown[]): void => {
@@ -107,6 +112,8 @@ function makeHarness(
         }
       : {}),
     activateTimeoutMs: options.timeoutMs ?? TIMEOUT_MS,
+    ...(options.closeTimeoutMs !== undefined ? { closeTimeoutMs: options.closeTimeoutMs } : {}),
+    ...(options.mayActivate ? { mayActivate: options.mayActivate } : {}),
     resolver: {
       resolve: async () => ({
         activate: (ctx: TestCtx, core: CoreApi) => activate(ctx, core, ref.registry!),
@@ -370,6 +377,63 @@ void describe('a channel activation is revocable (ADR 0448)', () => {
     assert.equal(h.registry.channelTypeOwner(CHANNEL_TYPE), CHANNEL_ID, 'its claim stands');
     assert.deepEqual(h.services.get<{ attempt: number }>('leaseProbe'), { attempt: 2 });
     assert.deepEqual(h.routers, ['/attempt-1', '/attempt-2']);
+  });
+
+  // Every later lifecycle call of the id waits for the running deactivation.
+  void it('a hanging close() does not wedge the id', async (t) => {
+    let attempt = 0;
+    const h = makeHarness(
+      t,
+      async (ctx, _core, reg) => {
+        attempt += 1;
+        const mine = attempt;
+        reg.claimChannelType(CHANNEL_ID, CHANNEL_TYPE);
+        ctx.services.provide('leaseProbe', { attempt: mine });
+        return { close: () => (mine === 1 ? new Promise<void>(() => undefined) : Promise.resolve()) };
+      },
+      { timeoutMs: RELAXED_TIMEOUT_MS, closeTimeoutMs: TIMEOUT_MS },
+    );
+    await h.registry.activate(CHANNEL_ID);
+
+    await Promise.all([h.registry.deactivate(CHANNEL_ID), h.registry.activate(CHANNEL_ID)]);
+
+    assert.ok(h.logs.some((l) => l.includes('error closing') && l.includes('timed out')), 'the hanging close() is logged');
+    assert.equal(h.registry.isActive(CHANNEL_ID), true);
+    assert.deepEqual(h.services.get<{ attempt: number }>('leaseProbe'), { attempt: 2 });
+
+    await h.registry.deactivate(CHANNEL_ID);
+    assert.equal(h.registry.isActive(CHANNEL_ID), false, 'a later uninstall goes through');
+    assert.equal(h.services.has('leaseProbe'), false);
+  });
+
+  void it('a restart overtaken by an uninstall does not bring the channel back', async (t) => {
+    const closing = gate();
+    let allowed = true;
+    let attempt = 0;
+    const h = makeHarness(
+      t,
+      async () => {
+        attempt += 1;
+        return { close: () => closing.wait };
+      },
+      { timeoutMs: RELAXED_TIMEOUT_MS, mayActivate: () => allowed },
+    );
+    await h.registry.activate(CHANNEL_ID);
+
+    const restart = (async () => {
+      await h.registry.deactivate(CHANNEL_ID);
+      await h.registry.activate(CHANNEL_ID);
+    })();
+    const refused = assert.rejects(restart, { code: 'activation_not_allowed' });
+    // the uninstall: no activation from here on, then take the channel down
+    allowed = false;
+    const uninstall = h.registry.deactivate(CHANNEL_ID);
+    closing.open();
+    await Promise.all([uninstall, refused]);
+
+    assert.equal(attempt, 1);
+    assert.equal(h.registry.isActive(CHANNEL_ID), false);
+    assert.equal(h.registry.hasLiveActivation(CHANNEL_ID), false);
   });
 
   void it('a failing release step does not keep the others from running', async (t) => {

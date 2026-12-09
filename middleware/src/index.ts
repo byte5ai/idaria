@@ -2581,6 +2581,8 @@ async function main(): Promise<void> {
 
   const toolPluginRuntime = new ToolPluginRuntime({
     markKernelBuilt,
+    // ADR 0448 — built below; first asked by the boot activation after it.
+    mayActivate: (pluginId) => installService.mayActivate(pluginId),
     catalog: pluginCatalog,
     registry: installedRegistry,
     vault: secretVault,
@@ -9956,6 +9958,7 @@ async function main(): Promise<void> {
   });
   const channelRegistry = new DefaultChannelRegistry({
     markKernelBuilt,
+    mayActivate: (pluginId) => installService.mayActivate(pluginId),
     catalog: pluginCatalog,
     installedRegistry,
     vault: secretVault,

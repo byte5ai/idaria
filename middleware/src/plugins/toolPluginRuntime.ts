@@ -59,9 +59,10 @@ import {
 } from './connectionProbe.js';
 import { describeActivationFailure } from './activationFailure.js';
 import {
+  ActivationNotAllowedError,
   ActivationLeases,
   closeWithin,
-  LATE_CLOSE_TIMEOUT_MS,
+  CLOSE_TIMEOUT_MS,
   runReleaseSteps,
   settleActivation,
   type ActivationLease,
@@ -245,6 +246,15 @@ export interface ToolPluginRuntimeDeps {
   log?: (msg: string) => void;
   /** How long a plugin's `activate()` may take. Default {@link TOOL_ACTIVATE_TIMEOUT_MS}. */
   activateTimeoutMs?: number;
+  /** How long a plugin's `close()`, and closing its database pool, may take.
+   *  Default {@link CLOSE_TIMEOUT_MS}. */
+  closeTimeoutMs?: number;
+  /**
+   * ADR 0448 — asked right before an activation starts. `false` refuses it:
+   * the plugin is being uninstalled or is not installed any more. Absent:
+   * every activation is allowed.
+   */
+  mayActivate?: (pluginId: string) => boolean;
 }
 
 
@@ -452,6 +462,11 @@ export class ToolPluginRuntime {
     if (this.active.has(agentId)) return Promise.resolve();
     const running = this.activating.get(agentId);
     if (running) return running;
+    // ADR 0448 — after the wait above, so a restart an uninstall overtook
+    // stops here. An activation already running is the uninstall's to take down.
+    if (this.deps.mayActivate?.(agentId) === false) {
+      return Promise.reject(new ActivationNotAllowedError(agentId));
+    }
     const lease = this.leases.begin(agentId);
     const activation = this.activateOnce(agentId, lease)
       .catch((err: unknown) => {
@@ -678,19 +693,12 @@ export class ToolPluginRuntime {
       // part of that: a plugin that called ctx.services.provide() and then
       // threw would otherwise make every retry fail with 'duplicate
       // provider' instead of the real activation error.
-      this.deps.pluginRouteRegistry.disposeBySource(agentId);
-      this.deps.uiRouteCatalog.disposeBySource(agentId);
-      this.deps.serviceRegistry.disposeBySource(agentId);
       // #2043 — and its tools. A plugin that registered tools and then threw
       // (the facilitation engine registers its tools before its routes) left
       // them in the registry; the retry after the operator fixed the cause
       // then failed with "duplicate native-tool name" for good.
       this.rollBack(agentId, lease);
-      await this.deps.archetypeDatabase?.release(agentId).catch((releaseErr: unknown) => {
-        log(
-          `[tool-runtime] releasing the database of ${agentId} after the failed activation failed: ${releaseErr instanceof Error ? releaseErr.message : String(releaseErr)}`,
-        );
-      });
+      await this.releaseDatabase(agentId);
       throw err;
     }
 
@@ -726,7 +734,7 @@ export class ToolPluginRuntime {
           // The plugin's own close() still has to run — it may hold a socket or
           // a timer that activate() opened. Best-effort; the claim error is
           // what propagates; a failing close() is logged.
-          await closeWithin(handle, LATE_CLOSE_TIMEOUT_MS, `close(${agentId})`).catch((closeErr: unknown) => {
+          await closeWithin(handle, CLOSE_TIMEOUT_MS, `close(${agentId})`).catch((closeErr: unknown) => {
             log(
               `[tool-runtime] closing ${agentId} after the failed public-path claim failed: ${closeErr instanceof Error ? closeErr.message : String(closeErr)}`,
             );
@@ -924,10 +932,6 @@ export class ToolPluginRuntime {
         );
       }
     }
-    this.deps.selfExtendRegistry?.unregister(agentId);
-    this.deps.canvasOutputRegistry?.unregister(agentId);
-    this.deps.deterministicActionRegistry?.unregister(agentId);
-    this.deps.eventCatalogRegistry?.unregister(agentId);
     // Take the externally-reachable surfaces down BEFORE awaiting close().
     // close() is plugin-controlled and gets a 5s budget, so disposing after
     // it would leave routers answering and the menu entry visible for up to
@@ -944,22 +948,30 @@ export class ToolPluginRuntime {
     // whose close() forgets its handle leaves the service registered
     // against a torn-down module, so consumers keep resolving a dead
     // implementation and the reinstall throws 'duplicate provider'.
-    this.deps.pluginRouteRegistry.disposeBySource(agentId);
-    this.deps.uiRouteCatalog.disposeBySource(agentId);
-    this.deps.serviceRegistry.disposeBySource(agentId);
+    //
     // Epic #470 C4 / H1 — release the public-path ownership in the SAME breath
     // as the routers. These two must never drift apart: an ownership claim that
     // outlives its routers is a granted prefix with nothing behind it, and a
     // router disposed while the claim stands is a prefix nobody else can take.
     // (The mount answers 404 for the window in between either way — it resolves
     // the live router on every request, not once at claim time.)
-    this.deps.publicPathGrants?.releaseBySource(agentId);
+    runReleaseSteps(
+      agentId,
+      [
+        ['self-extension templates', () => this.deps.selfExtendRegistry?.unregister(agentId)],
+        ['canvas-output ids', () => this.deps.canvasOutputRegistry?.unregister(agentId)],
+        ['deterministic-action ids', () => this.deps.deterministicActionRegistry?.unregister(agentId)],
+        ['event ids', () => this.deps.eventCatalogRegistry?.unregister(agentId)],
+        ['plugin routes', () => this.deps.pluginRouteRegistry.disposeBySource(agentId)],
+        ['ui routes', () => this.deps.uiRouteCatalog.disposeBySource(agentId)],
+        ['services', () => this.deps.serviceRegistry.disposeBySource(agentId)],
+        ['public paths', () => this.deps.publicPathGrants?.releaseBySource(agentId)],
+      ],
+      log,
+      'tool-runtime',
+    );
     try {
-      await withTimeout(
-        entry.handle.close(),
-        5_000,
-        `close(${agentId}) timed out after 5s`,
-      );
+      await closeWithin(entry.handle, this.deps.closeTimeoutMs ?? CLOSE_TIMEOUT_MS, `close(${agentId})`);
     } catch (err) {
       log(
         `[tool-runtime] close FAILED for ${agentId}: ${err instanceof Error ? err.message : String(err)}`,
@@ -993,7 +1005,7 @@ export class ToolPluginRuntime {
     );
     // #2088 — close the plugin's own database pool. Schema, tables and roles
     // stay: they are the plugin's last state, kept for the operator.
-    await this.deps.archetypeDatabase?.release(agentId);
+    await this.releaseDatabase(agentId);
     this.active.delete(agentId);
 
     if (this.deps.onDeactivated) {
@@ -1029,6 +1041,29 @@ export class ToolPluginRuntime {
       ['notification handlers', () => this.deps.notificationRouter.unregisterByOwner(agentId)],
     ];
     runReleaseSteps(agentId, steps, log, 'tool-runtime');
+  }
+
+  /**
+   * Close the plugin's own database pool. Bounded and never throwing (#2733):
+   * closing the pool waits for every client the plugin still holds (a
+   * transaction that hangs), and every later lifecycle call of this id waits
+   * for this one.
+   */
+  private async releaseDatabase(agentId: string): Promise<void> {
+    const databases = this.deps.archetypeDatabase;
+    if (!databases) return;
+    const timeoutMs = this.deps.closeTimeoutMs ?? CLOSE_TIMEOUT_MS;
+    try {
+      await withTimeout(
+        Promise.resolve().then(() => databases.release(agentId)),
+        timeoutMs,
+        `timed out after ${String(timeoutMs / 1000)}s`,
+      );
+    } catch (err) {
+      this.log(
+        `[tool-runtime] releasing the database of ${agentId} failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   isActive(agentId: string): boolean {

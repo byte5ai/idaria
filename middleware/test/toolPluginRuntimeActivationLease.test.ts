@@ -25,8 +25,11 @@ import { NotificationRouter } from '../src/platform/notificationRouter.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { UiRouteCatalog } from '../src/platform/uiRouteCatalog.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
+import { InstallService } from '../src/plugins/installService.js';
+import { JobScheduler } from '../src/plugins/jobScheduler.js';
 import { adaptManifestV1, type PluginCatalog, type PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
 import { ToolPluginRuntime, type ToolPluginRuntimeDeps } from '../src/plugins/toolPluginRuntime.js';
+import type { SecretVault } from '../src/secrets/vault.js';
 import { newTestRouteRegistry } from './_helpers/routeRegistry.js';
 
 const PLUGIN = '@test/tool-lease';
@@ -42,13 +45,20 @@ type Hook = (ctx: PluginContext) => Promise<TestHandle>;
 
 interface Harness {
   runtime: ToolPluginRuntime;
+  registry: InMemoryInstalledRegistry;
+  catalog: PluginCatalog;
   tools: NativeToolRegistry;
   services: ServiceRegistry;
   notifications: NotificationRouter;
   logs: string[];
 }
 
-async function makeHarness(t: TestContext, hook: Hook, timeoutMs = RELAXED_TIMEOUT_MS): Promise<Harness> {
+async function makeHarness(
+  t: TestContext,
+  hook: Hook,
+  timeoutMs = RELAXED_TIMEOUT_MS,
+  overrides: Partial<ToolPluginRuntimeDeps> = {},
+): Promise<Harness> {
   const root = await mkdtemp(join(tmpdir(), 'tool-lease-'));
   const globals = globalThis as unknown as Record<string, Hook | undefined>;
   globals[HOOK] = hook;
@@ -93,11 +103,12 @@ async function makeHarness(t: TestContext, hook: Hook, timeoutMs = RELAXED_TIMEO
   const notifications = new NotificationRouter();
   const logs: string[] = [];
   const stub = (): (() => void) => (): void => {};
+  const catalog = {
+    get: (id: string) => (id === PLUGIN ? entry : undefined),
+    list: () => [entry],
+  } as unknown as PluginCatalog;
   const deps = {
-    catalog: {
-      get: (id: string) => (id === PLUGIN ? entry : undefined),
-      list: () => [entry],
-    } as unknown as PluginCatalog,
+    catalog,
     registry,
     vault: {
       get: async (): Promise<undefined> => undefined,
@@ -117,8 +128,9 @@ async function makeHarness(t: TestContext, hook: Hook, timeoutMs = RELAXED_TIMEO
     log: (m: string): void => {
       logs.push(m);
     },
+    ...overrides,
   } as unknown as ToolPluginRuntimeDeps;
-  return { runtime: new ToolPluginRuntime(deps), tools, services, notifications, logs };
+  return { runtime: new ToolPluginRuntime(deps), registry, catalog, tools, services, notifications, logs };
 }
 
 function gate(): { wait: Promise<void>; open: () => void } {
@@ -271,6 +283,169 @@ describe('ToolPluginRuntime — revocable activation (ADR 0448, #2733)', () => {
     assert.equal(attempt, 2, 'the plugin was activated again');
     assert.equal(h.runtime.isActive(PLUGIN), true);
     assert.equal(h.tools.get('lease_probe_tool')?.agentId, PLUGIN, 'its tool stands');
+  });
+
+  it('a late dispose of a timed-out activation leaves what the retry registered', async (t) => {
+    const late = gate();
+    const lateDone = gate();
+    const jobs = new JobScheduler({ log: () => undefined });
+    t.after(() => jobs.stopForPlugin(PLUGIN));
+    const handler = async (): Promise<void> => undefined;
+    const service = { shared: true };
+    let attempt = 0;
+    const h = await makeHarness(
+      t,
+      async (ctx) => {
+        attempt += 1;
+        const mine = attempt;
+        // Same names, and the same handler and service object, as the retry.
+        const disposers = [
+          registerTool(ctx, 'lease_probe_tool'),
+          ctx.tools.registerHandler('lease_probe_handler', async () => 'ok'),
+          ctx.jobs.register({ name: 'lease-job', schedule: { intervalMs: 3_600_000 } } as never, handler),
+          ctx.services.provide('toolLeaseProbe', service),
+          ctx.notifications.registerChannel('lease-chat', handler),
+        ];
+        if (mine === 1) {
+          await late.wait;
+          for (const dispose of disposers) dispose();
+          lateDone.open();
+          throw new Error('late failure');
+        }
+        return {
+          close: async () => {
+            for (const dispose of disposers) dispose();
+          },
+        };
+      },
+      TIMEOUT_MS,
+      { jobScheduler: jobs },
+    );
+
+    await assert.rejects(h.runtime.activate(PLUGIN), /timed out/);
+    await h.runtime.activate(PLUGIN);
+    late.open();
+    await lateDone.wait;
+    await settle();
+
+    assert.equal(h.tools.has('lease_probe_tool'), true);
+    assert.equal(h.tools.has('lease_probe_handler'), true);
+    assert.deepEqual(jobs.list().map((j) => j.name), ['lease-job']);
+    assert.equal(h.services.has('toolLeaseProbe'), true);
+    assert.deepEqual(h.notifications.list(), ['lease-chat']);
+
+    await h.runtime.deactivate(PLUGIN);
+    assert.equal(h.tools.has('lease_probe_tool'), false);
+    assert.deepEqual(jobs.list(), []);
+  });
+
+  it('a hanging close() or database release does not wedge the id', async (t) => {
+    const never = (): Promise<void> => new Promise<void>(() => undefined);
+    let attempt = 0;
+    const h = await makeHarness(
+      t,
+      async () => {
+        attempt += 1;
+        return { close: never };
+      },
+      RELAXED_TIMEOUT_MS,
+      { closeTimeoutMs: TIMEOUT_MS, archetypeDatabase: { release: never } as never },
+    );
+    await h.runtime.activate(PLUGIN);
+
+    await Promise.all([h.runtime.deactivate(PLUGIN), h.runtime.activate(PLUGIN)]);
+
+    assert.equal(attempt, 2);
+    assert.equal(h.runtime.isActive(PLUGIN), true);
+    assert.ok(h.logs.some((l) => l.includes('close FAILED') && l.includes('timed out')));
+    assert.ok(h.logs.some((l) => l.includes('releasing the database') && l.includes('timed out')));
+  });
+
+  // The operator saves a setting (restart) and uninstalls while the old
+  // instance still closes, wired as in index.ts: real install service.
+  for (const overtakenAt of ['while the old instance closes', 'between its two steps'] as const) {
+    it(`a restart overtaken by an uninstall ${overtakenAt} leaves the plugin down`, async (t) => {
+      const closing = gate();
+      const between = gate();
+      const purging = gate();
+      let attempt = 0;
+      let installs = 0;
+      const ref: { service?: InstallService } = {};
+      const h = await makeHarness(
+        t,
+        async (ctx) => {
+          attempt += 1;
+          registerTool(ctx, 'lease_probe_tool');
+          return { close: () => closing.wait };
+        },
+        RELAXED_TIMEOUT_MS,
+        { mayActivate: (id) => ref.service!.mayActivate(id) },
+      );
+      const service = new InstallService({
+        catalog: h.catalog,
+        registry: h.registry,
+        vault: { purge: () => purging.wait } as unknown as SecretVault,
+        onInstalled: async (id) => {
+          installs += 1;
+          await h.runtime.activate(id);
+        },
+        onUninstall: async (id, reason) => {
+          await h.runtime.deactivate(id);
+          if (reason === 'reactivate' && overtakenAt === 'between its two steps') await between.wait;
+        },
+      });
+      ref.service = service;
+      await h.runtime.activate(PLUGIN);
+
+      const restart = service.reactivate(PLUGIN);
+      await settle();
+      if (overtakenAt === 'between its two steps') {
+        closing.open();
+        await settle();
+      }
+      const uninstall = service.uninstall(PLUGIN);
+      await settle();
+      closing.open();
+      between.open();
+      await settle();
+      await assert.rejects(h.runtime.activate(PLUGIN), { code: 'activation_not_allowed' }, 'refused while the uninstall runs');
+      purging.open();
+      const [status] = await Promise.all([restart, uninstall]);
+
+      assert.equal(status, undefined, 'the restart reports: not installed');
+      assert.equal(installs, 0, 'the install hook did not run again');
+      assert.equal(attempt, 1);
+      assert.equal(h.runtime.isActive(PLUGIN), false);
+      assert.equal(h.tools.has('lease_probe_tool'), false);
+      assert.equal(h.registry.has(PLUGIN), false);
+      await assert.rejects(h.runtime.activate(PLUGIN), { code: 'activation_not_allowed' }, 'refused once it is gone');
+    });
+  }
+
+  it('a failed uninstall lifts the refusal again', async (t) => {
+    const ref: { service?: InstallService } = {};
+    const h = await makeHarness(
+      t,
+      async () => ({ close: async () => undefined }),
+      RELAXED_TIMEOUT_MS,
+      { mayActivate: (id) => ref.service!.mayActivate(id) },
+    );
+    ref.service = new InstallService({
+      catalog: h.catalog,
+      registry: h.registry,
+      vault: { purge: async () => undefined } as unknown as SecretVault,
+      onUninstall: async (id) => {
+        await h.runtime.deactivate(id);
+      },
+    });
+    await h.runtime.activate(PLUGIN);
+    t.mock.method(h.registry, 'remove', async () => {
+      throw new Error('sentinel: registry write failed');
+    });
+
+    await assert.rejects(ref.service.uninstall(PLUGIN), /registry write failed/);
+    await h.runtime.activate(PLUGIN);
+    assert.equal(h.runtime.isActive(PLUGIN), true);
   });
 
   it('a notification handler goes with a failed activation and with a deactivation', async (t) => {

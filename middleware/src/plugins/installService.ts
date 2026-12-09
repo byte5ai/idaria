@@ -252,6 +252,9 @@ export class InstallService {
   /** #1860 — plugins whose reactivation was deferred to the next start.
    *  Process-local on purpose: the restart that applies the values clears it. */
   private readonly deferredUntilRestart = new Set<string>();
+  /** ADR 0448 — uninstalls in progress, until the registry entry is gone: no
+   *  activation starts meanwhile, and a second uninstall joins the first. */
+  private readonly uninstalling = new Map<string, Promise<void>>();
 
   constructor(private readonly deps: InstallServiceDeps) {}
 
@@ -955,6 +958,15 @@ export class InstallService {
     }
   }
 
+  /**
+   * ADR 0448 — whether a runtime may start an activation of the plugin: it is
+   * installed and no uninstall of it is running. The runtimes ask right before
+   * they start one, so a restart an uninstall overtook stays down.
+   */
+  mayActivate(agentId: string): boolean {
+    return this.deps.registry.has(agentId) && !this.uninstalling.has(agentId);
+  }
+
   /** #1860 — did a reactivation of `agentId` wait for the next restart? */
   restartPending(agentId: string): boolean {
     return this.deferredUntilRestart.has(agentId);
@@ -963,7 +975,7 @@ export class InstallService {
   private async reactivateOne(
     agentId: string,
   ): Promise<InstalledAgent['status'] | undefined> {
-    if (!this.deps.registry.has(agentId)) return undefined;
+    if (!this.mayActivate(agentId)) return undefined;
     // #1860 — a hot restart would fail half-way (the old service stays
     // registered under the wrapper) and record the plugin `errored`. Leave
     // the running instance alone; the saved values apply at the next start.
@@ -984,6 +996,8 @@ export class InstallService {
         );
       }
     }
+    // An uninstall started meanwhile: nothing to bring back, no outcome to record.
+    if (!this.mayActivate(agentId)) return undefined;
     if (!this.deps.onInstalled) {
       // NO HOOK MEANS NOTHING WAS ACTIVATED, SO THERE IS NO SUCCESS TO RECORD.
       //
@@ -1082,6 +1096,34 @@ export class InstallService {
       }
     }
 
+    const running = this.uninstalling.get(agentId);
+    if (running) return running;
+    const removal = this.removeInstalled(agentId).finally(() => {
+      // Once the entry is gone `registry.has` refuses on its own, and a
+      // reinstall must be able to activate. A failed removal lifts it too.
+      this.uninstalling.delete(agentId);
+    });
+    this.uninstalling.set(agentId, removal);
+    await removal;
+    await this.recordBuiltInOptOut(agentId);
+    // #2088 — the plugin is no longer installed NOW; whoever derives state
+    // from the set of installed plugins (the archetype registry) reads it
+    // here, not in `onUninstall`, which runs while the entry still exists.
+    if (this.deps.onUninstalled) {
+      try {
+        await this.deps.onUninstalled(agentId);
+      } catch (err) {
+        console.error(
+          `[install] onUninstalled hook failed for ${agentId}:`,
+          err instanceof Error ? err.message : err,
+        );
+      }
+    }
+  }
+
+  /** Stop the plugin, drop what belongs to it, remove the registry entry.
+   *  Runs under the `uninstalling` mark. */
+  private async removeInstalled(agentId: string): Promise<void> {
     // The removed plugin may own the orchestrator store. Clean its bindings
     // before runtime teardown makes that store unavailable.
     await purgePluginAgentBindings(agentId, this.deps.agentPluginBindingStore);
@@ -1115,20 +1157,6 @@ export class InstallService {
     // #478 — contributed workflow templates leave the catalog with the plugin.
     this.deps.conductorTemplates?.()?.unregisterPluginTemplates(agentId);
     await this.deps.registry.remove(agentId);
-    await this.recordBuiltInOptOut(agentId);
-    // #2088 — the plugin is no longer installed NOW; whoever derives state
-    // from the set of installed plugins (the archetype registry) reads it
-    // here, not in `onUninstall`, which runs while the entry still exists.
-    if (this.deps.onUninstalled) {
-      try {
-        await this.deps.onUninstalled(agentId);
-      } catch (err) {
-        console.error(
-          `[install] onUninstalled hook failed for ${agentId}:`,
-          err instanceof Error ? err.message : err,
-        );
-      }
-    }
   }
 
   /**

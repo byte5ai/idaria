@@ -48,9 +48,10 @@ import type { ConversationSendRegistry } from './conversationSendRegistry.js';
 import { describeActivationFailure } from '../plugins/activationFailure.js';
 import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 import {
+  ActivationNotAllowedError,
   ActivationLeases,
   closeWithin,
-  LATE_CLOSE_TIMEOUT_MS,
+  CLOSE_TIMEOUT_MS,
   runReleaseSteps,
   settleActivation,
   type ActivationLease,
@@ -148,6 +149,14 @@ export interface ChannelRegistryDeps {
   /** How long a channel's `activate()` may take before it counts as failed and
    *  is rolled back. Default {@link CHANNEL_ACTIVATE_TIMEOUT_MS}. */
   activateTimeoutMs?: number;
+  /** How long a channel's `close()` may take. Default {@link CLOSE_TIMEOUT_MS}. */
+  closeTimeoutMs?: number;
+  /**
+   * ADR 0448 — asked right before an activation starts. `false` refuses it:
+   * the plugin is being uninstalled or is not installed any more. Absent:
+   * every activation is allowed.
+   */
+  mayActivate?: (pluginId: string) => boolean;
 }
 
 /**
@@ -240,6 +249,11 @@ export class DefaultChannelRegistry implements ChannelRegistry {
     if (this.handles.has(agentId)) return Promise.resolve();
     const running = this.activating.get(agentId);
     if (running) return running;
+    // ADR 0448 — after the wait above, so a restart an uninstall overtook
+    // stops here. An activation already running is the uninstall's to take down.
+    if (this.deps.mayActivate?.(agentId) === false) {
+      return Promise.reject(new ActivationNotAllowedError(agentId));
+    }
     const lease = this.leases.begin(agentId);
     const activation = this.activateOnce(agentId, lease)
       .then((active) => {
@@ -413,7 +427,7 @@ export class DefaultChannelRegistry implements ChannelRegistry {
       } catch (err) {
         this.rollBackActivation(agentId, lease, err);
         // Still this activation's own: no newer one can start while it runs.
-        await closeWithin(handle, LATE_CLOSE_TIMEOUT_MS, `close(${agentId})`).catch((closeErr: unknown) => {
+        await closeWithin(handle, CLOSE_TIMEOUT_MS, `close(${agentId})`).catch((closeErr: unknown) => {
           log(
             `[channels] closing ${agentId} after the failed public-path claim failed: ${closeErr instanceof Error ? closeErr.message : String(closeErr)}`,
           );
@@ -479,7 +493,9 @@ export class DefaultChannelRegistry implements ChannelRegistry {
     if (handle) {
       this.handles.delete(agentId);
       try {
-        await handle.close();
+        // #2733 — bounded: every later activate() and deactivate() of this id
+        // waits for this one, so a hanging close() would hold them for good.
+        await closeWithin(handle, this.deps.closeTimeoutMs ?? CLOSE_TIMEOUT_MS, `close(${agentId})`);
         console.log(`[channels] · deactivated ${agentId}`);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);

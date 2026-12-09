@@ -29,6 +29,20 @@ export class ActivationRevokedError extends Error {
   }
 }
 
+/**
+ * An `activate()` the host no longer allows: the plugin is being uninstalled
+ * or is not installed any more. A restart (deactivate, then activate) that an
+ * uninstall overtook ends here instead of bringing the plugin back.
+ */
+export class ActivationNotAllowedError extends Error {
+  readonly code = 'activation_not_allowed';
+
+  constructor(readonly pluginId: string) {
+    super(`plugin '${pluginId}' is not activated: it is being uninstalled or is not installed`);
+    this.name = 'ActivationNotAllowedError';
+  }
+}
+
 /** What a context checks before it registers anything. */
 export interface ActivationLease {
   readonly pluginId: string;
@@ -127,8 +141,8 @@ export function runReleaseSteps(
   return failed;
 }
 
-/** The time a runtime gives a late handle's `close()`. */
-export const LATE_CLOSE_TIMEOUT_MS = 5_000;
+/** The time a runtime gives a plugin's `close()`, on a deactivation and for a late handle. */
+export const CLOSE_TIMEOUT_MS = 5_000;
 
 export interface SettleActivationOptions<H extends { close(): unknown }> {
   pluginId: string;
@@ -194,7 +208,7 @@ async function settleLate<H extends { close(): unknown }>(late: Promise<H>, o: S
     return;
   }
   try {
-    await closeWithin(handle, LATE_CLOSE_TIMEOUT_MS, `close(${pluginId}) of the late handle`);
+    await closeWithin(handle, CLOSE_TIMEOUT_MS, `close(${pluginId}) of the late handle`);
     log(`[${tag}] closed the late handle of the timed-out activation of ${pluginId}`);
   } catch (err) {
     log(`[${tag}] closing the late handle of ${pluginId} failed: ${err instanceof Error ? err.message : String(err)}`);

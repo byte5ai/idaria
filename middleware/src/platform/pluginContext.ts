@@ -387,6 +387,17 @@ export function createPluginContext(
   const { agentId, vault, registry, catalog, serviceRegistry } = opts;
   // ADR 0448 — a context of an ended activation registers nothing.
   const assertLive = (what: string): void => opts.activationLease?.assertLive(what);
+  // ADR 0448 — a dispose handle belongs to the activation too. Once the lease
+  // is revoked the runtime has released everything by plugin id, so a late
+  // dispose has nothing of its own left to remove and is a no-op (it may run
+  // in a close(), so it does not throw).
+  const whileLive = (dispose: () => void): (() => void) => {
+    const lease = opts.activationLease;
+    if (!lease) return dispose;
+    return () => {
+      if (lease.isLive) dispose();
+    };
+  };
   const log = opts.logger ?? ((...args) => console.log(`[${agentId}]`, ...args));
   const chain = buildResolutionChain(agentId, catalog);
 
@@ -600,7 +611,7 @@ export function createPluginContext(
           `ctx.services.provide('${name}'): plugin '${agentId}' may not publish this service — the kernel publishes it`,
         );
       }
-      return serviceRegistry.provide(key, impl, agentId);
+      return whileLive(serviceRegistry.provide(key, impl, agentId));
     },
     // #788 (follow-up) — `replace` IS gated, because it is the one verb that
     // takes a live name away from its owner. It only works when a provider
@@ -640,7 +651,7 @@ export function createPluginContext(
       if (BOUNDED_GRAPH_SERVICE_NAMES.has(name) && !rawGraphServices) {
         throw new GraphServiceRefusedError(agentId, name, 'replace', 'kernel-only');
       }
-      return serviceRegistry.replace(key, impl, agentId);
+      return whileLive(serviceRegistry.replace(key, impl, agentId));
     },
   };
 
@@ -968,7 +979,7 @@ export function createPluginContext(
       // ADR 0413 — a system module's model-facing tool can be granted to no
       // agent; name it once it is registered.
       warnSystemModuleTool(catalogEntry?.plugin.kind, agentId, spec.name);
-      return dispose;
+      return whileLive(dispose);
     },
     registerHandler(name, handler, options) {
       // Issue #474 (round 8) — thread the calling plugin's agentId through
@@ -983,7 +994,7 @@ export function createPluginContext(
       assertMayRegisterToolName(agentId, name, bundled, 'registerHandler');
       // ADR 0424 — same rule as `register()` above.
       const accessScope = declaredRegistrationScope(agentId, 'tool', name, options?.accessScope, declaredAccessScopeIds);
-      return opts.nativeToolRegistry.registerHandler(name, {
+      return whileLive(opts.nativeToolRegistry.registerHandler(name, {
         handler,
         agentId,
         ...(options?.promptDoc !== undefined
@@ -1016,7 +1027,7 @@ export function createPluginContext(
         ...(accessScope !== undefined ? { accessScope } : {}),
         // ADR-0423 — stamped from the manifest, on both registration calls.
         ...conductorOnlyFlag(name),
-      });
+      }));
     },
     async invoke(name, input, options) {
       // ADR-0423 — a workflow step is never a `tools.invoke` target: ahead of
@@ -1153,7 +1164,7 @@ export function createPluginContext(
           declaredPublicPaths,
         );
       }
-      return opts.routeRegistry.register(prefix, router, agentId, options);
+      return whileLive(opts.routeRegistry.register(prefix, router, agentId, options));
     },
   };
 
@@ -1357,7 +1368,7 @@ export function createPluginContext(
   const jobs: JobsAccessor = {
     register(spec, handler) {
       assertLive('ctx.jobs.register');
-      return opts.jobScheduler.register(agentId, spec, handler);
+      return whileLive(opts.jobScheduler.register(agentId, spec, handler));
     },
   };
 
@@ -1373,7 +1384,7 @@ export function createPluginContext(
       assertLive('ctx.notifications.registerChannel');
       // #2733 — the handler is recorded under this plugin, so a rollback or a
       // deactivation releases it with the rest of the plugin's contributions.
-      return opts.notificationRouter.registerChannel(channelId, handler, agentId);
+      return whileLive(opts.notificationRouter.registerChannel(channelId, handler, agentId));
     },
   };
 
@@ -1384,11 +1395,11 @@ export function createPluginContext(
   const uiRoutes: UiRoutesAccessor = {
     register(input) {
       assertLive('ctx.uiRoutes.register');
-      return opts.uiRouteCatalog.register(agentId, input);
+      return whileLive(opts.uiRouteCatalog.register(agentId, input));
     },
     registerNav(input) {
       assertLive('ctx.uiRoutes.registerNav');
-      return opts.uiRouteCatalog.registerNav(agentId, input);
+      return whileLive(opts.uiRouteCatalog.registerNav(agentId, input));
     },
   };
 
