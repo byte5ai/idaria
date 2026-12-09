@@ -26,6 +26,7 @@ import type {
 import { createSqlGate } from '../src/platform/pluginSqlGrants.js';
 import type { PluginSqlGrantRow, PluginSqlGrantStore } from '../src/platform/pluginSqlGrantStore.js';
 import { LedgerAlreadyOwnedError } from '../src/platform/pluginSqlGrantStore.js';
+import { CHANGE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
 import type { PublicPathGrantRow, PublicPathGrantStore } from '../src/platform/publicPathGrantStore.js';
 import type { PluginKernelCapabilityGrantStore } from '../src/platform/pluginKernelCapabilityGrantStore.js';
 import type { SecretVault } from '../src/secrets/vault.js';
@@ -689,6 +690,25 @@ void describe('#470 C16 — ledger collisions are named, not raw 23505s', () => 
       assert.equal(res.status, 409);
       const body = (await res.json()) as { code: string };
       assert.equal(body.code, 'runtime.ledger_already_owned');
+    } finally {
+      await h.close();
+    }
+  });
+});
+
+// #2730 — a failed grant write answers its code and a fixed text, not the cause.
+void describe('#2730 · a failed grant write answers a neutral text', () => {
+  void it('answers runtime.update_failed without the store error', async () => {
+    const sqlState: SqlStoreState = { rows: new Map(), failGrant: new Error('internal-detail: relation is locked') };
+    const h = await makeHarness({ sqlStore: makeSqlStore(sqlState) });
+    try {
+      const res = await putGrants(h, { sql: true });
+      assert.equal(res.status, 500);
+      const text = await res.text();
+      assert.doesNotMatch(text, /internal-detail/);
+      const body = JSON.parse(text) as { code: string; message: string };
+      assert.equal(body.code, 'runtime.update_failed');
+      assert.equal(body.message, CHANGE_FAILED_TEXT);
     } finally {
       await h.close();
     }

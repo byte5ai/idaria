@@ -12,7 +12,7 @@ import type {
   PluginCatalogEntry,
 } from '../src/plugins/manifestLoader.js';
 import { InMemorySecretVault } from '../src/secrets/vault.js';
-import { READ_FAILED_TEXT, WRITE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
+import { CHANGE_FAILED_TEXT, READ_FAILED_TEXT, WRITE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
 
 /**
  * Theme D: post-install credential editing via
@@ -739,9 +739,9 @@ describe('#2727 · a refused config change leaves the vault as it was', () => {
     assert.equal(h.registry.get('de.byte5.agent.test')?.config?.['base_url'], 'https://a.example');
   });
 
-  // #2730 — an error outside the setup write (here: reading the key names
-  // back) answers its code and a fixed text, never the cause.
-  it('an error after the write answers runtime.vault_write_failed with a neutral text', async () => {
+  // #2730 — an error after the setup write (here: reading the key names
+  // back) answers its code and a text that does not claim nothing was saved.
+  it('an error after the write answers runtime.vault_write_failed without claiming nothing was saved', async () => {
     h = await makeHarness({
       setupFields: [{ key: 'api_key', type: 'secret' }],
     });
@@ -756,7 +756,8 @@ describe('#2727 · a refused config change leaves the vault as it was', () => {
     assert.doesNotMatch(text, /internal-detail/);
     const answer = JSON.parse(text) as { code: string; message: string };
     assert.equal(answer.code, 'runtime.vault_write_failed');
-    assert.equal(answer.message, WRITE_FAILED_TEXT);
+    // the values were written; only reading the key names back failed
+    assert.equal(answer.message, CHANGE_FAILED_TEXT);
   });
 
   it('GET answers runtime.vault_read_failed with a neutral text', async () => {

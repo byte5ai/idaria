@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 
 import { createRuntimeRouter } from '../src/routes/runtime.js';
 import { ConfigChangeRefusedError, InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
-import { WRITE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
+import { CHANGE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
 import type {
   PluginCatalog,
   PluginCatalogEntry,
@@ -203,7 +203,7 @@ describe('#2730 · an unexpected write error answers a neutral text', () => {
       assert.doesNotMatch(text, /internal-detail/);
       const answer = JSON.parse(text) as { code: string; message: string };
       assert.equal(answer.code, 'runtime.update_failed');
-      assert.equal(answer.message, WRITE_FAILED_TEXT);
+      assert.equal(answer.message, CHANGE_FAILED_TEXT);
     });
   }
 });

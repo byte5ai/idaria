@@ -21,7 +21,7 @@ import {
   deleteSupersededCopies,
   LEGACY_PROVIDER_CREDENTIAL_SCOPES,
 } from '../platform/kernelProviderCredentials.js';
-import { answerInternalError, READ_FAILED_TEXT, WRITE_FAILED_TEXT } from './internalErrorAnswer.js';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
  * Operator settings overview — a single editable view of every `.env`-based
@@ -450,7 +450,7 @@ export function createAdminSettingsRouter(deps: AdminSettingsDeps): Router {
         res.status(err.status).json({ code: err.code, message: err.message, errors });
         return;
       }
-      answerInternalError(res, { code: 'settings.write_failed', text: WRITE_FAILED_TEXT, extra: { errors } }, err, 'admin-settings');
+      answerInternalError(res, { code: 'settings.write_failed', text: CHANGE_FAILED_TEXT, extra: { errors } }, err, 'admin-settings');
     }
   });
 

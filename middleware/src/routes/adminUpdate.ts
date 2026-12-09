@@ -13,7 +13,7 @@ import type {
 } from '../update/updaterClient.js';
 import type { PlatformInfo } from '../update/platform.js';
 import type { AppVersion } from '../update/version.js';
-import { answerInternalError, READ_FAILED_TEXT, WRITE_FAILED_TEXT } from './internalErrorAnswer.js';
+import { answerInternalError, READ_FAILED_TEXT, REQUEST_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
  * Operator-facing self-update surface (#432).
@@ -239,7 +239,7 @@ export function createAdminUpdateRouter(deps: AdminUpdateDeps): Router {
     } catch (err) {
       answerInternalError(
         res,
-        { code: 'audit_write_failed', text: WRITE_FAILED_TEXT, extra: { error: 'audit_write_failed' } },
+        { code: 'audit_write_failed', text: REQUEST_FAILED_TEXT, extra: { error: 'audit_write_failed' } },
         err,
         'admin-update',
       );

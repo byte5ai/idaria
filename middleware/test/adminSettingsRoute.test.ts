@@ -12,7 +12,7 @@ import type { AddressInfo } from 'node:net';
 import { createAdminSettingsRouter } from '../src/routes/adminSettings.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import { InMemorySecretVault } from '../src/secrets/vault.js';
-import { WRITE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
+import { CHANGE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
 
 /**
  * /api/v1/admin/settings — the *cross-plugin* config/vault overview. After the
@@ -475,7 +475,7 @@ describe('admin settings route — an unexpected write error', () => {
     const { status, body } = await patch(h, [{ key: 'ANTHROPIC_API_KEY', value: 'sk-ant-test123' }]);
     assert.equal(status, 500);
     assert.equal(body.code, 'settings.write_failed');
-    assert.equal((body as { message?: string }).message, WRITE_FAILED_TEXT);
+    assert.equal((body as { message?: string }).message, CHANGE_FAILED_TEXT);
     assert.doesNotMatch(JSON.stringify(body), /internal-detail/);
   });
 });

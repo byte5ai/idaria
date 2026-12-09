@@ -70,7 +70,7 @@ import type { PluginDataService } from '../platform/pluginDataService.js';
 import type { PreviewTokens } from '../platform/pluginDataPreviewToken.js';
 import { activationResultOf } from '../plugins/activationFailure.js';
 import { fieldVisitorKey } from '../privacy/fieldClassification/live.js';
-import { answerInternalError, READ_FAILED_TEXT, WRITE_FAILED_TEXT } from './internalErrorAnswer.js';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT, WRITE_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /** Per-call budget for invoking a plugin's dynamic options provider. */
 const SETUP_OPTIONS_TIMEOUT_MS = 8_000;
@@ -522,7 +522,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
           return;
         }
         if (answerConfigChangeRefused(res, err)) return;
-        answerInternalError(res, { code: 'runtime.update_failed', text: WRITE_FAILED_TEXT }, err, 'runtime');
+        answerInternalError(res, { code: 'runtime.update_failed', text: CHANGE_FAILED_TEXT }, err, `runtime ${id}`);
       }
     },
   );
@@ -767,7 +767,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
         res.json({ id, audit_mode: mode });
       } catch (err) {
         if (answerConfigChangeRefused(res, err)) return;
-        answerInternalError(res, { code: 'runtime.update_failed', text: WRITE_FAILED_TEXT }, err, 'runtime');
+        answerInternalError(res, { code: 'runtime.update_failed', text: CHANGE_FAILED_TEXT }, err, `runtime ${id}`);
       }
     },
   );
@@ -823,7 +823,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
           config_values: configValues,
         });
       } catch (err) {
-        answerInternalError(res, { code: 'runtime.vault_read_failed', text: READ_FAILED_TEXT }, err, 'runtime');
+        answerInternalError(res, { code: 'runtime.vault_read_failed', text: READ_FAILED_TEXT }, err, `runtime ${id}`);
       }
     },
   );
@@ -1447,7 +1447,12 @@ async function applySetupValues(
       return;
     }
     if (answerConfigChangeRefused(res, err)) return;
-    answerInternalError(res, { code: 'runtime.vault_write_failed', text: WRITE_FAILED_TEXT }, err, 'runtime');
+    if (err instanceof SetupValuesWriteError) {
+      // Logged where it was thrown; the config was restored, nothing was kept.
+      res.status(500).json({ code: 'runtime.vault_write_failed', message: WRITE_FAILED_TEXT });
+      return;
+    }
+    answerInternalError(res, { code: 'runtime.vault_write_failed', text: CHANGE_FAILED_TEXT }, err, `runtime ${id}`);
   }
 }
 
