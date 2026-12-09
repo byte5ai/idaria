@@ -10,7 +10,7 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
-## 1.139.0 — 2026-12-09 (version provisional until release)
+## 1.139.0 — 2026-12-09
 
 ADR 0446: kernel services that published plugins resolve are bound to the caller. Additive in the
 types; at run time the kernel answers each plugin only for what it owns.
@@ -32,7 +32,7 @@ types; at run time the kernel answers each plugin only for what it owns.
   `uiRouteCatalog@1` and `canvasOutputRegistry@1`. A plugin writes routes through `ctx.uiRoutes` and
   canvas tools through its manifest.
 
-`@idaria/channel-sdk` 0.4.0 (provisional) adds `ChannelDirectoryRegistry` and
+`@idaria/channel-sdk` 0.4.0 adds `ChannelDirectoryRegistry` and
 `CHANNEL_DIRECTORY_REGISTRY_SERVICE_NAME` (`channelDirectoryRegistry@1`, channel plugins only, for the
 channel types the caller holds; `originPluginId` is the caller's kernel-known id).
 

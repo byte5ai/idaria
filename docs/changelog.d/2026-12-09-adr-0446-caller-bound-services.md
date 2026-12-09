@@ -18,4 +18,4 @@ plugin-data deletion. No manifest may take the kernel's caller id `@idaria/core`
 the Builder linter also refuses the ids of bundled modules as a draft id, and a Builder preview
 runs under its own caller id (`builder-preview:<draft id>`). A role that lists one person under two addresses (mail and UPN) counts both as
 answered when that person approves. `@idaria/plugin-api` 1.139.0 and
-`@idaria/channel-sdk` 0.4.0 (both provisional until the release).
+`@idaria/channel-sdk` 0.4.0; `idaria-channel-teams` 0.58.0 is the first plugin on `conductorAwaitResolver@2`.
