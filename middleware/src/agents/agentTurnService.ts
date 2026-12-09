@@ -244,6 +244,9 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
         priorTurns: deps.history.get(sessionScope),
         ...(request.engineContext?.trim() ? { extraSystemHint: request.engineContext } : {}),
         ...(inbound ? { userId: inbound.author.id } : {}),
+        // ADR 0442 — without an inbound event nobody can answer: the turn
+        // offers no interactive tool and carries the unattended directive.
+        ...(inbound ? {} : { unattended: true }),
         origin: {
           channelType: request.channelType,
           scope: { kind: 'conversation', conversationId: request.conversationId },

@@ -310,6 +310,8 @@ describe('agentTurn service', () => {
     assert.equal((await service.runTurn(request)).outcome, 'completed');
     assert.equal((await service.runTurn({ ...request, inboundEventId: undefined, input: 'Timer.' })).outcome, 'completed');
     assert.deepEqual(seen.map((s) => s.unattended), [false, true]);
+    // ADR 0442 — and the timer turn's input is unattended: no interactive tools.
+    assert.deepEqual(seen.map((s) => s.input.unattended === true), [false, true]);
   });
 
   it('states the facilitation process as the origin of its listed turn (ADR 0376)', async () => {
