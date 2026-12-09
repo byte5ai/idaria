@@ -20,8 +20,8 @@ import { buildDatasetFromCsv } from '../packages/harness-orchestrator/src/datase
 import {
   VAULT_KEY_ENV,
   resolveDatasetLinkKeySecret,
-  setDatasetVaultKeyFallback,
 } from '../packages/harness-orchestrator/src/datasetLinkKey.js';
+import { setDatasetVaultKeyFallback } from './_helpers/kernelBootHandlesSrc.js';
 
 function contactsCsv(rows: number): Buffer {
   const lines = ['Name,E-Mail,Telefon'];

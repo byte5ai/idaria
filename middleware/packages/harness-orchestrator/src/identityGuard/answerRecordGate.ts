@@ -22,6 +22,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import type { TurnIdentityGuardVerdict } from '@idaria/plugin-api';
 
+import { consumerHandles } from '../bootHandles.js';
 import { runGeneratorInStore } from '../generatorInStore.js';
 import type { SessionLogEntry } from '../sessionLogger.js';
 
@@ -165,17 +166,24 @@ export function currentAnswerRecordGate(): AnswerRecordGate | undefined {
   return storage.getStore();
 }
 
-/** Runs `fn` with `gate` as the turn's record gate. */
-export function runWithAnswerRecordGate<T>(gate: AnswerRecordGate, fn: () => Promise<T>): Promise<T> {
-  return storage.run(gate, fn);
+/** Runs work with a gate as the turn's record gate. */
+export interface AnswerRecordGateRunners {
+  run<T>(gate: AnswerRecordGate, fn: () => Promise<T>): Promise<T>;
+  /** The generator twin of `run`: every step of the inner stream runs with
+   *  `gate` (an async generator resumes in its caller's context otherwise). */
+  runGenerator<T>(gate: AnswerRecordGate, make: () => AsyncIterable<T>): AsyncGenerator<T>;
 }
 
-/** The generator twin of {@link runWithAnswerRecordGate}: every step of the
- *  inner stream runs with `gate` (an async generator resumes in its caller's
- *  context otherwise). */
-export function runGeneratorWithAnswerRecordGate<T>(
-  gate: AnswerRecordGate,
-  make: () => AsyncIterable<T>,
-): AsyncGenerator<T> {
-  return runGeneratorInStore(storage, gate, make);
-}
+/**
+ * #2716 / ADR 0442 — the opener, a boot handle. Slots: the identity guard
+ * takes `guard` when its module loads; `kernel` is the kernel's, closed at
+ * boot. Not in the package index.
+ */
+export const installAnswerRecordGates = consumerHandles<'guard' | 'kernel', AnswerRecordGateRunners>(
+  'answer record gate',
+  ['guard', 'kernel'],
+  {
+    run: (gate, fn) => storage.run(gate, fn),
+    runGenerator: <T>(gate: AnswerRecordGate, make: () => AsyncIterable<T>) => runGeneratorInStore(storage, gate, make),
+  },
+);

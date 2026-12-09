@@ -9,18 +9,17 @@ import { afterEach, describe, it } from 'node:test';
 import type { ChatTurnInput } from '@idaria/channel-sdk';
 import { callAudienceForTurn } from '../../packages/harness-orchestrator/src/turnCallAudience.js';
 import {
-  runWithCallAudience,
   scopeEgressFor,
-  setToolAccessAuthority,
 } from '../../packages/harness-orchestrator/src/toolAccessScope.js';
 import { unionLabels } from '../../packages/harness-orchestrator/src/discretion/labels.js';
 import type { ChatParticipant, ChatParticipantsProvider } from '../../packages/harness-orchestrator/src/chatParticipants.js';
 import { createToolAccessAuthority, type AccountRecord } from '../../src/accessScopes/toolAuthority.js';
 import { createAccessScopeResolver } from '../../src/accessScopes/accessScopeResolver.js';
-import { setToolAccessAuthority as setPackageAuthority } from '@idaria/orchestrator';
 import { InMemoryAccessScopeGrantStore } from '../../src/accessScopes/accessScopeGrantStore.js';
 import { accessScopesFacadeFor, installAccessScopeAnswers } from '../../src/accessScopes/facade.js';
 import type { AuditEntryInput } from '../../src/auth/adminAuditLog.js';
+import { setToolAccessAuthority as setPackageAuthority } from '../_helpers/kernelBootHandles.js';
+import { runWithCallAudience, setToolAccessAuthority } from '../_helpers/kernelBootHandlesSrc.js';
 
 const PLUGIN = '@acme/hr';
 const ACCOUNT = '5e4d3c2b-1a09-48f7-a6e5-d4c3b2a19087';

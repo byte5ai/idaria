@@ -40,7 +40,6 @@ import {
   Orchestrator,
   readersOf,
   renderedAnswerForAudience,
-  runWithSeededDiscretion,
   TurnDataCollector,
   turnContext,
   unionLabels,
@@ -55,6 +54,7 @@ import { discretionAllowsRoom } from '../../src/triggers/triggerTools.js';
 import { firingFieldClasses, roomFieldClasses } from '../../src/triggers/kernelExecutors.js';
 import { text, toolCalls } from '../_helpers/replayTurnFixture.js';
 import { inKernelAgentTurn } from '../_helpers/kernelAgentTurn.js';
+import { runWithSeededDiscretion } from '../_helpers/kernelBootHandles.js';
 
 const PERSONAL = fieldCapability('personal');
 /** A `user:` principal; `makePrincipal` only refuses an empty id. */

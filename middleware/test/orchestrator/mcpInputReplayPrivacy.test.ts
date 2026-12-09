@@ -60,7 +60,6 @@ import {
   type McpInputReplayer,
   type PendingMcpInput,
   formatMcpInputReply,
-  resetSharedMcpInputWiring,
 } from '../../packages/harness-orchestrator/src/mcp/pendingMcpInput.js';
 import {
   McpManager,
@@ -68,9 +67,9 @@ import {
   mcpNativeHandler,
   type McpServerConfig,
 } from '../../packages/harness-orchestrator/src/mcp/mcpClient.js';
-import { setMcpPrivacyBypassServers } from '../../packages/harness-orchestrator/src/mcpPrivacyBypass.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
+import { setMcpPrivacyBypassServers, setSharedMcpInputReplayer } from '../_helpers/kernelBootHandlesSrc.js';
 
 const PERSON = 'Erika Mustermann';
 const EMAIL = 'erika.mustermann@example.com';
@@ -113,7 +112,7 @@ const managers = new Set<McpManager>();
 
 function clearSharedState(): void {
   setMcpPrivacyBypassServers([]);
-  resetSharedMcpInputWiring();
+  setSharedMcpInputReplayer(undefined);
 }
 
 function redactPii(text: string): string {

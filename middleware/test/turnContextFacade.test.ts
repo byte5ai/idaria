@@ -13,8 +13,6 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
-  actingAgent,
-  openAgentTurn,
   outsideAgentTurn,
   runAsPluginInvokedHandler,
   runAsUnattendedWork,
@@ -35,6 +33,7 @@ import {
 } from '../src/platform/turnContextService.js';
 
 import { GRANTS_EVERYTHING } from './_helpers/kernelAgentTurn.js';
+import { actingAgent, openAgentTurn } from './_helpers/kernelBootHandles.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CONTRACT_MEMBERS = ['isUnattended', 'toolCall', 'turnId'];

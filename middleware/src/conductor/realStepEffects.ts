@@ -2,7 +2,6 @@ import {
   answerWithheldText,
   assertArchetypeAllows,
   outsideAgentTurn,
-  runWithCallAudience,
   runWithLiveTurnOrigin,
   scopeEgressFor,
   type CallAudience,
@@ -50,6 +49,11 @@ import {
   RunDiscretionRefusedError,
   UNREADABLE_RUN_LABELS,
 } from './runDiscretion.js';
+
+import { installCallAudiences } from '@idaria/orchestrator/dist/toolAccessScope.js';
+
+/** #2716 / ADR 0442 — this module's slot of the call-audience opener, taken when it loads. */
+const runWithCallAudience = installCallAudiences('conductor');
 
 /** Thrown when a single step's I/O exceeds the per-step hard budget (`stepTimeoutMs`). */
 export class StepTimeoutError extends Error {

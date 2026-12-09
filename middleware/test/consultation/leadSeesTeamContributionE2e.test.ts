@@ -35,7 +35,6 @@ import type { LabelSet } from '../../packages/harness-orchestrator/src/discretio
 import { TEAM_KNOWLEDGE_LEFT_OUT_NOTICE } from '../../packages/harness-orchestrator/src/discretion/teamKnowledge.js';
 import {
   AnswerRecordGate,
-  runWithAnswerRecordGate,
 } from '../../packages/harness-orchestrator/src/identityGuard/answerRecordGate.js';
 import { MemberBaselineGrantStore } from '../../packages/harness-orchestrator/src/memberBaselineGrantStore.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
@@ -43,6 +42,7 @@ import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrat
 import { SessionLogger } from '../../packages/harness-orchestrator/src/sessionLogger.js';
 import { RAW_EMAIL, countingService } from '../_helpers/privacyEgressHarness.js';
 import { scriptedModel, text, toolCalls } from '../_helpers/replayTurnFixture.js';
+import { runWithAnswerRecordGate } from '../_helpers/kernelBootHandlesSrc.js';
 
 const HR_SYSTEM = '@idaria/agent-odoo-hr';
 const member: AgentSpeaker = { kind: 'agent', agentId: 'l', slug: 'lohnbert', displayName: 'Lohnbert' };

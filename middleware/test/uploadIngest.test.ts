@@ -19,13 +19,13 @@ import { TranscribeRecordingTool } from '../packages/harness-orchestrator/src/to
 import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
 import {
   currentUploadIngest,
-  runWithUploadIngest,
   UPLOADS_WITHHELD_TOOL_ANSWER,
   uploadIngestDecider,
   uploadsWithheldFromModel,
   withheldUploadsInput,
   wrapChatAgentWithUploadIngest,
 } from '../packages/harness-orchestrator/src/uploadIngest.js';
+import { runWithUploadIngest } from './_helpers/kernelBootHandlesSrc.js';
 
 const STORED = [
   { fileName: 'Beleg Hotel Berlin.pdf', contentType: 'application/pdf', storageKey: 'teams/k1', sizeBytes: 200_000, signedUrl: 'https://store.example/k1?sig=1' },

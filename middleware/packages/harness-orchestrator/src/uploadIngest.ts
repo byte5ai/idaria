@@ -16,6 +16,8 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import { consumerHandles } from './bootHandles.js';
+
 import {
   stripAttachmentsInfoBlock,
   uploadPlaceholderLines,
@@ -59,8 +61,8 @@ export function uploadsWithheldFromModel(): boolean {
   return store.getStore()?.ingest === 'off';
 }
 
-/** Runs `fn` as a turn with `turn` decided. Kernel code only. */
-export function runWithUploadIngest<T>(turn: UploadIngestTurn, fn: () => T): T {
+/** Runs `fn` as a turn with `turn` decided. Reached only through {@link installUploadIngest}. */
+function runWithUploadIngest<T>(turn: UploadIngestTurn, fn: () => T): T {
   return store.run(Object.freeze({ ...turn }), fn);
 }
 
@@ -336,7 +338,7 @@ async function prepareTurn(
  * Without a decider (an agent built without the layer) `run` gets the input
  * unchanged.
  */
-export async function runTurnWithUploadIngest<T>(
+async function runTurnWithUploadIngest<T>(
   decide: UploadIngestDecider | undefined,
   input: ChatTurnInput,
   run: (input: ChatTurnInput) => Promise<T>,
@@ -352,7 +354,7 @@ export async function runTurnWithUploadIngest<T>(
  * kernel reader refuses there as it does in the agent's turns. An enclosing
  * `off` holds.
  */
-export async function runCallWithUploadIngest<T>(
+async function runCallWithUploadIngest<T>(
   decide: UploadIngestDecider | undefined,
   fn: () => Promise<T>,
 ): Promise<T> {
@@ -362,6 +364,36 @@ export async function runCallWithUploadIngest<T>(
   const ingest = await decide();
   return store.run(Object.freeze({ ingest, withheld: 0 }), fn);
 }
+
+/** The runners that state an upload-ingest decision (ADR-0433). */
+export interface UploadIngestRunners {
+  /** Runs `fn` as a turn with `turn` decided. */
+  run<T>(turn: UploadIngestTurn, fn: () => T): T;
+  /** A turn that does not pass the agent's chat agent (a routine's `runTurn`). */
+  runTurn<T>(
+    decide: UploadIngestDecider | undefined,
+    input: ChatTurnInput,
+    run: (input: ChatTurnInput) => Promise<T>,
+  ): Promise<T>;
+  /** A call of the agent that is no turn (the public MCP endpoint). */
+  runCall<T>(decide: UploadIngestDecider | undefined, fn: () => Promise<T>): Promise<T>;
+}
+
+/**
+ * #2716 / ADR 0442 — the runners. Slots: the kernel's routine runner
+ * (`routines`) and public MCP endpoint (`publicMcp`) take theirs when their
+ * modules load; `kernel` is the kernel's boot slot. The chat agent's own layer
+ * writes the store directly. Not in the package index.
+ */
+export const installUploadIngest = consumerHandles<'kernel' | 'publicMcp' | 'routines', UploadIngestRunners>(
+  'upload ingest',
+  ['kernel', 'publicMcp', 'routines'],
+  {
+    run: runWithUploadIngest,
+    runTurn: runTurnWithUploadIngest,
+    runCall: runCallWithUploadIngest,
+  },
+);
 
 /**
  * Wraps an agent's chat agent so every turn decides `upload_ingest` once, at

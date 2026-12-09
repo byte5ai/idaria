@@ -7,6 +7,7 @@ import {
   type ScopedOdooReader,
   type VerificationContext,
 } from './verifierScope.js';
+import { installCallAudiences } from './toolAccessScope.js';
 import type { LabelSet } from './discretion/labels.js';
 import type { PrivacyEgressContinuation } from './privacyEgress.js';
 import type { RunTracePayload } from './runTraceCollector.js';
@@ -34,6 +35,9 @@ import {
   extractTurnId,
   extractTurnRecords,
 } from './verifierTraceEvidence.js';
+
+/** #2716 / ADR 0442 — the judge's slot of the audience opener, taken when this module loads. */
+const runVerifiedAudience = installCallAudiences('verifier');
 
 export interface VerifierJudgeOptions {
   readonly pipeline: VerifierPipeline;
@@ -177,7 +181,7 @@ export class VerifierJudge {
     // verification (model calls, graph reads) stays outside it.
     const hrReader: ScopedOdooReader | undefined =
       context !== undefined && base !== undefined
-        ? { execute: (req) => runInVerificationContext(context, () => base.execute(req)) }
+        ? { execute: (req) => runInVerificationContext(runVerifiedAudience, context, () => base.execute(req)) }
         : undefined;
     // #1571 — the verifier's model calls run after the turn's own context
     // closed; their token-usage rows carry the request's turn id explicitly.

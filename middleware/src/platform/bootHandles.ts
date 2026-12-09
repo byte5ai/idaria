@@ -11,3 +11,48 @@ export { installArchetypeRegistry } from '@idaria/orchestrator/dist/registry/arc
 export { installRouterLookups } from '@idaria/orchestrator/dist/routing/managementRouter.js';
 export { installEngineTurns } from '@idaria/orchestrator/dist/facilitatorAgent.js';
 export { installConsultationRuns } from '@idaria/orchestrator/dist/consultation/consultationScope.js';
+
+// #2716 / ADR 0442 rule 14 — the setters only this module's importer
+// (`src/index.ts`) calls: one handle each.
+export { installToolAccessAuthority } from '@idaria/orchestrator/dist/toolAccessScope.js';
+export { installSharedMcpInputReplayer } from '@idaria/orchestrator/dist/mcp/pendingMcpInput.js';
+export { installDatasetVaultKeyFallback } from '@idaria/orchestrator/dist/datasetLinkKey.js';
+
+import { installActingAgent } from '@idaria/orchestrator/dist/actingAgent.js';
+import { installChannelAttestation } from '@idaria/orchestrator/dist/attestedChannelTurn.js';
+import { installSeededDiscretion } from '@idaria/orchestrator/dist/discretion/seededTurn.js';
+import { installAnswerRecordGates } from '@idaria/orchestrator/dist/identityGuard/answerRecordGate.js';
+import { installMcpAuthPromptRecorder } from '@idaria/orchestrator/dist/mcp/mcpAuthPromptMint.js';
+import { installMcpKgIngestServers } from '@idaria/orchestrator/dist/mcpKgIngest.js';
+import { installMcpPrivacyBypassServers } from '@idaria/orchestrator/dist/mcpPrivacyBypass.js';
+import { installRoutedSenders } from '@idaria/orchestrator/dist/routing/routedSender.js';
+import { installCallAudiences, installWebSessionAccounts } from '@idaria/orchestrator/dist/toolAccessScope.js';
+import { installDispatchCaller } from '@idaria/orchestrator/dist/toolCallerContext.js';
+import { installPluginSandbox } from '@idaria/orchestrator/dist/tools/pluginSandboxScope.js';
+import { installAgentTurns } from '@idaria/orchestrator/dist/turnContext.js';
+import { installUploadIngest } from '@idaria/orchestrator/dist/uploadIngest.js';
+
+/**
+ * #2716 / ADR 0442 rule 14 — takes and drops the `kernel` slot of every writer
+ * whose holders take their own slots when their modules load. The kernel's
+ * modules need no extra writer; the slot exists for tests, which take it
+ * instead (`test/_helpers/kernelBootHandles.ts`). `src/index.ts` calls this
+ * when it loads, before any uploaded plugin is loaded, so a later take of the
+ * slot throws.
+ */
+export function closeKernelSlots(): void {
+  installActingAgent('kernel');
+  installAgentTurns('kernel');
+  installAnswerRecordGates('kernel');
+  installCallAudiences('kernel');
+  installChannelAttestation('kernel');
+  installDispatchCaller('kernel');
+  installMcpAuthPromptRecorder('kernel');
+  installMcpKgIngestServers('kernel');
+  installMcpPrivacyBypassServers('kernel');
+  installPluginSandbox('kernel');
+  installRoutedSenders('kernel');
+  installSeededDiscretion('kernel');
+  installUploadIngest('kernel');
+  installWebSessionAccounts('kernel');
+}

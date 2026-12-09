@@ -237,6 +237,61 @@ how the package is imported.
     (a long outage) answers them unattended. No bound (as before) let an event of any age make
     a turn attended.
 
+**Addendum (2026-12-09, #2716)**
+
+14. **The remaining writers of kernel turn state are boot handles too (#2716).** Rule 12
+    covered the writers #2697 named. The same treatment now applies to every remaining writer
+    in `@idaria/orchestrator` whose value a kernel decision reads: the agent-turn record
+    (opening a turn and recording its graph read and its audience), the acting agent, the
+    stated run audience, the web session's account, the channel attestation, the seeded
+    discretion of a trigger turn, the routed sender, the dispatch caller, the answer record
+    gate, the recorder of minted MCP connect prompts, the per-server MCP sets (privacy bypass,
+    knowledge-graph ingest), the plugin sandbox scope, the upload-ingest runners, the tool
+    access authority, the MCP input replayer and the dataset key fallback. The package index
+    exports none of them; it keeps the readers.
+
+    - **One slot per holder.** A writer with several holders hands itself out through
+      `consumerHandles` (`bootHandles.ts` in the package): every holder has a named slot and
+      takes it once, when its module loads; another name, or a second take, throws. The
+      package's own holders (orchestrator, CLI runtime, fast lane, management layer, identity
+      guard, dispatch service, MCP client, verifier) load with the package index. The kernel's
+      holders (Conductor step effects, consultation broker, public MCP endpoint, routine
+      runner, trigger executors and tools, web chat routes, MCP grant policy, channel
+      dispatcher, origin guard, `ctx.tools.invoke` gate, plugin context) take theirs from the
+      module path (rule 10) when `src/index.ts` loads them statically, before any plugin. The
+      writer stays in a module-private constant of its holder; no module re-exports it.
+    - **The `kernel` slot.** Every slotted writer also has a `kernel` slot. `src/index.ts`
+      closes it at load (`closeKernelSlots`, `src/platform/bootHandles.ts`); tests take it
+      instead (`test/_helpers/kernelBootHandles.ts` for the `dist` instance,
+      `kernelBootHandlesSrc.ts` for `src`). The three setters only `src/index.ts` calls
+      (authority, replayer, dataset key fallback) are single handles, like rule 12.
+    - **What stays exported, and why.** Writers of the turn scope (`runInTurnScope`,
+      `runGeneratorInTurnScope`, `runGeneratorInAgentTurn`, `runWithKernelIdentity`) write
+      only what `turnContext.run` lets any caller write; no kernel decision reads identity or
+      reach from the scope (ADR-0409, rules 1 and 5). Entries that only restrict stay too
+      (`runAsUnattendedWork`, `runForNoAgent`, `outsideAgentTurn`, `runAsPluginInvokedHandler`,
+      rule 6). A fresh prompt mint (`runWithMcpAuthPromptMint`) only records; recording is the
+      handle. The list of running turns (ADR-0368) is shown to operators and decides nothing.
+    - **The tool call context reads the record.** `currentToolCallContext()` answers, outside
+      the CLI runtime's binding, from the kernel's record of the agent turn
+      (`kernelTurnRecord()`), no longer from the turn scope's `toolCall` copy. Where there is no
+      record (a handler a plugin started through `ctx.tools.invoke`, another agent's acting
+      scope, no agent turn) a handler is told only its agent.
+
+    `test/kernelStateBootHandles.test.ts` loads the package index, every kernel holder and the
+    kernel's boot step, and asserts that every slot of every installer is taken, that the
+    index exports no installer, and that `src/index.ts` reaches every kernel holder through
+    static imports and closes the `kernel` slots at module level.
+
+    What the handles close is a direct write: no code outside a holder gets the writer. A
+    holder writes what it computes from its own inputs, and several holders are exported
+    classes or factories (the orchestrator, the CLI runtime, the fast-lane wrapper, the tool
+    dispatch service, the verifier service, and kernel factories reachable by module path).
+    Code that constructs a holder of its own chooses what that holder writes, within what the
+    holder computes. Rule 12 accepted this for the CLI runtime; it holds for every exported
+    holder. Closing it needs the kernel to recognise the objects it built itself and is left
+    to the follow-up #2722.
+
 ### Consequences
 
 - 🟢 **Good:** the residual risk ADR-0427 named for `toolCall()` is closed as far as a key
@@ -268,6 +323,18 @@ how the package is imported.
   The package index still exports further openers and setters of kernel turn state. Module
   privacy keeps a second package copy out; code that holds the kernel's own instance can
   still call them. Reviewing them for the same treatment is the follow-up #2716.
+- 🟢 **Good (addendum #2716):** the remaining writers whose values a kernel decision reads are
+  boot handles held by named modules (rule 14); a caller that reaches an installer by module
+  path after boot gets an error. The bad consequence above stays as the record of the state
+  before #2716.
+- 🔴 **Bad (accepted residual risk, #2716):** an exported holder writes what its constructor's
+  caller hands it (rule 14). Code in the kernel's process that builds its own orchestrator,
+  CLI runtime or dispatch service can state turn values through it. Same class as ADR-0411;
+  a kernel mark on the objects it built is the follow-up #2722.
+- 🔴 **Bad (accepted):** a new holder of a slotted writer needs a slot name in the installer
+  and has to load before plugins; one that loads later finds its slot open until then.
+  `test/kernelStateBootHandles.test.ts` fails when a holder is not loaded statically from
+  `src/index.ts`.
 - 🔴 **Bad (accepted):** an engine turn that answers a message older than ten minutes no
   longer parks a sign-in request or offers a choice card (rule 13).
 - 🔴 **Bad (accepted residual risk):** the process-wide slots of rule 3 stay reachable by
@@ -343,7 +410,8 @@ how the package is imported.
 
 - Issues: #2602 and #2662 (module-private stores), #2603 (unattended mark on the kernel's
   record), #2663 (boot handle), #2601 (bridge readers, open). Earlier: #2649, #2658, #2578.
-  Addendum: #2696 (remaining slots), #2697 (boot handles), #2698 (attended bound).
+  Addendum: #2696 (remaining slots), #2697 (boot handles), #2698 (attended bound),
+  #2716 (remaining writers).
 - Related: ADR-0206 (unattended callers get typed outcomes),
   [ADR-0242](0242-unattended-turns-for-routines-and-triggers.md),
   [ADR-0368](0368-running-turns-are-a-process-local-list-read-by-operators.md),
@@ -365,7 +433,7 @@ how the package is imported.
   `middleware/src/platform/bootHandles.ts`, `middleware/src/platform/modelGatewayServices.ts`,
   `.../src/cliProfile.ts`, `.../src/registry/archetype.ts`,
   `middleware/src/conductor/actionScope.ts`, `middleware/src/index.ts`.
-- Tests: `middleware/test/moduleOwnTurnStores.test.ts`, `middleware/test/modelGateway.test.ts`,
+- Tests: `middleware/test/moduleOwnTurnStores.test.ts`, `middleware/test/kernelStateBootHandles.test.ts`, `middleware/test/modelGateway.test.ts`,
   `middleware/test/turnContextFacade.test.ts`,
   `middleware/test/agentTurnService.test.ts`, `middleware/test/conductorOnly.test.ts`,
   `middleware/test/conductorAgentStepUnattended.test.ts`,

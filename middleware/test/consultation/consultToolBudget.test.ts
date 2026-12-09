@@ -20,11 +20,11 @@ import {
 } from '../../packages/harness-orchestrator/src/consultation/consultTool.js';
 import {
   AnswerRecordGate,
-  runWithAnswerRecordGate,
 } from '../../packages/harness-orchestrator/src/identityGuard/answerRecordGate.js';
 import { IdentityGuard } from '../../packages/harness-orchestrator/src/identityGuard/guard.js';
 import { createLlmIdentityJudge } from '../../packages/harness-orchestrator/src/identityGuard/llmJudge.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
+import { runWithAnswerRecordGate } from '../_helpers/kernelBootHandlesSrc.js';
 
 const MAX_PER_TURN = 2;
 

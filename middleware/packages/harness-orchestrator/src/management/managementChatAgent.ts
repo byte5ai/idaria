@@ -20,8 +20,11 @@ import {
 } from '@idaria/channel-sdk';
 import { SYSTEM_SPEAKER, type NoticeAgentRef, type SystemNotice } from '@idaria/plugin-api';
 
-import { runAsRoutedSender, runGeneratorAsRoutedSender, type RoutedSender } from '../routing/routedSender.js';
+import { installRoutedSenders, type RoutedSender } from '../routing/routedSender.js';
 import { buildSystemNotice } from './systemNotices.js';
+
+/** #2716 / ADR 0442 — the management layer's slot of the routed-sender opener, taken when this module loads. */
+const routedSenders = installRoutedSenders('management');
 
 export interface ManagementTurnContext {
   readonly channelType: string;
@@ -101,7 +104,7 @@ export function managementChatAgent(
     const notice = await commandNotice(input.userMessage, context);
     if (notice) return systemNoticeAnswer(notice);
     return inner
-      ? runAsRoutedSender(sender, () => inner.chat(withLocale(input)))
+      ? routedSenders.run(sender, () => inner.chat(withLocale(input)))
       : systemNoticeAnswer(fallbackNotice());
   };
   async function* chatStream(
@@ -117,7 +120,7 @@ export function managementChatAgent(
       yield systemNoticeDone(fallbackNotice());
       return;
     }
-    yield* runGeneratorAsRoutedSender(sender, () => inner.chatStream(withLocale(input), observer));
+    yield* routedSenders.runGenerator(sender, () => inner.chatStream(withLocale(input), observer));
   }
   if (!inner) return { chat, chatStream };
   return new Proxy(inner, {

@@ -14,11 +14,11 @@ import {
   type ExecuteToolAuditEvent,
 } from '../../packages/harness-orchestrator/src/tools/executeTool.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
-import { runInPluginSandbox } from '../../packages/harness-orchestrator/src/tools/pluginSandboxScope.js';
 import {
   getCommandPolicyMetrics,
   resetCommandPolicyMetrics,
 } from '../../packages/harness-orchestrator/src/commandPolicyMetrics.js';
+import { runInPluginSandbox } from '../_helpers/kernelBootHandlesSrc.js';
 
 /**
  * #576 P2 — `execute` tool tests.

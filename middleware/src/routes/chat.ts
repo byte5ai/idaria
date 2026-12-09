@@ -21,8 +21,6 @@ import { SYSTEM_SPEAKER, type AgentSpeaker, type SystemNotice } from '@idaria/pl
 import {
   MAX_STEER_LENGTH,
   isTurnTimeZone,
-  runAsWebSessionAccount,
-  runGeneratorAsWebSessionAccount,
   steeringBus,
   today,
   turnContext,
@@ -62,6 +60,11 @@ import {
   WEB_ROUTINE_CHANNEL,
   webChatConversationRef,
 } from '../plugins/routines/webChatProactiveSender.js';
+
+import { installWebSessionAccounts } from '@idaria/orchestrator/dist/toolAccessScope.js';
+
+/** #2716 / ADR 0442 — the web chat routes' slot of the session-account opener, taken when this module loads. */
+const webSessionAccounts = installWebSessionAccounts('chatRoutes');
 
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const AGENT_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
@@ -743,7 +746,7 @@ export function createChatRouter(
         httpRoutineContext(req, parsed.data, effectiveSlug),
         () =>
           turnContext.run(chatTurnContext(req, sessionScope, uploads.stored), () =>
-            runAsWebSessionAccount(webSessionAccountOf(req), () => chat.chat({
+            webSessionAccounts.run(webSessionAccountOf(req), () => chat.chat({
               userMessage: uploads.userMessage,
               ...uploadTurnFields(uploads.stored),
               sessionScope,
@@ -1035,7 +1038,7 @@ export function createChatRouter(
       const iterator = turnContext.runGenerator(
         chatTurnContext(req, resolveScope(parsed.data, req), uploads.stored),
         () =>
-          runGeneratorAsWebSessionAccount(webSessionAccountOf(req), () => chat.chatStream(
+          webSessionAccounts.runGenerator(webSessionAccountOf(req), () => chat.chatStream(
             {
               userMessage: uploads.userMessage,
               ...uploadTurnFields(uploads.stored),

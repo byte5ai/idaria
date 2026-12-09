@@ -47,7 +47,6 @@ import {
 import { webPersonaDelivery } from '../_helpers/contributionDelivery.js';
 import {
   AnswerRecordGate,
-  runWithAnswerRecordGate,
 } from '../../packages/harness-orchestrator/src/identityGuard/answerRecordGate.js';
 import {
   IdentityGuard,
@@ -57,6 +56,7 @@ import {
 } from '../../packages/harness-orchestrator/src/identityGuard/guard.js';
 import { createLlmIdentityJudge } from '../../packages/harness-orchestrator/src/identityGuard/llmJudge.js';
 import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
+import { runWithAnswerRecordGate } from '../_helpers/kernelBootHandlesSrc.js';
 
 const LEDGER = '@idaria/agent-odoo-accounting';
 const MEMORY = '@idaria/memory-postgres';

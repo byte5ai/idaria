@@ -17,11 +17,11 @@ import {
   currentAgentTurn,
   currentAgentTurnKey,
   kernelTurnRecord,
-  openAgentTurn,
   outsideAgentTurn,
   turnContext,
   type TurnContextValue,
 } from '@idaria/orchestrator';
+import { openAgentTurn } from '../_helpers/kernelBootHandles.js';
 
 const usage = { inputTokens: 50, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0 } as const;
 

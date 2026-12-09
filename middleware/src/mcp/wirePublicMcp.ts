@@ -23,7 +23,6 @@ import {
 import {
   AgentGraphStore,
   createPrivacyTurnHandle,
-  runCallWithUploadIngest,
   ToolDispatchService,
   ToolIdempotencyStore,
   uploadIngestDeciderOrClosed,
@@ -47,6 +46,11 @@ import {
 } from './publicMcpRequestState.js';
 import { createPublicMcpRouter } from './publicMcpRouter.js';
 import type { PublicMcpAuditEntry, PublicMcpDispatcher } from './publicMcpServer.js';
+
+import { installUploadIngest } from '@idaria/orchestrator/dist/uploadIngest.js';
+
+/** #2716 / ADR 0442 — the public MCP endpoint's slot of the upload-ingest runners, taken when this module loads. */
+const runCallWithUploadIngest = installUploadIngest('publicMcp').runCall;
 
 /**
  * The vault namespace holding API-key records.

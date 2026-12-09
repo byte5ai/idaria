@@ -6,7 +6,6 @@
 
 import {
   KERNEL_NATIVE_TOOL_NAMES,
-  actingAgent,
   currentActingAgent,
   currentAgentTurn,
   kernelTurnIdentity,
@@ -25,6 +24,11 @@ import {
   type AgentToolGrants,
   type ToolInvokeAgent,
 } from './toolInvokeGrant.js';
+
+import { installActingAgent } from '@idaria/orchestrator/dist/actingAgent.js';
+
+/** #2716 / ADR 0442 — the `ctx.tools.invoke` gate's slot of the acting-agent opener, taken when this module loads. */
+const actingAgent = installActingAgent('toolInvoke');
 
 /**
  * `ctx.tools.invoke` refused a call no grant covers (#909, ADR-0393).

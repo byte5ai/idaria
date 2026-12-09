@@ -29,13 +29,12 @@ import {
 import type { AgentAnswerEmitter } from '../management/answerEmitter.js';
 import { buildSystemNotice } from '../management/systemNotices.js';
 
-import {
-  AnswerRecordGate,
-  runGeneratorWithAnswerRecordGate,
-  runWithAnswerRecordGate,
-} from './answerRecordGate.js';
+import { AnswerRecordGate, installAnswerRecordGates } from './answerRecordGate.js';
 import { SentenceGate, usedModelLayer, type IdentityGuardResult } from './guard.js';
 import type { IdentityRewriteCause } from './identityRewrite.js';
+
+/** #2716 / ADR 0442 — the guard's slot of the record-gate opener, taken when this module loads. */
+const recordGates = installAnswerRecordGates('guard');
 
 /** Masks values the privacy shield restored server-side (the model never saw them). */
 export function maskRestoredValues(text: string, values: readonly string[] | undefined): string {
@@ -179,7 +178,7 @@ export function withIdentityGuard<A extends ChatAgent>(inner: A, emitter: AgentA
       logRewrite(speaker, `asked layer=${result.layer}${result.rule ? ` rule=${result.rule}` : ''}`);
       return firstDraft;
     });
-    const answer = await runWithAnswerRecordGate(recordGate, () => inner.chat(input));
+    const answer = await recordGates.run(recordGate, () => inner.chat(input));
     if (answer.speaker?.kind === 'system' || !isAgentProse(answer)) {
       void recordGate.resolve({ kept: true });
       return answer;
@@ -291,7 +290,7 @@ export function withIdentityGuard<A extends ChatAgent>(inner: A, emitter: AgentA
       pending = [];
       return out;
     };
-    const stream = runGeneratorWithAnswerRecordGate(recordGate, () => inner.chatStream(input, observer));
+    const stream = recordGates.runGenerator(recordGate, () => inner.chatStream(input, observer));
     for await (const event of stream) {
       yield* flush();
       if (event.type === 'text_delta') {

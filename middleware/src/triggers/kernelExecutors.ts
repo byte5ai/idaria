@@ -21,11 +21,9 @@ import {
   isAnswerWithheldText,
   narrowFieldClasses,
   readersWithin,
-  runWithCallAudience,
   runWithLiveTurnOrigin,
   scopeEgressFor,
   type CallAudience,
-  runWithSeededDiscretion,
   today,
   turnContext,
   turnFailureDetail,
@@ -46,6 +44,13 @@ import type { BatchOutcome, DeliveryOutcome, FiringStatus, StepExecutors, TurnOu
 import type { TriggerStore } from './triggerStore.js';
 import { conversationIdOf, deliveryAddressOf } from './recipientGrants.js';
 import type { Trigger } from './types.js';
+
+import { installCallAudiences } from '@idaria/orchestrator/dist/toolAccessScope.js';
+import { installSeededDiscretion } from '@idaria/orchestrator/dist/discretion/seededTurn.js';
+
+/** #2716 / ADR 0442 — the trigger executors' slots of the audience opener and the seeder, taken when this module loads. */
+const runWithCallAudience = installCallAudiences('triggers');
+const runWithSeededDiscretion = installSeededDiscretion('triggers');
 
 /** The agent answers this, alone, when nothing is worth telling. */
 

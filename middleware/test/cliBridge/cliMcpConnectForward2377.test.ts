@@ -17,10 +17,10 @@ import { createCliSubAgent } from '../../packages/harness-orchestrator/src/cliSu
 import {
   McpAuthPromptMint,
   notePendingMcpConnect,
-  recordMcpAuthPrompt,
   runWithMcpAuthPromptMint,
 } from '../../packages/harness-orchestrator/src/mcp/mcpAuthPromptMint.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
+import { recordMcpAuthPrompt } from '../_helpers/kernelBootHandlesSrc.js';
 
 type ConnectRequest = { readonly serverId: string; readonly serverName: string };
 

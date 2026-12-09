@@ -1,3 +1,4 @@
+import { oneTimeHandle } from './bootHandles.js';
 import { createHmac, hkdfSync } from 'node:crypto';
 
 /**
@@ -143,16 +144,23 @@ export function createDatasetLinkKeyer(opts: {
  */
 let vaultKeyFallback: string | undefined;
 
+/** Sets (or, with `undefined`, clears) the vault key fallback. */
+export type DatasetVaultKeyFallbackSetter = (masterKey: Buffer | undefined) => void;
+
 /**
  * #1546 — the vault master key the middleware resolved at boot when it did
  * NOT come from `VAULT_KEY` (the dev key file), as base64. Read by
  * {@link resolveDatasetLinkKeySecret} only for the process environment, so a
  * caller that passes its own `env` (tests, an explicit per-import secret)
- * never sees it. `undefined` clears it.
+ * never sees it. #2716 / ADR 0442 — its setter is a boot handle the kernel
+ * takes once. Not in the package index.
  */
-export function setDatasetVaultKeyFallback(masterKey: Buffer | undefined): void {
-  vaultKeyFallback = masterKey === undefined ? undefined : masterKey.toString('base64');
-}
+export const installDatasetVaultKeyFallback = oneTimeHandle<DatasetVaultKeyFallbackSetter>(
+  'dataset vault key fallback',
+  (masterKey) => {
+    vaultKeyFallback = masterKey === undefined ? undefined : masterKey.toString('base64');
+  },
+);
 
 export function resolveDatasetLinkKeySecret(
   env: Readonly<Record<string, string | undefined>> = process.env,

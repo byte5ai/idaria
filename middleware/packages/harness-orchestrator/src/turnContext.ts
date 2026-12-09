@@ -1,5 +1,6 @@
 import type { CallAudience } from './callAudience.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { consumerHandles } from './bootHandles.js';
 import type { NativeToolCallContext } from '@idaria/plugin-api';
 import type { LlmProvider } from '@idaria/llm-provider';
 import type { AudienceFloorProvider } from './audienceFloorGuard.js';
@@ -767,10 +768,9 @@ export interface AgentTurn {
 
 /**
  * Opens a turn of the agent whose grant check is `grants`, for `identity`
- * (#2507). Kernel code only: this is not a method of the published
- * `turnContext` service.
+ * (#2507). Reached only through {@link installAgentTurns}.
  */
-export function openAgentTurn(
+function openAgentTurn(
   grants: AgentTurnGrants,
   identity?: AgentTurnIdentity,
   record?: AgentTurnRecord,
@@ -803,10 +803,10 @@ export function outsideAgentTurn<T>(fn: () => T): T {
 /**
  * ADR 0424 — records whom the tool calls of `owner`'s running turn are for,
  * when the turn was opened without it (the subscription-CLI backend opens the
- * turn before it computes the room). Kernel code only. The first record
- * stays: a later call cannot replace it.
+ * turn before it computes the room). The first record stays: a later call
+ * cannot replace it.
  */
-export function publishAgentTurnAccess(owner: AgentTurnGrants, access: CallAudience): void {
+function publishAgentTurnAccess(owner: AgentTurnGrants, access: CallAudience): void {
   const state = agentTurnStorage.getStore();
   if (state === undefined || state === null || state.grants !== owner || state.access !== undefined) return;
   state.access = access;
@@ -842,8 +842,8 @@ export function currentAgentTurnRecord():
 /**
  * #2551 — records the graph read boundary and shield of the agent turn the
  * call runs in, when that turn is `owner`'s (the orchestrator whose memory
- * binding computed them). Kernel code only. Any other turn, or none, is left
- * as it is: an agent never writes another agent's boundary.
+ * binding computed them). Any other turn, or none, is left as it is: an
+ * agent never writes another agent's boundary.
  *
  * A turn binds its memory more than once (the subscription-CLI path binds
  * again to record the turn, after its tools ran). The boundary is the
@@ -851,7 +851,7 @@ export function currentAgentTurnRecord():
  * handle are kept from the first record, and a shield once recorded stays:
  * a later call cannot carry values a plugin put into the scope since.
  */
-export function publishAgentTurnGraphRead(owner: AgentTurnGrants, graphRead: AgentTurnGraphRead): void {
+function publishAgentTurnGraphRead(owner: AgentTurnGrants, graphRead: AgentTurnGraphRead): void {
   const state = agentTurnStorage.getStore();
   if (state === undefined || state === null || state.grants !== owner) return;
   const before = state.graphRead;
@@ -886,6 +886,29 @@ export function agentTurnGraphRead():
   if (state === undefined || state === null || state.graphRead === undefined) return undefined;
   return { grants: state.grants, identity: state.identity, graphRead: state.graphRead };
 }
+
+/** The writers of the kernel's agent-turn record. */
+export interface AgentTurnWriters {
+  /** Opens a turn of the agent whose grant check is `grants`, for `identity`. */
+  open(grants: AgentTurnGrants, identity?: AgentTurnIdentity, record?: AgentTurnRecord, access?: CallAudience): AgentTurn;
+  /** ADR 0424 — records whom the running turn's tool calls are for, once. */
+  publishAccess(owner: AgentTurnGrants, access: CallAudience): void;
+  /** #2551 — records the running turn's graph read boundary and shield. */
+  publishGraphRead(owner: AgentTurnGrants, graphRead: AgentTurnGraphRead): void;
+}
+
+/**
+ * #2716 / ADR 0442 — the only way to open an agent turn or write its record.
+ * Slots: the orchestrator (`orchestrator`) and the subscription-CLI runtime
+ * (`cli`) take theirs when their modules load; `kernel` is the kernel's,
+ * closed at boot. A second take throws. Not in the package index, and not a
+ * method of the published `turnContext` service.
+ */
+export const installAgentTurns = consumerHandles<'cli' | 'kernel' | 'orchestrator', AgentTurnWriters>(
+  'agent turn',
+  ['cli', 'kernel', 'orchestrator'],
+  { open: openAgentTurn, publishAccess: publishAgentTurnAccess, publishGraphRead: publishAgentTurnGraphRead },
+);
 
 /**
  * Which agent turn the current call was started in, ended or not: an opaque

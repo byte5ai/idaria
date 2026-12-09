@@ -13,8 +13,6 @@ import type { ChatAgent, ChatTurnInput } from '@idaria/channel-sdk';
 import {
   attestationOf,
   currentAttestedChannelTurn,
-  runGeneratorWithChannelAttestation,
-  runWithChannelAttestation,
   uploadTurnFactsOf,
   type AttestedChannelTurn,
 } from '@idaria/orchestrator';
@@ -25,6 +23,7 @@ import {
   scopeChannelOf,
   type PluginTurnRules,
 } from '../src/channels/turnOriginGuard.js';
+import { runGeneratorWithChannelAttestation, runWithChannelAttestation } from './_helpers/kernelBootHandles.js';
 
 const TEAMS_PLUGIN = '@idaria/channel-teams';
 const OTHER_PLUGIN = '@acme/integration-expenses';

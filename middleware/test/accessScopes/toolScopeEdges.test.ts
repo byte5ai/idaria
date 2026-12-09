@@ -22,18 +22,13 @@ import {
   createDiscretionTurnState as pkgDiscretionState,
   currentAgentTurn as pkgCurrentAgentTurn,
   NativeToolRegistry as PkgNativeToolRegistry,
-  openAgentTurn as pkgOpenAgentTurn,
-  runWithCallAudience as pkgRunWithCallAudience,
-  setToolAccessAuthority as pkgSetAuthority,
   turnContext as pkgTurnContext,
 } from '@idaria/orchestrator';
 
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import {
   ACCESS_SCOPE_TOOL_REFUSAL,
-  runWithCallAudience,
   scopeEgressFor,
-  setToolAccessAuthority,
   statedRunAudience,
   type ToolAccessAuthority,
 } from '../../packages/harness-orchestrator/src/toolAccessScope.js';
@@ -55,6 +50,8 @@ import { publisherOf } from '../../src/conductor/workflowPublisher.js';
 import { triggerAudience } from '../../src/triggers/kernelExecutors.js';
 import { readTurnOrigin } from '../../src/channels/orchestratorDispatcher.js';
 import type { Trigger } from '../../src/triggers/types.js';
+import { openAgentTurn as pkgOpenAgentTurn, runWithCallAudience as pkgRunWithCallAudience, setToolAccessAuthority as pkgSetAuthority } from '../_helpers/kernelBootHandles.js';
+import { runWithCallAudience, setToolAccessAuthority } from '../_helpers/kernelBootHandlesSrc.js';
 
 const PLUGIN = '@acme/hr';
 const SCOPE = 'hr.absences';

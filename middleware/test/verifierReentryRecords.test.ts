@@ -31,7 +31,6 @@ import type {
   TurnReceiptRecordInput,
 } from '@idaria/plugin-api';
 
-import { setMcpKgIngestServers } from '../packages/harness-orchestrator/src/mcpKgIngest.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import type { OrchestratorOptions } from '../packages/harness-orchestrator/src/orchestrator.js';
 import type { SessionLogger } from '../packages/harness-orchestrator/src/sessionLogger.js';
@@ -48,6 +47,7 @@ import {
   verifiedTurn,
 } from './_helpers/replayTurnFixture.js';
 import { approved, blocked } from './_helpers/verifierVerdictFixtures.js';
+import { setMcpKgIngestServers } from './_helpers/kernelBootHandlesSrc.js';
 
 const INVOICE = { customer: 'K-1001', amount: 1200, currency: 'EUR' };
 const CREATED = 'Rechnung INV/2026/0042 über 1.200 EUR angelegt.';

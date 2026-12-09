@@ -10,9 +10,7 @@ import { describe, it } from 'node:test';
 
 import Anthropic from '@anthropic-ai/sdk';
 import {
-  actingAgent,
   currentPluginSandboxScope,
-  openAgentTurn,
   turnContext,
   type AgentTurnGrants,
 } from '@idaria/orchestrator';
@@ -30,6 +28,7 @@ import type { PluginCatalog, PluginCatalogEntry } from '../src/plugins/manifestL
 import { createMigrationContext, createPluginContext } from '../src/platform/pluginContext.js';
 import type { PluginKernelCapabilityGrantStore } from '../src/platform/pluginKernelCapabilityGrantStore.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
+import { actingAgent, openAgentTurn } from './_helpers/kernelBootHandles.js';
 
 // #2663 — the kernel instance's handle: the gate `pluginContext` reads is the
 // one `@idaria/orchestrator` resolves to (dist).

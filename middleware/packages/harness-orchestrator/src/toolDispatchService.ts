@@ -44,9 +44,12 @@ import { turnContext } from './turnContext.js';
 import { personalFieldsWithheld } from './discretion/fieldRights.js';
 import { runHandlerInPrivacyScope } from './handlerPrivacyScope.js';
 import { currentToolCallContext } from './toolCallContext.js';
-import { runWithDispatchCaller } from './toolCallerContext.js';
+import { installDispatchCaller } from './toolCallerContext.js';
 import { runWithIdempotencyScope } from './toolIdempotency.js';
 import type { ToolIdempotencyStore } from './toolIdempotency.js';
+
+/** #2716 / ADR 0442 — the dispatch service's slot of the caller opener, taken when this module loads. */
+const runWithDispatchCaller = installDispatchCaller('dispatch');
 
 /**
  * Who authored a `ToolDispatchResult.content`, and therefore whether it had to

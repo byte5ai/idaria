@@ -20,7 +20,7 @@
 import type { CallAudience } from './callAudience.js';
 import type { DiscretionTurnState } from './discretion/turnLabels.js';
 import type { NativeToolRegistry } from './nativeToolRegistry.js';
-import { ACCESS_SCOPE_TOOL_REFUSAL, runWithCallAudience } from './toolAccessScope.js';
+import { ACCESS_SCOPE_TOOL_REFUSAL, type CallAudienceRunner } from './toolAccessScope.js';
 import { turnContext, type TurnContextValue } from './turnContext.js';
 import { EMPTY_LABEL_SET, type LabelSet } from './discretion/labels.js';
 
@@ -63,10 +63,15 @@ export class ScopedReadUnavailableError extends Error {
 
 /**
  * Runs `fn` for the audience of the verified pass, with the pass's label
- * state, turn id, agent and clock in scope.
+ * state, turn id, agent and clock in scope. #2716 — `runAudience` is the
+ * caller's handle of the audience opener (ADR 0442); this module holds none.
  */
-export function runInVerificationContext<T>(context: VerificationContext, fn: () => Promise<T>): Promise<T> {
-  return runWithCallAudience(context.audience, () =>
+export function runInVerificationContext<T>(
+  runAudience: CallAudienceRunner,
+  context: VerificationContext,
+  fn: () => Promise<T>,
+): Promise<T> {
+  return runAudience(context.audience, () =>
     turnContext.run(
       {
         ...context.turn,

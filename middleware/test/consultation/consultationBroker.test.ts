@@ -18,7 +18,6 @@ import {
   currentConsultation,
   labelSummary,
   readersOf,
-  runAsRoutedSender,
   turnContext,
   unionLabels,
   type ConsultRequest,
@@ -37,6 +36,7 @@ import { COLLEAGUE_HIDDEN_MESSAGE } from '../../src/consultation/contributionDel
 import { ownBotDelivery, webPersonaDelivery } from '../_helpers/contributionDelivery.js';
 import type { ConsultationGrant } from '../../src/consultation/consultationStore.js';
 import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
+import { runAsRoutedSender } from '../_helpers/kernelBootHandles.js';
 
 const SALES_CHAT = 'teams:19:sales@thread.v2';
 const salesReaders = readersOf(['u-sales-1', 'u-sales-2']);
