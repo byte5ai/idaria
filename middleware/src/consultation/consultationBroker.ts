@@ -50,11 +50,11 @@ import {
   decideDisclosure,
   existenceText,
   labelSummary,
-  runAsConsultation,
   outsideAgentTurn,
   turnContext,
   unionLabels,
   violationSummary,
+  type ConsultationRunner,
   type ConsultOutcome,
   type ConsultRefusalReason,
   type ConsultRequest,
@@ -120,6 +120,9 @@ export type ConsultationBrokerStore = Pick<
 
 export interface ConsultationBrokerDeps {
   readonly store: ConsultationBrokerStore;
+  /** #2697 / ADR 0442 — the one opener of consultation runs, the boot handle
+   *  `src/index.ts` takes (`installConsultationRuns`). */
+  readonly consultationRuns: ConsultationRunner;
   readonly getRegistry: () => ConsultRegistry | undefined;
   /** ADR-0379 — where B speaks for itself. `undefined` (not wired yet) = nowhere. */
   readonly getDelivery: () => ContributionDelivery | undefined;
@@ -297,7 +300,7 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
         // step, never the asker's: its turn opens inside, as its own.
         runWithCallAudience(askerAudience, () => outsideAgentTurn(() =>
           turnContext.run(outer, () =>
-            runAsConsultation(scope, () => entry.built.bundle.agent.chat(turn)),
+            deps.consultationRuns(scope, () => entry.built.bundle.agent.chat(turn)),
           ),
         )),
         deadline,

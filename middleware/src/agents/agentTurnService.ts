@@ -30,11 +30,11 @@ import {
   getArchetype,
   type ArchetypeAgentSettingValue,
   chatParticipantsFromRoster,
-  runAsEngineTurn,
   runWithLiveTurnOrigin,
   turnContext,
   turnFailureDetail,
   turnIncompleteMarker,
+  type EngineTurnRunner,
   type OrchestratorRegistry,
   runAsUnattendedWork,
 } from '@idaria/orchestrator';
@@ -60,6 +60,9 @@ const MINUTE_MS = 60_000;
 
 export interface AgentTurnServiceDeps {
   readonly getRegistry: () => OrchestratorRegistry | undefined;
+  /** #2697 / ADR 0442 — the one opener of engine turns, the boot handle
+   *  `src/index.ts` takes (`installEngineTurns`). */
+  readonly engineTurns: EngineTurnRunner;
   /** For the stored inbound event a turn answers. Absent = no database; a
    *  request naming an inbound event is then refused. */
   readonly messages?: Pick<ConversationMessageHub, 'getProcessEventById'>;
@@ -257,7 +260,7 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
         // #2603 — an engine turn without an inbound event (a timer, a phase
         // change) has nobody to answer: unattended work on the kernel's record.
         const asEngineTurn = inbound ? <T>(fn: () => T): T => fn() : runAsUnattendedWork;
-        const answer = await asEngineTurn(() => runAsEngineTurn(
+        const answer = await asEngineTurn(() => deps.engineTurns(
           {
             pluginId,
             toolContext: {

@@ -87,7 +87,7 @@ import { wireExecutionAuthorization, type ExecutionWiring } from '../../src/exec
 import { createAgentEndOfService } from '../../src/platform/agentEndOfService.js';
 import { createSystemNoticeOutbox, type SystemNoticeOutbox } from '../../src/platform/systemNoticeOutbox.js';
 import { createArchetypeRegistrySync } from '../../src/platform/archetypeRegistrySync.js';
-import { registerArchetype } from './kernelBootHandles.js';
+import { registerArchetype, runAsEngineTurn } from './kernelBootHandles.js';
 import { guardArchetypePluginUninstall } from '../../src/platform/archetypeUninstallGuard.js';
 import { attachEngineToFacilitators } from '../../src/platform/facilitatorEngineAttach.js';
 import {
@@ -328,6 +328,7 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
   });
   wiring.messages = messagesWiring;
   publishAgentTurnService({
+    engineTurns: runAsEngineTurn,
     serviceRegistry: services,
     getRegistry,
     messages: messagesWiring.hub,

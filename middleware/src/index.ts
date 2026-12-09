@@ -192,11 +192,7 @@ import {
   ManagementRouter,
   BASE_MODULE_TOOL_NAMES,
   emitterOf,
-  setPrincipalRoles,
   setToolAccessAuthority,
-  setRoleMembership,
-  setRoomAccess,
-  setTeamRoomAccess,
   speakerFor,
   speakerOf,
 } from '@idaria/orchestrator';
@@ -612,7 +608,13 @@ import {
 } from './platform/modelWorkKinds.js';
 import { onUncoveredModelCall, setModelGatewayMode } from '@idaria/usage-telemetry';
 import { decideCliProfile } from '@idaria/orchestrator';
-import { installArchetypeRegistry, installCliProfile } from './platform/bootHandles.js';
+import {
+  installArchetypeRegistry,
+  installCliProfile,
+  installConsultationRuns,
+  installEngineTurns,
+  installRouterLookups,
+} from './platform/bootHandles.js';
 import type { ConductorDiscussionAdmin } from './conductor/discussionAdmin.js';
 import {
   wireConversationMessages,
@@ -903,6 +905,12 @@ const workflowStepTurns = installWorkflowStepTurns();
 const setCliProfileDir = installCliProfile();
 // #2696 / ADR 0442 — the one writer of the archetype registry, for the archetype sync.
 const registerArchetype = installArchetypeRegistry();
+// #2697 / ADR 0442 — the router's lookup setters (rooms, team rooms, groups).
+const routerLookups = installRouterLookups();
+// #2697 / ADR 0442 — the openers of engine turns (for the `agentTurn` service)
+// and of consultation runs (for the consultation broker).
+const engineTurns = installEngineTurns();
+const consultationRuns = installConsultationRuns();
 
 const WEB_UI_LOCALES = ['en', 'de'] as const;
 /** How often the model gateway re-reads the kill switches (spec 2042 §5.10). */
@@ -2091,6 +2099,7 @@ async function main(): Promise<void> {
     );
   const consultationBroker = createConsultationBroker({
     store: consultationStore,
+    consultationRuns,
     getDelivery: () => contributionDeliveryRef.current,
     // The same availability routing applies (spec 2042 §5.3).
     isAvailableTo: isAgentAvailableTo,
@@ -2110,14 +2119,14 @@ async function main(): Promise<void> {
   // checked by the router like any agent.
   const coupledRooms = new CoupledRooms({ store: agentTeamStore, log: (m) => console.log(m) });
   coupledRooms.start();
-  setTeamRoomAccess((agentId, channelType, room) => coupledRooms.leadsOf(channelType, room, agentId));
+  routerLookups.setTeamRoomAccess((agentId, channelType, room) => coupledRooms.leadsOf(channelType, room, agentId));
   // ADR-0389 — room access: one in-memory index routing reads (installed
   // question, like the coupled rooms), and the grant/reconcile/end logic the
   // co-invitation hands every invitation and membership change to.
   const roomAccessStore = new RoomAccessStore(() => serviceRegistry.get<Pool>('graphPool'));
   const roomAccessIndex = new RoomAccessIndex({ store: roomAccessStore, log: (m) => console.log(m) });
   roomAccessIndex.start();
-  setRoomAccess((agentId, channelType, room, principal) => roomAccessIndex.giversOf(agentId, channelType, room, principal));
+  routerLookups.setRoomAccess((agentId, channelType, room, principal) => roomAccessIndex.giversOf(agentId, channelType, room, principal));
   const roomAccess = new RoomAccess({
     store: roomAccessStore,
     // The presence row takes what an invitation came to; it gives nobody anything.
@@ -7488,7 +7497,7 @@ async function main(): Promise<void> {
     targetedRoleResolver = (roleKey) => conductorWiring.roleHolderRegistry.resolveHolders(roleKey);
     // Spec 2042 §5.3 — availability entries `role:<key>` are answered by the
     // same registry, from the Conductor's role snapshot (every router asks it).
-    setRoleMembership(conductorWiring.roleMembership.hasRole);
+    routerLookups.setRoleMembership(conductorWiring.roleMembership.hasRole);
     // ADR 0424 — and access-scope group bindings and the audience floor's
     // role source, from the same snapshot: one membership source.
     accessScopeMembershipRef.current = conductorWiring.roleMembership.membership;
@@ -7496,7 +7505,7 @@ async function main(): Promise<void> {
     // partial and would close the floor of every shared room for the boot.
     void conductorWiring.roleMembership
       .whenLoaded()
-      .then(() => setPrincipalRoles(conductorWiring.roleMembership.rolesOf));
+      .then(() => routerLookups.setPrincipalRoles(conductorWiring.roleMembership.rolesOf));
     targetedBindingLookup = (principalIds, channelType) =>
       conductorWiring.channelBindingStore.getMany(principalIds, channelType);
     // #478 — plugin-borne workflow templates: hand the composite catalog's
@@ -9599,6 +9608,7 @@ async function main(): Promise<void> {
   publishAgentTurnService({
     serviceRegistry,
     getRegistry,
+    engineTurns,
     ...(conversationMessages ? { messages: conversationMessages.hub } : {}),
     engineSources: facilitationEngineSources,
     executionFor: (pluginId) => executionRef.current?.serviceFor(pluginId),

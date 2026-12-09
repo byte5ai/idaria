@@ -31,6 +31,7 @@ import {
   AgentTurnHistory,
   createScopedAgentTurnService,
 } from '../src/agents/agentTurnService.js';
+import { runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 
 const ENGINE = '@idaria/agent-facilitator';
 const SCOPE_ID = 'scope-active';
@@ -123,6 +124,7 @@ function harness(options: {
     built: { bundle: { agent: wrapFacilitatorAgent(inner, { agentSlug: 'mara' }) } },
   };
   const service = createScopedAgentTurnService({
+    engineTurns: runAsEngineTurn,
     getRegistry: () => ({ get: (slug: string) => (slug === 'mara' ? entry : undefined), channelTypesWithIdentity: () => ['teams'] }) as never,
     callerPluginId: ENGINE,
     isEngine: () => options.isEngine !== false,

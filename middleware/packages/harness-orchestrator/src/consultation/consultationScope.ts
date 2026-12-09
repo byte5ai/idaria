@@ -11,7 +11,7 @@
  *  - `memoryAccess: 'discreet'`: recall and the knowledge graph only, and only
  *    when B runs `members` context memory with A's audience; `'none'`: none.
  *
- * A module-private store (like `runAsEngineTurn`, #2662): the kernel loads
+ * A module-private store (like the engine-turn scope, #2662): the kernel loads
  * this package once; a second copy sees no consultation run (fail closed).
  */
 
@@ -85,9 +85,20 @@ export interface ConsultationRunResult {
 /** #2662 — module-private: only the consultation broker enters it. */
 const consultationRuns = new AsyncLocalStorage<ConsultationRunScope>();
 
-/** Kernel-only: the consultation broker is the single caller. */
-export function runAsConsultation<T>(scope: ConsultationRunScope, fn: () => T): T {
-  return consultationRuns.run(scope, fn);
+/** Runs `fn` as the consulted agent's run of `scope`. */
+export type ConsultationRunner = <T>(scope: ConsultationRunScope, fn: () => T) => T;
+
+let consultationRunsInstalled = false;
+
+/**
+ * #2697 / ADR 0442 — the one opener of consultation runs. The kernel takes it
+ * when its module loads, before any plugin is loaded, and hands it to the
+ * consultation broker only. Every later call throws. Not in the package index.
+ */
+export function installConsultationRuns(): ConsultationRunner {
+  if (consultationRunsInstalled) throw new Error('the consultation run scope is already installed');
+  consultationRunsInstalled = true;
+  return (scope, fn) => consultationRuns.run(scope, fn);
 }
 
 export function currentConsultation(): ConsultationRunScope | undefined {

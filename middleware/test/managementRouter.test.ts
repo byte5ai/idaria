@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 
 import {
   ManagementRouter,
-  setRoleMembership,
+  installRouterLookups,
   type RouteOutcome,
 } from '../packages/harness-orchestrator/src/routing/managementRouter.js';
 import { SnapshotRoutingView } from '../packages/harness-orchestrator/src/registry/routingView.js';
@@ -12,6 +12,9 @@ import type {
   ConfigSnapshot,
 } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import type { DefaultAgentEntryRow } from '../packages/harness-orchestrator/src/registry/routingTables.js';
+
+// #2697 — the lookup setters are a boot handle; this test process takes it.
+const { setRoleMembership } = installRouterLookups();
 
 /**
  * #2055 / #1880 — the management layer routes deterministically and never

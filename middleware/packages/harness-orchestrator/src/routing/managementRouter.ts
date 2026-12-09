@@ -100,8 +100,8 @@ export type TeamRoomAccess = (agentId: string, channelType: string, room: RouteR
  */
 let teamRoomAccess: TeamRoomAccess | undefined;
 
-/** Kernel-only: install (or, with `undefined`, remove) the room exception. Not installed = no exception. */
-export function setTeamRoomAccess(access: TeamRoomAccess | undefined): void {
+/** Install (or, with `undefined`, remove) the room exception. Not installed = no exception. Only through {@link installRouterLookups}. */
+function setTeamRoomAccess(access: TeamRoomAccess | undefined): void {
   teamRoomAccess = access;
 }
 
@@ -137,8 +137,8 @@ export type RoomAccess = (agentId: string, channelType: string, room: RouteRoom,
 
 let roomAccess: RoomAccess | undefined;
 
-/** Kernel-only: install (or, with `undefined`, remove) the room access. Not installed = nobody has any. */
-export function setRoomAccess(access: RoomAccess | undefined): void {
+/** Install (or, with `undefined`, remove) the room access. Not installed = nobody has any. Only through {@link installRouterLookups}. */
+function setRoomAccess(access: RoomAccess | undefined): void {
   roomAccess = access;
 }
 
@@ -186,14 +186,15 @@ export type RoleMembership = (principal: string, roleKey: string) => boolean;
 
 /**
  * The process's role membership (spec 2042 §5.3): the kernel installs the
- * Conductor's role snapshot once it is wired (`setRoleMembership`); every
+ * Conductor's role snapshot once it is wired (`setRoleMembership` of the boot
+ * handle, {@link installRouterLookups}); every
  * router without an explicit `hasRole` asks it. Module-private (#2662).
  * Before it is installed nobody holds any role (fail closed).
  */
 let roleMembership: RoleMembership | undefined;
 
-/** Kernel-only: install (or, with `undefined`, remove) the role membership. */
-export function setRoleMembership(membership: RoleMembership | undefined): void {
+/** Install (or, with `undefined`, remove) the role membership. Only through {@link installRouterLookups}. */
+function setRoleMembership(membership: RoleMembership | undefined): void {
   roleMembership = membership;
 }
 
@@ -217,9 +218,31 @@ export type PrincipalRoles = (principal: string) => {
 let principalRoles: PrincipalRoles | undefined;
 
 /** Kernel-only: install (or, with `undefined`, remove) the group lookup by
- *  principal, from the same Conductor snapshot as {@link setRoleMembership}. */
-export function setPrincipalRoles(lookup: PrincipalRoles | undefined): void {
+ *  principal, from the same Conductor snapshot as {@link setRoleMembership}.
+ *  Only through {@link installRouterLookups}. */
+function setPrincipalRoles(lookup: PrincipalRoles | undefined): void {
   principalRoles = lookup;
+}
+
+/**
+ * #2697 / ADR 0442 — the four setters above, as one handle. The kernel takes it
+ * when its module loads, before any plugin is loaded; every later call throws,
+ * so no other code holding this package instance gets a setter. Not in the
+ * package index.
+ */
+export interface RouterLookupSetters {
+  readonly setTeamRoomAccess: (access: TeamRoomAccess | undefined) => void;
+  readonly setRoomAccess: (access: RoomAccess | undefined) => void;
+  readonly setRoleMembership: (membership: RoleMembership | undefined) => void;
+  readonly setPrincipalRoles: (lookup: PrincipalRoles | undefined) => void;
+}
+
+let lookupsInstalled = false;
+
+export function installRouterLookups(): RouterLookupSetters {
+  if (lookupsInstalled) throw new Error('the router lookups are already installed');
+  lookupsInstalled = true;
+  return Object.freeze({ setTeamRoomAccess, setRoomAccess, setRoleMembership, setPrincipalRoles });
 }
 
 /** The installed group lookup; `undefined` before the kernel installs one

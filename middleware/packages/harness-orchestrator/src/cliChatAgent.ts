@@ -63,7 +63,7 @@ import {
 } from './cliTurnRecord.js';
 // Aliased: `turnContext` is already a parameter name inside this module
 // (the caller's captured async context), and the store is a different thing.
-import { buildToolCallContext, runWithToolCallContext } from './toolCallContext.js';
+import { buildToolCallContext, installToolCallContext } from './toolCallContext.js';
 import { turnIdentityOf } from './kernelTurnIdentity.js';
 import { uploadTurnFieldOf } from './uploadTurnFacts.js';
 import type { StatedUpload } from './attachmentBinding.js';
@@ -600,6 +600,13 @@ const EMPTY_MCP_CONFIG = JSON.stringify({ mcpServers: {} });
 
 /** How often a running CLI turn checks the kill switches (spec 2042 §5.10). */
 const CLI_HALT_POLL_MS = 1_000;
+
+/**
+ * #2697 / ADR 0442 — the one binder of the tool call context, taken when this
+ * module loads (the kernel loads the package before any plugin). Only CLI
+ * turns bind a tool call this way; any later install in the process throws.
+ */
+const runWithToolCallContext = installToolCallContext();
 
 /**
  * #1581, spec 2042 §5.10 — the error that ends a turn whose CLI did not load

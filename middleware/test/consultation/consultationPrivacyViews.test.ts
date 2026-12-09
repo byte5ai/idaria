@@ -44,6 +44,7 @@ import {
 } from '../_helpers/privacyEgressHarness.js';
 import { toolResultContents } from '../_helpers/replayTurnFixture.js';
 import { webPersonaDelivery } from '../_helpers/contributionDelivery.js';
+import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
 
 /** A `user:` principal; `makePrincipal` only refuses an empty id. */
 function user(id: string): Principal {
@@ -169,6 +170,7 @@ async function consultation(
     ['ben', entry('b', 'ben', 'Ben', ben)],
   ]);
   const broker = createConsultationBroker({
+    consultationRuns: runAsConsultation,
     getDelivery: webPersonaDelivery,
     store: {
       getSwitches: async () => ({ consultable: true, mayConsult: true }),

@@ -28,7 +28,6 @@ import type { OrchestratorDeps } from '@idaria/orchestrator/dist/buildOrchestrat
 import { CliChatAgent } from '@idaria/orchestrator/dist/cliChatAgent.js';
 import {
   currentEngineTurn,
-  runAsEngineTurn,
   wrapFacilitatorAgent,
 } from '@idaria/orchestrator/dist/facilitatorAgent.js';
 import { isUnattendedWork } from '@idaria/orchestrator/dist/unattendedWork.js';
@@ -40,7 +39,6 @@ import { getArchetype } from '@idaria/orchestrator/dist/registry/archetype.js';
 import {
   buildToolCallContext,
   currentToolCallContext,
-  runWithToolCallContext,
 } from '@idaria/orchestrator/dist/toolCallContext.js';
 import { ToolDispatchService } from '@idaria/orchestrator/dist/toolDispatchService.js';
 import { turnContext } from '@idaria/orchestrator/dist/turnContext.js';
@@ -57,7 +55,7 @@ import {
   messageEvent,
   readAll,
 } from './_helpers/conversationMessagesFixture.js';
-import { registerArchetype } from './_helpers/kernelBootHandles.js';
+import { registerArchetype, runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 
 /** The process of the engine that runs the turns of this suite. */
 const PROCESS = 'facilitation-7';
@@ -184,16 +182,15 @@ describe('NativeToolCallContext', () => {
     const { registry, seen } = setup();
     const dispatch = new ToolDispatchService({ nativeTools: registry, agentSlug: 'mara' });
     const toolCall = buildToolCallContext('mara', groupTurn);
-    await runWithToolCallContext(toolCall, () => dispatch.dispatch('facilitation_status', {}));
-    await dispatch.dispatch('facilitation_status', {});
-    assert.deepEqual(seen, [toolCall, { agentSlug: 'mara' }]);
-
     // The CLI runtime restores a snapshot before a loopback dispatch; the
-    // context is bound inside it.
+    // context is bound inside it (#2697: only the CLI runtime binds it).
     const agent = new CliChatAgent({ dispatch } as never) as unknown as {
       captureTurnContext(input: ChatTurnInput): { runInTurnContext<T>(fn: () => T): T };
     };
     const captured = agent.captureTurnContext(groupTurn);
+    await captured.runInTurnContext(() => dispatch.dispatch('facilitation_status', {}));
+    await dispatch.dispatch('facilitation_status', {});
+    assert.deepEqual(seen, [toolCall, { agentSlug: 'mara' }]);
     assert.deepEqual(captured.runInTurnContext(() => currentToolCallContext()), toolCall);
     assert.equal(currentToolCallContext(), undefined);
   });
@@ -249,6 +246,7 @@ describe('agentTurn service', () => {
       built: { bundle: { agent: bundleAgent } },
     };
     const guarded = createAgentTurnService({
+      engineTurns: runAsEngineTurn,
       getRegistry: () =>
         ({
           get: (slug: string) => (slug === 'mara' ? entry : undefined),

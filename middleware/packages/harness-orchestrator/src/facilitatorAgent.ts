@@ -6,7 +6,7 @@
  * `ChatAgent`, so this wrapper is the one place that decides, without a model
  * call, whether a turn reaches the model at all:
  *
- *   - a turn the facilitation ENGINE runs (`runAsEngineTurn`, the `agentTurn`
+ *   - a turn the facilitation ENGINE runs (`installEngineTurns`, the `agentTurn`
  *     service) always does: it is the moderation itself;
  *   - a turn from a GROUP conversation does, when the facilitation engine is
  *     usable: that is where a person asks the facilitator to start, and the
@@ -53,13 +53,21 @@ export interface EngineTurnScope {
  */
 const engineTurns = new AsyncLocalStorage<EngineTurnScope>();
 
+/** Runs `fn` as a turn of the facilitation engine. */
+export type EngineTurnRunner = <T>(scope: EngineTurnScope, fn: () => T) => T;
+
+let engineTurnsInstalled = false;
+
 /**
- * Run `fn` as a turn of the facilitation engine. Kernel-only: the `agentTurn`
- * service is the single caller, after it checked that the calling plugin is
- * the instance's engine. Not exported to plugins.
+ * #2697 / ADR 0442 — the one opener of engine turns. The kernel takes it when
+ * its module loads, before any plugin is loaded, and hands it to the
+ * `agentTurn` service only, which checks that the calling plugin is the
+ * instance's engine. Every later call throws. Not in the package index.
  */
-export function runAsEngineTurn<T>(scope: EngineTurnScope, fn: () => T): T {
-  return engineTurns.run(scope, fn);
+export function installEngineTurns(): EngineTurnRunner {
+  if (engineTurnsInstalled) throw new Error('the engine-turn scope is already installed');
+  engineTurnsInstalled = true;
+  return (scope, fn) => engineTurns.run(scope, fn);
 }
 
 export function currentEngineTurn(): EngineTurnScope | undefined {

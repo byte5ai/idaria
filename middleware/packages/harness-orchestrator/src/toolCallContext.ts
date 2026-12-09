@@ -26,7 +26,8 @@ import { turnContext } from './turnContext.js';
 
 /**
  * #2602 — module-private: no key in the global symbol registry reaches it, so
- * only this module's `runWithToolCallContext` sets what a handler is told
+ * only the binder of `installToolCallContext` (held by the CLI runtime) sets
+ * what a handler is told
  * about its call (and what `turnContext@1.toolCall()` reports on the
  * subscription-CLI path).
  */
@@ -105,9 +106,21 @@ export function buildToolCallContext(agentSlug: string, input: ChatTurnInput): N
 }
 
 /**
- * Run `fn` with the turn's tool call context bound. Used by the turn entry
+ * Runs `fn` with the turn's tool call context bound. Used by the turn entry
  * points; a generator entry point calls it around every advance.
  */
-export function runWithToolCallContext<T>(context: NativeToolCallContext, fn: () => T): T {
-  return toolCalls.run(context, fn);
+export type ToolCallContextRunner = <T>(context: NativeToolCallContext, fn: () => T) => T;
+
+let toolCallsInstalled = false;
+
+/**
+ * #2697 / ADR 0442 — the one binder of the tool call context. The CLI turn
+ * runtime (`cliChatAgent.ts`) takes it when its module loads, which is when
+ * the kernel loads this package, before any plugin is loaded. Every later
+ * call throws. Not in the package index.
+ */
+export function installToolCallContext(): ToolCallContextRunner {
+  if (toolCallsInstalled) throw new Error('the tool call context is already installed');
+  toolCallsInstalled = true;
+  return (context, fn) => toolCalls.run(context, fn);
 }

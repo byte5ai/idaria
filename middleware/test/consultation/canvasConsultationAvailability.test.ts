@@ -9,6 +9,7 @@ import { createOrchestratorDispatcher } from '../../src/channels/orchestratorDis
 import { createConsultationBroker, type ConsultationBrokerStore } from '../../src/consultation/consultationBroker.js';
 import { COLLEAGUE_HIDDEN_MESSAGE } from '../../src/consultation/contributionDelivery.js';
 import { webPersonaDelivery } from '../_helpers/contributionDelivery.js';
+import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
 
 /**
  * ADR-0382 — a canvas turn addressed to an agent is taken by the channel's
@@ -71,6 +72,7 @@ function setup() {
     ['ben', registryEntry('b', 'ben', ran)],
   ]);
   const broker = createConsultationBroker({
+    consultationRuns: runAsConsultation,
     getDelivery: webPersonaDelivery,
     store,
     getRegistry: () => registry as never,

@@ -8,3 +8,6 @@
 
 export { installCliProfile, type CliProfileSetter } from '@idaria/orchestrator/dist/cliProfile.js';
 export { installArchetypeRegistry } from '@idaria/orchestrator/dist/registry/archetype.js';
+export { installRouterLookups } from '@idaria/orchestrator/dist/routing/managementRouter.js';
+export { installEngineTurns } from '@idaria/orchestrator/dist/facilitatorAgent.js';
+export { installConsultationRuns } from '@idaria/orchestrator/dist/consultation/consultationScope.js';

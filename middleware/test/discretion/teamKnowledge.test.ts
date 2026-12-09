@@ -56,6 +56,7 @@ import {
   type IdentityJudgeRequest,
 } from '../../packages/harness-orchestrator/src/identityGuard/guard.js';
 import { createLlmIdentityJudge } from '../../packages/harness-orchestrator/src/identityGuard/llmJudge.js';
+import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
 
 const LEDGER = '@idaria/agent-odoo-accounting';
 const MEMORY = '@idaria/memory-postgres';
@@ -98,6 +99,7 @@ function organisation() {
   ]);
   let lookupFails = false;
   const broker = createConsultationBroker({
+    consultationRuns: runAsConsultation,
     getDelivery: webPersonaDelivery,
     store: {
       getSwitches: async () => undefined,
