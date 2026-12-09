@@ -56,6 +56,8 @@ const SYSTEM_PROMPT_DOC = `\`render_diagram\`: Erzeugt ein Diagramm und gibt ein
 const ATTACHMENT_KEY_CHECK_SERVICE = 'attachmentKeyCheck';
 interface AttachmentKeyCheck {
   isReadableHere(storageKey: string): Promise<boolean>;
+  /** ADR-0433 — absent on an older kernel. */
+  uploadsWithheld?(): boolean;
 }
 
 /** The one member of the kernel's `turnContext` service this plugin reads. */
@@ -115,6 +117,8 @@ export async function activate(ctx: PluginContext): Promise<DiagramsPluginHandle
     // conversation; the kernel's check, resolved per call (fail closed).
     isKeyReadableHere: async (storageKey: string) =>
       (await ctx.services.get<AttachmentKeyCheck>(ATTACHMENT_KEY_CHECK_SERVICE)?.isReadableHere(storageKey)) === true,
+    uploadsWithheld: () =>
+      ctx.services.get<AttachmentKeyCheck>(ATTACHMENT_KEY_CHECK_SERVICE)?.uploadsWithheld?.() === true,
   });
 
   // Brand-logo auto-lookup reads /memories/_brand/logo.md which is outside

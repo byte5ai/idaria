@@ -195,17 +195,29 @@ export interface AttachmentKeyCheck {
   /**
    * `true` only inside an open agent turn whose kernel-recorded conversation
    * is the current scope's, when the audience floor lets this room read
-   * attachments and the key is a live upload bound to that conversation. For kernel tools that read the
+   * attachments and the key is a live upload bound to that conversation, and
+   * never on a turn that keeps uploads from its model (ADR-0433). For kernel tools that read the
    * object store by a key a model names (`render_diagram`'s brand asset).
    */
   isReadableHere(storageKey: string): Promise<boolean>;
+  /**
+   * ADR-0433 — `true` on a turn that keeps uploads from its model. A tool
+   * whose upload read was refused asks this to tell "withheld" from "not
+   * bound here" (no point in asking the user to send the file again).
+   */
+  uploadsWithheld(): boolean;
 }
 
 /** The check of {@link audienceGuardedAttachmentReader}, without the read. */
 export function createAttachmentKeyCheck(bindings: AttachmentBindingStore | undefined): AttachmentKeyCheck {
   return {
+    uploadsWithheld: () => uploadsWithheldFromModel(),
     async isReadableHere(storageKey) {
       if (typeof storageKey !== 'string' || storageKey === '') return false;
+      // ADR-0433 — a turn that keeps uploads from its model reads no upload
+      // by key (`render_diagram`'s brand asset included), whatever the
+      // binding says: also not one sent while the agent read files.
+      if (uploadsWithheldFromModel()) return false;
       // Without a binding store nothing is bound, so nothing is readable here.
       if (!bindings) return false;
       // ADR-0409 — the room is the one the kernel recorded for the open agent
