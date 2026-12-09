@@ -46,20 +46,6 @@ export interface EngineTurnScope {
 }
 
 /**
- * Kept beside the module's other stores until every caller is module-private
- * (#2662). New code does not use it.
- */
-export function processWideStore<T>(key: string): AsyncLocalStorage<T> {
-  const registry = globalThis as unknown as Record<symbol, AsyncLocalStorage<T> | undefined>;
-  const symbol = Symbol.for(key);
-  const existing = registry[symbol];
-  if (existing) return existing;
-  const created = new AsyncLocalStorage<T>();
-  registry[symbol] = created;
-  return created;
-}
-
-/**
  * #2602 — module-private: no key in the global symbol registry reaches it.
  * The kernel loads this package once; a second copy (a plugin bundling its
  * own) gets a store of its own and sees no engine turn, so its turns are

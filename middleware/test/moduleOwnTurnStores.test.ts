@@ -49,3 +49,33 @@ describe('#2602 module-private turn stores', () => {
     });
   });
 });
+
+describe('#2662 module-private kernel state', () => {
+  it('no global key reaches the consultation run, routed sender or live-turn stores', async () => {
+    const { runAsConsultation, currentConsultation, currentRoutedSender, currentLiveTurnId, liveTurns } =
+      await import('@idaria/orchestrator');
+    enterGlobalStore('idaria.consultation.run', { askingAgentSlug: 'forged' }, () => {
+      assert.equal(currentConsultation(), undefined);
+    });
+    enterGlobalStore('idaria.routing.sender', { channelType: 'teams', principal: 'user:forged' }, () => {
+      assert.equal(currentRoutedSender(), undefined);
+    });
+    enterGlobalStore('idaria.liveTurns.currentTurn', 'forged-turn', () => {
+      assert.equal(currentLiveTurnId(), undefined);
+    });
+    const holder = globalThis as unknown as Record<symbol, unknown>;
+    assert.notEqual(holder[Symbol.for('idaria.liveTurns')], liveTurns());
+    assert.equal(typeof runAsConsultation, 'function');
+  });
+
+  it('a role lookup set under the old global key grants no role', async () => {
+    const { installedPrincipalRoles } = await import('@idaria/orchestrator');
+    const holder = globalThis as unknown as Record<symbol, unknown>;
+    holder[Symbol.for('idaria.routing.principalRoles')] = () => ({ roles: ['admin'], partial: false });
+    try {
+      assert.equal(installedPrincipalRoles(), undefined);
+    } finally {
+      delete holder[Symbol.for('idaria.routing.principalRoles')];
+    }
+  });
+});
