@@ -1457,6 +1457,28 @@ von `$config.*`-URLs gegen Hostnamen und das 60/min-Limit blockierten das.
 Erledigt: `$config.*`-URLs lösen auf ihren Host auf, integration-odoo nutzt
 seit 0.7.0 `ctx.http`, und das Budget deklariert das Manifest (ADR-0395, #2381).
 
+### Widerrufbare Aktivierung (ADR 0448, #2733)
+
+Jede Aktivierung eines Tool- oder Channel-Plugins ist ein Lease mit Generation
+(`src/plugins/activationLease.ts`). Bei Rollback, Timeout und nach dem `close()` eines
+Deactivate wird er widerrufen; danach wirft jeder registrierende Aufruf über `ctx`
+(`services.provide`/`replace`, `tools.register`/`registerHandler`, `routes`, `jobs`,
+`uiRoutes`, `notifications.registerChannel`, `status.report`) und jedes `register*` des
+Channel-`coreApi` `ActivationRevokedError` (`code: 'activation_revoked'`); `status.clear`
+wird zum No-op, Events werden verworfen, `claimChannelType` greift nur bei laufender oder
+aktiver Aktivierung.
+
+- **Fristen:** Tool-`activate()` 10 s (`TOOL_ACTIVATE_TIMEOUT_MS`), Channel-`activate()`
+  30 s (`CHANNEL_ACTIVATE_TIMEOUT_MS`). Ein spät zurückgegebener Handle wird nur
+  geschlossen, wenn keine neuere Aktivierung desselben Plugins läuft oder aktiv ist; späte
+  Fehler werden geloggt.
+- **Eine Aktivierung pro Id:** ein zweites `activate()` hängt sich an die laufende an
+  (beide Runtimes). `deactivate()` wartet auf eine laufende Aktivierung; Uninstall und
+  Tool-Hot-Swap in `index.ts` rufen `deactivate()` ohne `isActive()`-Vorabfrage.
+- **Freigabe:** jeder Schritt einzeln (`runReleaseSteps`), Notification-Handler mit
+  Owner (`NotificationRouter.unregisterByOwner`), Deactivate gibt zusätzlich nach Plugin-Id frei.
+- Tests: `test/channelActivationLease.test.ts`, `test/toolPluginRuntimeActivationLease.test.ts`.
+
 ### Aktivierungs-Ergebnis + Fehlercodes (#1456, #1497, #1496, #1492)
 
 Ein fehlgeschlagener Plugin-Start wurde nur als Freitext gespeichert — die
