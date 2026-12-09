@@ -8,8 +8,10 @@ Proposed
 - **Deciders:** Owner (Marcel Wege), decision of 2026-12-09 on issue #2641 (option B)
 - **Supersedes (in part):** ADR-0417, ADR-0438. Two statements end with this record:
   - [ADR-0417](0417-a-workflow-shows-its-steps-phases-and-typed-action-results.md): the run
-    context "has no retention period". Its retention of person fields in typed action
-    results stands unchanged.
+    context "has no retention period", and that what its sweep leaves of a typed action
+    result (mode, summary, statuses, message metadata) stays for good: with this record
+    the whole `result` goes with the run's content. Its retention of person fields in
+    typed action results stands unchanged and still runs first.
   - [ADR-0438](0438-a-conductor-run-carries-a-discretion-label-set.md): "a context without a
     retention period" (section 4) and the residual risk "`pass` values in a context without
     a retention period". The rest of ADR-0438 stands.
@@ -82,7 +84,8 @@ fields of results, keeps history and links intact, and adds no setting.
 
 System data:
 
-- the run's id, version, status, trigger kind, start and end times, error code;
+- the run's id, version, status, trigger kind, start and end times, error code, who
+  requested a cancel and when;
 - `trigger_source`: ids only (source run and workflow ids, schedule id, event id), no
   payload ([ADR-0020](0020-proactive-agents-with-bounded-triggers.md), ADR-0435). The chain links
   and the reconcile ledger need it;

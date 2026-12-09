@@ -28,21 +28,32 @@ const DEFAULT_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 h, like ADR 0417's sweep
  */
 const FOLLOW_UP_HOLD = '2 days';
 
-/** The run's retention in days, read from its version's graph like `personalDataRetentionDays`. */
-const DAYS_SQL = `(CASE
-    WHEN jsonb_typeof(v.graph->'retention'->'personalDataDays') = 'number'
-     AND (v.graph->'retention'->>'personalDataDays')::numeric BETWEEN 1 AND $3::int
-     AND (v.graph->'retention'->>'personalDataDays')::numeric % 1 = 0
-    THEN (v.graph->'retention'->>'personalDataDays')::int
+/**
+ * The run's retention in days, read from its version's graph like
+ * `personalDataRetentionDays`. Nested CASEs, because SQL does not promise to
+ * short-circuit AND: a string never reaches the numeric cast, and a stored `7.0`
+ * (jsonb keeps the scale) is cast through numeric, so no hand-edited graph can make
+ * the query throw and stop every later sweep.
+ */
+const DAYS_SQL = `(CASE WHEN jsonb_typeof(v.graph->'retention'->'personalDataDays') = 'number' THEN
+      CASE WHEN (v.graph->'retention'->>'personalDataDays')::numeric BETWEEN 1 AND $3::int
+            AND (v.graph->'retention'->>'personalDataDays')::numeric % 1 = 0
+           THEN (v.graph->'retention'->>'personalDataDays')::numeric::int
+           ELSE $2::int END
     ELSE $2::int END)`;
+
+/** Postgres `lock_not_available`: a `NOWAIT` lock met a row another transaction holds. */
+const LOCK_NOT_AVAILABLE = '55P03';
 
 export class ConductorRunContentRetention {
   constructor(private readonly pool: Pool) {}
 
   /**
-   * Blank up to `limit` due runs in one transaction; returns how many. Rows are
-   * locked `SKIP LOCKED`, so two replicas never sweep the same run, and a run a
-   * user purge holds is taken on a later tick.
+   * Blank up to `limit` due runs in one transaction; returns how many. Run rows are
+   * locked `SKIP LOCKED`, so two replicas never sweep the same run. Their step,
+   * await and response rows are then locked `NOWAIT`: the sweep never waits on a
+   * row a user purge holds (ADR 0438 updates step rows in its own order), so the
+   * two can never deadlock; the batch is dropped and a later tick takes it.
    */
   async removeDue(limit: number): Promise<number> {
     const client = await this.pool.connect();
@@ -53,6 +64,7 @@ export class ConductorRunContentRetention {
            JOIN conductor_workflow_versions v ON v.id = r.workflow_version_id
           WHERE r.ended_at IS NOT NULL AND r.content_removed_at IS NULL
             AND r.status IN ('completed', 'failed', 'cancelled')
+            -- The shortest retention is one day: an index-friendly floor before the per-run date.
             AND r.ended_at <= now() - interval '1 day'
             AND r.ended_at + make_interval(days => ${DAYS_SQL}) <= now()
             AND (r.status = 'cancelled' OR r.follow_ups_evaluated_at IS NOT NULL
@@ -65,6 +77,19 @@ export class ConductorRunContentRetention {
       const ids = rows.map((r) => r.id);
       if (ids.length === 0) {
         await client.query('COMMIT');
+        return 0;
+      }
+      try {
+        await client.query(`SELECT 1 FROM conductor_run_steps WHERE run_id = ANY($1::uuid[]) FOR UPDATE NOWAIT`, [ids]);
+        await client.query(`SELECT 1 FROM conductor_awaits WHERE run_id = ANY($1::uuid[]) FOR UPDATE NOWAIT`, [ids]);
+        await client.query(
+          `SELECT 1 FROM conductor_await_responses resp JOIN conductor_awaits a ON a.id = resp.await_id
+            WHERE a.run_id = ANY($1::uuid[]) FOR UPDATE OF resp NOWAIT`,
+          [ids],
+        );
+      } catch (err) {
+        if ((err as { code?: string } | undefined)?.code !== LOCK_NOT_AVAILABLE) throw err;
+        await client.query('ROLLBACK');
         return 0;
       }
       await client.query(

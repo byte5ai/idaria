@@ -4160,6 +4160,15 @@ Cursor gilt nur für dieselben Filter und hat begrenzte Positionswerte; `typedRe
 Auch `GET /:slug/runs/:runId` liefert einen Lauf nur unter dem Slug seines Workflows.
 `GET /conductors/actions` meldet `outputSchemas`.
 
+**Inhalt beendeter Läufe (ADR 0443, #2641).** `runContentRetention.ts` läuft alle 6 h
+(plus beim Start) und leert beendete Läufe (`completed`/`failed`/`cancelled`) nach
+`ended_at + graph.retention.personalDataDays` ihrer Version (Standard 90): Kontext → `{}`,
+Fehlertexte, Step-Ergebnisse, `error_detail` und Labels → NULL, Await-Texte → '', Antworten
+→ JSON null. Status, Zeiten, `trigger_source` (nur IDs), Fehlercodes, Step-Liste und
+Await-Gerüst bleiben. Conductor-Migration 0022 setzt `conductor_runs.content_removed_at`;
+die Run-Routen liefern es als `contentRemovedAt`. Läufe mit offenen Folge-Workflows
+(ADR 0435) warten, bis diese ausgewertet sind (höchstens 2 Tage).
+
 **Frist und Purge.** `typedResultRetention.ts` läuft alle 6 h (plus beim Start) und
 entfernt nach `personal_data_until` die Personenfelder (`removePersonalData`: Zahlen
 und Status bleiben, `items[].id` wird zur laufenden Nummer). Der User-Purge (ADR 0186,

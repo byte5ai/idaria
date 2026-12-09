@@ -189,6 +189,12 @@ describe('ConductorRunContentRetention (pg)', { skip: !pgAvailable }, () => {
     const short = await newVersion(7);
     const long = await newVersion(365);
     const invalid = await newVersion(0);
+    // A hand-edited `7.0` (jsonb keeps the scale) and a string must not break the sweep.
+    const scaled = await newVersion(7);
+    await pool.query(`UPDATE conductor_workflow_versions SET graph = jsonb_set(graph, '{retention,personalDataDays}', '7.0'::jsonb) WHERE id = $1`, [scaled]);
+    const text = await newVersion('7');
+    const scaledDue = await seedRun(scaled, { endedDaysAgo: 8, status: 'completed' });
+    const textKept = await seedRun(text, { endedDaysAgo: 8, status: 'completed' });
     const shortDue = await seedRun(short, { endedDaysAgo: 8, status: 'completed' });
     const shortKept = await seedRun(short, { endedDaysAgo: 6, status: 'completed' });
     const longKept = await seedRun(long, { endedDaysAgo: 200, status: 'cancelled', followUpsEvaluated: false });
@@ -201,5 +207,24 @@ describe('ConductorRunContentRetention (pg)', { skip: !pgAvailable }, () => {
     assert.equal((await runStore.get(longKept.runId))?.contentRemovedAt, null);
     assert.ok((await runStore.get(invalidDue.runId))?.contentRemovedAt instanceof Date);
     assert.equal((await runStore.get(invalidKept.runId))?.contentRemovedAt, null);
+    assert.ok((await runStore.get(scaledDue.runId))?.contentRemovedAt instanceof Date);
+    assert.equal((await runStore.get(textKept.runId))?.contentRemovedAt, null, 'a string falls back to 90 days');
+  });
+
+  it('drops a batch whose step rows another transaction holds, and takes it later', async () => {
+    const v = await newVersion();
+    const { runId } = await seedRun(v, { endedDaysAgo: 91, status: 'completed' });
+    const holder = await pool.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query(`SELECT 1 FROM conductor_run_steps WHERE run_id = $1 FOR UPDATE`, [runId]);
+      await sweepAll();
+      assert.equal((await runStore.get(runId))?.contentRemovedAt, null, 'a held run is not waited for');
+      await holder.query('ROLLBACK');
+    } finally {
+      holder.release();
+    }
+    await sweepAll();
+    assert.ok((await runStore.get(runId))?.contentRemovedAt instanceof Date);
   });
 });
