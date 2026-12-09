@@ -43,7 +43,12 @@ export class ExpressRouteRegistry {
   private readonly routerMounts = new Map<string, RouterMount>();
   private readonly activeByChannel = new Map<string, boolean>();
 
-  constructor(private readonly app: Express) {}
+  /** ADR 0447 rule 5 (#2744) — the kernel's app, never readable from outside. */
+  readonly #app: Express;
+
+  constructor(app: Express) {
+    this.#app = app;
+  }
 
   register(
     channelId: string,
@@ -103,19 +108,19 @@ export class ExpressRouteRegistry {
 
     switch (method) {
       case 'GET':
-        this.app.get(path, wrapper);
+        this.#app.get(path, wrapper);
         break;
       case 'POST':
-        this.app.post(path, wrapper);
+        this.#app.post(path, wrapper);
         break;
       case 'PUT':
-        this.app.put(path, wrapper);
+        this.#app.put(path, wrapper);
         break;
       case 'DELETE':
-        this.app.delete(path, wrapper);
+        this.#app.delete(path, wrapper);
         break;
       case 'PATCH':
-        this.app.patch(path, wrapper);
+        this.#app.patch(path, wrapper);
         break;
     }
 
@@ -146,7 +151,7 @@ export class ExpressRouteRegistry {
     }
 
     const mount: RouterMount = { prefix, channelId, router };
-    this.app.use(
+    this.#app.use(
       prefix,
       (req: Request, res: Response, next: NextFunction) => {
         if (!this.activeByChannel.get(mount.channelId)) {

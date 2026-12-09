@@ -403,6 +403,15 @@ describe('#2716 kernel state writers are boot handles', () => {
 describe('ADR-0447 kernel-built mark, kernel-module handles, no exported resets', () => {
   const index = (): string => readFileSync(path.join(MIDDLEWARE_ROOT, 'src/index.ts'), 'utf8');
 
+  it('rule 5 (#2744): the kernel hides its app before the first mount and exports it nowhere', () => {
+    assert.match(
+      index(),
+      /^  const app = express\(\);\n(?:  \/\/.*\n)*  hideKernelApp\(app\);$/m,
+      'src/index.ts hides the app right after it creates it',
+    );
+    assert.ok(!declaredExports('src/index.ts').includes('app'), 'src/index.ts exports the express app');
+  });
+
   it('the kernel takes the marker once at module level and no module exports it', () => {
     assert.match(index(), /^const markKernelBuilt = installKernelBuiltMark\(\);$/m);
     assert.deepEqual(callersOf('installKernelBuiltMark'), ['src/index.ts']);
