@@ -311,6 +311,20 @@ export async function recordActivationSuccess(
   await registry.markActivationSucceeded(id);
 }
 
+/**
+ * #2727 — the config change guard refused a change. The message is neutral on
+ * purpose: routes answer it to the operator as `install.write_failed` (503).
+ * The cause (a database error text) stays in the server log.
+ */
+export class ConfigChangeRefusedError extends Error {
+  readonly code = 'install.write_failed';
+  readonly status = 503;
+  constructor(readonly pluginId: AgentId) {
+    super('the change could not be recorded; try again later');
+    this.name = 'ConfigChangeRefusedError';
+  }
+}
+
 export class InMemoryInstalledRegistry implements InstalledRegistry {
   private readonly agents = new Map<AgentId, InstalledAgent>();
 

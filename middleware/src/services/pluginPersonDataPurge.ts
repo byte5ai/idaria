@@ -26,11 +26,11 @@ import type { Pool, PoolClient } from 'pg';
 import type { KernelTableDeclaration } from '../platform/kernelPersonData.js';
 import { readKeptObjectKeyPrefixes } from '../platform/keptObjectKeyPrefixes.js';
 import type { PersonDataDeclarationStore } from '../platform/personDataDeclarationStore.js';
-import { currentKeyPrefix } from '../platform/teamsAttachmentKeyPrefix.js';
+import { TEAMS_CHANNEL_PLUGIN_ID, currentKeyPrefix } from '../platform/teamsAttachmentKeyPrefix.js';
 import type { EvidenceIndex } from '../platform/pluginDataMigrationScan.js';
 import {
   deleteObjects,
-  planObjectKeys,
+  planObjectKeysPerPlugin,
   type ObjectDeleter,
   type ObjectKeyPlan,
   type ObjectKeyReference,
@@ -412,7 +412,8 @@ export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginP
       const pseudonym = newPseudonym();
       const client = await deps.pool.connect();
       const tables: PluginTableCount[] = [];
-      const objectKeys: string[] = [];
+      // #2727 — per plugin: a key is judged against its own plugin's prefixes.
+      const objectKeys = new Map<string, string[]>();
       let rowsDeleted = 0;
       let rowsAnonymized = 0;
       let split: ObjectKeyPlan;
@@ -434,7 +435,9 @@ export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginP
               const res = await asTargetRole<{ object_key?: string | null }>(client, target, statement);
               rows = res.rowCount ?? 0;
               if (target.objectKeyColumn) {
-                for (const row of res.rows) if (row.object_key) objectKeys.push(row.object_key);
+                const keys = objectKeys.get(target.pluginId) ?? [];
+                for (const row of res.rows) if (row.object_key) keys.push(row.object_key);
+                objectKeys.set(target.pluginId, keys);
               }
             } catch (err) {
               throw new PluginDataPurgeError(target.pluginId, target.table, sqlStateOf(err));
@@ -445,18 +448,21 @@ export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginP
           tables.push({ pluginId: target.pluginId, table: target.table, action, rows });
         }
         // ADR 0425 D1's rules, after the deletes: a remaining row is someone else's.
-        // ADR 0446 — under the current prefix or one recorded at an uninstall
-        // of a plugin whose rows name files.
-        const prefixes = [currentKeyPrefix(deps.objectKeyPrefix)];
-        for (const pluginId of new Set(plan.targets.filter((t) => t.objectKeyColumn).map((t) => t.pluginId))) {
-          try {
-            prefixes.push(...(await readKeptObjectKeyPrefixes(client, pluginId, deps.sharedSchema ?? SHARED_SCHEMA)));
-          } catch (err) {
-            throw new PluginDataPurgeError('kernel', 'plugin_kept_object_key_prefixes', sqlStateOf(err), 'object_references');
-          }
-        }
-        split = await planObjectKeys(client, objectKeys, prefixes, {
-          schema: deps.sharedSchema ?? SHARED_SCHEMA,
+        // ADR 0446 — under the current prefix or one recorded for the same
+        // plugin (#2727: never another plugin's recorded prefix).
+        const schema = deps.sharedSchema ?? SHARED_SCHEMA;
+        split = await planObjectKeysPerPlugin(client, objectKeys, {
+          // The configured prefix is the Teams attachment prefix (ADR 0446).
+          currentPrefix: (pluginId) =>
+            pluginId === TEAMS_CHANNEL_PLUGIN_ID ? currentKeyPrefix(deps.objectKeyPrefix) : undefined,
+          keptPrefixes: async (pluginId) => {
+            try {
+              return await readKeptObjectKeyPrefixes(client, pluginId, schema);
+            } catch (err) {
+              throw new PluginDataPurgeError('kernel', 'plugin_kept_object_key_prefixes', sqlStateOf(err), 'object_references');
+            }
+          },
+          schema,
           extraReferences: REMAINING_ROW_REFERENCES,
           wrapError: (table, err) => new PluginDataPurgeError('kernel', table, sqlStateOf(err), 'object_references'),
         });

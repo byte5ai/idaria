@@ -25,7 +25,11 @@ import type { ConnectionProbeOutcome } from '../plugins/connectionProbe.js';
 import { coerceSetupFieldValue, extractSetupSchema } from '../plugins/installService.js';
 import { checkMcpServerSetting, type McpServerSettingSource } from '../plugins/mcpServerSetting.js';
 import type { PluginMcpToolGrantStore } from '../plugins/pluginMcpToolGrants.js';
-import type { InstalledAgent, InstalledRegistry } from '../plugins/installedRegistry.js';
+import {
+  ConfigChangeRefusedError,
+  type InstalledAgent,
+  type InstalledRegistry,
+} from '../plugins/installedRegistry.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import { pluginLlmProviderId } from '../platform/llmProviderManifest.js';
 import {
@@ -516,6 +520,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
           res.status(500).json(dependentRebuildFailure(err));
           return;
         }
+        if (answerConfigChangeRefused(res, err)) return;
         const message = err instanceof Error ? err.message : String(err);
         res
           .status(500)
@@ -763,6 +768,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
         }
         res.json({ id, audit_mode: mode });
       } catch (err) {
+        if (answerConfigChangeRefused(res, err)) return;
         const message = err instanceof Error ? err.message : String(err);
         res.status(500).json({ code: 'runtime.update_failed', message });
       }
@@ -1071,6 +1077,27 @@ const JSON_FILE_ERROR_CODES: Record<JsonFileFailureCode, string> = {
   invalid_spec: 'runtime.json_file_invalid_spec',
 };
 
+/**
+ * #2727 — the audit or a vault write after the config write failed; the
+ * config was restored. Neutral text; the cause is in the server log.
+ */
+class SetupValuesWriteError extends Error {
+  constructor() {
+    super('the values could not be saved; try again later');
+    this.name = 'SetupValuesWriteError';
+  }
+}
+
+/**
+ * #2727 — the config change guard (ADR 0446) refused the write: a neutral
+ * code and text, never the cause. Returns whether it answered.
+ */
+function answerConfigChangeRefused(res: Response, err: unknown): boolean {
+  if (!(err instanceof ConfigChangeRefusedError)) return false;
+  res.status(err.status).json({ code: err.code, message: err.message });
+  return true;
+}
+
 function readId(req: Request): string | null {
   const raw = req.params['id'];
   return typeof raw === 'string' && raw.length > 0 ? raw : null;
@@ -1332,28 +1359,13 @@ async function applySetupValues(
       }
     }
 
-    if (Object.keys(vaultSet).length > 0) {
-      await vault.setMany(id, vaultSet);
-      await recordOperatorAudit(deps.audit, req, {
-        action: 'plugin.secret_change',
-        target: 'plugin:' + id,
-        after: { operation: 'set', count: Object.keys(vaultSet).length },
-      });
-    }
-    for (const key of vaultDelete) {
-      await vault.deleteKey(id, key);
-      if (storedVaultKeys.has(key)) {
-        await recordOperatorAudit(deps.audit, req, {
-          action: 'plugin.secret_change',
-          target: 'plugin:' + id,
-          before: { present: true },
-          after: { operation: 'delete', present: false },
-        });
-      }
-    }
+    // #2727 — the config first: its write runs the config change guard
+    // (ADR 0446), and a refusal there must leave the vault as it was.
+    // A failed vault write then restores the previous config.
     let providerChanged = false;
     const providerWritten =
       Object.hasOwn(configSet, 'llm_provider') || configDelete.includes('llm_provider');
+    let writtenConfig: Record<string, unknown> | undefined;
     if (Object.keys(configSet).length > 0 || configDelete.length > 0) {
       const nextConfig: Record<string, unknown> = {
         ...installed.config,
@@ -1361,8 +1373,51 @@ async function applySetupValues(
       };
       for (const k of configDelete) delete nextConfig[k];
       await deps.installedRegistry.updateConfig(id, nextConfig);
-      await auditPluginConfigChange(deps, req, id, installed.config ?? {}, nextConfig);
       providerChanged = isEffectiveProviderChange(installed.config, nextConfig);
+      writtenConfig = nextConfig;
+    }
+    // Known partial states: a vault delete that fails after `setMany` keeps
+    // the new secrets; a config change by another request between the write
+    // above and the restore below is overwritten by the restore.
+    let configAudited = false;
+    try {
+      if (writtenConfig) {
+        await auditPluginConfigChange(deps, req, id, installed.config ?? {}, writtenConfig);
+        configAudited = true;
+      }
+      if (Object.keys(vaultSet).length > 0) {
+        await vault.setMany(id, vaultSet);
+        await recordOperatorAudit(deps.audit, req, {
+          action: 'plugin.secret_change',
+          target: 'plugin:' + id,
+          after: { operation: 'set', count: Object.keys(vaultSet).length },
+        });
+      }
+      for (const key of vaultDelete) {
+        await vault.deleteKey(id, key);
+        if (storedVaultKeys.has(key)) {
+          await recordOperatorAudit(deps.audit, req, {
+            action: 'plugin.secret_change',
+            target: 'plugin:' + id,
+            before: { present: true },
+            after: { operation: 'delete', present: false },
+          });
+        }
+      }
+    } catch (err) {
+      console.error(`[runtime] writing the setup values of ${id} failed:`, err instanceof Error ? err.message : err);
+      if (writtenConfig) {
+        try {
+          await deps.installedRegistry.updateConfig(id, installed.config ?? {});
+          if (configAudited) await auditPluginConfigChange(deps, req, id, writtenConfig, installed.config ?? {});
+        } catch (restoreErr) {
+          console.error(
+            `[runtime] restoring the config of ${id} after a failed write failed:`,
+            restoreErr instanceof Error ? restoreErr.message : restoreErr,
+          );
+        }
+      }
+      throw new SetupValuesWriteError();
     }
     // #1076 — same dependent rebuild as PATCH /installed/:id/config.
     // #2240 / ADR-0215 — a provider key written to the kernel scope (the
@@ -1395,6 +1450,7 @@ async function applySetupValues(
       res.status(500).json(dependentRebuildFailure(err));
       return;
     }
+    if (answerConfigChangeRefused(res, err)) return;
     const message = err instanceof Error ? err.message : String(err);
     res.status(500).json({ code: 'runtime.vault_write_failed', message });
   }

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 
-import type { InstalledRegistry } from '../plugins/installedRegistry.js';
+import { ConfigChangeRefusedError, type InstalledRegistry } from '../plugins/installedRegistry.js';
 import type { SecretVault } from '../secrets/vault.js';
 import {
   SETTINGS_CATEGORY_ORDER,
@@ -442,6 +442,14 @@ export function createAdminSettingsRouter(deps: AdminSettingsDeps): Router {
       );
       res.json({ updated, errors });
     } catch (err) {
+      // #2727 — the config change guard (ADR 0446) refused a write: neutral
+      // code and text. Config is written before the vault, so no secret changed.
+      // The settings catalog names no setup field a guard watches today; with
+      // several plugins in one request an earlier one's config would stay.
+      if (err instanceof ConfigChangeRefusedError) {
+        res.status(err.status).json({ code: err.code, message: err.message, errors });
+        return;
+      }
       const message = err instanceof Error ? err.message : String(err);
       res.status(500).json({ code: 'settings.write_failed', message, errors });
     }
