@@ -20,6 +20,7 @@ import type { PoolClient } from 'pg';
 import { OBJECT_KEY_COLUMNS, type PluginDataInventory } from './pluginDataInventory.js';
 import { SHARED_SCHEMA } from './pluginDataMigrationScan.js';
 import { quoteIdentifier as q } from './pluginMigrations.js';
+import { isPlainKeyRest, recordedKeySpace } from './tigrisStoreFacade.js';
 
 /** A kernel column whose value keeps an object alive. */
 export interface ObjectKeyReference {
@@ -62,10 +63,27 @@ export interface ReferenceReadOptions {
   readonly wrapError?: (table: string, err: unknown) => Error;
 }
 
-/** Whether a key lies under the attachment prefix and climbs no directory. */
+/**
+ * Whether a key lies under the attachment prefix and its rest names a plain
+ * object (the facade's rule: no empty, `.` or `..` segment, no backslash or
+ * control character).
+ * ADR 0446 — the prefix is read as the Teams key space is: one that equals or
+ * overlaps a root the kernel writes under names no key, so nothing is deleted.
+ */
 function isUnderPrefix(key: string, keyPrefix: string): boolean {
-  const prefix = `${keyPrefix.replace(/\/+$/, '')}/`;
-  return key.startsWith(prefix) && !key.split('/').includes('..');
+  const prefix = recordedKeySpace(keyPrefix);
+  return prefix !== undefined && key.startsWith(prefix) && isPlainKeyRest(key.slice(prefix.length));
+}
+
+/**
+ * One or several prefixes: the current one and those recorded at an uninstall
+ * (`keptObjectKeyPrefixes.ts`). A key under any of them is under the prefix.
+ */
+export type ObjectKeyPrefixes = string | readonly string[];
+
+function isUnderAnyPrefix(key: string, keyPrefixes: ObjectKeyPrefixes): boolean {
+  const list = typeof keyPrefixes === 'string' ? [keyPrefixes] : keyPrefixes;
+  return list.some((prefix) => isUnderPrefix(key, prefix));
 }
 
 /** The keys among `keys` that a kernel row still references. */
@@ -101,12 +119,12 @@ export async function referencedObjectKeys(
  */
 export function splitObjectKeys(
   keys: readonly string[],
-  keyPrefix: string,
+  keyPrefix: ObjectKeyPrefixes,
   referenced: ReadonlySet<string>,
 ): ObjectKeyPlan {
   const toDelete: string[] = [];
   const skipped: string[] = [];
-  for (const key of keys) (isUnderPrefix(key, keyPrefix) && !referenced.has(key) ? toDelete : skipped).push(key);
+  for (const key of keys) (isUnderAnyPrefix(key, keyPrefix) && !referenced.has(key) ? toDelete : skipped).push(key);
   return { toDelete, skipped };
 }
 
@@ -115,10 +133,10 @@ export function splitObjectKeys(
 export async function planObjectKeys(
   client: PoolClient,
   keys: readonly string[],
-  keyPrefix: string,
+  keyPrefix: ObjectKeyPrefixes,
   opts: ReferenceReadOptions = {},
 ): Promise<ObjectKeyPlan> {
-  const underPrefix = keys.filter((k) => isUnderPrefix(k, keyPrefix));
+  const underPrefix = keys.filter((k) => isUnderAnyPrefix(k, keyPrefix));
   return splitObjectKeys(keys, keyPrefix, await referencedObjectKeys(client, underPrefix, opts));
 }
 
@@ -126,7 +144,7 @@ export async function planObjectKeys(
 export async function collectObjectKeys(
   client: PoolClient,
   inv: PluginDataInventory,
-  keyPrefix: string,
+  keyPrefix: ObjectKeyPrefixes,
 ): Promise<ObjectKeyPlan> {
   const keys: string[] = [];
   for (const table of inv.kernel_tables) {

@@ -12,13 +12,29 @@
 
 import type { Readable } from 'node:stream';
 
+/** The service key of the object store (`tigrisStore@1`). */
+export const TIGRIS_STORE_SERVICE_NAME = 'tigrisStore';
+
 /**
  * Four operations: exists/put/stream/delete. The proxy route streams bytes
  * from `getStream`; a caller uses `exists` to short-circuit re-uploads and
  * `put` to store a fresh object. `delete` is called by the kernel's
  * generated-object release (ADR-0187, #1986) once nothing references the key.
+ *
+ * ADR 0446 — a plugin gets the store bound to its own key space: the kernel
+ * names a key prefix per plugin ({@link TigrisStore.keyPrefix}). Keys stay
+ * complete keys; a key outside the caller's space reads as missing (`exists`
+ * answers `false`, `getStream` fails as {@link isNotFound}) and a write to it
+ * (`put`, `delete`) is refused with a `PluginServiceRefusedError`.
  */
 export interface TigrisStore {
+  /**
+   * ADR 0446 — the key prefix of the calling plugin's key space, ending in
+   * `/`: every key the plugin stores starts with it. Set by the kernel on the
+   * store a plugin gets (from kernel 1.139.0 on); absent on the kernel's own
+   * store and on older kernels. Read-only.
+   */
+  readonly keyPrefix?: string;
   exists(key: string): Promise<boolean>;
   put(key: string, body: Buffer, contentType?: string): Promise<void>;
   getStream(key: string): Promise<{ stream: Readable; contentType: string | undefined; contentLength: number | undefined }>;

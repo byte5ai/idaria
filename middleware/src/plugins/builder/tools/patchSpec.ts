@@ -116,6 +116,7 @@ export const patchSpecTool: BuilderTool<Input, Result> = {
     // a semantic intent check.
     const lint = validateSpec(nextSpec, {
       knownPluginIds: ctx.knownPluginIds,
+      ...(ctx.bundledPluginIds ? { bundledPluginIds: ctx.bundledPluginIds } : {}),
     });
     if (!lint.ok) {
       return {

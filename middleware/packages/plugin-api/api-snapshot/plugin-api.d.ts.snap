@@ -546,9 +546,17 @@ totalSteps?: number;
 quorum: 'any' | 'all';
 }
 export declare const CONDUCTOR_AWAIT_RESOLVER_SERVICE_NAME = "conductorAwaitResolver";
+export declare const CONDUCTOR_AWAIT_RESOLVER_V2_SERVICE_NAME = "conductorAwaitResolver@2";
 export type ConductorAwaitOutcome = 'resumed' | 'recorded' | 'already_resolved' | 'not_a_holder';
 export interface ConductorAwaitResolver {
 resolve(awaitId: string, responderId: string, approved: boolean): Promise<ConductorAwaitOutcome>;
+}
+export interface ConductorAwaitResponderRef {
+readonly kind: string;
+readonly id: string;
+}
+export interface ConductorAwaitResolverV2 {
+resolve(awaitId: string, responder: ConductorAwaitResponderRef, approved: boolean): Promise<ConductorAwaitOutcome>;
 }
 
 // ===== conductorOnly.d.ts =====
@@ -1517,6 +1525,8 @@ export * from './agentDirectory.js';
 export * from './batchJobs.js';
 export * from './recallQuery.js';
 export * from './objectStore.js';
+export * from './pluginServiceRefusal.js';
+export * from './kernelCatalogs.js';
 export * from './conductorActionError.js';
 export * from './operatorDirectSend.js';
 export * from './turnUploads.js';
@@ -1526,6 +1536,17 @@ export * from './workflowActionResult.js';
 export * from './accessScopes.js';
 export * from './conductorOnly.js';
 export * from './personData.js';
+
+// ===== kernelCatalogs.d.ts =====
+import type { UiRouteDescriptor } from './pluginContext.js';
+export declare const UI_ROUTE_CATALOG_SERVICE_NAME = "uiRouteCatalog";
+export interface UiRouteCatalogReader {
+list(): readonly UiRouteDescriptor[];
+}
+export declare const CANVAS_OUTPUT_REGISTRY_SERVICE_NAME = "canvasOutputRegistry";
+export interface CanvasOutputLookup {
+has(toolName: string): boolean;
+}
 
 // ===== knowledgeGraph.d.ts =====
 import type { EntityRef } from './entityRef.js';
@@ -2679,7 +2700,9 @@ suppress(_agentId: string, _nudgeId: string, _until: Date): Promise<void>;
 
 // ===== objectStore.d.ts =====
 import type { Readable } from 'node:stream';
+export declare const TIGRIS_STORE_SERVICE_NAME = "tigrisStore";
 export interface TigrisStore {
+readonly keyPrefix?: string;
 exists(key: string): Promise<boolean>;
 put(key: string, body: Buffer, contentType?: string): Promise<void>;
 getStream(key: string): Promise<{
@@ -3501,6 +3524,20 @@ readonly ledger: string;
 constructor(pluginId: string, ledger: string, why: string);
 }
 export {};
+
+// ===== pluginServiceRefusal.d.ts =====
+export declare const PLUGIN_SERVICE_REFUSED_CODE = "plugin_service.refused";
+export declare class PluginServiceRefusedError extends Error {
+readonly service: string;
+readonly member: string;
+readonly pluginId: string;
+readonly code = "plugin_service.refused";
+constructor(
+service: string,
+member: string,
+pluginId: string);
+}
+export declare function isPluginServiceRefusal(err: unknown): err is PluginServiceRefusedError;
 
 // ===== privacyFieldClassification.d.ts =====
 export type FieldValueShape = 'm2o' | 'text' | 'mixed';

@@ -336,7 +336,7 @@ describe('PreviewRuntime', () => {
       // Read-through to the host registry, for what the manifest declares,
       // asked as the draft plugin.
       assert.equal(captured!.services.get('odoo.client'), odooClient);
-      assert.deepEqual(callers, [{ agentId: 'de.byte5.agent.test', pluginId: 'de.byte5.agent.test' }]);
+      assert.deepEqual(callers, [{ agentId: 'builder-preview:d1', pluginId: 'builder-preview:d1' }]);
       assert.equal(captured!.services.has('odoo.client'), true);
       assert.equal(captured!.services.get('reports.store'), undefined, 'declared, nobody provides it');
       // Agent-provided services stay preview-local and do NOT mutate the host

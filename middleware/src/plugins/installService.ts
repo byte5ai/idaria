@@ -191,6 +191,12 @@ export interface InstallServiceDeps {
   /** #2088 — after a real uninstall, once the registry entry is gone. A
    *  failure is logged; the uninstall is complete. */
   onUninstalled?: (agentId: string) => Promise<void>;
+  /** ADR 0446 — what a later data purge needs of the installed entry (the
+   *  object key prefix from the plugin's own setup field), recorded before
+   *  anything is torn down. A failed write refuses the uninstall
+   *  (`install.write_failed`, 503), so the purge never reads less than the
+   *  plugin wrote under. */
+  recordKeptData?: (agentId: string, config: Readonly<Record<string, unknown>>) => Promise<void>;
   /** #1481 — uninstalling a package that ships in the image records the id
    *  here so the boot seeders stop re-installing it; installing it again
    *  clears the mark. Optional: without it built-ins come back at boot. */
@@ -1043,6 +1049,23 @@ export class InstallService {
         `cannot uninstall — still required by: ${dependents.join(', ')}`,
         409,
       );
+    }
+
+    if (this.deps.recordKeptData) {
+      const config = this.deps.registry.get(agentId)?.config ?? {};
+      try {
+        await this.deps.recordKeptData(agentId, config);
+      } catch (err) {
+        console.error(
+          `[install] recording kept data for ${agentId} failed, uninstall refused:`,
+          err instanceof Error ? err.message : err,
+        );
+        throw new InstallError(
+          'install.write_failed',
+          `cannot uninstall '${agentId}' — what its data purge needs could not be recorded`,
+          503,
+        );
+      }
     }
 
     // Remove from all open jobs so the re-install path is clean. Jobs that

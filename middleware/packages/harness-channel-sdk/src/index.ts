@@ -401,9 +401,12 @@ export { suppressNoReplyStream } from './noReplyStream.js';
 // Each channel-kind plugin contributes a ChannelKeyDirectory during
 // activate(); the kernel aggregates them and exposes the union over REST.
 export type {
+  ChannelDirectoryRegistry,
   ChannelKeyDirectory,
   ChannelKeyEntry,
 } from './channelKeyDirectory.js';
+// ADR 0446 — the registry a channel plugin contributes its directory through.
+export { CHANNEL_DIRECTORY_REGISTRY_SERVICE_NAME } from './channelKeyDirectory.js';
 
 // #575 Phase 1 — the typed session scope. Lives in the channel SDK because it
 // is consumed by the orchestrator, the kernel AND the channel plugins, and this

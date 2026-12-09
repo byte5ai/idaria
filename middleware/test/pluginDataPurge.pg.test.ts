@@ -31,6 +31,7 @@ import { Pool } from 'pg';
 import { endAndDisconnect, probePgTest } from './_helpers/pgTestDb.js';
 
 import { archetypeDatabaseNames, createArchetypeDatabase } from '../src/platform/archetypeDatabase.js';
+import { readKeptObjectKeyPrefixes, recordKeptObjectKeyPrefix } from '../src/platform/keptObjectKeyPrefixes.js';
 import { createPersonDataDeclarationStore } from '../src/platform/personDataDeclarationStore.js';
 import { inventoryDigest } from '../src/platform/pluginDataInventory.js';
 import { PluginDataPurgeError } from '../src/platform/pluginDataPurge.js';
@@ -147,6 +148,7 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
     await admin.query(await readFile(join(MIDDLEWARE, 'migrations', '0047_plugin_sql_grants.sql'), 'utf8'));
     await admin.query(await readFile(join(MIDDLEWARE, 'src', 'auth', 'migrations', '0002_admin_audit.sql'), 'utf8'));
     await admin.query(await readFile(join(MIDDLEWARE, 'migrations', '0149_plugin_person_data_declarations.sql'), 'utf8'));
+    await admin.query(await readFile(join(MIDDLEWARE, 'migrations', '0150_plugin_kept_object_key_prefixes.sql'), 'utf8'));
     // S5 — the real dev-platform DDL, as the kernel's core series creates it.
     for (const file of ['0022_dev_platform.sql', '0023_dev_platform_pipeline.sql', '0024_dev_platform_w3.sql', '0027_dev_platform_triggers.sql']) {
       await admin.query(await readFile(join(MIDDLEWARE, 'migrations', file), 'utf8'));
@@ -405,6 +407,26 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
     const after = await svc.keptData(id);
     assert.deepEqual(after.kernel_tables, [{ name: 'teams_attachments', rows: 0, estimated: false }]);
     assert.equal(after.object_files, 0);
+  });
+
+  it('ADR 0446: files under the prefix recorded at the uninstall are deleted too; others stay', async () => {
+    const id = '@idaria/channel-teams';
+    deletedObjects.length = 0;
+    await admin.query(`INSERT INTO teams_attachments (storage_key) VALUES
+      ('teams-attachments/f'), ('own-files/2026/d'), ('own-files/../escape'), ('documents/e')`);
+    // What the uninstall records from the setup field (`recordKeptData`).
+    await recordKeptObjectKeyPrefix(admin, id, 'own-files/');
+    // A prefix that names no key space held no file: nothing is recorded.
+    await recordKeptObjectKeyPrefix(admin, id, 'documents');
+    await recordKeptObjectKeyPrefix(admin, id, 'a\u0000b');
+    assert.deepEqual(await readKeptObjectKeyPrefixes(admin, id), ['own-files/']);
+    const svc = service();
+    const inv = await svc.inventory(id, []);
+    const result = await svc.purge({ pluginId: id, include: [], digest: inventoryDigest(inv), actor: ACTOR });
+    assert.deepEqual([...deletedObjects].sort(), ['own-files/2026/d', 'teams-attachments/f']);
+    assert.deepEqual(result.objects, { deleted: 2, failed: 0, not_deleted: 0, skipped: 2 });
+    // The recorded prefixes leave with the data.
+    assert.deepEqual(await readKeptObjectKeyPrefixes(admin, id), []);
   });
 
   it('S5: the real dev-platform tables are emptied by one TRUNCATE despite the gate → plan-artifact key', async () => {

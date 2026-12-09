@@ -815,6 +815,17 @@ import { WEB_CHAT_DELETED_PAUSE } from './plugins/routines/webChatProactiveSende
 import { purgeConversationRecords } from './plugins/routines/sessionTranscripts.js';
 import { routineOwnerIdsForAccount } from './plugins/routines/accountRoutineOwner.js';
 import { ChannelDirectoryRegistry } from './channels/channelDirectoryRegistry.js';
+import {
+  provideCanvasOutputRegistry,
+  provideChannelDirectoryRegistry,
+  provideConductorAwaitResolverV2,
+  provideTigrisStore,
+  provideUiRouteCatalog,
+} from './platform/callerBoundServicesWiring.js';
+import type { PluginKindFacts } from './platform/pluginKindGate.js';
+import { teamsKeptPrefixRecorder } from './platform/keptObjectKeyPrefixes.js';
+import { TEAMS_CHANNEL_PLUGIN_ID, teamsAttachmentKeyPrefixReader } from './platform/teamsAttachmentKeyPrefix.js';
+import { awaitHoldsChannelType, responderHolderIds } from './conductor/awaitResolverV2.js';
 import { ConversationRosterRegistry } from './channels/rosterRegistry.js';
 import { PeopleDirectoryRegistry } from './channels/peopleDirectoryRegistry.js';
 import { ConversationEventHub } from './channels/conversationEventHub.js';
@@ -1089,7 +1100,8 @@ async function main(): Promise<void> {
   // when a new plugin is installed. The orchestrator's `canvas_output_tools`
   // config field remains as an operator override on top.
   const canvasOutputRegistry = new CanvasOutputRegistry();
-  serviceRegistry.provide('canvasOutputRegistry', canvasOutputRegistry);
+  // ADR 0446 — a plugin reads `has` only; the kernel keeps the registry.
+  provideCanvasOutputRegistry(serviceRegistry, canvasOutputRegistry);
   // Deterministic-action autodiscovery (sibling of canvas-output): tools
   // declaring `deterministic_action: true` resolve into this registry on
   // (de)activation; the ui-orchestrator derives its LLM-free dispatch set from
@@ -1254,7 +1266,26 @@ async function main(): Promise<void> {
   const registryLog = (msg: string, fields?: Record<string, unknown>): void =>
     console.log(`[middleware] ${msg}${fields ? ' ' + JSON.stringify(fields) : ''}`);
   const channelDirectoryRegistry = new ChannelDirectoryRegistry(registryLog);
-  serviceRegistry.provide('channelDirectoryRegistry', channelDirectoryRegistry);
+  // ADR 0446 — what the catalogue says about a calling plugin (rule 4: the
+  // kind gate). Read at resolution time, after the catalogue exists.
+  const pluginKindFacts: PluginKindFacts = {
+    kindOf: (pluginId) => pluginCatalog.get(pluginId)?.plugin.kind,
+    isBundled: (pluginId) => pluginCatalog.get(pluginId)?.origin === 'bundled',
+  };
+  const logCallerBound = (m: string): void => console.warn(m);
+  // ADR 0446 — channel plugins only, each for the channel types it holds
+  // (ADR-0302; a free type is claimed by the call). `originPluginId` is the
+  // caller's kernel-known id; the operator routes read the union as the kernel.
+  provideChannelDirectoryRegistry(
+    serviceRegistry,
+    channelDirectoryRegistry,
+    {
+      kindFacts: pluginKindFacts,
+      holdsChannelType: (pluginId, channelType) =>
+        (channelRegistryRef as DefaultChannelRegistry | undefined)?.claimChannelType?.(pluginId, channelType) ?? false,
+    },
+    logCallerBound,
+  );
 
   // #330 B1 — group-conversation registries. Constructed here (dep-free) so
   // both the conductor block below and the channel runtime at the bottom can
@@ -1377,7 +1408,9 @@ async function main(): Promise<void> {
   // Tab-Config) can read it via `ctx.services.get<UiRouteCatalog>(
   // 'uiRouteCatalog')`. Published BEFORE any plugin activates so the
   // service is available the moment a consumer asks for it.
-  serviceRegistry.provide('uiRouteCatalog', uiRouteCatalog);
+  // ADR 0446 — a plugin reads `list()` (copies) and registers through
+  // `ctx.uiRoutes`, which binds its id; the kernel keeps the catalogue.
+  provideUiRouteCatalog(serviceRegistry, uiRouteCatalog);
 
   // Spec 004 — kernel store of plugin action statuses (ctx.status). Read by the
   // admin API to surface "Aktion erforderlich" badges/banners in the store UI.
@@ -1667,6 +1700,18 @@ async function main(): Promise<void> {
     INSTALLED_REGISTRY_PATH,
   );
   await installedRegistry.load();
+  // ADR 0446 — the Teams attachment prefix, one source for the Teams key
+  // space of `tigrisStore@1` and the object deletion of ADR-0425/0426: the
+  // plugin's setup field, else `TEAMS_ATTACHMENT_KEY_PREFIX`.
+  const teamsAttachmentKeyPrefix = teamsAttachmentKeyPrefixReader(installedRegistry, config.TEAMS_ATTACHMENT_KEY_PREFIX);
+  // ADR 0446 — a prefix that stops being current (field changed, plugin
+  // uninstalled) is recorded for the data purges; a failed record refuses
+  // the change. The pool is published later; resolved per call.
+  const teamsKeptPrefix = teamsKeptPrefixRecorder({
+    pool: () => serviceRegistry.get<Pool>('graphPool'),
+    databaseConfigured: Boolean(config.DATABASE_URL),
+  });
+  installedRegistry.setConfigChangeGuard((id, before, after) => teamsKeptPrefix.onConfigChange(id, before, after));
   // Spec 2042 §5.10 — the network sandbox of installed plugins, before any
   // of them activates: their own requests through the global `fetch` and
   // `node:http(s)` are refused outside their network permission, and model
@@ -2744,8 +2789,9 @@ async function main(): Promise<void> {
     personDataDeclarations: personDataDeclarationStore,
     memoryStore: () => serviceRegistry.get<MemoryStore>('memoryStore'),
     objectStore: () => serviceRegistry.get<ObjectDeleter>('tigrisStore'),
-    // Only Teams attachment files are deleted with `teams_attachments` rows.
-    objectKeyPrefix: config.TEAMS_ATTACHMENT_KEY_PREFIX,
+    // Only Teams attachment files are deleted with `teams_attachments` rows,
+    // under the prefix the Teams key space uses (ADR 0446).
+    objectKeyPrefix: teamsAttachmentKeyPrefix,
   });
   // The preview token is signed with a sub-key of the session signing key.
   const pluginDataPreviewTokens = createPluginDataPreviewTokens(sessionSigningKey);
@@ -2839,6 +2885,10 @@ async function main(): Promise<void> {
           throw noRuntimeError(agentId, kind);
       }
     },
+    // ADR 0446 — the Teams attachment prefix of its own setup field leaves
+    // with the installed entry; the data purges (ADR 0425/0426) read the
+    // recorded one. Without a database there is nothing to purge later.
+    recordKeptData: (agentId, pluginConfig) => teamsKeptPrefix.onUninstall(agentId, pluginConfig),
     // #2088 — an uninstalled archetype plugin no longer delivers its archetype:
     // the kernel's own descriptor (where it has one) applies again.
     onUninstalled: async (agentId) => {
@@ -3212,7 +3262,20 @@ async function main(): Promise<void> {
     // Phase 5B: publish so dynamic-imported channel plugins (Teams) can
     // late-resolve the attachment store via ctx.services.get('tigrisStore')
     // instead of constructor-injected Deps.
-    serviceRegistry.provide('tigrisStore', attachmentStore.store);
+    // ADR 0446 — each plugin in its own key space (`plugins/<id>/`; Teams:
+    // its attachment prefix). The kernel and the bundled agent runtime, which
+    // reads a conversation's bound attachments for the kernel (ADR-0178), keep
+    // the store.
+    provideTigrisStore(
+      serviceRegistry,
+      attachmentStore.store,
+      {
+        keepsStore: (pluginId) =>
+          pluginId === AGENT_RUNTIME_PLUGIN_ID && pluginCatalog.get(pluginId)?.origin === 'bundled',
+        recordedPrefix: (pluginId) => (pluginId === TEAMS_CHANNEL_PLUGIN_ID ? teamsAttachmentKeyPrefix() : null),
+      },
+      logCallerBound,
+    );
     // #2336 (ADR-0310) — web-chat uploads are deleted with their chat or person.
     const uploadStore = attachmentStore.store;
     if (uploadStore.delete) {
@@ -5650,7 +5713,7 @@ async function main(): Promise<void> {
               // D6 outside the prefix: ADR 0425's migration-file evidence.
               evidence: () => buildEvidenceIndex(pluginCatalog),
               objectStore: () => attachmentStore.store,
-              objectKeyPrefix: config.TEAMS_ATTACHMENT_KEY_PREFIX,
+              objectKeyPrefix: teamsAttachmentKeyPrefix,
             }),
           }
         : {}),
@@ -7432,29 +7495,63 @@ async function main(): Promise<void> {
     });
     // Expose the channel-binding store so the routines turn-capture hook can populate it — US5.
     serviceRegistry.provide('conductorChannelBindings', conductorWiring.channelBindingStore);
-    // Expose await resolution so a channel plugin can resolve a human approval in-process when the
-    // user clicks an approve/reject card button — no HTTP round-trip. `approved` maps to the engine's
-    // fail-open response shape ({ approved }); resolveAwait records the response + resumes the run.
-    serviceRegistry.provide('conductorAwaitResolver', {
-      resolve: async (
-        awaitId: string,
-        responderId: string,
-        approved: boolean,
-      ): Promise<'resumed' | 'recorded' | 'already_resolved' | 'not_a_holder'> => {
-        try {
-          const run = await conductorWiring.executor.resolveAwait(awaitId, responderId, { approved });
-          // 'waiting' ⇒ vote recorded but a quorum='all' await still needs other holders.
-          return run.status === 'waiting' ? 'recorded' : 'resumed';
-        } catch (err) {
-          if (err instanceof AwaitResponderNotHolderError) return 'not_a_holder';
-          // stale card / double-click. #1706 split the "no such await row" case out
-          // of AwaitNotPendingError for the operator route's 404; from a card button
-          // both still mean "nothing left to answer here".
-          if (err instanceof AwaitNotFoundError || err instanceof AwaitNotPendingError) return 'already_resolved';
-          throw err;
-        }
+    // ADR 0446 — `conductorAwaitResolver@2`: a channel plugin reports a person's answer to a
+    // pending human step, for an await of a channel type it holds; it names the channel user and the
+    // kernel resolves the person (directory or account link). `approved` maps to the engine's
+    // fail-open response shape ({ approved }). The first major (a responder id the plugin stated) is
+    // retired with this release and no longer registered: a read of it answers `undefined`.
+    const awaitStoreForResolver = conductorWiring.awaitStore;
+    provideConductorAwaitResolverV2(
+      serviceRegistry,
+      pluginKindFacts,
+      {
+        pendingAwaitChannelType: async (awaitId) => {
+          const aw = await awaitStoreForResolver.get(awaitId);
+          return aw && aw.status === 'waiting' ? aw.channelType : undefined;
+        },
+        // ADR-0302 — what the plugin claimed, else what its manifest derives while no other plugin
+        // claimed the type; never a claim.
+        holdsChannelType: awaitHoldsChannelType(pluginTurnRules.mayState, (channelType) =>
+          (channelRegistryRef as DefaultChannelRegistry | undefined)?.channelTypeOwner?.(channelType),
+        ),
+        responderHolderIds: (channelType, ref) =>
+          responderHolderIds(
+            {
+              knowledgeGraph: () => serviceRegistry.get<KnowledgeGraph>('knowledgeGraph'),
+              activeAccountEmail: async (userId) => {
+                const user = await linkableUsers.current?.findById(userId);
+                return user && user.status === 'active' ? user.email : undefined;
+              },
+              activePersonById: async (personId) => {
+                const person = await directoryStore?.findById(personId);
+                return person?.status === 'active' && person.accountEnabled ? person : undefined;
+              },
+              activePersonByObjectId: async (aadObjectId) => {
+                const person = await directoryStore?.findActiveByObjectId(aadObjectId);
+                return person?.accountEnabled ? person : undefined;
+              },
+            },
+            channelType,
+            ref,
+            logCallerBound,
+          ),
+        resolve: async (awaitId, responderIds, approved) => {
+          try {
+            const run = await conductorWiring.executor.resolveAwait(awaitId, responderIds, { approved });
+            // 'waiting' ⇒ vote recorded but a quorum='all' await still needs other holders.
+            return run.status === 'waiting' ? 'recorded' : 'resumed';
+          } catch (err) {
+            if (err instanceof AwaitResponderNotHolderError) return 'not_a_holder';
+            // stale card / double-click. #1706 split the "no such await row" case out
+            // of AwaitNotPendingError for the operator route's 404; from a card button
+            // both still mean "nothing left to answer here".
+            if (err instanceof AwaitNotFoundError || err instanceof AwaitNotPendingError) return 'already_resolved';
+            throw err;
+          }
+        },
       },
-    });
+      logCallerBound,
+    );
     // #330 — agent-facing create+start seam for ephemeral (JIT) workflows.
     // Deny-by-default like every kernel service: a plugin only reaches it after
     // declaring the service name in its manifest (pluginServiceGrants catalog).
@@ -9228,6 +9325,12 @@ async function main(): Promise<void> {
     `idaria platform: ${builderPlatformPkg.name ?? 'idaria-middleware'} ` +
     `${builderPlatformPkg.version ?? '0.0.0'} (process booted ${new Date().toISOString()})`;
 
+  // ADR 0446 — a draft may not take the id of a module the image ships.
+  const builderBundledPluginIds = (): readonly string[] =>
+    pluginCatalog
+      .list()
+      .map((entry) => entry.plugin.id)
+      .filter((id) => pluginCatalog.isBundledId(id));
   const builderAgent = new BuilderAgent({
     resolveProvider: resolveBuilderProvider,
     draftStore,
@@ -9239,6 +9342,7 @@ async function main(): Promise<void> {
     // ADR-0423 — a name is taken by a `conductor_only` tool too.
     catalogToolNames: () => nativeToolRegistry.allNames(),
     knownPluginIds: () => pluginCatalog.list().map((entry) => entry.plugin.id),
+    bundledPluginIds: builderBundledPluginIds,
     slotTypechecker: builderSlotTypechecker,
     // Theme G (2026-05-04): the catalog used to be a hardcoded map in
     // paths.ts. It is now data-driven from the live PluginCatalog so every
@@ -9378,6 +9482,7 @@ async function main(): Promise<void> {
             builderRebuildScheduler.schedule(userEmail, draftId),
         },
         knownPluginIds: () => pluginCatalog.list().map((entry) => entry.plugin.id),
+        bundledPluginIds: builderBundledPluginIds,
       },
       // Issue #56 — paginated audit-log surface
       audit: { draftStore },
@@ -9832,6 +9937,7 @@ async function main(): Promise<void> {
     rosterRegistry: conversationRosterRegistry,
     peopleDirectories: peopleDirectoryRegistry,
     directories: directoryService,
+    channelKeyDirectories: channelDirectoryRegistry,
     targetedSends: targetedSendRegistry,
     conversationSends: conversationSendRegistry,
     readinessProviders: readinessProviderRegistry,

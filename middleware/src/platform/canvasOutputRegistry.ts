@@ -15,9 +15,9 @@
  * REGISTRATION that is automatic now, not the permission.
  */
 
-export interface CanvasOutputLookup {
-  has(toolName: string): boolean;
-}
+import type { CanvasOutputLookup } from '@idaria/plugin-api';
+
+export type { CanvasOutputLookup };
 
 export class CanvasOutputRegistry implements CanvasOutputLookup {
   private readonly byPlugin = new Map<string, ReadonlySet<string>>();
