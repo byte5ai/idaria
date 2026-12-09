@@ -567,6 +567,8 @@ export interface PluginAgentTemplate {
   readonly quality?: Readonly<Record<string, unknown>>;
   /** Plugin ids the template suggests granting; never granted by it. */
   readonly capabilities: readonly string[];
+  /** ADR-0433 — `off`: agents from this preset keep uploads from their model. */
+  readonly upload_ingest?: 'on' | 'off';
 }
 
 export type ChannelTransportKind = 'webhook' | 'websocket' | 'long-poll';

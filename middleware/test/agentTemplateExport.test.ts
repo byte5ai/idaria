@@ -47,13 +47,16 @@ interface AgentMem {
   name: string;
   description: string | null;
   archetype?: string;
+  uploadIngest?: 'on' | 'off';
 }
 
 class FakeStore {
+  // ADR-0433 — the column's default; an agent without a value reads `off`.
   agents: AgentMem[] = [
-    { id: 'agent-1', slug: 'seo', name: 'SEO Agent', description: 'Finds what ranks' },
-    { id: 'agent-2', slug: 'plain', name: 'Plain Agent', description: null },
-    { id: 'agent-3', slug: 'mo', name: 'Mo', description: null, archetype: 'facilitator' },
+    { id: 'agent-1', slug: 'seo', name: 'SEO Agent', description: 'Finds what ranks', uploadIngest: 'on' },
+    { id: 'agent-2', slug: 'plain', name: 'Plain Agent', description: null, uploadIngest: 'on' },
+    { id: 'agent-3', slug: 'mo', name: 'Mo', description: null, archetype: 'facilitator', uploadIngest: 'on' },
+    { id: 'agent-4', slug: 'unset', name: 'Unset Agent', description: null },
   ];
   plugins = [
     { agentId: 'agent-1', pluginId: ODOO, config: { api_key: SECRET }, enabled: true },
@@ -239,6 +242,12 @@ describe('#2049 — export an agent as an agent template', () => {
     assert.deepEqual(plain.agent_templates, [{ id: 'plain', archetype: 'standard', name: 'Plain Agent', capabilities: [] }]);
     const mo = (await (await fetch(`${h.base}/mo/template`)).json()) as { agent_templates: Array<Record<string, unknown>> };
     assert.equal(mo.agent_templates[0]?.['archetype'], 'facilitator');
+  });
+
+  it('ADR-0433 — an agent without an upload_ingest value exports off, as its turns read it', async () => {
+    h = await harness(new Map());
+    const unset = (await (await fetch(`${h.base}/unset/template`)).json()) as { agent_templates: Array<Record<string, unknown>> };
+    assert.equal(unset.agent_templates[0]?.['upload_ingest'], 'off');
   });
 
   it('refuses loudly an identity the manifest reader would reject', async () => {
