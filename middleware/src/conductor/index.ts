@@ -72,6 +72,7 @@ import { assertOutboundUrlAllowed } from './webhookOutbound.js';
 import { projectRunEventPayload } from './webhookPayload.js';
 import { resolveRetentionWindows, startWebhookPayloadRetention } from './webhookRetention.js';
 import { startTypedResultRetention } from './typedResultRetention.js';
+import { ConductorRunContentRetention, startRunContentRetention } from './runContentRetention.js';
 import type { ConductorWebhookInboundDeps } from '../routes/conductorWebhooksInbound.js';
 
 /** Issue #437 — the run-lifecycle (`run.completed`/`run.failed`/`run.cancelled`,
@@ -518,6 +519,9 @@ export async function wireConductor(deps: {
   // ADR 0417 — person fields of typed action results leave a run after the
   // workflow's retention (default 90 days); the counts stay.
   startTypedResultRetention({ store: runStore, log });
+  // ADR 0443 — an ended run's content (context, results, texts, answers, labels)
+  // leaves after the same retention; status, times, step list and codes stay.
+  startRunContentRetention({ store: new ConductorRunContentRetention(deps.pool), log });
 
   // #330 — ephemeral lifecycle store, built before the executor so the terminal
   // hook below can dispose of an agent-generated workflow the moment its run ends

@@ -1,0 +1,3 @@
+### Conductor: a late failure of a run parallel to the resolving run reopens the incident (#2701)
+
+`resolve` closes a workflow incident only for a clean run that started after the last failure (ADR 0419), but `recordFailure` compared a new failure with the incident's `resolved_at`, the end of the resolving run. A run that ran in parallel and failed after the resolving run had started, but was reported only after the resolution, was swallowed. `recordFailure` now compares with the resolving run's `started_at` (via `resolved_by_run_id`; `resolved_at` stands in when that run row is gone), the same point `resolve` uses. A pg test covers overlapping runs.

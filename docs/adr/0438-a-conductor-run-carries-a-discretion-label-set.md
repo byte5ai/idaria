@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — superseded in part by [ADR-0443](0443-a-finished-runs-content-leaves-after-the-workflows-retention.md) (the run context's retention)
 
 - **Date:** 2026-12-08
 - **Deciders:** Owner (Marcel Wege): labels for runs get a record of their own (decided with

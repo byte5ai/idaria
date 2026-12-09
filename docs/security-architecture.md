@@ -8470,6 +8470,17 @@ knowledge promoted from the conversation stays.
   selected) and their `User` / `ChannelIdentity` nodes (name, e-mail) — last,
   so the earlier layers still resolve them. Preview and audit row carry the
   extra counts (`deleted_detail`).
+- **Ended conductor runs (ADR-0443).** A run that ended (`completed`, `failed`,
+  `cancelled`) loses its content at `ended_at` + the workflow version's
+  `graph.retention.personalDataDays` (1–365, default 90): run context → `{}`, run and step
+  error texts, step results and error details, run and step label sets → NULL, human-step
+  texts → '', answers → JSON null (`runContentRetention.ts`, every 6 hours and at boot,
+  Conductor migration 0022 marks the run with `content_removed_at`). Status, times,
+  trigger ids, error codes, the step list and await principals stay as system data. A run
+  whose workflow follow-ups (ADR-0435) are not evaluated yet waits for them, at most two
+  days. Running and waiting runs are never touched. Residual risk: an incident that is
+  never resolved keeps its redacted, truncated `error_message` while it stays open (ADR-0419
+  deletes it 90 days after resolution).
 - **Typed workflow results (ADR-0417).** Positions and messages of a typed workflow action
   result (`conductor_run_steps.result`, Conductor migration 0018) carry person data: name,
   e-mail, merchant, amount, message text. They never enter the run context (only counts and
