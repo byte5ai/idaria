@@ -28,7 +28,6 @@ import {
   NativeToolRegistry,
   Orchestrator,
   fieldCapability,
-  runAsRoutedSender,
   turnContext,
   type ConsultRequest,
 } from '@idaria/orchestrator';
@@ -45,6 +44,7 @@ import {
 import { toolResultContents } from '../_helpers/replayTurnFixture.js';
 import { webPersonaDelivery } from '../_helpers/contributionDelivery.js';
 import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
+import { runAsRoutedSender } from '../_helpers/kernelBootHandles.js';
 
 /** A `user:` principal; `makePrincipal` only refuses an empty id. */
 function user(id: string): Principal {

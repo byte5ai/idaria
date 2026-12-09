@@ -10,10 +10,10 @@ import { describe, it } from 'node:test';
 
 import { MCP_AUTH_PROMPT_PREFIX } from '@idaria/plugin-api';
 
-import { recordMcpAuthPrompt } from '../packages/harness-orchestrator/src/mcp/mcpAuthPromptMint.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import { ToolDispatchService } from '../packages/harness-orchestrator/src/toolDispatchService.js';
 import { turnContext, today } from '../packages/harness-orchestrator/src/turnContext.js';
+import { recordMcpAuthPrompt } from './_helpers/kernelBootHandlesSrc.js';
 
 const PROMPT =
   `${MCP_AUTH_PROMPT_PREFIX}Linear" needs you to connect your account.\n\n` +

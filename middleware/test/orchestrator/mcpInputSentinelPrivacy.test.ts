@@ -63,16 +63,15 @@ import {
   MCP_INPUT_REQUIRED_SENTINEL_PREFIX,
   isOwnMintedSentinel,
   mcpInputRequiredSentinel,
-  resetSharedMcpInputWiring,
 } from '../../packages/harness-orchestrator/src/mcp/pendingMcpInput.js';
 import {
   McpManager,
   mcpNativeHandler,
   type McpServerConfig,
 } from '../../packages/harness-orchestrator/src/mcp/mcpClient.js';
-import { setMcpPrivacyBypassServers } from '../../packages/harness-orchestrator/src/mcpPrivacyBypass.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
+import { setMcpPrivacyBypassServers, setSharedMcpInputReplayer } from '../_helpers/kernelBootHandlesSrc.js';
 
 const PERSON = 'Erika Mustermann';
 const IBAN = 'DE89370400440532013000';
@@ -238,7 +237,7 @@ const CFG: McpServerConfig = {
 after(async () => {
   try {
     setMcpPrivacyBypassServers([]);
-    resetSharedMcpInputWiring();
+    setSharedMcpInputReplayer(undefined);
   } catch {
     /* teardown must not mask a test failure */
   }

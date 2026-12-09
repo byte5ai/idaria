@@ -19,7 +19,6 @@ import type { AgentSpeaker, TurnAmend } from '@idaria/plugin-api';
 import {
   AnswerRecordGate,
   currentAnswerRecordGate,
-  runWithAnswerRecordGate,
 } from '../packages/harness-orchestrator/src/identityGuard/answerRecordGate.js';
 import type { GuardDirectoryEntry } from '../packages/harness-orchestrator/src/identityGuard/deterministic.js';
 import { IdentityGuard, type IdentityJudge } from '../packages/harness-orchestrator/src/identityGuard/guard.js';
@@ -36,6 +35,7 @@ import type { SessionLogEntry, SessionLogger } from '../packages/harness-orchest
 import { TurnRecordWriter } from '../packages/harness-orchestrator/src/turnRecordWriter.js';
 
 import { scriptedModel, text } from './_helpers/replayTurnFixture.js';
+import { runGeneratorWithAnswerRecordGate, runWithAnswerRecordGate } from './_helpers/kernelBootHandlesSrc.js';
 
 const ceo: AgentSpeaker = { kind: 'agent', agentId: 'id-ceo', slug: 'ceo', displayName: 'CEO' };
 const directory: GuardDirectoryEntry[] = [
@@ -337,9 +337,6 @@ describe('ADR-0391: the orchestrator loop writes a blocked draft once more', () 
     const { orchestrator, model } = orchestratorWith([text(BLOCKED), text(REWRITE)]);
     const gate = gateBlocking(BLOCKED);
     const events: ChatStreamEvent[] = [];
-    const { runGeneratorWithAnswerRecordGate } = await import(
-      '../packages/harness-orchestrator/src/identityGuard/answerRecordGate.js'
-    );
     for await (const event of runGeneratorWithAnswerRecordGate(gate, () =>
       orchestrator.chatStream({ userMessage: 'Adresse?', userId: 'anna' } as never),
     )) {

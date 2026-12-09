@@ -14,7 +14,7 @@ import {
 import type { ChatTriageOutcome, ChatTriageRequest } from '@idaria/fast-path';
 import type { CaptureDisclosure, DataPayload, DataPlanGuard } from '@idaria/plugin-api';
 
-import { actingAgent } from './actingAgent.js';
+import { installActingAgent } from './actingAgent.js';
 import { turnIdentityOf } from './kernelTurnIdentity.js';
 import { turnContext, type AgentTurnGrants } from './turnContext.js';
 import { carriedScopedData, currentCallAudience } from './toolAccessScope.js';
@@ -23,6 +23,9 @@ import { isValidSessionId } from './chatSessionStore.js';
 import { fastLaneCallOf } from './fastLaneHandoff.js';
 import type { SessionLogEntry } from './sessionLogger.js';
 import type { SummaryBoundaryGuard } from './summaryBoundaryGuard.js';
+
+/** #2716 / ADR 0442 — the fast lane's slot of the acting-agent opener, taken when this module loads. */
+const actingAgent = installActingAgent('fastPath');
 
 /**
  * Deterministic fast path for every NON-canvas channel (web chat, HTTP API,

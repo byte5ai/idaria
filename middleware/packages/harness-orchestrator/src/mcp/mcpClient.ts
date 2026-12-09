@@ -65,7 +65,7 @@ import { turnContext } from '../turnContext.js';
 import { currentDispatchCaller } from '../toolCallerContext.js';
 import type { ToolDispatchCallerContext } from '../toolDispatchService.js';
 import { currentIdempotencyScope, sendsEachCallOnce } from '../toolIdempotency.js';
-import { recordMcpAuthPrompt } from './mcpAuthPromptMint.js';
+import { installMcpAuthPromptRecorder } from './mcpAuthPromptMint.js';
 import { recordMcpStructured } from './mcpStructuredCapture.js';
 import { binaryBlockPlaceholder, recordMcpImages } from './mcpBinaryContent.js';
 import {
@@ -79,6 +79,9 @@ import {
   type PendingMcpInput,
   type PendingMcpInputStore,
 } from './pendingMcpInput.js';
+
+/** #2716 / ADR 0442 — the MCP client's slot of the auth prompt recorder, taken when this module loads. */
+const recordMcpAuthPrompt = installMcpAuthPromptRecorder('mcpClient');
 
 /**
  * Relaxed CallToolResult schema for the **v1-backed** transports (`stdio`,

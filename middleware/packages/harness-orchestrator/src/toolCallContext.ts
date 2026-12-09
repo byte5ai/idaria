@@ -8,7 +8,8 @@
  * without trusting what a model wrote.
  *
  * Two tool loops, two carriers. The in-process loop reads it from the
- * orchestrator's turn context (`TurnContextValue.toolCall`). The
+ * kernel's record of the agent turn the orchestrator opened (#2716; the turn
+ * scope's `toolCall` is a copy, not the record). The
  * subscription-CLI runtime has no such context: it binds this module's own
  * store inside the snapshot it restores before a loopback dispatch
  * (`CliChatAgent.captureTurnContext`).
@@ -22,7 +23,7 @@ import type { NativeToolCallContext } from '@idaria/plugin-api';
 import { channelConversationId } from './channelConversationId.js';
 import { conversationPrincipal } from './conversationPrincipal.js';
 import { currentEngineTurn } from './facilitatorAgent.js';
-import { turnContext } from './turnContext.js';
+import { kernelTurnRecord } from './kernelTurnIdentity.js';
 
 /**
  * #2602 — module-private: no key in the global symbol registry reaches it, so
@@ -33,9 +34,14 @@ import { turnContext } from './turnContext.js';
  */
 const toolCalls = new AsyncLocalStorage<NativeToolCallContext>();
 
-/** The context of the turn this code runs in, if it runs in one. */
+/**
+ * The context of the turn this code runs in, if it runs in one. #2716 / ADR
+ * 0442 rule 14 — the in-process loop's context comes from the kernel's record
+ * of the agent turn (`kernelTurnRecord`), not from the turn scope's copy. No record (a plugin-started handler, another
+ * agent's acting scope, no agent turn): no context.
+ */
 export function currentToolCallContext(): NativeToolCallContext | undefined {
-  return toolCalls.getStore() ?? turnContext.current()?.toolCall;
+  return toolCalls.getStore() ?? kernelTurnRecord()?.toolCall;
 }
 
 /**

@@ -10,7 +10,6 @@ import type {
 import { isChatTurnError, toSemanticAnswer } from '@idaria/channel-sdk';
 import {
   carriedScopedData,
-  runWithCallAudience,
   runWithLiveTurnOrigin,
   turnContext,
   today,
@@ -162,6 +161,11 @@ import {
   type RoutineRunStatus,
   type RoutineStore,
 } from './routineStore.js';
+
+import { installCallAudiences } from '@idaria/orchestrator/dist/toolAccessScope.js';
+
+/** #2716 / ADR 0442 — this module's slot of the call-audience opener, taken when it loads. */
+const runWithCallAudience = installCallAudiences('routines');
 
 /**
  * Stable agent id under which the runner registers every routine job in

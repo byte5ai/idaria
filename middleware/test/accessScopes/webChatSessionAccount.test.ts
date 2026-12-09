@@ -13,7 +13,7 @@ import type { Server } from 'node:http';
 
 import express from 'express';
 import type { ChatTurnInput } from '@idaria/channel-sdk';
-import { currentWebSessionAccount, runAsWebSessionAccount, runGeneratorAsWebSessionAccount } from '@idaria/orchestrator';
+import { currentWebSessionAccount } from '@idaria/orchestrator';
 import type { ChatAgent, ChatStreamEvent, ChatTurnResult } from '@idaria/orchestrator';
 
 import { callAudienceForTurn } from '../../packages/harness-orchestrator/src/turnCallAudience.js';
@@ -23,6 +23,7 @@ import { createToolAccessAuthority, type AccountRecord } from '../../src/accessS
 import { createChatRouter } from '../../src/routes/chat.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
 import { routeTurnFrom } from '../_helpers/webRouteTurn.js';
+import { runAsWebSessionAccount, runGeneratorAsWebSessionAccount } from '../_helpers/kernelBootHandles.js';
 
 const PLUGIN = '@acme/hr';
 /** `users.id` of the signed-in account. */

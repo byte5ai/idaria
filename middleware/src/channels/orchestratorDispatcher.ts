@@ -11,8 +11,6 @@ import type {
 import type { ChannelKind } from '@idaria/plugin-api';
 import {
   attestationOf,
-  runGeneratorAsRoutedSender,
-  runGeneratorWithChannelAttestation,
   type RoutedSender,
 } from '@idaria/orchestrator';
 import { runGeneratorInExecutionContext, type ModelExecutionContext } from '@idaria/usage-telemetry';
@@ -149,6 +147,13 @@ import type { ChannelManifestBlock } from '../api/admin-v1.js';
 import type { TurnDispatcher } from './coreApi.js';
 import { resolveDispatchService } from './dispatchService.js';
 import { handedTurnOf, runGeneratorAsHandedTurn } from './handedTurn.js';
+
+import { installChannelAttestation } from '@idaria/orchestrator/dist/attestedChannelTurn.js';
+import { installRoutedSenders } from '@idaria/orchestrator/dist/routing/routedSender.js';
+
+/** #2716 / ADR 0442 — the dispatcher's slots of the attester and the routed-sender opener, taken when this module loads. */
+const runGeneratorWithChannelAttestation = installChannelAttestation('dispatcher').runGenerator;
+const runGeneratorAsRoutedSender = installRoutedSenders('dispatcher').runGenerator;
 
 /**
  * Minimal structural dependencies of the orchestrator dispatcher, injected so

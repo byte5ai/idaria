@@ -8,10 +8,10 @@ import {
   describeDeferredPrivacyPosture,
   longRunningToolNames,
   runTaskReaperOnce,
-  runWithDispatchCaller,
   type LongRunningToolHandle,
   type TaskOutcomeLostRecord,
 } from '@idaria/orchestrator';
+import { runWithDispatchCaller } from '../_helpers/kernelBootHandles.js';
 
 /**
  * W2-2 — the non-blocking contract: a long-running tool returns a HANDLE in

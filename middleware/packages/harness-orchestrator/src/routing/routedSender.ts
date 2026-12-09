@@ -8,6 +8,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { runGeneratorInStore } from '../generatorInStore.js';
+import { consumerHandles } from '../bootHandles.js';
 
 export interface RoutedSender {
   readonly channelType: string;
@@ -29,10 +30,24 @@ export function currentRoutedSender(): RoutedSender | undefined {
   return routedSenders.getStore();
 }
 
-export function runAsRoutedSender<T>(sender: RoutedSender, fn: () => T): T {
-  return routedSenders.run(sender, fn);
+/** Runs work as the turn routed for `sender`. */
+export interface RoutedSenderRunners {
+  run<T>(sender: RoutedSender, fn: () => T): T;
+  runGenerator<T>(sender: RoutedSender, make: () => AsyncIterable<T>): AsyncGenerator<T>;
 }
 
-export function runGeneratorAsRoutedSender<T>(sender: RoutedSender, make: () => AsyncIterable<T>): AsyncGenerator<T> {
-  return runGeneratorInStore(routedSenders, sender, make);
-}
+/**
+ * #2716 / ADR 0442 — the opener of a routed sender. Slots: the management
+ * layer (`management`) and the kernel's channel dispatcher (`dispatcher`, its
+ * hand-on) take theirs when their modules load; `kernel` is the kernel's boot
+ * slot. Not in the package index.
+ */
+export const installRoutedSenders = consumerHandles<'dispatcher' | 'kernel' | 'management', RoutedSenderRunners>(
+  'routed sender',
+  ['dispatcher', 'kernel', 'management'],
+  {
+    run: (sender, fn) => routedSenders.run(sender, fn),
+    runGenerator: <T>(sender: RoutedSender, make: () => AsyncIterable<T>) =>
+      runGeneratorInStore(routedSenders, sender, make),
+  },
+);

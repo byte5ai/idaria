@@ -6,12 +6,11 @@
  */
 import { turnIdentityOf } from '../../packages/harness-orchestrator/src/kernelTurnIdentity.js';
 import {
-  openAgentTurn,
-  publishAgentTurnGraphRead,
   turnContext,
   type AgentTurnGrants,
   type TurnContextValue,
 } from '../../packages/harness-orchestrator/src/turnContext.js';
+import { openAgentTurn, publishAgentTurnGraphRead } from './kernelBootHandlesSrc.js';
 
 const GRANTS_EVERYTHING: AgentTurnGrants = { isToolGranted: () => true, holdsPlugin: () => true };
 

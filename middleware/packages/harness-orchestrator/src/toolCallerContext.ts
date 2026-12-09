@@ -20,6 +20,8 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import { consumerHandles } from './bootHandles.js';
+
 import type { ToolDispatchCallerContext } from './toolDispatchService.js';
 
 const callerStorage = new AsyncLocalStorage<ToolDispatchCallerContext>();
@@ -29,10 +31,16 @@ export function currentDispatchCaller(): ToolDispatchCallerContext | undefined {
   return callerStorage.getStore();
 }
 
-/** Run `fn` with `caller` visible to every layer beneath it. */
-export function runWithDispatchCaller<T>(
-  caller: ToolDispatchCallerContext,
-  fn: () => T,
-): T {
-  return callerStorage.run(caller, fn);
-}
+/** Runs `fn` with `caller` visible to every layer beneath it. */
+export type DispatchCallerRunner = <T>(caller: ToolDispatchCallerContext, fn: () => T) => T;
+
+/**
+ * #2716 / ADR 0442 — the opener, a boot handle. Slots: the dispatch service
+ * takes `dispatch` when its module loads; `kernel` is the kernel's, closed at
+ * boot. Not in the package index.
+ */
+export const installDispatchCaller = consumerHandles<'dispatch' | 'kernel', DispatchCallerRunner>(
+  'dispatch caller',
+  ['dispatch', 'kernel'],
+  (caller, fn) => callerStorage.run(caller, fn),
+);

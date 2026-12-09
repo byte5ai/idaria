@@ -26,12 +26,11 @@ import {
   type AttachmentScopeBinding,
   type AttachmentUploadFacts,
 } from '../packages/harness-orchestrator/src/attachmentBinding.js';
-import { freezeAgentTurnIdentity, openAgentTurn, turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+import { freezeAgentTurnIdentity, turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
 import type { AttachmentReader } from '../packages/harness-orchestrator/src/tools/readAttachmentTool.js';
 import { uploadTurnFactsOf } from '../packages/harness-orchestrator/src/uploadTurnFacts.js';
 import {
   attestationOf,
-  runWithChannelAttestation,
 } from '../packages/harness-orchestrator/src/attestedChannelTurn.js';
 import { installConsultationRuns } from '../packages/harness-orchestrator/src/consultation/consultationScope.js';
 import { updateConfirmationReasons } from '../src/plugins/archetypeUpdateConfirmation.js';
@@ -45,6 +44,7 @@ import {
   TURN_UPLOAD_SETTINGS_TTL_MS,
 } from '../src/turnUploads/wiring.js';
 import type { Plugin } from '../src/api/admin-v1.js';
+import { openAgentTurn, runWithChannelAttestation } from './_helpers/kernelBootHandlesSrc.js';
 
 // #2697 — the consultation opener is a boot handle; this test process takes it.
 const runAsConsultation = installConsultationRuns();

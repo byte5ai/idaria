@@ -10,7 +10,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { ContentPart, LlmProvider, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
-import { NativeToolRegistry, Orchestrator, runAsWebSessionAccount, webAccountOrigin } from '@idaria/orchestrator';
+import { NativeToolRegistry, Orchestrator, webAccountOrigin } from '@idaria/orchestrator';
 
 import {
   MANAGE_ROUTINE_TOOL_NAME,
@@ -19,6 +19,7 @@ import {
 } from '../../src/plugins/routines/manageRoutineTool.js';
 import type { RoutineRunner } from '../../src/plugins/routines/routineRunner.js';
 import type { CreateRoutineInput, Routine } from '../../src/plugins/routines/routineStore.js';
+import { runAsWebSessionAccount } from '../_helpers/kernelBootHandles.js';
 
 const ACCOUNT = '5e4d3c2b-1a09-48f7-a6e5-d4c3b2a19087';
 const CLUSTER = '9f8e7d6c-5b4a-4321-8fed-cba987654321';

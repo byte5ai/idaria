@@ -6,7 +6,6 @@ import type { ChatTurnInput } from '@idaria/channel-sdk';
 import {
   emitterOf,
   liveTurnStartOf,
-  runTurnWithUploadIngest,
   speakerOf,
   trackLiveTurn,
   uploadIngestDeciderOrClosed,
@@ -14,6 +13,11 @@ import {
 } from '@idaria/orchestrator';
 
 import type { OrchestratorLike } from './routineRunner.js';
+
+import { installUploadIngest } from '@idaria/orchestrator/dist/uploadIngest.js';
+
+/** #2716 / ADR 0442 — the routine runner's slot of the upload-ingest runners, taken when this module loads. */
+const runTurnWithUploadIngest = installUploadIngest('routines').runTurn;
 
 /** The slug a routine's turn is listed under when it names no agent. */
 const STANDARD_AGENT_SLUG = 'default';

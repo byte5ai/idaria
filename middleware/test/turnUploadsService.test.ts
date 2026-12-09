@@ -11,9 +11,6 @@ import { Readable } from 'node:stream';
 import { describe, it } from 'node:test';
 
 import {
-  actingAgent,
-  openAgentTurn,
-  runTurnWithUploadIngest,
   withUploadNamesMasked,
   type AgentTurnGrants,
   type AgentTurnIdentity,
@@ -23,6 +20,7 @@ import type { TurnUploadsDeclaration } from '../src/turnUploads/declaration.js';
 import { createTurnUploadsService, type TurnUploadsDeps } from '../src/turnUploads/service.js';
 import type { ReachQuery, ReadableUploadRow, TurnUploadAuditRow, TurnUploadStore } from '../src/turnUploads/store.js';
 import { currentUploadTurnReach } from '../src/turnUploads/wiring.js';
+import { actingAgent, openAgentTurn, runTurnWithUploadIngest } from './_helpers/kernelBootHandles.js';
 
 const PLUGIN = '@acme/integration-expenses';
 const OTHER_PLUGIN = '@acme/integration-other';

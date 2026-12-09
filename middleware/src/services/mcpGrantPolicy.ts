@@ -24,7 +24,14 @@
 import { CURRENT_VERIFIER_VERSION, type Severity } from './skillVerdict.js';
 
 import type { AgentGraphStore, PluginMcpGrantRow } from '@idaria/orchestrator';
-import { setMcpPrivacyBypassServers, setMcpKgIngestServers, turnContext } from '@idaria/orchestrator';
+import { turnContext } from '@idaria/orchestrator';
+
+import { installMcpPrivacyBypassServers } from '@idaria/orchestrator/dist/mcpPrivacyBypass.js';
+import { installMcpKgIngestServers } from '@idaria/orchestrator/dist/mcpKgIngest.js';
+
+/** #2716 / ADR 0442 — the grant policy's slots of the two MCP server set setters, taken when this module loads. */
+const setMcpPrivacyBypassServers = installMcpPrivacyBypassServers('grantPolicy');
+const setMcpKgIngestServers = installMcpKgIngestServers('grantPolicy');
 
 /** Severities that must be explicitly acknowledged before a grant is usable.
  *  `scan_failed`/`too_large_to_scan` are "not scanned clean" — treating them

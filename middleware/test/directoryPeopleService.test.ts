@@ -15,7 +15,7 @@ import {
   type DirectoryResolveResult,
 } from '@idaria/plugin-api';
 import type { DirectorySourceKind } from '@idaria/channel-sdk';
-import { kernelTurnIdentity, openAgentTurn, scopeWithIdentity } from '@idaria/orchestrator';
+import { kernelTurnIdentity, scopeWithIdentity } from '@idaria/orchestrator';
 
 import type { Plugin } from '../src/api/admin-v1.js';
 import {
@@ -31,6 +31,7 @@ import { addsDirectory, updateConfirmationReasons } from '../src/plugins/archety
 import { adaptManifestV1, type PluginCatalog, type PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
 import { createPluginContext, type CreatePluginContextOptions } from '../src/platform/pluginContext.js';
 import { KERNEL_SERVICE_CALLER, ServiceRegistry } from '../src/platform/serviceRegistry.js';
+import { openAgentTurn } from './_helpers/kernelBootHandles.js';
 
 const TENANT = '11111111-2222-4333-8444-555555555555';
 const PLUGIN = '@acme/integration-expenses';

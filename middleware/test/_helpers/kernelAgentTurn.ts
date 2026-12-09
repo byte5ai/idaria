@@ -10,13 +10,12 @@
  * the boundary readers ask the kernel's record, not the scope.
  */
 import {
-  openAgentTurn,
-  publishAgentTurnGraphRead,
   turnContext,
   turnIdentityOf,
   type AgentTurnGrants,
   type TurnContextValue,
 } from '@idaria/orchestrator';
+import { openAgentTurn, publishAgentTurnGraphRead } from './kernelBootHandles.js';
 
 /** A grant check that grants everything: the tests here are about identity. */
 export const GRANTS_EVERYTHING: AgentTurnGrants = {

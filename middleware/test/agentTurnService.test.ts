@@ -57,7 +57,7 @@ import {
   readAll,
 } from './_helpers/conversationMessagesFixture.js';
 import { cliTurnToolCallContext } from './_helpers/cliToolCallBinding.js';
-import { registerArchetype, runAsEngineTurn } from './_helpers/kernelBootHandles.js';
+import { openAgentTurn, registerArchetype, runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 
 /** The process of the engine that runs the turns of this suite. */
 const PROCESS = 'facilitation-7';
@@ -172,12 +172,21 @@ describe('NativeToolCallContext', () => {
       dispatchTool(n: string, i: unknown, o?: unknown, m?: unknown): Promise<string>;
     };
     const toolCall = buildToolCallContext('mara', groupTurn);
-    await turnContext.run({ turnId: 't1', turnDate: '2026-11-18', toolCall }, () =>
-      orchestrator.dispatchTool('facilitation_status', {}),
+    // The kernel's record of the agent turn carries it, as the orchestrator
+    // opens its turns.
+    const turn = openAgentTurn(built.orchestrator as never, undefined, { turnId: 't1', toolCall });
+    await turn.run(() =>
+      turnContext.run({ turnId: 't1', turnDate: '2026-11-18', toolCall }, () =>
+        orchestrator.dispatchTool('facilitation_status', {}),
+      ),
     );
     // Outside any turn the handler still learns which agent dispatched it.
     await orchestrator.dispatchTool('facilitation_status', {});
-    assert.deepEqual(seen, [toolCall, { agentSlug: 'mara' }]);
+    // #2716 — a turn scope's copy without the kernel's record states nothing.
+    await turnContext.run({ turnId: 't2', turnDate: '2026-11-18', toolCall }, () =>
+      orchestrator.dispatchTool('facilitation_status', {}),
+    );
+    assert.deepEqual(seen, [toolCall, { agentSlug: 'mara' }, { agentSlug: 'mara' }]);
   });
 
   it('reaches the handler on the subscription-CLI dispatch path too', async () => {
