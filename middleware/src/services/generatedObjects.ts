@@ -1,5 +1,12 @@
 import type { Pool } from 'pg';
-import type { GeneratedObjectDeleter, GeneratedObjectsService } from '@idaria/plugin-api';
+import {
+  GENERATED_OBJECTS_SERVICE_NAME,
+  perCallerService,
+  type GeneratedObjectDeleter,
+  type GeneratedObjectsService,
+} from '@idaria/plugin-api';
+
+import { KERNEL_SERVICE_CALLER, type ServiceRegistry } from '../platform/serviceRegistry.js';
 
 /**
  * ADR-0187 (#1986) — the kernel's record of generated files.
@@ -348,4 +355,23 @@ export function generatedObjectsFacade(
       return registry.registerDeleter(producer, deleter);
     },
   });
+}
+
+/**
+ * Publishes `generatedObjects@1`: the kernel's own reads get the registry, a
+ * plugin gets {@link generatedObjectsFacade} bound to its kernel-known id.
+ */
+export function provideGeneratedObjectsService(
+  services: ServiceRegistry,
+  registry: GeneratedObjectsRegistry,
+  log?: (msg: string) => void,
+): () => void {
+  return services.provide(
+    GENERATED_OBJECTS_SERVICE_NAME,
+    perCallerService((caller) =>
+      caller.pluginId === KERNEL_SERVICE_CALLER.pluginId
+        ? registry
+        : generatedObjectsFacade(registry, caller.pluginId, log),
+    ),
+  );
 }

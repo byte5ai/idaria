@@ -607,7 +607,9 @@ export function createPluginContext(
       // #2707 — a service the kernel publishes is wrapped by a bundled module
       // or by nobody: a wrapper answers every consumer, the kernel included.
       if (isKernelPublishedServiceName(name) && catalogEntry?.origin !== 'bundled') {
-        throw new ServiceNotDeclaredError(agentId, name, 'undeclared', 'replace');
+        throw new Error(
+          `ctx.services.replace('${name}'): plugin '${agentId}' may not replace this service — the kernel publishes it`,
+        );
       }
       // ADR-0044 — a decorator around a graph service sees every raw call
       // (turn text, transcripts) and answers the kernel's own reads. Only the

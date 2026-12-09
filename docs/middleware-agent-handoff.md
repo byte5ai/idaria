@@ -1099,10 +1099,11 @@ Seit #2707 auch `turnReceiptStore` (schreibt nur die gebündelte Agenten-Laufzei
 
 **Kernel-Dienstnamen gehören dem Kernel (#2707, ADR 0445).** `KERNEL_PUBLISHED_SERVICE_NAMES`
 (`platform/kernelServiceNames.ts`) listet jeden Namen, den der Kernel per
-`serviceRegistry.provide` registriert. Ein nicht gebündeltes Plugin darf diese Namen weder
+`serviceRegistry.provide` registriert, dazu die Namensfamilie `subAgent:` (`ctx.subAgent`).
+Ein nicht gebündeltes Plugin darf diese Namen weder
 `provide`n noch `replace`n, auch solange der Kernel sie noch nicht veröffentlicht hat; Lesen
 bleibt Sache des Grant-Gates. `test/kernelServiceNames.test.ts` parst alle
-`serviceRegistry.provide`-Aufrufe in `src/` und scheitert, wenn ein Name fehlt oder veraltet
+`.provide`-Aufrufe in `src/` (Ausnahmen mit Grund im Test) und scheitert, wenn ein Name fehlt oder veraltet
 ist: Ein neuer Kernel-Dienst braucht einen String-Literal- oder exportierten Konstanten-Namen
 und eine Zeile im Set. `provide`/`replace` beurteilen `name@N` wie `get` nach dem Namen.
 `generatedObjects@1` erreicht Plugins als Fassade (ADR 0408) mit genau `record` und

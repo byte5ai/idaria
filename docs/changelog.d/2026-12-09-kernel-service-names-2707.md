@@ -2,9 +2,10 @@
 
 A plugin that is not bundled may no longer `provide` or `replace` a service name the kernel
 registers, also before the kernel has registered it during boot. The names are listed in
-`KERNEL_PUBLISHED_SERVICE_NAMES` (`middleware/src/platform/kernelServiceNames.ts`); the new
-test `kernelServiceNames.test.ts` parses every `serviceRegistry.provide` call in
-`middleware/src/` and fails when the set and the call sites disagree. `provide` and `replace`
+`KERNEL_PUBLISHED_SERVICE_NAMES` (`middleware/src/platform/kernelServiceNames.ts`), together
+with the `subAgent:` names `ctx.subAgent` resolves agents by; the new test
+`kernelServiceNames.test.ts` parses every `.provide` call in `middleware/src/` and fails when
+the set and the call sites disagree. `provide` and `replace`
 judge a versioned key (`name@2`) by its capability name, as `get` does, and a `replace` names
 the major the manifest declares. `turnReceiptStore` joins the bundled-only set (ADR 0444); the
 bundled agent runtime keeps writing receipts. `generatedObjects@1` reaches a plugin as a facade

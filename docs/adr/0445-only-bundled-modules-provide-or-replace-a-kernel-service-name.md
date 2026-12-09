@@ -54,10 +54,15 @@ activate, which a run-time record (B) cannot know yet, and it does not depend on
   lists every service name the kernel registers with `serviceRegistry.provide`. A plugin that
   is not bundled may neither `provide` nor `replace` a name in the set, whatever its manifest
   declares, also while the name is still free.
+- **Name families.** A name family the kernel reads as its own counts the same way
+  (`KERNEL_SERVICE_NAME_PREFIXES`): `subAgent:<agentId>`, through which `ctx.subAgent`
+  resolves an agent.
 - **Kept complete by a test.** `middleware/test/kernelServiceNames.test.ts` parses every
-  `serviceRegistry.provide(…)` call in `middleware/src/` (a string literal or an exported
-  string constant) and fails when a registered name is missing from the set or the set lists
-  a name nothing registers.
+  `.provide(…)` call in `middleware/src/`, whatever the registry variable is called, and
+  resolves its name (a string literal or an exported string constant; an identifier that
+  names two different strings fails). It fails when a registered name is missing from the set
+  or the set lists a name nothing registers. A call that is not a kernel registration is
+  listed in the test with its reason.
 - **Names, not keys.** `provide` and `replace` judge a versioned key (`name@2`) by its
   capability name, as `get` does (#2090); a `replace` names the major the manifest declares.
 - **"Bundled"** is the catalogue origin, as in ADR-0393 and ADR-0444.
@@ -105,7 +110,7 @@ activate, which a run-time record (B) cannot know yet, and it does not depend on
   (what "bundled" means), [ADR-0408](0408-plugin-facing-kernel-services-are-contract-facades.md)
   (facades, decorated names), [ADR-0444](0444-kernel-services-without-a-plugin-contract-are-bundled-only.md)
   (bundled-only names).
-- Code: `KERNEL_PUBLISHED_SERVICE_NAMES` (`middleware/src/platform/kernelServiceNames.ts`);
+- Code: `KERNEL_PUBLISHED_SERVICE_NAMES` and `KERNEL_SERVICE_NAME_PREFIXES` (`middleware/src/platform/kernelServiceNames.ts`);
   `services.provide` and `services.replace` (`middleware/src/platform/pluginContext.ts`);
   `serviceNameOf` (`middleware/src/platform/pluginServiceGrants.ts`).
 - Tests: `middleware/test/kernelServiceNames.test.ts`, `middleware/test/pluginServiceGrantGate.test.ts`.

@@ -1077,7 +1077,7 @@ describe('#2707: a name the kernel publishes is the kernel\'s to provide and rep
     for (const name of ['uiRouteCatalog', 'canvasOutputRegistry']) {
       upload.registry.provide(name, impl);
       assert.equal(upload.ctx.services.get(name), impl, name);
-      assert.throws(() => upload.ctx.services.replace(name, {}), { name: 'ServiceNotDeclaredError' }, name);
+      assert.throws(() => upload.ctx.services.replace(name, {}), /may not replace this service — the kernel publishes it/, name);
       assert.equal(upload.registry.get(name), impl, `${name} stays the kernel's`);
     }
   });
@@ -1091,7 +1091,30 @@ describe('#2707: a name the kernel publishes is the kernel\'s to provide and rep
     );
     assert.throws(() => shadow.ctx.services.provide('mcp', impl), /may not publish this service/);
     shadow.registry.provide('uiRouteCatalog', impl);
-    assert.throws(() => shadow.ctx.services.replace('uiRouteCatalog', {}), { name: 'ServiceNotDeclaredError' });
+    assert.throws(() => shadow.ctx.services.replace('uiRouteCatalog', {}), /the kernel publishes it/);
+  });
+
+  it('an installed plugin is refused a kernel name it does not declare at all', () => {
+    const upload = makeCtx('@test/silent', catalogOf(pluginOf('@test/silent', [])));
+    assert.throws(() => upload.ctx.services.provide('conductorAwaitResolver', impl), /may not publish this service/);
+    assert.equal(upload.registry.has('conductorAwaitResolver'), false);
+  });
+
+  it('an installed plugin cannot publish an agent under the kernel\'s subAgent: names', () => {
+    const upload = makeCtx('@test/agent-claim', catalogOf(pluginOf('@test/agent-claim', [])));
+    for (const key of ['subAgent:some-agent', 'subAgent:@test/agent-claim']) {
+      assert.throws(() => upload.ctx.services.provide(key, impl), /may not publish this service/, key);
+      assert.equal(upload.registry.has(key), false, key);
+    }
+    upload.registry.provide('subAgent:some-agent', impl);
+    assert.throws(() => upload.ctx.services.replace('subAgent:some-agent', {}));
+    assert.equal(upload.registry.get('subAgent:some-agent'), impl);
+  });
+
+  it('a bundled module still publishes a kernel name', () => {
+    const bundled = makeCtx('@idaria/orchestrator', catalogWithOrigin('bundled', [pluginOf('@idaria/orchestrator', [])]));
+    bundled.ctx.services.provide('chatPeerAgents', impl);
+    assert.equal(bundled.registry.get('chatPeerAgents'), impl);
   });
 
   it('a bundled module still wraps a kernel service it declares', () => {
@@ -1132,5 +1155,10 @@ describe('#2707: provide and replace judge a versioned key by its name, as get d
     own.registry.provide('own.thing@2', impl);
     assert.throws(() => own.ctx.services.replace('own.thing@2', {}), { name: 'ServiceNotDeclaredError' });
     assert.equal(own.registry.get('own.thing@2'), impl);
+    // The declared major is judged by its name, as `get` judges it.
+    own.registry.provide('own.thing@1', impl);
+    const wrapped = { wrapped: true };
+    own.ctx.services.replace('own.thing@1', wrapped);
+    assert.equal(own.registry.get('own.thing@1'), wrapped);
   });
 });

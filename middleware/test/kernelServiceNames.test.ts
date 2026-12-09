@@ -1,7 +1,7 @@
 /**
  * #2707 — `KERNEL_PUBLISHED_SERVICE_NAMES` lists every name the kernel
- * publishes. This test parses each `serviceRegistry.provide(…)` call in
- * `src/` and fails when a published name is missing from the set, or the set
+ * publishes. This test parses each `.provide(…)` call in `src/` (whatever
+ * the registry variable is called; the exceptions are listed with a reason) and fails when a published name is missing from the set, or the set
  * lists a name nothing publishes any more. (`decorateOnProvide` names a
  * service a plugin publishes and the kernel wraps; it is not read here.)
  */
@@ -34,9 +34,9 @@ function sourceOf(file: string): ts.SourceFile {
   return ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
 }
 
-/** `export const FOO = 'bar'` across the kernel and the workspace packages. */
-function stringConstants(): Map<string, string> {
-  const consts = new Map<string, string>();
+/** Every value each `export const FOO = 'bar'` takes across the kernel and the workspace packages. */
+function stringConstants(): Map<string, Set<string>> {
+  const consts = new Map<string, Set<string>>();
   const roots = [
     join(middleware, 'src'),
     ...readdirSync(join(middleware, 'packages')).map((p) => join(middleware, 'packages', p, 'src')),
@@ -54,7 +54,7 @@ function stringConstants(): Map<string, string> {
         if (!statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
         for (const decl of statement.declarationList.declarations) {
           if (ts.isIdentifier(decl.name) && decl.initializer && ts.isStringLiteral(decl.initializer)) {
-            if (!consts.has(decl.name.text)) consts.set(decl.name.text, decl.initializer.text);
+            consts.set(decl.name.text, new Set([...(consts.get(decl.name.text) ?? []), decl.initializer.text]));
           }
         }
       }
@@ -63,7 +63,25 @@ function stringConstants(): Map<string, string> {
   return consts;
 }
 
-/** The first argument of every kernel `serviceRegistry` registration in `src/`. */
+/**
+ * `.provide(…)` calls in `src/` that are not a kernel registration, each with
+ * its reason. Any other `.provide(` call, whatever its receiver is called,
+ * counts as one.
+ */
+const NOT_KERNEL_PUBLISHED: ReadonlyArray<{ site: string; arg: string; reason: string }> = [
+  {
+    site: join('src', 'platform', 'pluginContext.ts'),
+    arg: 'key',
+    reason: 'the plugin-facing accessor forwards the plugin\'s own key',
+  },
+  {
+    site: join('src', 'platform', 'turnContextService.ts'),
+    arg: 'TURN_CONTEXT_SERVICE_NAME',
+    reason: 'decorated with no plugin provider (ADR-0408); plugins cannot provide it either way',
+  },
+];
+
+/** The first argument of every kernel registration (`<anything>.provide(…)`) in `src/`. */
 function kernelRegistrations(): Map<string, string[]> {
   const consts = stringConstants();
   const found = new Map<string, string[]>();
@@ -74,19 +92,26 @@ function kernelRegistrations(): Map<string, string[]> {
       if (
         ts.isCallExpression(node) &&
         ts.isPropertyAccessExpression(node.expression) &&
-        node.expression.name.text === 'provide' &&
-        /(^|\.)serviceRegistry$/.test(node.expression.expression.getText(source).replace(/\?$/, ''))
+        node.expression.name.text === 'provide'
       ) {
         const arg = node.arguments[0];
         const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-        // The plugin-facing accessor itself forwards the plugin's key.
-        const forwarded = site === join('src', 'platform', 'pluginContext.ts') && arg && ts.isIdentifier(arg) && arg.text === 'key';
-        if (!forwarded) {
-          const key =
-            arg && ts.isStringLiteral(arg) ? arg.text : arg && ts.isIdentifier(arg) ? consts.get(arg.text) : undefined;
+        const argText = arg?.getText(source) ?? '';
+        const skipped = NOT_KERNEL_PUBLISHED.some((s) => s.site === site && s.arg === argText);
+        if (!skipped) {
+          let key: string | undefined;
+          if (arg && ts.isStringLiteral(arg)) key = arg.text;
+          else if (arg && ts.isIdentifier(arg)) {
+            const values = consts.get(arg.text);
+            assert.ok(
+              values === undefined || values.size === 1,
+              `${site}:${line}: '${arg.text}' names more than one exported string — rename one`,
+            );
+            key = values ? [...values][0] : undefined;
+          }
           assert.ok(
             key !== undefined,
-            `${site}:${line}: cannot resolve the service name — use a literal or an exported string constant`,
+            `${site}:${line}: cannot resolve the service name '${argText}' — use a literal or an exported string constant, or list the site in NOT_KERNEL_PUBLISHED`,
           );
           const name = key.split('@')[0]!;
           found.set(name, [...(found.get(name) ?? []), `${site}:${line}`]);

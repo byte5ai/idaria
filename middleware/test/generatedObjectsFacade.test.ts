@@ -6,15 +6,15 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { perCallerService, type GeneratedObjectsService } from '@idaria/plugin-api';
+import type { GeneratedObjectsService } from '@idaria/plugin-api';
 
 import {
   createGeneratedObjectsRegistry,
-  generatedObjectsFacade,
+  provideGeneratedObjectsService,
   InMemoryGeneratedObjectStore,
   type GeneratedObjectsRegistry,
 } from '../src/services/generatedObjects.js';
-import { KERNEL_SERVICE_CALLER, ServiceRegistry } from '../src/platform/serviceRegistry.js';
+import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 
 function setup(): { registry: GeneratedObjectsRegistry; services: ServiceRegistry; logs: string[] } {
   const store = new InMemoryGeneratedObjectStore();
@@ -24,14 +24,8 @@ function setup(): { registry: GeneratedObjectsRegistry; services: ServiceRegistr
   });
   const logs: string[] = [];
   const services = new ServiceRegistry();
-  services.provide(
-    'generatedObjects',
-    perCallerService((caller) =>
-      caller.pluginId === KERNEL_SERVICE_CALLER.pluginId
-        ? registry
-        : generatedObjectsFacade(registry, caller.pluginId, (m) => logs.push(m)),
-    ),
-  );
+  // The wiring `index.ts` uses.
+  provideGeneratedObjectsService(services, registry, (m) => logs.push(m));
   return { registry, services, logs };
 }
 
