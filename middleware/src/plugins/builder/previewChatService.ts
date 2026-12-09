@@ -28,6 +28,7 @@ import { PreviewDraftAgentUnavailableError, type PreviewDraftAgentRef } from './
 import type { PreviewHandle, PreviewToolDescriptor } from './previewRuntime.js';
 import type { AgentSpecSkeleton, TranscriptEntry } from './types.js';
 import { showToOperator } from './previewDraftFailure.js';
+import { describeInternalError } from '../../routes/internalErrorAnswer.js';
 import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
 /**
@@ -226,7 +227,7 @@ export class PreviewChatService {
         yield { type: 'error', code: err.code, message: err.message };
         return;
       }
-      console.error(`[preview-chat] draft agent of ${draftId} failed:`, err);
+      console.error(`[preview-chat] draft agent of ${draftId} failed: ${describeInternalError(err)}`);
       yield { type: 'error', code: 'builder.preview_draft_agent_failed', message: 'the preview could not be started; try again later' };
       return;
     }

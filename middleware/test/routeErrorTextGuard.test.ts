@@ -33,7 +33,7 @@ const EXCEPTIONS: Readonly<Record<string, Exception>> = {
   'adminRegistries.ts withStore': { count: 1, reason: 'typed registry config error with its own code' },
   'adminSettings.ts PATCH /': { count: 1, reason: 'ConfigChangeRefusedError, worded by idaria (#2728)' },
   'agentBuilder.ts POST /mcp-servers/:id/discover': { count: 3, reason: 'connection check: what the MCP server or the connect guard reported' },
-  'agentBuilder.ts POST /mcp-servers/:id/authorize': { count: 2, reason: "typed OAuth discovery error, and the provider's answer to the client registration" },
+  'agentBuilder.ts POST /mcp-servers/:id/authorize': { count: 2, reason: "typed OAuth discovery error, and a registration endpoint that gave no answer" },
   'agentBuilder.ts GET /mcp-registries/:id/catalog': { count: 1, reason: 'typed registry error with its own code' },
   'agentBuilder.ts POST /mcp-servers/from-registry': { count: 1, reason: 'typed registry error with its own code' },
   'builder.ts sendError': { count: 1, reason: 'below 500 only; a 5xx returns before it' },

@@ -13,7 +13,7 @@ import { guardedOutboundFetch, readTextCapped } from './guardedOutboundFetch.js'
 /** Token and registration responses are small JSON documents by spec; 256 KB is
  *  already generous. Matches `MAX_METADATA_BYTES` in `mcpAuthDiscovery`. */
 const MAX_TOKEN_RESPONSE_BYTES = 256 * 1024;
-import { assertPublicHttpsUrl } from './ssrfGuard.js';
+import { assertPublicHttpsUrl, SsrfBlockedError } from './ssrfGuard.js';
 
 export interface OAuthClientCredentials {
   readonly clientId: string;
@@ -41,10 +41,25 @@ export class McpOAuthError extends Error {
      *  a retry could change (timeout, network, 5xx, 429): only a refusal says
      *  something about the credential that was sent. */
     readonly refused = false,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = 'McpOAuthError';
   }
+}
+
+/** A request that got no answer: says which host and why, the original is the `cause`. */
+function unreachable(url: string, err: unknown): McpOAuthError {
+  if (err instanceof McpOAuthError) return err;
+  const host = URL.canParse(url) ? new URL(url).host : 'the endpoint';
+  const name = err instanceof Error ? err.name : '';
+  const reason =
+    err instanceof SsrfBlockedError
+      ? err.message
+      : name === 'AbortError' || name === 'TimeoutError'
+        ? `${host} did not answer in time`
+        : `${host} could not be reached`;
+  return new McpOAuthError('endpoint_unreachable', reason, false, { cause: err });
 }
 
 function base64url(buf: Buffer): string {
@@ -230,10 +245,10 @@ export class McpOAuthClient {
     // SSRF guard (codex W9 fold): the token/registration endpoints come from
     // attacker-influenced metadata — never POST a code/secret to an internal
     // host, and never follow a redirect that could bounce it there.
-    await assertPublicHttpsUrl(url);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
+      await assertPublicHttpsUrl(url);
       const res = await this.fetchImpl(url, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
@@ -265,6 +280,8 @@ export class McpOAuthClient {
         );
       }
       return doc;
+    } catch (err) {
+      throw unreachable(url, err);
     } finally {
       clearTimeout(timer);
     }
@@ -275,10 +292,10 @@ export class McpOAuthClient {
     body: unknown,
     headers: Record<string, string>,
   ): Promise<Record<string, unknown>> {
-    await assertPublicHttpsUrl(url);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
+      await assertPublicHttpsUrl(url);
       const res = await this.fetchImpl(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json', ...headers },
@@ -294,6 +311,8 @@ export class McpOAuthClient {
       } catch {
         return {};
       }
+    } catch (err) {
+      throw unreachable(url, err);
     } finally {
       clearTimeout(timer);
     }

@@ -17,7 +17,7 @@ Response shapes stay; routes that answered only `error` now also carry `code`. N
 `providers.oauth_store_failed` (the provider approved the sign-in, storing the tokens failed; a
 refusal by the provider keeps `providers.oauth_poll_failed`), `teams_uninstall_failed` (the
 connector's answer when removing an agent from a team or chat) and
-`mcp_oauth_registration_failed` (the provider's answer to the client registration).
+`mcp_oauth_registration_failed` (the provider's registration endpoint gave no answer).
 
 Changed statuses:
 
@@ -31,7 +31,7 @@ Changed statuses:
 | Bundle import with a file the profile storage refuses; code and text of the rule | 500 | 400 |
 | Promotion of a skill with malformed `requiredCapabilities` | 500 | 409 |
 | The connector cannot remove an agent from Teams | 500 | 502 |
-| MCP authorization of a server without OAuth / a refused client registration | 500 | 422 / 502 |
+| MCP authorization of a server without OAuth / with an unreachable registration endpoint | 500 | 422 / 502 |
 
 Unchanged: typed errors with their own code, provider and connection answers, and what the
 operator's own plugin draft reports when it is built or started (without the server path). The

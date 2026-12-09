@@ -2813,7 +2813,7 @@ export function createAgentBuilderRouter(
           res.status(422).json({ error: 'mcp_oauth_discovery_failed', code: err.code, message: err.message });
           return;
         }
-        // the provider's answer to the client registration
+        // the provider's registration endpoint gave no answer
         if (err instanceof McpOAuthError) {
           res.status(502).json({ code: 'mcp_oauth_registration_failed', error: 'mcp_oauth_registration_failed', message: redactSecrets(err.message) });
           return;

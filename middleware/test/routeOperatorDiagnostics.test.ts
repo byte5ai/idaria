@@ -14,7 +14,7 @@ import { createBuilderRouter } from '../src/routes/builder.js';
 import { CHANGE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
 import { createSkillPromotionRouter } from '../src/routes/skillPromotion.js';
 import { McpAuthDiscoveryError } from '../src/services/mcpAuthDiscovery.js';
-import { McpOAuthError } from '../src/services/mcpOAuthClient.js';
+import { McpOAuthClient, McpOAuthError } from '../src/services/mcpOAuthClient.js';
 import { SkillManifestError } from '../src/services/skillLifecycle.js';
 
 const ID = '7f1b8a52-0000-4000-8000-00000000a11c';
@@ -89,9 +89,16 @@ void describe('MCP OAuth', () => {
     assert.deepEqual([status, JSON.parse(text)], [422, { error: 'mcp_oauth_discovery_failed', code: 'no_oauth_metadata', message: 'server does not advertise OAuth' }]);
   });
 
-  void it("shows the provider's answer to the client registration", async () => {
-    const { status, text } = await authorize(new McpOAuthError('token_request_failed', 'registration → 400'));
-    assert.deepEqual([status, JSON.parse(text)], [502, { code: 'mcp_oauth_registration_failed', error: 'mcp_oauth_registration_failed', message: 'registration → 400' }]);
+  void it('names a registration endpoint that cannot be reached', async () => {
+    const client = new McpOAuthClient({ fetchImpl: () => Promise.reject(new TypeError('fetch failed')) } as never);
+    const metadata = { registrationEndpoint: 'https://8.8.8.8/register', grantTypes: [], scopesSupported: [], codeChallengeMethods: [] };
+    const error = await client.registerClient(metadata as never, 'https://idaria.example.test/cb', 'idaria').then(
+      () => assert.fail('must reject'),
+      (err: unknown) => err as Error,
+    );
+    const { status, text } = await authorize(error);
+    const code = 'mcp_oauth_registration_failed';
+    assert.deepEqual([status, JSON.parse(text)], [502, { code, error: code, message: '8.8.8.8 could not be reached' }]);
   });
 
   void it("shows the provider's answer on the callback page", async () => {
