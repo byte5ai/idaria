@@ -1,5 +1,6 @@
 import { admitModelCall, ModelCallRefusedError } from '@idaria/llm-provider';
 import { outsideConductorAction, outsideConductorActionGenerator } from './conductorActionScope.js';
+import { isUnattendedWork } from './unattendedWork.js';
 import { modelCallHaltFor } from '@idaria/usage-telemetry';
 import { replayUserLine } from './recordingTranscript.js';
 
@@ -1535,7 +1536,7 @@ export class CliChatAgent implements ChatAgent {
             ),
             // ADR-0415 — conversation, sender and message of a turn that answers a person.
             ...snapshot(() =>
-              uploadTurnFieldOf(input, turnContextStore.current()?.mcpUnattended === true),
+              uploadTurnFieldOf(input, turnContextStore.current()?.mcpUnattended === true || isUnattendedWork()),
             ),
           },
             { turnId: cliTurnId, toolCall },

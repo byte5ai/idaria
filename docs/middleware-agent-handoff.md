@@ -4042,7 +4042,7 @@ auf `discretion_flow_audit`. `NULL` = Lauf von vor der Migration, alte Regeln (A
 (`eventRouter.ts`, Dep `conversationLabelReaders`). Agent-gestarteter Lauf: Labels des
 Turns (`ephemeralRunService.ts`; ohne Turn-State `unreadable`; Operator-Start über
 `POST /discussions`: leer). Agent-Schritt: Turn im Workflow-Schritt-Scope
-(`runAsWorkflowStep`, `packages/harness-orchestrator/src/discretion/workflowStepTurn.ts`);
+(Boot-Handle `installWorkflowStepTurns`, ADR 0442, `packages/harness-orchestrator/src/discretion/workflowStepTurn.ts`);
 der Turn startet mit den Labels des Laufs und exportiert am Ende, was er gelesen hat
 (fehlt der Export: `unreadable`). Nur der vom Schritt gestartete Turn (ohne `origin`, ohne
 Trigger-Seed) überspringt die People-Prüfung am Antwortende (`claimWorkflowStepTurn`). Aktions-Schritt: Quell-Label des gelesenen Systems.
@@ -9907,26 +9907,29 @@ Felds in beiden Re-Scopes.
 
 ### `query_graph`: Antwortform und deklarierte PII (#2579)
 
-Die Kernel-Kopie von `query_graph` (`harness-verifier/src/graphLookupTool.ts`)
-antwortet wie die Kopie in `idaria-integration-odoo` 0.9.0: Datensätze von
+Die frühere Kernel-Kopie von `query_graph` (`harness-verifier/src/graphLookupTool.ts`,
+seit #2545 entfernt, siehe unten) antwortete wie die Kopie in `idaria-integration-odoo` 0.9.0: Datensätze von
 `res.partner` und `hr.employee` stehen unter `people`, alle anderen unter
 `entities`; die synchronisierten Felder sind Spalten der Zeile (`email`,
-`workPhone`, `managerName` …), kein verschachteltes `extras`. Das Tool deklariert
+`workPhone`, `managerName` …), kein verschachteltes `extras`. Das Tool deklarierte
 `piiFields` (`GRAPH_LOOKUP_PII_FIELDS`: Name, E-Mail, Telefon und USt-ID einer
 Person, `managerName` einer Abteilung). Der Privacy Shield v4 wendet eine
 Deklaration nur auf Spalten des einen Datensatz-Arrays an
 (`v4/declaredPii.ts`); unter `extras.*` griff sie nie. Journal-, Konto- und
 Abteilungsnamen berührt die Deklaration nicht (Klassifikator und Operator-Einträge
-entscheiden wie bisher). Nutzer der Kernel-Kopie sind nur noch Installationen mit
-integration-odoo ≤ 0.8.x (über `@idaria/verifier` vom Host). Der CRM-Scope hat keinen
-Graph-Lookup (ADR 0421 §6). Beide Kopien dürfen bis zum Entfernen des
-Kernel-Exports (#2545) nicht auseinanderlaufen.
+entscheiden wie bisher). Der CRM-Scope hat keinen Graph-Lookup (ADR 0421 §6).
+
+**Seit #2545 gibt es die Kernel-Kopie nicht mehr.** `@idaria/verifier` exportiert
+`createGraphLookupTool` nicht mehr; `query_graph` lebt nur noch in
+`idaria-integration-odoo` (`src/graphLookupTool.ts`, ab 0.9.0). integration-odoo
+≤ 0.8.x, das die Fabrik vom Host auflöste, läuft auf diesem Kernel nicht mehr und
+muss vorher auf ≥ 0.9.0 aktualisiert werden.
 
 ### Graph-Tools: exakte ID-Abfrage auch für Agenten
 
 Seit plugin-api 1.21.0 kann `findEntities` einen Datensatz über `id` exakt
 adressieren (§7), der Verifier nutzt das. Die Agenten-Tools tun es noch nicht:
-`query_graph` (`createGraphLookupTool`, `harness-verifier/src/graphLookupTool.ts`)
+`query_graph` (`createGraphLookupTool` in `idaria-integration-odoo`, `src/graphLookupTool.ts`)
 und `find_entity` in `query_knowledge_graph` kennen nur `name_contains`. Ein
 Sub-Agent, der nach „Partner 42“ fragt, bekommt so auch 142, 420 oder
 „Halle 42“. Offen: einen optionalen `id`-Input an beide Tools, Beschreibung und

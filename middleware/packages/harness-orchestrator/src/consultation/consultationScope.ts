@@ -11,11 +11,12 @@
  *  - `memoryAccess: 'discreet'`: recall and the knowledge graph only, and only
  *    when B runs `members` context memory with A's audience; `'none'`: none.
  *
- * A process-wide store (like `runAsEngineTurn`): this package can be loaded
- * twice, and a scope entered through one copy must be visible to the other.
+ * A module-private store (like `runAsEngineTurn`, #2662): the kernel loads
+ * this package once; a second copy sees no consultation run (fail closed).
  */
 
-import { processWideStore } from '../facilitatorAgent.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import type { LabelSet, Readers } from '../discretion/labels.js';
 
 export type ConsultationMemoryAccess = 'none' | 'discreet';
@@ -81,7 +82,8 @@ export interface ConsultationRunResult {
   expired?: boolean;
 }
 
-const consultationRuns = processWideStore<ConsultationRunScope>('idaria.consultation.run');
+/** #2662 — module-private: only the consultation broker enters it. */
+const consultationRuns = new AsyncLocalStorage<ConsultationRunScope>();
 
 /** Kernel-only: the consultation broker is the single caller. */
 export function runAsConsultation<T>(scope: ConsultationRunScope, fn: () => T): T {

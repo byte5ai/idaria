@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import type { ChatTurnInput } from '@idaria/channel-sdk';
-import { turnContext } from '@idaria/orchestrator';
+import { isUnattendedWork, turnContext } from '@idaria/orchestrator';
 
 import { RealStepEffects } from '../src/conductor/realStepEffects.js';
 
@@ -12,7 +12,7 @@ import { RealStepEffects } from '../src/conductor/realStepEffects.js';
 // OAuth flow or parking a question. The open scope is kept and only gains the flag.
 
 function harness() {
-  const seen: Array<{ input: ChatTurnInput; unattended: boolean | undefined; mcpUserKey: string | undefined }> = [];
+  const seen: Array<{ input: ChatTurnInput; unattended: boolean | undefined; kernel: boolean; mcpUserKey: string | undefined }> = [];
   const effects = new RealStepEffects({
     getRegistry: () =>
       ({
@@ -22,7 +22,7 @@ function harness() {
               agent: {
                 chat: async (input: ChatTurnInput) => {
                   const scope = turnContext.current();
-                  seen.push({ input, unattended: scope?.mcpUnattended, mcpUserKey: scope?.mcpUserKey });
+                  seen.push({ input, unattended: scope?.mcpUnattended, kernel: isUnattendedWork(), mcpUserKey: scope?.mcpUserKey });
                   return { text: 'done' };
                 },
               },
@@ -43,6 +43,7 @@ describe('RealStepEffects — agent steps run unattended (#2564)', () => {
       await effects.runAgentStep(step, {}, { runId: 'run-1', triggerKind });
       assert.equal(seen.length, 1);
       assert.equal(seen[0]?.unattended, true);
+      assert.equal(seen[0]?.kernel, true, 'unattended work on the kernel record (#2603)');
     });
   }
 
@@ -51,6 +52,7 @@ describe('RealStepEffects — agent steps run unattended (#2564)', () => {
     await turnContext.run({ turnId: 't-1', turnDate: '2026-12-08', mcpUserKey: 'user:lena' }, async () => {
       await effects.runAgentStep(step, {}, { runId: 'run-2', triggerKind: 'channel' });
       assert.equal(turnContext.current()?.mcpUnattended, undefined, 'the caller scope is not changed');
+      assert.equal(isUnattendedWork(), false, 'nor is the caller unattended work');
     });
     assert.equal(seen[0]?.unattended, true);
     assert.equal(seen[0]?.mcpUserKey, 'user:lena');

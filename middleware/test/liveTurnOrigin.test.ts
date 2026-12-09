@@ -22,7 +22,7 @@ import {
   type OrchestratorRegistry,
 } from '@idaria/orchestrator';
 
-import { withAgentTurnExecution } from '../packages/harness-orchestrator/src/agentTurnExecution.js';
+import { withAgentTurnExecution } from '@idaria/orchestrator/dist/agentTurnExecution.js';
 import {
   currentLiveTurnId,
   liveTurnStartOf,
@@ -30,7 +30,7 @@ import {
   runWithLiveTurnOrigin,
   type LiveTurn,
   type LiveTurnOrigin,
-} from '../packages/harness-orchestrator/src/liveTurns.js';
+} from '@idaria/orchestrator/dist/liveTurns.js';
 import { DISCUSSION_AUTHORIZATION } from '../src/conductor/discussionService.js';
 import { RealStepEffects } from '../src/conductor/realStepEffects.js';
 import {

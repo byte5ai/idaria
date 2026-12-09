@@ -13,6 +13,7 @@ import { renderTableText, type ChatTurnInput, type SemanticAnswer } from '@idari
 
 import {
   answerWithheldText,
+  isUnattendedWork,
   readersOf,
   seededDiscretionFor,
   unionLabels,
@@ -180,6 +181,24 @@ describe('#2082 trigger turn', () => {
     assert.equal(out.delivered, false);
     assert.equal(out.error, undefined);
     assert.equal(sent.length, before);
+  });
+
+  it('a firing turn is unattended work on the kernel record (#2603)', async () => {
+    let unattended: boolean | undefined;
+    const exec = createKernelExecutors({
+      store,
+      dataActions: createDataActionRunner(() => new Map()),
+      gate,
+      agentChat: () => ({
+        chat: async () => {
+          unattended = isUnattendedWork();
+          return { text: NOTHING_TO_SAY };
+        },
+      }),
+    });
+    await exec.turn(trigger(), 'go', status);
+    assert.equal(unattended, true);
+    assert.equal(isUnattendedWork(), false);
   });
 
   it('a throwing turn is a failure that still reports what it spent', async () => {

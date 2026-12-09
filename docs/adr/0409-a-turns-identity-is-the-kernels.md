@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted; superseded in part by [ADR-0442](0442-kernel-turn-state-is-module-private-and-unattended-work-is-the-kernels-mark.md) (rule 3, facade path: `turnContext@1.isUnattended()` no longer reads the scope)
 
 - **Date:** 2026-12-07
 - **Deciders:** Owner (byte5), kernel maintainers

@@ -17,8 +17,10 @@ import {
   openAgentTurn,
   outsideAgentTurn,
   runAsPluginInvokedHandler,
+  runAsUnattendedWork,
   runForNoAgent,
   turnContext,
+  turnIdentityOf,
   type AgentTurnGrants,
   type AgentTurnIdentity,
   type TurnContextValue,
@@ -197,13 +199,29 @@ describe('ADR-0427 · isUnattended comes from the kernel’s identity', () => {
     );
   });
 
-  it('an attended turn is attended; a scope may add the mark (ADR-0206), never remove it', async () => {
+  it('an attended turn is attended; the turn scope does not decide the mark (#2603)', async () => {
     await inTurn(async () => {
       assert.equal(facade.isUnattended(), false);
       await turnContext.run({ ...FORGED, mcpUnattended: true } as TurnContextValue, async () =>
-        assert.equal(facade.isUnattended(), true),
+        assert.equal(facade.isUnattended(), false),
       );
     });
+  });
+
+  it('unattended work a kernel entry point runs is unattended, inside and outside a turn (#2603)', async () => {
+    await runAsUnattendedWork(async () => {
+      assert.equal(facade.isUnattended(), true);
+      await inTurn(async () => {
+        assert.equal(facade.isUnattended(), true);
+        await inForgedScope(async () => assert.equal(facade.isUnattended(), true));
+      });
+    });
+  });
+
+  it('a turn the kernel opens inside unattended work records the mark (#2603)', () => {
+    const identity = runAsUnattendedWork(() => turnIdentityOf('clara', undefined, 'u-anna'));
+    assert.equal(identity.mcpUnattended, true);
+    assert.equal(turnIdentityOf('clara', undefined, 'u-anna').mcpUnattended, undefined);
   });
 
   it('is false outside a turn, where there is no turn id either', () => {

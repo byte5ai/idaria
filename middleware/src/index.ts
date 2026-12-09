@@ -122,6 +122,7 @@ import {
 import { createBotPresenceStore } from './conductor/botPresenceStore.js';
 import { defaultChannelBotKeyFrom } from './conductor/channelBotOwnership.js';
 import { createChatPeerAgentsProvider, createPeerGate } from './conductor/peerPolicy.js';
+import { installConductorActionScope, installWorkflowStepTurns } from './conductor/actionScope.js';
 import { wireConductor, AwaitNotFoundError, AwaitNotPendingError, AwaitResponderNotHolderError, ConductorRoleStore, ConductorEphemeralAttachmentsStore, ambientTurnFrom, createDiscussionsCapability, bindEphemeralRunsToCaller } from './conductor/index.js';
 import { agentGrantedSystems } from './conductor/runDiscretion.js';
 import { createMissReportRoutes } from './privacy/missReportRoutes.js';
@@ -890,6 +891,14 @@ import type {
  * web-ui's catalogue; a missing entry here only costs a fallback to
  * English, never a failure.
  */
+// #2663 — the one handle that opens Conductor action scopes, taken when the
+// kernel module loads, before any uploaded plugin is loaded (`main()`). Only
+// the run executor gets it (`wireConductor`); a later install anywhere in the
+// process throws, so an earlier one fails the boot loudly.
+const conductorActions = installConductorActionScope();
+// ADR 0438 / ADR 0442 — the same for the workflow-step turn scope of agent steps.
+const workflowStepTurns = installWorkflowStepTurns();
+
 const WEB_UI_LOCALES = ['en', 'de'] as const;
 /** How often the model gateway re-reads the kill switches (spec 2042 §5.10). */
 const MODEL_CALL_HALT_REFRESH_MS = 10_000;
@@ -7220,6 +7229,8 @@ async function main(): Promise<void> {
     };
     const conductorWiring = await wireConductor({
       pool: graphPool,
+      conductorActions,
+      workflowStepTurns,
       mutualGrant: discussionMutualGrant,
       // ADR 0438 — a run carries a discretion label set; its steps are
       // checked against it. The agent egress check runs in the phase the

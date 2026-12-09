@@ -16,6 +16,7 @@ import {
 import { actionEgressTarget, isChannelTriggered, RealStepEffects } from '../src/conductor/realStepEffects.js';
 import { holdsUnreadable, RunDiscretion, RunDiscretionRefusedError } from '../src/conductor/runDiscretion.js';
 import type { StepMeta } from '../src/conductor/stepEffects.js';
+import { conductorActions, workflowStepTurns } from './_helpers/conductorActions.js';
 
 // ADR 0438 — the step effects of a labelled run: the agent egress before the
 // turn, the turn's labels handed back, the people check of a `say`, and the
@@ -86,6 +87,8 @@ function harness(opts: {
   readers?: Readers;
   effects?: Record<string, 'read' | 'write' | 'none' | 'unknown'>;
   declaringPlugin?: string;
+  /** ADR 0442 — run the executor without the workflow-step handle. */
+  withoutHandle?: boolean;
 }) {
   const seen: Seen = { ran: [], scopeLabels: [] };
   const posts: Array<{ text: string; conversationId: string }> = [];
@@ -100,6 +103,8 @@ function harness(opts: {
   const effects = new RealStepEffects({
     getRegistry: () => registry(seen, opts.handBack),
     discretion,
+    conductorActions,
+    ...(opts.withoutHandle ? {} : { workflowStepTurns }),
     conversationLabelReaders: async () => opts.readers ?? readersOf([ANNA]),
     say: {
       say: async (input: { text: string; conversationId: string }) => {
@@ -173,6 +178,18 @@ describe('agent step — the agent egress (ADR 0438 §3)', () => {
     assert.ok(h.logs.some((l) => l.includes('handed back no labels')));
   });
 
+  it('without the boot handle a labelled step fails before its turn runs (ADR 0442)', async () => {
+    const h = harness({ mode: 'enforce', granted: ['odoo'], handBack: SOURCE_ODOO, withoutHandle: true });
+    await assert.rejects(h.effects.runAgentStep(agentStep(), {}, cronMeta(SOURCE_ODOO)), /workflow-step scope is not wired/);
+    assert.deepEqual(h.seen.ran, []);
+  });
+
+  it('without the boot handle an unlabelled run still runs its step', async () => {
+    const h = harness({ withoutHandle: true });
+    await h.effects.runAgentStep(agentStep(), {}, cronMeta());
+    assert.deepEqual(h.seen.ran, ['belegbert']);
+  });
+
   it('a run without a label record runs as before: no scope, no check, no labels', async () => {
     const h = harness({ mode: 'enforce' });
     const exec = await h.effects.runAgentStep(agentStep(), {}, cronMeta());
@@ -220,6 +237,7 @@ describe('agent step with say — the people egress (ADR 0438 §5)', () => {
     const h = harness({ handBack: { labels: [] } });
     const effects = new RealStepEffects({
       getRegistry: () => registry(h.seen, { labels: [] }),
+      workflowStepTurns,
       say: { say: async () => { h.posts.push({ text: 'x', conversationId: 'x' }); return { said: true as const }; }, startTyping: () => () => undefined } as never,
       // No discretion, no conversationLabelReaders wired.
     });
@@ -232,6 +250,7 @@ describe('agent step with say — the people egress (ADR 0438 §5)', () => {
     const h = harness({ handBack: { labels: [] } });
     const effects = new RealStepEffects({
       getRegistry: () => registry(h.seen, { labels: [] }),
+      workflowStepTurns,
       conversationLabelReaders: async () => { throw new Error('roster down'); },
       say: { say: async () => { h.posts.push({ text: 'x', conversationId: 'x' }); return { said: true as const }; }, startTyping: () => () => undefined } as never,
     });
