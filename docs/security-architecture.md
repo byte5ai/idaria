@@ -1228,8 +1228,16 @@ in `pluginServiceGrants.ts`; `services.provide` refuses them for other plugins
 also while the name is free). "Bundled" is where the kernel found the package
 (the package store of its own image, set in the catalogue wiring of
 `src/index.ts`), never something a manifest says; a package that takes a
-bundled id reads as installed (#789, #794). The other published services are
-being reviewed against the same rule; that lands separately.
+bundled id reads as installed (#789, #794). Since #2705 (ADR-0444) the same
+set holds the kernel stores and registries that have no plugin contract: the
+agent store (`configStore`), the agent identity and Teams stores and loaders,
+installed plugins' config, the delegated Teams sign-in, field rights,
+attachment and delivery bindings, the conductor event router, the turn hook
+and event catalog registries, the LLM provider catalog and the user name
+roster. One entry there closes `get`, `replace` and `provide` together. A new
+kernel service without a plugin contract joins the set before the kernel
+registers it; a service plugins need gets a contract and a facade
+(ADR-0408). Further kernel services are reviewed against this rule in #2707.
 
 **Kernel tool names are the kernel's (#2511).** The rules above recognise a
 kernel tool by its name (`KERNEL_NATIVE_TOOL_NAMES` are never run here, the

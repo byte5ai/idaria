@@ -1089,7 +1089,12 @@ der Turn für `turnContext@1` (`turnId()`, `toolCall()`) keine ID. Plugins lesen
 ohne Agenten-Turn.
 
 **Nur gebündelte Module** lösen `nativeToolRegistry` und `orchestratorRegistry` auf, ersetzen
-oder veröffentlichen sie (`BUNDLED_ONLY_SERVICE_NAMES` in `pluginServiceGrants.ts`).
+oder veröffentlichen sie (`BUNDLED_ONLY_SERVICE_NAMES` in `pluginServiceGrants.ts`). Seit #2705 (ADR 0444)
+gilt das auch für die Kernel-Stores und -Registries ohne Plugin-Vertrag: `configStore`, die
+Agenten- und Teams-Stores, `teamsDelegatedTokenStore`, `audienceGrants`, `attachmentBindings`,
+`conductorChannelBindings`, `conductorEventRouter`, `turnHookRegistry`, `eventCatalogRegistry`,
+`llmProviderCatalog` und `humanNames` (vollständige Liste im Set). Ein neuer Kernel-Dienst ohne
+Plugin-Vertrag gehört in dieses Set, bevor er per `serviceRegistry.provide` erscheint.
 
 **Kernel-Tool-Namen sind reserviert (#2511).** Die Regel oben fragt Kernel-Tools nach ihrem
 Namen; der Kernel registriert seine eigenen Tools aber erst beim ersten Agenten-Build und

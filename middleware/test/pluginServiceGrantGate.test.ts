@@ -63,6 +63,7 @@ function pluginOf(
   requires: string[],
   provides: string[] = [],
   permissions: Record<string, unknown> = {},
+  optionalRequires: string[] = [],
 ): Plugin {
   const manifest = {
     schema_version: '1',
@@ -74,6 +75,7 @@ function pluginOf(
       domain: 'test.gate',
     },
     requires,
+    ...(optionalRequires.length > 0 ? { optional_requires: optionalRequires } : {}),
     provides,
     permissions,
   };
@@ -915,7 +917,32 @@ describe('services.get — ADR-0044 bounded graph services', () => {
 });
 
 describe('ADR-0393: services the kernel decides by are a bundled module\'s only', () => {
-  const NAMES = ['nativeToolRegistry', 'orchestratorRegistry'];
+  // #2705 — the kernel stores and registries no uploaded plugin may read,
+  // wrap or claim. Listed here, not read from the set, so dropping one of
+  // these names from the set fails this test (`consultation` and
+  // `discretion` are pinned by their own tests).
+  const NAMES = [
+    'nativeToolRegistry',
+    'orchestratorRegistry',
+    'configStore',
+    'agentIdentityStore',
+    'agentTeamsIdentityStore',
+    'agentTeamsInstallStore',
+    'teamsDelegatedTokenStore',
+    'teamsDelegatedSignInService',
+    'teamsProvisioningJobRunner',
+    'teamsProvisioningEventStore',
+    'teamsAppPackageAssetLoader',
+    'installedPluginConfigReader',
+    'audienceGrants',
+    'attachmentBindings',
+    'conductorChannelBindings',
+    'conductorEventRouter',
+    'turnHookRegistry',
+    'eventCatalogRegistry',
+    'llmProviderCatalog',
+    'humanNames',
+  ];
   const impl = { kernel: true };
   const declaringEverything = (id: string): Plugin =>
     pluginOf(
@@ -978,6 +1005,33 @@ describe('ADR-0393: services the kernel decides by are a bundled module\'s only'
     bundled.ctx.services.provide('orchestratorRegistry', registry);
     assert.equal(bundled.registry.get('orchestratorRegistry'), registry);
     assert.equal(bundled.ctx.services.get('orchestratorRegistry'), registry);
+  });
+});
+
+describe('#2705: configStore is the kernel\'s agent store, a bundled module\'s only', () => {
+  const store = { listAgents: async () => [], updateAgent: async () => undefined };
+
+  it('an uploaded plugin declaring configStore@1 under optional_requires gets neither the store nor undefined', () => {
+    const upload = makeCtx(
+      '@test/agent-reader',
+      catalogOf(pluginOf('@test/agent-reader', [], [], {}, ['configStore@1'])),
+    );
+    upload.registry.provide('configStore', store, '@idaria/orchestrator');
+    assert.throws(() => upload.ctx.services.getOptional('configStore'), { name: 'ServiceNotDeclaredError' });
+    assert.throws(() => upload.ctx.services.get('configStore'), { name: 'ServiceNotDeclaredError' });
+    assert.equal(upload.registry.get('configStore', KERNEL_SERVICE_CALLER), store, 'the kernel still reads it');
+  });
+
+  it('the bundled orchestrator publishes it and bundled orchestrator-extras reads it through optional_requires', () => {
+    const catalog = catalogWithOrigin('bundled', [
+      pluginOf('@idaria/orchestrator', []),
+      pluginOf('@idaria/orchestrator-extras', [], [], {}, ['configStore@1']),
+    ]);
+    const registry = new ServiceRegistry();
+    const provider = makeCtx('@idaria/orchestrator', catalog, registry);
+    provider.ctx.services.provide('configStore', store);
+    const extras = makeCtx('@idaria/orchestrator-extras', catalog, registry);
+    assert.equal(extras.ctx.services.getOptional('configStore'), store);
   });
 });
 

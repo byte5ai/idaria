@@ -376,16 +376,59 @@ export const KERNEL_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
  *    would see every subject's labels, one that could wrap it would decide
  *    which labels its own files keep.
  *
+ *  - `configStore` (#2705): the agent store, every agent of the instance with
+ *    its prompt, grants, routing and model settings, writes included. The
+ *    kernel's admin routes and boot read it; a plugin that could read it
+ *    would see every agent, one that could write it would change their
+ *    grants. There is no plugin contract for it, so no facade (ADR-0408).
+ *
+ *  - The other kernel stores and registries without a plugin contract
+ *    (#2705, ADR-0444): `agentIdentityStore` (agent identities and composed
+ *    prompts), `agentTeamsIdentityStore`, `agentTeamsInstallStore`,
+ *    `teamsDelegatedTokenStore`, `teamsDelegatedSignInService`,
+ *    `teamsProvisioningJobRunner`, `teamsProvisioningEventStore`,
+ *    `teamsAppPackageAssetLoader` (the Teams operator side),
+ *    `installedPluginConfigReader` (installed plugins' config),
+ *    `audienceGrants` (field rights), `attachmentBindings`,
+ *    `conductorChannelBindings` (delivery targets), `conductorEventRouter`,
+ *    `turnHookRegistry`, `eventCatalogRegistry`, `llmProviderCatalog` and
+ *    `humanNames` (the user name roster). One entry here closes `get`,
+ *    `replace` and `provide` together, also while the name is still free.
+ *
  * Audit 2026-12-07: among the plugin repositories only the bundled
  * `@idaria/orchestrator` consumes `nativeToolRegistry` and `consultation` and
  * publishes `orchestratorRegistry`. Audit 2026-12-08: only it consumes
- * `discretion`.
+ * `discretion`. Audit 2026-12-09: only `@idaria/orchestrator` publishes
+ * `configStore`; no plugin outside this repository declares it, and the
+ * bundled `@idaria/orchestrator-extras` reads it (#2691). The same audit found
+ * no plugin outside this repository that declares one of the other names;
+ * their readers (`@idaria/orchestrator`, `@idaria/orchestrator-extras`,
+ * `@idaria/plugin-plan-runner`) are bundled and keep them through their
+ * manifests or the bundled legacy rows.
  */
 export const BUNDLED_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
   'nativeToolRegistry',
   'orchestratorRegistry',
   'consultation',
   'discretion',
+  'configStore',
+  'agentIdentityStore',
+  'agentTeamsIdentityStore',
+  'agentTeamsInstallStore',
+  'teamsDelegatedTokenStore',
+  'teamsDelegatedSignInService',
+  'teamsProvisioningJobRunner',
+  'teamsProvisioningEventStore',
+  'teamsAppPackageAssetLoader',
+  'installedPluginConfigReader',
+  'audienceGrants',
+  'attachmentBindings',
+  'conductorChannelBindings',
+  'conductorEventRouter',
+  'turnHookRegistry',
+  'eventCatalogRegistry',
+  'llmProviderCatalog',
+  'humanNames',
 ]);
 
 export function isBundledOnlyServiceName(name: string): boolean {
