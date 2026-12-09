@@ -53,7 +53,13 @@ export class ConductorWebhookDispatcher {
   /** Fan an event out to every enabled subscription. Best-effort — a lookup or
    *  per-subscription failure is logged and does not affect the others (the caller
    *  is the run executor's terminal hook; it must never throw). */
-  async deliverEvent(event: ConductorWebhookEvent, payload: JsonObject): Promise<void> {
+  /**
+   * `contextMayLeave` (ADR 0438 §5) — the run's labels passed the integration check
+   * of an outbound delivery. False: every subscription gets the default projection,
+   * without context, whatever its `include_context` says. Absent = true.
+   */
+  async deliverEvent(event: ConductorWebhookEvent, payload: JsonObject, opts: { contextMayLeave?: boolean } = {}): Promise<void> {
+    const contextMayLeave = opts.contextMayLeave !== false;
     let subs: ConductorWebhookSubscription[];
     try {
       subs = await this.deps.store.listEnabledForEvent(event);
@@ -66,7 +72,7 @@ export class ConductorWebhookDispatcher {
         const created = await this.deps.store.createDelivery({
           subscriptionId: sub.id,
           event,
-          payload: projectRunEventPayload(payload, { includeContext: sub.includeContext }),
+          payload: projectRunEventPayload(payload, { includeContext: sub.includeContext && contextMayLeave }),
         });
         // Claim the row before attempting inline — closes the race with the retry
         // worker's poll loop, which sees this same row as immediately due (issue #437

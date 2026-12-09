@@ -2553,9 +2553,11 @@ turn on the grant-less legacy bundle any more:
   `ask_<slug>` tool. `LONG_RUNNING_SUBAGENT_TOOLS` is empty by default.
 - Public MCP dispatch checks the bound agent's plugin assignment.
 - Canvas deterministic actions (LLM-free tool runs) only run a native tool the
-  canvas's orchestrator is offered, or the ui-orchestrator's own canvas tool.
-  The kernel's `agentToolInvoker` only runs agent-plugin tools of plugins
-  assigned to the standard orchestrator.
+  canvas's orchestrator is offered, or the ui-orchestrator's own canvas tool,
+  through `ctx.tools.invoke` for the agent of the turn (ADR-0393). The kernel's
+  `agentToolInvoker`, which named no agent, is retired (#2508); its name is
+  reserved (`RETIRED_KERNEL_SERVICE_NAMES`), so no plugin can publish a
+  service that older canvas helpers would still read.
 - `manage_routine create` is refused when a registry exists but the turn's
   orchestrator is unknown (e.g. a subscription-CLI turn), instead of quietly
   running the routine on another orchestrator. An operator Agent named
@@ -9347,7 +9349,7 @@ A `workflow` trigger lets the end of one run start another workflow
   `triggerSource`, or a `'workflow'` run whose caller passes no origin, refuses every agent step,
   and the router starts no follow-up from an unreadable record. `triggerSource` is written by the
   kernel only; no payload reaches it.
-- **Discretion: only ids, status and short scalars cross (ADR-0019).** A run carries no label set,
+- **Discretion: only ids, status and short scalars cross (ADR-0019).** Since ADR-0438 a run carries a label set and a follow-up inherits it (§10zk); the rest of this bullet holds for runs started before it. A run carried no label set,
   so the follow-up's initial context is exactly `{ sourceRun, input? }`: run id, slug, outcome,
   error code and category, end time. The source's context and its error message never cross.
   `pass` maps at most 10 fields (keys are plain names, never `__proto__` or dotted); a value must
@@ -9544,6 +9546,70 @@ installed any more (ADR-0425). The rules that keep that text from becoming code:
    reached. Free text that names the person in other people's rows stays
    (`plugin_free_text_not_searched`), and a running plugin can write the person back from process
    memory. The starter documents a contract test with `parseSqlTablesDeclaration`.
+
+## 10zk. A conductor run carries a discretion label set (ADR-0438, 2026-12-09)
+
+A workflow run holds one label set (ADR-0019 labels), stored in `conductor_runs.discretion_labels`;
+each step's contribution is stored on its step row (`conductor_run_steps.discretion_labels`,
+conductor migration 0021). The set only grows: `growRunLabels` (`src/conductor/runDiscretion.ts`)
+unions what a step added into the run's set, and `recordStepAndAdvance` writes step and run in one
+transaction, so the labels survive a restart with the checkpoint (ADR-0128). A run without the
+column value (`NULL`, started before the migration) keeps the rules of ADR-0435.
+
+- **Where labels come from.** A channel-triggered run starts with the context label of its
+  conversation and that room's readers (`eventRouter.ts`, `channelEventLabels`; no conversation id
+  gives an unreadable label). A run an agent starts begins with what the agent's turn holds
+  (`ephemeralRunService.ts`; without a turn state, the unreadable label). An operator's
+  start (`POST /discussions`) begins with an empty set, like a start payload. A start payload and a human step's answer add no label. An agent
+  step runs its turn inside a workflow-step scope (`runAsWorkflowStep`,
+  `@idaria/orchestrator`): the turn starts with the run's labels and exports what it read at its
+  end; no export reads as unreadable. An action step adds the source label of the system it
+  read (`actionResultLabels`, restricted when the integration declares `restricted`).
+- **Agent egress before an agent step.** `RunDiscretion.checkAgentStep` checks the run's source
+  and classification labels with the flow rule (ADR-0019, egress `agent`) against the systems the
+  agent holds (enabled plugins, base modules, `mcp:<serverId>` for each MCP server it holds a tool
+  grant on); an unreadable label refuses. The phase is the switch `CONDUCTOR_AGENT_EGRESS_MODE` (any value other than `audit` or
+  `enforce` stops the kernel at start): `audit` (default) records the
+  decision with the marker `mode:audit_only` and runs the step; `enforce` refuses it with
+  `discretion_refused`. Inside the turn the step started (no channel origin), the agent's
+  own answer guards stay off; the run's egresses are checked where they leave the run. Another
+  turn of the same agent that runs in the step's context keeps its guards. A preview performs no
+  egress and records no decision.
+- **People egress (`say`).** Before a step posts into a conversation, the run's labels are checked
+  against that conversation's readers, their field rights (`fieldClassesOfReaders`) and the access
+  scopes they hold (ADR-0424). A refusal posts nothing in an unattended run: the step records
+  `discretion_refused` and the run's end opens an incident (ADR-0419). In a channel-triggered run
+  the conversation gets the neutral withheld text instead of the answer.
+- **Integration egress (action steps, webhooks).** Before an action step writes, the run's labels
+  are checked against the target system (`checkIntegration`): a plugin by its declaration, an MCP
+  server and `webhook.post` as undeclared systems. A read checks only access-scope labels. A
+  refusal is `discretion_refused` and takes the step's fallback like any action failure. A webhook
+  subscription receives the run's context only when that check passes for a labelled run.
+- **Human steps.** The await message renders the run's context only for holders the labels allow;
+  otherwise it is a fixed text without the step id or any template token
+  (`WITHHELD_AWAIT_MESSAGE`), which a later read never renders. Holders that are not all
+  canonical user ids count as unknown readers (fail closed).
+- **Follow-up runs (ADR-0435).** A `pass` path may now point at an agent step's result. The
+  follow-up inherits the source run's labels, and only when at least one `pass` value resolved;
+  otherwise it starts with an empty set. The shape bounds of `pass` stay (10 scalars, at most
+  1,000 characters); the transcript stays refused.
+- **Audit and purge.** Every refusal and every audit-only decision is written to
+  `discretion_flow_audit` with `run_id` and `step_id`, naming label ids and reasons, never content.
+  The user purge (ADR-0186/0426) removes the user's id from the readers of every stored run and
+  step label set, turns the user's own context label (`owner:<id>`) into the unreadable label,
+  and removes that id from refusals recorded on steps (`ConductorRunStore.removeLabelReader`);
+  it reports the row count. A step's write grows the stored set under a row lock, so a purge
+  during a run is not undone by the run's next step. The purge first records the SHA-256 of the
+  id for 30 days (`conductor_label_reader_purges`); a step that read the person before the
+  purge filters them out of what it adds. Only a write already in flight at that moment can
+  slip past.
+- **Fail closed.** Missing dependencies (no discretion port, no grant lookup, no field-right
+  sources) refuse instead of allowing; a stored set that does not parse, or one above 256 labels,
+  reads as unreadable.
+- **Residual risk.** `runAsWorkflowStep` is exported by the kernel package `@idaria/orchestrator`;
+  in-process code that imports it could mark a turn as a workflow step (plugins run in the
+  kernel's process, ADR-0411). Until the switch is set to `enforce`, an agent step runs even when its run
+  holds labels the agent may not receive; the audit trail records each such case.
 
 ## 11. Reviewer checklist
 

@@ -479,6 +479,11 @@ export const ConfigSchema = z.object({
   CONDUCTOR_EPHEMERAL_MAX_CREATES_PER_HOUR: z.coerce.number().int().positive().default(10),
   CONDUCTOR_EPHEMERAL_REAPER_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
 
+  // ADR 0438 — the check of a run's labels before an agent step. `audit`
+  // records what it would refuse and lets the step run; `enforce` refuses.
+  // Starts in `audit` for one release, then switches to `enforce`.
+  CONDUCTOR_AGENT_EGRESS_MODE: z.enum(['audit', 'enforce']).default('audit'),
+
   // #757 — bounded retention for persisted per-turn privacy receipts
   // (`turn_receipts`). The payload is PII-free (counts only) but turn_id +
   // scope are personal-data linkage, so rows are reaped after this many days.

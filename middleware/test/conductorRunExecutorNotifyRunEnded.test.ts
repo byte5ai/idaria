@@ -27,6 +27,7 @@ interface Harness {
 function makeHarness(opts: { fallbackTransitionId?: string | null } = {}): Harness {
   const notified: ConductorRun[] = [];
   let run: ConductorRun & { status: RunStatus } = {
+    discretionLabels: null,
     id: 'run1',
     workflowVersionId: 'v1',
     status: 'waiting',
@@ -100,7 +101,7 @@ describe('ConductorRunExecutor — notifyRunEnded (issue #437)', () => {
   it('a notifyRunEnded that throws is caught and logged, never propagated to the caller', async () => {
     const logs: string[] = [];
     let run: ConductorRun & { status: RunStatus } = {
-      id: 'run1', workflowVersionId: 'v1', status: 'waiting', currentStepId: 'h1', context: {},
+      discretionLabels: null, id: 'run1', workflowVersionId: 'v1', status: 'waiting', currentStepId: 'h1', context: {},
       triggerKind: 'manual', triggerSource: null, startedAt: new Date(0), endedAt: null,
       cancelRequestedBy: null, cancelRequestedAt: null, errorCode: null, errorMessage: null,
     };

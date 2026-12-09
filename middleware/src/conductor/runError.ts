@@ -68,7 +68,10 @@ export type ConductorRunErrorCode =
   /** The ending run is already the last follow-up the depth bound allows. */
   | 'trigger_chain_too_deep'
   /** The (source, target) pair already started its maximum in the rolling window. */
-  | 'trigger_rate_limited';
+  | 'trigger_rate_limited'
+  /** ADR 0438 — the run's discretion labels may not flow where the step sends them
+   *  (an agent, an integration, the people of a conversation). Label ids only in the detail. */
+  | 'discretion_refused';
 
 /**
  * The vocabulary as a value, written as an exhaustive record so adding a member
@@ -106,6 +109,8 @@ const RUN_ERROR_CODES: Record<ConductorRunErrorCode, true> = {
   trigger_cycle: true,
   trigger_chain_too_deep: true,
   trigger_rate_limited: true,
+  // discretion (ADR 0438)
+  discretion_refused: true,
 };
 
 /**
@@ -162,6 +167,7 @@ const RUN_ERROR_CATEGORIES: Record<ConductorRunErrorCode, ConductorRunErrorCateg
   trigger_cycle: 'workflow',
   trigger_chain_too_deep: 'workflow',
   trigger_rate_limited: 'workflow',
+  discretion_refused: 'refused',
 };
 
 export function runErrorCategory(code: ConductorRunErrorCode): ConductorRunErrorCategory {
@@ -356,6 +362,8 @@ export function actionRunError(err: unknown, kind: ActionKind, detail?: JsonObje
 }
 
 function classifyActionThrow(err: unknown, kind: ActionKind, detail?: JsonObject): ConductorRunError {
+  const refused = discretionRefusal(err, detail);
+  if (refused) return refused;
   const base = runErrorFromThrow(err, detail);
   // ADR 0417 — a result that fails its declared shape keeps its own code.
   const resultInvalid = err instanceof Error && err.name === 'ActionResultInvalidError';
@@ -420,6 +428,7 @@ const RUN_ERROR_SENTENCES: Record<ConductorRunErrorCode, string> = {
   trigger_cycle: 'The workflow was not started: it is already part of the chain of workflows that led here.',
   trigger_chain_too_deep: 'The workflow was not started: the chain of workflows that led here is already at its maximum depth.',
   trigger_rate_limited: 'The workflow was not started: the workflow before it started it too often in the last hour.',
+  discretion_refused: 'The step was refused: what the run holds may not go where this step sends it.',
 };
 
 export function runErrorSentence(code: ConductorRunErrorCode): string {
@@ -436,6 +445,8 @@ export function runErrorSentence(code: ConductorRunErrorCode): string {
  * through an `instanceof` check). The stack is deliberately never read.
  */
 export function runErrorFromThrow(err: unknown, detail?: JsonObject): ConductorRunError {
+  const refused = discretionRefusal(err, detail);
+  if (refused) return refused;
   const timedOut = err instanceof Error && err.name === 'StepTimeoutError';
   // ADR-0404 — a failed agent turn arrives as a `ChatTurnError` whose message
   // is a fixed sentence. This record is the operator's, so it keeps the
@@ -451,4 +462,23 @@ export function runErrorFromThrow(err: unknown, detail?: JsonObject): ConductorR
   }
   const raw = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
   return runError(timedOut ? 'step_timeout' : 'effect_threw', raw, detail);
+}
+
+/**
+ * ADR 0438 — a refused flow of the run (`RunDiscretionRefusedError`, told apart
+ * by name like `StepTimeoutError`). Its detail carries the egress, the target
+ * and the label ids with their reasons; never content.
+ */
+function discretionRefusal(err: unknown, detail?: JsonObject): ConductorRunError | null {
+  if (!(err instanceof Error) || err.name !== 'RunDiscretionRefusedError') return null;
+  const typed = err as Error & { egress?: unknown; target?: unknown; violations?: unknown };
+  const violations = Array.isArray(typed.violations)
+    ? typed.violations.filter((v): v is string => typeof v === 'string')
+    : [];
+  return runError('discretion_refused', runErrorSentence('discretion_refused'), {
+    ...(detail ?? {}),
+    ...(typeof typed.egress === 'string' ? { egress: typed.egress } : {}),
+    ...(typeof typed.target === 'string' ? { target: typed.target } : {}),
+    violations,
+  });
 }

@@ -34,6 +34,7 @@ import {
   unsupportedUserLayers,
   type DirectSendsPurge,
   type TurnUploadsPurge,
+  type WorkflowLabelReaderPurge,
   type ResolvedPurgeUser,
   type UserDataCounts,
 } from '../services/memoryPurgeUser.js';
@@ -135,6 +136,9 @@ export interface MemoryPurgeDeps extends PluginDataRouterDeps {
   /** ADR-0415 — the person's uploads and their `turnUploads@1` audit rows go
    *  with a user purge (ADR-0186). */
   turnUploads?: TurnUploadsPurge;
+  /** ADR 0438 — the person leaves the reader lists of stored workflow run labels.
+   *  Late-bound: the conductor is wired after this route. */
+  workflowLabels?: () => WorkflowLabelReaderPurge | undefined;
   /** #1986 (ADR-0187) — generated Office/Diagram files: the user axis
    *  releases the person's, axis `all` every record. */
   generatedObjects?: GeneratedObjectsRegistry;
@@ -455,6 +459,10 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
       ...(processMemory ? { processMemory } : {}),
       ...(deps.directSends ? { directSends: deps.directSends } : {}),
       ...(deps.turnUploads ? { turnUploads: deps.turnUploads } : {}),
+      ...((): { workflowLabels?: WorkflowLabelReaderPurge } => {
+        const workflowLabels = deps.workflowLabels?.();
+        return workflowLabels ? { workflowLabels } : {};
+      })(),
     };
   }
 
@@ -647,6 +655,8 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
         ...(counts.directSends !== undefined ? { directSendCount: counts.directSends } : {}),
         // ADR-0415 — likewise only when counted.
         ...(counts.turnUploads !== undefined ? { turnUploadCount: counts.turnUploads } : {}),
+        // ADR 0438 — likewise only when counted.
+        ...(counts.workflowLabels !== undefined ? { workflowLabelRowCount: counts.workflowLabels } : {}),
         ...(plan.user ? { resolvedUser: plan.user } : {}),
         ...pluginPreviewBody(counts, plan.plugin),
         reseedEntries: plan.reseedEntries,
@@ -809,6 +819,7 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
       workflowMessagesCleared: deleted.workflowMessages ?? 0,
       ...(deleted.directSends !== undefined ? { directSendsDeleted: deleted.directSends } : {}),
       ...(deleted.turnUploads !== undefined ? { turnUploadsDeleted: deleted.turnUploads } : {}),
+      ...(deleted.workflowLabels !== undefined ? { workflowLabelRowsCleared: deleted.workflowLabels } : {}),
       ...pluginDeleteBody(deleted, plan.plugin),
       ...(reseededFiles !== undefined ? { reseededFiles } : {}),
       ...(auditId ? { auditId } : {}),

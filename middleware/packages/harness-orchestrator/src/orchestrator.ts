@@ -333,6 +333,7 @@ import {
 import type { DiscretionPort } from './discretion/port.js';
 import { UNKNOWN_READERS, readersOf, unionLabels, type DiscretionLabel, type LabelSet, type Readers } from './discretion/labels.js';
 import { seededDiscretionFor } from './discretion/seededTurn.js';
+import { claimWorkflowStepTurn, exportWorkflowStepLabels, isWorkflowStepRunOf, workflowStepFor } from './discretion/workflowStepTurn.js';
 import {
   guardIntegrationEgress,
   guardScopeLabelsAtTool,
@@ -12655,7 +12656,10 @@ export class Orchestrator {
     // A consultation run starts with what the consulting turn had read.
     const consultation = currentConsultation();
     const consulted = consultation?.agentSlug === this.agentId ? consultation.initialLabels : undefined;
-    const fromSeed = seed ? unionLabels(seed.labels, consulted ?? []) : consulted;
+    // ADR 0438 — a conductor agent step's turn starts with what its run carries.
+    const stepRun = workflowStepFor(this.agentId)?.labels;
+    const fromRun = stepRun !== undefined ? unionLabels(consulted ?? [], stepRun) : consulted;
+    const fromSeed = seed ? unionLabels(seed.labels, fromRun ?? []) : fromRun;
     // ADR 0424 — a pass after a verification that read scoped data starts
     // with that scope (`ToolReplayLedger.verificationLabels`).
     const verified = boundLedger?.verificationLabels;
@@ -12674,20 +12678,24 @@ export class Orchestrator {
         ),
       );
     });
+    const discretion = createDiscretionTurnState({
+      ...(contextKey !== undefined ? { contextKey } : {}),
+      ...(initial !== undefined ? { initial } : {}),
+      ...(kept !== undefined ? { kept } : {}),
+      resolveReaders,
+      resolveFieldClasses: () => fieldClassesForTurn(audienceFloor, seed),
+      // ADR-0387 item 9 — asked only when something read through the team
+      // is in play, and then once per turn.
+      resolveReachableSystems: once(
+        async (): Promise<ReadonlySet<string>> =>
+          (await this.consultation?.reachableSystemsFor?.(this.agentId)) ?? new Set<string>(),
+      ),
+    });
+    // ADR 0438 — only the turn the step started (no channel origin, no trigger
+    // seed) answers into the run; see `isWorkflowStepRunOf`.
+    if (stepRun !== undefined && !input.origin && !seed) claimWorkflowStepTurn(this.agentId, discretion);
     return {
-      discretion: createDiscretionTurnState({
-        ...(contextKey !== undefined ? { contextKey } : {}),
-        ...(initial !== undefined ? { initial } : {}),
-        ...(kept !== undefined ? { kept } : {}),
-        resolveReaders,
-        resolveFieldClasses: () => fieldClassesForTurn(audienceFloor, seed),
-        // ADR-0387 item 9 — asked only when something read through the team
-        // is in play, and then once per turn.
-        resolveReachableSystems: once(
-          async (): Promise<ReadonlySet<string>> =>
-            (await this.consultation?.reachableSystemsFor?.(this.agentId)) ?? new Set<string>(),
-        ),
-      }),
+      discretion,
       consultation: createConsultationTurnState({
         contributions: this.contributionsOfRequest(boundLedger),
         ...(input.origin ? { origin: input.origin } : {}),
@@ -12719,6 +12727,8 @@ export class Orchestrator {
    * broker, which decides what of it may reach the consulting agent.
    */
   private async exportConsultationResult(): Promise<void> {
+    // ADR 0438 — a conductor agent step hands what its turn keeps to the run.
+    await exportWorkflowStepLabels(this.agentId, turnContext.current()?.discretion);
     const scope = currentConsultation();
     if (!scope || scope.agentSlug !== this.agentId) return;
     const ctx = turnContext.current();
@@ -12744,7 +12754,9 @@ export class Orchestrator {
     locale: string | undefined,
   ): Promise<ChatTurnResult> {
     const state = currentDiscretion();
-    if (!state || isConsultationRunOf(this.agentId)) return result;
+    // ADR 0438 — a conductor agent step answers into its run, which checks
+    // where the answer leaves; its turn is not checked against people here.
+    if (!state || isConsultationRunOf(this.agentId) || isWorkflowStepRunOf(this.agentId, state)) return result;
     const decision = await peopleEgressDecision(state);
     if (decision === undefined) return result;
     const crossContext = state.labels.labels.some((l) => l.kind === 'context' && l.key !== state.contextKey);
@@ -12790,7 +12802,7 @@ export class Orchestrator {
    */
   public async egressRefusesNow(): Promise<boolean> {
     const state = currentDiscretion();
-    if (!state || isConsultationRunOf(this.agentId)) return false;
+    if (!state || isConsultationRunOf(this.agentId) || isWorkflowStepRunOf(this.agentId, state)) return false;
     try {
       const decision = await peopleEgressDecision(state);
       return decision !== undefined && !decision.allowed;
@@ -12814,7 +12826,7 @@ export class Orchestrator {
     locale: string | undefined,
   ): Promise<{ readonly done: Extract<ChatStreamEvent, { type: 'done' }>; readonly withheld: boolean }> {
     const state = currentDiscretion();
-    if (!state || isConsultationRunOf(this.agentId)) return { done, withheld: false };
+    if (!state || isConsultationRunOf(this.agentId) || isWorkflowStepRunOf(this.agentId, state)) return { done, withheld: false };
     const decision = await peopleEgressDecision(state);
     if (decision === undefined || decision.allowed) return { done, withheld: false };
     turnContext.current()?.dataSideChannel?.withhold();
