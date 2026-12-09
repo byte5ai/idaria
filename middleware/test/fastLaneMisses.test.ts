@@ -9,6 +9,7 @@ import type { ChatTriageOutcome } from '../packages/harness-plugin-fast-path/src
 import { wrapChatAgentWithFastPath } from '../packages/harness-orchestrator/src/fastPathAgent.js';
 import {
   FAST_LANE_HANDOFF_MAX_OUTPUT_CHARS,
+  FAST_LANE_HANDOFF_OMITTED_OUTPUT,
   fastLaneCallOf,
   fastLaneCliHint,
   fastLaneToolResultNote,
@@ -114,13 +115,13 @@ describe('fast lane hands its executed call to the agent (#1930, #2300)', () => 
     assert.equal(input.extraSystemHint, undefined);
   });
 
-  it('an over-long output is cut and marked', async () => {
+  it('an over-long output that is not JSON is omitted and marked (#2704, fail closed)', async () => {
     const long = 'x'.repeat(FAST_LANE_HANDOFF_MAX_OUTPUT_CHARS + 10);
     const input = await innerInputFor(
       { kind: 'agent', reason: 'truncated', ms: 1, executed: { ...executed, output: long } },
       false,
     );
-    assert.equal(input.fastLaneCall?.output.length, FAST_LANE_HANDOFF_MAX_OUTPUT_CHARS);
+    assert.equal(input.fastLaneCall?.output, FAST_LANE_HANDOFF_OMITTED_OUTPUT);
     assert.equal(input.fastLaneCall?.truncated, true);
   });
 
