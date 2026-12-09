@@ -21,13 +21,16 @@ import { pluginTablePrefix, type DeclarationIndex } from './pluginDataAttributio
 import { messageOf } from './pluginDataErrors.js';
 import {
   hasLeftoverData,
+  readKernelTables,
   readPluginDataInventory,
   readPluginMemory,
   type InventoryContext,
   type MemoryReading,
   type PluginDataInventory,
 } from './pluginDataInventory.js';
+import { readPluginMemoryTrees } from './pluginDataMemory.js';
 import { buildEvidenceIndex, namesOf } from './pluginDataMigrationScan.js';
+import { countObjectFiles, type KeptDataSummary } from './pluginKeptData.js';
 import { purgePluginData, type ObjectDeleter, type PurgeRequest, type PurgeResult } from './pluginDataPurge.js';
 import { PLUGIN_MIGRATION_STATEMENT_TIMEOUT_MS } from './pluginMigrations.js';
 import type { PluginSqlGrantStore } from './pluginSqlGrantStore.js';
@@ -98,6 +101,13 @@ export interface PluginDataService {
   inventory(pluginId: string, include: readonly string[], opts?: { sqlOnly?: boolean }): Promise<PluginDataInventory>;
   listLeftovers(): Promise<LeftoverListing>;
   purge(req: PurgeRequest): Promise<PurgeResult>;
+  /**
+   * #2650 (ADR 0441) — the memory trees, owned kernel rows and object files
+   * an earlier installation left, for the install question. Existence scan
+   * and estimates only; without a memory store there is no memory, without a
+   * database no kernel rows. A failed read throws (the caller fails closed).
+   */
+  keptData(pluginId: string): Promise<KeptDataSummary>;
 }
 
 /** Thrown by the read paths when no database is configured. */
@@ -300,6 +310,28 @@ export function createPluginDataService(deps: PluginDataServiceDeps): PluginData
         const rows = await client.query<UnknownNamespace>(NAMESPACE_SQL);
         return { plugins, unknown_namespaces: unknownNamespaces(rows.rows, ctx) };
       });
+    },
+
+    async keptData(pluginId) {
+      const store = deps.memoryStore();
+      const memory = store ? (await readPluginMemoryTrees(store, pluginId)).trees : [];
+      const pool = deps.pool();
+      const sql = pool
+        ? await withReadTransaction(pool, async (client) => {
+            // Exact under the short count timeout, else the planner estimate:
+            // a stale `reltuples` of 0 must not hide rows (ADR 0441 §3).
+            const tables = await readKernelTables(client, pluginId, {
+              exactCounts: true,
+              statementTimeoutMs: PLUGIN_MIGRATION_STATEMENT_TIMEOUT_MS,
+            });
+            return { tables, files: await countObjectFiles(client, tables) };
+          })
+        : { tables: [], files: 0 };
+      return {
+        memory_trees: memory.map((t) => ({ path: t.path, kind: t.kind })),
+        kernel_tables: sql.tables.map((t) => ({ name: t.name, rows: t.rows, estimated: t.estimated })),
+        object_files: sql.files,
+      };
     },
 
     async purge(req) {

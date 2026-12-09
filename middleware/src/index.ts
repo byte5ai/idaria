@@ -8064,6 +8064,9 @@ async function main(): Promise<void> {
     createInstallRouter({
       service: installService,
       oauthBroker,
+      // #2650 (ADR 0441) — a reinstall asks before it adopts kept memory,
+      // owned kernel rows and object files.
+      keptData: (pluginId) => pluginData.keptData(pluginId),
       // #1347 — install/uninstall rows; the uninstall row lists the grants
       // that leave with the plugin.
       ...(adminAudit ? { audit: adminAudit } : {}),
@@ -8903,6 +8906,8 @@ async function main(): Promise<void> {
       catalog: pluginCatalog,
       registry: installedRegistry,
       builtInOptOuts,
+      // #2650 (ADR 0441) — a plugin with kept data is skipped, not adopted.
+      keptData: (pluginId) => pluginData.keptData(pluginId),
       // #2054 — profile apply attaches nothing to any agent (INV-8); the
       // apply dialog offers the capability plugins it installed for a grant.
       ...(liveProfileStorage ? { liveStorage: liveProfileStorage } : {}),

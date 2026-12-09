@@ -16,6 +16,7 @@ import { OAuthBrokerError } from '../plugins/oauth/brokerService.js';
 import { auditActorFromRequest, type AdminAuditLog, type AuditEntryInput } from '../auth/adminAuditLog.js';
 import type { GrantSnapshot } from './runtimeGrants.js';
 import type { InstallChainResolution } from '../plugins/capabilityResolver.js';
+import { hasKeptData, withKeptDataBudget, type KeptDataSummary } from '../platform/pluginKeptData.js';
 
 interface InstallDeps {
   service: InstallService;
@@ -34,6 +35,9 @@ interface InstallDeps {
   enrichMissingCapability?: (
     chain: InstallChainResolution,
   ) => Promise<InstallChainResolution>;
+  /** #2650 (ADR 0441) — what an earlier installation of the id left (memory
+   *  trees, owned kernel rows, object files). Absent: no question asked. */
+  keptData?: (pluginId: string) => Promise<KeptDataSummary>;
 }
 
 /**
@@ -57,6 +61,10 @@ export function createInstallRouter(deps: InstallDeps): Router {
     mountOAuthBroker(router, deps.service, deps.oauthBroker);
   }
 
+  // #2650 (ADR 0441) — kept data a job's operator agreed to adopt, keyed by
+  // job id, for the `plugin.install` audit row. Process-local like the jobs.
+  const adoptions = new Map<string, KeptDataSummary>();
+
   router.post('/plugins/:id', async (req: Request, res: Response) => {
     const rawId = req.params['id'];
     const pluginId = typeof rawId === 'string' ? rawId : '';
@@ -66,12 +74,17 @@ export function createInstallRouter(deps: InstallDeps): Router {
         .json({ code: 'install.invalid_plugin_id', message: 'missing id' });
       return;
     }
+    const body = req.body as { confirm_archetype?: unknown; adopt_kept_data?: unknown } | undefined;
     let job: InstallCreateResponse['job'];
+    let adopted: KeptDataSummary | undefined;
     try {
       // #2088 — the explicit confirmation an archetype plugin needs; any other
       // value than `true` is "not confirmed".
-      const confirmedArchetype =
-        (req.body as { confirm_archetype?: unknown } | undefined)?.confirm_archetype === true;
+      const confirmedArchetype = body?.confirm_archetype === true;
+      deps.service.assertInstallable(pluginId, { confirmedArchetype });
+      const kept = await askAboutKeptData(deps, pluginId, body?.adopt_kept_data === true, res);
+      if (kept === null) return;
+      adopted = kept;
       job = deps.service.create(pluginId, { confirmedArchetype });
     } catch (err) {
       if (
@@ -89,8 +102,9 @@ export function createInstallRouter(deps: InstallDeps): Router {
       handleError(res, err);
       return;
     }
-    const body: InstallCreateResponse = { job };
-    res.status(201).json(body);
+    if (adopted) adoptions.set(job.id, adopted);
+    const created: InstallCreateResponse = { job };
+    res.status(201).json(created);
   });
 
   router.get('/jobs/:id', (req: Request, res: Response) => {
@@ -150,11 +164,18 @@ export function createInstallRouter(deps: InstallDeps): Router {
         jsonFiles,
       );
       if (job.state === 'active' || job.state === 'errored') {
+        // ADR 0441 §5 — the adoption is on record with the operator who did it.
+        const adoptedKept = adoptions.get(job.id);
+        adoptions.delete(job.id);
         await recordAudit(deps, {
           actor: auditActorFromRequest(req),
           action: 'plugin.install',
           target: `plugin:${job.plugin_id}`,
-          after: { version: job.plugin_version, state: job.state },
+          after: {
+            version: job.plugin_version,
+            state: job.state,
+            ...(adoptedKept ? { adopted_kept_data: adoptedKept } : {}),
+          },
         });
       }
       const body: InstallConfigureResponse = {
@@ -176,6 +197,7 @@ export function createInstallRouter(deps: InstallDeps): Router {
         return;
       }
       deps.service.cancel(jobId);
+      adoptions.delete(jobId);
       res.status(204).end();
     });
   });
@@ -210,6 +232,51 @@ export function createInstallRouter(deps: InstallDeps): Router {
   );
 
   return router;
+}
+
+/**
+ * #2650 (ADR 0441) — an earlier installation of `pluginId` left memory trees,
+ * owned kernel rows or object files: the new installation would see them, so
+ * the install answers `409 install.kept_data` with a summary (paths, names and
+ * counts, never contents) unless the operator sends `adopt_kept_data: true`.
+ * The other choice is the plugin-data purge before the install (ADR 0425 D2).
+ * A read that fails or overruns its budget fails closed (`503
+ * install.kept_data_unreadable`).
+ *
+ * Answers the response itself and returns null when it refuses; otherwise the
+ * adopted summary, or undefined when nothing was kept.
+ */
+async function askAboutKeptData(
+  deps: InstallDeps,
+  pluginId: string,
+  adopt: boolean,
+  res: Response,
+): Promise<KeptDataSummary | undefined | null> {
+  if (!deps.keptData) return undefined;
+  let kept: KeptDataSummary;
+  try {
+    kept = await withKeptDataBudget(deps.keptData(pluginId));
+  } catch (err) {
+    console.error(
+      `[install] could not check the data an earlier installation of ${JSON.stringify(pluginId)} left:`,
+      err instanceof Error ? err.message : err,
+    );
+    res.status(503).json({
+      code: 'install.kept_data_unreadable',
+      message: 'whether an earlier installation left data could not be checked — try again',
+    });
+    return null;
+  }
+  if (!hasKeptData(kept)) return undefined;
+  if (adopt) return kept;
+  res.status(409).json({
+    code: 'install.kept_data',
+    message:
+      `an earlier installation of '${pluginId}' left memory, kernel rows or files; install again with ` +
+      '`adopt_kept_data: true` to let the plugin use them, or delete them first under plugin data',
+    details: { kept_data: kept },
+  });
+  return null;
 }
 
 /** Best-effort, loud: the install or uninstall stands even if the row fails. */

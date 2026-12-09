@@ -9520,6 +9520,14 @@ installed any more (ADR-0425). The rules that keep that text from becoming code:
   of the declarations marks the known ids incomplete, so that purge is refused rather than run
   on a partial claim map. Declared tables also count as existing data for the first SQL grant
   (`409 runtime.sql_existing_data`) and for the install hint (`hasLeftoverSqlData`).
+- **Reinstall over kept memory, kernel rows and files (ADR-0441, #2650).** An operator install
+  (`POST /api/v1/install/plugins/:id`) and a profile apply do not adopt what an earlier
+  installation of the id left in memory, in its plugin-owned kernel tables or in the object
+  files behind them: the install answers `409 install.kept_data` with paths, names and counts
+  (never contents) until the operator sends `adopt_kept_data: true` (recorded as
+  `after.adopted_kept_data` in the `plugin.install` audit row) or purges the data first. A read
+  that fails or overruns its 5 s budget fails closed (`503 install.kept_data_unreadable`); an
+  unknown count counts as data.
 - **Audit.** The `memory_purge_audit` row carries counts, table names and the unreachable list,
   never a person value, never an object key (the files left are a count: keys carry
   conversation ids).
