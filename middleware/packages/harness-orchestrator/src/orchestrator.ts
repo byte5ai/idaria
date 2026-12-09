@@ -7444,6 +7444,31 @@ export class Orchestrator {
   }
 
   /**
+   * ADR-0387 — the silence re-check at a turn's end, one step for both turn
+   * loops. Returns the question when the model is to be asked (at most once
+   * a turn, never while the iteration finalizes or carries tool calls), and
+   * logs it; after it was asked, logs whether the model answered or kept
+   * silent and returns undefined.
+   */
+  private silenceRecheckStep(
+    answer: string,
+    { asked, mayAsk, turnId }: { readonly asked: boolean; readonly mayAsk: boolean; readonly turnId: string },
+  ): string | undefined {
+    const question = mayAsk && !asked ? this.silenceRecheckFor(answer) : undefined;
+    if (question !== undefined) {
+      console.log(`[consultation] silence-recheck asked agent=${this.agentId} turn=${turnId}`);
+      return question;
+    }
+    if (asked) {
+      const stayedSilent = answer.trim() === '' || isDeliberateSilence(answer);
+      console.log(
+        `[consultation] silence-recheck ${stayedSilent ? 'kept-silent' : 'answered'} agent=${this.agentId} turn=${turnId}`,
+      );
+    }
+    return undefined;
+  }
+
+  /**
    * ADR-0391 — the message the model gets once when the identity guard would
    * block its draft, or undefined: the draft stands (also when it is silent,
    * when no guard wraps this turn, when the turn's one rewrite is used, or
@@ -8179,20 +8204,16 @@ export class Orchestrator {
           // ADR-0387 — a silent end after reading a team member's message is
           // asked about once: the model decides again whether the user asked
           // for more than the member delivered.
-          const silenceCheck =
-            !finalizeThisIter && !silenceRechecked && !responseHasToolUse ? this.silenceRecheckFor(answer) : undefined;
+          const silenceCheck = this.silenceRecheckStep(answer, {
+            asked: silenceRechecked,
+            mayAsk: !finalizeThisIter && !responseHasToolUse,
+            turnId,
+          });
           if (silenceCheck !== undefined) {
             silenceRechecked = true;
             messages.push({ role: 'user', content: silenceCheck });
             answerText.reset();
-            console.log(`[consultation] silence-recheck asked agent=${this.agentId} turn=${turnId}`);
             continue;
-          }
-          if (silenceRechecked) {
-            const stayedSilent = answer.trim() === '' || isDeliberateSilence(answer);
-            console.log(
-              `[consultation] silence-recheck ${stayedSilent ? 'kept-silent' : 'answered'} agent=${this.agentId} turn=${turnId}`,
-            );
           }
           // ADR-0391 — a draft the identity guard would block is written
           // again, once, with the reason and without the draft's content.
@@ -9822,20 +9843,16 @@ export class Orchestrator {
           // ADR-0387 — a silent end after reading a team member's message is
           // asked about once: the model decides again whether the user asked
           // for more than the member delivered.
-          const silenceCheck =
-            !finalizeThisIter && !silenceRechecked && !responseHasToolUse ? this.silenceRecheckFor(answer) : undefined;
+          const silenceCheck = this.silenceRecheckStep(answer, {
+            asked: silenceRechecked,
+            mayAsk: !finalizeThisIter && !responseHasToolUse,
+            turnId,
+          });
           if (silenceCheck !== undefined) {
             silenceRechecked = true;
             messages.push({ role: 'user', content: silenceCheck });
             answerText.reset();
-            console.log(`[consultation] silence-recheck asked agent=${this.agentId} turn=${turnId}`);
             continue;
-          }
-          if (silenceRechecked) {
-            const stayedSilent = answer.trim() === '' || isDeliberateSilence(answer);
-            console.log(
-              `[consultation] silence-recheck ${stayedSilent ? 'kept-silent' : 'answered'} agent=${this.agentId} turn=${turnId}`,
-            );
           }
           // ADR-0391 — see the non-streaming path. The draft leaves the
           // preview before the rewrite streams.

@@ -234,7 +234,15 @@ describe('agent teams: who reads the relation', () => {
   });
 
   it('the broker reads the team only through those questions', async () => {
-    const text = await readFile(join(MIDDLEWARE, 'src/consultation/consultationBroker.ts'), 'utf8');
+    // #2514 split the team rules into teamConsultation.ts; the broker and its
+    // team half are read as one unit.
+    const text = (
+      await Promise.all(
+        ['consultationBroker.ts', 'teamConsultation.ts'].map((f) =>
+          readFile(join(MIDDLEWARE, 'src/consultation', f), 'utf8'),
+        ),
+      )
+    ).join('\n');
     assert.ok(!TEAM_ACCESS.some((pattern) => pattern.test(text)), 'no store, table or edge in the broker');
     assert.equal(text.match(/deps\.leadsMember\(/g)?.length, 1, 'asked in one place');
     // Listed in two places: the offering snapshot (`refresh`), and what an
