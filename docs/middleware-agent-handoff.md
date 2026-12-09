@@ -325,7 +325,7 @@ src/
   `sensitive-masked`-Zellen als `[masked]`, statt des Schlusssatzes, den die Person nie liest
   (`keepRenderedModelView` in `orchestrator.ts`); ohne `modelText` oder bei `isError` bleibt es
   beim Schlusssatz. Abschaltbar an einer
-  Stelle: `LEAD_READS_MEMBER_ANSWER` in `consultationBroker.ts`. Die Leitung ordnet ein und
+  Stelle: `LEAD_READS_MEMBER_ANSWER` in `teamConsultation.ts`. Die Leitung ordnet ein und
   entscheidet in eigener Stimme; wiederholen oder für das Mitglied sprechen blockt die
   Identitäts-Prüfung weiter. Hält der Turn der Leitung eine Quelle, die das Mitglied nicht hält
   (Daten eines anderen Mitglieds, aus diesem Turn oder aus dem Gedächtnis), wird nicht mehr
@@ -8823,8 +8823,7 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 - **Prompt to Belegschaft, Folgeschritte (ADR-0385):** Entfernen und Umbenennen per Plan; `expected_revision` in den Schritten (ADR-0277); Team-Schritte an die Team-Route anschließen, sobald sie steht; Entwurfs-Karten direkt auf der Canvas-Zeichnung statt im eigenen Fenster.
 
 - **Agent-Teams, Reste aus #2459:** Token bindet das Ziel einer Default-Agent-Zeile nicht
-  (2f, optional); `consultationBroker.ts` über 800 Zeilen; Silence-Recheck in beiden Turn-Schleifen
-  doppelt; Team-Revision wird vor `addMember` vergeben (ADR-0384 Punkt 5; durch die
+  (2f, optional); Team-Revision wird vor `addMember` vergeben (ADR-0384 Punkt 5; durch die
   Broad-Reach-Sperre für parallele Team-Routen weitgehend geschlossen); Operator-Notiz einer
   Installation ohne Lauf-Id (ein scheiternder erster Lauf verwirft die Notiz eines zweiten
   Operators); Broad-Reach-Sperre nur im Prozess (ADR-0401).
@@ -13845,7 +13844,9 @@ Leserkreis, Offenlegungsstufe).
   `COLLEAGUE_HIDDEN_MESSAGE` (ADR-0382). Ohne Sender (Trigger, Routine, API) gilt nur
   der Grant.
 - **Broker** (`middleware/src/consultation/consultationBroker.ts`, Dienst
-  `consultation@1`): prüft bei jedem Aufruf frisch Schalter, Grant, Kanal,
+  `consultation@1`; die Team-Regeln nach ADR-0387/0431 — Lead-Paare, eigenes Team pro Turn,
+  Labels eines schreibenden Mitglieds — in `teamConsultation.ts`, die Texte in
+  `consultationTexts.ts`, Registry-Lesungen in `consultRegistry.ts`; #2514): prüft bei jedem Aufruf frisch Schalter, Grant, Kanal,
   Audience-Floor, Tiefe (kein `consult` innerhalb einer Rückfrage, egal welcher
   Orchestrator fragt), Budgets (pro Turn: Slot wird im Tool vor dem ersten `await`
   reserviert, parallele Aufrufe sehen einander; pro Tag: Zählen und Ledger-Eintrag

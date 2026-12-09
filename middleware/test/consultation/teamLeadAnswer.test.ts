@@ -37,7 +37,7 @@ import { createLlmIdentityJudge } from '../../packages/harness-orchestrator/src/
 import { MemberBaselineGrantStore } from '../../packages/harness-orchestrator/src/memberBaselineGrantStore.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
-import { scriptedModel, text, toolCalls } from '../_helpers/replayTurnFixture.js';
+import { drain, scriptedModel, text, toolCalls } from '../_helpers/replayTurnFixture.js';
 
 const lead: AgentSpeaker = { kind: 'agent', agentId: 'm', slug: 'management', displayName: 'Management' };
 const directory = [
@@ -179,11 +179,10 @@ describe('ADR-0387: a lead that ends its turn silently after reading its team is
       consultation: port,
     } as never);
     const gate = new AnswerRecordGate();
-    const run = () =>
-      runWithAnswerRecordGate(gate, () =>
-        orchestrator.runTurn({ userMessage: 'How much revenue, and what follows for us?', userId: 'anna' }),
-      );
-    return { run, model, gate };
+    const input = { userMessage: 'How much revenue, and what follows for us?', userId: 'anna' };
+    const run = () => runWithAnswerRecordGate(gate, () => orchestrator.runTurn(input));
+    const stream = () => runWithAnswerRecordGate(gate, () => drain(orchestrator.chatStream(input)));
+    return { run, stream, model, gate };
   }
   const ASK = toolCalls(['consult', { agent: 'accounting', request: 'Net revenue this year?' }]);
   const READABLE: ContributionModelView = { kind: 'readable', text: REVENUE };
@@ -227,6 +226,27 @@ describe('ADR-0387: a lead that ends its turn silently after reading its team is
     await run();
     assert.equal(model.requests.length, 2);
   });
+
+  // #2514 — both turn loops call one step: the streamed turn asks, logs and
+  // stops exactly like the buffered one.
+  for (const [script, expected] of [
+    [[ASK, text('NO_REPLY'), text(MERGED)], ['[consultation] silence-recheck asked', '[consultation] silence-recheck answered']],
+    [[ASK, text('NO_REPLY'), text('NO_REPLY')], ['[consultation] silence-recheck asked', '[consultation] silence-recheck kept-silent']],
+    [[ASK, text(MERGED)], []],
+  ] as const) {
+    it(`the streamed loop takes the buffered loop's path (${expected.at(-1) ?? 'not asked'})`, async () => {
+      const buffered = leadWith([...script], READABLE);
+      await buffered.run();
+      const bufferedLog = rechecks();
+      logged = [];
+      const streamed = leadWith([...script], READABLE);
+      await streamed.stream();
+      assert.deepEqual(rechecks(), [...expected]);
+      assert.deepEqual(rechecks(), bufferedLog);
+      assert.equal(streamed.model.requests.length, buffered.model.requests.length);
+      assert.equal(lastUserText(streamed.model.requests.at(-1)), lastUserText(buffered.model.requests.at(-1)));
+    });
+  }
 
   it('names every colleague once', () => {
     assert.match(silenceRecheck(['Accounting', 'HR', 'Accounting']), /the facts Accounting, HR delivered/);
