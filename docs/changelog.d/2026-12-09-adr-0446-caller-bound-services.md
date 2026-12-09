@@ -4,7 +4,9 @@
 plugin as a facade minted per calling plugin, and `conductorAwaitResolver@2` replaces the first
 major. The object store serves a plugin only its own key space (`plugins/<encoded id>/`, for
 `@idaria/channel-teams` its attachment prefix: setup field `teams_attachment_key_prefix`, else
-`TEAMS_ATTACHMENT_KEY_PREFIX`; the uninstall and user purges read the same source). A channel
+`TEAMS_ATTACHMENT_KEY_PREFIX`; the uninstall and user purges read the same source). Migration
+0150 (`plugin_kept_object_key_prefixes`): an uninstall records the prefix of that setup field, and
+the plugin data purge (ADR 0425) and the user purge (ADR 0426) read it next to the current one. A channel
 plugin registers a directory only for a channel type it holds, and the kernel drops its entries on
 deactivation. The UI route catalogue and the canvas lookup are read-only (`list`, `has`). An
 approval answered in a chat names the channel user; the kernel resolves the person through the

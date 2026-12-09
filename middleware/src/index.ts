@@ -823,7 +823,12 @@ import {
   provideUiRouteCatalog,
 } from './platform/callerBoundServicesWiring.js';
 import type { PluginKindFacts } from './platform/pluginKindGate.js';
-import { TEAMS_CHANNEL_PLUGIN_ID, teamsAttachmentKeyPrefixReader } from './platform/teamsAttachmentKeyPrefix.js';
+import { recordKeptObjectKeyPrefix } from './platform/keptObjectKeyPrefixes.js';
+import {
+  TEAMS_CHANNEL_PLUGIN_ID,
+  configuredAttachmentKeyPrefix,
+  teamsAttachmentKeyPrefixReader,
+} from './platform/teamsAttachmentKeyPrefix.js';
 import { awaitHoldsChannelType, responderHolderIds } from './conductor/awaitResolverV2.js';
 import { ConversationRosterRegistry } from './channels/rosterRegistry.js';
 import { PeopleDirectoryRegistry } from './channels/peopleDirectoryRegistry.js';
@@ -2875,6 +2880,20 @@ async function main(): Promise<void> {
           // `kind_retired` (another code for a plugin the catalog lacks).
           throw noRuntimeError(agentId, kind);
       }
+    },
+    // ADR 0446 — the Teams attachment prefix of its own setup field leaves
+    // with the installed entry; the data purges (ADR 0425/0426) read the
+    // recorded one. Without a database there is nothing to purge later.
+    recordKeptData: async (agentId, pluginConfig) => {
+      if (agentId !== TEAMS_CHANNEL_PLUGIN_ID) return;
+      const prefix = configuredAttachmentKeyPrefix(pluginConfig);
+      if (prefix === undefined) return;
+      const pool = serviceRegistry.get<Pool>('graphPool');
+      if (!pool) {
+        if (config.DATABASE_URL) throw new Error('the database is not ready yet');
+        return;
+      }
+      await recordKeptObjectKeyPrefix(pool, agentId, prefix);
     },
     // #2088 — an uninstalled archetype plugin no longer delivers its archetype:
     // the kernel's own descriptor (where it has one) applies again.

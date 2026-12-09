@@ -6,7 +6,9 @@
  * The plugin's setup field `teams_attachment_key_prefix` (the instance's
  * configuration of the installed plugin), else `TEAMS_ATTACHMENT_KEY_PREFIX`
  * (default `teams-attachments`). Read per call: an operator may change the
- * field. After an uninstall the field is gone and the environment answers.
+ * field. After an uninstall the field is gone and the environment answers;
+ * the uninstall records the field's prefix (`keptObjectKeyPrefixes.ts`), which
+ * the deletions read next to it.
  */
 
 /** The Teams channel plugin's id. */
@@ -20,12 +22,15 @@ export interface InstalledConfigSource {
   get(pluginId: string): { readonly config: Readonly<Record<string, unknown>> } | undefined;
 }
 
+/** The prefix the setup field names in a config, or undefined (the environment applies). */
+export function configuredAttachmentKeyPrefix(config: Readonly<Record<string, unknown>> | undefined): string | undefined {
+  const configured = config?.[TEAMS_ATTACHMENT_KEY_PREFIX_FIELD];
+  return typeof configured === 'string' && configured.trim() !== '' ? configured.trim() : undefined;
+}
+
 /** A reader of the current prefix; `envPrefix` is `TEAMS_ATTACHMENT_KEY_PREFIX`. */
 export function teamsAttachmentKeyPrefixReader(installed: InstalledConfigSource, envPrefix: string): () => string {
-  return () => {
-    const configured = installed.get(TEAMS_CHANNEL_PLUGIN_ID)?.config[TEAMS_ATTACHMENT_KEY_PREFIX_FIELD];
-    return typeof configured === 'string' && configured.trim() !== '' ? configured.trim() : envPrefix;
-  };
+  return () => configuredAttachmentKeyPrefix(installed.get(TEAMS_CHANNEL_PLUGIN_ID)?.config) ?? envPrefix;
 }
 
 /** A prefix given as a value or as a reader, read now. */

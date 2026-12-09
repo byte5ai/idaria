@@ -1149,7 +1149,12 @@ kernel object. `conductorAwaitResolver@1`, where the plugin stated the
 responder's address, is retired and no longer registered. A configured Teams
 prefix that equals or overlaps a kernel root (`plugins/`, `web-chat/`,
 `documents/`, the default diagram tenant `default/`) is no key space, and the
-plugin-data deletion (ADR-0425/0426) reads the prefix by the same rule. The id
+plugin-data deletion (ADR-0425/0426) reads the prefix by the same rule. The
+uninstall records the prefix of the setup field
+(`plugin_kept_object_key_prefixes`, migration 0150, `platform/keptObjectKeyPrefixes.ts`)
+before anything is torn down, and refuses itself when that write fails; both
+deletions read the recorded prefixes next to the current one, and the plugin
+data purge removes them with the data. The id
 the kernel calls its own services under (`@idaria/core`) is refused to every
 manifest; the Builder linter refuses it and the ids of bundled modules as a
 draft id (an installed plugin's id stays editable, for "edit from store"). A
@@ -1159,10 +1164,8 @@ draft's plugin id. `test/pluginServiceFacades.test.ts` holds each
 facade to its members and refuses one call per member outside the caller's
 own. Residual risk (accepted in ADR-0446): which person of its channel answered
 is the channel plugin's statement, trusted as far as a turn's sender; the
-facades are a contract boundary, not isolation (ADR-0411). Known gaps: a
-diagram tenant other than `default` is not among the kernel roots; after an
-uninstall the setup field is gone and the deletion reads
-`TEAMS_ATTACHMENT_KEY_PREFIX`.
+facades are a contract boundary, not isolation (ADR-0411). Known gap: a
+diagram tenant other than `default` is not among the kernel roots.
 
 ### Recipient grants: where a proactive message may go (criterion 24)
 

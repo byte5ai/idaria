@@ -249,6 +249,52 @@ describe('InstallService — agent-plugin binding cleanup (OM-95)', () => {
     assert.equal(error.mock.callCount(), 0);
   });
 
+  it('ADR 0446: uninstall records kept data from the installed config before anything is torn down', async () => {
+    const entry = { ...makeActive('@idaria/channel-teams'), config: { teams_attachment_key_prefix: 'own-files' } };
+    const registry = makeRegistry([entry]);
+    const steps: string[] = [];
+    const service = new InstallService({
+      catalog: makeCatalog([]),
+      registry,
+      vault: noopVault,
+      recordKeptData: async (id, config) => {
+        steps.push(`record ${id} ${String(config['teams_attachment_key_prefix'])} installed=${String(registry.has(id))}`);
+      },
+      onUninstall: async (id) => {
+        steps.push(`teardown ${id}`);
+      },
+    });
+
+    await service.uninstall('@idaria/channel-teams');
+
+    assert.deepEqual(steps, ['record @idaria/channel-teams own-files installed=true', 'teardown @idaria/channel-teams']);
+    assert.equal(registry.has('@idaria/channel-teams'), false);
+  });
+
+  it('ADR 0446: a failed record refuses the uninstall; the plugin stays installed and running', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const registry = makeRegistry([makeActive('@idaria/channel-teams')]);
+    let tornDown = false;
+    const service = new InstallService({
+      catalog: makeCatalog([]),
+      registry,
+      vault: noopVault,
+      recordKeptData: async () => {
+        throw new Error('database unavailable');
+      },
+      onUninstall: async () => {
+        tornDown = true;
+      },
+    });
+
+    await assert.rejects(
+      service.uninstall('@idaria/channel-teams'),
+      (err: unknown) => err instanceof InstallError && err.code === 'install.write_failed' && err.status === 503,
+    );
+    assert.equal(registry.has('@idaria/channel-teams'), true);
+    assert.equal(tornDown, false);
+  });
+
   it('uninstall works when no orchestrator getter is wired', async (t) => {
     const registry = makeRegistry([makeActive('standalone')]);
     const log = t.mock.method(console, 'log', () => {});

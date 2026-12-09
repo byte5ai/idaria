@@ -161,6 +161,8 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'platform_settings',
   'plugin_access_scope_grants',
   'plugin_direct_message_grants',
+  // ADR 0446 — object key prefixes recorded at an uninstall (migration 0150).
+  'plugin_kept_object_key_prefixes',
   'plugin_mcp_grants',
   // ADR 0426 — plugins' person-data declarations (migration 0149).
   'plugin_person_data_declarations',

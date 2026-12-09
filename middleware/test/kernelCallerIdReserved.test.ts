@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import { splitObjectKeys } from '../src/platform/pluginDataObjects.js';
 import { KERNEL_SERVICE_CALLER } from '../src/platform/serviceRegistry.js';
+import { configuredAttachmentKeyPrefix } from '../src/platform/teamsAttachmentKeyPrefix.js';
 import { KERNEL_CALLER_PLUGIN_ID, loadManifestFromPath } from '../src/plugins/manifestLoader.js';
 
 const manifest = (id: string): string =>
@@ -46,5 +47,22 @@ describe('ADR 0446 · the plugin-data deletion reads the Teams prefix as its key
       new Set(['teams-attachments/t/c/b.png']),
     );
     assert.deepEqual(plan.toDelete, ['teams-attachments/t/c/a.png']);
+  });
+
+  it('several prefixes (current and recorded at the uninstall): a key under any valid one is deleted', () => {
+    const plan = splitObjectKeys(
+      ['teams-attachments/a', 'own-files/t/b', 'documents/c', 'other/d'],
+      ['teams-attachments', 'own-files/', 'documents'],
+      new Set(),
+    );
+    assert.deepEqual(plan.toDelete, ['teams-attachments/a', 'own-files/t/b']);
+    assert.deepEqual(plan.skipped, ['documents/c', 'other/d']);
+  });
+
+  it('the setup field names the prefix the uninstall records; blank names none', () => {
+    assert.equal(configuredAttachmentKeyPrefix({ teams_attachment_key_prefix: ' own-files ' }), 'own-files');
+    for (const config of [{}, { teams_attachment_key_prefix: '  ' }, { teams_attachment_key_prefix: 7 }, undefined]) {
+      assert.equal(configuredAttachmentKeyPrefix(config), undefined);
+    }
   });
 });
