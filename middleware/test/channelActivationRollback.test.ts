@@ -32,7 +32,7 @@ interface TestCtx {
 
 type TestActivate = (registry: DefaultChannelRegistry, directories: ChannelDirectoryRegistry, ctx: TestCtx) => Promise<unknown>;
 
-function makeRegistry(activate: TestActivate, activateTimeoutMs?: number): {
+function makeRegistry(activate: TestActivate): {
   registry: DefaultChannelRegistry;
   directories: ChannelDirectoryRegistry;
   disposed: Disposed;
@@ -97,7 +97,6 @@ function makeRegistry(activate: TestActivate, activateTimeoutMs?: number): {
     coreApi: { log: noop, registerRoute: noop, registerRouter: noop },
     routes: { setActive: noop, deactivateChannel: noop },
     webSockets: { setActive: noop, deactivateChannel: noop },
-    ...(activateTimeoutMs !== undefined ? { activateTimeoutMs } : {}),
   };
   const registry = new DefaultChannelRegistry(deps);
   ref.registry = registry;
@@ -173,44 +172,5 @@ void describe('a failed channel activation leaves nothing behind', () => {
     assert.equal(registry.isActive(CHANNEL_ID), true);
     assert.equal(registry.channelTypeOwner(CHANNEL_TYPE), CHANNEL_ID);
     assert.deepEqual(directories.types(), [CHANNEL_TYPE]);
-  });
-
-  // A hanging activate() would hold every later activation of the id, which
-  // joins the running one. It times out, is rolled back, and a late handle is
-  // closed; the next activation starts clean.
-  void it('a hanging activation times out, rolls back and frees the id', async () => {
-    let attempt = 0;
-    let releaseFirst: (() => void) | undefined;
-    let lateClosed = false;
-    const { registry, directories, disposed } = makeRegistry(async (reg, dirs, ctx) => {
-      attempt += 1;
-      if (attempt === 1) {
-        contribute(reg, dirs, ctx);
-        await new Promise<void>((resolve) => {
-          releaseFirst = resolve;
-        });
-        return {
-          close: async () => {
-            lateClosed = true;
-          },
-        };
-      }
-      contribute(reg, dirs, ctx);
-      return { close: async () => undefined };
-    }, 30);
-
-    await assert.rejects(registry.activate(CHANNEL_ID), /timed out after 30ms/);
-    assert.equal(registry.isActive(CHANNEL_ID), false);
-    assert.equal(registry.channelTypeOwner(CHANNEL_TYPE), undefined, 'the claim is released');
-    assert.deepEqual(disposed.services, [CHANNEL_ID]);
-
-    await registry.activate(CHANNEL_ID);
-    assert.equal(registry.isActive(CHANNEL_ID), true);
-    assert.deepEqual(directories.types(), [CHANNEL_TYPE]);
-
-    releaseFirst?.();
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(lateClosed, true, 'the late handle of the timed-out activation is closed');
-    assert.equal(registry.isActive(CHANNEL_ID), true, 'the late handle does not replace the live one');
   });
 });

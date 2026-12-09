@@ -8,7 +8,7 @@ import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelC
 import { pruneUndeclaredDirectMessageGrant, type DirectMessageGrantStore } from './operatorDirectSend/grantStore.js';
 import { pruneUndeclaredKernelCapabilityGrants } from '../platform/pluginKernelCapabilityGrants.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
-import { readSqlGrant, runDeclaredSqlBoot, withTimeout } from '../plugins/pluginSqlBoot.js';
+import { readSqlGrant, runDeclaredSqlBoot } from '../plugins/pluginSqlBoot.js';
 import { knownPluginIds, recordPersonDataDeclarations } from '../platform/pluginPersonData.js';
 import type { PersonDataDeclarationStore } from '../platform/personDataDeclarationStore.js';
 import { ChannelTypeClaims, scopeCoreApiToChannel } from './scopedCoreApi.js';
@@ -133,15 +133,7 @@ export interface ChannelRegistryDeps {
   defaultChannelKeys?: { unregisterChannel(channelId: string): void };
   /** ADR-0386 — co-invite providers, dropped the same way. */
   coInvites?: { unregisterChannel(channelId: string): void };
-  /** How long a channel's `activate()` may take before it counts as failed
-   *  and is rolled back. Default {@link CHANNEL_ACTIVATE_TIMEOUT_MS}. */
-  activateTimeoutMs?: number;
 }
-
-/** Same bound as the tool runtime: an `activate()` that does not settle in
- *  this time fails, so a hanging plugin cannot hold later activations of the
- *  same id (they join the running one) forever. */
-export const CHANNEL_ACTIVATE_TIMEOUT_MS = 10_000;
 
 export class DefaultChannelRegistry implements ChannelRegistry {
   private readonly handles = new Map<string, ChannelHandle>();
@@ -322,22 +314,14 @@ export class DefaultChannelRegistry implements ChannelRegistry {
         }),
     });
     let handle: ChannelHandle;
-    const timeoutMs = this.deps.activateTimeoutMs ?? CHANNEL_ACTIVATE_TIMEOUT_MS;
-    const pending = Promise.resolve().then(() => impl.activate(ctx, coreApi));
     try {
-      handle = await withTimeout(pending, timeoutMs, `activate(${agentId}) timed out after ${timeoutMs}ms`);
+      handle = await impl.activate(ctx, coreApi);
     } catch (err) {
-      // A channel that registered something and THEN threw (or timed out)
-      // never reaches `handles`, so no later deactivate() would clean up: its
-      // channel-type claims, directory entry, providers and routes would
-      // outlive it, and a retry would meet its own leftovers. Roll back, as
-      // the tool runtime does.
+      // A channel that registered something and THEN threw never reaches
+      // `handles`, so no later deactivate() would clean up: its channel-type
+      // claims, directory entry, providers and routes would outlive it, and a
+      // retry would meet its own leftovers. Roll back, as the tool runtime does.
       this.rollBackActivation(agentId, err);
-      // A timed-out activation may still settle later; its handle belongs to
-      // no one, so close it instead of letting it run on.
-      void pending
-        .then((late) => late.close())
-        .catch(() => undefined);
       throw err;
     }
     // S3-G — claim the declared public paths AFTER activate(), exactly like the
