@@ -56,8 +56,9 @@ import {
   InMemoryGeneratedObjectStore,
   PostgresGeneratedObjectStore,
   type GeneratedObjectStore,
+  provideGeneratedObjectsService,
 } from './services/generatedObjects.js';
-import { FILE_LINK_RENEWAL_SERVICE_NAME, GENERATED_OBJECTS_SERVICE_NAME, personPathForm } from '@idaria/plugin-api';
+import { FILE_LINK_RENEWAL_SERVICE_NAME, personPathForm } from '@idaria/plugin-api';
 import { createFileLinkRenewalRegistry } from './services/fileLinkRenewal.js';
 import { createFileLinkRenewRouter } from './routes/fileLinkRenew.js';
 import { createMemoryPromoteRouter } from './routes/memoryPromote.js';
@@ -1975,7 +1976,9 @@ async function main(): Promise<void> {
       };
     },
   });
-  serviceRegistry.provide(GENERATED_OBJECTS_SERVICE_NAME, generatedObjects);
+  // ADR-0408 (#2707) — a plugin gets the contract's two members, bound to its
+  // own producer id; the kernel keeps the registry (release, rows, count).
+  provideGeneratedObjectsService(serviceRegistry, generatedObjects);
   // ADR-0266 (#1964) — Office and Diagrams register a renewer for their signed
   // download links; `POST /api/v1/files/renew` re-signs an expired one.
   const fileLinkRenewal = createFileLinkRenewalRegistry();

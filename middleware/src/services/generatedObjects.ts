@@ -1,5 +1,12 @@
 import type { Pool } from 'pg';
-import type { GeneratedObjectDeleter, GeneratedObjectsService } from '@idaria/plugin-api';
+import {
+  GENERATED_OBJECTS_SERVICE_NAME,
+  perCallerService,
+  type GeneratedObjectDeleter,
+  type GeneratedObjectsService,
+} from '@idaria/plugin-api';
+
+import { KERNEL_SERVICE_CALLER, type ServiceRegistry } from '../platform/serviceRegistry.js';
 
 /**
  * ADR-0187 (#1986) — the kernel's record of generated files.
@@ -312,4 +319,59 @@ export function createGeneratedObjectsRegistry(deps: GeneratedObjectsRegistryDep
       return result;
     },
   };
+}
+
+/**
+ * ADR-0408 (#2707) — what a plugin gets for `generatedObjects@1`: exactly the
+ * members of `GeneratedObjectsService`, with `producer` bound to the plugin's
+ * kernel-known id. The kernel's own reads keep the registry (`count`,
+ * `release`, `rows`, `recordFor`); a plugin records and deletes its own
+ * objects and nobody else's.
+ *
+ *  - `record` for another producer is dropped and logged (the contract says
+ *    `record` never throws);
+ *  - `registerDeleter` for another producer throws, so the plugin learns at
+ *    activation that its producer id is not its plugin id.
+ */
+export function generatedObjectsFacade(
+  registry: GeneratedObjectsService,
+  producer: string,
+  log: (msg: string) => void = (msg): void => { console.warn(msg); },
+): GeneratedObjectsService {
+  return Object.freeze({
+    async record(requested: string, storageKey: string): Promise<void> {
+      if (requested !== producer) {
+        log(`[generated-objects] record refused: plugin ${producer} named producer ${JSON.stringify(requested)}`);
+        return;
+      }
+      await registry.record(producer, storageKey);
+    },
+    registerDeleter(requested: string, deleter: GeneratedObjectDeleter): () => void {
+      if (requested !== producer) {
+        throw new Error(
+          `[generated-objects] plugin ${producer} may register a deleter only for its own objects, not for ${JSON.stringify(requested)}`,
+        );
+      }
+      return registry.registerDeleter(producer, deleter);
+    },
+  });
+}
+
+/**
+ * Publishes `generatedObjects@1`: the kernel's own reads get the registry, a
+ * plugin gets {@link generatedObjectsFacade} bound to its kernel-known id.
+ */
+export function provideGeneratedObjectsService(
+  services: ServiceRegistry,
+  registry: GeneratedObjectsRegistry,
+  log?: (msg: string) => void,
+): () => void {
+  return services.provide(
+    GENERATED_OBJECTS_SERVICE_NAME,
+    perCallerService((caller) =>
+      caller.pluginId === KERNEL_SERVICE_CALLER.pluginId
+        ? registry
+        : generatedObjectsFacade(registry, caller.pluginId, log),
+    ),
+  );
 }

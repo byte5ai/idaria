@@ -146,12 +146,14 @@ import {
   createServiceGrantGate,
   isBundledOnlyServiceName,
   isRetiredKernelServiceName,
+  serviceNameOf,
   declaresServiceMajor,
   legacyServiceGrantsFor,
   isRawModelServiceName,
   rawModelServiceAccess,
   versionedServiceRef,
 } from './pluginServiceGrants.js';
+import { isKernelPublishedServiceName } from './kernelServiceNames.js';
 import { executionContextChain } from '@idaria/usage-telemetry';
 import { inboundProcessing, isInboundProcessingService } from './modelGatewayServices.js';
 import {
@@ -555,7 +557,9 @@ export function createPluginContext(
     //
     // The exception is a name the kernel itself decides by (ADR-0393): only a
     // bundled module publishes those, also while the name is still free.
-    provide<T>(name: string, impl: T): () => void {
+    provide<T>(key: string, impl: T): () => void {
+      // #2707 — judged by its capability name, as `get` judges it.
+      const name = serviceNameOf(key);
       // #2508 — a retired kernel service stays unpublished for good.
       if (isRetiredKernelServiceName(name)) {
         throw new Error(
@@ -567,7 +571,14 @@ export function createPluginContext(
           `ctx.services.provide('${name}'): plugin '${agentId}' may not publish this service — the kernel decides by it, and only a bundled module provides it`,
         );
       }
-      return serviceRegistry.provide(name, impl, agentId);
+      // #2707 — a name the kernel publishes is the kernel's, also before the
+      // kernel has published it (many are published after plugins activate).
+      if (isKernelPublishedServiceName(name) && catalogEntry?.origin !== 'bundled') {
+        throw new Error(
+          `ctx.services.provide('${name}'): plugin '${agentId}' may not publish this service — the kernel publishes it`,
+        );
+      }
+      return serviceRegistry.provide(key, impl, agentId);
     },
     // #788 (follow-up) — `replace` IS gated, because it is the one verb that
     // takes a live name away from its owner. It only works when a provider
@@ -584,15 +595,29 @@ export function createPluginContext(
     // declares the name it wraps under `requires:`/`optional_requires:`
     // (`@idaria/orchestrator-extras` declares `knowledgeGraph@^1`), and a
     // plugin re-wrapping its OWN registration is already 'self-provided'.
-    replace<T>(name: string, impl: T): () => void {
+    replace<T>(key: string, impl: T): () => void {
+      // #2707 — judged by its capability name, as `get` judges it.
+      const name = serviceNameOf(key);
       assertServiceGranted(name, 'replace');
+      // #2090 — as for `get`: `foo@^1` does not buy a replace of `foo@2`.
+      const versioned = key === name ? undefined : versionedServiceRef(key);
+      if (versioned && !declaresServiceMajor(agentId, catalog, versioned)) {
+        throw new ServiceNotDeclaredError(agentId, key, 'undeclared', 'replace');
+      }
+      // #2707 — a service the kernel publishes is wrapped by a bundled module
+      // or by nobody: a wrapper answers every consumer, the kernel included.
+      if (isKernelPublishedServiceName(name) && catalogEntry?.origin !== 'bundled') {
+        throw new Error(
+          `ctx.services.replace('${name}'): plugin '${agentId}' may not replace this service — the kernel publishes it`,
+        );
+      }
       // ADR-0044 — a decorator around a graph service sees every raw call
       // (turn text, transcripts) and answers the kernel's own reads. Only the
       // modules that hold the raw service may wrap it.
       if (BOUNDED_GRAPH_SERVICE_NAMES.has(name) && !rawGraphServices) {
         throw new GraphServiceRefusedError(agentId, name, 'replace', 'kernel-only');
       }
-      return serviceRegistry.replace(name, impl, agentId);
+      return serviceRegistry.replace(key, impl, agentId);
     },
   };
 
