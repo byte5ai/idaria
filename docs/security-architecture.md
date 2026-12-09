@@ -9393,13 +9393,44 @@ database means no setting (`on`); a failing read means `off`. With `off`:
 - The instruction travels as `fixedSystemHint`, so the CLI runtime gets it too. A member's turn
   inside a lead's `off` turn stays `off`. A turn with stored uploads is never answered by the fast
   lane (it would skip the binding and the mark). The mark is written with the binding row.
-- **Not yet (follow-up of the same ADR):** tool servers outside a turn (public MCP), routine turns
-  that call `runTurn` directly (they carry no uploads), `render_diagram` reading
-  `teams-attachments/` keys straight from the store (output goes to Kroki and the person, not to a
-  model), the verifier's correction prompt still naming the block (static prose), the name net for
-  tool results, the setting in the channel adapter's agent resolution, template export, the
-  channel-teams copy of the block builder, `requires_upload_ingest_off`/`model_ingest_on` in
-  `turnUploads@1` (after #2649).
+- **Outside the chat agent (follow-up, 2026-12-09).** The finished chat agent exposes its decider
+  (`uploadIngestDeciderOf`, a module-private symbol the outer proxies pass through). The three
+  readers outside the chat agent take it through `uploadIngestDeciderOrClosed`: an agent that
+  exposes none (a wrapper lost it) runs as `off`, logged. A call on the
+  public MCP endpoint runs under the bound agent's decision (`runCallWithUploadIngest` in
+  `wirePublicMcp.ts`), so `transcribe_recording` and every kernel reader refuse there as in a turn;
+  a routine's direct `runTurn` decides like the chat agent (`runTurnWithUploadIngest` in
+  `routineOrchestrator.ts`: instruction, upload rules cut, readers refuse).
+- **Name net.** The turn records the names of the files it withheld (placeholder order, kernel
+  memory only) and the names `turnUploads@1` hands a plugin on the turn (files of earlier messages,
+  `noteUploadNameHandedOut`, masked as `[file]`). `withUploadNamesMasked` replaces whole-word,
+  case-insensitive occurrences of a name of three or more characters, also JSON- and
+  `\uXXXX`-escaped, URL-encoded and in NFC and NFD, by `[file #n]` in one pass, in every tool result of
+  such a turn (`Orchestrator.dispatchTool`, `LocalSubAgent`, `ToolDispatchService`: CLI loopback,
+  public MCP) and in the readable text of a thrown tool error (`withholdThrownToolError`). A net
+  under the plugin rule, not the rule: a changed name, or one glued to a letter, digit or `_`,
+  passes.
+- **Key check.** `attachmentKeyCheck` (`render_diagram`'s brand asset) answers `false` on a turn that
+  keeps uploads from its model, also for a live binding of its own room sent while ingest was on;
+  `uploadsWithheld()` tells the tool why, and the diagram renders without the logo.
+- **Channel adapters.** `ChannelResolveResult.uploadIngest()` (channel SDK) reads the routed agent's
+  setting when called; the plugin facade passes only `on`/`off`, and `off` for any other answer or
+  a failing read. A channel that derives text from a file must ask it per message first.
+- **Template export.** `upload_ingest: off` travels in an exported agent template
+  (`agent_templates[].upload_ingest`, `on` left out; a missing value exports as `off`) and in the prefill (`upload_ingest`); the
+  Builder writes it through the upload-ingest route (operator UI follow-up).
+- **Verifier.** On such a turn the correction hint points at the `[file received: #n, …]` lines
+  instead of the block, and the replay detector reads a placeholder line as a file that came in.
+- **Every block.** On such a turn every block of the builder's shape is cut, not only the last
+  (a replayed original plus a new message); an earlier block takes the text after it along (fail
+  closed). The builder writes a file name, type and key on one line, so a line break in a sender's
+  file name cannot forge a marker or list line.
+- **No binding store** (no Postgres): there is no `withheld_from_models` mark, so an upload sent
+  on an `off` turn stays readable for an `on` agent of the same room. Accepted: the readers of an
+  `off` turn still refuse, and an instance without Postgres has no binding enforcement at all.
+- **Not yet:** the channel-teams copy of the block builder and its use of `uploadIngest()`;
+  the Builder and workforce plans applying a template's `upload_ingest`;
+  `requires_upload_ingest_off` / `model_ingest_on` in `turnUploads@1` (#2673).
 
 ## 10zj. The user purge runs SQL from plugin declarations (ADR-0426, 2026-12-08)
 

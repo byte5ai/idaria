@@ -129,6 +129,16 @@ src/
   Bindungen (`attachment_scope_bindings.withheld_from_models`) immer; `read_attachment` und
   `transcribe_recording` antworten mit festem Satz. Block-Builder, Entfernen und Platzhalter in
   `@idaria/channel-sdk` (`attachmentsInfo.ts`).
+- Außerhalb des Chat-Agenten (2026-12-09): `uploadIngestDeciderOf(bundle.agent)` liefert den
+  Entscheider; `runCallWithUploadIngest` (öffentlicher MCP-Endpunkt, `wirePublicMcp.ts`) und
+  `runTurnWithUploadIngest` (Routinen, `routineOrchestrator.ts`) laufen darunter. Namensnetz
+  `withUploadNamesMasked` in `Orchestrator.dispatchTool`, `LocalSubAgent` und
+  `ToolDispatchService` sowie `withholdThrownToolError`, dazu Namen aus `turnUploads@1`
+  (`noteUploadNameHandedOut`); fehlt der Entscheider, gilt `off` (`uploadIngestDeciderOrClosed`);
+  bei `off` fallen alle `[attachments-info]`-Blöcke; `attachmentKeyCheck` lehnt bei `off` ab
+  (`uploadsWithheld()`, Diagramm ohne Logo); `ChannelResolveResult.uploadIngest()`
+  für Kanal-Adapter; `upload_ingest` im Template-Export und Prefill; Verifier-Korrektur nennt bei
+  `off` die Platzhalterzeilen.
 
 ### Workflow-Schritte, die kein Agent-Tool sind (`conductor_only`, ADR-0423)
 
@@ -8684,6 +8694,10 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   `[attachments-info]`-Block; `requires_upload_ingest_off` in `permissions.turn_uploads` und
   die Antwort `model_ingest_on` von `turnUploads@1`; Schalter und Zuweisungsdialog in
   `idaria-admin`. Beides kommt mit K3 des Pleo-Plans, Security-Review vor dem Merge.
+  Rest von ADR 0433 nach 3a-2 (2026-12-09): Kopie des Block-Builders in `channel-teams` und dessen
+  Nutzung von `ChannelResolveResult.uploadIngest()`; Agent Builder und Workforce-Plan
+  (`workforcePlan.ts`, `template` ist dort nur Herkunft) übernehmen `upload_ingest: off` eines
+  Templates nicht.
 
 - **Betreiberprozesse schreiben Kollegen an (ADR 0415, 0416, 0420) — Verträge stehen, Umsetzung
   teilweise:** Offen: (1) `operatorDirectSend@1` (ADR 0420): Kernel-Dienst, Freigabe und
