@@ -53,7 +53,7 @@ import {
   type SnapshotSummary,
   type SnapshotDetail,
 } from '../profileSnapshots/snapshotService.js';
-import { answerInternalError, describeInternalError, failedText, CHANGE_FAILED_TEXT, READ_FAILED_TEXT, WRITE_FAILED_TEXT } from './internalErrorAnswer.js';
+import { answerInternalError, describeInternalError, failedText, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 interface ProfilesDeps {
   catalog: PluginCatalog;

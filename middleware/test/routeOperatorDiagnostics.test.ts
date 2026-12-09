@@ -91,7 +91,7 @@ void describe('MCP OAuth', () => {
 
   void it("shows the provider's answer to the client registration", async () => {
     const { status, text } = await authorize(new McpOAuthError('token_request_failed', 'registration → 400'));
-    assert.deepEqual([status, JSON.parse(text)], [502, { error: 'mcp_oauth_registration_failed', message: 'registration → 400' }]);
+    assert.deepEqual([status, JSON.parse(text)], [502, { code: 'mcp_oauth_registration_failed', error: 'mcp_oauth_registration_failed', message: 'registration → 400' }]);
   });
 
   void it("shows the provider's answer on the callback page", async () => {

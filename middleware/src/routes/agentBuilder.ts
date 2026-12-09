@@ -2815,7 +2815,7 @@ export function createAgentBuilderRouter(
         }
         // the provider's answer to the client registration
         if (err instanceof McpOAuthError) {
-          res.status(502).json({ error: 'mcp_oauth_registration_failed', message: redactSecrets(err.message) });
+          res.status(502).json({ code: 'mcp_oauth_registration_failed', error: 'mcp_oauth_registration_failed', message: redactSecrets(err.message) });
           return;
         }
         throw err;

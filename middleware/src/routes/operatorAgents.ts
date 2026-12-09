@@ -5479,6 +5479,7 @@ export function createOperatorAgentsRouter(
           // the connector's answer, e.g. a missing Graph permission
           console.error(`[operator-agents] teams_uninstall_failed: ${describeInternalError(err)}`);
           res.status(502).json({
+            code: 'teams_uninstall_failed',
             error: 'teams_uninstall_failed',
             message: err instanceof Error ? err.message : String(err),
             agent: agent.slug,
