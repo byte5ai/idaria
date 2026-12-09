@@ -50,6 +50,7 @@ export const ROUTES: Readonly<Record<string, Classification>> = {
 
   // Infrastructure in src/index.ts.
   'src/index.ts USE /api/v1/files createFileLinkRenewRouter': none('re-signs an expired Office/diagram download link (#1964, ADR-0266); reads no memory'),
+  'src/http/kernelAppStandIn.ts GET (no path) String': none('reads an express setting; registers no route'),
   'src/index.ts USE (no path) cookieParser': none(INFRA),
   'src/index.ts USE (no path) express.json': none(INFRA),
   'src/index.ts USE (no path) createPluginRawBodyMount': none(INFRA),

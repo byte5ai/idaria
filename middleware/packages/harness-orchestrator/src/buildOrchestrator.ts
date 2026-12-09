@@ -82,10 +82,6 @@ import {
   type SecurityPostureSetup,
   type SecurityAuditEvent,
 } from './securityScreener.js';
-import type {
-  McpInputReplayer,
-  PendingMcpInputStore,
-} from './mcp/pendingMcpInput.js';
 import { CliChatAgent } from './cliChatAgent.js';
 import { ToolDispatchService } from './toolDispatchService.js';
 import {
@@ -380,17 +376,16 @@ export interface OrchestratorDeps {
    */
   readonly runTraceStats?: RunTraceOutcomeStats;
   /**
-   * W2-1 (#544) — process-shared MCP pending-input store + replayer.
+   * W2-1 (#544) — use the process-shared MCP pending-input store + replayer
+   * (see `OrchestratorOptions.sharedMcpInput`).
    *
-   * Deps, not per-Agent config, for the SAME reason as `runTraceStats`: the
+   * Process-shared, not per Agent, for the SAME reason as `runTraceStats`: the
    * registry replaces an Orchestrator instance on
    * any config diff, and a per-instance store would drop every parked call
    * whenever an operator changed something unrelated — after the user had
-   * already seen the card. Must be the same store instance the kernel's
-   * `McpManager` writes to.
+   * already seen the card.
    */
-  readonly pendingMcpInput?: PendingMcpInputStore;
-  readonly mcpInputReplay?: McpInputReplayer;
+  readonly sharedMcpInput?: boolean;
   /** Late-bound `responseGuard@1` lookup (see `OrchestratorOptions`). */
   readonly responseGuard: () => ResponseGuardService | undefined;
   /** Late-bound `privacy.redact@1` lookup (see `OrchestratorOptions`). */
@@ -1122,14 +1117,7 @@ export function buildOrchestratorForAgent(
     // both tool loops: no choice cards, follow-up chips, roster or attachment
     // tool of the kernel (the engine has its own, bound to the facilitation).
     ...(omits('tool_grant') ? {} : { chatParticipantsTool, askUserChoiceTool }),
-    // W2-1 (#544) — both or neither: a store with no replayer would park calls
-    // the user can answer but nothing can deliver.
-    ...(deps.pendingMcpInput && deps.mcpInputReplay
-      ? {
-          pendingMcpInput: deps.pendingMcpInput,
-          mcpInputReplay: deps.mcpInputReplay,
-        }
-      : {}),
+    ...(deps.sharedMcpInput === true ? { sharedMcpInput: true } : {}),
     ...(omits('tool_grant') ? {} : { suggestFollowUpsTool }),
     ...(findFreeSlotsTool ? { findFreeSlotsTool } : {}),
     ...(bookMeetingTool ? { bookMeetingTool } : {}),

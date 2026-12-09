@@ -400,6 +400,7 @@ import {
   type MdnsAdvertisement,
 } from './pairing/mdns.js';
 import { publicPaths } from './auth/publicPaths.js';
+import { hideKernelApp } from './http/kernelAppStandIn.js';
 import { recordRawBodyBytes } from './http/rawBodySize.js';
 import { createAppServer, createTerminalHandler } from './http/terminalHandler.js';
 import { redactAuditError } from './services/secretRedaction.js';
@@ -930,7 +931,7 @@ const consultationRuns = installConsultationRuns();
 // MCP input replayer and the dataset key fallback, and the kernel slots of the
 // writers whose kernel modules take their own slots when they load.
 const setToolAccessAuthority = installToolAccessAuthority();
-const setSharedMcpInputReplayer = installSharedMcpInputReplayer();
+const setSharedMcpInputReplayer = installSharedMcpInputReplayer('kernel');
 const setDatasetVaultKeyFallback = installDatasetVaultKeyFallback();
 closeKernelSlots();
 // ADR 0447 rules 1–2 — the marker of the holders the kernel builds. Held here
@@ -4855,6 +4856,9 @@ async function main(): Promise<void> {
   }
 
   const app = express();
+  // ADR 0447 rule 5 (#2744) — no request or response hands out this app or a
+  // route of it; before the first mount, so it holds for every handler.
+  hideKernelApp(app);
   // #1310 / §10o — the request trust boundary. `trust proxy` used to be
   // `true`, which trusts every hop and so made `req.secure` (and with it the
   // auth cookies' `Secure` flag) a value the sender of the request chose. It

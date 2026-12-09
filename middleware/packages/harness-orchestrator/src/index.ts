@@ -479,7 +479,6 @@ export {
   parseMcpInputReply,
   parseMcpInputRequests,
   parseMcpInputSentinel,
-  sharedMcpInputReplayer,
 } from './mcp/pendingMcpInput.js';
 export type {
   InMemoryPendingMcpInputStoreOptions,

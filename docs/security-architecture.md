@@ -1139,8 +1139,17 @@ holder-checked; a follow-up covers them.
 Module state a kernel decision reads (MCP grant policy graph, access scope
 answers, plugin egress guard, pending MCP input store) is set through boot
 handles, and resets of that state (grant policy, egress guard, model
-gateway) are no longer exported. A guard test reads the import graph of
-the built kernel. Rule 5 of ADR-0447 (the CLI backend and fast lane take
+gateway) are no longer exported. The agent runtime's slots
+of the pending MCP input store and of the MCP input replayer are holder slots:
+they answer an orchestrator the kernel built, at each use (#2743). A guard
+test reads the import graph of the built kernel.
+Plugin code is handed the contract facades, not the kernel's express app or
+its routers (ADR-0408, ADR-0447 rule 5, #2744): no request or response hands
+out the app or a route object. `req.app` and `res.app` are a stand-in
+that answers settings. `req.route` states the matched path; it is a fixed
+property of each request from the moment it enters the app, and a request that
+does not take it is not served (`src/http/kernelAppStandIn.ts`). A control under
+ADR-0411, not isolation. The identity part of rule 5 (the CLI backend and fast lane take
 identity from the kernel record, not the scope) lands in a later step.
 A holding channel plugin still states `canTargetOthers` from its own
 governance (the trust ADR-0302 places in it). Refusals are `[security-audit]`

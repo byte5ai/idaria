@@ -53,7 +53,7 @@ export const runWithUploadIngest = uploadIngest.run;
 export const runTurnWithUploadIngest = uploadIngest.runTurn;
 export const runCallWithUploadIngest = uploadIngest.runCall;
 export const setToolAccessAuthority = installToolAccessAuthority();
-export const setSharedMcpInputReplayer = installSharedMcpInputReplayer();
+export const setSharedMcpInputReplayer = installSharedMcpInputReplayer('kernel');
 export const setDatasetVaultKeyFallback = installDatasetVaultKeyFallback();
 
 // ADR 0447 rule 4 — the kernel's marker on the holders a test builds
