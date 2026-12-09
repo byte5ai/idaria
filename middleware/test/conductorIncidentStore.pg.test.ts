@@ -153,6 +153,41 @@ describe('ConductorIncidentStore (pg)', { skip: !pgAvailable }, () => {
     assert.equal(rows.rows[0]?.n, 2, 'the resolved incident stays as history');
   });
 
+  it('a late report of a run parallel to the resolving one reopens; one from before its start does not (#2701)', async () => {
+    const wf = await newWorkflow();
+    async function insertRun(startedAt: string, endedAt: string, status: 'completed' | 'failed'): Promise<string> {
+      const r = await pool.query<{ id: string }>(
+        `INSERT INTO conductor_runs (workflow_version_id, status, trigger_kind, started_at, ended_at)
+         VALUES ($1, $2, 'cron', $3, $4) RETURNING id`,
+        [wf.versionId, status, startedAt, endedAt],
+      );
+      return r.rows[0]!.id;
+    }
+    // 09:00 a failure opens the incident. Three runs overlap afterwards:
+    //   early    10:00–10:03 fails before the resolving run starts
+    //   resolver 10:05–10:10 completes clean and resolves
+    //   parallel 10:01–10:20 fails after the resolving run started
+    // Both failures are reported only after the resolution (at-least-once hook,
+    // late delivery). resolved_at is now(), long after all of them.
+    await store.recordFailure({ workflowId: wf.id, runId: randomUUID(), triggerKind: 'cron', error: auth, failedAt: new Date('2026-01-08T09:00:00Z') });
+    const early = await insertRun('2026-01-08T10:00:00Z', '2026-01-08T10:03:00Z', 'failed');
+    const resolver = await insertRun('2026-01-08T10:05:00Z', '2026-01-08T10:10:00Z', 'completed');
+    const parallel = await insertRun('2026-01-08T10:01:00Z', '2026-01-08T10:20:00Z', 'failed');
+    assert.equal(await store.resolve(wf.id, resolver, new Date('2026-01-08T10:05:00Z')), true);
+
+    await store.recordFailure({ workflowId: wf.id, runId: early, triggerKind: 'cron', error: auth, failedAt: new Date('2026-01-08T10:03:00Z') });
+    assert.equal(await store.getOpen(wf.id), null, 'a failure before the resolving run started would not have kept it open');
+
+    await store.recordFailure({
+      workflowId: wf.id, runId: parallel, triggerKind: 'cron',
+      error: runError('action_unreachable', 'late'), failedAt: new Date('2026-01-08T10:20:00Z'),
+    });
+    const reopened = await store.getOpen(wf.id);
+    assert.equal(reopened?.lastRunId, parallel, 'a failure after the resolving run started reopens');
+    assert.equal(reopened?.failureCount, 1);
+    assert.equal(reopened?.error.code, 'action_unreachable');
+  });
+
   it('lists open incidents of library workflows only', async () => {
     const live = await newWorkflow();
     const removed = await newWorkflow();
