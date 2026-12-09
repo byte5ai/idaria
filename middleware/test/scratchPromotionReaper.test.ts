@@ -151,7 +151,7 @@ describe('#2610 · ScratchPromotionReaper follows the automatic memory switch', 
     assert.deepEqual(db.deletes, ['/memories/orchestrators/hr/note.md']);
   });
 
-  it('a run over every agent asks each agent once and promotes only where on', async () => {
+  it('a run over every agent asks each agent and promotes only where on', async () => {
     const asked: string[] = [];
     const { reaper, createCalls } = reaperFor(['hr', 'sales', 'hr'], (slug) => {
       asked.push(slug);
@@ -161,7 +161,17 @@ describe('#2610 · ScratchPromotionReaper follows the automatic memory switch', 
     assert.equal(res.promoted, 1);
     assert.equal(res.skipped, 2);
     assert.deepEqual(createCalls.map((c) => c.originAgent), ['sales']);
-    assert.deepEqual(asked.sort(), ['hr', 'sales']);
+    assert.deepEqual([...new Set(asked)].sort(), ['hr', 'sales']);
+  });
+
+  it('a flip to off between scoring and writing stops the promotion', async () => {
+    let reads = 0;
+    // 1st read: run start (scoped), 2nd: before scoring, 3rd: right before the write.
+    const { reaper, createCalls, db } = reaperFor(['hr'], () => Promise.resolve(++reads < 3));
+    const res = await reaper.runOnce({ agentSlug: 'hr', limit: 10 });
+    assert.equal(res.promoted, 0);
+    assert.equal(createCalls.length, 0);
+    assert.deepEqual(db.deletes, []);
   });
 
   it('a note skipped while off is considered again once the switch is on', async () => {

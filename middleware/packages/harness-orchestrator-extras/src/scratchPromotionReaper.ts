@@ -41,8 +41,9 @@
  * the capture-filter.
  *
  * Automatic memory switch (#2610, ADR-0428): a note is promoted only while
- * its agent's `agents.auto_memory` reads on, asked live before each run (per
- * agent) through `memoryAllowed`. Off, unreadable or no agent slug: the note
+ * its agent's `agents.auto_memory` reads on, asked live through
+ * `memoryAllowed` before a run, before a note is scored and again right
+ * before it is written. Off, unreadable or no agent slug: the note
  * stays a note — not scored, not promoted, not dropped — and `due` counts
  * nothing for that agent, so the batch trigger does not fire for it.
  *
@@ -309,18 +310,6 @@ export function createScratchPromotionReaper(
       }
     };
 
-    // A run over every agent reads each agent's switch once per run.
-    const switchOf = new Map<string, Promise<boolean>>();
-    const agentAllows = (slug: string): Promise<boolean> => {
-      if (scope && slug === scope.agentSlug) return Promise.resolve(true);
-      let read = switchOf.get(slug);
-      if (read === undefined) {
-        read = allowed(slug);
-        switchOf.set(slug, read);
-      }
-      return read;
-    };
-
     for (const row of rows) {
       if (scope?.signal?.aborted) break;
       try {
@@ -328,7 +317,7 @@ export function createScratchPromotionReaper(
         // #2610 / ADR-0428 — the switch off (or unreadable): the note stays
         // a note. Not marked evaluated, so it is due again once the switch
         // is turned back on.
-        if (!(await agentAllows(slug))) {
+        if (!(await allowed(slug))) {
           result.skipped++;
           continue;
         }
@@ -347,6 +336,13 @@ export function createScratchPromotionReaper(
         const { score } = await deps.scorer.score(trimmed);
         if (score < deps.threshold) {
           await reapUnpromoted(row);
+          continue;
+        }
+
+        // ADR-0428 — read again right before the write: scoring takes a
+        // model call, and a flip meanwhile holds for this write.
+        if (!(await allowed(slug))) {
+          result.skipped++;
           continue;
         }
 
