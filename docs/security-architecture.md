@@ -1099,10 +1099,12 @@ object a plugin resolves still carries the turn scope accessor's members
 `test/turnContextFacade.test.ts` holds the facade to its three members and
 checks each answer against a forged scope.
 ADR-0442 addendum (#2698): an engine turn that answers an inbound event is
-attended only while the event is recent, at most ten minutes after the kernel
-stored it (`ATTENDED_INBOUND_EVENT_MS` in `agents/agentTurnService.ts`). An
-older event still names the caller, but the turn runs as unattended work: no
-parked MCP sign-in or input request, no interactive tools. The writers of
+attended only while the event is recent, at most ten minutes after the kernel's
+store recorded it (`receivedAt`, the database clock with Postgres;
+`ATTENDED_INBOUND_EVENT_MS` in `agents/agentTurnService.ts`). An older event
+still names the caller, but the turn runs as unattended work, its turn scope
+marked `mcpUnattended` as well: no parked MCP sign-in or input request, no
+team-lead consultation, no interactive tools. The writers of
 kernel turn state (router lookups, engine-turn and consultation openers, the
 CLI tool call binder, the CLI profile and the archetype registry) are one-time
 boot handles the kernel takes at load (#2696, #2697); the package index

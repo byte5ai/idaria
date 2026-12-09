@@ -66,15 +66,17 @@ const MINUTE_MS = 60_000;
  * work (no parked MCP sign-in or input request, no interactive tools).
  */
 export const ATTENDED_INBOUND_EVENT_MS = 10 * MINUTE_MS;
-/** Clock steps the kernel tolerates between storing the event and the turn. */
-const ATTENDED_CLOCK_SLACK_MS = MINUTE_MS;
 
-/** Was `event` stored recently enough for a person to still be there? */
+/**
+ * Was `event` stored recently enough for a person to still be there?
+ * `receivedAt` is the store's own stamp (the database clock with Postgres),
+ * never a plugin's or a platform's, so a stamp ahead of this process's clock
+ * is clock skew between the two and counts as fresh.
+ */
 export function inboundEventIsAttended(event: Pick<ConversationMessageRecord, 'receivedAt'>, nowMs: number): boolean {
   const receivedMs = Date.parse(event.receivedAt);
   if (!Number.isFinite(receivedMs)) return false;
-  const ageMs = nowMs - receivedMs;
-  return ageMs >= -ATTENDED_CLOCK_SLACK_MS && ageMs <= ATTENDED_INBOUND_EVENT_MS;
+  return nowMs - receivedMs <= ATTENDED_INBOUND_EVENT_MS;
 }
 
 export interface AgentTurnServiceDeps {

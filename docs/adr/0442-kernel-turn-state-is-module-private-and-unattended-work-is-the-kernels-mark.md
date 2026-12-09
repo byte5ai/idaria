@@ -174,8 +174,8 @@ how the package is imported.
 
 **Addendum (2026-12-09, #2696, #2697, #2698)**
 
-11. **The last kernel slots are module-private too (#2696).** None of them has to be seen by a
-    second package copy:
+11. **The last `globalThis` state slots are module-private too (#2696).** None of them has to
+    be seen by a second package copy:
     - the CLI profile directory (`cliProfile.ts`): a module variable. Its setter is a boot
       handle, `installCliProfile()`;
     - the archetype registry (`registry/archetype.ts`, ADR-0015/0023): a module `Map` seeded
@@ -185,7 +185,11 @@ how the package is imported.
       ADR-0194): a module `WeakSet`, not a property the object carries. An object is gated
       because this module wrapped it, not because it says so.
 
-    Rule 3 is unchanged: the model-call gate and the usage meters stay process-wide.
+    Rule 3 is unchanged: the model-call gate and the usage meters stay process-wide. Brand
+    symbols that mark an object (`agentSpeaker`, `agentEmitter`, `turnFailureCause`,
+    `perCallerService`, the agent-turn execution brand) stay under `Symbol.for` as #2696 scoped
+    them out; a pre-marked object can skip a kernel decoration, which needs a kernel-built
+    object to begin with.
 12. **Setters and runners are one-time boot handles (#2697).** Like rule 8, each returns its
     writer once and throws on a second call; none of them is in the package index, which keeps
     the readers (`currentConsultation`, `isConsultationRunOf`, `currentEngineTurn`,
@@ -201,15 +205,17 @@ how the package is imported.
       when the kernel loads the package, before any plugin.
 
     `src/index.ts` takes the other handles (and those of rule 11) when it loads, through
-    `src/platform/bootHandles.ts`, which imports each installer from its module path. Tests take
+    `src/platform/bootHandles.ts`, which imports each installer from its module path; with
+    `src/conductor/actionScope.ts` that makes two kernel modules importing `dist/…` paths
+    (rule 10). Tests take
     the `dist` handles once per process (`test/_helpers/kernelBootHandles.ts`) and bind a CLI
     tool call through the CLI runtime (`test/_helpers/cliToolCallBinding.ts`).
 13. **An inbound event makes an engine turn attended only while it is recent (#2698).** Rule 7
     reads: an engine turn is attended when it answers an inbound event the kernel stored at most
     **ten minutes** before the turn starts (`ATTENDED_INBOUND_EVENT_MS`), measured by the
     kernel's own `receivedAt` (stamped by the store that recorded the event: the database clock
-    with Postgres), not the platform's `occurredAt`; up to one minute of difference the other
-    way is tolerated, more counts as not attended. Outside the bound the turn is not refused: it still answers the event and
+    with Postgres), not the platform's `occurredAt`. No plugin or platform sets that stamp, so
+    a stamp ahead of the kernel process's clock is clock skew and counts as fresh. Outside the bound the turn is not refused: it still answers the event and
     its author stays the caller (tool call context, principal), but it runs as unattended work
     with the consequences of rule 7 (typed MCP refusal, no team-lead consultation, no
     interactive tools, the unattended directive). Like a Conductor agent step, such a turn —

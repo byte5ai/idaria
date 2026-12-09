@@ -340,9 +340,8 @@ describe('agentTurn service', () => {
     assert.equal(inboundEventIsAttended({ receivedAt }, at), true);
     assert.equal(inboundEventIsAttended({ receivedAt }, at + ATTENDED_INBOUND_EVENT_MS), true);
     assert.equal(inboundEventIsAttended({ receivedAt }, at + ATTENDED_INBOUND_EVENT_MS + 1), false);
-    // A small clock step back is tolerated; a time far ahead is not.
-    assert.equal(inboundEventIsAttended({ receivedAt }, at - 1_000), true);
-    assert.equal(inboundEventIsAttended({ receivedAt }, at - 3_600_000), false);
+    // A store clock ahead of this process's is skew, not an old event.
+    assert.equal(inboundEventIsAttended({ receivedAt }, at - 3_600_000), true);
     assert.equal(inboundEventIsAttended({ receivedAt: 'not a date' }, at), false);
   });
 

@@ -20,7 +20,9 @@ Follow-ups of ADR 0442 (#2696, #2697, #2698), recorded as an addendum to ADR 044
 - **Attended bound (#2698).** An engine turn counts as attended only when the inbound event it
   answers was stored at most ten minutes earlier (`ATTENDED_INBOUND_EVENT_MS`). An older event
   still names the caller, but the turn runs as unattended work (no parked MCP sign-in or input
-  request, no interactive tools); it is not refused.
+  request, no team-lead consultation, no interactive tools); it is not refused. Such a turn,
+  and one without an inbound event, now also carries `mcpUnattended` on its turn scope, so the
+  subscription-CLI backend parks nothing either.
 
 No migration, no new ENV variable, no plugin-api change: the removed names were kernel-internal
 exports of `@idaria/orchestrator`, not part of the plugin contract.
