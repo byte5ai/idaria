@@ -106,6 +106,8 @@ Chosen option: **A**.
   (first 200 characters of a tool result, stored with the plan, not recalled into prompts);
   the opt-in startup backfill (`BACKFILL_AT_STARTUP`), which replays session transcripts into
   the graph without the tail-only mark. Each needs the switch read in its own package.
+  *Closed 2026-12-09 by #2610, #2611 and #2612 under this decision (see the changelog fragment
+  `2026-12-09-memory-switch-followups.md` and the handoff).*
 - **Consultation.** Unchanged: a consulted agent B runs without a session scope and writes
   nothing (ADR-0018); A's turn follows A's switch.
 

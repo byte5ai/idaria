@@ -13,7 +13,18 @@ export interface ParsedTurn {
   toolCalls?: number;
   iterations?: number;
   entityRefs: EntityRef[];
+  /**
+   * #2612 / ADR-0428 — the turn was written tail-only (the agent's automatic
+   * memory off, or a scoped tool read): replayed tail-only, without entities.
+   */
+  tailOnly?: boolean;
 }
+
+/**
+ * The renderer's mark of a tail-only turn (`TAIL_ONLY_MARK` in
+ * `@idaria/orchestrator`'s `sessionLogger.ts`; the two change together).
+ */
+export const TRANSCRIPT_TAIL_ONLY_MARK = '<!-- tail-only -->';
 
 /**
  * Parses one daily transcript file. `day` is `YYYY-MM-DD` extracted from the
@@ -63,7 +74,11 @@ function parseTurnBlock(day: string, block: string): ParsedTurn | undefined {
   const toolCalls = telemetry && telemetry[1] !== '?' ? Number(telemetry[1]) : undefined;
   const iterations = telemetry && telemetry[2] !== '?' ? Number(telemetry[2]) : undefined;
 
-  const entityRefs = extractEntityRefs(block);
+  // #2612 — the mark sits between the heading and the user message, the part
+  // of a block a `---` inside the answer cannot split off.
+  const head = block.slice(headingMatch.index, block.indexOf('\n**User:**\n\n'));
+  const tailOnly = head.split('\n').some((line) => line.trim() === TRANSCRIPT_TAIL_ONLY_MARK);
+  const entityRefs = tailOnly ? [] : extractEntityRefs(block);
 
   return {
     time,
@@ -72,6 +87,7 @@ function parseTurnBlock(day: string, block: string): ParsedTurn | undefined {
     toolCalls,
     iterations,
     entityRefs,
+    ...(tailOnly ? { tailOnly: true } : {}),
   };
 }
 

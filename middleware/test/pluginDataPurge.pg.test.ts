@@ -383,6 +383,12 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
     await admin.query(`INSERT INTO generated_objects VALUES ('teams-attachments/b', 'web-chat')`);
     const svc = service();
     const id = '@idaria/channel-teams';
+    // #2650 (ADR 0441) — the install question sees the rows and their files.
+    assert.deepEqual(await svc.keptData(id), {
+      memory_trees: [],
+      kernel_tables: [{ name: 'teams_attachments', rows: 3, estimated: false }],
+      object_files: 3,
+    });
     const inv = await svc.inventory(id, []);
     assert.deepEqual(inv.kernel_tables, [{ name: 'teams_attachments', rows: 3, estimated: false, holds_object_files: true }]);
     const result = await svc.purge({ pluginId: id, include: [], digest: inventoryDigest(inv), actor: ACTOR });
@@ -395,6 +401,10 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
       [`plugin:${id}`],
     );
     assert.deepEqual(followup.rows[0]?.after.objects.keys_left.sort(), ['other/c', 'teams-attachments/b']);
+    // After the purge nothing is kept: a reinstall is not asked.
+    const after = await svc.keptData(id);
+    assert.deepEqual(after.kernel_tables, [{ name: 'teams_attachments', rows: 0, estimated: false }]);
+    assert.equal(after.object_files, 0);
   });
 
   it('S5: the real dev-platform tables are emptied by one TRUNCATE despite the gate → plan-artifact key', async () => {

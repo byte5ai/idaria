@@ -17,11 +17,11 @@ const MISSING: InstallChainResolution = {
 async function post(
   enrich?: (chain: InstallChainResolution) => Promise<InstallChainResolution>,
 ): Promise<{ status: number; body: { code: string; details?: InstallChainResolution } }> {
-  const service = {
-    create: () => {
-      throw new InstallError('install.missing_capability', 'missing', 409, MISSING);
-    },
-  } as unknown as InstallService;
+  const refuse = (): never => {
+    throw new InstallError('install.missing_capability', 'missing', 409, MISSING);
+  };
+  // #2650 — the route runs the gates (`assertInstallable`) before `create`.
+  const service = { assertInstallable: refuse, create: refuse } as unknown as InstallService;
   const app = express();
   app.use(
     '/install',

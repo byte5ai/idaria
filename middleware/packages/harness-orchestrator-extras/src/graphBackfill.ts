@@ -14,6 +14,9 @@ export interface BackfillResult {
  * the graph so restarting the middleware doesn't blank the knowledge store.
  * Uses the parser in lockstep with the renderer — any format drift there
  * must be mirrored here, else turns silently get lost.
+ *
+ * Transcripts written before the tail-only mark existed (#2612) carry none:
+ * their turns replay as before, with no way to tell a tail-only one.
  */
 export async function backfillGraph(
   store: MemoryStore,
@@ -49,6 +52,9 @@ export async function backfillGraph(
       const markdown = await store.readFile(file.virtualPath);
       const turns = parseSessionTranscript(day, markdown);
       for (const turn of turns) {
+        // #2612 / ADR-0428 — a turn the transcript marks tail-only (the
+        // agent's automatic memory was off when it was written) is replayed
+        // tail-only: no embedding, no entity anchors, no cross-session recall.
         await graph.ingestTurn({ scope, ...turn });
         result.turns++;
       }
