@@ -1338,10 +1338,10 @@ export * from './discretion/turnLabels.js';
 export * from './discretion/turnSetup.js';
 export * from './discretion/teamKnowledge.js';
 export * from './discretion/seededTurn.js';
-// ADR 0442 — the readers only; `installWorkflowStepTurns` stays out of the index.
+// ADR 0442 — the readers only. `installWorkflowStepTurns` and the writers the
+// orchestrator calls (`claimWorkflowStepTurn`, `exportWorkflowStepLabels`) stay
+// out of the index.
 export {
-  claimWorkflowStepTurn,
-  exportWorkflowStepLabels,
   isWorkflowStepRunOf,
   workflowStepFor,
   type WorkflowStepTurnOpener,

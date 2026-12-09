@@ -21,7 +21,7 @@ Hardening of the kernel's turn state (#2602, #2603, #2662, #2663; #2601 open):
 - **Workflow-step turn scope (ADR 0438):** `runAsWorkflowStep` is gone. The scope opens only
   through the handle `installWorkflowStepTurns()` returns, taken at boot like the action scope
   and passed as `RealStepEffectsDeps.workflowStepTurns`; the package index exports only the
-  readers. Without the handle a labelled run's agent step is marked unreadable.
+  readers. Without the handle a labelled run's agent step fails before its turn starts.
 - **`turnContext@1` bridge (#2601):** unchanged. Its readers move in a follow-up: the facade
   answers no turn in a handler started through `ctx.tools.invoke`, where the knowledge graph bus,
   diagrams and the transcription quota still need the turn the scope names.

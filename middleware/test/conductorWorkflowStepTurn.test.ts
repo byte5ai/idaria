@@ -3,8 +3,10 @@ import { strict as assert } from 'node:assert';
 
 import {
   claimWorkflowStepTurn,
-  createDiscretionTurnState,
   exportWorkflowStepLabels,
+} from '@idaria/orchestrator/dist/discretion/workflowStepTurn.js';
+import {
+  createDiscretionTurnState,
   isWorkflowStepRunOf,
   workflowStepFor,
   type LabelSet,
@@ -76,5 +78,7 @@ describe('workflow step turn — one boot handle (ADR 0442)', () => {
     const index = await import('@idaria/orchestrator');
     assert.equal('installWorkflowStepTurns' in index, false);
     assert.equal('runAsWorkflowStep' in index, false);
+    assert.equal('claimWorkflowStepTurn' in index, false);
+    assert.equal('exportWorkflowStepLabels' in index, false);
   });
 });

@@ -128,8 +128,8 @@ export interface RealStepEffectsDeps {
   conductorActions?: ConductorActionOpener;
   /**
    * ADR 0438 / ADR 0442 — the kernel's handle on the workflow-step turn scope,
-   * taken once at boot. Absent: a labelled run's agent step runs without the
-   * scope, hands back no labels and marks the run unreadable (fail closed).
+   * taken once at boot. Absent: a labelled run's agent step fails before its
+   * turn starts (fail closed).
    */
   workflowStepTurns?: WorkflowStepTurnOpener;
   /** ADR 0417 — the result schema an action's capability declares (`output_schema`),
@@ -307,6 +307,12 @@ export class RealStepEffects implements StepEffects {
           `agents '${slug}' and '${ungranted}' no longer hold consultation grants for each other — the discussion ends`,
         );
       }
+    }
+
+    // ADR 0442 — a labelled run's step turn needs the workflow-step scope to
+    // start with the run's labels; without the kernel's handle it does not run.
+    if (meta.runLabels !== undefined && !this.deps.workflowStepTurns) {
+      throw new Error(`agent step '${step.id}': the run carries labels and the workflow-step scope is not wired`);
     }
 
     // A publishing step is one people are watching for. Show that this agent is

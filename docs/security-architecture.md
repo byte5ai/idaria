@@ -9567,7 +9567,7 @@ column value (`NULL`, started before the migration) keeps the rules of ADR-0435.
   gives an unreadable label). A run an agent starts begins with what the agent's turn holds
   (`ephemeralRunService.ts`; without a turn state, the unreadable label). An operator's
   start (`POST /discussions`) begins with an empty set, like a start payload. A start payload and a human step's answer add no label. An agent
-  step runs its turn inside a workflow-step scope (`runAsWorkflowStep`,
+  step runs its turn inside a workflow-step scope (boot handle `installWorkflowStepTurns`, ADR-0442,
   `@idaria/orchestrator`): the turn starts with the run's labels and exports what it read at its
   end; no export reads as unreadable. An action step adds the source label of the system it
   read (`actionResultLabels`, restricted when the integration declares `restricted`).

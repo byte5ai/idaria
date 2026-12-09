@@ -178,11 +178,16 @@ describe('agent step — the agent egress (ADR 0438 §3)', () => {
     assert.ok(h.logs.some((l) => l.includes('handed back no labels')));
   });
 
-  it('without the boot handle the turn gets no scope and the run is marked unreadable (ADR 0442)', async () => {
+  it('without the boot handle a labelled step fails before its turn runs (ADR 0442)', async () => {
     const h = harness({ mode: 'enforce', granted: ['odoo'], handBack: SOURCE_ODOO, withoutHandle: true });
-    const exec = await h.effects.runAgentStep(agentStep(), {}, cronMeta(SOURCE_ODOO));
-    assert.deepEqual(h.seen.scopeLabels, [undefined]);
-    assert.ok(exec.addedLabels && holdsUnreadable(exec.addedLabels));
+    await assert.rejects(h.effects.runAgentStep(agentStep(), {}, cronMeta(SOURCE_ODOO)), /workflow-step scope is not wired/);
+    assert.deepEqual(h.seen.ran, []);
+  });
+
+  it('without the boot handle an unlabelled run still runs its step', async () => {
+    const h = harness({ withoutHandle: true });
+    await h.effects.runAgentStep(agentStep(), {}, cronMeta());
+    assert.deepEqual(h.seen.ran, ['belegbert']);
   });
 
   it('a run without a label record runs as before: no scope, no check, no labels', async () => {

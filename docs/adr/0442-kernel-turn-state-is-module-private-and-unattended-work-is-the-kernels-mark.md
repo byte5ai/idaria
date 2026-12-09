@@ -161,9 +161,10 @@ how the package is imported.
    run executor (`RealStepEffectsDeps.conductorActions`). An earlier install by other code
    fails the boot. The workflow-step turn scope of ADR-0438 opens the same way:
    `installWorkflowStepTurns()` (`discretion/workflowStepTurn.ts`) returns the one opener
-   (`run`), the package index exports only the readers, and the executor gets it as
-   `RealStepEffectsDeps.workflowStepTurns`. Without it a labelled run's agent step hands back
-   no labels and the run is marked unreadable.
+   (`run`), the package index exports only the readers (not the writers
+   `claimWorkflowStepTurn` and `exportWorkflowStepLabels` the orchestrator calls), and the
+   executor gets it as `RealStepEffectsDeps.workflowStepTurns`. Without it a labelled run's
+   agent step fails before its turn starts.
 9. **No handle, no scope.** An executor without the handle runs its actions without a scope:
    a `conductor_only` action is refused (ADR-0423) and the kernel services an action calls
    read no run and no step (ADR-0420). Fail closed.
