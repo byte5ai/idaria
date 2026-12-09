@@ -22,7 +22,7 @@ import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-a
 import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
 import { kernelCapabilityGrantId } from '../packages/harness-orchestrator/src/kernelCapabilities.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { installConductorActionScope } from '../packages/harness-orchestrator/src/conductorActionScope.js';
+import { conductorActions } from './_helpers/conductorActions.js';
 import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
 import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import type { Plugin } from '../src/api/admin-v1.js';
@@ -31,8 +31,9 @@ import { createMigrationContext, createPluginContext } from '../src/platform/plu
 import type { PluginKernelCapabilityGrantStore } from '../src/platform/pluginKernelCapabilityGrantStore.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 
-// #2663 — this file's handle on the source instance of the action scope.
-const runInConductorAction = installConductorActionScope().run;
+// #2663 — the kernel instance's handle: the gate `pluginContext` reads is the
+// one `@idaria/orchestrator` resolves to (dist).
+const runInConductorAction = conductorActions.run;
 
 type CtxOpts = Parameters<typeof createPluginContext>[0];
 

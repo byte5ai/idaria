@@ -1,6 +1,6 @@
 ### Changed — kernel turn state in module-private stores, Conductor action scope behind a boot handle (2026-12-09)
 
-Hardening of the kernel's turn state (#2601, #2602, #2603, #2662, #2663):
+Hardening of the kernel's turn state (#2602, #2603, #2662, #2663; #2601 open):
 
 - **Module-private stores:** the engine-turn scope, the tool-call context of the subscription-CLI
   path, the consultation run, the routed sender, the live-turn list with its origin and turn
@@ -16,6 +16,6 @@ Hardening of the kernel's turn state (#2601, #2602, #2603, #2662, #2663):
 - **Conductor action scope:** only the handle `installConductorActionScope()` returns opens a
   scope. The kernel takes it when `src/index.ts` loads and passes it to the run executor
   (`wireConductor` → `RealStepEffectsDeps.conductorActions`); a second install throws.
-- **`turnContext@1` readers:** the knowledge graph plugins, diagrams and the transcription adapter
-  read `turnId()` / `toolCall()`. The bridge stays published for `idaria-integration-odoo`
-  (`current()`) and orchestrator-extras (`current().privacyHandle`).
+- **`turnContext@1` bridge (#2601):** unchanged. Its readers move in a follow-up: the facade
+  answers no turn in a handler started through `ctx.tools.invoke`, where the knowledge graph bus,
+  diagrams and the transcription quota still need the turn the scope names.

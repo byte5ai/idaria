@@ -41,7 +41,8 @@ interface ActionState {
 // (`installConductorActionScope`), before any plugin is loaded, and hands it to
 // the run executor. Code that resolves this module instance (an uploaded
 // plugin resolves `@idaria/orchestrator` to the kernel's own) finds no opener:
-// a second `install` throws.
+// a second `install` throws. A control under ADR-0411, not isolation: code in
+// the kernel process can still patch the runtime it shares.
 const store = new AsyncLocalStorage<ActionState | null>();
 
 /** One action step the run executor opened. */

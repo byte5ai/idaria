@@ -892,8 +892,9 @@ import type {
  * English, never a failure.
  */
 // #2663 — the one handle that opens Conductor action scopes, taken when the
-// kernel module loads, before any plugin code runs. Only the run executor gets
-// it (`wireConductor`); a later install anywhere in the process throws.
+// kernel module loads, before any uploaded plugin is loaded (`main()`). Only
+// the run executor gets it (`wireConductor`); a later install anywhere in the
+// process throws, so an earlier one fails the boot loudly.
 const conductorActions = installConductorActionScope();
 
 const WEB_UI_LOCALES = ['en', 'de'] as const;

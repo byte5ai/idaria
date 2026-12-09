@@ -1080,7 +1080,10 @@ without an argument that selects a turn. The facade
 (`platform/turnContextService.ts`) answers from the kernel's record of the
 agent turn (`AgentTurnRecord` on `openAgentTurn`, read by `kernelTurnRecord()`),
 not from the turn scope: a scope a plugin opens moves neither the id nor the
-tool call, and it can add the unattended mark but not lift it. No turn id
+tool call, nor the unattended mark (#2603: routine runs, trigger firings,
+Conductor agent steps and engine turns without an inbound event run as
+unattended work, a module-private kernel store the agent turn's identity
+records; the facade reads that and the store, never the scope). No turn id
 outside an agent turn, after it ended, where the kernel acts for another agent
 than the turn's, or in a handler a plugin started through `ctx.tools.invoke`
 (`runAsPluginInvokedHandler`; one plugin cannot run another's confirming tool
@@ -9313,7 +9316,9 @@ step. The kernel decides it from its own facts, never from what the plugin passe
   `RealStepEffectsDeps.conductorActions`). A second install throws, so code that resolves the
   kernel's module instance (an uploaded plugin resolves `@idaria/orchestrator` to it) finds no
   opener for the `runId`/`stepId` ADR-0420 services read (#2663). Without the handle an executor
-  runs actions without a scope (fail closed). No `exports` map: tests and one kernel module import
+  runs actions without a scope (fail closed). Under ADR-0411 this is a control against honest
+  over-reach, not isolation: plugin code in the kernel process can still patch the runtime it
+  shares (`AsyncLocalStorage`) and forge what a reader sees. No `exports` map: tests and one kernel module import
   `@idaria/orchestrator/dist/…` paths, and the handle already closes the opener. Plugins get the
   `deterministicActionRegistry` service as a read-only view (`has`, `list`): who declared an
   action decides which plugin's tool a step runs. An invalid `conductor_only` declaration
