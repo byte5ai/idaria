@@ -140,6 +140,35 @@ export async function planObjectKeys(
   return splitObjectKeys(keys, keyPrefix, await referencedObjectKeys(client, underPrefix, opts));
 }
 
+export interface PerPluginPlanOptions extends ReferenceReadOptions {
+  /** The prefix the plugin writes under now. */
+  readonly currentPrefix: string;
+  /** The prefixes recorded for one plugin (`keptObjectKeyPrefixes.ts`). */
+  readonly keptPrefixes: (pluginId: string) => Promise<readonly string[]>;
+}
+
+/**
+ * #2727 — keys collected from several plugins' rows, each judged against the
+ * current prefix and the prefixes recorded for its own plugin only: another
+ * plugin's recorded prefix never makes a key deletable.
+ */
+export async function planObjectKeysPerPlugin(
+  client: PoolClient,
+  keysByPlugin: ReadonlyMap<string, readonly string[]>,
+  opts: PerPluginPlanOptions,
+): Promise<ObjectKeyPlan> {
+  const toDelete: string[] = [];
+  const skipped: string[] = [];
+  for (const [pluginId, keys] of keysByPlugin) {
+    if (keys.length === 0) continue;
+    const prefixes = [opts.currentPrefix, ...(await opts.keptPrefixes(pluginId))];
+    const plan = await planObjectKeys(client, keys, prefixes, opts);
+    toDelete.push(...plan.toDelete);
+    skipped.push(...plan.skipped);
+  }
+  return { toDelete, skipped };
+}
+
 /** The keys of the plugin's kernel rows, split into deletable and kept. */
 export async function collectObjectKeys(
   client: PoolClient,
