@@ -12,6 +12,7 @@ import type {
   PluginCatalogEntry,
 } from '../src/plugins/manifestLoader.js';
 import { InMemorySecretVault } from '../src/secrets/vault.js';
+import { READ_FAILED_TEXT, WRITE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
 
 /**
  * Theme D: post-install credential editing via
@@ -731,8 +732,43 @@ describe('#2727 · a refused config change leaves the vault as it was', () => {
       body: JSON.stringify({ set: { api_key: 'k1', base_url: 'https://b.example' } }),
     });
     assert.equal(res.status, 500);
-    assert.doesNotMatch(((await res.json()) as { message: string }).message, /vault locked/);
+    const answer = (await res.json()) as { code: string; message: string };
+    assert.equal(answer.code, 'runtime.vault_write_failed');
+    assert.equal(answer.message, WRITE_FAILED_TEXT);
+    assert.doesNotMatch(answer.message, /vault locked/);
     assert.equal(h.registry.get('de.byte5.agent.test')?.config?.['base_url'], 'https://a.example');
+  });
+
+  // #2730 — an error outside the setup write (here: reading the key names
+  // back) answers its code and a fixed text, never the cause.
+  it('an error after the write answers runtime.vault_write_failed with a neutral text', async () => {
+    h = await makeHarness({
+      setupFields: [{ key: 'api_key', type: 'secret' }],
+    });
+    h.vault.listKeys = () => Promise.reject(new Error('internal-detail: vault index unreadable'));
+    const res = await fetch(`${h.baseUrl}/api/v1/admin/runtime/installed/de.byte5.agent.test/secrets`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ set: { api_key: 'k1' } }),
+    });
+    assert.equal(res.status, 500);
+    const text = await res.text();
+    assert.doesNotMatch(text, /internal-detail/);
+    const answer = JSON.parse(text) as { code: string; message: string };
+    assert.equal(answer.code, 'runtime.vault_write_failed');
+    assert.equal(answer.message, WRITE_FAILED_TEXT);
+  });
+
+  it('GET answers runtime.vault_read_failed with a neutral text', async () => {
+    h = await makeHarness({ setupFields: [{ key: 'api_key', type: 'secret' }] });
+    h.vault.listKeys = () => Promise.reject(new Error('internal-detail: vault index unreadable'));
+    const res = await fetch(`${h.baseUrl}/api/v1/admin/runtime/installed/de.byte5.agent.test/secrets`);
+    assert.equal(res.status, 500);
+    const text = await res.text();
+    assert.doesNotMatch(text, /internal-detail/);
+    const answer = JSON.parse(text) as { code: string; message: string };
+    assert.equal(answer.code, 'runtime.vault_read_failed');
+    assert.equal(answer.message, READ_FAILED_TEXT);
   });
 
   it('a failing audit write leaves the change whole: config and secret written, no cause in the answer', async () => {

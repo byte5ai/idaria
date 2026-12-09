@@ -12,6 +12,7 @@ import type { AddressInfo } from 'node:net';
 import { createAdminSettingsRouter } from '../src/routes/adminSettings.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import { InMemorySecretVault } from '../src/secrets/vault.js';
+import { WRITE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
 
 /**
  * /api/v1/admin/settings — the *cross-plugin* config/vault overview. After the
@@ -457,4 +458,24 @@ describe('admin settings route — key format checks (#1330/#1331)', () => {
       assert.deepEqual(await h.vault.listKeys(ORCH), []);
     });
   }
+});
+
+// #2730 — an error the route did not expect answers its code and a fixed text;
+// the cause goes to the server log only.
+describe('admin settings route — an unexpected write error', () => {
+  let h: Harness | undefined;
+  afterEach(async () => {
+    await h?.close();
+    h = undefined;
+  });
+
+  it('PATCH / answers settings.write_failed with a neutral text', async () => {
+    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h.vault.setMany = () => Promise.reject(new Error('internal-detail: vault file /data/vault.enc is locked'));
+    const { status, body } = await patch(h, [{ key: 'ANTHROPIC_API_KEY', value: 'sk-ant-test123' }]);
+    assert.equal(status, 500);
+    assert.equal(body.code, 'settings.write_failed');
+    assert.equal((body as { message?: string }).message, WRITE_FAILED_TEXT);
+    assert.doesNotMatch(JSON.stringify(body), /internal-detail/);
+  });
 });

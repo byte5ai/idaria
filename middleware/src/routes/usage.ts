@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 
 import { createEcbEurRateSource, getUsageDashboard, type FxRate } from '@idaria/usage-telemetry';
+import { answerInternalError, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
  * Cost-telemetry read surface for the web-ui dashboard. Mounted at
@@ -127,8 +128,7 @@ export function createUsageRouter(deps: UsageRouterDeps): Router {
       }
       res.json({ ...dashboard, fx: await fx });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'usage.dashboard_failed', message });
+      answerInternalError(res, { code: 'usage.dashboard_failed', text: READ_FAILED_TEXT }, err, 'usage');
     }
   });
 

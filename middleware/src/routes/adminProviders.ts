@@ -81,6 +81,7 @@ import { applyProviderAssignment } from '../platform/providerAssignment.js';
 import { recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import { KERNEL_PROVIDER_CREDENTIAL_SCOPE } from '../platform/kernelProviderCredentials.js';
 import { rebuildOrder } from '../platform/providerDependents.js';
+import { answerInternalError, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 export interface AdminProvidersDeps {
   readonly installedRegistry: InstalledRegistry;
@@ -360,10 +361,7 @@ export function createAdminProvidersRouter(deps: AdminProvidersDeps): Router {
 
       res.json({ providers, assignments, vault_available: deps.vault !== undefined });
     } catch (err) {
-      res.status(500).json({
-        code: 'providers.read_failed',
-        message: err instanceof Error ? err.message : String(err),
-      });
+      answerInternalError(res, { code: 'providers.read_failed', text: READ_FAILED_TEXT }, err, 'admin-providers');
     }
   });
 

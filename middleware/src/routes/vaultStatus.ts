@@ -10,6 +10,7 @@ import type {
 } from '../secrets/vaultBackup.js';
 import { createDisabledVaultBackupStatus } from '../secrets/vaultBackup.js';
 import type { MasterKeySource } from '../health/platformHealth.js';
+import { answerInternalError, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 interface VaultStatusDeps {
   vault: SecretVault;
@@ -100,11 +101,7 @@ export function createVaultStatusRouter(deps: VaultStatusDeps): Router {
       };
       res.json(body);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({
-        code: 'vault_status.read_failed',
-        message,
-      });
+      answerInternalError(res, { code: 'vault_status.read_failed', text: READ_FAILED_TEXT }, err, 'vault-status');
     }
   });
 
