@@ -5,7 +5,7 @@
  * help text by code. Same rule as `ConfigChangeRefusedError` (#2728).
  */
 
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 
 /** A read of stored data failed. */
 export const READ_FAILED_TEXT = 'the data could not be read; try again later';
@@ -17,9 +17,14 @@ export const CHANGE_FAILED_TEXT = 'the change could not be completed; reload to 
 /** Anything else the route did not expect. */
 export const REQUEST_FAILED_TEXT = 'the request could not be completed; try again later';
 
+/** The answer's request. Express always sets it; a missing one must not keep the route from answering. */
+function requestOf(res: Response): Request | undefined {
+  return res.req as Request | undefined;
+}
+
 /** The text for a catch-all that several routes share: by the request's method. */
 export function failedText(res: Response): string {
-  const method = res.req.method;
+  const method = requestOf(res)?.method;
   return method === 'GET' || method === 'HEAD' ? READ_FAILED_TEXT : CHANGE_FAILED_TEXT;
 }
 
@@ -48,8 +53,9 @@ export function describeInternalError(err: unknown): string {
 
 /** Where it happened: the request's route, the stack frames and the cause's name and code. */
 function describeOrigin(res: Response, err: unknown): string {
-  const route = (res.req.route as { path?: unknown } | undefined)?.path;
-  const request = `${res.req.method} ${typeof route === 'string' ? route : '(no route)'}`;
+  const req = requestOf(res);
+  const route = (req?.route as { path?: unknown } | undefined)?.path;
+  const request = `${req?.method ?? '(no request)'} ${typeof route === 'string' ? route : '(no route)'}`;
   if (!(err instanceof Error)) return request;
   const cause = err.cause;
   const causeCode = (cause as { code?: unknown } | null | undefined)?.code;
