@@ -24,6 +24,7 @@ import { invoke } from '../_helpers/httpInvoke.js';
 import { expectedHttp, type Verdict } from './oracle.js';
 import { chatSessionId, type Seeded } from './seed.js';
 import type { Item, TenantKey, UserKey } from './world.js';
+import { signIn } from '../_helpers/requestIdentity.js';
 
 export type HttpRoute =
   | 'GET /api/v1/memory'
@@ -99,7 +100,7 @@ function appFor(seeded: Seeded, tenant: TenantKey, idariaUserId: string): Expres
   // What `requireAuth` leaves behind: a verified session naming the user.
   app.use((req: Request, _res: Response, next: NextFunction) => {
     // The account id (`sub`) is the chat owner key (#1762); the graph routes read `idaria_user_id`.
-    (req as unknown as { session: unknown }).session = { sub: idariaUserId, idaria_user_id: idariaUserId };
+    signIn(req, { sub: idariaUserId, idaria_user_id: idariaUserId });
     next();
   });
   app.use('/api/v1/memory', createMemoryRouter({ graph }));

@@ -14,6 +14,7 @@ import type {
 import type { PlatformInfo } from '../update/platform.js';
 import type { AppVersion } from '../update/version.js';
 import { answerInternalError, READ_FAILED_TEXT, REQUEST_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Operator-facing self-update surface (#432).
@@ -231,7 +232,7 @@ export function createAdminUpdateRouter(deps: AdminUpdateDeps): Router {
     let entryId: string;
     try {
       const entry = await deps.audit.recordRequest({
-        actor: req.session?.email ?? 'unknown',
+        actor: sessionOf(req)?.email ?? 'unknown',
         fromVersion: current.version,
         toVersion: target,
       });

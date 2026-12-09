@@ -55,6 +55,7 @@ import { actionCatalogId, type ActionCatalogEntry } from './mcpActionInvoker.js'
 import type { ConductorIncidentStore } from './incidentStore.js';
 import { recordGovernanceAudit } from './governanceAudit.js';
 import { itemsPage, MAX_ITEMS_PAGE, pageTypedResults } from './typedResultPage.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 function isWorkflowItemStatus(value: string): value is WorkflowItemStatus {
   return (WORKFLOW_ITEM_STATUSES as readonly string[]).includes(value);
@@ -245,7 +246,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   router.get('/', async (req: Request, res: Response): Promise<void> => {
     try {
       const workflows = await deps.workflowStore.list();
-      const hinted = await attachTemplateHints(workflows, deps, req.session?.sub ?? 'operator');
+      const hinted = await attachTemplateHints(workflows, deps, sessionOf(req)?.sub ?? 'operator');
       // Best-effort (ADR 0419): a failing incident read must not take the
       // workflow list down with it; the rows then carry `incident: null`.
       const incidents = deps.incidentStore
@@ -448,7 +449,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   // answer (200), not an error: the picker then simply offers free text.
   const peopleRateAllow = createPeopleRateLimiter();
   router.get('/people', async (req: Request, res: Response): Promise<void> => {
-    if (!peopleRateAllow(req.session?.sub ?? req.ip ?? 'anonymous')) {
+    if (!peopleRateAllow(sessionOf(req)?.sub ?? req.ip ?? 'anonymous')) {
       res.status(429).json({ code: 'conductor.rate_limited', message: 'too many directory searches — try again in a minute' });
       return;
     }
@@ -537,11 +538,11 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         graph,
         message,
         history,
-        viewer: req.session?.sub ?? 'operator',
+        viewer: sessionOf(req)?.sub ?? 'operator',
         ...(locale ? { locale } : {}),
         // The builder's directory searches count against the same per-operator
         // budget as GET /people.
-        allowPeopleSearch: () => peopleRateAllow(req.session?.sub ?? req.ip ?? 'anonymous'),
+        allowPeopleSearch: () => peopleRateAllow(sessionOf(req)?.sub ?? req.ip ?? 'anonymous'),
       });
       res.json(result);
     } catch (err) {
@@ -763,7 +764,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   // Answer a pending human await — records the response, resolves the await, resumes the run.
   router.post('/awaits/:awaitId/respond', async (req: Request, res: Response): Promise<void> => {
     const awaitId = paramStr(req.params.awaitId);
-    const responder = req.session?.sub ?? 'operator';
+    const responder = sessionOf(req)?.sub ?? 'operator';
     const response = asObject(req.body).response ?? asObject(req.body);
     try {
       const run = await deps.executor.resolveAwait(awaitId, responder, response);
@@ -802,7 +803,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         return;
       }
       const version = await deps.workflowStore.getVersion(wf.activeVersionId);
-      const [enriched] = await attachTemplateHints([wf], deps, req.session?.sub ?? 'operator');
+      const [enriched] = await attachTemplateHints([wf], deps, sessionOf(req)?.sub ?? 'operator');
       const schedules = await deps.listWorkflowSchedules?.(wf.id);
       res.json({ workflow: enriched, graph: version?.graph ?? null, ...(schedules ? { schedules } : {}) });
     } catch (err) {
@@ -947,7 +948,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   // boundary; terminal runs answer 409.
   router.post('/:slug/runs/:runId/cancel', async (req: Request, res: Response): Promise<void> => {
     const runId = paramStr(req.params.runId);
-    const requestedBy = req.session?.sub ?? 'operator';
+    const requestedBy = sessionOf(req)?.sub ?? 'operator';
     try {
       const run = await deps.executor.cancelRun(runId, requestedBy);
       res.json({ run });

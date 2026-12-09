@@ -19,6 +19,7 @@ import {
   type BindingExistenceCheck,
 } from '../../src/routes/publicMcpBindingsRouter.js';
 import { createInMemoryPublicMcpKeyBindingStore } from '../../src/mcp/publicMcpKeyBindings.js';
+import { failingCheck } from '../_helpers/failingCheck.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
 
 /**
@@ -112,6 +113,27 @@ async function postBinding(baseUrl: string, body: unknown): Promise<Response> {
 }
 
 // ── The gate ────────────────────────────────────────────────────────────────
+
+describe('publicMcpBindingsRouter — a check that fails', () => {
+  for (const where of ['headers', 'status'] as const) {
+    it(`serves no route (${where})`, async () => {
+      let reached = 0;
+      const app = express();
+      app.use(failingCheck(where));
+      const getStore = () => void reached++;
+      for (const operatorAuth of [neverValidOperatorAuth(), undefined]) {
+        app.use(createPublicMcpBindingsRouter({ getStore, ...(operatorAuth ? { operatorAuth } : {}) }));
+      }
+      app.use((_req, res) => void res.sendStatus(404));
+      const server = await listenLoopback(app);
+      const { port } = server.address() as AddressInfo;
+      await fetch(`http://127.0.0.1:${String(port)}/`, { signal: AbortSignal.timeout(100) }).catch(() => undefined);
+      assert.equal(reached, 0);
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    });
+  }
+});
 
 describe('publicMcpBindingsRouter — fails closed without operatorAuth', () => {
   let server: Server;

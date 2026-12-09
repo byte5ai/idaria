@@ -28,13 +28,7 @@ import type { BuildPipeline } from '../../src/plugins/builder/buildPipeline.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
 import { fakePreviewDraftAgents } from '../_helpers/fakePreviewDraftAgents.js';
 import { showToOperator } from '../../src/plugins/builder/previewDraftFailure.js';
-
-// Augment express Request with the session shape the production code expects.
-declare module 'express-serve-static-core' {
-  interface Request {
-    session?: { email?: string };
-  }
-}
+import { signIn } from '../_helpers/requestIdentity.js';
 
 // ---------------------------------------------------------------------------
 // Fakes
@@ -298,7 +292,7 @@ async function startHarness(opts: {
   app.use(express.json());
   app.use((req, _res, next) => {
     if (session) {
-      req.session = session;
+      signIn(req, session);
     }
     next();
   });
@@ -1074,7 +1068,7 @@ describe('builder preview routes', () => {
       const app = express();
       app.use(express.json());
       app.use((req, _res, next) => {
-        req.session = { email: 'a@x' };
+        signIn(req, { email: 'a@x' });
         next();
       });
       app.use('/api/v1/builder', createBuilderRouter({ store, quota }));

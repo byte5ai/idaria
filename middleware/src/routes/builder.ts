@@ -53,6 +53,7 @@ import {
   type SelfExtensionRouteDeps,
 } from './selfExtension.js';
 import { answerInternalError, failedText, READ_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Builder REST surface — Phase B.0 scope.
@@ -63,7 +64,7 @@ import { answerInternalError, failedText, READ_FAILED_TEXT } from './internalErr
  * phases (B.2–B.5) and extend this same router.
  *
  * All endpoints require the admin session (mounted behind `requireAuth`).
- * Every query is scoped by `req.session.email` — a user can never read or
+ * Every query is scoped by `sessionOf(req).email` — a user can never read or
  * mutate another admin's drafts.
  *
  * Mounted at `/api/v1/builder`.
@@ -584,7 +585,7 @@ export function createBuilderRouter(deps: BuilderRouterDeps): Router {
 // ── helpers ────────────────────────────────────────────────────────────────
 
 function requireEmail(req: Request): string {
-  const email = req.session?.email;
+  const email = sessionOf(req)?.email;
   if (!email) {
     const err = new Error('no session email on request');
     (err as Error & { status?: number }).status = 401;

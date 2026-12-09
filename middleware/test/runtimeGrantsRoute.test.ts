@@ -31,6 +31,7 @@ import type { PublicPathGrantRow, PublicPathGrantStore } from '../src/platform/p
 import type { PluginKernelCapabilityGrantStore } from '../src/platform/pluginKernelCapabilityGrantStore.js';
 import type { SecretVault } from '../src/secrets/vault.js';
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 /**
  * Epic #470 C16 (issue #817) — the operator consent surface for the two grants
@@ -323,7 +324,7 @@ async function makeHarness(
     // Only `email` matters here — it is what `actorOf` reads. Cast rather than
     // fabricating a full SessionClaims: inventing the other four fields would
     // suggest the route reads them, and it must not.
-    Object.assign(req, { session: { email: OPERATOR, uid: OPERATOR_UID } });
+    signIn(req, { email: OPERATOR, uid: OPERATOR_UID });
     next();
   });
   const stub = { names: () => [], counts: () => ({}) };

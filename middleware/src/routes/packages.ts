@@ -12,6 +12,7 @@ import type { UploadedPackageStore } from '../plugins/uploadedPackageStore.js';
 import type { InstalledRegistry } from '../plugins/installedRegistry.js';
 import { isTruthyFlag } from '../http/requestFlags.js';
 import { auditActorFromRequest, recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Zip-upload endpoints for agent packages.
@@ -99,9 +100,7 @@ export function createPackagesRouter(deps: PackagesRouterDeps): Router {
         });
         return;
       }
-      const session = (req as Request & { session?: { email: string } })
-        .session;
-      const uploadedBy = session?.email ?? 'unknown';
+      const uploadedBy = sessionOf(req)?.email ?? 'unknown';
 
       // #1455 — an older zip of an installed plugin is refused unless the
       // operator confirms. The consent travels as a multipart text field (what

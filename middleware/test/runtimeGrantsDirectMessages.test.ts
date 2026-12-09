@@ -23,6 +23,7 @@ import type { SendLogStore } from '../src/channels/operatorDirectSend/sendLog.js
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
 import { createRuntimeRouter } from '../src/routes/runtime.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 type FetchResponse = Awaited<ReturnType<typeof fetch>>;
 
@@ -92,7 +93,7 @@ async function makeHarness(
   const app: Express = express();
   app.use(express.json());
   app.use((req: Request, _res: Response, next: NextFunction) => {
-    Object.assign(req, { session: { email: OPERATOR } });
+    signIn(req, { email: OPERATOR });
     next();
   });
   const stub = { names: () => [], counts: () => ({}) };

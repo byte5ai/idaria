@@ -14,6 +14,7 @@ import type {
   RoutineStore,
 } from '../src/plugins/routines/routineStore.js';
 import type { RoutineOutputTemplate } from '../src/plugins/routines/routineOutputTemplate.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 /**
  * Phase C.7 — Coverage for the two new routes the operator-UI consumes:
@@ -98,12 +99,12 @@ async function makeHarness(): Promise<Harness> {
   const app: Express = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    req.session = {
+    signIn(req, {
       uid: '00000000-0000-4000-8000-000000000100',
       sub: 'local@example.com',
       email: 'operator@example.com',
       idaria_user_id: 'knowledge-graph-id',
-    } as typeof req.session;
+    });
     next();
   });
   const router = createRoutinesRouter({

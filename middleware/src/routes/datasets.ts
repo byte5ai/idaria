@@ -12,12 +12,13 @@ import {
   resolveDatasetCellKey,
 } from '@idaria/orchestrator';
 import { answerInternalError, failedText } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * #430 — REST surface for structured dataset ingestion (CSV + XLSX import).
  *
  * Mounted under `/api/v1/datasets`, ACL pattern mirrors `/api/v1/memory`
- * (`memory.ts`): `req.session.idaria_user_id` is the sole owner/viewer
+ * (`memory.ts`): `sessionOf(req).idaria_user_id` is the sole owner/viewer
  * identity, no anonymous access. Upload pattern mirrors the package-zip
  * upload route (`packages.ts`): `multer` memory storage, one file per
  * request, mapped error codes on 4xx.
@@ -49,7 +50,7 @@ const ListQuerySchema = z.object({
 });
 
 function requireSessionUserId(req: Request, res: Response): string | null {
-  const id = req.session?.idaria_user_id;
+  const id = sessionOf(req)?.idaria_user_id;
   if (!id) {
     res.status(401).json({ code: 'auth.required', message: 'login required' });
     return null;

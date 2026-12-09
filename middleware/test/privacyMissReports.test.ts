@@ -12,6 +12,7 @@ import express from 'express';
 import type { Pool } from 'pg';
 
 import { createMissReportRoutes } from '../src/privacy/missReportRoutes.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 interface RecordedQuery {
   sql: string;
@@ -58,7 +59,7 @@ describe('#760 miss-report routes', () => {
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      (req as express.Request & { session?: unknown }).session = { sub: 'op-1' } as never;
+      signIn(req, { sub: 'op-1' });
       next();
     });
     app.use('/api/v1/operator/privacy/miss-reports', createMissReportRoutes(pool));

@@ -17,6 +17,7 @@ import {
   isSandboxListenDenied,
   loopbackRequired,
 } from '../_helpers/listenLoopback.js';
+import { requestIdentity } from '../_helpers/requestIdentity.js';
 
 /**
  * Epic #470 C12 — `STATIC_PUBLIC_PATHS` is a CLOSED set of CORE-owned entries.
@@ -194,6 +195,7 @@ describe('publicPaths — a path off the closed set 401s before routing (#470 C1
     app.use(
       '/api',
       createRequireAuth({
+        identity: requestIdentity,
         signingKey: new Uint8Array(64).fill(9),
         whitelist: new EmailWhitelist('operator@example.com'),
         publicPaths: publicPaths(),

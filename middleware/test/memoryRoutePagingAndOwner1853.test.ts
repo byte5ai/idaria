@@ -8,6 +8,7 @@ import express from 'express';
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 
 import { createMemoryRouter } from '../src/routes/memory.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 /**
  * #1853 — `/memories` stopped at 50 entries with no way to page, and the
@@ -57,9 +58,9 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    (req as unknown as { session: unknown }).session = {
+    signIn(req, {
       idaria_user_id: actingAs,
-    };
+    });
     next();
   });
   app.use('/memory', createMemoryRouter({ graph: kg }));

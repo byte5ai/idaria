@@ -26,6 +26,7 @@ import { OPERATOR_JOB_ROUTES } from '../src/platform/operatorJobRoutes.js';
 import { createAgentBuilderRouter } from '../src/routes/agentBuilder.js';
 import type { LlmVerifier } from '../src/services/skillVerdictLlmVerifier.js';
 import { resetModelGatewayForTests } from './_helpers/kernelModuleHandles.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 afterEach(() => resetModelGatewayForTests());
 
@@ -73,7 +74,7 @@ describe('criterion 37: the builders are operator jobs, not agents', () => {
     if (withJobs) {
       for (const [route, kind] of OPERATOR_JOB_ROUTES) {
         app.post(route, (req, _res, next) => {
-          (req as { session?: unknown }).session = { email: 'op@example.test' };
+          signIn(req, { email: 'op@example.test' });
           next();
         }, runs.middleware(kind));
       }

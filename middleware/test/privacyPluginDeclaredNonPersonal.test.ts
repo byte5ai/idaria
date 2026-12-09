@@ -35,6 +35,7 @@ import { candidateFingerprint } from '../src/privacy/fieldClassification/engine.
 import { createFieldClassificationRoutes } from '../src/privacy/fieldClassification/routes.js';
 import { InMemoryFieldClassificationStore } from '../src/privacy/fieldClassification/store.js';
 import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const GUARD_ID = '@idaria/plugin-privacy-guard';
 const PLUGIN_ID = '@acme/crm-writer';
@@ -92,11 +93,11 @@ async function makeHarness(): Promise<Harness> {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    (req as express.Request & { session?: unknown }).session = {
+    signIn(req, {
       sub: 'admin@example.com',
       uid: USER_ID,
       email: 'admin@example.com',
-    } as never;
+    });
     next();
   });
   app.use(

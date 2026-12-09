@@ -4,7 +4,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import express from 'express';
-import type { Express, Request } from 'express';
+import type { Express } from 'express';
 
 import type { ConductorRouterDeps } from '../src/conductor/routes.js';
 import { createConductorRouter } from '../src/conductor/routes.js';
@@ -19,6 +19,7 @@ import type {
   ConductorWebhookSubscriptionStore,
 } from '../src/conductor/webhookSubscriptionStore.js';
 import { WebhookUrlNotAllowedError } from '../src/conductor/webhookOutbound.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 type EndpointWithUrl = ConductorWebhookEndpoint & { inboundUrl?: string };
 
@@ -252,10 +253,10 @@ async function makeHarness(opts?: {
     const viewer = req.header('x-viewer');
     const viewerEmail = req.header('x-viewer-email');
     if (viewer || viewerEmail) {
-      (req as Request & { session?: { sub?: string; email?: string } }).session = {
+      signIn(req, {
         ...(viewer ? { sub: viewer } : {}),
         ...(viewerEmail ? { email: viewerEmail } : {}),
-      };
+      });
     }
     next();
   });

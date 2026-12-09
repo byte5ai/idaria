@@ -71,6 +71,7 @@ import type { PreviewTokens } from '../platform/pluginDataPreviewToken.js';
 import { activationResultOf } from '../plugins/activationFailure.js';
 import { fieldVisitorKey } from '../privacy/fieldClassification/live.js';
 import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT, REQUEST_FAILED_TEXT, WRITE_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /** Per-call budget for invoking a plugin's dynamic options provider. */
 const SETUP_OPTIONS_TIMEOUT_MS = 8_000;
@@ -241,7 +242,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
       : null;
     const openFields = await readOpenFieldClassification(
       deps.countOpenFieldClassification,
-      req.session ? fieldVisitorKey(req) : undefined,
+      sessionOf(req) ? fieldVisitorKey(req) : undefined,
     );
     res.json({ ...posture, name_detector: nameDetector, ...openFields });
   });

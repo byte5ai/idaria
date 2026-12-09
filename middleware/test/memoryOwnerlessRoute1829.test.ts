@@ -9,6 +9,7 @@ import type { AdminAuditLog, AuditEntryInput } from '../src/auth/adminAuditLog.j
 import { createMemoryOwnerlessRouter } from '../src/routes/memoryOwnerless.js';
 import { readRuleFiles } from '../src/services/durableRulesSync.js';
 import { invoke } from './_helpers/httpInvoke.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 /**
  * #1829 / #1831 (ADR-0185) — `/api/v1/admin/memory/ownerless`: an operator
@@ -35,7 +36,7 @@ function harness(opts: { session?: boolean; auditFails?: boolean } = {}) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    if (opts.session !== false) (req as unknown as { session: unknown }).session = SESSION;
+    if (opts.session !== false) signIn(req, SESSION);
     next();
   });
   app.use('/o', createMemoryOwnerlessRouter({ knowledgeGraph: kg, adminAudit }));

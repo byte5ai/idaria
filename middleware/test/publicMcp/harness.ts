@@ -49,6 +49,7 @@ import type { PrivacyGuardService, WriteCapability } from '@idaria/plugin-api';
 
 import { publicPaths, STATIC_PUBLIC_PATHS } from '../../src/auth/publicPaths.js';
 import { createRequireAuth } from '../../src/auth/requireAuth.js';
+import { guardSignedInMounts } from '../../src/auth/signedInMounts.js';
 import { EmailWhitelist } from '../../src/auth/whitelist.js';
 import {
   createInMemoryPublicMcpKeyBindingStore,
@@ -62,6 +63,7 @@ import type {
 } from '../../src/mcp/publicMcpServer.js';
 import { ToolDispatchService } from '../_helpers/kernelBuiltHolders.js';
 import { mountPublicMcp } from '../_helpers/kernelBuiltFactories.js';
+import { requestIdentity } from '../_helpers/requestIdentity.js';
 
 export const MCP_ACCEPT = 'application/json, text/event-stream';
 
@@ -377,10 +379,13 @@ export async function startHarness(opts: HarnessOptions): Promise<Harness> {
     : publicPaths();
 
   const requireAuth = createRequireAuth({
+    identity: requestIdentity,
     signingKey: SESSION_KEY,
     whitelist: new EmailWhitelist('operator@example.com'),
     publicPaths: allowlist,
   });
+  // ADR 0449 — as index.ts does before its first mount behind the gate.
+  guardSignedInMounts(app, requireAuth);
 
   // (2) The OB-106 line: requireAuth for every /api/* request, whichever router
   // ultimately answers. The trailing router is a stand-in for createChatRouter —

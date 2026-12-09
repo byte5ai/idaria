@@ -21,6 +21,7 @@ import type {
   AgentSpecSkeleton,
   BuilderModelId,
 } from '../plugins/builder/types.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Builder inline-edit routes (Phase B.4-4).
@@ -251,7 +252,7 @@ export function registerBuilderEditRoutes(
 // ---------------------------------------------------------------------------
 
 function readEmail(req: Request): string | null {
-  const email = req.session?.email;
+  const email = sessionOf(req)?.email;
   return typeof email === 'string' && email.length > 0 ? email : null;
 }
 

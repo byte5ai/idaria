@@ -73,6 +73,7 @@ import {
   type TlsTrustView,
 } from './runtimeGrantsTlsTrust.js';
 import { answerInternalError, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Epic #470 C16 (issue #817) — ONE operator consent surface for the two grants
@@ -803,7 +804,7 @@ function onlyAccessScopes(request: GrantRequest): boolean {
 /** Session identity of whoever is consenting. Never read from the body — see
  *  the module header. */
 export function actorOf(req: Request): string {
-  return req.session?.email ?? req.session?.sub ?? 'unknown';
+  return sessionOf(req)?.email ?? sessionOf(req)?.sub ?? 'unknown';
 }
 
 /** `:id` or an error. Shared by every handler in this module. */

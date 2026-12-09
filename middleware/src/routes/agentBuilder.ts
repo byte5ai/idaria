@@ -164,6 +164,7 @@ import { registerMcpCatalogRoutes } from './mcpCatalogRoutes.js';
 import type { McpCuratedCatalog } from '../services/mcpCuratedCatalog.js';
 import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 import { answerInternalError, describeInternalError, failedText, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /** #2459 2g — `confirmTokenIn` already answered 400. */
 const INVALID_TOKEN: unique symbol = Symbol('invalid confirmToken');
@@ -310,6 +311,10 @@ export interface AgentBuilderRouterOptions {
    * that carries a DIFFERENT session is still refused.
    */
   readonly mcpOAuthSessionlessCallback?: boolean;
+  /** ADR 0449 — the router that gets `GET /mcp-oauth/callback`, which serves a
+   *  public path. The kernel mounts it outside the session gate. Default: the
+   *  returned router. */
+  readonly mcpOAuthCallbackRouter?: Router;
   /** Schema-driven MCP config with Vault-backed secrets (epic #459). */
   readonly mcpConfig?: {
     getSecret(serverId: string, key: string): Promise<string | undefined>;
@@ -1485,7 +1490,7 @@ export function createAgentBuilderRouter(
         res.status(409).json({ error: 'skill_not_hashed', id });
         return;
       }
-      const actor = req.session?.sub || req.session?.email;
+      const actor = sessionOf(req)?.sub || sessionOf(req)?.email;
       if (!actor) {
         res.status(401).json({ error: 'unauthenticated' });
         return;
@@ -2460,7 +2465,7 @@ export function createAgentBuilderRouter(
           res.status(404).json({ error: 'mcp_tool_verdict_not_found', serverId: id, toolName });
           return;
         }
-        const actor = req.session?.sub || req.session?.email;
+        const actor = sessionOf(req)?.sub || sessionOf(req)?.email;
         if (!actor) {
           res.status(401).json({ error: 'unauthenticated' });
           return;
@@ -2602,7 +2607,7 @@ export function createAgentBuilderRouter(
         res.status(409).json({ error: 'plugin_grant_has_tool_list', code: 'use_plugin_grants', serverId: mcpServerId });
         return;
       }
-      const actor = req.session?.sub || req.session?.email;
+      const actor = sessionOf(req)?.sub || sessionOf(req)?.email;
       if (!actor) {
         res.status(401).json({ error: 'unauthenticated' });
         return;
@@ -2965,7 +2970,7 @@ export function createAgentBuilderRouter(
    *  ADR-0175). The path is public (no 401 before the handler), so the session
    *  is attached best-effort by `attachOptionalSession` in index.ts.
    *  Successful token writes are audited with the initiator from the flow. */
-  router.get('/mcp-oauth/callback', async (req: Request, res: Response) => {
+  (options.mcpOAuthCallbackRouter ?? router).get('/mcp-oauth/callback', async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     // #1959 — localized; the detail (provider error text) is escaped (codex
@@ -3022,7 +3027,7 @@ export function createAgentBuilderRouter(
         serverId: string;
         userKey: string;
       }): Promise<string | null> => {
-        if (!req.session) return options.mcpOAuthSessionlessCallback === true ? flow.userKey : null;
+        if (!sessionOf(req)) return options.mcpOAuthSessionlessCallback === true ? flow.userKey : null;
         const server = (await l.graph.listMcpServers()).find((s) => s.id === flow.serverId);
         return server ? oauthUserKeyFor(req, server) : null;
       };
@@ -3352,7 +3357,7 @@ export function createAgentBuilderRouter(
           res.status(404).json({ error: 'contract_not_declared', contract });
           return;
         }
-        const actor = req.session?.sub || req.session?.email;
+        const actor = sessionOf(req)?.sub || sessionOf(req)?.email;
         if (!actor) {
           res.status(401).json({ error: 'unauthenticated' });
           return;
@@ -3914,7 +3919,7 @@ export function createAgentBuilderRouter(
         res.status(404).json({ code: 'schedule.not_found', message: 'no such schedule' });
         return;
       }
-      const row = await options.renewSchedule(id, req.session?.sub || req.session?.email || 'operator');
+      const row = await options.renewSchedule(id, sessionOf(req)?.sub || sessionOf(req)?.email || 'operator');
       if (!row) {
         res.status(404).json({ code: 'schedule.not_found', message: 'no such schedule' });
         return;

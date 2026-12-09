@@ -6,6 +6,7 @@ import type { BulkPromotionService } from '@idaria/plugin-api';
 
 import { auditActorFromRequest, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Slice 8 — REST surface for the operator-triggered bulk score +
@@ -40,7 +41,7 @@ const UnretireBodySchema = z.object({
 });
 
 function requireSessionUserId(req: Request, res: Response): string | null {
-  const id = req.session?.idaria_user_id;
+  const id = sessionOf(req)?.idaria_user_id;
   if (!id) {
     res.status(401).json({ code: 'auth.required', message: 'login required' });
     return null;

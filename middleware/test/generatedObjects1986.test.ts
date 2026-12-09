@@ -11,6 +11,7 @@ import {
 import { createChatSessionsRouter } from '../src/routes/chatSessions.js';
 import { invoke } from './_helpers/httpInvoke.js';
 import { makeHarness, previewAndPurge, preview, codes } from './_helpers/memoryPurgeHarness.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 /**
  * #1986 (ADR-0187) — generated Office/Diagram files are recorded under the
@@ -92,7 +93,7 @@ describe('#1986 · chat deletion releases its generated files', () => {
     const calls: Array<[string, string | undefined]> = [];
     const app = express();
     app.use((req, _res, next) => {
-      (req as unknown as { session: unknown }).session = { idaria_user_id: BEA };
+      signIn(req, { idaria_user_id: BEA });
       next();
     });
     // A chat the store no longer has: the delete is idempotent (W01 ownership check passes).

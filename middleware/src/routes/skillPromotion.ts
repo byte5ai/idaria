@@ -11,6 +11,7 @@ import {
 import { SkillAutomationWriteBlocked, SkillManifestError } from '../services/skillLifecycle.js';
 import { recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import { answerInternalError, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * #778 W1 — REST surface for `PgSkillOwnershipLifecycleStore.promoteSkillOwnerScope`
@@ -26,7 +27,7 @@ import { answerInternalError, CHANGE_FAILED_TEXT } from './internalErrorAnswer.j
  *                               the admin audit trail as `skill.promote`.
  *
  * Auth follows the EXACT `routes/bulkPromotion.ts` precedent
- * (`req.session.idaria_user_id`, single-tenant byte5 — every authenticated
+ * (`sessionOf(req).idaria_user_id`, single-tenant byte5 — every authenticated
  * session is an operator). `promoteSkillOwnerScope` itself has no notion of
  * roles; this route's session check IS the "admin-gated" half #577 P3's PR
  * description explicitly left to the route layer. A subtly wrong auth check
@@ -44,7 +45,7 @@ const PromoteBodySchema = z.object({
 });
 
 function requireSessionUserId(req: Request, res: Response): string | null {
-  const id = req.session?.idaria_user_id;
+  const id = sessionOf(req)?.idaria_user_id;
   if (!id) {
     res.status(401).json({ code: 'auth.required', message: 'login required' });
     return null;

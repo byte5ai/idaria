@@ -16,6 +16,7 @@ import { createSkillPromotionRouter } from '../src/routes/skillPromotion.js';
 import { McpAuthDiscoveryError } from '../src/services/mcpAuthDiscovery.js';
 import { McpOAuthClient, McpOAuthError } from '../src/services/mcpOAuthClient.js';
 import { SkillManifestError } from '../src/services/skillLifecycle.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const ID = '7f1b8a52-0000-4000-8000-00000000a11c';
 
@@ -23,7 +24,7 @@ async function request(router: Router, target: string, body?: unknown): Promise<
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    Object.assign(req, { session: { sub: ID, email: 'robin@example.test', idaria_user_id: ID, role: 'admin', provider: 'local' } });
+    signIn(req, { sub: ID, email: 'robin@example.test', idaria_user_id: ID, role: 'admin', provider: 'local' });
     next();
   });
   app.use(router);

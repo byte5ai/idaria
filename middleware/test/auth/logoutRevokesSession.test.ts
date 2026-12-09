@@ -26,6 +26,8 @@ import { createAdminUsersRouter } from '../../src/routes/adminUsers.js';
 import { createAuthRouter } from '../../src/routes/auth.js';
 import { isCrossSiteRequest } from '../../src/routes/authLogout.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
+import { requestIdentity } from '../_helpers/requestIdentity.js';
+import { sessionOf } from '../../src/auth/requestIdentity.js';
 
 /**
  * Sign-out ends the session on the server, not just in the browser — and so
@@ -211,7 +213,7 @@ async function start(): Promise<Harness> {
   // Production order: the blanket gate first, the public auth routes exempt.
   app.use(
     '/api',
-    createRequireAuth({ signingKey: KEY, whitelist, sessions, publicPaths: publicPaths() }),
+    createRequireAuth({ identity: requestIdentity, signingKey: KEY, whitelist, sessions, publicPaths: publicPaths() }),
   );
   app.use(
     '/api/v1/auth',
@@ -247,7 +249,7 @@ async function start(): Promise<Harness> {
     }),
   );
   app.get('/api/v1/admin/ping', (req, res) => {
-    res.json({ sub: req.session?.sub });
+    res.json({ sub: sessionOf(req)?.sub });
   });
 
   const server = await listenLoopback(app);

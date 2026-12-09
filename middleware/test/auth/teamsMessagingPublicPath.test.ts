@@ -44,6 +44,7 @@ import {
   TEAMS_DEFAULT_MESSAGING_PATH,
   teamsBotMessagingPath,
 } from '../../src/platform/teamsMessagingPath.js';
+import { requestIdentity } from '../_helpers/requestIdentity.js';
 
 interface Probe {
   readonly status: number;
@@ -71,6 +72,7 @@ describe('the Teams messaging webhook is reachable without a session', () => {
     app.use(
       '/api',
       createRequireAuth({
+        identity: requestIdentity,
         signingKey: new Uint8Array(64).fill(9),
         whitelist: new EmailWhitelist('operator@example.com'),
         publicPaths: publicPaths(),

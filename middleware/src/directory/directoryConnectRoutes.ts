@@ -13,6 +13,7 @@ import type { McpServerRow } from '@idaria/orchestrator';
 import type { AuditEntryInput } from '../auth/adminAuditLog.js';
 import { resolveMcpUserKey } from '../services/mcpDelegation.js';
 import type { DirectoryPerson, DirectoryStore } from './directoryStore.js';
+import { teamsSsoUserOf } from '../auth/requestIdentity.js';
 
 export interface DirectoryConnectDeps {
   readonly store: Pick<DirectoryStore, 'findByExternalId'>;
@@ -47,7 +48,7 @@ const text = (value: unknown): string =>
 
 /** The active directory person of the verified SSO token, or null. */
 async function personOf(req: Request, store: DirectoryConnectDeps['store']): Promise<DirectoryPerson | null> {
-  const sso = req.teamsSsoUser;
+  const sso = teamsSsoUserOf(req);
   if (!sso?.oid || !sso.tenantId) return null;
   const person = await store.findByExternalId('entra', sso.tenantId.toLowerCase(), sso.oid.toLowerCase());
   return person?.status === 'active' ? person : null;

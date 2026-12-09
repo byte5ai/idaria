@@ -32,6 +32,7 @@ import type { WebhookAuditChange } from '../auth/adminAuditLog.js';
 import type { ConductorRouterDeps } from './routes.js';
 import type { ConductorWebhookEndpoint } from './webhookEndpointStore.js';
 import { CONDUCTOR_WEBHOOK_EVENTS, isConductorWebhookEvent } from './webhookEvents.js';
+import { lastSessionOf, sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * #1707 — the operator-visible state of the webhook surface, served verbatim by
@@ -103,14 +104,14 @@ function withInboundUrl(endpoint: ConductorWebhookEndpoint, baseUrl: string | un
 }
 
 export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps): void {
-  const creatorOf = (req: Request): string => req.session?.sub ?? 'operator';
+  const creatorOf = (req: Request): string => sessionOf(req)?.sub ?? 'operator';
   /** The label that reaches the free-text `admin_audit.actor_email`. Email FIRST,
    *  like `auditRoleChange` and like `webhookChangeAuditEntry`'s own contract says —
    *  an Entra `sub` is a guid, and a trail column named actor_email holding a guid is
    *  unreadable to the operator who has to answer "who disabled this?" (review
    *  finding). `creatorOf` above stays the SUB, because it feeds the `created_by`
    *  metadata column whose existing values are subs. */
-  const auditActorOf = (req: Request): string => req.session?.email ?? req.session?.sub ?? 'operator';
+  const auditActorOf = (req: Request): string => lastSessionOf(req)?.email ?? lastSessionOf(req)?.sub ?? 'operator';
 
   /** #1707 — one audit write, never able to fail the mutation it describes. The
    *  mutation has already happened when this runs; refusing the operator a 204

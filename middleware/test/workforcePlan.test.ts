@@ -35,6 +35,7 @@ import {
 } from '../src/workforce/workforcePlanGenerator.js';
 import type { WorkforcePlan } from '../src/workforce/workforcePlan.js';
 import { withAbort } from '../src/workforce/workforcePlanModel.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const ODOO = '@idaria/integration-odoo';
 
@@ -1520,7 +1521,7 @@ describe('workforce plan: a plan nobody waits for stops (#2460)', () => {
     app.use(express.json());
     // The lock is per operator, keyed like the operator job.
     app.use((req, _res, next) => {
-      (req as unknown as { session: unknown }).session = { email: 'operator@example.test' };
+      signIn(req, { email: 'operator@example.test' });
       next();
     });
     app.use(

@@ -22,6 +22,7 @@ import {
   createOperatorDefaultAgentsRouter,
 } from '../src/routes/managementLayer.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const NOW = new Date('2026-11-20T00:00:00Z');
 const ANNA = 'anna@example.com';
@@ -88,7 +89,7 @@ async function harness(): Promise<Harness> {
   // The signed-in user, as the session middleware would set it.
   app.use((req, _res, next) => {
     const email = req.header('x-test-user');
-    if (email) (req as unknown as { session: { email: string } }).session = { email };
+    if (email) signIn(req, { email });
     next();
   });
   app.use('/api/v1/agents', createAgentDirectoryRouter(options));

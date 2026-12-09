@@ -13,6 +13,7 @@
 import { Router, type Request, type Response } from 'express';
 import type { Pool } from 'pg';
 import { z } from 'zod';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 const createSchema = z.object({
   term: z.string().min(1).max(200),
@@ -62,7 +63,7 @@ export function createMissReportRoutes(pool: Pool): Router {
       res.status(400).json({ error: 'invalid_input', detail: parsed.error.issues });
       return;
     }
-    const reporter = req.session?.sub ?? 'operator';
+    const reporter = sessionOf(req)?.sub ?? 'operator';
     try {
       const result = await pool.query<MissReportRow>(
         `INSERT INTO privacy_miss_reports (reporter, term, description, turn_id)
@@ -108,7 +109,7 @@ export function createMissReportRoutes(pool: Pool): Router {
       res.status(400).json({ error: 'invalid_id' });
       return;
     }
-    const resolver = req.session?.sub ?? 'operator';
+    const resolver = sessionOf(req)?.sub ?? 'operator';
     try {
       const result = await pool.query<MissReportRow>(
         `UPDATE privacy_miss_reports

@@ -4,7 +4,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import express from 'express';
-import type { Express, Request } from 'express';
+import type { Express } from 'express';
 import type { PoolClient } from 'pg';
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import type { TemplateManifest, WorkflowGraph } from '@idaria/conductor-core';
@@ -20,6 +20,7 @@ import type { ConductorTemplateStore, TemplateRecord, TemplateStatus } from '../
 import { createCompositeTemplateCatalog } from '../src/conductor/templateCatalog.js';
 import type { CompositeTemplateCatalog, TemplateSummary } from '../src/conductor/templateCatalog.js';
 import type { WorkflowWithTemplateHint } from '../src/conductor/templateHints.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 // Conductor workflow-template routes: the #429 surface (GET /templates, resolve,
 // instantiate) plus the #478 v2 surface (CRUD, versioning, viewer-scoped
@@ -277,10 +278,10 @@ async function makeHarness(opts?: {
 
   const app: Express = express();
   app.use(express.json());
-  // Viewer identity injection — mirrors requireAuth's `req.session = claims`.
+  // Viewer identity injection — states the record requireAuth would.
   app.use((req, _res, next) => {
     const viewer = req.header('x-viewer');
-    if (viewer) (req as Request & { session?: { sub: string } }).session = { sub: viewer };
+    if (viewer) signIn(req, { sub: viewer });
     next();
   });
   app.use('/api/v1/operator/conductors', createConductorRouter(deps));
