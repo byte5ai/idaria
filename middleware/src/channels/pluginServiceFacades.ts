@@ -144,7 +144,25 @@ function resolveResultFacade(
     ...(typeof r.match === 'string' && MATCHES.has(r.match)
       ? { match: r.match as NonNullable<ChannelResolveResult['match']> }
       : {}),
+    ...(typeof r.uploadIngest === 'function'
+      ? { uploadIngest: uploadIngestFacade(r.uploadIngest as () => Promise<unknown>) }
+      : {}),
   });
+}
+
+/**
+ * ADR-0433 — the routed agent's `upload_ingest` for a channel plugin: only
+ * `on` or `off`, and `off` when the kernel's read fails or answers anything
+ * else (a channel then derives nothing from a file).
+ */
+function uploadIngestFacade(read: () => Promise<unknown>): () => Promise<'on' | 'off'> {
+  return async () => {
+    try {
+      return (await read()) === 'on' ? 'on' : 'off';
+    } catch {
+      return 'off';
+    }
+  };
 }
 
 /** The kernel resolver, structurally: the two SDK methods, any answer shape. */

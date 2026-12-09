@@ -2,6 +2,7 @@ import type { AgentSelectionService, ChatAgent } from '@idaria/channel-sdk';
 import type { AgentSpeaker, SystemNotice } from '@idaria/plugin-api';
 
 import { managementChatAgent } from '../management/managementChatAgent.js';
+import { uploadIngestDeciderOrClosed, type UploadIngestValue } from '../uploadIngest.js';
 import { speakerFor } from '../management/speakerFor.js';
 import { buildSystemNotice } from '../management/systemNotices.js';
 import type { ActiveAgent, OrchestratorRegistry } from '../registry/index.js';
@@ -53,6 +54,13 @@ export interface ResolveResult {
   readonly match?: RouteMatch;
   /** With `reject`: the `system` notice the sender gets instead of an answer. */
   readonly notice?: SystemNotice;
+  /**
+   * ADR-0433 — with `bound`: the routed agent's `upload_ingest`, read when
+   * called (a failing read answers `off`). A channel that derives text from a
+   * file before the kernel sees the message (a caption, its own
+   * transcription) asks it first and derives nothing on `off`.
+   */
+  readonly uploadIngest?: () => Promise<UploadIngestValue>;
 }
 
 /** Who sent the turn and what they addressed, as far as the channel knows. */
@@ -154,9 +162,11 @@ export class ChannelResolver {
         const ownBot = exclusive
           ? { ownBotOf: { slug: active.agent.slug, displayName: speakerFor(active.agent).displayName, agentId: active.agent.id } }
           : {};
+        const uploadIngest = uploadIngestDeciderOrClosed(active.built.bundle.agent, `channel route '${active.agent.slug}'`);
         return {
           decision: 'bound',
           agent: active,
+          uploadIngest,
           chatAgent: managementChatAgent(active.built.bundle.agent, { ...turn, ...ownBot }),
           speaker: speakerFor(active.agent),
           exclusive,
