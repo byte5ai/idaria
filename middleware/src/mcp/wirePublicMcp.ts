@@ -23,8 +23,10 @@ import {
 import {
   AgentGraphStore,
   createPrivacyTurnHandle,
+  runCallWithUploadIngest,
   ToolDispatchService,
   ToolIdempotencyStore,
+  uploadIngestDeciderOrClosed,
 } from '@idaria/orchestrator';
 import type {
   NativeToolRegistry,
@@ -258,8 +260,14 @@ function makeDispatcherResolver(
       },
     });
 
+    // ADR-0433 — a call here is no turn, but it is the bound agent's: with
+    // its `upload_ingest` off, `transcribe_recording` and every kernel reader
+    // of uploads refuse here as in its turns. Decided per call.
+    const decideUploadIngest = uploadIngestDeciderOrClosed(entry.built.bundle.agent, `public MCP '${agentId}'`);
+
     return {
-      dispatch: (name, input, options) => dispatch.dispatch(name, input, options),
+      dispatch: (name, input, options) =>
+        runCallWithUploadIngest(decideUploadIngest, () => dispatch.dispatch(name, input, options)),
       listDispatchableToolSpecs: () => dispatch.listDispatchableToolSpecs(),
       isWriteCapable: (name) => dispatch.isWriteCapable(name),
       async withPrivacy(handle, fn) {

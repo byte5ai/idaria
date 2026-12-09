@@ -3982,6 +3982,9 @@ export function createOperatorAgentsRouter(
         archetype: archetypeOf(agent),
         identity,
         capabilities,
+        // ADR-0433 — the setting as a turn reads it (anything but an
+        // explicit 'on' is off); only `off` goes into the entry.
+        uploadIngest: agent.uploadIngest === 'on' ? 'on' : 'off',
       });
       if (format === 'yaml') {
         res.setHeader('content-type', 'application/yaml; charset=utf-8');

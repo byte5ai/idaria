@@ -62,6 +62,9 @@ export const AgentTemplateSchema = z
      *  a suggestion: the operator grants, and installing grants nothing
      *  (INV-8). */
     capabilities: z.array(text(214)).max(MAX_SUGGESTED_CAPABILITIES).optional(),
+    /** ADR-0433 — `off`: agents from this preset keep the files people send
+     *  from their model. Absent = `on`, the default of every agent. */
+    upload_ingest: z.enum(['on', 'off']).optional(),
   })
   .strict();
 

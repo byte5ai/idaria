@@ -129,6 +129,16 @@ src/
   Bindungen (`attachment_scope_bindings.withheld_from_models`) immer; `read_attachment` und
   `transcribe_recording` antworten mit festem Satz. Block-Builder, Entfernen und Platzhalter in
   `@idaria/channel-sdk` (`attachmentsInfo.ts`).
+- Außerhalb des Chat-Agenten (2026-12-09): `uploadIngestDeciderOf(bundle.agent)` liefert den
+  Entscheider; `runCallWithUploadIngest` (öffentlicher MCP-Endpunkt, `wirePublicMcp.ts`) und
+  `runTurnWithUploadIngest` (Routinen, `routineOrchestrator.ts`) laufen darunter. Namensnetz
+  `withUploadNamesMasked` in `Orchestrator.dispatchTool`, `LocalSubAgent` und
+  `ToolDispatchService` sowie `withholdThrownToolError`, dazu Namen aus `turnUploads@1`
+  (`noteUploadNameHandedOut`); fehlt der Entscheider, gilt `off` (`uploadIngestDeciderOrClosed`);
+  bei `off` fallen alle `[attachments-info]`-Blöcke; `attachmentKeyCheck` lehnt bei `off` ab
+  (`uploadsWithheld()`, Diagramm ohne Logo); `ChannelResolveResult.uploadIngest()`
+  für Kanal-Adapter; `upload_ingest` im Template-Export und Prefill; Verifier-Korrektur nennt bei
+  `off` die Platzhalterzeilen.
 
 ### Workflow-Schritte, die kein Agent-Tool sind (`conductor_only`, ADR-0423)
 
@@ -8676,10 +8686,12 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   Update-Bestätigung auf allen Pfaden). ADR 0433 mit #2664 (Einstellung `upload_ingest`,
   Platzhalter, Leser- und Tool-Sperre, Markierung `withheld_from_models`) und 3b
   (`permissions.turn_uploads.requires_upload_ingest_off`, Antwort `model_ingest_on`, plugin-api
-  1.138.0). Offen (3a-2): Tool-Server außerhalb eines Turns, Namens-Netz in Tool-Ergebnissen,
-  Routinen, `render_diagram`, Agent-Auflösung der Kanäle, Vorlagen-Export; channel-teams nutzt
-  den SDK-Builder und klassifiziert auf `rawUserMessage`; Hub-Prüfung des `compat`-Minimums;
-  `integration-pleo` erklärt Flag und Anforderung.
+  1.138.0) und 3a-2 (2026-12-09: Tool-Server außerhalb eines Turns, Namens-Netz, Routinen,
+  `render_diagram`, Agent-Auflösung der Kanäle, Vorlagen-Export, Verifier-Hinweis). Offen:
+  channel-teams nutzt den SDK-Builder, fragt `ChannelResolveResult.uploadIngest()` und
+  klassifiziert auf `rawUserMessage`; Agent Builder und Workforce-Plan (`workforcePlan.ts`,
+  `template` ist dort nur Herkunft) übernehmen `upload_ingest: off` eines Templates nicht;
+  Hub-Prüfung des `compat`-Minimums; `integration-pleo` erklärt Flag und Anforderung.
 
 - **Betreiberprozesse schreiben Kollegen an (ADR 0415, 0416, 0420) — Verträge stehen, Umsetzung
   teilweise:** Offen: (1) `operatorDirectSend@1` (ADR 0420): Kernel-Dienst, Freigabe und

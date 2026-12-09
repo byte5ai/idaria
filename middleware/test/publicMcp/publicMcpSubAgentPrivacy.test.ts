@@ -6,7 +6,14 @@ import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider'
 // The barrel, NOT `src/`: `wirePublicMcp.ts` builds its `ToolDispatchService`
 // from `@idaria/orchestrator` (dist), and the sub-agent must read the SAME
 // `turnContext` AsyncLocalStorage that dispatcher writes. Rebuild before running.
-import { createDomainTool, LocalSubAgent, NativeToolRegistry } from '@idaria/orchestrator';
+import {
+  createDomainTool,
+  LocalSubAgent,
+  NativeToolRegistry,
+  uploadsWithheldFromModel,
+  wrapChatAgentWithUploadIngest,
+} from '@idaria/orchestrator';
+import type { ChatAgent } from '@idaria/channel-sdk';
 import type { DomainTool, OrchestratorRegistry } from '@idaria/orchestrator';
 
 import {
@@ -151,10 +158,10 @@ function hrDomainTool(
 }
 
 /** The agent registry the production resolver reads, holding one domain tool. */
-function registryWith(tool: DomainTool): () => OrchestratorRegistry {
+function registryWith(tool: DomainTool, agent: unknown = {}): () => OrchestratorRegistry {
   const registry = {
     get: (agentId: string) =>
-      agentId === 'hr' ? { built: { orchestrator: { listDomainTools: () => [tool], isToolGranted: () => true } } } : undefined,
+      agentId === 'hr' ? { built: { orchestrator: { listDomainTools: () => [tool], isToolGranted: () => true }, bundle: { agent } } } : undefined,
   } as unknown as OrchestratorRegistry;
   return () => registry;
 }
@@ -214,6 +221,21 @@ describe('public MCP endpoint — a domain tool sub-agent runs under the call pr
     });
     return payload;
   }
+
+  it('ADR-0433 — a call for an agent with upload_ingest off runs under that decision', async (t) => {
+    const seen: boolean[] = [];
+    const sub = recordingProvider([toolCall('hr_list'), text('Ein Treffer.')]);
+    const tool = hrDomainTool(sub.provider, [
+      ['hr_list', () => (seen.push(uploadsWithheldFromModel()), Promise.resolve('[]'))],
+    ]);
+    const agent = wrapChatAgentWithUploadIngest({} as ChatAgent, () => Promise.resolve('off'));
+    const payload = await call(
+      options(tool, { wire: { getRegistry: registryWith(tool, agent), nativeToolRegistry: new NativeToolRegistry() } }),
+      t,
+    );
+    if (!payload) return;
+    assert.deepEqual(seen, [true], 'the inner tool ran with uploads withheld from models');
+  });
 
   it('withholds an inner tool exception from the sub-agent model', async (t) => {
     const sub = recordingProvider([toolCall('hr_detail'), text('Die Detailabfrage ist fehlgeschlagen.')]);

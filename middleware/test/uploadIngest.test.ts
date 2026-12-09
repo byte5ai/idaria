@@ -105,7 +105,7 @@ describe('ADR-0433 · the turn decides once', () => {
     }
     assert.equal(seen.length, 3);
     for (const call of seen) {
-      assert.deepEqual(call.turn, { ingest: 'off', withheld: 3 });
+      assert.deepEqual(call.turn, { ingest: 'off', withheld: 3, uploadNames: ['Beleg Hotel Berlin.pdf', 'IMG_1234.jpg', 'x.png'] });
       assert.ok(!call.input.userMessage.includes('[attachments-info]'));
     }
   });
@@ -241,7 +241,7 @@ describe('ADR-0433 · review follow-ups (#2664)', () => {
       () => Promise.resolve('off'),
     );
     await lead.chat(INPUT);
-    assert.deepEqual(seen[0]?.turn, { ingest: 'off', withheld: 3 });
+    assert.deepEqual(seen[0]?.turn, { ingest: 'off', withheld: 3, uploadNames: ['Beleg Hotel Berlin.pdf', 'IMG_1234.jpg', 'x.png'] });
     assert.equal(seen[0]?.input.userMessage.match(/\[file received: #1/g)?.length, 1);
   });
 

@@ -60,6 +60,13 @@ export interface DiagramServiceOptions {
    * kernel without the check) = no brand asset is read.
    */
   isKeyReadableHere?: (storageKey: string) => Promise<boolean>;
+  /**
+   * ADR-0433 — `true` on a turn of an agent that keeps uploads from its
+   * model. The brand asset is an upload: the diagram renders without it, as
+   * with no key, instead of asking the user to send a file this agent never
+   * reads.
+   */
+  uploadsWithheld?: () => boolean;
 }
 
 export class DiagramService {
@@ -153,6 +160,13 @@ export class DiagramService {
       throw new Error(
         `Brand-asset key rejected (disallowed prefix): ${storageKey.slice(0, 60)}`,
       );
+    }
+
+    if (this.options.uploadsWithheld?.() === true) {
+      this.options.log?.(
+        `[diagrams] brand-logo placeholder left unchanged: this turn keeps uploads from its model (ADR-0433)`,
+      );
+      return input.source;
     }
 
     // ADR-0178 — the key is an upload of some chat; only this chat's own
