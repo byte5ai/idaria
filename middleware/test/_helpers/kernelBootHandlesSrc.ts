@@ -8,7 +8,8 @@ import { installChannelAttestation } from '../../packages/harness-orchestrator/s
 import { installSeededDiscretion } from '../../packages/harness-orchestrator/src/discretion/seededTurn.js';
 import { installAnswerRecordGates } from '../../packages/harness-orchestrator/src/identityGuard/answerRecordGate.js';
 import { installMcpAuthPromptRecorder } from '../../packages/harness-orchestrator/src/mcp/mcpAuthPromptMint.js';
-import { installSharedMcpInputReplayer } from '../../packages/harness-orchestrator/src/mcp/pendingMcpInput.js';
+import { installPendingMcpInputStore, installSharedMcpInputReplayer } from '../../packages/harness-orchestrator/src/mcp/pendingMcpInput.js';
+import { installKernelBuiltMark } from '../../packages/harness-orchestrator/src/kernelBuilt.js';
 import { installMcpKgIngestServers } from '../../packages/harness-orchestrator/src/mcpKgIngest.js';
 import { installMcpPrivacyBypassServers } from '../../packages/harness-orchestrator/src/mcpPrivacyBypass.js';
 import { installRoutedSenders } from '../../packages/harness-orchestrator/src/routing/routedSender.js';
@@ -54,3 +55,11 @@ export const runCallWithUploadIngest = uploadIngest.runCall;
 export const setToolAccessAuthority = installToolAccessAuthority();
 export const setSharedMcpInputReplayer = installSharedMcpInputReplayer();
 export const setDatasetVaultKeyFallback = installDatasetVaultKeyFallback();
+
+// ADR 0447 rule 4 — the kernel's marker on the holders a test builds
+// (`kernelBuiltHolders.ts` uses it), and rule 8 — the `kernel` slot of the
+// pending MCP input store: its accessor and the store's drop.
+export const markKernelBuilt = installKernelBuiltMark();
+const pendingMcpInput = installPendingMcpInputStore('kernel');
+export const pendingMcpInputStore = pendingMcpInput.store;
+export const dropPendingMcpInputStore = pendingMcpInput.dropStore;

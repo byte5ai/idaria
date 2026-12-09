@@ -16,7 +16,13 @@ export { installConsultationRuns } from '@idaria/orchestrator/dist/consultation/
 // (`src/index.ts`) calls: one handle each.
 export { installToolAccessAuthority } from '@idaria/orchestrator/dist/toolAccessScope.js';
 export { installSharedMcpInputReplayer } from '@idaria/orchestrator/dist/mcp/pendingMcpInput.js';
+// ADR 0447 rule 8 — the MCP manager's slot of the pending MCP input store.
+export { installPendingMcpInputStore } from '@idaria/orchestrator/dist/mcp/pendingMcpInput.js';
 export { installDatasetVaultKeyFallback } from '@idaria/orchestrator/dist/datasetLinkKey.js';
+
+// ADR 0447 rule 1 — the kernel's marker on the holders it built: taken once,
+// when `src/index.ts` loads, and passed only through the kernel's wiring.
+export { installKernelBuiltMark, KERNEL_BUILT_MARK_SERVICE } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
 import { installActingAgent } from '@idaria/orchestrator/dist/actingAgent.js';
 import { installChannelAttestation } from '@idaria/orchestrator/dist/attestedChannelTurn.js';

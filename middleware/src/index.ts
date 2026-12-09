@@ -615,6 +615,8 @@ import {
   installConsultationRuns,
   installDatasetVaultKeyFallback,
   installEngineTurns,
+  installKernelBuiltMark,
+  installPendingMcpInputStore,
   installRouterLookups,
   installSharedMcpInputReplayer,
   installToolAccessAuthority,
@@ -750,7 +752,6 @@ import {
 // W2-1 (#544) — MRTR mid-call user input: the process-shared park store and the
 // replayer registration. See `mcp/pendingMcpInput.ts` for why these are shared.
 import {
-  sharedPendingMcpInputStore,
 } from '@idaria/orchestrator';
 import {
   SERVICE_USER_KEY,
@@ -4267,7 +4268,7 @@ async function main(): Promise<void> {
       // W2-1 (#544) — where a `resultType: "input_required"` call is parked.
       // The process-shared instance, so the Orchestrator's turn drain reads
       // exactly what this manager wrote.
-      pendingInput: sharedPendingMcpInputStore(),
+      pendingInput: pendingMcpInputStore(),
       ...(mcpAuditStore
         ? {
             onToolCall: (entry: McpCallLogEntry) => {

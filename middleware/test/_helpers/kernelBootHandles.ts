@@ -11,7 +11,8 @@ import { installChannelAttestation } from '@idaria/orchestrator/dist/attestedCha
 import { installSeededDiscretion } from '@idaria/orchestrator/dist/discretion/seededTurn.js';
 import { installAnswerRecordGates } from '@idaria/orchestrator/dist/identityGuard/answerRecordGate.js';
 import { installMcpAuthPromptRecorder } from '@idaria/orchestrator/dist/mcp/mcpAuthPromptMint.js';
-import { installSharedMcpInputReplayer } from '@idaria/orchestrator/dist/mcp/pendingMcpInput.js';
+import { installPendingMcpInputStore, installSharedMcpInputReplayer } from '@idaria/orchestrator/dist/mcp/pendingMcpInput.js';
+import { installKernelBuiltMark } from '@idaria/orchestrator/dist/kernelBuilt.js';
 import { installMcpKgIngestServers } from '@idaria/orchestrator/dist/mcpKgIngest.js';
 import { installMcpPrivacyBypassServers } from '@idaria/orchestrator/dist/mcpPrivacyBypass.js';
 import { installRoutedSenders } from '@idaria/orchestrator/dist/routing/routedSender.js';
@@ -64,3 +65,11 @@ export const runCallWithUploadIngest = uploadIngest.runCall;
 export const setToolAccessAuthority = installToolAccessAuthority();
 export const setSharedMcpInputReplayer = installSharedMcpInputReplayer();
 export const setDatasetVaultKeyFallback = installDatasetVaultKeyFallback();
+
+// ADR 0447 rule 4 — the kernel's marker on the holders a test builds
+// (`kernelBuiltHolders.ts` uses it), and rule 8 — the `kernel` slot of the
+// pending MCP input store: its accessor and the store's drop.
+export const markKernelBuilt = installKernelBuiltMark();
+const pendingMcpInput = installPendingMcpInputStore('kernel');
+export const pendingMcpInputStore = pendingMcpInput.store;
+export const dropPendingMcpInputStore = pendingMcpInput.dropStore;

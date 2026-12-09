@@ -39,7 +39,7 @@
  * lookup that differs in ANY component misses. See {@link serializeKey}.
  */
 
-import { oneTimeHandle } from '../bootHandles.js';
+import { consumerHandles, oneTimeHandle } from '../bootHandles.js';
 
 /** How long a parked record stays replayable. Hard ceiling — a record past it
  *  is unreachable even if the user eventually answers the card. */
@@ -353,26 +353,75 @@ export class InMemoryPendingMcpInputStore implements PendingMcpInputStore {
 let sharedStore: PendingMcpInputStore | undefined;
 let sharedReplayer: McpInputReplayer | undefined;
 
-/** The process-wide store. Created on first access so both sides get the same
- *  instance regardless of which one runs first. */
-export function sharedPendingMcpInputStore(): PendingMcpInputStore {
+/** The one store per process, created on first use. */
+function currentStore(): PendingMcpInputStore {
   sharedStore ??= new InMemoryPendingMcpInputStore();
   return sharedStore;
 }
 
-/** Registers the replayer; `undefined` unwires both replayer and shared store (tests). */
+/**
+ * ADR 0447 rule 8 — what every holder is handed: a view that reads the one
+ * store per process on every call, so all holders see the same store, also
+ * after the `kernel` slot dropped it.
+ */
+const sharedStoreView: PendingMcpInputStore = Object.freeze({
+  put: (record: PendingMcpInput) => currentStore().put(record),
+  claim: (correlationId: string, owner: PendingMcpInputOwner) => currentStore().claim(correlationId, owner),
+  drop: (correlationId: string) => currentStore().drop(correlationId),
+  take: (key: PendingMcpInputKey) => currentStore().take(key),
+  size: () => currentStore().size(),
+});
+
+/** The accessor of the one pending-input store per process (ADR 0447 rule 8). */
+export type PendingMcpInputAccessor = () => PendingMcpInputStore;
+
+/** The `kernel` slot's writer: the accessor, and dropping the store (tests). */
+export interface PendingMcpInputKernelWriter {
+  readonly store: PendingMcpInputAccessor;
+  /** Drops the store; the next access starts an empty one. */
+  dropStore(): void;
+}
+
+const pendingStoreHandles = consumerHandles(
+  'pending MCP input store',
+  ['agentRuntime', 'kernel', 'mcpManager'] as const,
+  {
+    store: () => sharedStoreView,
+    dropStore: () => {
+      sharedStore = undefined;
+    },
+  } as PendingMcpInputKernelWriter,
+);
+
+/**
+ * ADR 0447 rule 8 — the slotted handle of the pending MCP input store. The
+ * kernel's MCP manager (`mcpManager`), which parks requests, and the agent
+ * runtime's build (`agentRuntime`), which reads them, get the accessor; the
+ * `kernel` slot, which the kernel closes at boot, also drops the store and is
+ * taken by tests instead. A second take of a slot throws. Not in the package
+ * index.
+ */
+export function installPendingMcpInputStore(consumer: 'agentRuntime' | 'mcpManager'): PendingMcpInputAccessor;
+export function installPendingMcpInputStore(consumer: 'kernel'): PendingMcpInputKernelWriter;
+export function installPendingMcpInputStore(
+  consumer: 'agentRuntime' | 'kernel' | 'mcpManager',
+): PendingMcpInputAccessor | PendingMcpInputKernelWriter {
+  const writer = pendingStoreHandles(consumer);
+  return consumer === 'kernel' ? writer : writer.store;
+}
+
+/** Registers the replayer; `undefined` unregisters it (tests). */
 export type McpInputReplayerSetter = (replayer: McpInputReplayer | undefined) => void;
 
 /**
  * #2716 / ADR 0442 — the replayer's setter, a boot handle. The kernel takes it
  * once and registers the replayer when the `McpManager` and the server
- * registry exist — the only things that can perform a replay. With
- * `undefined` it drops replayer and store, so a test suite cannot leak state
- * into the next one. Not in the package index.
+ * registry exist — the only things that can perform a replay. ADR 0447 rule
+ * 8: it registers the replayer only; dropping the store is the `kernel` slot's
+ * ({@link installPendingMcpInputStore}). Not in the package index.
  */
 export const installSharedMcpInputReplayer = oneTimeHandle<McpInputReplayerSetter>('MCP input replayer', (replayer) => {
   sharedReplayer = replayer;
-  if (replayer === undefined) sharedStore = undefined;
 });
 
 /** The registered replayer, or `undefined` when the kernel wired none — in

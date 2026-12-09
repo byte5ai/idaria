@@ -104,7 +104,6 @@ import type { NativeToolRegistry } from './nativeToolRegistry.js';
 import type { Orchestrator, AiDisclosureSetup } from './orchestrator.js';
 import {
   sharedMcpInputReplayer,
-  sharedPendingMcpInputStore,
 } from './mcp/pendingMcpInput.js';
 import {
   DEFAULT_ORCHESTRATOR_MODEL,
@@ -169,6 +168,11 @@ import {
 import { DockerSandboxBackend, PostgresSandboxRegistry } from '@idaria/sandbox';
 import { DockerPublishRuntime, InMemoryPublishStore, PostgresPublishStore, type PublishStore } from '@idaria/publish';
 import { describeSandboxResourceLimits, readSandboxResourceLimits } from './sandboxLimitsConfig.js';
+import { KERNEL_BUILT_MARK_SERVICE, type KernelBuiltMarker } from './kernelBuilt.js';
+import { installPendingMcpInputStore } from './mcp/pendingMcpInput.js';
+
+/** ADR 0447 rule 8 — the agent runtime's slot of the pending MCP input store, taken when this module loads. */
+const pendingMcpInputStore = installPendingMcpInputStore('agentRuntime');
 /**
  * @idaria/orchestrator — plugin entry point.
  *
@@ -1393,7 +1397,7 @@ export async function activate(
     // server registry. Unconditional store (empty until something parks);
     // `buildOrchestrator` only enables the path when BOTH are present, so a
     // deployment without the kernel wiring stays fully inert.
-    pendingMcpInput: sharedPendingMcpInputStore(),
+    pendingMcpInput: pendingMcpInputStore(),
     ...(sharedMcpInputReplayer()
       ? { mcpInputReplay: sharedMcpInputReplayer()! }
       : {}),
