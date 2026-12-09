@@ -194,6 +194,14 @@ how the package is imported.
   isolation. Code in the kernel's process can patch the runtime it shares
   (`AsyncLocalStorage.prototype`), import a module path of the kernel's package instance, or
   call `runAsUnattendedWork` — the last only restricts.
+- 🔴 **Bad (accepted residual risk):** the package index still exports the router's lookup
+  setters (`setRoleMembership`, `setPrincipalRoles`, `setRoomAccess`, `setTeamRoomAccess`) and
+  the runners of the module-private stores (`runAsEngineTurn`, `runWithToolCallContext`,
+  `runAsConsultation`). Module privacy keeps a second package copy out; code that holds the
+  kernel's own instance can still call them. Turning them into one-time boot handles like
+  rule 8 is the follow-up #2697.
+- 🔴 **Bad (accepted residual risk):** an inbound event makes an engine turn attended
+  (rule 7) regardless of its age. A time bound is the follow-up #2698.
 - 🔴 **Bad (accepted residual risk):** the process-wide slots of rule 3 stay reachable by
   every module in the process. A plugin could replace the gate's check or feed a meter.
   Same class as ADR-0411; the alternative (private slots) breaks metering for bundled copies.
