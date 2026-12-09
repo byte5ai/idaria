@@ -823,12 +823,8 @@ import {
   provideUiRouteCatalog,
 } from './platform/callerBoundServicesWiring.js';
 import type { PluginKindFacts } from './platform/pluginKindGate.js';
-import { recordKeptObjectKeyPrefix } from './platform/keptObjectKeyPrefixes.js';
-import {
-  TEAMS_CHANNEL_PLUGIN_ID,
-  configuredAttachmentKeyPrefix,
-  teamsAttachmentKeyPrefixReader,
-} from './platform/teamsAttachmentKeyPrefix.js';
+import { teamsKeptPrefixRecorder } from './platform/keptObjectKeyPrefixes.js';
+import { TEAMS_CHANNEL_PLUGIN_ID, teamsAttachmentKeyPrefixReader } from './platform/teamsAttachmentKeyPrefix.js';
 import { awaitHoldsChannelType, responderHolderIds } from './conductor/awaitResolverV2.js';
 import { ConversationRosterRegistry } from './channels/rosterRegistry.js';
 import { PeopleDirectoryRegistry } from './channels/peopleDirectoryRegistry.js';
@@ -1708,6 +1704,14 @@ async function main(): Promise<void> {
   // space of `tigrisStore@1` and the object deletion of ADR-0425/0426: the
   // plugin's setup field, else `TEAMS_ATTACHMENT_KEY_PREFIX`.
   const teamsAttachmentKeyPrefix = teamsAttachmentKeyPrefixReader(installedRegistry, config.TEAMS_ATTACHMENT_KEY_PREFIX);
+  // ADR 0446 — a prefix that stops being current (field changed, plugin
+  // uninstalled) is recorded for the data purges; a failed record refuses
+  // the change. The pool is published later; resolved per call.
+  const teamsKeptPrefix = teamsKeptPrefixRecorder({
+    pool: () => serviceRegistry.get<Pool>('graphPool'),
+    databaseConfigured: Boolean(config.DATABASE_URL),
+  });
+  installedRegistry.setConfigChangeGuard((id, before, after) => teamsKeptPrefix.onConfigChange(id, before, after));
   // Spec 2042 §5.10 — the network sandbox of installed plugins, before any
   // of them activates: their own requests through the global `fetch` and
   // `node:http(s)` are refused outside their network permission, and model
@@ -2884,17 +2888,7 @@ async function main(): Promise<void> {
     // ADR 0446 — the Teams attachment prefix of its own setup field leaves
     // with the installed entry; the data purges (ADR 0425/0426) read the
     // recorded one. Without a database there is nothing to purge later.
-    recordKeptData: async (agentId, pluginConfig) => {
-      if (agentId !== TEAMS_CHANNEL_PLUGIN_ID) return;
-      const prefix = configuredAttachmentKeyPrefix(pluginConfig);
-      if (prefix === undefined) return;
-      const pool = serviceRegistry.get<Pool>('graphPool');
-      if (!pool) {
-        if (config.DATABASE_URL) throw new Error('the database is not ready yet');
-        return;
-      }
-      await recordKeptObjectKeyPrefix(pool, agentId, prefix);
-    },
+    recordKeptData: (agentId, pluginConfig) => teamsKeptPrefix.onUninstall(agentId, pluginConfig),
     // #2088 — an uninstalled archetype plugin no longer delivers its archetype:
     // the kernel's own descriptor (where it has one) applies again.
     onUninstalled: async (agentId) => {

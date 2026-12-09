@@ -1149,12 +1149,15 @@ kernel object. `conductorAwaitResolver@1`, where the plugin stated the
 responder's address, is retired and no longer registered. A configured Teams
 prefix that equals or overlaps a kernel root (`plugins/`, `web-chat/`,
 `documents/`, the default diagram tenant `default/`) is no key space, and the
-plugin-data deletion (ADR-0425/0426) reads the prefix by the same rule. The
-uninstall records the prefix of the setup field
-(`plugin_kept_object_key_prefixes`, migration 0150, `platform/keptObjectKeyPrefixes.ts`)
-before anything is torn down, and refuses itself when that write fails; both
-deletions read the recorded prefixes next to the current one, and the plugin
-data purge removes them with the data. The id
+plugin-data deletion (ADR-0425/0426) reads the prefix by the same rule; a
+prefix with an empty, `.` or `..` segment, a backslash or a control character
+names no key space either, and a key is deleted only when its rest after the
+prefix is plain. A prefix of the setup field that stops being current (the
+field changes, or the plugin is uninstalled) is recorded first
+(`plugin_kept_object_key_prefixes`, migration 0150,
+`platform/keptObjectKeyPrefixes.ts`); the change or the uninstall is refused
+when that write fails. Both deletions read the recorded prefixes next to the
+current one, and the plugin data purge removes them with the data. The id
 the kernel calls its own services under (`@idaria/core`) is refused to every
 manifest; the Builder linter refuses it and the ids of bundled modules as a
 draft id (an installed plugin's id stays editable, for "edit from store"). A

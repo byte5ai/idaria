@@ -53,7 +53,7 @@ function hasUnsafeKeyChar(value: string): boolean {
  * empty, `.` or `..` segment and no backslash or control character, so no
  * backend that normalises paths can read it as a key outside the space.
  */
-function isPlainKeyRest(rest: string): boolean {
+export function isPlainKeyRest(rest: string): boolean {
   if (rest === '' || hasUnsafeKeyChar(rest)) return false;
   return rest.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
 }
@@ -65,12 +65,15 @@ export function pluginKeySpace(pluginId: string): string {
 
 /**
  * The key space a configured prefix names (`<prefix>/`), or `undefined` when
- * it names none: blank, or equal to or overlapping a kernel root.
+ * it names none: blank, a segment a backend could normalise, or equal to or
+ * overlapping a kernel root.
  */
 export function recordedKeySpace(prefix: string | undefined): string | undefined {
   if (typeof prefix !== 'string') return undefined;
   const trimmed = prefix.trim().replace(/\/+$/, '');
-  if (trimmed === '' || trimmed.startsWith('/')) return undefined;
+  // Its segments follow the rule of a key's rest: no empty, `.` or `..`
+  // segment, no backslash or control character (a leading `/` is an empty one).
+  if (!isPlainKeyRest(trimmed)) return undefined;
   const space = `${trimmed}/`;
   const overlaps = KERNEL_KEY_ROOTS.some((root) => space.startsWith(root) || root.startsWith(space));
   return overlaps ? undefined : space;

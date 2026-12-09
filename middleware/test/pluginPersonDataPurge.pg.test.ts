@@ -9,7 +9,7 @@ import { Pool } from 'pg';
 import type { SqlTableDeclaration } from '@idaria/plugin-api';
 
 import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator/src/registry/migrator.js';
-import { recordKeptObjectKeyPrefix } from '../src/platform/keptObjectKeyPrefixes.js';
+import { deleteKeptObjectKeyPrefixes, recordKeptObjectKeyPrefix } from '../src/platform/keptObjectKeyPrefixes.js';
 import {
   createPersonDataDeclarationStore,
   type PersonDataDeclarationStore,
@@ -394,11 +394,14 @@ describe('plugin person data (ADR 0426) on real Postgres', { skip: !pgUp }, () =
       );
       // What the uninstall records from the setup field (`recordKeptData`).
       await recordKeptObjectKeyPrefix(pool, '@idaria/channel-teams', 'own-files', SCHEMA);
-      const before = objects.deleted.length;
-      const outcome = await layer().execute(await layer().plan(sets), sets);
-      assert.deepEqual(objects.deleted.slice(before), ['own-files/t/c1/b.png']);
-      assert.equal(outcome.filesDeleted, 1);
-      await pool.query(`DELETE FROM ${SCHEMA}.plugin_kept_object_key_prefixes`);
+      try {
+        const before = objects.deleted.length;
+        const outcome = await layer().execute(await layer().plan(sets), sets);
+        assert.deepEqual(objects.deleted.slice(before), ['own-files/t/c1/b.png']);
+        assert.equal(outcome.filesDeleted, 1);
+      } finally {
+        await deleteKeptObjectKeyPrefixes(pool, '@idaria/channel-teams', SCHEMA);
+      }
     });
 
     it('PG: a failing statement rolls the whole layer back', async () => {

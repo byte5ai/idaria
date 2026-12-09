@@ -1,6 +1,7 @@
 /**
  * ADR 0446 — `plugin_kept_object_key_prefixes` (migration 0150): the object
- * key prefixes a plugin wrote under, recorded at its uninstall.
+ * key prefixes a plugin wrote under, recorded when one stops being current
+ * (its uninstall, or a config change that replaces it).
  *
  * A prefix that comes from the plugin's own setup field leaves with the
  * installed entry. The deletions of ADR 0425 (plugin data purge) and ADR 0426
@@ -14,18 +15,27 @@ import type { Pool, PoolClient } from 'pg';
 
 import { SHARED_SCHEMA } from './pluginDataMigrationScan.js';
 import { quoteIdentifier as q } from './pluginMigrations.js';
+import { TEAMS_CHANNEL_PLUGIN_ID, configuredAttachmentKeyPrefix } from './teamsAttachmentKeyPrefix.js';
+import { recordedKeySpace } from './tigrisStoreFacade.js';
 
 const TABLE = 'plugin_kept_object_key_prefixes';
 
-/** The longest prefix the table takes (its CHECK). */
-const MAX_PREFIX_LENGTH = 512;
+/** The longest prefix the table takes (its CHECK). An object key is at most
+ *  1024 bytes, so no file lies under a longer prefix: nothing to record. */
+const MAX_PREFIX_LENGTH = 1024;
+
+/** The rule of the deletions and the facade: a prefix that names no key space
+ *  held no file of the plugin, so there is nothing to record. */
+function namesKeySpace(prefix: string): boolean {
+  return recordedKeySpace(prefix) !== undefined;
+}
 
 type Queryable = Pick<Pool, 'query'> | Pick<PoolClient, 'query'>;
 
 /** The prefix as stored: trimmed; empty or over-long is no prefix. */
 function storedForm(prefix: string): string | undefined {
   const trimmed = prefix.trim();
-  return trimmed === '' || trimmed.length > MAX_PREFIX_LENGTH ? undefined : trimmed;
+  return trimmed === '' || trimmed.length > MAX_PREFIX_LENGTH || !namesKeySpace(trimmed) ? undefined : trimmed;
 }
 
 /**
@@ -65,11 +75,61 @@ export async function readKeptObjectKeyPrefixes(
 }
 
 /** Delete the rows of `pluginId` (the plugin data purge, in its transaction). */
-export async function deleteKeptObjectKeyPrefixes(client: Queryable, pluginId: string): Promise<number> {
+export async function deleteKeptObjectKeyPrefixes(
+  client: Queryable,
+  pluginId: string,
+  schema: string = SHARED_SCHEMA,
+): Promise<number> {
   const present = await client.query<{ ok: boolean }>('SELECT to_regclass($1) IS NOT NULL AS ok', [
-    `${q(SHARED_SCHEMA)}.${q(TABLE)}`,
+    `${q(schema)}.${q(TABLE)}`,
   ]);
   if (present.rows[0]?.ok !== true) return 0;
-  const res = await client.query(`DELETE FROM ${q(SHARED_SCHEMA)}.${q(TABLE)} WHERE plugin_id = $1`, [pluginId]);
+  const res = await client.query(`DELETE FROM ${q(schema)}.${q(TABLE)} WHERE plugin_id = $1`, [pluginId]);
   return res.rowCount ?? 0;
+}
+
+export interface TeamsKeptPrefixRecorderDeps {
+  /** The kernel database, resolved per call (published late). */
+  readonly pool: () => Queryable | undefined;
+  /** A database is configured: without the pool yet, a record fails closed. */
+  readonly databaseConfigured: boolean;
+}
+
+/**
+ * The two moments the Teams attachment prefix of the setup field stops being
+ * the current one: the uninstall (the field leaves with the entry) and a
+ * config change that replaces or clears it. Both record the prefix that was
+ * current; a throw refuses the uninstall or the change. Other plugins and an
+ * unset field (the environment's prefix is always read) record nothing.
+ */
+export function teamsKeptPrefixRecorder(deps: TeamsKeptPrefixRecorderDeps): {
+  onUninstall(pluginId: string, config: Readonly<Record<string, unknown>>): Promise<void>;
+  onConfigChange(
+    pluginId: string,
+    before: Readonly<Record<string, unknown>>,
+    after: Readonly<Record<string, unknown>>,
+  ): Promise<void>;
+} {
+  const record = async (pluginId: string, prefix: string): Promise<void> => {
+    const pool = deps.pool();
+    if (!pool) {
+      if (deps.databaseConfigured) {
+        throw new Error('the database is not available; the attachment prefix could not be recorded');
+      }
+      return;
+    }
+    await recordKeptObjectKeyPrefix(pool, pluginId, prefix);
+  };
+  return {
+    async onUninstall(pluginId, config) {
+      if (pluginId !== TEAMS_CHANNEL_PLUGIN_ID) return;
+      const prefix = configuredAttachmentKeyPrefix(config);
+      if (prefix !== undefined) await record(pluginId, prefix);
+    },
+    async onConfigChange(pluginId, before, after) {
+      if (pluginId !== TEAMS_CHANNEL_PLUGIN_ID) return;
+      const previous = configuredAttachmentKeyPrefix(before);
+      if (previous !== undefined && previous !== configuredAttachmentKeyPrefix(after)) await record(pluginId, previous);
+    },
+  };
 }

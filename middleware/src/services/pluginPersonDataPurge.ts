@@ -449,7 +449,11 @@ export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginP
         // of a plugin whose rows name files.
         const prefixes = [currentKeyPrefix(deps.objectKeyPrefix)];
         for (const pluginId of new Set(plan.targets.filter((t) => t.objectKeyColumn).map((t) => t.pluginId))) {
-          prefixes.push(...(await readKeptObjectKeyPrefixes(client, pluginId, deps.sharedSchema ?? SHARED_SCHEMA)));
+          try {
+            prefixes.push(...(await readKeptObjectKeyPrefixes(client, pluginId, deps.sharedSchema ?? SHARED_SCHEMA)));
+          } catch (err) {
+            throw new PluginDataPurgeError('kernel', 'plugin_kept_object_key_prefixes', sqlStateOf(err), 'object_references');
+          }
         }
         split = await planObjectKeys(client, objectKeys, prefixes, {
           schema: deps.sharedSchema ?? SHARED_SCHEMA,

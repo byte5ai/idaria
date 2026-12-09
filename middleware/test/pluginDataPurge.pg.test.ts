@@ -409,15 +409,17 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
     assert.equal(after.object_files, 0);
   });
 
-  it('ADR 0446: files under the prefix recorded at the uninstall are deleted too; an overlapping one names none', async () => {
+  it('ADR 0446: files under the prefix recorded at the uninstall are deleted too; others stay', async () => {
     const id = '@idaria/channel-teams';
     deletedObjects.length = 0;
     await admin.query(`INSERT INTO teams_attachments (storage_key) VALUES
       ('teams-attachments/f'), ('own-files/2026/d'), ('own-files/../escape'), ('documents/e')`);
     // What the uninstall records from the setup field (`recordKeptData`).
     await recordKeptObjectKeyPrefix(admin, id, 'own-files/');
+    // A prefix that names no key space held no file: nothing is recorded.
     await recordKeptObjectKeyPrefix(admin, id, 'documents');
-    assert.deepEqual(await readKeptObjectKeyPrefixes(admin, id), ['documents', 'own-files/']);
+    await recordKeptObjectKeyPrefix(admin, id, 'a\u0000b');
+    assert.deepEqual(await readKeptObjectKeyPrefixes(admin, id), ['own-files/']);
     const svc = service();
     const inv = await svc.inventory(id, []);
     const result = await svc.purge({ pluginId: id, include: [], digest: inventoryDigest(inv), actor: ACTOR });

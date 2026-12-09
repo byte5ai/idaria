@@ -1116,7 +1116,10 @@ und eine Zeile im Set. `provide`/`replace` beurteilen `name@N` wie `get` nach de
 `tigrisStore`: Schlüsselraum `plugins/<kodierte Plugin-ID>/` (`keyPrefix`), für
 `@idaria/channel-teams` das Attachment-Präfix aus dem Setup-Feld `teams_attachment_key_prefix`,
 sonst `TEAMS_ATTACHMENT_KEY_PREFIX` (`platform/teamsAttachmentKeyPrefix.ts`, dieselbe Quelle für
-die Objektlöschung von ADR 0425/0426). `conductorAwaitResolver@2` (nur Kanal-Plugins): das Plugin
+die Objektlöschung von ADR 0425/0426). Ein Präfix des Setup-Felds, das nicht mehr gilt (Feld
+geändert oder Plugin deinstalliert), hält der Kernel in `plugin_kept_object_key_prefixes`
+(Migration 0150, `platform/keptObjectKeyPrefixes.ts`) fest; beide Löschungen lesen es zusätzlich.
+Schlägt das Festhalten fehl, wird die Änderung bzw. die Deinstallation abgelehnt. `conductorAwaitResolver@2` (nur Kanal-Plugins): das Plugin
 nennt den Kanal-User, der Kernel löst die Person über Account-Link oder Directory auf
 (`conductor/awaitResolverV2.ts`); `resolveAwait` nimmt dafür die Adressen einer Person
 (Mail, UPN) und zählt die erste, die Halter ist. **`conductorAwaitResolver@1` ist abgeschaltet**
