@@ -137,7 +137,7 @@ export const ROUTES: Readonly<Record<string, Classification>> = {
   'src/index.ts USE /api/v1/admin/vault-status createVaultStatusRouter': none('vault status'),
   'src/index.ts USE /api/v1/agents createAgentDirectoryRouter': none('agent directory'),
   'src/index.ts USE /api/v1/builder createBuilderRouter': none('plugin builder drafts'),
-  'src/index.ts USE /api/v1/install createInstallRouter': none('plugin install'),
+  'src/index.ts USE /api/v1/install createInstallRouter': operator('plugin install; ADR-0441 — names the memory tree paths a removed plugin left (existence only, never contents), behind requireAuth'),
   'src/index.ts USE /api/v1/install/packages createPackagesRouter': none('plugin packages'),
   'src/index.ts USE /api/v1/install/registry createRegistryInstallRouter': none('registry install'),
   'src/index.ts USE /api/v1/operator createAgentBuilderRouter': none('agent builder'),
@@ -155,7 +155,7 @@ export const ROUTES: Readonly<Record<string, Classification>> = {
   'src/index.ts USE /api/v1/operator/execution createOperatorExecutionRouter': none('execution scopes'),
   'src/index.ts USE /api/v1/operator/teams createOperatorTeamsSignInRouter': none('Teams sign-in'),
   'src/index.ts USE /api/v1/operator/triggers createOperatorTriggersRouter': none('trigger settings'),
-  'src/index.ts USE /api/v1/profiles createProfilesRouter': none('profile bundles and their knowledge files, not memory'),
+  'src/index.ts USE /api/v1/profiles createProfilesRouter': operator('profile bundles and their knowledge files; ADR-0441 — a skipped plugin names its kept memory tree paths (existence only, never contents), behind requireAuth'),
   'src/index.ts USE /api/v1/store/plugins createStoreRouter': none('plugin store'),
 
   // Mount helpers whose routes are listed elsewhere.

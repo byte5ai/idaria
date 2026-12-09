@@ -10,11 +10,11 @@ import { describe, it } from 'node:test';
 import type { ChatAgent, ChatStreamEvent, ChatTurnInput, SemanticAnswer } from '@idaria/channel-sdk';
 import express from 'express';
 
-import { withAgentTurnExecution } from '../packages/harness-orchestrator/src/agentTurnExecution.js';
+import { withAgentTurnExecution } from '@idaria/orchestrator/dist/agentTurnExecution.js';
 import {
   runAsConsultation,
   type ConsultationRunScope,
-} from '../packages/harness-orchestrator/src/consultation/consultationScope.js';
+} from '@idaria/orchestrator/dist/consultation/consultationScope.js';
 import {
   LIVE_TURN_LINGER_MS,
   LIVE_TURN_MAX_AGE_MS,
@@ -22,9 +22,9 @@ import {
   liveTurns,
   noteLiveTurnEvent,
   trackLiveTurnTool,
-} from '../packages/harness-orchestrator/src/liveTurns.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator, type OrchestratorOptions } from '../packages/harness-orchestrator/src/orchestrator.js';
+} from '@idaria/orchestrator/dist/liveTurns.js';
+import { NativeToolRegistry } from '@idaria/orchestrator/dist/nativeToolRegistry.js';
+import { Orchestrator, type OrchestratorOptions } from '@idaria/orchestrator/dist/orchestrator.js';
 import { createOperatorTurnsRouter } from '../src/routes/operatorTurns.js';
 import { scriptedModel, text, toolCalls } from './_helpers/replayTurnFixture.js';
 

@@ -70,7 +70,9 @@ installs set `USAGE_FX_DISABLED=true`; the dashboard then stays in USD.
 
 Sub-agents operate with a `sessionScope` that constrains what they can read
 or write. When a sub-agent is constructed it receives a *scoped* lookup
-tool (`createGraphLookupTool(scope)`), not the raw graph client. The scope:
+tool (`createGraphLookupTool(scope)`, shipped by `idaria-integration-odoo`
+since the kernel copy in `@idaria/verifier` was removed, #2545), not the raw
+graph client. The scope:
 
 - Restricts entity reads to the current tenant / chat / user as appropriate.
 - Prevents one user's sub-agent from reading another user's turn history.
@@ -1080,7 +1082,10 @@ without an argument that selects a turn. The facade
 (`platform/turnContextService.ts`) answers from the kernel's record of the
 agent turn (`AgentTurnRecord` on `openAgentTurn`, read by `kernelTurnRecord()`),
 not from the turn scope: a scope a plugin opens moves neither the id nor the
-tool call, and it can add the unattended mark but not lift it. No turn id
+tool call, nor the unattended mark (#2603: routine runs, trigger firings,
+Conductor agent steps and engine turns without an inbound event run as
+unattended work, a module-private kernel store the agent turn's identity
+records; the facade reads that and the store, never the scope). No turn id
 outside an agent turn, after it ended, where the kernel acts for another agent
 than the turn's, or in a handler a plugin started through `ctx.tools.invoke`
 (`runAsPluginInvokedHandler`; one plugin cannot run another's confirming tool
@@ -9318,13 +9323,18 @@ step. The kernel decides it from its own facts, never from what the plugin passe
   v0.297–v0.298 where #2658 was already out) compares with nothing: a bundled version that drops
   the flag in the same image update would start unconfirmed. Today no bundled manifest declares
   `conductor_only`.
-- **The scope has no global key.** The action scope is a module-private `AsyncLocalStorage` of
-  `@idaria/orchestrator` (not a `Symbol.for` store), and opening one is not in the package index
-  (the run executor imports the module itself). This is no hard boundary: an uploaded plugin
-  resolves `@idaria/orchestrator` to the kernel's module instance and can import the module.
-  ADR-0423 holds anyway (no dispatcher gets a `conductor_only` handler), but such code can forge
-  the `runId`/`stepId` ADR-0420 services read, as before this change; a boot-time handle is a
-  follow-up issue. Plugins get the
+- **The scope has no global key, and only the boot handle opens it.** The action scope is a
+  module-private `AsyncLocalStorage` of `@idaria/orchestrator` (not a `Symbol.for` store). The
+  module exports readers and the clearing only; a scope opens through the one handle
+  `installConductorActionScope()` returns, which the kernel takes when `src/index.ts` loads,
+  before any plugin code runs, and hands to the run executor (`wireConductor` →
+  `RealStepEffectsDeps.conductorActions`). A second install throws, so code that resolves the
+  kernel's module instance (an uploaded plugin resolves `@idaria/orchestrator` to it) finds no
+  opener for the `runId`/`stepId` ADR-0420 services read (#2663). Without the handle an executor
+  runs actions without a scope (fail closed). Under ADR-0411 this is a control against honest
+  over-reach, not isolation: plugin code in the kernel process can still patch the runtime it
+  shares (`AsyncLocalStorage`) and forge what a reader sees. No `exports` map: tests and one kernel module import
+  `@idaria/orchestrator/dist/…` paths, and the handle already closes the opener. Plugins get the
   `deterministicActionRegistry` service as a read-only view (`has`, `list`): who declared an
   action decides which plugin's tool a step runs. An invalid `conductor_only` declaration
   refuses the plugin context, so every runtime (tool, channel) fails closed.
@@ -9533,6 +9543,16 @@ installed any more (ADR-0425). The rules that keep that text from becoming code:
   of the declarations marks the known ids incomplete, so that purge is refused rather than run
   on a partial claim map. Declared tables also count as existing data for the first SQL grant
   (`409 runtime.sql_existing_data`) and for the install hint (`hasLeftoverSqlData`).
+- **Reinstall over kept memory, kernel rows and files (ADR-0441, #2650).** An operator install
+  (`POST /api/v1/install/plugins/:id`) and a profile apply do not adopt what an earlier
+  installation of the id left in memory, in its plugin-owned kernel tables or in the object
+  files behind them: the install answers `409 install.kept_data` with paths, names and counts
+  (never contents) until the operator sends `adopt_kept_data: true` (recorded as
+  `after.adopted_kept_data` in the `plugin.install` audit row) or purges the data first. The
+  configure step checks again before it registers the plugin and cancels a job that did not
+  adopt. A read that fails or overruns its 10 s budget fails closed (`503
+  install.kept_data_unreadable` on the install route; a profile apply skips the plugin with
+  `kept_data: null`); an unknown or estimated count counts as data.
 - **Audit.** The `memory_purge_audit` row carries counts, table names and the unreachable list,
   never a person value, never an object key (the files left are a count: keys carry
   conversation ids).
@@ -9570,7 +9590,7 @@ column value (`NULL`, started before the migration) keeps the rules of ADR-0435.
   gives an unreadable label). A run an agent starts begins with what the agent's turn holds
   (`ephemeralRunService.ts`; without a turn state, the unreadable label). An operator's
   start (`POST /discussions`) begins with an empty set, like a start payload. A start payload and a human step's answer add no label. An agent
-  step runs its turn inside a workflow-step scope (`runAsWorkflowStep`,
+  step runs its turn inside a workflow-step scope (boot handle `installWorkflowStepTurns`, ADR-0442,
   `@idaria/orchestrator`): the turn starts with the run's labels and exports what it read at its
   end; no export reads as unreadable. An action step adds the source label of the system it
   read (`actionResultLabels`, restricted when the integration declares `restricted`).
@@ -9615,9 +9635,10 @@ column value (`NULL`, started before the migration) keeps the rules of ADR-0435.
 - **Fail closed.** Missing dependencies (no discretion port, no grant lookup, no field-right
   sources) refuse instead of allowing; a stored set that does not parse, or one above 256 labels,
   reads as unreadable.
-- **Residual risk.** `runAsWorkflowStep` is exported by the kernel package `@idaria/orchestrator`;
-  in-process code that imports it could mark a turn as a workflow step (plugins run in the
-  kernel's process, ADR-0411). Until the switch is set to `enforce`, an agent step runs even when its run
+- **Residual risk.** The workflow-step scope opens only through the handle the kernel takes
+  once at boot (`installWorkflowStepTurns`, ADR-0442); the package index does not export it.
+  In-process code that imports the module by path before the kernel could take it, and the
+  kernel's boot then fails (plugins run in the kernel's process, ADR-0411). Until the switch is set to `enforce`, an agent step runs even when its run
   holds labels the agent may not receive; the audit trail records each such case.
 
 ## 11. Reviewer checklist

@@ -40,6 +40,7 @@ describe('WS5 · ScratchPromotionReaper (table absent)', () => {
     const scorer = makeFakeScorer();
     const { kg, createCalls } = makeFakeKg();
     const reaper = createScratchPromotionReaper({
+      memoryAllowed: () => Promise.resolve(true),
       pool: fakePool,
       tenantId: 'default',
       kg,
@@ -61,5 +62,126 @@ describe('WS5 · ScratchPromotionReaper (table absent)', () => {
     });
     assert.equal(createCalls.length, 0);
     assert.equal(scorer.calls.length, 0);
+  });
+});
+
+// --- #2610 / ADR-0428 — the agent's automatic memory switch ----------------
+describe('#2610 · ScratchPromotionReaper follows the automatic memory switch', () => {
+  const NOTE = 'SIGNIFICANT customer detail the agent wrote down for later';
+  const rowsOf = (slugs: string[]) =>
+    slugs.map((slug) => ({
+      virtual_path: `/memories/orchestrators/${slug}/note.md`,
+      content: NOTE,
+      updated_at: new Date('2026-12-01T00:00:00Z'),
+    }));
+  function fakePool(slugs: string[]): { pool: Pool; deletes: string[]; selects: number } {
+    const state = { deletes: [] as string[], selects: 0 };
+    const pool = {
+      async query(sql: string, params: unknown[]) {
+        if (/^\s*SELECT count/i.test(sql)) return { rows: [{ n: String(slugs.length) }] };
+        if (/^\s*SELECT/i.test(sql)) {
+          state.selects++;
+          return { rows: rowsOf(slugs) };
+        }
+        if (/^\s*DELETE/i.test(sql)) state.deletes.push(String(params[0]));
+        return { rows: [] };
+      },
+    } as unknown as Pool;
+    return {
+      pool,
+      get deletes() {
+        return state.deletes;
+      },
+      get selects() {
+        return state.selects;
+      },
+    };
+  }
+  function reaperFor(
+    slugs: string[],
+    memoryAllowed: (slug: string) => Promise<boolean>,
+    dropUnpromoted = false,
+  ) {
+    const db = fakePool(slugs);
+    const scorer = makeFakeScorer();
+    const { kg, createCalls } = makeFakeKg();
+    const reaper = createScratchPromotionReaper({
+      pool: db.pool,
+      tenantId: 'default',
+      kg,
+      scorer,
+      threshold: 0.6,
+      ageMs: 0,
+      intervalMs: 60_000,
+      defaultVisibility: 'private',
+      dropUnpromoted,
+      memoryAllowed,
+      log: () => {},
+    });
+    return { reaper, db, scorer, createCalls };
+  }
+
+  it('off: an agent batch promotes nothing, scores nothing and keeps the note', async () => {
+    const { reaper, db, scorer, createCalls } = reaperFor(['hr'], () => Promise.resolve(false), true);
+    const res = await reaper.runOnce({ agentSlug: 'hr', limit: 10 });
+    assert.equal(res.promoted, 0);
+    assert.equal(res.dropped, 0);
+    assert.equal(createCalls.length, 0);
+    assert.equal(scorer.calls.length, 0);
+    assert.deepEqual(db.deletes, []);
+    assert.equal(db.selects, 0, 'no scan while the switch is off');
+    assert.equal(await reaper.due('hr'), 0, 'nothing due for an agent with the switch off');
+  });
+
+  it('unreadable (gate rejects): fail closed', async () => {
+    const { reaper, createCalls } = reaperFor(['hr'], () => Promise.reject(new Error('db down')));
+    const res = await reaper.runOnce({ agentSlug: 'hr', limit: 10 });
+    assert.equal(res.promoted, 0);
+    assert.equal(createCalls.length, 0);
+    assert.equal(await reaper.due('hr'), 0);
+  });
+
+  it('on: unchanged — the note becomes the agent’s memorable knowledge', async () => {
+    const { reaper, db, createCalls } = reaperFor(['hr'], () => Promise.resolve(true));
+    assert.equal(await reaper.due('hr'), 1);
+    const res = await reaper.runOnce({ agentSlug: 'hr', limit: 10 });
+    assert.equal(res.promoted, 1);
+    assert.equal(createCalls.length, 1);
+    assert.equal(createCalls[0]?.originAgent, 'hr');
+    assert.deepEqual(db.deletes, ['/memories/orchestrators/hr/note.md']);
+  });
+
+  it('a run over every agent asks each agent and promotes only where on', async () => {
+    const asked: string[] = [];
+    const { reaper, createCalls } = reaperFor(['hr', 'sales', 'hr'], (slug) => {
+      asked.push(slug);
+      return Promise.resolve(slug === 'sales');
+    });
+    const res = await reaper.runOnce();
+    assert.equal(res.promoted, 1);
+    assert.equal(res.skipped, 2);
+    assert.deepEqual(createCalls.map((c) => c.originAgent), ['sales']);
+    assert.deepEqual([...new Set(asked)].sort(), ['hr', 'sales']);
+  });
+
+  it('a flip to off between scoring and writing stops the promotion', async () => {
+    let reads = 0;
+    // 1st read: run start (scoped), 2nd: before scoring, 3rd: right before the write.
+    const { reaper, createCalls, db } = reaperFor(['hr'], () => Promise.resolve(++reads < 3));
+    const res = await reaper.runOnce({ agentSlug: 'hr', limit: 10 });
+    assert.equal(res.promoted, 0);
+    assert.equal(createCalls.length, 0);
+    assert.deepEqual(db.deletes, []);
+  });
+
+  it('a note skipped while off is considered again once the switch is on', async () => {
+    let on = false;
+    const { reaper, createCalls } = reaperFor(['hr'], () => Promise.resolve(on));
+    await reaper.runOnce();
+    assert.equal(createCalls.length, 0);
+    on = true;
+    assert.equal(await reaper.due('hr'), 1);
+    await reaper.runOnce();
+    assert.equal(createCalls.length, 1);
   });
 });

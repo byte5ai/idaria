@@ -5,7 +5,8 @@
  * management layer keeps what it routed by for the turn it hands on.
  */
 
-import { processWideStore } from '../facilitatorAgent.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { runGeneratorInStore } from '../generatorInStore.js';
 
 export interface RoutedSender {
@@ -20,7 +21,8 @@ export interface RoutedSender {
   readonly room?: { readonly conversationId?: string; readonly scopeId?: string };
 }
 
-const routedSenders = processWideStore<RoutedSender>('idaria.routing.sender');
+/** #2662 — module-private: only the management layer's routing sets it. */
+const routedSenders = new AsyncLocalStorage<RoutedSender>();
 
 /** The sender of the routed turn running here; undefined outside one (API, trigger). */
 export function currentRoutedSender(): RoutedSender | undefined {

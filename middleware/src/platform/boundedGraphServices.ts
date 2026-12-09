@@ -93,6 +93,7 @@ import {
   PRIVATE_TREES,
   memoryTreesFor,
 } from './memoryTrees.js';
+import { planStepSummaryFor, type PlanAutoMemoryReader } from './planStepEvidence.js';
 import { isPlanReadableUnderShield, neighborsForPlugin } from './shieldedNeighbors.js';
 
 /** The registry key of the entity-ref bus (`entityRefBus@1`). */
@@ -127,7 +128,9 @@ export const BOUNDED_GRAPH_SERVICE_NAMES: ReadonlySet<string> = new Set([
  * `memoryTrees` its `permissions.memory.trees` (ADR-0256: the top-level
  * `/memories` trees its `memoryStore@1` may change). `labels` carries the
  * kernel's label store: a `memoryStore@1` file keeps the labels of the turn
- * that wrote it (#2637).
+ * that wrote it (#2637). `autoMemory` reads the turn's agent's automatic
+ * memory switch: a plan step keeps result text only while it reads on (#2611,
+ * ADR-0428); absent, no step keeps any.
  */
 export function boundGraphService<T>(
   name: string,
@@ -136,6 +139,7 @@ export function boundGraphService<T>(
   entitySystems: readonly string[] = [],
   memoryTrees: readonly string[] = [],
   labels?: PluginMemoryLabels,
+  autoMemory?: PlanAutoMemoryReader,
 ): T {
   if (!BOUNDED_GRAPH_SERVICE_NAMES.has(name) || typeof service !== 'object' || service === null) {
     return service;
@@ -148,6 +152,7 @@ export function boundGraphService<T>(
     [...entitySystems].sort().join(','),
     [...memoryTrees].sort().join(','),
     labels ? `labelled:${portKey(labels.port)}:${labels.refuseOutsideTurn ? 'refuse' : 'read'}` : 'unlabelled',
+    autoMemory ? `auto-memory:${readerKey(autoMemory)}` : 'no-auto-memory',
   ].join('\u0000');
   let perService = wrapperCache.get(service);
   if (!perService) {
@@ -158,7 +163,7 @@ export function boundGraphService<T>(
   if (cached !== undefined) return cached as T;
   const wrapped =
     name === 'knowledgeGraph'
-      ? boundKnowledgeGraph(service as unknown as KnowledgeGraph, pluginId, entitySystems)
+      ? boundKnowledgeGraph(service as unknown as KnowledgeGraph, pluginId, entitySystems, autoMemory)
       : name === 'processMemory'
         ? boundProcessMemory(service as unknown as ProcessMemoryService, pluginId)
         : name === TOPIC_CLUSTERING_SERVICE_NAME
@@ -180,6 +185,18 @@ function portKey(port: DiscretionPort): number {
   if (key === undefined) {
     key = ++nextPortKey;
     portKeys.set(port, key);
+  }
+  return key;
+}
+
+/** One number per switch reader, like {@link portKey}. */
+const readerKeys = new WeakMap<PlanAutoMemoryReader, number>();
+let nextReaderKey = 0;
+function readerKey(reader: PlanAutoMemoryReader): number {
+  let key = readerKeys.get(reader);
+  if (key === undefined) {
+    key = ++nextReaderKey;
+    readerKeys.set(reader, key);
   }
   return key;
 }
@@ -584,11 +601,12 @@ export function boundKnowledgeGraph(
   kg: KnowledgeGraph,
   pluginId: string,
   entitySystems: readonly string[] = [],
+  autoMemory?: PlanAutoMemoryReader,
 ): KnowledgeGraph {
   const capability = 'knowledgeGraph';
   const reads = boundedTurnReads(() => kg, pluginId, capability);
   const writes = boundedEntityWrites(kg, pluginId, entitySystems);
-  const plans = boundedPlans(kg, pluginId, reads.requireBoundary);
+  const plans = boundedPlans(kg, pluginId, reads.requireBoundary, autoMemory);
   const target = kg as unknown as Record<string, unknown>;
   const out: Record<string, AnyMethod> = {};
   for (const [method, access] of Object.entries(KG_METHOD_ACCESS) as [string, KgMethodAccess][]) {
@@ -635,12 +653,15 @@ export function boundKnowledgeGraph(
  * Plan reads and writes by id, held to the turn's own conversation: a plan
  * or step of another scope reads as missing and is never written. Plans
  * carry no owners, so the conversation is the only bound there is (the plan
- * runner touches only its own turn's plans).
+ * runner touches only its own turn's plans). A step's `resultSummary` keeps
+ * result text only while the turn's agent's automatic memory switch reads on
+ * (#2611, ADR-0428, `planStepEvidence.ts`).
  */
 function boundedPlans(
   kg: KnowledgeGraph,
   pluginId: string,
   requireBoundary: (method: string) => GraphReadScope,
+  autoMemory: PlanAutoMemoryReader | undefined,
 ) {
   const capability = 'knowledgeGraph';
   const outOfScope = (method: string): GraphServiceRefusedError =>
@@ -670,7 +691,8 @@ function boundedPlans(
     },
     async upsertPlanStep(input: Parameters<KnowledgeGraph['upsertPlanStep']>[0]) {
       if (input.scope !== ownScope('upsertPlanStep')) throw outOfScope('upsertPlanStep');
-      return kg.upsertPlanStep(input);
+      const resultSummary = await planStepSummaryFor(autoMemory, input.resultSummary);
+      return kg.upsertPlanStep(resultSummary === undefined ? input : { ...input, resultSummary });
     },
     getPlan: (planExternalId: string) => ownPlan('getPlan', planExternalId),
     async getPlanSteps(planExternalId: string): Promise<GraphNode[]> {
@@ -687,7 +709,9 @@ function boundedPlans(
       if (!plan || plan.props['scope'] !== scope || !(await planReadable(kg, plan))) {
         throw outOfScope('setPlanStepStatus');
       }
-      return kg.setPlanStepStatus(...args);
+      const [stepId, status, opts] = args;
+      const resultSummary = await planStepSummaryFor(autoMemory, opts?.resultSummary);
+      return kg.setPlanStepStatus(stepId, status, resultSummary === undefined ? opts : { ...opts, resultSummary });
     },
     async deletePlan(planExternalId: string): ReturnType<KnowledgeGraph['deletePlan']> {
       if (!(await ownPlan('deletePlan', planExternalId))) throw outOfScope('deletePlan');

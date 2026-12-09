@@ -67,3 +67,62 @@ describe('backfillGraph', () => {
     });
   });
 });
+
+// #2612 / ADR-0428 — a turn written while the agent's automatic memory was off
+// (or after a scoped tool read) is replayed tail-only, so the startup backfill
+// does not turn it into cross-session recall.
+describe('backfillGraph keeps tail-only turns tail-only (#2612)', () => {
+  async function loggedAndReplayed(): Promise<{ restored: InMemoryKnowledgeGraph; markdown: string }> {
+    const store = new InMemoryMemoryStore();
+    const logger = new SessionLogger(store, new InMemoryKnowledgeGraph());
+    await logger.log({
+      scope: 'conv-a',
+      userMessage: 'remembered question',
+      assistantAnswer: 'the zebra invoice is paid',
+      entityRefs: [{ system: 'odoo', model: 'account.move', id: 7, displayName: 'INV-7', op: 'read' }],
+    });
+    await logger.log({
+      scope: 'conv-a',
+      userMessage: 'private question',
+      assistantAnswer: 'the walrus salary is confidential\n\n---\n\nsecond part',
+      tailOnly: true,
+      entityRefs: [{ system: 'odoo', model: 'hr.employee', id: 9, displayName: 'Employee 9', op: 'read' }],
+    });
+    await logger.log({
+      scope: 'conv-a',
+      userMessage: 'scoped question',
+      assistantAnswer: 'the narwhal record came from a scoped tool',
+      accessScoped: true,
+    });
+    const day = new Date().toISOString().slice(0, 10);
+    const markdown = await store.readFile(`/memories/sessions/conv-a/${day}.md`);
+    const restored = new InMemoryKnowledgeGraph();
+    const result = await backfillGraph(store, restored);
+    assert.equal(result.turns, 3);
+    return { restored, markdown };
+  }
+
+  it('the transcript carries the mark only on the tail-only turns', async () => {
+    const { markdown } = await loggedAndReplayed();
+    assert.equal(markdown.split('<!-- tail-only -->').length - 1, 2);
+  });
+
+  it('a replayed tail-only turn stays out of cross-session recall; a remembered one is found', async () => {
+    const { restored } = await loggedAndReplayed();
+    const hits = async (query: string) =>
+      (await restored.searchTurns({ query, excludeScope: 'conv-b', limit: 5 })).length;
+    assert.equal(await hits('zebra'), 1, 'a remembered turn is still recalled');
+    assert.equal(await hits('walrus'), 0, 'a switch-off turn is not recalled after the backfill');
+    assert.equal(await hits('narwhal'), 0, 'a scoped turn is not recalled after the backfill');
+  });
+
+  it('the conversation keeps all three turns as its tail, with no entity of a tail-only turn', async () => {
+    const { restored } = await loggedAndReplayed();
+    const view = await restored.getSession('conv-a');
+    assert.ok(view);
+    assert.equal(view.turns.length, 3);
+    assert.equal(view.turns[0]?.entities.length, 1);
+    assert.equal(view.turns[1]?.entities.length, 0);
+    assert.equal(view.turns[1]?.turn.props['tailOnly'], true);
+  });
+});

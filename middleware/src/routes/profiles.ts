@@ -41,6 +41,7 @@ import {
   ProfileStorageValidationError,
   type LiveProfileStorageService,
 } from '../profileStorage/liveProfileStorageService.js';
+import { hasKeptData, withKeptDataBudget, type KeptDataSummary } from '../platform/pluginKeptData.js';
 import { renderSnapshotsAdminUi } from '../profileSnapshots/adminUiSnapshots.js';
 import { renderHealthAdminUi } from '../profileSnapshots/adminUiHealth.js';
 import {
@@ -63,6 +64,11 @@ interface ProfilesDeps {
    *  kernel host no longer passes one: no install path attaches a plugin to
    *  an agent (INV-8). Must not throw. */
   onPluginsRegistered?: (pluginIds: readonly string[]) => Promise<void>;
+  /** #2650 (ADR 0441) — what an earlier installation of an id left (memory
+   *  trees, owned kernel rows, object files). Such a plugin is not applied:
+   *  the operator installs it through the install flow and answers there.
+   *  Absent: not checked. */
+  keptData?: (pluginId: string) => Promise<KeptDataSummary>;
   /** Profile-Quellverzeichnis. Default: built-in `<middleware>/profiles/`.
    *  Tests override this with a tmp dir. */
   profilesDir?: string;
@@ -188,6 +194,14 @@ export interface ProfileApplyOutcome {
         /** The capability (`memoryStore@1`) and the active plugin providing it. */
         capability: string;
         owner_id: string;
+        message: string;
+      }
+    | {
+        id: string;
+        /** #2650 (ADR 0441) — an earlier installation left memory, kernel
+         *  rows or files; `kept_data` is null when that could not be read. */
+        reason: 'kept_data';
+        kept_data: KeptDataSummary | null;
         message: string;
       }
   >;
@@ -1456,6 +1470,36 @@ async function tryLoadProfile(
   }
 }
 
+/** #2650 — the skip entry for a plugin with kept data, or null to go on.
+ *  A read that fails or overruns its budget skips the plugin (fail closed). */
+async function keptDataRefusal(
+  deps: Pick<ProfilesDeps, 'keptData'>,
+  pluginId: string,
+): Promise<Extract<ProfileApplyOutcome['skipped'][number], { reason: 'kept_data' }> | null> {
+  if (!deps.keptData) return null;
+  try {
+    const kept = await withKeptDataBudget(deps.keptData(pluginId));
+    if (!hasKeptData(kept)) return null;
+    return {
+      id: pluginId,
+      reason: 'kept_data',
+      kept_data: kept,
+      message: 'an earlier installation left memory, kernel rows or files; install it from the store to adopt or delete them',
+    };
+  } catch (err) {
+    console.error(
+      `[profiles] could not check the data an earlier installation of ${JSON.stringify(pluginId)} left:`,
+      err instanceof Error ? err.message : err,
+    );
+    return {
+      id: pluginId,
+      reason: 'kept_data',
+      kept_data: null,
+      message: 'whether an earlier installation left data could not be checked; install it from the store',
+    };
+  }
+}
+
 async function applyProfile(
   profile: Profile,
   deps: ProfilesDeps,
@@ -1531,6 +1575,14 @@ async function applyProfile(
           catalogEntry.plugin.incompatibility_reasons?.join('; ') ??
           'plugin is marked incompatible',
       });
+      continue;
+    }
+
+    // #2650 (ADR 0441) — a profile apply registers directly; it must not adopt
+    // what an earlier installation left without the operator's answer.
+    const keptRefusal = await keptDataRefusal(deps, entry.id);
+    if (keptRefusal) {
+      outcome.skipped.push(keptRefusal);
       continue;
     }
 

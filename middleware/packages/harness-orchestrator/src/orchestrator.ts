@@ -468,6 +468,7 @@ import {
   type GraphReadScope,
 } from './turnContext.js';
 import { outsideConductorAction, outsideConductorActionGenerator } from './conductorActionScope.js';
+import { isUnattendedWork } from './unattendedWork.js';
 import { logConductorOnlyRefusal } from './conductorOnlyGate.js';
 import {
   crossScopeRecallRefused,
@@ -6635,11 +6636,11 @@ export class Orchestrator {
       ...(resolvedIdariaUserId ? { resolvedIdariaUserId } : {}),
       ...(accountUserId ? { accountUserId } : {}),
       ...(mcpUserKey ? { mcpUserKey } : {}),
-      ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
+      ...(parent?.mcpUnattended === true || isUnattendedWork() ? { mcpUnattended: true } : {}),
       // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
       // ADR-0415 — conversation, sender and message of a turn that answers a person.
-      ...uploadTurnFieldOf(input, parent?.mcpUnattended === true),
+      ...uploadTurnFieldOf(input, parent?.mcpUnattended === true || isUnattendedWork()),
     }, { turnId, toolCall }, callAudience);
     const discretionFields = await this.withTeamRoom(
       this.discretionTurnFields(input, parent, resolvedIdariaUserId, floorFields.audienceFloor, boundLedger),
@@ -6697,7 +6698,7 @@ export class Orchestrator {
         ...(mcpUserKey ? { mcpUserKey } : {}),
         // ADR-0206 — an unattended entry point (routine, trigger) stays
         // unattended inside the turn.
-        ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
+        ...(parent?.mcpUnattended === true || isUnattendedWork() ? { mcpUnattended: true } : {}),
         ...floorFields,
         ...(privacyHandle ? { privacyHandle } : {}),
         ...(parent?.captureRawToolResult
@@ -8864,11 +8865,11 @@ export class Orchestrator {
       ...(resolvedIdariaUserId ? { resolvedIdariaUserId } : {}),
       ...(accountUserId ? { accountUserId } : {}),
       ...(mcpUserKey ? { mcpUserKey } : {}),
-      ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
+      ...(parent?.mcpUnattended === true || isUnattendedWork() ? { mcpUnattended: true } : {}),
       // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
       // ADR-0415 — conversation, sender and message of a turn that answers a person.
-      ...uploadTurnFieldOf(input, parent?.mcpUnattended === true),
+      ...uploadTurnFieldOf(input, parent?.mcpUnattended === true || isUnattendedWork()),
     }, { turnId, toolCall }, callAudience);
     const streamClock = turnClock(new Date(), input.userTimeZone);
     const streamDiscretionFields = await this.withTeamRoom(
@@ -8910,7 +8911,7 @@ export class Orchestrator {
       ...streamFloorFields,
       // W3-A / W4-1 — see the matching `turnContext.run` above.
       ...(mcpUserKey ? { mcpUserKey } : {}),
-      ...(parent?.mcpUnattended ? { mcpUnattended: true } : {}),
+      ...(parent?.mcpUnattended === true || isUnattendedWork() ? { mcpUnattended: true } : {}),
       ...(privacyHandle ? { privacyHandle } : {}),
       ...(parent?.captureRawToolResult
         ? { captureRawToolResult: parent.captureRawToolResult }

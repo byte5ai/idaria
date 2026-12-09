@@ -127,3 +127,36 @@ describe('parseSessionTranscript', () => {
     );
   });
 });
+
+// #2612 / ADR-0428 — the tail-only mark of the renderer.
+describe('parseSessionTranscript tail-only mark (#2612)', () => {
+  const block = (mark: boolean, answer: string, extra = '') =>
+    `### 10:00:00.000Z\n${mark ? '<!-- tail-only -->\n' : ''}\n**User:**\n\nQ\n\n**Assistant:**\n\n${answer}\n${extra}\n\n---\n\n`;
+
+  it('reads the mark under the heading as tailOnly and drops entities', () => {
+    const md = block(
+      true,
+      'answer text',
+      `\n*Telemetrie: tools=1, iterations=1*\n\n<!-- entities: [{"s":"odoo","m":"hr.employee","id":9,"n":"E9"}] -->\n`,
+    );
+    const [turn] = parseSessionTranscript('2026-12-09', md);
+    assert.ok(turn);
+    assert.equal(turn.tailOnly, true);
+    assert.equal(turn.userMessage, 'Q');
+    assert.equal(turn.assistantAnswer, 'answer text');
+    assert.deepEqual(turn.entityRefs, []);
+    assert.equal(turn.toolCalls, 1);
+  });
+
+  it('an answer with a Markdown rule (---) stays tail-only', () => {
+    const turns = parseSessionTranscript('2026-12-09', block(true, 'part one 85000\n\n---\n\npart two'));
+    assert.ok(turns.length >= 1);
+    assert.ok(turns.every((t) => t.tailOnly === true), 'no fragment replays as a normal turn');
+  });
+
+  it('a block without the mark is not tail-only, even if the answer quotes it', () => {
+    const [turn] = parseSessionTranscript('2026-12-09', block(false, 'see <!-- tail-only -->\n<!-- tail-only -->'));
+    assert.ok(turn);
+    assert.equal(turn.tailOnly, undefined);
+  });
+});

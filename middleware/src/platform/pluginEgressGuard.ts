@@ -241,15 +241,12 @@ interface GuardState {
   restore: (() => void) | undefined;
 }
 
-const STATE_SLOT = Symbol.for('idaria.platform.pluginEgressGuard');
+/** #2662 — module-private: no key in the global symbol registry reaches the guard's mode or source. */
+let guardState: GuardState | undefined;
 
 function state(): GuardState {
-  const slots = globalThis as unknown as Record<symbol, GuardState | undefined>;
-  const existing = slots[STATE_SLOT];
-  if (existing) return existing;
-  const created: GuardState = { mode: 'observe', source: undefined, onObservation: undefined, observed: new Map(), restore: undefined };
-  slots[STATE_SLOT] = created;
-  return created;
+  guardState ??= { mode: 'observe', source: undefined, onObservation: undefined, observed: new Map(), restore: undefined };
+  return guardState;
 }
 
 /**

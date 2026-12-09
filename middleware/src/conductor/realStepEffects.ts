@@ -2,7 +2,6 @@ import {
   answerWithheldText,
   assertArchetypeAllows,
   outsideAgentTurn,
-  runAsWorkflowStep,
   runWithCallAudience,
   runWithLiveTurnOrigin,
   scopeEgressFor,
@@ -15,6 +14,8 @@ import {
   type OrchestratorRegistry,
   type ReaderIdentity,
   type Readers,
+  runAsUnattendedWork,
+  type WorkflowStepTurnOpener,
   type WorkflowStepTurnScope,
   violationSummary,
 } from '@idaria/orchestrator';
@@ -27,7 +28,7 @@ import {
 import type { SemanticAnswer } from '@idaria/channel-sdk';
 import type { JsonObject, JsonValue, Step } from '@idaria/conductor-core';
 
-import { openConductorAction } from './actionScope.js';
+import type { ConductorActionOpener } from './actionScope.js';
 import { renderActionInput, renderAgentPrompt, renderAgentRef } from './runInterpolation.js';
 import type { ConductorSayOutcome, ConductorSayService } from './sayService.js';
 import type { ActionInvocationOutput, StepEffects, StepExecution, StepMeta } from './stepEffects.js';
@@ -119,6 +120,18 @@ export interface RealStepEffectsDeps {
   invokeAction?: (toolId: string, input: unknown) => Promise<ActionInvocationOutput | undefined>;
   /** ADR-0423 — the plugin whose manifest declares an action id (the action scope carries it). */
   declaringPluginOf?: (toolId: string) => string | undefined;
+  /**
+   * #2663 — the kernel's handle on the Conductor action scope, taken once at
+   * boot. Absent: actions run without a scope, so a `conductor_only` action is
+   * refused and kernel services read no run or step (fail closed).
+   */
+  conductorActions?: ConductorActionOpener;
+  /**
+   * ADR 0438 / ADR 0442 — the kernel's handle on the workflow-step turn scope,
+   * taken once at boot. Absent: a labelled run's agent step fails before its
+   * turn starts (fail closed).
+   */
+  workflowStepTurns?: WorkflowStepTurnOpener;
   /** ADR 0417 — the result schema an action's capability declares (`output_schema`),
    *  `undefined` when it declares none. Absent: no action has a typed result. */
   actionOutputSchema?: (toolId: string) => string | undefined;
@@ -296,6 +309,12 @@ export class RealStepEffects implements StepEffects {
       }
     }
 
+    // ADR 0442 — a labelled run's step turn needs the workflow-step scope to
+    // start with the run's labels; without the kernel's handle it does not run.
+    if (meta.runLabels !== undefined && !this.deps.workflowStepTurns) {
+      throw new Error(`agent step '${step.id}': the run carries labels and the workflow-step scope is not wired`);
+    }
+
     // A publishing step is one people are watching for. Show that this agent is
     // composing while it works — the turn regularly runs twenty seconds, and
     // silence in a chat reads as nothing happening. Stopped in `finally` so a
@@ -327,7 +346,7 @@ export class RealStepEffects implements StepEffects {
     try {
       answer = await withTimeout(
         runWithCallAudience(this.audienceOf(context, meta), () => runUnattendedStep(() => runWithLiveTurnOrigin(stepTurnOrigin(meta, participants !== undefined), () =>
-          stepScope ? runAsWorkflowStep(stepScope, chat) : chat(),
+          stepScope && this.deps.workflowStepTurns ? this.deps.workflowStepTurns.run(stepScope, chat) : chat(),
         ))),
         this.stepTimeoutMs,
         `agent step '${step.id}'`,
@@ -504,7 +523,7 @@ export class RealStepEffects implements StepEffects {
     // scoped tool, outside any agent turn the run was driven from.
     const invoke = this.deps.invokeAction;
     const declaringPluginId = this.deps.declaringPluginOf?.(toolId);
-    const action = openConductorAction({
+    const action = this.deps.conductorActions?.open({
       runId: meta.runId,
       stepId: step.id,
       actionId: toolId,
@@ -520,19 +539,21 @@ export class RealStepEffects implements StepEffects {
     if (egress && meta.runLabels !== undefined) {
       const decision = await this.discretion.checkIntegration(meta.runLabels, egress, { runId: meta.runId, stepId: step.id });
       if (!decision.allowed) {
-        action.end();
+        action?.end();
         throw new RunDiscretionRefusedError('integration', egress.system, violationSummary(decision));
       }
     }
     let out: Awaited<ReturnType<typeof invoke>>;
     try {
       out = await withTimeout(
-        runWithCallAudience(audience, () => outsideAgentTurn(() => action.run(() => invoke(toolId, input)))),
+        runWithCallAudience(audience, () =>
+          outsideAgentTurn(() => (action ? action.run(() => invoke(toolId, input)) : invoke(toolId, input))),
+        ),
         this.stepTimeoutMs,
         `action step '${step.id}'`,
       );
     } finally {
-      action.end();
+      action?.end();
     }
     if (out === undefined) {
       throw new ActionUnavailableError(`action '${toolId}' is not registered or returned nothing`);
@@ -620,7 +641,10 @@ export class RealStepEffects implements StepEffects {
  */
 export function runUnattendedStep<T>(fn: () => Promise<T>): Promise<T> {
   const open = turnContext.current();
-  return turnContext.run({ ...(open ?? { turnId: '', turnDate: today() }), mcpUnattended: true }, fn);
+  // #2603 — the kernel's record carries the mark too (`turnContext@1.isUnattended`).
+  return runAsUnattendedWork(() =>
+    turnContext.run({ ...(open ?? { turnId: '', turnDate: today() }), mcpUnattended: true }, fn),
+  );
 }
 
 /** ADR 0424 §8 / ADR 0438 §5 — the run was started by a person's channel message. */

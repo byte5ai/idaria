@@ -955,14 +955,15 @@ export type {
 // ADR-0393 — the agent a kernel wrapper acts for outside that agent's turn.
 export { actingAgent, currentActingAgent, currentActingIdentity, runForNoAgent } from './actingAgent.js';
 // ADR-0420 / ADR-0423 — the Conductor action scope (run, step, action, declaring plugin).
-// Opening a scope (`openConductorAction`, `runInConductorAction`) is not in
-// the package index: the run executor imports it from the module itself.
+// #2663 — only readers and the clearing are exported. A scope opens through the
+// handle the kernel takes once at boot (`installConductorActionScope`, imported
+// from the module itself); a second install throws.
 export {
   currentConductorAction,
   outsideConductorAction,
   outsideConductorActionGenerator,
 } from './conductorActionScope.js';
-export type { ConductorAction, ConductorActionScope } from './conductorActionScope.js';
+export type { ConductorAction, ConductorActionOpener, ConductorActionScope } from './conductorActionScope.js';
 export {
   CONDUCTOR_ONLY_LOG_FOLD_MS,
   ConductorOnlyError,
@@ -971,6 +972,8 @@ export {
   resetConductorOnlyLogFold,
 } from './conductorOnlyGate.js';
 export type { ConductorOnlyLogSink, ConductorOnlyRefusal, ConductorOnlyRoute } from './conductorOnlyGate.js';
+// #2603 — unattended work as the kernel's entry points state it.
+export { isUnattendedWork, runAsUnattendedWork, runGeneratorAsUnattendedWork } from './unattendedWork.js';
 // #2507 / ADR-0409 — the identity the kernel established for the work in progress.
 export {
   kernelTurnIdentity,
@@ -1335,7 +1338,16 @@ export * from './discretion/turnLabels.js';
 export * from './discretion/turnSetup.js';
 export * from './discretion/teamKnowledge.js';
 export * from './discretion/seededTurn.js';
-export * from './discretion/workflowStepTurn.js';
+// ADR 0442 — the readers only. `installWorkflowStepTurns` and the writers the
+// orchestrator calls (`claimWorkflowStepTurn`, `exportWorkflowStepLabels`) stay
+// out of the index.
+export {
+  isWorkflowStepRunOf,
+  workflowStepFor,
+  type WorkflowStepTurnOpener,
+  type WorkflowStepTurnResult,
+  type WorkflowStepTurnScope,
+} from './discretion/workflowStepTurn.js';
 export * from './discretion/fieldRights.js';
 export * from './privacyAudience.js';
 // Spec 2042 §5.4 (#2047) — consultation instead of delegation.

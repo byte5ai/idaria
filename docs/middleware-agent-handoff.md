@@ -1575,6 +1575,17 @@ dem Runtime-Router (`/api/v1/admin/runtime`, Session nötig, `routes/pluginData.
   eines installierten Plugins; gebündelte Rampen-Plugins werden nie gefragt. Das Install-Job-
   `activation_state.missing` markiert einen fehlenden SQL-Grant über Restdaten mit
   `existing_data: true`.
+- **Reinstall über behaltene Memory-, Kernel- und Dateidaten (ADR 0441, #2650):** `POST
+  /api/v1/install/plugins/:id` prüft nach den übrigen Install-Gates (`assertInstallable`) und vor
+  dem Job, was eine frühere Installation hinterließ (`PluginDataService.keptData`,
+  `platform/pluginKeptData.ts`): Memory-Bäume (nur Existenz), Zeilen der eigenen Kernel-Tabellen
+  (exakt unter kurzem Timeout, sonst Schätzung, die immer als Daten zählt) und Objektdateien
+  dahinter (Anzahl, sonst `null`), alles unter 10 s Budget. Configure prüft vor dem Registrieren
+  erneut und bricht einen Job ohne Übernahme ab (409). Vorhanden → 409 `install.kept_data` mit `details.kept_data` (Pfade,
+  Namen, Zahlen), außer `adopt_kept_data: true`; die Audit-Zeile `plugin.install` trägt dann
+  `after.adopted_kept_data`. Unlesbar oder zu langsam → 503 `install.kept_data_unreadable`. Der
+  Profil-Apply überspringt so ein Plugin (`skipped[].reason: 'kept_data'`). SQL-Relationen und
+  Archetyp bleiben bei der SQL-Grant-Frage (D4).
 - **Manifest:** `lifecycle.uninstall_policy` ist veraltet, wird akzeptiert, nie ausgewertet, eine
   Warnung pro Plugin (`manifestLoader.ts`).
 
@@ -4031,7 +4042,7 @@ auf `discretion_flow_audit`. `NULL` = Lauf von vor der Migration, alte Regeln (A
 (`eventRouter.ts`, Dep `conversationLabelReaders`). Agent-gestarteter Lauf: Labels des
 Turns (`ephemeralRunService.ts`; ohne Turn-State `unreadable`; Operator-Start über
 `POST /discussions`: leer). Agent-Schritt: Turn im Workflow-Schritt-Scope
-(`runAsWorkflowStep`, `packages/harness-orchestrator/src/discretion/workflowStepTurn.ts`);
+(Boot-Handle `installWorkflowStepTurns`, ADR 0442, `packages/harness-orchestrator/src/discretion/workflowStepTurn.ts`);
 der Turn startet mit den Labels des Laufs und exportiert am Ende, was er gelesen hat
 (fehlt der Export: `unreadable`). Nur der vom Schritt gestartete Turn (ohne `origin`, ohne
 Trigger-Seed) überspringt die People-Prüfung am Antwortende (`claimWorkflowStepTurn`). Aktions-Schritt: Quell-Label des gelesenen Systems.
@@ -9905,26 +9916,29 @@ Felds in beiden Re-Scopes.
 
 ### `query_graph`: Antwortform und deklarierte PII (#2579)
 
-Die Kernel-Kopie von `query_graph` (`harness-verifier/src/graphLookupTool.ts`)
-antwortet wie die Kopie in `idaria-integration-odoo` 0.9.0: Datensätze von
+Die frühere Kernel-Kopie von `query_graph` (`harness-verifier/src/graphLookupTool.ts`,
+seit #2545 entfernt, siehe unten) antwortete wie die Kopie in `idaria-integration-odoo` 0.9.0: Datensätze von
 `res.partner` und `hr.employee` stehen unter `people`, alle anderen unter
 `entities`; die synchronisierten Felder sind Spalten der Zeile (`email`,
-`workPhone`, `managerName` …), kein verschachteltes `extras`. Das Tool deklariert
+`workPhone`, `managerName` …), kein verschachteltes `extras`. Das Tool deklarierte
 `piiFields` (`GRAPH_LOOKUP_PII_FIELDS`: Name, E-Mail, Telefon und USt-ID einer
 Person, `managerName` einer Abteilung). Der Privacy Shield v4 wendet eine
 Deklaration nur auf Spalten des einen Datensatz-Arrays an
 (`v4/declaredPii.ts`); unter `extras.*` griff sie nie. Journal-, Konto- und
 Abteilungsnamen berührt die Deklaration nicht (Klassifikator und Operator-Einträge
-entscheiden wie bisher). Nutzer der Kernel-Kopie sind nur noch Installationen mit
-integration-odoo ≤ 0.8.x (über `@idaria/verifier` vom Host). Der CRM-Scope hat keinen
-Graph-Lookup (ADR 0421 §6). Beide Kopien dürfen bis zum Entfernen des
-Kernel-Exports (#2545) nicht auseinanderlaufen.
+entscheiden wie bisher). Der CRM-Scope hat keinen Graph-Lookup (ADR 0421 §6).
+
+**Seit #2545 gibt es die Kernel-Kopie nicht mehr.** `@idaria/verifier` exportiert
+`createGraphLookupTool` nicht mehr; `query_graph` lebt nur noch in
+`idaria-integration-odoo` (`src/graphLookupTool.ts`, ab 0.9.0). integration-odoo
+≤ 0.8.x, das die Fabrik vom Host auflöste, läuft auf diesem Kernel nicht mehr und
+muss vorher auf ≥ 0.9.0 aktualisiert werden.
 
 ### Graph-Tools: exakte ID-Abfrage auch für Agenten
 
 Seit plugin-api 1.21.0 kann `findEntities` einen Datensatz über `id` exakt
 adressieren (§7), der Verifier nutzt das. Die Agenten-Tools tun es noch nicht:
-`query_graph` (`createGraphLookupTool`, `harness-verifier/src/graphLookupTool.ts`)
+`query_graph` (`createGraphLookupTool` in `idaria-integration-odoo`, `src/graphLookupTool.ts`)
 und `find_entity` in `query_knowledge_graph` kennen nur `name_contains`. Ein
 Sub-Agent, der nach „Partner 42“ fragt, bekommt so auch 142, 420 oder
 „Halle 42“. Offen: einen optionalen `id`-Input an beide Tools, Beschreibung und
@@ -12977,8 +12991,16 @@ Tests: `test/fastLaneIdentityGuard.test.ts`, `test/dataPlanBoundaries.test.ts`,
 - **Auch tail-only bei aus:** Fast-Lane-Antworten, Aufnahme-Transkripte, die Session-Summary
   des Briefings über tail-only Turns; `query_knowledge_graph` lässt tail-only Turns anderer
   Gespräche weg. Eine tail-only geschriebene Zeile bekommt keine Fakten-Extraktion.
-- **Offen (Folge-Issues):** Scratch-Reaper (Notizen → MK), Step-Zusammenfassungen des
-  Plan-Runners und der Opt-in-Backfill `BACKFILL_AT_STARTUP` lesen den Schalter noch nicht.
+- **Folge-Issues erledigt (#2610–#2612, 2026-12-09):** Der Scratch-Reaper liest den Schalter
+  live je Agent vor dem Lauf, vor dem Scoring und direkt vor dem Schreiben (`orchestrator-extras/src/agentAutoMemory.ts` fragt `ConfigStore.readAutoMemory` über den Dienst `configStore`, je Lesen aufgelöst, `optional_requires: configStore@1`; fail closed); bei
+  aus bleiben Notizen Notizen, `due` = 0. Plan-Step-`resultSummary` behält Ergebnistext nur bei
+  an: der Kernel kürzt am begrenzten `knowledgeGraph@1` auf `<tool>:`
+  (`src/platform/planStepEvidence.ts`, Reader = `configStore.readAutoMemory`), Plan-Runner und
+  plugin-api unverändert. Das Transkript markiert tail-only Turns mit `<!-- tail-only -->`
+  (`SessionLogger`, auch ADR-0424-Scoped-Turns); `BACKFILL_AT_STARTUP` spielt sie tail-only
+  ohne Entities zurück. Die Marke steht direkt unter der Überschrift des Blocks (ein `---` in der
+  Antwort trennt sie nicht ab). Ältere Transkripte haben keine Marke; ein Backfill macht ihre
+  tail-only Turns wieder abrufbar.
 
 ## Canvas: generische Zeilendetails (`canvas.detail-tool`, 2026-11-03)
 

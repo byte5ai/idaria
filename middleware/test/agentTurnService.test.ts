@@ -24,25 +24,26 @@ import type {
   NativeToolCallContext,
 } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import { CliChatAgent } from '../packages/harness-orchestrator/src/cliChatAgent.js';
+import type { OrchestratorDeps } from '@idaria/orchestrator/dist/buildOrchestrator.js';
+import { CliChatAgent } from '@idaria/orchestrator/dist/cliChatAgent.js';
 import {
   currentEngineTurn,
   runAsEngineTurn,
   wrapFacilitatorAgent,
-} from '../packages/harness-orchestrator/src/facilitatorAgent.js';
-import { liveTurnStartOf, type LiveTurnOrigin } from '../packages/harness-orchestrator/src/liveTurns.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
-import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { getArchetype, registerArchetype } from '../packages/harness-orchestrator/src/registry/archetype.js';
+} from '@idaria/orchestrator/dist/facilitatorAgent.js';
+import { isUnattendedWork } from '@idaria/orchestrator/dist/unattendedWork.js';
+import { liveTurnStartOf, type LiveTurnOrigin } from '@idaria/orchestrator/dist/liveTurns.js';
+import { NativeToolRegistry } from '@idaria/orchestrator/dist/nativeToolRegistry.js';
+import { buildForAgent } from '@idaria/orchestrator/dist/registry/applyDiff.js';
+import type { AgentRow } from '@idaria/orchestrator/dist/registry/configStore.js';
+import { getArchetype, registerArchetype } from '@idaria/orchestrator/dist/registry/archetype.js';
 import {
   buildToolCallContext,
   currentToolCallContext,
   runWithToolCallContext,
-} from '../packages/harness-orchestrator/src/toolCallContext.js';
-import { ToolDispatchService } from '../packages/harness-orchestrator/src/toolDispatchService.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+} from '@idaria/orchestrator/dist/toolCallContext.js';
+import { ToolDispatchService } from '@idaria/orchestrator/dist/toolDispatchService.js';
+import { turnContext } from '@idaria/orchestrator/dist/turnContext.js';
 import {
   AgentTurnBudget,
   AgentTurnHistory,
@@ -203,6 +204,7 @@ describe('agentTurn service', () => {
     origin: LiveTurnOrigin | undefined;
     engine: ReturnType<typeof currentEngineTurn>;
     toolCall: NativeToolCallContext;
+    unattended: boolean;
   }
 
   async function setup(
@@ -229,6 +231,7 @@ describe('agentTurn service', () => {
           origin: liveTurnStartOf('mara', input).origin,
           engine: currentEngineTurn(),
           toolCall: buildToolCallContext('mara', input),
+          unattended: isUnattendedWork(),
         });
         return typeof nextAnswer === 'string'
           ? Promise.resolve({ text: nextAnswer, ...(nextDisclosure ? { aiDisclosure: nextDisclosure } : {}) })
@@ -300,6 +303,15 @@ describe('agentTurn service', () => {
     assert.deepEqual(seen[1]!.input.priorTurns, [
       { userMessage: request.input, assistantAnswer: 'Recorded for you: A > C > B.' },
     ]);
+  });
+
+  it('an engine turn without an inbound event is unattended work, one with an event is not (#2603)', async () => {
+    const { service, request, seen } = await setup();
+    assert.equal((await service.runTurn(request)).outcome, 'completed');
+    assert.equal((await service.runTurn({ ...request, inboundEventId: undefined, input: 'Timer.' })).outcome, 'completed');
+    assert.deepEqual(seen.map((s) => s.unattended), [false, true]);
+    // ADR 0442 — and the timer turn's input is unattended: no interactive tools.
+    assert.deepEqual(seen.map((s) => s.input.unattended === true), [false, true]);
   });
 
   it('states the facilitation process as the origin of its listed turn (ADR 0376)', async () => {
