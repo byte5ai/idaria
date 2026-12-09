@@ -1,6 +1,7 @@
 import { publisherOf } from './workflowPublisher.js';
 import { Router } from 'express';
 import type { Request, Response } from 'express';
+import { EMPTY_LABEL_SET } from '@idaria/orchestrator';
 
 import { auditActorFromRequest } from '../auth/adminAuditLog.js';
 import type { AuditEntryInput, WebhookAuditEntryInput } from '../auth/adminAuditLog.js';
@@ -695,6 +696,8 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         ...(typeof body.guidingQuestion === 'string' ? { guidingQuestion: body.guidingQuestion } : {}),
         ...(typeof body.maxTurns === 'number' ? { maxTurns: body.maxTurns } : {}),
         ...(typeof body.ttlMs === 'number' ? { ttlMs: body.ttlMs } : {}),
+        // ADR 0438 — an operator's start carries no labels (a start payload adds none).
+        discretionLabels: EMPTY_LABEL_SET,
       });
       res.status(201).json(handle);
     } catch (err) {

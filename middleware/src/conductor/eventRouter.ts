@@ -6,6 +6,9 @@ import type { JsonObject, Predicate, WorkflowGraph } from '@idaria/conductor-cor
 import type { ConductorWorkflowStore } from './workflowStore.js';
 import { WorkflowDisabledError, WorkflowNotFoundError, type ConductorRunExecutor } from './runExecutor.js';
 import { sanitizeRunContext } from './runContext.js';
+import { UNKNOWN_READERS, EMPTY_LABEL_SET, type LabelSet, type Readers } from '@idaria/orchestrator';
+import { isChannelEvent } from './channelBotOwnership.js';
+import { channelEventLabels } from './runDiscretion.js';
 
 export interface EmitResult {
   eventId: string;
@@ -62,6 +65,12 @@ export class ConductorEventRouter {
        * it anyway, so starting it only produced a failed run per message.
        */
       addressedAgent?: (eventId: string, payload: JsonObject) => string | undefined;
+      /**
+       * ADR 0438 §2 — the readers of a channel conversation, for the context
+       * label a channel-triggered run starts with. Absent or failing: unknown
+       * readers (fail closed).
+       */
+      conversationLabelReaders?: (channelType: string, conversationId: string) => Promise<Readers>;
       log?: (msg: string) => void;
     },
   ) {}
@@ -98,6 +107,9 @@ export class ConductorEventRouter {
     };
     let matched = 0;
     const addressedAgent = this.resolveAddressedAgent(eventId, payload);
+    // ADR 0438 §2 — read once per emit, only when a run starts.
+    let labels: Promise<LabelSet> | undefined;
+    const startLabels = (): Promise<LabelSet> => (labels ??= this.startLabels(eventId, payload));
 
     for (const wf of workflows) {
       if (!wf.activeVersionId) continue;
@@ -138,6 +150,7 @@ export class ConductorEventRouter {
           payload,
           triggerKind: match.kind,
           triggerSource: { eventId, ...(sourcePluginId ? { sourcePluginId } : {}) },
+          discretionLabels: await startLabels(),
         });
         started.push({ workflowSlug: wf.slug, runId: run.id });
         this.deps.log?.(`[conductor] event '${eventId}' started run ${run.id} on '${wf.slug}'`);
@@ -151,6 +164,29 @@ export class ConductorEventRouter {
     }
 
     return { eventId, startedRuns: started, matchedWorkflows: matched, skippedWorkflows: skipped, suppressed };
+  }
+
+  /**
+   * ADR 0438 §2 — a channel event starts its run with the context label of its
+   * conversation and that room's readers; any other event with an empty set.
+   */
+  private async startLabels(eventId: string, payload: JsonObject): Promise<LabelSet> {
+    if (!isChannelEvent(eventId)) return EMPTY_LABEL_SET;
+    const raw = payload['conversationId'];
+    const conversationId = typeof raw === 'string' && raw.trim() !== '' ? raw : undefined;
+    // Channel events are Teams events today (`addressedAgentForEvent`).
+    const channelType = 'teams';
+    let readers: Readers = UNKNOWN_READERS;
+    if (conversationId !== undefined && this.deps.conversationLabelReaders) {
+      try {
+        readers = await this.deps.conversationLabelReaders(channelType, conversationId);
+      } catch (err) {
+        this.deps.log?.(
+          `[conductor] event '${eventId}': conversation readers unavailable, run starts with unknown readers: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+    return channelEventLabels(channelType, conversationId, readers);
   }
 
   private resolveAddressedAgent(eventId: string, payload: JsonObject): string | undefined {

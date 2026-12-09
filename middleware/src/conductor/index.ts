@@ -1,4 +1,4 @@
-import type { ReaderIdentity } from '@idaria/orchestrator';
+import type { DiscretionPort, FieldClassAllowance, ReaderIdentity, Readers } from '@idaria/orchestrator';
 import { randomUUID } from 'node:crypto';
 
 import type { Express, RequestHandler } from 'express';
@@ -38,6 +38,7 @@ import { ConductorWorkflowCompletionRouter, startWorkflowTriggerReconcile } from
 import { pgWorkflowTriggerLedger } from './workflowTriggerLedger.js';
 import { PgWorkflowTriggerEvaluationMarks } from './workflowTriggerMarks.js';
 import { RealStepEffects } from './realStepEffects.js';
+import { RunDiscretion, type AgentEgressMode } from './runDiscretion.js';
 import { ConductorBuilderAgent } from './builderAgent.js';
 import type { ConductorPeopleSearch } from './builderAgent.js';
 import { createCompositeTemplateCatalog, loadTemplateCatalog } from './templateCatalog.js';
@@ -371,6 +372,20 @@ export async function wireConductor(deps: {
    *  (`CONDUCTOR_WEBHOOK_PUBLIC_BASE_URL` falling back to `PUBLIC_BASE_URL`), used to
    *  build the absolute inbound endpoint URL the operator UI displays. */
   webhookInboundBaseUrl?: string;
+  /**
+   * ADR 0438 — what the discretion label set of a run is checked with: the
+   * operator's integration declarations and the flow audit (`port`), an agent's
+   * granted systems, the field rights of a set of readers, the readers of a
+   * channel conversation as idaria user ids, and the agent egress phase. Every
+   * part absent fails closed for a labelled run.
+   */
+  runDiscretion?: {
+    port?: DiscretionPort;
+    grantedSystemsOf?: (agentSlug: string) => ReadonlySet<string> | Promise<ReadonlySet<string>>;
+    fieldClassesOf?: (readers: Readers) => Promise<FieldClassAllowance>;
+    conversationLabelReaders?: (channelType: string, conversationId: string) => Promise<Readers>;
+    agentEgressMode?: AgentEgressMode;
+  };
   log?: (msg: string) => void;
 }): Promise<ConductorWiring> {
   const log = deps.log ?? (() => undefined);
@@ -378,6 +393,30 @@ export async function wireConductor(deps: {
 
   const workflowStore = new ConductorWorkflowStore(deps.pool);
   const runStore = new ConductorRunStore(deps.pool);
+  // ADR 0438 — the flow rule at a run's egresses, shared by the step effects, the
+  // executor (human steps) and the outbound webhooks.
+  const runDiscretionDeps = deps.runDiscretion ?? {};
+  const runDiscretion = new RunDiscretion({
+    ...(runDiscretionDeps.port ? { port: runDiscretionDeps.port } : {}),
+    ...(runDiscretionDeps.grantedSystemsOf ? { grantedSystemsOf: runDiscretionDeps.grantedSystemsOf } : {}),
+    ...(runDiscretionDeps.fieldClassesOf ? { fieldClassesOf: runDiscretionDeps.fieldClassesOf } : {}),
+    ...(runDiscretionDeps.agentEgressMode ? { agentEgressMode: runDiscretionDeps.agentEgressMode } : {}),
+    log,
+  });
+  /**
+   * ADR 0438 §5 — an outbound run event with `include_context` is an integration
+   * egress against a target nobody declared. Refused: the default projection goes
+   * out, without context. A run without a label record keeps today's behaviour.
+   */
+  const contextMayLeave = async (run: ConductorRun): Promise<boolean> => {
+    if (run.discretionLabels === null) return true;
+    const decision = await runDiscretion.checkIntegration(
+      run.discretionLabels,
+      { system: 'webhook.subscription', effect: 'write', declared: false },
+      { runId: run.id, stepId: '(run end)' },
+    );
+    return decision.allowed;
+  };
   const awaitStore = new ConductorAwaitStore(deps.pool);
   const roleStore = new ConductorRoleStore(deps.pool);
   // #333 phase 3 — role→holder resolution goes through a registry, with the local assignment
@@ -443,14 +482,15 @@ export async function wireConductor(deps: {
       const run = await runStore.get(m.runId).catch(() => null);
       if (!run) continue; // shouldn't happen — the run this delivery would describe is gone
       const payload = await buildRunEventPayload(run, workflowStore);
+      const mayLeave = m.includeContext ? await contextMayLeave(run) : false;
       await webhookSubscriptions
         .createDelivery({
           subscriptionId: m.subscriptionId,
           event,
           // #1707 — the SAME projection the inline path applies. Without it a
           // delivery recovered by reconciliation would carry the run context that
-          // this subscription is not opted in to.
-          payload: projectRunEventPayload(payload, { includeContext: m.includeContext }),
+          // this subscription is not opted in to. ADR 0438 — nor one its labels refuse.
+          payload: projectRunEventPayload(payload, { includeContext: m.includeContext && mayLeave }),
         })
         .catch((err: unknown) => {
           log(`[conductor] webhook reconciliation: creating delivery for run ${m.runId} failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -531,6 +571,10 @@ export async function wireConductor(deps: {
       ...(deps.declaringPluginOf ? { declaringPluginOf: deps.declaringPluginOf } : {}),
       ...(deps.conductorActions ? { conductorActions: deps.conductorActions } : {}),
       ...(deps.actionOutputSchema ? { actionOutputSchema: deps.actionOutputSchema } : {}),
+      discretion: runDiscretion,
+      ...(runDiscretionDeps.conversationLabelReaders
+        ? { conversationLabelReaders: runDiscretionDeps.conversationLabelReaders }
+        : {}),
       // The agent-dialogue seam: a `say` step's answer reaches the chat through
       // here. Absent providers = silent turns, never a failing run.
       ...(deps.conversationSendProviders
@@ -552,6 +596,7 @@ export async function wireConductor(deps: {
     // source, never partial); once one is, the executor sees `partial` and refuses to complete a
     // quorum='all' or take a fallback on a holder list it could not fully read.
     resolveRoleHolders: (key) => roleHolderRegistry.resolveHolders(key),
+    discretion: runDiscretion,
     // Issue #437 — run-lifecycle outbound webhooks. Best-effort and fire-and-forget;
     // a delivery lost to a crash in this exact window is recovered by
     // `reconcileMissingWebhookDeliveries` above (issue #437 finding).
@@ -565,7 +610,7 @@ export async function wireConductor(deps: {
       if (event) {
         void (async () => {
           const payload = await buildRunEventPayload(run, workflowStore);
-          await webhookDispatcher.deliverEvent(event, payload);
+          await webhookDispatcher.deliverEvent(event, payload, { contextMayLeave: await contextMayLeave(run) });
         })().catch((err: unknown) => {
           log(`[conductor] webhook dispatch for run ${run.id} failed: ${err instanceof Error ? err.message : String(err)}`);
         });
@@ -719,6 +764,9 @@ export async function wireConductor(deps: {
         ? addressedAgentForEvent(registry, eventId, payload, deps.defaultChannelBotKey)
         : undefined;
     },
+    ...(runDiscretionDeps.conversationLabelReaders
+      ? { conversationLabelReaders: runDiscretionDeps.conversationLabelReaders }
+      : {}),
     log,
   });
 

@@ -73,6 +73,7 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'conductor_channel_bindings',
   'conductor_ephemeral_attachments',
   'conductor_ephemeral_run_state',
+  'conductor_label_reader_purges',
   'conductor_notify_await_resolved',
   'conductor_notify_role_changed',
   'conductor_role_assignments',

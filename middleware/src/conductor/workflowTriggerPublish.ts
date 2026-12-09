@@ -1,4 +1,4 @@
-import { passPathRefusal, WORKFLOW_TRIGGER_MAX_DEPTH } from '@idaria/conductor-core';
+import { WORKFLOW_TRIGGER_MAX_DEPTH } from '@idaria/conductor-core';
 import type { Trigger, ValidationError, ValidationWarning, WorkflowGraph } from '@idaria/conductor-core';
 
 import { EPHEMERAL_SLUG_PREFIX } from './ephemeralRunService.js';
@@ -29,9 +29,10 @@ export function workflowTriggerPublishFindings(
   const triggers = workflowTriggers(graph);
   if (triggers.length === 0) return { errors: [], warnings: [] };
   const errors: ValidationError[] = [];
-  const bySlug = new Map((published ?? []).map((w) => [w.slug, w.graph]));
   for (const trigger of triggers) {
-    errors.push(...sourceSlugErrors(trigger, slug), ...passPathErrors(trigger, bySlug));
+    // ADR 0438 §4 — a `pass` path may point at an agent step's result: the follow-up
+    // inherits the run's label set. Only the transcript stays refused (conductor-core).
+    errors.push(...sourceSlugErrors(trigger, slug));
   }
   if (slug === undefined || published === undefined) return { errors, warnings: [] };
 
@@ -74,26 +75,6 @@ function sourceSlugErrors(trigger: Trigger, slug: string | undefined): Validatio
         message: `workflow trigger '${trigger.id}' names the workflow itself ('${source}'); a workflow cannot follow its own runs`,
         nodeIds: [trigger.id],
       });
-    }
-  }
-  return errors;
-}
-
-/** A `pass` path into an agent step of a source workflow's active version is refused. */
-function passPathErrors(trigger: Trigger, bySlug: ReadonlyMap<string, WorkflowGraph>): ValidationError[] {
-  const errors: ValidationError[] = [];
-  for (const [key, path] of Object.entries(trigger.pass ?? {})) {
-    for (const source of trigger.sourceWorkflows ?? []) {
-      const sourceGraph = bySlug.get(source);
-      if (sourceGraph && passPathRefusal(path, sourceGraph) === 'agent_output') {
-        errors.push({
-          code: 'invalid_workflow_trigger',
-          message:
-            `workflow trigger '${trigger.id}' passes '${path}' as '${key}', which is the output of an agent step of '${source}': ` +
-            `an agent's answer does not cross into another workflow (pass ids, status or action/human results instead)`,
-          nodeIds: [trigger.id],
-        });
-      }
     }
   }
   return errors;

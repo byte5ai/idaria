@@ -150,6 +150,7 @@ function harness(opts: {
 
 function endedRun(overrides: Partial<ConductorRun> = {}): ConductorRun {
   return {
+    discretionLabels: null,
     id: 'run-1',
     workflowVersionId: `v-${INTAKE_ID}`,
     status: 'completed',
@@ -565,5 +566,51 @@ describe('workflow trigger — exactly once (#2669)', () => {
     const result = await h.router.onRunEnded(endedRun());
     assert.deepEqual(result.skipped, [{ workflowSlug: 'payment-reminder', reason: 'already_started' }]);
     assert.equal(h.incidents.length, 0);
+  });
+});
+
+describe('workflow trigger — the follow-up and the run label set (ADR 0438 §4)', () => {
+  const SOURCE_LABELS = {
+    labels: [
+      { kind: 'context' as const, key: 'teams:conv-1', readers: { kind: 'set' as const, ids: ['11111111-1111-4111-8111-111111111111'] } },
+      { kind: 'source' as const, system: 'odoo', restricted: false },
+    ],
+  };
+  const labelsOf = (start: Harness['starts'][number]) => (start as unknown as { discretionLabels?: unknown }).discretionLabels;
+
+  it('inherits the whole set when at least one pass value resolved', async () => {
+    const h = harness({ targets: [reminder(reminderGraph({ pass: { batchId: 'steps.read.data.batchId', missing: 'steps.read.data.nothing' } }))] });
+    await h.router.onRunEnded(endedRun({ discretionLabels: SOURCE_LABELS }));
+    assert.deepEqual(h.starts[0]!.payload.input, { batchId: 'B-2291' });
+    assert.deepEqual(labelsOf(h.starts[0]!), SOURCE_LABELS);
+  });
+
+  it('starts empty without pass, or when no pass value resolved: sourceRun is system data', async () => {
+    const none = harness({ targets: [reminder()] });
+    await none.router.onRunEnded(endedRun({ discretionLabels: SOURCE_LABELS }));
+    assert.deepEqual(labelsOf(none.starts[0]!), { labels: [] });
+
+    const unresolved = harness({ targets: [reminder(reminderGraph({ pass: { missing: 'steps.read.data.nothing', rows: 'steps.read.data.rows' } }))] });
+    await unresolved.router.onRunEnded(endedRun({ discretionLabels: SOURCE_LABELS }));
+    assert.deepEqual(unresolved.starts[0]!.payload.input, {});
+    assert.deepEqual(labelsOf(unresolved.starts[0]!), { labels: [] });
+  });
+
+  it("a labelled source run may pass an agent step's result; the transcript stays refused", async () => {
+    const h = harness({ targets: [reminder(reminderGraph({ pass: { answer: 'steps.draft.text', said: 'transcriptText' } }))] });
+    const run = endedRun({ discretionLabels: SOURCE_LABELS });
+    run.context = { ...run.context, transcriptText: 'Pia: hallo' };
+    await h.router.onRunEnded(run);
+    assert.deepEqual(h.starts[0]!.payload.input, { answer: 'Agent answer' });
+    assert.deepEqual(labelsOf(h.starts[0]!), SOURCE_LABELS);
+    assert.ok(h.logs.some((l) => l.includes("'said'") && l.includes('transcript')));
+  });
+
+  it('a legacy source run (no label record) keeps the agent_output refusal and hands on nothing', async () => {
+    const h = harness({ targets: [reminder(reminderGraph({ pass: { answer: 'steps.draft.text', batchId: 'steps.read.data.batchId' } }))] });
+    await h.router.onRunEnded(endedRun({ discretionLabels: null }));
+    assert.deepEqual(h.starts[0]!.payload.input, { batchId: 'B-2291' });
+    assert.deepEqual(labelsOf(h.starts[0]!), { labels: [] });
+    assert.ok(h.logs.some((l) => l.includes("'answer'") && l.includes('agent_output')));
   });
 });

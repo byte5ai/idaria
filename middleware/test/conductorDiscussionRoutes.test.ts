@@ -71,6 +71,17 @@ const body = {
 };
 
 describe('POST /discussions', () => {
+  it('starts an operator discussion with an empty label set (ADR 0438: a start payload adds none)', async () => {
+    const { baseUrl, starts } = await startApp(() => handle);
+    const res = await fetch(`${baseUrl}/discussions`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(body),
+    });
+    assert.equal(res.status, 201);
+    assert.deepEqual((starts[0] as { discretionLabels?: unknown }).discretionLabels, { labels: [] });
+  });
+
   it('starts a discussion and returns the run handle', async () => {
     const { baseUrl, starts } = await startApp(() => handle);
     const res = await fetch(`${baseUrl}/discussions`, {
