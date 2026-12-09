@@ -54,6 +54,10 @@ const disposeTools = registerToolkit(ctx, toolkit);
 return { async close() { disposeTools(); await toolkit.close(); } };
 ```
 
+Registriert wird nur, solange die Aktivierung lebt (ADR 0448): nach Rollback,
+Timeout (10 s für `activate()`) oder Deactivate wirft jeder registrierende
+`ctx`-Aufruf `ActivationRevokedError` (`code: 'activation_revoked'`).
+
 `registerTools.ts` registriert jedes Tool unter seiner `id`, leitet das
 Input-Schema mit `z.toJSONSchema` aus dem Zod-Schema ab, parst die Eingabe
 damit und gibt das Ergebnis als Text zurück (Strings 1:1, sonst JSON). Die

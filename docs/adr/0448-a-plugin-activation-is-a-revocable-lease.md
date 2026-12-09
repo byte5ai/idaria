@@ -62,8 +62,11 @@ touching what a retry under the same id registered.
   `close()` calls it. On the scoped `coreApi` every `register*` member throws, events are
   dropped, a turn is refused and no channel type is claimed. `claimChannelType`, which
   kernel services use for a channel plugin (`holdsChannelType`), claims only for a plugin
-  whose activation runs or is active. Reads (`ctx.services.get`, `ctx.config`, …) are not
-  refused.
+  whose activation runs or is active, and the await facade (`conductorAwaitResolver@2`)
+  answers for a channel plugin only while it holds a live lease. The lease refuses
+  registrations only: reads (`ctx.services.get`, `ctx.config`, …) and actions
+  (`ctx.events.emit`, `ctx.notifications.send`, `ctx.http`, `ctx.llm`, memory and graph
+  writes, `ctx.tools.invoke`) are not refused.
 - **When a lease is revoked.** On a failed activation before its rollback, on a timeout,
   and on a deactivation after the plugin's `close()` returned (so `close()` can still use
   its context to tear down). After that, the runtime releases by plugin id once more,
@@ -72,13 +75,18 @@ touching what a retry under the same id registered.
   `activate()` gets 30 s (`CHANNEL_ACTIVATE_TIMEOUT_MS`), because a channel connects to its
   platform while it activates. A timeout is a failed activation with the same rollback.
 - **A late handle.** A handle a timed-out activation returns later is closed only when no
-  newer activation of the same plugin runs or is active; otherwise it is left open and
-  logged. A late failure is logged. Neither is swallowed.
-- **One activation per id at a time.** A second `activate()` of an id joins the running one
-  in both runtimes. `deactivate()` waits for a running activation (bounded by its time
-  bound) and then takes down what came up, so a hot swap or an uninstall during an
-  activation ends in one state. The install paths call `deactivate()` without asking
-  `isActive()` first, which reads `false` during an activation.
+  newer activation of the same plugin runs or is active (no live lease); otherwise it is
+  left open and logged. A late failure is logged. Neither is swallowed.
+- **One lifecycle call per id at a time.** A second `activate()` of an id joins the running
+  one, and a second `deactivate()` joins the running one, in both runtimes. `deactivate()`
+  waits for a running activation to settle and then takes down what came up; `activate()`
+  waits for a running deactivation and then starts. A deactivation revokes the lease it
+  found, never a newer one. So a hot swap, an uninstall or two overlapping reactivations
+  end in one state. The plugin's own steps are time-bounded (`activate()`, and in the tool
+  runtime each `selfExtend.apply`); the kernel's own steps of an activation (migrations,
+  registry writes) are not, so a hanging database call holds a waiting `deactivate()`.
+  The install paths call `deactivate()` without asking `isActive()` first, which reads
+  `false` during an activation.
 - **Release steps.** Every release step (rollback and deactivation) runs in its own `try`
   and is logged by name when it fails, so one failing step does not skip the others.
   Notification handlers carry the registering plugin's id and are released by it.
@@ -93,15 +101,22 @@ touching what a retry under the same id registered.
 - 🔴 **Bad:** A plugin that registers from a timer or callback after its activation ended
   now gets an exception where the call used to work. This is the intended contract, but it
   is a behaviour change for such a plugin.
-- 🔴 **Bad (accepted residual risk):** a kernel service a plugin resolved through
-  `ctx.services.get` before its lease was revoked is bound to the plugin id (ADR-0446), not
-  to the activation. While a newer activation of the same plugin runs, a late call through
-  such a facade acts as that plugin. Binding facades to an activation would need the lease
-  in `ServiceCaller`, a plugin-api change. Without a newer activation, `claimChannelType`
-  refuses and the channel-type checks of those facades fail closed.
+- 🔴 **Bad (accepted residual risk):** the lease refuses registrations through `ctx` and
+  `coreApi`, not what a revoked activation does otherwise. Its actions (events,
+  notifications, outbound calls, memory and graph writes) still run as the plugin. Kernel
+  services are bound to the plugin id (ADR-0446), not to the activation: a service the
+  activation resolved before the lease was revoked, or resolves afterwards through
+  `ctx.services.get`, still acts as the plugin. That includes kernel services that keep a
+  registration of their own (renewers, deleters, batch jobs, message listeners). The
+  channel-type checks (`claimChannelType`, the await facade) fail closed only while no
+  activation of the plugin runs or is active. Binding services to an activation needs the
+  lease in `ServiceCaller`, a plugin-api change; that is a follow-up.
 - 🔴 **Bad:** A handle left open because a newer activation holds the plugin keeps
-  whatever it holds outside the kernel (timers, sockets) until the process ends. Closing it
-  could break the successor; leaving it open is the lesser harm.
+  whatever it holds outside the kernel (timers, sockets, a polling loop that competes with
+  the successor for the same updates) until the process ends. Closing it could break the
+  successor; leaving it open is the lesser harm. The check runs once, before the late
+  `close()`; a newer activation that starts while that `close()` runs (up to 5 s) can still
+  meet it on shared external state.
 - ⚪ **Neutral:** Plugin code runs in the kernel process (ADR-0411). The lease guards
   against mistakes and late calls of honest code, not against a plugin that bypasses its
   context.
@@ -136,6 +151,8 @@ touching what a retry under the same id registered.
 - Tests: `middleware/test/channelActivationLease.test.ts`,
   `middleware/test/toolPluginRuntimeActivationLease.test.ts`.
 - Related: [ADR-0046](0046-activation-soft-fail-circuit-breaker-and-typed-result.md),
+  [ADR-0135](0135-channel-plugin-contract-and-channel-type-ownership.md) (channel plugin
+  contract, first claim owns a type),
   [ADR-0302](0302-a-turn-origin-channel-type-is-checked-against-the-calling-plugin.md)
   (channel-type claims), [ADR-0411](0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md),
   [ADR-0446](0446-plugin-facing-services-bind-to-the-caller.md).

@@ -1472,9 +1472,17 @@ aktiver Aktivierung.
   30 s (`CHANNEL_ACTIVATE_TIMEOUT_MS`). Ein spät zurückgegebener Handle wird nur
   geschlossen, wenn keine neuere Aktivierung desselben Plugins läuft oder aktiv ist; späte
   Fehler werden geloggt.
-- **Eine Aktivierung pro Id:** ein zweites `activate()` hängt sich an die laufende an
-  (beide Runtimes). `deactivate()` wartet auf eine laufende Aktivierung; Uninstall und
-  Tool-Hot-Swap in `index.ts` rufen `deactivate()` ohne `isActive()`-Vorabfrage.
+- **Ein Lifecycle-Aufruf pro Id:** ein zweites `activate()` bzw. `deactivate()` hängt sich
+  an den laufenden an (beide Runtimes). `deactivate()` wartet, bis eine laufende Aktivierung
+  fertig ist, `activate()` wartet auf ein laufendes `deactivate()`; ein Deactivate widerruft
+  nur den Lease, den es vorgefunden hat. Begrenzt sind nur die Plugin-Schritte
+  (`activate()`, `selfExtend.apply`), nicht die Kernel-Schritte (Migrationen,
+  Registry-Writes). Uninstall und Tool-Hot-Swap in `index.ts` rufen `deactivate()` ohne
+  `isActive()`-Vorabfrage.
+- **Nur Registrierungen:** Aktionen (`ctx.events.emit`, `ctx.http`, Memory-Writes …) und
+  Kernel-Services, die an die Plugin-Id gebunden sind (ADR 0446), widerruft der Lease nicht
+  (Restrisiko in ADR 0448). Der Await-Resolver (`conductorAwaitResolver@2`) antwortet einem
+  Channel-Plugin nur mit lebendem Lease (`liveChannelPluginOnly`).
 - **Freigabe:** jeder Schritt einzeln (`runReleaseSteps`), Notification-Handler mit
   Owner (`NotificationRouter.unregisterByOwner`), Deactivate gibt zusätzlich nach Plugin-Id frei.
 - Tests: `test/channelActivationLease.test.ts`, `test/toolPluginRuntimeActivationLease.test.ts`.
