@@ -1,0 +1,3 @@
+### Admin UI: upload ingest switch, conductor-only tools, update confirmation
+
+The admin UI pin moves to idaria-admin `8551db18` (idaria-admin#90). An agent's model tab switches whether its model reads files people send (ADR 0433); assigning a plugin that requires that off offers to switch it and says why. The manifest panel and the install step name capabilities that run only as a workflow step (ADR 0423). The update dialog explains the reasons `adds_turn_uploads` and `removes_conductor_only` with the tools and the agents that gain them, and a plugin stopped with `update_confirmation_required` offers "Confirm update" for the waiting version.

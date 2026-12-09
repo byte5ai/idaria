@@ -17,6 +17,7 @@ import {
   conversationPrincipal,
   currentActingAgent,
   currentAgentTurn,
+  currentUploadIngest,
 } from '@idaria/orchestrator';
 
 import { KERNEL_SERVICE_CALLER, type ServiceRegistry } from '../platform/serviceRegistry.js';
@@ -136,13 +137,18 @@ export function reserveTurnUploadsName(serviceRegistry: ServiceRegistry): void {
   serviceRegistry.decorateOnProvide(TURN_UPLOADS_SERVICE_NAME, (impl) => impl, { providers: [] });
 }
 
-export type TurnUploadsWiringDeps = Omit<TurnUploadsDeps, 'reachFor'>;
+export type TurnUploadsWiringDeps = Omit<TurnUploadsDeps, 'reachFor' | 'turnUploadIngest'>;
 
 export function publishTurnUploadsService(input: {
   readonly serviceRegistry: ServiceRegistry;
   readonly deps: TurnUploadsWiringDeps;
 }): void {
-  const deps: TurnUploadsDeps = { ...input.deps, reachFor: currentUploadTurnReach };
+  const deps: TurnUploadsDeps = {
+    ...input.deps,
+    reachFor: currentUploadTurnReach,
+    // ADR-0433 — the decision the turn recorded when its message arrived.
+    turnUploadIngest: () => currentUploadIngest()?.ingest,
+  };
   input.serviceRegistry.provide(
     TURN_UPLOADS_SERVICE_NAME,
     perCallerService(
