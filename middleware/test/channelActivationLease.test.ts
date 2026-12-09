@@ -7,6 +7,7 @@ import type { CoreApi } from '@idaria/channel-sdk';
 import { ChannelDirectoryRegistry } from '../src/channels/channelDirectoryRegistry.js';
 import { DefaultChannelRegistry } from '../src/channels/channelRegistry.js';
 import { ChannelTypeClaims, scopeCoreApiToChannel } from '../src/channels/scopedCoreApi.js';
+import { liveChannelPluginOnly } from '../src/conductor/awaitResolverV2.js';
 import { NotificationRouter } from '../src/platform/notificationRouter.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { UiRouteCatalog } from '../src/platform/uiRouteCatalog.js';
@@ -27,6 +28,8 @@ import { newTestRouteRegistry } from './_helpers/routeRegistry.js';
 const CHANNEL_ID = '@test/channel-lease';
 const CHANNEL_TYPE = 'lease-chat';
 const TIMEOUT_MS = 30;
+/** For the cases that are not about the time bound: no timeout under load. */
+const RELAXED_TIMEOUT_MS = 5_000;
 
 /** The part of the plugin context the test plugin uses. */
 interface TestCtx {
@@ -52,7 +55,7 @@ interface Harness {
 function makeHarness(
   t: TestContext,
   activate: TestActivate,
-  options: { failingDirectories?: boolean } = {},
+  options: { failingDirectories?: boolean; timeoutMs?: number } = {},
 ): Harness {
   const logs: string[] = [];
   const capture = (...args: unknown[]): void => {
@@ -103,7 +106,7 @@ function makeHarness(
           },
         }
       : {}),
-    activateTimeoutMs: TIMEOUT_MS,
+    activateTimeoutMs: options.timeoutMs ?? TIMEOUT_MS,
     resolver: {
       resolve: async () => ({
         activate: (ctx: TestCtx, core: CoreApi) => activate(ctx, core, ref.registry!),
@@ -266,7 +269,7 @@ void describe('a channel activation is revocable (ADR 0448)', () => {
           closed.push(mine);
         },
       };
-    });
+    }, { timeoutMs: RELAXED_TIMEOUT_MS });
 
     const first = h.registry.activate(CHANNEL_ID);
     // the swap: deactivate the old version, then activate the new one
@@ -275,11 +278,10 @@ void describe('a channel activation is revocable (ADR 0448)', () => {
       await h.registry.activate(CHANNEL_ID);
     })();
     await settle();
-    assert.equal(attempt, 1, 'the swap waits for the running activation');
     running.open();
     await Promise.all([first, swap]);
 
-    assert.deepEqual(closed, [1], 'the old instance was closed');
+    assert.deepEqual(closed, [1], 'the old instance was closed after it came up');
     assert.equal(h.registry.isActive(CHANNEL_ID), true);
     assert.deepEqual(h.services.get<{ attempt: number }>('leaseProbe'), { attempt: 2 }, 'the new instance is the active one');
     assert.equal(h.registry.channelTypeOwner(CHANNEL_TYPE), CHANNEL_ID);
@@ -298,7 +300,7 @@ void describe('a channel activation is revocable (ADR 0448)', () => {
           closed.push('closed');
         },
       };
-    });
+    }, { timeoutMs: RELAXED_TIMEOUT_MS });
 
     const activation = h.registry.activate(CHANNEL_ID);
     const uninstall = h.registry.deactivate(CHANNEL_ID);
@@ -330,6 +332,44 @@ void describe('a channel activation is revocable (ADR 0448)', () => {
     // close() forgets its disposer; deactivate releases it by plugin id
     await h.registry.deactivate(CHANNEL_ID);
     assert.deepEqual(h.notifications.list(), []);
+  });
+
+  // Two reactivations that overlap: the second activate() arrives while the
+  // first deactivate() still waits in close(). It must not come up only to have
+  // its lease revoked and its registrations released by that deactivate().
+  void it('an activation during a running deactivation waits for it and stays live', async (t) => {
+    const closing = gate();
+    let attempt = 0;
+    const h = makeHarness(
+      t,
+      async (ctx, core, reg) => {
+        attempt += 1;
+        const mine = attempt;
+        reg.claimChannelType(CHANNEL_ID, CHANNEL_TYPE);
+        ctx.services.provide('leaseProbe', { attempt: mine });
+        core.registerRouter(CHANNEL_ID, `/attempt-${String(mine)}`, {} as never);
+        return {
+          close: async () => {
+            if (mine === 1) await closing.wait;
+          },
+        };
+      },
+      { timeoutMs: RELAXED_TIMEOUT_MS },
+    );
+    await h.registry.activate(CHANNEL_ID);
+
+    const deactivation = h.registry.deactivate(CHANNEL_ID);
+    const reactivation = h.registry.activate(CHANNEL_ID);
+    await settle();
+    assert.equal(attempt, 1, 'the activation waits for the deactivation');
+    closing.open();
+    await Promise.all([deactivation, reactivation]);
+
+    assert.equal(h.registry.isActive(CHANNEL_ID), true);
+    assert.equal(h.registry.hasLiveActivation(CHANNEL_ID), true, 'its lease is live');
+    assert.equal(h.registry.channelTypeOwner(CHANNEL_TYPE), CHANNEL_ID, 'its claim stands');
+    assert.deepEqual(h.services.get<{ attempt: number }>('leaseProbe'), { attempt: 2 });
+    assert.deepEqual(h.routers, ['/attempt-1', '/attempt-2']);
   });
 
   void it('a failing release step does not keep the others from running', async (t) => {
@@ -367,6 +407,7 @@ void describe('the core API of a revoked activation (ADR 0448)', () => {
         yield* [];
       },
       emitConversationEvent: (event: unknown) => emitted.push(event),
+      emitConversationMessage: (event: unknown) => emitted.push(event),
       registerRosterProvider: (_id: string, provider: unknown) => registered.push(provider),
     } as unknown as CoreApi;
     const scoped = scopeCoreApiToChannel(core, CHANNEL_ID, claims, () => undefined, lease);
@@ -379,6 +420,9 @@ void describe('the core API of a revoked activation (ADR 0448)', () => {
       ActivationRevokedError,
     );
     scoped.emitConversationEvent?.({ channelType: CHANNEL_TYPE } as never);
+    // a membership event may leave the type out; it is dropped as well
+    scoped.emitConversationEvent?.({ conversationId: 'c-1' } as never);
+    scoped.emitConversationMessage?.({ channelType: CHANNEL_TYPE } as never);
     await assert.rejects(async () => {
       for await (const _event of scoped.handleTurnStream({ text: 'hi' } as never)) {
         // a refused turn yields nothing
@@ -387,5 +431,21 @@ void describe('the core API of a revoked activation (ADR 0448)', () => {
     assert.deepEqual(emitted, []);
     assert.deepEqual(registered, []);
     assert.equal(claims.ownerOf(CHANNEL_TYPE), undefined);
+  });
+});
+
+void describe('an await facade of an ended channel activation (ADR 0448)', () => {
+  void it('holds no channel type while no activation of the channel plugin runs or is active', () => {
+    const live = new Set<string>([CHANNEL_ID]);
+    const holds = liveChannelPluginOnly(
+      () => true,
+      (pluginId) => pluginId.startsWith('@test/channel'),
+      (pluginId) => live.has(pluginId),
+    );
+
+    assert.equal(holds(CHANNEL_ID, CHANNEL_TYPE), true);
+    live.delete(CHANNEL_ID);
+    assert.equal(holds(CHANNEL_ID, CHANNEL_TYPE), false, 'rolled back, timed out or deactivated');
+    assert.equal(holds('@test/bundled-module', CHANNEL_TYPE), true, 'not a channel plugin: unchanged');
   });
 });

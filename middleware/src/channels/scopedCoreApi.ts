@@ -243,6 +243,11 @@ export function scopeCoreApiToChannel(
     const emit = core.emitConversationEvent;
     scoped.emitConversationEvent = (event: ConversationMembershipEvent): void => {
       if (event === null || typeof event !== 'object') return;
+      // ADR 0448 — also without a stated type: an ended activation emits nothing.
+      if (!live()) {
+        log(`[channels] ${channelId} tried to emit a membership event after its activation ended — ignored`);
+        return;
+      }
       // `channelType` is optional on a membership event. A stated one must be
       // the plugin's own; without one the event passes as it always did (it
       // then carries no channel type the presence check could match).

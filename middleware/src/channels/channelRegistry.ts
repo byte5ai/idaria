@@ -165,6 +165,9 @@ export class DefaultChannelRegistry implements ChannelRegistry {
   /** Activations in progress, per id: a second call joins the running one, so
    *  the rollback of a failed activation never meets a live instance. */
   private readonly activating = new Map<string, Promise<void>>();
+  /** #2733 — deactivations in progress, per id: an activation waits for it, a
+   *  second deactivation joins it, so the two never overlap for one id. */
+  private readonly deactivating = new Map<string, Promise<void>>();
   /** ADR 0448 — the lease of the running or active activation, per id. */
   private readonly leases = new ActivationLeases();
   /** #2043 — which channel plugin acts for which channel type. */
@@ -230,6 +233,10 @@ export class DefaultChannelRegistry implements ChannelRegistry {
   }
 
   activate(agentId: string): Promise<void> {
+    // #2733 — after a deactivation of the same id that is still closing: its
+    // release by plugin id must not meet this activation's registrations.
+    const closing = this.deactivating.get(agentId);
+    if (closing) return closing.then(() => this.activate(agentId));
     if (this.handles.has(agentId)) return Promise.resolve();
     const running = this.activating.get(agentId);
     if (running) return running;
@@ -240,7 +247,7 @@ export class DefaultChannelRegistry implements ChannelRegistry {
         if (!active) this.leases.revoke(lease, 'not activated');
       })
       .catch((err: unknown) => {
-        this.leases.revoke(lease, 'failed');
+        if (!this.handles.has(agentId)) this.leases.revoke(lease, 'failed');
         throw err;
       })
       .finally(() => {
@@ -371,7 +378,9 @@ export class DefaultChannelRegistry implements ChannelRegistry {
         leases: this.leases,
         start: () => impl.activate(ctx, coreApi),
         timeoutMs: this.deps.activateTimeoutMs ?? CHANNEL_ACTIVATE_TIMEOUT_MS,
-        newerActivationHolds: () => this.activating.has(agentId) || this.handles.has(agentId),
+        // The timed-out lease is revoked and no longer current by then: a live
+        // lease is a newer activation that runs or is active.
+        newerActivationHolds: () => this.leases.isLive(agentId),
         log,
         tag: 'channels',
       });
@@ -441,13 +450,24 @@ export class DefaultChannelRegistry implements ChannelRegistry {
     return true;
   }
 
-  async deactivate(agentId: string): Promise<void> {
+  deactivate(agentId: string): Promise<void> {
+    const closing = this.deactivating.get(agentId);
+    if (closing) return closing;
+    const deactivation = this.deactivateOnce(agentId).finally(() => {
+      this.deactivating.delete(agentId);
+    });
+    this.deactivating.set(agentId, deactivation);
+    return deactivation;
+  }
+
+  private async deactivateOnce(agentId: string): Promise<void> {
     // #2733 — a hot swap or an uninstall during a running activation acts on
-    // its outcome, not around it: wait for it (bounded by the activation
-    // timeout), then take down whatever came up. Its error is the caller's of
-    // `activate()`, not ours.
+    // its outcome, not around it: wait for it to settle (its `activate()` is
+    // time-bounded), then take down whatever came up. Its error is the
+    // caller's of `activate()`, not ours.
     const running = this.activating.get(agentId);
     if (running) await running.catch(() => undefined);
+    const lease = this.leases.currentOf(agentId);
     const handle = this.handles.get(agentId);
     this.releaseChannelContributions(agentId);
     // Drop the cached ChannelPlugin implementation BEFORE the rest of
@@ -473,9 +493,15 @@ export class DefaultChannelRegistry implements ChannelRegistry {
     // tear down. From here on nothing the old instance does registers, and
     // what it registered is released by plugin id, also what a close() forgot
     // (as the tool runtime does) and what it contributed while closing.
-    this.leases.revokeCurrent(agentId, 'deactivated');
+    if (lease) this.leases.revoke(lease, 'deactivated');
     this.releaseChannelContributions(agentId);
     this.releaseContextContributions(agentId);
+  }
+
+  /** ADR 0448 — whether an activation of the plugin runs or is active. A
+   *  kernel service a channel plugin uses under a channel type asks this. */
+  hasLiveActivation(channelId: string): boolean {
+    return this.leases.isLive(channelId);
   }
 
   /**

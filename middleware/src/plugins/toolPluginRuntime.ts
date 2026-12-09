@@ -272,6 +272,9 @@ export class ToolPluginRuntime {
   /** #2733 — activations in progress, per id: a second call joins the running
    *  one instead of activating the plugin twice in parallel. */
   private readonly activating = new Map<string, Promise<void>>();
+  /** #2733 — deactivations in progress, per id: an activation waits for it, a
+   *  second deactivation joins it, so the two never overlap for one id. */
+  private readonly deactivating = new Map<string, Promise<boolean>>();
   /** ADR 0448 — the lease of the running or active activation, per id. */
   private readonly leases = new ActivationLeases();
 
@@ -442,13 +445,18 @@ export class ToolPluginRuntime {
    *  if the plugin is already active, and joins an activation of the same id
    *  that is already running (#2733). */
   activate(agentId: string): Promise<void> {
+    // #2733 — after a deactivation of the same id that is still closing; it
+    // would otherwise read "already active" and leave the plugin down.
+    const closing = this.deactivating.get(agentId);
+    if (closing) return closing.then(() => this.activate(agentId));
     if (this.active.has(agentId)) return Promise.resolve();
     const running = this.activating.get(agentId);
     if (running) return running;
     const lease = this.leases.begin(agentId);
     const activation = this.activateOnce(agentId, lease)
       .catch((err: unknown) => {
-        this.leases.revoke(lease, 'failed');
+        // A step after the plugin went active must not revoke a live plugin.
+        if (!this.active.has(agentId)) this.leases.revoke(lease, 'failed');
         throw err;
       })
       .finally(() => {
@@ -654,7 +662,9 @@ export class ToolPluginRuntime {
         leases: this.leases,
         start: () => activateFn(ctx),
         timeoutMs: this.deps.activateTimeoutMs ?? TOOL_ACTIVATE_TIMEOUT_MS,
-        newerActivationHolds: () => this.activating.has(agentId) || this.active.has(agentId),
+        // The timed-out lease is revoked and no longer current by then: a live
+        // lease is a newer activation that runs or is active.
+        newerActivationHolds: () => this.leases.isLive(agentId),
         log,
         tag: 'tool-runtime',
       });
@@ -747,7 +757,13 @@ export class ToolPluginRuntime {
       if (this.deps.extensionStore && typeof applyFn === 'function') {
         for (const approved of this.deps.extensionStore.list(agentId)) {
           try {
-            const dispose = await applyFn(approved, ctx);
+            // Plugin code, so under the activation's time bound (#2733): a
+            // hanging apply would otherwise hold a waiting deactivate.
+            const dispose = await withTimeout(
+              Promise.resolve().then(() => applyFn(approved, ctx)),
+              this.deps.activateTimeoutMs ?? TOOL_ACTIVATE_TIMEOUT_MS,
+              `selfExtend.apply(${agentId}) timed out`,
+            );
             if (typeof dispose === 'function') extDisposes.push(dispose);
             log(
               `[tool-runtime] applied self-extension ${agentId} template=${approved.templateId}`,
@@ -876,15 +892,27 @@ export class ToolPluginRuntime {
     return this.probes.run(agentId, probe, { force: true });
   }
 
-  async deactivate(agentId: string): Promise<boolean> {
+  deactivate(agentId: string): Promise<boolean> {
+    const closing = this.deactivating.get(agentId);
+    if (closing) return closing;
+    const deactivation = this.deactivateOnce(agentId).finally(() => {
+      this.deactivating.delete(agentId);
+    });
+    this.deactivating.set(agentId, deactivation);
+    return deactivation;
+  }
+
+  private async deactivateOnce(agentId: string): Promise<boolean> {
     const log = this.deps.log ?? ((m) => console.log(m));
     // #2733 — a hot swap or an uninstall during a running activation acts on
-    // its outcome: wait for it (bounded by the activation timeout), then take
-    // down whatever came up. Its error belongs to the caller of `activate()`.
+    // its outcome: wait for it to settle (the plugin's own steps are
+    // time-bounded), then take down whatever came up. Its error belongs to
+    // the caller of `activate()`.
     const running = this.activating.get(agentId);
     if (running) await running.catch(() => undefined);
     const entry = this.active.get(agentId);
     if (!entry) return false;
+    const lease = this.leases.currentOf(agentId);
     // Dispose self-extension registrations first (they registered tools), then
     // drop the plugin's templates from the registry.
     for (const dispose of entry.extDisposes) {
@@ -939,7 +967,7 @@ export class ToolPluginRuntime {
     }
     // ADR 0448 — revoked after close(), which may still use its context to
     // tear down; from here on nothing the old instance does registers.
-    this.leases.revokeCurrent(agentId, 'deactivated');
+    if (lease) this.leases.revoke(lease, 'deactivated');
     // Same for tools: a close() that forgot (or failed before) its disposers
     // must not leave the plugin's tools offered and block its next activation.
     // Bulk-stop any background jobs the plugin registered. Belt-and-braces

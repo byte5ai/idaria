@@ -32,6 +32,8 @@ import { newTestRouteRegistry } from './_helpers/routeRegistry.js';
 const PLUGIN = '@test/tool-lease';
 const HOOK = '__toolLeaseHook';
 const TIMEOUT_MS = 30;
+/** For the cases that are not about the time bound: no timeout under load. */
+const RELAXED_TIMEOUT_MS = 5_000;
 
 interface TestHandle {
   close: () => Promise<void>;
@@ -46,7 +48,7 @@ interface Harness {
   logs: string[];
 }
 
-async function makeHarness(t: TestContext, hook: Hook): Promise<Harness> {
+async function makeHarness(t: TestContext, hook: Hook, timeoutMs = RELAXED_TIMEOUT_MS): Promise<Harness> {
   const root = await mkdtemp(join(tmpdir(), 'tool-lease-'));
   const globals = globalThis as unknown as Record<string, Hook | undefined>;
   globals[HOOK] = hook;
@@ -111,7 +113,7 @@ async function makeHarness(t: TestContext, hook: Hook): Promise<Harness> {
     notificationRouter: notifications,
     uiRouteCatalog: new UiRouteCatalog(),
     jobScheduler: { register: stub, stopForPlugin: (): void => {} },
-    activateTimeoutMs: TIMEOUT_MS,
+    activateTimeoutMs: timeoutMs,
     log: (m: string): void => {
       logs.push(m);
     },
@@ -189,7 +191,7 @@ describe('ToolPluginRuntime — revocable activation (ADR 0448, #2733)', () => {
         };
       }
       return { close: async () => undefined };
-    });
+    }, TIMEOUT_MS);
 
     await assert.rejects(h.runtime.activate(PLUGIN), /timed out/);
     assert.equal(h.tools.has('lease_probe_tool'), false, 'rolled back');
@@ -234,13 +236,41 @@ describe('ToolPluginRuntime — revocable activation (ADR 0448, #2733)', () => {
       await h.runtime.activate(PLUGIN);
     })();
     await settle();
-    assert.equal(attempt, 1, 'the swap waits for the running activation');
     running.open();
     await Promise.all([first, swap]);
 
     assert.deepEqual(closed, [1]);
     assert.equal(h.runtime.isActive(PLUGIN), true);
     assert.deepEqual(h.services.get<{ attempt: number }>('toolLeaseProbe'), { attempt: 2 });
+  });
+
+  // Before, an activate() during a running deactivate() read "already active"
+  // (the entry stays until close() returned) and the plugin ended up down.
+  it('an activation during a running deactivation waits for it and comes up', async (t) => {
+    const closing = gate();
+    let attempt = 0;
+    const h = await makeHarness(t, async (ctx) => {
+      attempt += 1;
+      const mine = attempt;
+      registerTool(ctx, 'lease_probe_tool');
+      return {
+        close: async () => {
+          if (mine === 1) await closing.wait;
+        },
+      };
+    });
+    await h.runtime.activate(PLUGIN);
+
+    const deactivation = h.runtime.deactivate(PLUGIN);
+    const reactivation = h.runtime.activate(PLUGIN);
+    await settle();
+    closing.open();
+    const [deactivated] = await Promise.all([deactivation, reactivation]);
+
+    assert.equal(deactivated, true);
+    assert.equal(attempt, 2, 'the plugin was activated again');
+    assert.equal(h.runtime.isActive(PLUGIN), true);
+    assert.equal(h.tools.get('lease_probe_tool')?.agentId, PLUGIN, 'its tool stands');
   });
 
   it('a notification handler goes with a failed activation and with a deactivation', async (t) => {

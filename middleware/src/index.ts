@@ -827,7 +827,7 @@ import {
 import type { PluginKindFacts } from './platform/pluginKindGate.js';
 import { teamsKeptPrefixRecorder } from './platform/keptObjectKeyPrefixes.js';
 import { TEAMS_CHANNEL_PLUGIN_ID, teamsAttachmentKeyPrefixReader } from './platform/teamsAttachmentKeyPrefix.js';
-import { awaitHoldsChannelType, responderHolderIds } from './conductor/awaitResolverV2.js';
+import { awaitHoldsChannelType, liveChannelPluginOnly, responderHolderIds } from './conductor/awaitResolverV2.js';
 import { ConversationRosterRegistry } from './channels/rosterRegistry.js';
 import { PeopleDirectoryRegistry } from './channels/peopleDirectoryRegistry.js';
 import { ConversationEventHub } from './channels/conversationEventHub.js';
@@ -7552,8 +7552,12 @@ async function main(): Promise<void> {
         },
         // ADR-0302 — what the plugin claimed, else what its manifest derives while no other plugin
         // claimed the type; never a claim.
-        holdsChannelType: awaitHoldsChannelType(pluginTurnRules.mayState, (channelType) =>
-          (channelRegistryRef as DefaultChannelRegistry | undefined)?.channelTypeOwner?.(channelType),
+        holdsChannelType: liveChannelPluginOnly(
+          awaitHoldsChannelType(pluginTurnRules.mayState, (channelType) =>
+            (channelRegistryRef as DefaultChannelRegistry | undefined)?.channelTypeOwner?.(channelType),
+          ),
+          (pluginId) => pluginCatalog.get(pluginId)?.plugin.kind === 'channel',
+          (pluginId) => (channelRegistryRef as DefaultChannelRegistry | undefined)?.hasLiveActivation(pluginId) ?? false,
         ),
         responderHolderIds: (channelType, ref) =>
           responderHolderIds(
@@ -8458,8 +8462,9 @@ async function main(): Promise<void> {
             // the PRE-UPDATE `dist/plugin.js` for a channel that is currently
             // down (no handle → `isActive` false). Skipping the call there let
             // `activate()` re-activate the old module and, now that the caller
-            // records the verdict, file it as a fresh success. `deactivate`
-            // returns early for a channel without a handle, so this is cheap.
+            // records the verdict, file it as a fresh success. For a channel
+            // without a handle `deactivate` only releases by plugin id, which
+            // is cheap; it also waits for an activation still running (#2733).
             await channelRegistryRef.deactivate(agentId);
             await channelRegistryRef.activate(agentId);
             // `channelRegistry.activate()` warns and returns when the resolver

@@ -90,6 +90,11 @@ export class ActivationLeases {
     if (lease) this.revoke(lease, reason);
   }
 
+  /** The lease of the activation that runs or is active for the plugin. */
+  currentOf(pluginId: string): ActivationLease | undefined {
+    return this.current.get(pluginId);
+  }
+
   /** Whether the plugin holds a live lease: an activation runs or is active. */
   isLive(pluginId: string): boolean {
     return this.current.get(pluginId)?.isLive === true;
