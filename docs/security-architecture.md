@@ -1122,6 +1122,26 @@ in-process loop is read from the kernel's agent-turn record, not the scope. The
 handles stop direct writes only: an exported holder (orchestrator, CLI
 runtime, dispatch service) writes what its caller hands it, the accepted
 ADR-0411 residual (ADR-0442 rule 14, follow-up #2722).
+ADR-0447 (#2722) narrows that residual: a holder slot writes only for a
+holder the kernel built. The kernel takes a mark once at boot and stamps
+the objects its own wiring constructs (orchestrator, CLI runtime, dispatch
+service, verifier, fast-lane wrapper, channel dispatcher, chat routes, origin
+guard, management agent, identity guard, upload-ingest wrapper, trigger
+executors, tool invoke gate, plugin context, MCP manager);
+the bundled agent runtime receives it as the bundled-only
+`kernelBuiltMark` service. A holder without the mark is refused with
+`NotKernelBuiltError` (`holder_not_kernel_built`) and a folded
+`[security-audit]` line. The CLI tool call binding remembers the agent turn
+it was opened in and is read only while the kernel's turn record agrees.
+The call-audience and upload-ingest slots held by kernel modules (conductor,
+consultation, public MCP, routines, trigger tools and executors) are not yet
+holder-checked; a follow-up covers them.
+Module state a kernel decision reads (MCP grant policy graph, access scope
+answers, plugin egress guard, pending MCP input store) is set through boot
+handles, and resets of that state (grant policy, egress guard, model
+gateway) are no longer exported. A guard test reads the import graph of
+the built kernel. Rule 5 of ADR-0447 (the CLI backend and fast lane take
+identity from the kernel record, not the scope) lands in a later step.
 A holding channel plugin still states `canTargetOthers` from its own
 governance (the trust ADR-0302 places in it). Refusals are `[security-audit]`
 log lines.

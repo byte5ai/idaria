@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-09
 - **Deciders:** Owner (byte5), kernel maintainers
@@ -164,6 +164,12 @@ bind.
    kernel-built holder reaches plugin code only behind a contract facade (ADR-0408), never as
    the object itself.
 
+   Owner decision 2026-12-09: the identity change of this rule lands as its own, later
+   change. The first implementation (#2722) covers rules 1–4 and 6–10; until the second
+   lands, the fast lane and the CLI runtime keep reading the identity of the scope they are
+   called in, as before. (The facade half of this rule already holds: `chatAgent@1` hands a
+   plugin only the guarded `agent`, never the bundle's raw orchestrator.)
+
 **State kept by kernel modules**
 
 6. **The boot-handle rule covers kernel modules too.** ADR-0442 rule 14 names the writers in
@@ -246,8 +252,11 @@ bind.
 - 🟢 **Good:** the residual risk ADR-0442 rule 14 accepted for exported holders is closed as
   far as construction goes: a holder the kernel did not build (orchestrator, fast-lane
   wrapper, dispatch service, CLI runtime, verifier service, identity guard, upload-ingest
-  wrapper, management agent, MCP manager, or the object of a kernel factory) writes no
-  kernel turn state.
+  wrapper, management agent, MCP manager, or the object of a kernel factory) writes none of
+  the turn state rule 3 lists. The call-audience and upload-ingest slots held by kernel
+  modules under `middleware/src` (conductor step effects, consultation broker, public MCP
+  server, routines, trigger tools, trigger executors) are not among them and stay unchecked
+  slots of ADR-0442 rule 14; a follow-up brings them under rule 3.
 - 🟢 **Good:** one pattern. Kernel modules outside `@idaria/orchestrator` follow the same
   handle rule as the package, and test resets stop being a production surface.
 - 🟢 **Good:** the two carriers of the tool call context cannot disagree: the kernel's
@@ -389,3 +398,47 @@ bind.
 - Tests: `middleware/test/kernelStateBootHandles.test.ts`,
   `middleware/test/_helpers/kernelBootHandles.ts`, `kernelBootHandlesSrc.ts`,
   `middleware/test/_helpers/cliToolCallBinding.ts`.
+- Implementation notes (2026-12-09):
+  - The check lives in the holder slots of `consumerHandles` (a slot named as a holder slot
+    returns `(holder) => writer` and calls `assertKernelBuilt` before the writer runs) and,
+    for the two writers that are not slotted, inline: the CLI tool call binder and the
+    upload-ingest wrapper. `NotKernelBuiltError` carries `code: 'holder_not_kernel_built'`
+    and the holder's kind; the `[security-audit]` line is folded per holder kind. A holder may
+    be a function object (the chat routes' express `Router`).
+  - Where a holder catches the refusal on a path that already degrades (the fast lane's
+    triage falls back to the agent's own turn, which its marked orchestrator runs; the
+    verifier's judge reports no verdict), nothing is written and the refusal is logged.
+  - The kernel takes the marker in `src/index.ts` at module level and provides it to the
+    bundled agent runtime as the bundled-only service `kernelBuiltMark` (ADR-0444). Every
+    other builder receives it from the kernel's wiring, as a `markKernelBuilt` option or
+    (`guardChatAgent`, `withIdentityGuard`, `managementChatAgent`,
+    `wrapChatAgentWithUploadIngest`) as a trailing parameter; a builder without it builds
+    unmarked holders, which are refused. The guard test checks that `src/index.ts` hands it
+    to each builder it calls.
+  - Rule 6: `installMcpGrantPolicy()` returns `{ bindGraph, reset }`, `installPluginEgressGuard()`
+    returns `{ apply, reset }`, `installAccessScopeAnswers()` returns the setter.
+  - Rule 7: the model gateway's reset is `installModelGatewayReset()`, a one-time handle the
+    kernel closes in `closeKernelSlots`. The guard test keeps both lists. Besides counters,
+    log folds and caches, two further kinds stay exported because they cannot widen what a
+    turn may do: the injection seams of operator actions a turn cannot reach (CLI install
+    and CLI sign-in), and resets that only remove state (the provider OAuth token store's
+    reset drops bindings; a turn then has fewer credentials, never more).
+  - Rule 8: every holder of `installPendingMcpInputStore` reads a frozen view that forwards to
+    the current store; only the `kernel` slot's writer has `dropStore`.
+  - Rule 10: the guard test parses `dist/**.js` and the export declarations of the production
+    sources with the TypeScript parser; the build runs before the tests in CI. The refusal of
+    every holder built without the marker is `test/kernelBuiltRefusal.test.ts`; rule 9 is
+    `test/cliToolCallBinding0447.test.ts`.
+  - Rule 9: a binding made outside an agent turn answers only while there is also no
+    acting agent and no handler a plugin started through `ctx.tools.invoke`; inside either,
+    the answer is the record's. This is stricter than "absent" alone and covers no path that
+    binds a turn-less CLI agent inside such a scope today.
+  - The marker is held in closures or in ECMAScript private fields (`#…`) of the kernel's
+    holders and builders, never in a property a member exposes.
+  - Rule 5's identity change is deferred to a later step (owner decision, see rule 5).
+  - The check of the sibling repositories (owner decision, 2026-12-09) found no `idaria-*`
+    plugin that constructs a holder class or factory, or imports one of the removed exports.
+- Drift noted while implementing: the model gateway's state is still process-wide rather
+  than module-private, and the gateway exports repeatable setters of decision state
+  (`setModelGatewayMode`, `setModelCallHalts`, `setAmbientExecutionContext`) that rule 6
+  does not list; follow-up.
