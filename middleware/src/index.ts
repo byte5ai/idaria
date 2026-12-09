@@ -4005,7 +4005,7 @@ async function main(): Promise<void> {
         backfillGraph(memoryStore, knowledgeGraph),
       );
       console.log(
-        `[graph] backfill: scopes=${String(backfill.scopes)} files=${String(backfill.files)} turns=${String(backfill.turns)} skipped=${String(backfill.skippedFiles.length)}`,
+        `[graph] backfill: scopes=${String(backfill.scopes)} files=${String(backfill.files)} turns=${String(backfill.turns)} existing=${String(backfill.existingTurns)} skipped=${String(backfill.skippedFiles.length)}`,
       );
     } catch (err) {
       console.error(
