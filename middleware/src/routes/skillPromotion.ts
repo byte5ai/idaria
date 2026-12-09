@@ -9,6 +9,7 @@ import {
 } from '../services/skillLifecycleStore.js';
 import { SkillAutomationWriteBlocked } from '../services/skillLifecycle.js';
 import { recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { answerInternalError, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
  * #778 W1 — REST surface for `PgSkillOwnershipLifecycleStore.promoteSkillOwnerScope`
@@ -157,7 +158,7 @@ export function createSkillPromotionRouter(deps: SkillPromotionRouteDeps): Route
         res.status(409).json({ code: 'skill_promotion.not_eligible', message });
         return;
       }
-      res.status(500).json({ code: 'skill_promotion.failed', message });
+      answerInternalError(res, { code: 'skill_promotion.failed', text: CHANGE_FAILED_TEXT }, err, 'skill-promotion');
     }
   });
 

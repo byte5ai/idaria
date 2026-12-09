@@ -21,6 +21,7 @@ import {
   type CloneFromInstalledDeps,
   type CloneResult,
 } from '../plugins/builder/cloneFromInstalled.js';
+import { answerInternalError, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
  * Builder install-commit + edit-from-store routes (Phase B.6-1, B.6-3).
@@ -166,10 +167,7 @@ export function registerBuilderInstallRoutes(
           }),
         }, deps);
       } catch (err) {
-        return sendJson(res, 500, {
-          code: 'builder.install_failed',
-          message: err instanceof Error ? err.message : String(err),
-        });
+        return answerInternalError(res, { code: 'builder.install_failed', text: CHANGE_FAILED_TEXT }, err, 'builder-install');
       }
 
       if (result.ok) {
@@ -221,10 +219,7 @@ export function registerBuilderInstallRoutes(
           deps,
         );
       } catch (err) {
-        return sendJson(res, 500, {
-          code: 'builder.clone_failed',
-          message: err instanceof Error ? err.message : String(err),
-        });
+        return answerInternalError(res, { code: 'builder.clone_failed', text: CHANGE_FAILED_TEXT }, err, 'builder-install');
       }
 
       if (result.ok) {

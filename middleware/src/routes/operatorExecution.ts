@@ -29,6 +29,7 @@ import { Router, type Request, type Response } from 'express';
 import { auditActorFromRequest, type AuditEntryInput } from '../auth/adminAuditLog.js';
 import type { ConductorDiscussionAdmin, RunningDiscussion } from '../conductor/discussionAdmin.js';
 import type { ExecutionScopeStore, KillSwitch, ReservationRow, ScopeRow } from '../execution/scopeStore.js';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 const MAX_SCOPES = 500;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -191,7 +192,7 @@ export function createOperatorExecutionRouter(deps: OperatorExecutionDeps): Rout
         reservations: reservations.map((r) => reservationDto(r, slugs)),
       });
     } catch (err) {
-      res.status(500).json({ code: 'execution.failed', message: err instanceof Error ? err.message : String(err) });
+      answerInternalError(res, { code: 'execution.failed', text: READ_FAILED_TEXT }, err, 'operator-execution');
     }
   });
 
@@ -256,7 +257,7 @@ export function createOperatorExecutionRouter(deps: OperatorExecutionDeps): Rout
       await deps.onKillSwitchesChanged?.().catch(() => undefined);
       res.status(201).json({ kill_switch: killSwitchDto(set, new Map(agent ? [[agent.id, agent.slug]] : [])) });
     } catch (err) {
-      res.status(500).json({ code: 'execution.failed', message: err instanceof Error ? err.message : String(err) });
+      answerInternalError(res, { code: 'execution.failed', text: CHANGE_FAILED_TEXT }, err, 'operator-execution');
     }
   });
 
@@ -286,7 +287,7 @@ export function createOperatorExecutionRouter(deps: OperatorExecutionDeps): Rout
       await deps.onKillSwitchesChanged?.().catch(() => undefined);
       res.json({ ok: true });
     } catch (err) {
-      res.status(500).json({ code: 'execution.failed', message: err instanceof Error ? err.message : String(err) });
+      answerInternalError(res, { code: 'execution.failed', text: CHANGE_FAILED_TEXT }, err, 'operator-execution');
     }
   });
 
@@ -321,7 +322,7 @@ export function createOperatorExecutionRouter(deps: OperatorExecutionDeps): Rout
         .catch(() => undefined);
       res.json({ ok: true });
     } catch (err) {
-      res.status(500).json({ code: 'execution.failed', message: err instanceof Error ? err.message : String(err) });
+      answerInternalError(res, { code: 'execution.failed', text: CHANGE_FAILED_TEXT }, err, 'operator-execution');
     }
   });
 
@@ -360,7 +361,7 @@ export function createOperatorExecutionRouter(deps: OperatorExecutionDeps): Rout
         .catch(() => undefined);
       res.json({ ok: true, cancelled_runs: result.cancelledRuns });
     } catch (err) {
-      res.status(500).json({ code: 'execution.failed', message: err instanceof Error ? err.message : String(err) });
+      answerInternalError(res, { code: 'execution.failed', text: CHANGE_FAILED_TEXT }, err, 'operator-execution');
     }
   });
 

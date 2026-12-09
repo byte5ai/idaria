@@ -19,6 +19,7 @@ import express from 'express';
 import type { Express } from 'express';
 
 import { createAdminProvidersRouter } from '../src/routes/adminProviders.js';
+import { CHANGE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import { InMemorySecretVault } from '../src/secrets/vault.js';
 import { registerBuiltinLlmProviders } from '../src/platform/builtinLlmProviders.js';
@@ -185,6 +186,40 @@ describe('POST /oauth/poll', () => {
     }
     // All three installed plugins reactivated.
     assert.deepEqual([...harness.reactivated].sort(), [EXTRAS, ORCH, VERIFIER].sort());
+  });
+
+  async function poll(flowId: string): Promise<{ status: number; body: Record<string, unknown> }> {
+    const res = await fetch(`${harness!.baseUrl}/api/v1/admin/providers/oauth/poll`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ flowId }),
+    });
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  }
+
+  it('tokens that could not be stored answer their own code, without the cause (#2735)', async () => {
+    harness = await makeHarness([
+      { body: { device_auth_id: 'dev-1', user_code: 'U', interval: 5 } },
+      { body: { authorization_code: 'auth', code_challenge: 'c', code_verifier: 'v' } },
+      { body: { access_token: 'at', refresh_token: 'rt', expires_in: 3600 } },
+    ]);
+    harness.vault.setMany = () => Promise.reject(new Error('cause-marker'));
+    assert.deepEqual(await poll(await startFlow()), {
+      status: 500,
+      body: { status: 'error', code: 'providers.oauth_store_failed', message: CHANGE_FAILED_TEXT },
+    });
+  });
+
+  it("a refused exchange keeps its code and the provider's answer (#2735)", async () => {
+    harness = await makeHarness([
+      { body: { device_auth_id: 'dev-1', user_code: 'U', interval: 5 } },
+      { body: { authorization_code: 'auth', code_challenge: 'c', code_verifier: 'v' } },
+      { status: 403, body: { error: 'access_denied' } },
+    ]);
+    const { status, body } = await poll(await startFlow());
+    assert.equal(status, 502);
+    assert.equal(body['code'], 'providers.oauth_poll_failed');
+    assert.match(String(body['message']), /403/);
   });
 
   it('a stale/unknown flowId is expired', async () => {

@@ -8,6 +8,7 @@ import {
   PROMOTION_AUDIT_PATH,
   type PromoteReceipt,
 } from '../services/memoryPromote.js';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
  * Memory promotion — the operator-facing surface for the one explicit act
@@ -296,21 +297,26 @@ export function createMemoryPromoteRouter(deps: MemoryPromoteDeps): Router {
       // A failure outside the pre-write set may have written some files and,
       // on `move`, deleted some sources. Say so — the operator's next action
       // (retry vs. inspect) depends entirely on which of the two it was.
-      const partial = code === undefined || !PRE_WRITE_CODES.has(code);
-      if (status >= 500) {
-        log(`[memory-promote] promotion failed: ${messageOf(err)}`);
-      }
-      res.status(status).json({
-        error: code ?? 'memory_promote_failed',
-        message: messageOf(err),
-        ...(partial
+      const partial =
+        code === undefined || !PRE_WRITE_CODES.has(code)
           ? {
               partial: true,
               warning:
                 'This failure happened after the write loop had started, so the promotion may be partially applied. Inspect the target tier before retrying.',
             }
-          : {}),
-      });
+          : {};
+      if (status >= 500) {
+        // Not the error's own `code`: outside the service's list it is a
+        // driver's (`23503`, `ENOENT`).
+        answerInternalError(
+          res,
+          { code: 'memory_promote_failed', text: CHANGE_FAILED_TEXT, extra: { error: 'memory_promote_failed', ...partial } },
+          err,
+          'memory-promote',
+        );
+        return;
+      }
+      res.status(status).json({ error: code, message: messageOf(err), ...partial });
     }
   });
 
@@ -345,10 +351,7 @@ export function createMemoryPromoteRouter(deps: MemoryPromoteDeps): Router {
         ...(malformed > 0 ? { malformed } : {}),
       });
     } catch (err) {
-      log(`[memory-promote] audit read failed: ${messageOf(err)}`);
-      res
-        .status(500)
-        .json({ error: 'audit_read_failed', message: messageOf(err) });
+      answerInternalError(res, { code: 'audit_read_failed', text: READ_FAILED_TEXT, extra: { error: 'audit_read_failed' } }, err, 'memory-promote');
     }
   });
 

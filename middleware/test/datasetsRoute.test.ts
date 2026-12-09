@@ -10,6 +10,7 @@ import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 
 import { createDatasetsRouter } from '../src/routes/datasets.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { CHANGE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
 
 /**
  * HTTP integration test for the #430 datasets REST surface, mirroring the
@@ -143,7 +144,7 @@ describe('POST /api/v1/datasets', () => {
     assert.equal(res.headers.get('content-type')?.includes('application/json'), true);
     const body = (await res.json()) as { code: string; message: string };
     assert.equal(body.code, 'dataset.internal_error');
-    assert.equal(body.message, 'simulated ingest failure');
+    assert.equal(body.message, CHANGE_FAILED_TEXT);
     await throwing.close();
   });
 

@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 
 import type { AgentPrioritiesStore } from '@idaria/plugin-api';
+import { answerInternalError, READ_FAILED_TEXT, WRITE_FAILED_TEXT } from './internalErrorAnswer.js';
 
 interface AgentPrioritiesDeps {
   store: AgentPrioritiesStore;
@@ -53,8 +54,7 @@ export function createAgentPrioritiesRouter(
       const records = await deps.store.listForAgent(agentId);
       res.json({ records });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: message });
+      answerInternalError(res, { code: 'agent_priorities.read_failed', text: READ_FAILED_TEXT, extra: { error: READ_FAILED_TEXT } }, err, 'agent-priorities');
     }
   });
 
@@ -95,8 +95,7 @@ export function createAgentPrioritiesRouter(
       });
       res.json({ ok: true });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ ok: false, error: message });
+      answerInternalError(res, { code: 'agent_priorities.write_failed', text: WRITE_FAILED_TEXT, extra: { ok: false, error: WRITE_FAILED_TEXT } }, err, 'agent-priorities');
     }
   });
 
@@ -113,8 +112,7 @@ export function createAgentPrioritiesRouter(
       await deps.store.remove(agentId, entryExternalId);
       res.json({ ok: true });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ ok: false, error: message });
+      answerInternalError(res, { code: 'agent_priorities.delete_failed', text: WRITE_FAILED_TEXT, extra: { ok: false, error: WRITE_FAILED_TEXT } }, err, 'agent-priorities');
     }
   });
 

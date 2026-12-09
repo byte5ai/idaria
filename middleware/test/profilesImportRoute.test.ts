@@ -21,6 +21,7 @@ import {
 } from '../src/plugins/uploadedPackageStore.js';
 import type { LiveProfileStorageService } from '../src/profileStorage/liveProfileStorageService.js';
 import { createProfilesRouter } from '../src/routes/profiles.js';
+import { CHANGE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 
 /**
@@ -623,6 +624,24 @@ describe('POST /api/v1/profiles/import-bundle', () => {
     assert.equal(okRes.body['profile_id'], 'production');
     // The first overwrite-write replaced the existing agent.md, so the
     // post-write live state matches the bundle and no further drift.
+  });
+
+  it('a store failure while importing answers its code without the cause (#2735)', async () => {
+    const bundle = await zipProfileBundle(
+      { store },
+      {
+        profileId: 'production',
+        profileName: 'Production',
+        profileVersion: '1.0.0',
+        createdBy: 'op@example.com',
+        agentMd: FIXTURE_AGENT_MD,
+        pluginPins: [{ id: TEST_PLUGIN_ID, version: TEST_PLUGIN_VERSION }],
+        createdAt: '2026-05-08T10:00:00.000Z',
+      },
+    );
+    storageStub.storage.setAgentMd = () => Promise.reject(new Error('cause-marker'));
+    const res = await uploadBundle(baseUrl, bundle.buffer, { target: 'profile', overwrite: 'true' });
+    assert.deepEqual([res.status, res.body], [500, { code: 'bundle.persist_failed', message: CHANGE_FAILED_TEXT }]);
   });
 
   it('rejects upload with missing file (400 bundle.upload_no_file)', async () => {

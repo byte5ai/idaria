@@ -52,6 +52,7 @@ import {
   registerSelfExtensionRoutes,
   type SelfExtensionRouteDeps,
 } from './selfExtension.js';
+import { answerInternalError, failedText } from './internalErrorAnswer.js';
 
 /**
  * Builder REST surface — Phase B.0 scope.
@@ -682,6 +683,10 @@ function sendError(res: Response, err: unknown, fallbackCode: string): void {
     typeof err === 'object' && err !== null && 'status' in err
       ? Number((err as { status: number }).status) || 500
       : 500;
+  if (status >= 500) {
+    answerInternalError(res, { code: fallbackCode, text: failedText(res) }, err, 'builder');
+    return;
+  }
   const message = err instanceof Error ? err.message : String(err);
   res.status(status).json({
     code: status === 401 ? 'auth.missing' : fallbackCode,

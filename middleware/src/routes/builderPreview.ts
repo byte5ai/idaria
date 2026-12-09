@@ -16,11 +16,13 @@ import type { PreviewRebuildScheduler } from '../plugins/builder/previewRebuildS
 import type { PreviewSecretBuffer } from '../plugins/builder/previewSecretBuffer.js';
 import type { SpecEventBus } from '../plugins/builder/specEventBus.js';
 import {
+  isPreviewActivationFailure,
   missingSetupValueKey,
   warmPreview,
 } from '../plugins/builder/previewWarmBuild.js';
 import { BuilderModelRegistry } from '../plugins/builder/modelRegistry.js';
 import type { BuilderModelId } from '../plugins/builder/types.js';
+import { answerInternalError, REQUEST_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
  * Builder preview-surface routes (Phase B.3-4).
@@ -888,6 +890,11 @@ function sendError(res: Response, err: unknown, fallbackCode: string): void {
     typeof err === 'object' && err !== null && 'status' in err
       ? Number((err as { status: number }).status) || 500
       : 500;
+  // What the operator's own draft threw while starting is shown as it is.
+  if (status >= 500 && !isPreviewActivationFailure(err)) {
+    answerInternalError(res, { code: fallbackCode, text: REQUEST_FAILED_TEXT }, err, 'builder-preview');
+    return;
+  }
   const message = err instanceof Error ? err.message : String(err);
   sendJson(res, status, {
     code: status === 401 ? 'auth.missing' : fallbackCode,

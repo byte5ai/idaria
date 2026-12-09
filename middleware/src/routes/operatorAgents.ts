@@ -174,6 +174,7 @@ import {
 } from '../services/agentIdentityPrompt.js';
 import { personaBaseline } from '../plugins/personaDelta.js';
 import { withBroadReachLock } from '../agents/broadReachLock.js';
+import { answerInternalError, failedText } from './internalErrorAnswer.js';
 
 /**
  * Phase B — minimal projection of a plugin's catalog entry surfaced to the
@@ -2632,8 +2633,7 @@ export function createOperatorAgentsRouter(
       });
       return;
     }
-    console.error('[operator-agents]', err);
-    res.status(500).json({ error: 'internal', message: (err as Error).message });
+    answerInternalError(res, { code: 'internal', text: failedText(res), extra: { error: 'internal' } }, err, 'operator-agents');
   }
 
   /** #2319 — the credentials an agent reaches, in the reach's wire form. */

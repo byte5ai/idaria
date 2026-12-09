@@ -17,6 +17,12 @@ export const CHANGE_FAILED_TEXT = 'the change could not be completed; reload to 
 /** Anything else the route did not expect. */
 export const REQUEST_FAILED_TEXT = 'the request could not be completed; try again later';
 
+/** The text for a catch-all that several routes share: by the request's method. */
+export function failedText(res: Response): string {
+  const method = res.req.method;
+  return method === 'GET' || method === 'HEAD' ? READ_FAILED_TEXT : CHANGE_FAILED_TEXT;
+}
+
 export interface InternalErrorAnswer {
   /** The route's stable code, e.g. `settings.write_failed`. */
   readonly code: string;

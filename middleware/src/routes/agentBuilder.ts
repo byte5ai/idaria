@@ -162,6 +162,7 @@ import { withBroadReachLock } from '../agents/broadReachLock.js';
 import { registerMcpCatalogRoutes } from './mcpCatalogRoutes.js';
 import type { McpCuratedCatalog } from '../services/mcpCuratedCatalog.js';
 import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
+import { answerInternalError, failedText, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /** #2459 2g — `confirmTokenIn` already answered 400. */
 const INVALID_TOKEN: unique symbol = Symbol('invalid confirmToken');
@@ -2115,6 +2116,8 @@ export function createAgentBuilderRouter(
       turnDate: today(),
       ...(discoverIdentity ? { mcpUserKey: discoverIdentity } : {}),
     });
+    // Only what the connection itself reports is shown to the operator.
+    let connecting = false;
     try {
       const servers = await l.graph.listMcpServers();
       const row = servers.find((s) => s.id === str(req.params.id));
@@ -2163,7 +2166,9 @@ export function createAgentBuilderRouter(
       }
       // #545 — Discovery bypasses the tool-list cache: what gets scanned and
       // persisted below must be what the server exposes NOW, not a cached view.
+      connecting = true;
       const tools = await mcp.listTools(toMcpConfig(row), { fresh: true });
+      connecting = false;
       // Scan gate (epic #459 W1, issue #454): every discovered tool is scanned
       // and its verdict persisted BEFORE the tool list itself is stored, so no
       // unscanned tool ever becomes visible or grantable.
@@ -2196,6 +2201,15 @@ export function createAgentBuilderRouter(
       const [decorated] = await withToolVerdicts(l, [updated ?? row]);
       res.json(mcpNode(decorated ?? updated ?? row));
     } catch (err) {
+      if (!connecting) {
+        answerInternalError(
+          res,
+          { code: 'mcp_discover_failed', text: CHANGE_FAILED_TEXT, extra: { error: 'mcp_discover_failed' } },
+          err,
+          'agent-builder',
+        );
+        return;
+      }
       const raw = msg(err);
       // Refused by the connect guard (#1341 / #1342): nothing was dialled. The
       // auth branch below is skipped on purpose — `describeAuth` would fetch
@@ -4655,7 +4669,7 @@ function fail(res: Response, err: unknown): void {
     });
     return;
   }
-  res.status(500).json({ error: 'internal', message: msg(err) });
+  answerInternalError(res, { code: 'internal', text: failedText(res), extra: { error: 'internal' } }, err, 'agent-builder');
 }
 
 function sendRefusal(res: Response, refusal: McpInputRefusal): void {

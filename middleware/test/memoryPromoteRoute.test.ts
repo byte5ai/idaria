@@ -318,6 +318,7 @@ describe('memory-promote router (HTTP, end-to-end)', () => {
 
       assert.equal(res.status, 500, JSON.stringify(res.body));
       assert.equal(res.body['error'], 'memory_promote_failed');
+      assert.doesNotMatch(JSON.stringify(res.body), /quota exceeded/);
       assert.equal(res.body['partial'], true, 'the ambiguity must be surfaced');
       assert.match(String(res.body['warning']), /partially applied/);
 

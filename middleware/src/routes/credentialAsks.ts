@@ -52,6 +52,7 @@ import { Router, type Request, type Response } from 'express';
 import { makePrincipal, type Principal } from '@idaria/channel-sdk';
 
 import { CredentialAskRejectedError, type CredentialAsk, type CredentialAskStore } from '../credentials/asks.js';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 export interface CredentialAskRoutesDeps {
   readonly store: CredentialAskStore;
@@ -285,7 +286,7 @@ export function createCredentialAskRouter(deps: CredentialAskRoutesDeps): Router
       const asks = await deps.store.listPendingForOwner(caller.principal, now());
       res.json({ asks: asks.map(toAskBody) });
     } catch (err) {
-      res.status(500).json({ code: 'credential_ask.list_failed', message: errMsg(err) });
+      answerInternalError(res, { code: 'credential_ask.list_failed', text: READ_FAILED_TEXT }, err, 'credential-asks');
     }
   });
 
@@ -297,7 +298,7 @@ export function createCredentialAskRouter(deps: CredentialAskRoutesDeps): Router
       const asks = await deps.store.listForRequester(caller.principal);
       res.json({ asks: asks.map(toAskBody) });
     } catch (err) {
-      res.status(500).json({ code: 'credential_ask.list_failed', message: errMsg(err) });
+      answerInternalError(res, { code: 'credential_ask.list_failed', text: READ_FAILED_TEXT }, err, 'credential-asks');
     }
   });
 
@@ -338,7 +339,7 @@ export function createCredentialAskRouter(deps: CredentialAskRoutesDeps): Router
             .catch((err: unknown) => console.warn(`[credential-asks] decision hook failed — ${errMsg(err)}`));
         }
       } catch (err) {
-        res.status(500).json({ code: `credential_ask.${action}_failed`, message: errMsg(err) });
+        answerInternalError(res, { code: `credential_ask.${action}_failed`, text: CHANGE_FAILED_TEXT }, err, 'credential-asks');
       }
     });
   }
@@ -358,7 +359,7 @@ export function createCredentialAskRouter(deps: CredentialAskRoutesDeps): Router
       }
       res.json({ ok: true });
     } catch (err) {
-      res.status(500).json({ code: 'credential_ask.cancel_failed', message: errMsg(err) });
+      answerInternalError(res, { code: 'credential_ask.cancel_failed', text: CHANGE_FAILED_TEXT }, err, 'credential-asks');
     }
   });
 

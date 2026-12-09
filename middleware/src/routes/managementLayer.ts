@@ -32,6 +32,7 @@ import type { ReachSources } from '../agents/agentReachSources.js';
 import { buildAgentDirectory } from '../platform/agentDirectoryService.js';
 import { respondFacilitatorRefusal } from '../platform/facilitatorGuard.js';
 import { withBroadReachLock } from '../agents/broadReachLock.js';
+import { answerInternalError, failedText } from './internalErrorAnswer.js';
 
 export interface ManagementLayerRouterOptions {
   readonly getConfigStore: () => ConfigStore | undefined;
@@ -92,7 +93,7 @@ function badRequest(res: Response, err: unknown): void {
     });
     return;
   }
-  res.status(500).json({ error: 'internal', message: err instanceof Error ? err.message : String(err) });
+  answerInternalError(res, { code: 'internal', text: failedText(res), extra: { error: 'internal' } }, err, 'management-layer');
 }
 
 function entryDto(entry: DefaultAgentEntryRow, registry: OrchestratorRegistry): Record<string, unknown> {

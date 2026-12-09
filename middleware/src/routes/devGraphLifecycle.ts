@@ -2,6 +2,7 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 
 import type { LifecycleService } from '@idaria/knowledge-graph-neon/dist/lifecycleService.js';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 interface DevGraphLifecycleDeps {
   lifecycle: LifecycleService;
@@ -36,8 +37,7 @@ export function createDevGraphLifecycleRouter(
       const stats = await deps.lifecycle.getStats();
       res.json(stats);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: message });
+      answerInternalError(res, { code: 'graph_lifecycle.read_failed', text: READ_FAILED_TEXT, extra: { error: READ_FAILED_TEXT } }, err, 'graph-lifecycle');
     }
   });
 
@@ -46,8 +46,7 @@ export function createDevGraphLifecycleRouter(
       const stats = await deps.lifecycle.runDecayNow();
       res.json({ ok: true, stats });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ ok: false, error: message });
+      answerInternalError(res, { code: 'graph_lifecycle.run_failed', text: CHANGE_FAILED_TEXT, extra: { ok: false, error: CHANGE_FAILED_TEXT } }, err, 'graph-lifecycle');
     }
   });
 
@@ -56,8 +55,7 @@ export function createDevGraphLifecycleRouter(
       const stats = await deps.lifecycle.runGcNow();
       res.json({ ok: true, stats });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ ok: false, error: message });
+      answerInternalError(res, { code: 'graph_lifecycle.run_failed', text: CHANGE_FAILED_TEXT, extra: { ok: false, error: CHANGE_FAILED_TEXT } }, err, 'graph-lifecycle');
     }
   });
 
@@ -66,8 +64,7 @@ export function createDevGraphLifecycleRouter(
       const stats = await deps.lifecycle.runAccessFlushNow();
       res.json({ ok: true, stats });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ ok: false, error: message });
+      answerInternalError(res, { code: 'graph_lifecycle.run_failed', text: CHANGE_FAILED_TEXT, extra: { ok: false, error: CHANGE_FAILED_TEXT } }, err, 'graph-lifecycle');
     }
   });
 

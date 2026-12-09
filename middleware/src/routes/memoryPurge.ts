@@ -50,7 +50,8 @@ import {
   type PluginDataRouterDeps,
   type PluginLayerPlan,
 } from './memoryPurgePluginData.js';
-import { PLUGIN_DATA_BUSY } from '../services/pluginPersonDataPurge.js';
+import { PLUGIN_DATA_BUSY, PluginDataPurgeError } from '../services/pluginPersonDataPurge.js';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT, WRITE_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
  * Danger-Zone memory purge — operator-facing admin endpoints.
@@ -665,9 +666,17 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
         previewExpiresAt: new Date(expiresAt).toISOString(),
       });
     } catch (err) {
-      res
-        .status(400)
-        .json({ error: errorCode(err) ?? 'memory_purge_preview_failed', message: errorMessage(err) });
+      const code = errorCode(err);
+      if (!code) {
+        answerInternalError(
+          res,
+          { code: 'memory_purge_preview_failed', text: READ_FAILED_TEXT, extra: { error: 'memory_purge_preview_failed' } },
+          err,
+          'memory-purge',
+        );
+        return;
+      }
+      res.status(400).json({ error: code, message: errorMessage(err) });
     }
   });
 
@@ -720,7 +729,18 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
       plan = await planPurge(axis, selector, reseed, req.session?.idaria_user_id);
       planned = await countPlan(plan);
     } catch (err) {
-      res.status(400).json({ error: errorCode(err) ?? 'memory_purge_failed', message: errorMessage(err) });
+      const code = errorCode(err);
+      if (!code) {
+        // Planning only reads: nothing was deleted.
+        answerInternalError(
+          res,
+          { code: 'memory_purge_failed', text: READ_FAILED_TEXT, extra: { error: 'memory_purge_failed' } },
+          err,
+          'memory-purge',
+        );
+        return;
+      }
+      res.status(400).json({ error: code, message: errorMessage(err) });
       return;
     }
 
@@ -736,8 +756,13 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
           planned: { ...planned, reseedEntries: plan.reseedEntries },
         });
       } catch (err) {
-        console.error('[memory-purge] audit write failed, purge refused:', errorMessage(err));
-        res.status(500).json({ error: 'audit_write_failed', message: errorMessage(err) });
+        // Refused: nothing was deleted.
+        answerInternalError(
+          res,
+          { code: 'audit_write_failed', text: WRITE_FAILED_TEXT, extra: { error: 'audit_write_failed' } },
+          err,
+          'memory-purge',
+        );
         return;
       }
     } else {
@@ -766,9 +791,17 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
             console.error('[memory-purge] audit outcome write failed:', errorMessage(auditErr));
           });
       }
-      const code = errorCode(err);
+      if (!(err instanceof PluginDataPurgeError)) {
+        answerInternalError(
+          res,
+          { code: 'memory_purge_failed', text: CHANGE_FAILED_TEXT, extra: { error: 'memory_purge_failed' } },
+          err,
+          'memory-purge',
+        );
+        return;
+      }
       // ADR 0426 — a plugin's lock is held elsewhere: nothing was deleted, try again.
-      res.status(code === PLUGIN_DATA_BUSY ? 409 : 500).json({ error: code ?? 'memory_purge_failed', message: errorMessage(err) });
+      res.status(err.code === PLUGIN_DATA_BUSY ? 409 : 500).json({ error: err.code, message: err.message });
       return;
     }
 

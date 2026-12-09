@@ -27,6 +27,7 @@ import type { TriggerService } from '../triggers/triggerService.js';
 import { spendMonth, type TriggerStore } from '../triggers/triggerStore.js';
 import { triggerSummary } from '../triggers/triggerTools.js';
 import type { JobStatus } from '../plugins/jobScheduler.js';
+import { answerInternalError, failedText } from './internalErrorAnswer.js';
 
 const MAX_TRIGGERS = 1_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -61,7 +62,7 @@ export function createOperatorTriggersRouter(deps: OperatorTriggersDeps): Router
     res.status(503).json({ code: 'triggers.unavailable', message: 'triggers need a database' });
   };
   const fail = (res: Response, err: unknown): void => {
-    res.status(500).json({ code: 'triggers.failed', message: err instanceof Error ? err.message : String(err) });
+    answerInternalError(res, { code: 'triggers.failed', text: failedText(res) }, err, 'operator-triggers');
   };
   const idOf = (req: Request, res: Response): string | undefined => {
     const id = String(req.params['id'] ?? '');
