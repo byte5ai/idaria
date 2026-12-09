@@ -26,8 +26,24 @@ import { contradictionBasis, type ClaimVerdict, type VerifierVerdict } from './c
  * language; switching languages mid-prompt confuses the model.
  */
 
+/** Options of {@link buildCorrectionPrompt}. */
+export interface CorrectionPromptOptions {
+  /**
+   * ADR-0433 — the turn keeps uploads from its model: its message has no
+   * `[attachments-info]` block, only `[file received: #n, …]` lines. The
+   * replay section then says so instead of pointing at a block, and asks for
+   * no reading of a file.
+   */
+  readonly uploadsWithheld?: boolean;
+}
+
+const BLOCK_MENTION = ' (inkl. eines `[attachments-info]`-Blocks, falls vorhanden)';
+const WITHHELD_FILES_MENTION =
+  ' (eine Datei steht dort nur als `[file received: #n, …]`-Zeile; ihren Inhalt kannst du nicht lesen und nicht prüfen)';
+
 export function buildCorrectionPrompt(
   verdict: VerifierVerdict,
+  options: CorrectionPromptOptions = {},
 ): string | undefined {
   if (verdict.status !== 'blocked') return undefined;
 
@@ -104,7 +120,7 @@ export function buildCorrectionPrompt(
       '',
       'Deine Antwort behauptete einen fehlgeschlagenen oder fehlenden Zugriff / eine Absenz / bat um Wiederholung, obwohl kein Zugriffsversuch in diesem Turn das belegt. Das ist typischerweise eine Kopie aus dem FTS-Kontext-Block (früherer gescheiterter Turn), nicht aus der aktuellen Realität.',
       '',
-      '**Jetzt bitte:** prüfe die aktuelle User-Message Zeile für Zeile (inkl. eines `[attachments-info]`-Blocks, falls vorhanden) UND mache wenn nötig einen echten Tool-Call — wiederhole NICHT die Alt-Aussage. Wenn nach einem echten Versuch wirklich nichts da ist, sag das explizit mit Quellenangabe ("Tool X gab für Y leer zurück"). Sag "kein Zugriff" oder "nicht erreichbar" nur, wenn ein Tool-Call dieses Turns tatsächlich mit einem Fehler zurückkam.',
+      `**Jetzt bitte:** prüfe die aktuelle User-Message Zeile für Zeile${options.uploadsWithheld === true ? WITHHELD_FILES_MENTION : BLOCK_MENTION} UND mache wenn nötig einen echten Tool-Call — wiederhole NICHT die Alt-Aussage. Wenn nach einem echten Versuch wirklich nichts da ist, sag das explizit mit Quellenangabe ("Tool X gab für Y leer zurück"). Sag "kein Zugriff" oder "nicht erreichbar" nur, wenn ein Tool-Call dieses Turns tatsächlich mit einem Fehler zurückkam.`,
       '',
       ...replayItems.map(formatContradiction),
       '',
