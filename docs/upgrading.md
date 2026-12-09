@@ -476,6 +476,20 @@ the call ([ADR-0393](adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md)).
   local-dev package (`PLUGIN_DEV_DIR`) that reuses their id is refused like an upload.
 - No migration, no new environment variable.
 
+## Next release — `agentToolInvoker@1` is gone (#2508)
+
+- **Canvas helper.** The kernel no longer publishes `agentToolInvoker@1`, the service the
+  canvas' deterministic actions fell back to. It checked a tool against the instance default
+  agent, which holds the base modules only since ADR 0366, so no deterministic action ran
+  through it; nothing that works today stops. `ui-orchestrator` 0.6.2 (the "UI Presentation
+  Helper" from `idaria-ui-support`) no longer reads it. Older versions still declare it under
+  `optional_requires`, activate as before and get nothing back: the name is reserved, no plugin
+  may publish it. Update the plugin anyway.
+- **Plugin authors.** Run a tool for an agent with `ctx.tools.invoke(name, input, { agentId })`
+  (system modules, plugin-api 1.118.0). `ctx.services.get('agentToolInvoker')` answers
+  `undefined`, and `ctx.services.provide('agentToolInvoker', …)` throws.
+- No migration, no new environment variable.
+
 ## Next release — stdio MCP config keys are checked (ADR 0402)
 
 - The config fields of a stdio MCP server are environment variables of its process. Saving

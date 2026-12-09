@@ -43,6 +43,8 @@ export interface MemoryPurgeCounts {
   directSends?: number;
   /** ADR-0415 — upload bindings and `turnUploads@1` audit rows of the person. */
   turnUploads?: number;
+  /** ADR 0438 — workflow run and step rows whose stored labels named the person as a reader. */
+  workflowLabels?: number;
   /** #1986 — generated Office/Diagram files deleted from their bucket, and
    *  the ones that should go but could not (producer inactive, delete failed). */
   generatedFiles?: number;

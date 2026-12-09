@@ -97,6 +97,7 @@ describe('workflow trigger (pg)', { skip: !pgAvailable }, () => {
       executor: {
         async startRun(input: { slug: string; payload: JsonObject; triggerKind?: RunTriggerKind; triggerSource?: JsonValue | null; admit?: RunAdmission }) {
           return runStore.create({
+            discretionLabels: { labels: [] },
             workflowVersionId: reminder.versionId,
             entryStepId: 'notify',
             context: input.payload,
@@ -126,6 +127,7 @@ describe('workflow trigger (pg)', { skip: !pgAvailable }, () => {
 
   async function endedIntakeRun(intakeVersionId: string) {
     const run = await runStore.create({
+      discretionLabels: { labels: [] },
       workflowVersionId: intakeVersionId, entryStepId: 'read', context: {}, triggerKind: 'cron', claimedBy: randomUUID(),
     });
     return { ...run, status: 'completed' as const, endedAt: new Date() };

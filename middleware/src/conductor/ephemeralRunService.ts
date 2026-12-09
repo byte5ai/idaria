@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { JsonObject, TemplateMissingSlot, TemplateSlotMapping } from '@idaria/conductor-core';
 import { applyTemplateSlots, missingSlotMappings, resolveLocalizedText } from '@idaria/conductor-core';
+import { currentDiscretion, labelsToKeep, type LabelSet } from '@idaria/orchestrator';
 
 import type { ConductorAwaitStore } from './awaitStore.js';
 import { MAX_RUN_STATE_BYTES, RunStateRejectedError } from './ephemeralRunStateStore.js';
@@ -23,6 +24,7 @@ import type { ConductorWorkflowStore } from './workflowStore.js';
 // way in by startRun, and on the way back out here (listOwnRuns hands the
 // plugin its start payload, not executor state).
 import { sanitizeRunContext } from './runContext.js';
+import { UNREADABLE_RUN_LABELS } from './runDiscretion.js';
 
 /** Reserved prefix for agent-generated workflows — the manual create/instantiate
  *  routes reject it, so the namespaces cannot collide. */
@@ -73,6 +75,12 @@ export interface CreateEphemeralRunInput {
   payload?: JsonObject;
   /** Requested TTL; clamped to [1ms, maxTtlMs], defaulted to defaultTtlMs. */
   ttlMs?: number;
+  /**
+   * ADR 0438 — the label set the run starts with, set by a kernel caller that
+   * knows it (an operator's start: empty). Absent: what the calling agent's
+   * turn holds, or the unreadable label without a turn (fail closed).
+   */
+  discretionLabels?: LabelSet;
 }
 
 export interface EphemeralRunHandle {
@@ -376,6 +384,9 @@ export class ConductorEphemeralRunService {
         payload,
         triggerKind: 'agent',
         triggerSource: { agentId, patternId: input.patternId },
+        // ADR 0438 — a run the agent starts begins with what its turn holds;
+        // without a turn's discretion state what it read is not known (fail closed).
+        discretionLabels: input.discretionLabels ?? (await startLabelsOfAgentTurn()),
       });
       return {
         runId: run.id,
@@ -400,4 +411,10 @@ export class ConductorEphemeralRunService {
       throw err;
     }
   }
+}
+
+/** ADR 0438 — the labels a run an agent starts begins with. */
+async function startLabelsOfAgentTurn(): Promise<LabelSet> {
+  const state = currentDiscretion();
+  return state ? labelsToKeep(state) : UNREADABLE_RUN_LABELS;
 }

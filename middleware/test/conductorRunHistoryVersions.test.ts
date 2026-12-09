@@ -137,6 +137,7 @@ interface Harness {
 
 function waitingRun(overrides: Partial<ConductorRunListEntry> = {}): ConductorRunListEntry {
   return {
+    discretionLabels: null,
     id: RUN_OLD_ID,
     workflowVersionId: 'ver-1',
     workflowVersion: 1,

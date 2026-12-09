@@ -80,7 +80,9 @@ export type ConductorSayOutcome =
         | 'no_identity'
         | 'peer_disabled'
         | 'not_granted'
-        | 'channel_error';
+        | 'channel_error'
+        /** ADR 0438 — the run's labels may not reach this conversation's readers. */
+        | 'discretion';
       message: string;
     };
 

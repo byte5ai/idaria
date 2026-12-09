@@ -8,12 +8,13 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 
 import express from 'express';
+import type { Request } from 'express';
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
-import { isWebAccountTurn, webAccountOrigin } from '@idaria/orchestrator';
+import { buildToolCallContext, isWebAccountTurn, webAccountOrigin } from '@idaria/orchestrator';
 import type { ChatAgent, ChatTurnInput, ChatTurnResult } from '@idaria/orchestrator';
 import { resolveTurnAudience } from '@idaria/orchestrator/dist/turnAudience.js';
 
-import { createChatRouter } from '../src/routes/chat.js';
+import { createChatRouter, webTurnOrigin } from '../src/routes/chat.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { routeTurnFrom } from './_helpers/webRouteTurn.js';
 
@@ -89,7 +90,8 @@ describe('#1774 — the chat route builds the origin from the session only', () 
   it('a signed-in turn carries the account origin, whatever scope the body names', async () => {
     seen.length = 0;
     assert.equal((await send({ 'x-test-session-user': ANNA })).status, 200);
-    assert.deepEqual(seen[0]?.origin, webAccountOrigin(ANNA));
+    // #2593 — plus the speaker (no display name in this session).
+    assert.deepEqual(seen[0]?.origin, { ...webAccountOrigin(ANNA), speaker: { kind: 'idaria-user', id: ANNA } });
     assert.equal(seen[0]?.userId, ANNA);
   });
 
@@ -97,6 +99,26 @@ describe('#1774 — the chat route builds the origin from the session only', () 
     seen.length = 0;
     assert.equal((await send({ 'x-user-id': ANNA })).status, 200);
     assert.equal(seen[0]?.origin, undefined);
+  });
+});
+
+describe('#2593 — the web-chat speaker names the signed-in person, never by address or id', () => {
+  const originFor = (session: Record<string, unknown>) =>
+    webTurnOrigin({ session: { sub: 'acc', idaria_user_id: ANNA, ...session } } as unknown as Request).origin;
+
+  it('carries the profile display name and reaches the tool as callerUserRef', () => {
+    const origin = originFor({ display_name: '  Lena Hofmann ', email: 'lena@example.com' });
+    assert.deepEqual(origin?.speaker, { kind: 'idaria-user', id: ANNA, displayName: 'Lena Hofmann' });
+    const context = buildToolCallContext('nora-test', { userMessage: 'hi', userId: ANNA, ...(origin ? { origin } : {}) } as ChatTurnInput);
+    assert.deepEqual(context.callerUserRef, { kind: 'idaria-user', id: ANNA, displayName: 'Lena Hofmann' });
+    // The caller principal is the one the turn carried before (#2593 changes only the name).
+    assert.equal(context.callerPrincipalId, buildToolCallContext('nora-test', { userMessage: 'hi', userId: ANNA, origin: webAccountOrigin(ANNA) } as ChatTurnInput).callerPrincipalId);
+  });
+
+  it('leaves the name out when the profile name is an e-mail, the login id or empty', () => {
+    for (const display_name of ['lena@example.com', 'acc', ANNA, '   ', undefined]) {
+      assert.deepEqual(originFor({ display_name })?.speaker, { kind: 'idaria-user', id: ANNA }, String(display_name));
+    }
   });
 });
 

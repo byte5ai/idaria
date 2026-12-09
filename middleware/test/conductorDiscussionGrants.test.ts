@@ -47,6 +47,15 @@ function discussionService(opts: {
 const start = { channelType: 'teams', conversationId: 'conv-1', topic: 'Budget' };
 
 describe('discussion start — one authorization on every path', () => {
+  it('hands the start labels it is given to the run, and none when it is given none (ADR 0438)', async () => {
+    const labelled = discussionService({ granted: new Set(['accounting+hr']) });
+    await labelled.service.start({ ...start, participants: ['hr', 'accounting'], discretionLabels: { labels: [] } });
+    assert.deepEqual((labelled.created[0] as { discretionLabels?: unknown }).discretionLabels, { labels: [] });
+    const plain = discussionService({ granted: new Set(['accounting+hr']) });
+    await plain.service.start({ ...start, participants: ['hr', 'accounting'] });
+    assert.equal('discretionLabels' in (plain.created[0] as object), false);
+  });
+
   it('refuses a pair without mutual grants and starts nothing', async () => {
     const { service, created } = discussionService({ granted: new Set(['accounting+hr']) });
     await assert.rejects(

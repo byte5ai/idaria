@@ -137,12 +137,15 @@ describe('ConductorIncidentStore (pg)', { skip: !pgAvailable }, () => {
 
   it('closes only for a run that started after the last failure, then reopens fresh', async () => {
     const wf = await newWorkflow();
-    await store.recordFailure({ workflowId: wf.id, runId: randomUUID(), triggerKind: 'cron', error: auth, failedAt: new Date('2026-12-08T08:30:00Z') });
-    assert.equal(await store.resolve(wf.id, randomUUID(), new Date('2026-12-08T08:29:00Z')), false);
-    assert.equal(await store.resolve(wf.id, randomUUID(), new Date('2026-12-08T09:30:00Z')), true);
+    await store.recordFailure({ workflowId: wf.id, runId: randomUUID(), triggerKind: 'cron', error: auth, failedAt: new Date('2026-01-08T08:30:00Z') });
+    assert.equal(await store.resolve(wf.id, randomUUID(), new Date('2026-01-08T08:29:00Z')), false);
+    assert.equal(await store.resolve(wf.id, randomUUID(), new Date('2026-01-08T09:30:00Z')), true);
     assert.equal(await store.getOpen(wf.id), null);
 
-    await store.recordFailure({ workflowId: wf.id, runId: null, triggerKind: 'cron', error: runError('start_failed', 'no version'), failedAt: new Date('2026-12-09T08:30:00Z') });
+    // The resolution is stamped on the database clock (now()), and a failure from
+    // before it does not reopen. The new failure therefore takes the database
+    // clock too, never a fixed date that the calendar overtakes.
+    await store.recordFailure({ workflowId: wf.id, runId: null, triggerKind: 'cron', error: runError('start_failed', 'no version') });
     const reopened = await store.getOpen(wf.id);
     assert.equal(reopened?.failureCount, 1);
     assert.equal(reopened?.lastRunId, null);
@@ -166,7 +169,7 @@ describe('ConductorIncidentStore (pg)', { skip: !pgAvailable }, () => {
   it('finds the step a run failed at, ignoring human recoveries for a completed run', async () => {
     const wf = await newWorkflow();
     const claimedBy = randomUUID();
-    const run = await runStore.create({ workflowVersionId: wf.versionId, entryStepId: 's1', context: {}, triggerKind: 'cron', claimedBy });
+    const run = await runStore.create({ workflowVersionId: wf.versionId, entryStepId: 's1', context: {}, triggerKind: 'cron', claimedBy, discretionLabels: { labels: [] } });
     const base = { runId: run.id, actor: null, transitionTaken: null, context: {}, claimedBy } as const;
     await runStore.recordStepAndAdvance({
       ...base, seq: 0, stepId: 'approve', postconditionOutcome: 'unmet', nextStepId: 's1', status: 'running',
