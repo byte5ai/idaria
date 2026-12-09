@@ -110,6 +110,8 @@ export type {
   TopicDetectorOptions,
 } from './topicDetector.js';
 
+export { agentAutoMemoryGate } from './agentAutoMemory.js';
+export type { AgentMemoryAllowed } from './agentAutoMemory.js';
 export { backfillGraph } from './graphBackfill.js';
 export type { BackfillResult } from './graphBackfill.js';
 

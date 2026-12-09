@@ -40,6 +40,12 @@
  * `defaultVisibility` (the dep) is carried for telemetry/log parity with
  * the capture-filter.
  *
+ * Automatic memory switch (#2610, ADR-0428): a note is promoted only while
+ * its agent's `agents.auto_memory` reads on, asked live before each run (per
+ * agent) through `memoryAllowed`. Off, unreadable or no agent slug: the note
+ * stays a note — not scored, not promoted, not dropped — and `due` counts
+ * nothing for that agent, so the batch trigger does not fire for it.
+ *
  * Failure semantics: per-row failures are logged and skipped — the run
  * never throws. `runOnce` returns
  * `{ scanned, promoted, skipped, dropped, failed }`.
@@ -48,6 +54,7 @@
 import type { Pool } from 'pg';
 import type { BatchJob, KnowledgeGraph, MemorableKind, Visibility } from '@idaria/plugin-api';
 
+import type { AgentMemoryAllowed } from './agentAutoMemory.js';
 import type { SignificanceScorer } from './captureFilter.js';
 import { isUnprotectedNote, stripUnprotectedNoteMarker } from './noteProvenance.js';
 
@@ -107,6 +114,12 @@ export interface ScratchPromotionReaperDeps {
   dropUnpromoted?: boolean;
   /** Per-run batch ceiling. Default 50. */
   batchSize?: number;
+  /**
+   * #2610 / ADR-0428 — the agent's automatic memory switch, read live before
+   * its notes are considered. Must not reject; only `true` lets a note be
+   * promoted (or dropped).
+   */
+  memoryAllowed: AgentMemoryAllowed;
   log?: (msg: string) => void;
 }
 
@@ -116,7 +129,7 @@ export interface ScratchReapRunResult {
   /** Rows promoted to MemorableKnowledge + deleted from scratch. */
   promoted: number;
   /** Rows left untouched (below threshold or trivial, `dropUnpromoted`
-   *  off). */
+   *  off, or the agent's automatic memory switch off). */
   skipped: number;
   /** Non-promoted aged rows hard-deleted (only when `dropUnpromoted`). */
   dropped: number;
@@ -202,7 +215,18 @@ export function createScratchPromotionReaper(
   // Compared at millisecond precision: that is what a JS Date keeps.
   const NOT_EVALUATED_SQL = `(virtual_path, date_trunc('milliseconds', updated_at)) NOT IN (SELECT * FROM unnest($3::text[], $4::timestamptz[]))`;
 
+  // A rejecting gate (a caller's own) reads as off.
+  const allowed = async (agentSlug: string): Promise<boolean> => {
+    try {
+      return (await deps.memoryAllowed(agentSlug)) === true;
+    } catch {
+      return false;
+    }
+  };
+
   async function due(agentSlug: string): Promise<number> {
+    // #2610 — with the switch off nothing of this agent is due.
+    if (!(await allowed(agentSlug))) return 0;
     try {
       const [paths, stamps] = notEvaluated();
       const res = await deps.pool.query<{ n: string }>(
@@ -229,6 +253,12 @@ export function createScratchPromotionReaper(
       dropped: 0,
       failed: 0,
     };
+
+    // #2610 — one agent's batch: its switch, read once before the scan.
+    if (scope && !(await allowed(scope.agentSlug))) {
+      log(`[scratch-reaper] agent ${scope.agentSlug}: automatic memory off, notes stay notes`);
+      return result;
+    }
 
     let rows: ScratchRow[];
     try {
@@ -279,10 +309,29 @@ export function createScratchPromotionReaper(
       }
     };
 
+    // A run over every agent reads each agent's switch once per run.
+    const switchOf = new Map<string, Promise<boolean>>();
+    const agentAllows = (slug: string): Promise<boolean> => {
+      if (scope && slug === scope.agentSlug) return Promise.resolve(true);
+      let read = switchOf.get(slug);
+      if (read === undefined) {
+        read = allowed(slug);
+        switchOf.set(slug, read);
+      }
+      return read;
+    };
+
     for (const row of rows) {
       if (scope?.signal?.aborted) break;
       try {
         const slug = deriveAgentSlug(row.virtual_path);
+        // #2610 / ADR-0428 — the switch off (or unreadable): the note stays
+        // a note. Not marked evaluated, so it is due again once the switch
+        // is turned back on.
+        if (!(await agentAllows(slug))) {
+          result.skipped++;
+          continue;
+        }
         // #1540 — a note written in an unprotected turn: score and summarise
         // it without the marker line, and stamp the memory `unprotected`.
         // Plugin storage never reaches this loop (PLUGIN_STORAGE_SQL).
