@@ -15,17 +15,29 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import { consumerHandles } from '../bootHandles.js';
+
 export const PLUGIN_SANDBOX_SCOPE_PREFIX = 'plugin:';
 
 const statedScope = new AsyncLocalStorage<string>();
 
-/** Run `fn` with the sandbox of `pluginId` as the scope `execute` uses. */
-export function runInPluginSandbox<T>(pluginId: string, fn: () => Promise<T>): Promise<T> {
+/** Runs `fn` with the sandbox of `pluginId` as the scope `execute` uses. */
+export type PluginSandboxRunner = <T>(pluginId: string, fn: () => Promise<T>) => Promise<T>;
+
+/**
+ * #2716 / ADR 0442 — the opener of a plugin's sandbox scope. Slots: the
+ * kernel's plugin context (`pluginContext`) takes it when its module loads;
+ * `kernel` is the kernel's boot slot. Not in the package index.
+ */
+export const installPluginSandbox = consumerHandles<
+  'kernel' | 'pluginContext',
+  PluginSandboxRunner
+>('plugin sandbox scope', ['kernel', 'pluginContext'], (pluginId, fn) => {
   if (pluginId.trim().length === 0) {
     return Promise.reject(new Error('runInPluginSandbox: a plugin id is required'));
   }
   return statedScope.run(`${PLUGIN_SANDBOX_SCOPE_PREFIX}${pluginId}`, fn);
-}
+});
 
 /** The sandbox scope the kernel stated for the current call, if any. */
 export function currentPluginSandboxScope(): string | undefined {

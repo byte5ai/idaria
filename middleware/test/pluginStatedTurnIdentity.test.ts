@@ -8,7 +8,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { ChatAgent, ChatTurnInput, CoreApi, IncomingTurn } from '@idaria/channel-sdk';
-import { openAgentTurn, scopeWithoutIdentity, turnContext, type TurnContextValue } from '@idaria/orchestrator';
+import { scopeWithoutIdentity, turnContext, type TurnContextValue } from '@idaria/orchestrator';
 
 import {
   currentHandedTurn,
@@ -26,6 +26,7 @@ import {
 import { KERNEL_SERVICE_CALLER } from '../src/platform/serviceRegistry.js';
 
 import { GRANTS_EVERYTHING } from './_helpers/kernelAgentTurn.js';
+import { openAgentTurn } from './_helpers/kernelBootHandles.js';
 
 const TELEGRAM = '@idaria/channel-telegram';
 const IMESSAGE = '@idaria/channel-imessage';

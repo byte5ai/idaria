@@ -15,9 +15,7 @@ import type { ServiceCaller } from '@idaria/plugin-api';
 import {
   attestationOf,
   runGeneratorInTurnScope,
-  runGeneratorWithChannelAttestation,
   runInTurnScope,
-  runWithChannelAttestation,
   scopeWithoutIdentity,
   turnContext,
   type AttestedChannelTurn,
@@ -31,6 +29,13 @@ import {
   type KernelChannelResolver,
   type TurnCallScope,
 } from './pluginServiceFacades.js';
+
+import { installChannelAttestation } from '@idaria/orchestrator/dist/attestedChannelTurn.js';
+
+/** #2716 / ADR 0442 — the origin guard's slot of the attester, taken when this module loads. */
+const attester = installChannelAttestation('originGuard');
+const runWithChannelAttestation = attester.run;
+const runGeneratorWithChannelAttestation = attester.runGenerator;
 
 /** The Public API channel plugin, the one channel that may state an `api` origin (ADR-0182). */
 export const PUBLIC_API_CHANNEL_ID = '@idaria/channel-api';

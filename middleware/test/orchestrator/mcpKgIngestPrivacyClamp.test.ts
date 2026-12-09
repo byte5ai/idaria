@@ -4,14 +4,13 @@ import { afterEach, describe, it } from 'node:test';
 import type { LlmProvider, LlmResponse } from '@idaria/llm-provider';
 import type { PrivacyGuardService } from '@idaria/plugin-api';
 
-import { setMcpKgIngestServers } from '../../packages/harness-orchestrator/src/mcpKgIngest.js';
-import { setMcpPrivacyBypassServers } from '../../packages/harness-orchestrator/src/mcpPrivacyBypass.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import {
   Orchestrator,
   type OrchestratorOptions,
 } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import type { DomainTool } from '../../packages/harness-orchestrator/src/tools/domainQueryTool.js';
+import { setMcpKgIngestServers, setMcpPrivacyBypassServers } from '../_helpers/kernelBootHandlesSrc.js';
 
 /**
  * MCP → Knowledge-Graph ingestion under the org clamp.

@@ -14,12 +14,14 @@
  *  - the initial labels are everything the creating turn had read.
  *
  * Only the seeded agent's own turn takes the seed (a colleague it consults
- * starts from the consultation instead). The store is module-local: only code
- * that imports this module (the kernel's trigger executors) can seed a turn;
- * no plugin-facing service exposes it.
+ * starts from the consultation instead). The store is module-local and only
+ * the boot handle the kernel's trigger executors hold seeds a turn; no
+ * plugin-facing service exposes it.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+
+import { consumerHandles } from '../bootHandles.js';
 
 import type { LabelSet, Readers } from './labels.js';
 
@@ -42,10 +44,19 @@ export interface SeededTurnDiscretion {
 
 const storage = new AsyncLocalStorage<SeededTurnDiscretion>();
 
-/** Run `work` (the agent's turn) with its discretion seeded. */
-export function runWithSeededDiscretion<T>(seed: SeededTurnDiscretion, work: () => Promise<T>): Promise<T> {
-  return storage.run(seed, work);
-}
+/** Runs `work` (the agent's turn) with its discretion seeded. */
+export type SeededDiscretionRunner = <T>(seed: SeededTurnDiscretion, work: () => Promise<T>) => Promise<T>;
+
+/**
+ * #2716 / ADR 0442 — the seeder: the kernel's trigger executors take
+ * `triggers` when their module loads; `kernel` is the kernel's boot slot. A
+ * second take throws. Not in the package index.
+ */
+export const installSeededDiscretion = consumerHandles<'kernel' | 'triggers', SeededDiscretionRunner>(
+  'seeded discretion',
+  ['kernel', 'triggers'],
+  (seed, work) => storage.run(seed, work),
+);
 
 /** The seed for `agentSlug`'s turn, or undefined. */
 export function seededDiscretionFor(agentSlug: string): SeededTurnDiscretion | undefined {

@@ -44,7 +44,6 @@ import {
   currentLiveTurnId,
   currentCallAudience,
   currentRoutedSender,
-  runWithCallAudience,
   scopeEgressFor,
   type CallAudience,
   decideDisclosure,
@@ -98,6 +97,11 @@ import {
   TEAM_CONSULTATION_TERMS,
   type ConsultationTerms,
 } from './teamConsultation.js';
+
+import { installCallAudiences } from '@idaria/orchestrator/dist/toolAccessScope.js';
+
+/** #2716 / ADR 0442 — this module's slot of the call-audience opener, taken when it loads. */
+const runWithCallAudience = installCallAudiences('consultation');
 
 // The broker stays the one entry point of the consultation module: what
 // moved to its parts is still reachable here.

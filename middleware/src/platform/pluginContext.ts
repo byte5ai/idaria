@@ -71,7 +71,6 @@ import type { DiscretionPort, DomainTool } from '@idaria/orchestrator';
 import {
   MEMORY_TOOL_NAME,
   kernelTurnIdentity,
-  runInPluginSandbox,
   today,
   turnContext,
 } from '@idaria/orchestrator';
@@ -206,6 +205,11 @@ import {
 } from './toolInvokeGate.js';
 import type { PluginKernelCapabilityGrantStore } from './pluginKernelCapabilityGrantStore.js';
 import { readKernelCapabilityGrant } from './pluginKernelCapabilityGrants.js';
+
+import { installPluginSandbox } from '@idaria/orchestrator/dist/tools/pluginSandboxScope.js';
+
+/** #2716 / ADR 0442 — the plugin context's slot of the sandbox-scope opener, taken when this module loads. */
+const runInPluginSandbox = installPluginSandbox('pluginContext');
 
 /**
  * #2611 / ADR-0428 — the agents' automatic memory switch as the bounded

@@ -21,9 +21,6 @@ import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js
 import {
   currentUploadIngest,
   maskUploadNames,
-  runCallWithUploadIngest,
-  runTurnWithUploadIngest,
-  runWithUploadIngest,
   UPLOADS_WITHHELD_INSTRUCTION,
   UPLOADS_WITHHELD_TOOL_ANSWER,
   uploadIngestDeciderOf,
@@ -37,6 +34,7 @@ import { agentTemplateFromAgent } from '../src/agents/agentTemplateExport.js';
 import { channelResolverFacade } from '../src/channels/pluginServiceFacades.js';
 import { readAgentTemplates } from '../src/plugins/agentTemplateManifest.js';
 import { routineOrchestratorOf } from '../src/plugins/routines/routineOrchestrator.js';
+import { runCallWithUploadIngest, runTurnWithUploadIngest, runWithUploadIngest } from './_helpers/kernelBootHandlesSrc.js';
 
 const off = () => Promise.resolve('off' as const);
 const on = () => Promise.resolve('on' as const);

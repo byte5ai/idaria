@@ -70,9 +70,9 @@ import {
   mcpNativeHandler,
   type McpServerConfig,
 } from '../../packages/harness-orchestrator/src/mcp/mcpClient.js';
-import { setMcpPrivacyBypassServers } from '../../packages/harness-orchestrator/src/mcpPrivacyBypass.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
+import { setMcpPrivacyBypassServers } from '../_helpers/kernelBootHandlesSrc.js';
 
 const PERSON = 'Erika Mustermann';
 const IBAN = 'DE89370400440532013000';

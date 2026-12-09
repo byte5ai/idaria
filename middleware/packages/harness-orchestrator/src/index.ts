@@ -42,7 +42,6 @@ export {
   PLUGIN_SANDBOX_SCOPE_PREFIX,
   currentPluginSandboxScope,
   isReservedPluginSandboxScope,
-  runInPluginSandbox,
 } from './tools/pluginSandboxScope.js';
 // ADR-0366 — base modules and kernel capabilities.
 export {
@@ -153,7 +152,8 @@ export type { IdentityGuardResult, IdentityJudge } from './identityGuard/guard.j
 export { checkIdentityDeterministic } from './identityGuard/deterministic.js';
 export type { GuardDirectoryEntry } from './identityGuard/deterministic.js';
 export { maskRestoredValues, withIdentityGuard } from './identityGuard/guardedChatAgent.js';
-export { AnswerRecordGate, runWithAnswerRecordGate } from './identityGuard/answerRecordGate.js';
+// #2716 / ADR 0442 — the gate's opener is a boot handle (`installAnswerRecordGates`), not in the index.
+export { AnswerRecordGate } from './identityGuard/answerRecordGate.js';
 // US8 — per-Agent memory scope.
 export { computeMemoryScope } from './registry/index.js';
 export {
@@ -480,7 +480,6 @@ export {
   parseMcpInputRequests,
   parseMcpInputSentinel,
   resetSharedMcpInputWiring,
-  setSharedMcpInputReplayer,
   sharedMcpInputReplayer,
   sharedPendingMcpInputStore,
 } from './mcp/pendingMcpInput.js';
@@ -708,7 +707,6 @@ export type {
 } from './requestTurnRecord.js';
 export {
   currentDispatchCaller,
-  runWithDispatchCaller,
 } from './toolCallerContext.js';
 // W2-3 (#542) — the public MCP endpoint dispatches OUTSIDE any turn, so it must
 // build and supply a privacy handle explicitly (the ambient `turnContext`
@@ -957,7 +955,8 @@ export type {
 } from './chatSessionStore.js';
 
 // ADR-0393 — the agent a kernel wrapper acts for outside that agent's turn.
-export { actingAgent, currentActingAgent, currentActingIdentity, runForNoAgent } from './actingAgent.js';
+// #2716 / ADR 0442 — stating an acting agent is a boot handle (`installActingAgent`), not in the index.
+export { currentActingAgent, currentActingIdentity, runForNoAgent } from './actingAgent.js';
 // ADR-0420 / ADR-0423 — the Conductor action scope (run, step, action, declaring plugin).
 // #2663 — only readers and the clearing are exported. A scope opens through the
 // handle the kernel takes once at boot (`installConductorActionScope`, imported
@@ -1008,14 +1007,13 @@ export {
   buildDateHeader,
   // Teardown failures are reported, never thrown — see `runGeneratorInContext`.
   onTurnTeardownError,
-  // ADR-0393 — kernel-only: which agent's turn a call runs inside.
-  openAgentTurn,
+  // ADR-0393 — kernel-only: which agent's turn a call runs inside. #2716 /
+  // ADR 0442 — opening a turn and writing its record (graph read, access) is a
+  // boot handle (`installAgentTurns`), not in the index.
   outsideAgentTurn,
   currentAgentTurn,
   currentAgentTurnKey,
   runGeneratorInAgentTurn,
-  // #2551 — kernel-only: the agent turn's graph read boundary and shield.
-  publishAgentTurnGraphRead,
   // #2525 / ADR-0409 — kernel-only: run a plugin-stated turn outside the plugin's scope.
   runInTurnScope,
   runGeneratorInTurnScope,
@@ -1043,11 +1041,9 @@ export {
   type CollectOutcome,
 } from './turnDataCollector.js';
 export {
-  setMcpPrivacyBypassServers,
   isMcpServerPrivacyBypassed,
 } from './mcpPrivacyBypass.js';
 export {
-  setMcpKgIngestServers,
   isMcpServerKgIngest,
 } from './mcpKgIngest.js';
 export type {
@@ -1148,8 +1144,6 @@ export { uploadTurnFactsOf } from './uploadTurnFacts.js';
 export {
   attestationOf,
   currentAttestedChannelTurn,
-  runGeneratorWithChannelAttestation,
-  runWithChannelAttestation,
 } from './attestedChannelTurn.js';
 export type { AttestedChannelTurn } from './attestedChannelTurn.js';
 export type { UploadTurnFacts } from './turnContext.js';
@@ -1179,7 +1173,6 @@ export {
   linkKeyColumnName,
   normalizeLinkValue,
   resolveDatasetLinkKeySecret,
-  setDatasetVaultKeyFallback,
   LINK_KEY_COLUMN_PREFIX,
   LINK_KEY_LENGTH,
   LINK_KEY_SECRET_ENV,
@@ -1341,7 +1334,8 @@ export * from './discretion/port.js';
 export * from './discretion/turnLabels.js';
 export * from './discretion/turnSetup.js';
 export * from './discretion/teamKnowledge.js';
-export * from './discretion/seededTurn.js';
+// #2716 / ADR 0442 — the reader only; the seeder is a boot handle (`installSeededDiscretion`).
+export { seededDiscretionFor, type SeededTurnDiscretion } from './discretion/seededTurn.js';
 // ADR 0442 — the readers only. `installWorkflowStepTurns` and the writers the
 // orchestrator calls (`claimWorkflowStepTurn`, `exportWorkflowStepLabels`) stay
 // out of the index.
@@ -1355,7 +1349,8 @@ export {
 export * from './discretion/fieldRights.js';
 export * from './privacyAudience.js';
 // Spec 2042 §5.4 (#2047) — consultation instead of delegation.
-export * from './routing/routedSender.js';
+// #2716 / ADR 0442 — the reader only; the opener is a boot handle (`installRoutedSenders`).
+export { currentRoutedSender, type RoutedSender } from './routing/routedSender.js';
 // ADR 0424 — people present, named in the routing form.
 export { participantRoutingPrincipal, type RoutedTurnSender } from './turnReaders.js';
 // ADR 0424 §8–§10 — whom a tool call is for, and the one check of a scoped tool.
@@ -1369,10 +1364,6 @@ export {
   markScopedResult,
   parseStoredOriginator,
   currentWebSessionAccount,
-  runAsWebSessionAccount,
-  runGeneratorAsWebSessionAccount,
-  runWithCallAudience,
-  setToolAccessAuthority,
   statedRunAudience,
   type ScopeDecision,
   type ToolAccessAuthority,
@@ -1425,8 +1416,6 @@ export {
   noteUploadNameHandedOut,
   UPLOADS_WITHHELD_INSTRUCTION,
   UPLOADS_WITHHELD_TOOL_ANSWER,
-  runCallWithUploadIngest,
-  runTurnWithUploadIngest,
   uploadIngestDecider,
   uploadIngestDeciderOf,
   uploadIngestDeciderOrClosed,

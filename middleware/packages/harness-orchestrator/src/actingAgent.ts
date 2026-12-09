@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import { consumerHandles } from './bootHandles.js';
+
 import {
   currentAgentTurnKey,
   outsideAgentTurn,
@@ -33,25 +35,37 @@ interface ActingScope {
 
 const storage = new AsyncLocalStorage<ActingScope>();
 
-export const actingAgent = {
-  /**
-   * Runs `fn` as acting for the agent whose grant check is `grants`, for
-   * `identity` (#2507), until it settles.
-   */
-  async run<T>(grants: AgentTurnGrants, fn: () => Promise<T>, identity?: AgentTurnIdentity): Promise<T> {
-    const scope: ActingScope = {
-      grants,
-      identity: identity !== undefined ? freezeAgentTurnIdentity(identity) : undefined,
-      enteredIn: currentAgentTurnKey(),
-      active: true,
-    };
-    try {
-      return await storage.run(scope, fn);
-    } finally {
-      scope.active = false;
-    }
+/** Runs `fn` as acting for the agent whose grant check is `grants`, for
+ *  `identity` (#2507), until it settles. */
+export interface ActingAgentRunner {
+  run<T>(grants: AgentTurnGrants, fn: () => Promise<T>, identity?: AgentTurnIdentity): Promise<T>;
+}
+
+/**
+ * #2716 / ADR 0442 — the one way to state an acting agent. Slots: the fast
+ * lane (`fastPath`) and the kernel's `ctx.tools.invoke` gate (`toolInvoke`)
+ * take theirs when their modules load; `kernel` is the kernel's boot slot. A
+ * second take throws. Not in the package index.
+ */
+export const installActingAgent = consumerHandles<'fastPath' | 'kernel' | 'toolInvoke', ActingAgentRunner>(
+  'acting agent',
+  ['fastPath', 'kernel', 'toolInvoke'],
+  {
+    async run<T>(grants: AgentTurnGrants, fn: () => Promise<T>, identity?: AgentTurnIdentity): Promise<T> {
+      const scope: ActingScope = {
+        grants,
+        identity: identity !== undefined ? freezeAgentTurnIdentity(identity) : undefined,
+        enteredIn: currentAgentTurnKey(),
+        active: true,
+      };
+      try {
+        return await storage.run(scope, fn);
+      } finally {
+        scope.active = false;
+      }
+    },
   },
-};
+);
 
 /**
  * #2507 / ADR-0409 — runs `fn` for no agent: outside every agent turn and

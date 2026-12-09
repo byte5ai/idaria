@@ -8,7 +8,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { openAgentTurn, turnContext } from '@idaria/orchestrator';
+import { turnContext } from '@idaria/orchestrator';
 
 import {
   isInsideWindow,
@@ -44,6 +44,7 @@ import {
   addedDirectMessageChannels,
   updateConfirmationReasons,
 } from '../src/plugins/archetypeUpdateConfirmation.js';
+import { openAgentTurn } from './_helpers/kernelBootHandles.js';
 
 const BERLIN_WEEKDAYS = { timezone: 'Europe/Berlin', weekdays: [1, 2, 3, 4, 5] as const, from: '09:00', until: '17:00' };
 const window = { ...BERLIN_WEEKDAYS, weekdays: [...BERLIN_WEEKDAYS.weekdays] } as never;

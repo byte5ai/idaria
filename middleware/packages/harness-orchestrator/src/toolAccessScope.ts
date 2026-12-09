@@ -23,6 +23,7 @@ import type { AccessScopeHolding, AccessScopeRefusalReason, NativeToolHandler } 
 import type { CallAudience, ReaderIdentity, RunOriginator, UnattendedRunKind } from './callAudience.js';
 import { currentAgentTurnAccess, turnContext } from './turnContext.js';
 import { runGeneratorInStore } from './generatorInStore.js';
+import { consumerHandles, oneTimeHandle } from './bootHandles.js';
 import { accessScopeLabelCapability, type LabelSet } from './discretion/labels.js';
 import { addTurnLabels } from './discretion/turnLabels.js';
 import type { AccessScopeAllowance } from './discretion/flowRule.js';
@@ -64,16 +65,21 @@ export interface ToolAccessAuthority {
 }
 
 /**
- * Held in this module only, not under a global key. The setter is exported
- * for the kernel; a plugin runs in the same process (ADR-0411), so this keeps
- * honest code off it rather than fencing hostile code out.
+ * Held in this module only, not under a global key. #2716 / ADR 0442 — its
+ * setter is a boot handle the kernel takes once ({@link installToolAccessAuthority}).
  */
 let authorityHolder: ToolAccessAuthority | undefined;
 
-/** Kernel-only: install (or, with `undefined`, remove) the authority. */
-export function setToolAccessAuthority(authority: ToolAccessAuthority | undefined): void {
-  authorityHolder = authority;
-}
+/** Installs (or, with `undefined`, removes) the authority. */
+export type ToolAccessAuthoritySetter = (authority: ToolAccessAuthority | undefined) => void;
+
+/** #2716 / ADR 0442 — the authority's setter, for the kernel's boot only. Not in the package index. */
+export const installToolAccessAuthority = oneTimeHandle<ToolAccessAuthoritySetter>(
+  'tool access authority',
+  (authority) => {
+    authorityHolder = authority;
+  },
+);
 
 function installedAuthority(): ToolAccessAuthority | undefined {
   return authorityHolder;
@@ -84,13 +90,36 @@ function installedAuthority(): ToolAccessAuthority | undefined {
 const runAudiences = new AsyncLocalStorage<CallAudience>();
 
 /**
- * Kernel entry points only (routine runner, trigger executor, Conductor,
- * public API channel): run `fn` as work for `audience`. An agent turn opened
- * inside takes it over as its own record.
+ * Runs `fn` as work for `audience`. An agent turn opened inside takes it over
+ * as its own record.
  */
-export function runWithCallAudience<T>(audience: CallAudience, fn: () => T): T {
-  return runAudiences.run(audience, fn);
-}
+export type CallAudienceRunner = <T>(audience: CallAudience, fn: () => T) => T;
+
+/** The holders of the audience opener: the kernel's entry points, the verifier's judge, and the kernel's boot slot. */
+const CALL_AUDIENCE_SLOTS = [
+  'conductor',
+  'consultation',
+  'kernel',
+  'publicMcp',
+  'routines',
+  'triggerTools',
+  'triggers',
+  'verifier',
+] as const;
+export type CallAudienceSlot = (typeof CALL_AUDIENCE_SLOTS)[number];
+
+/**
+ * #2716 / ADR 0442 — the opener of a stated run audience. Each holder takes
+ * its slot when its module loads: the kernel's entry points (Conductor,
+ * consultation broker, public MCP endpoint, routine runner, trigger executor
+ * and trigger tools) and the verifier's judge. `kernel` is the kernel's boot
+ * slot, closed at boot. Not in the package index.
+ */
+export const installCallAudiences = consumerHandles<CallAudienceSlot, CallAudienceRunner>(
+  'call audience',
+  CALL_AUDIENCE_SLOTS,
+  (audience, fn) => runAudiences.run(audience, fn),
+);
 
 /** The audience a run entry point stated around the current call, if any. */
 export function statedRunAudience(): CallAudience | undefined {
@@ -117,20 +146,28 @@ export interface WebSessionAccount {
 
 const webSessionAccounts = new AsyncLocalStorage<WebSessionAccount | null>();
 
-/** Kernel only (the web chat routes): run `fn` for the session's account. A
- *  session that names none states none, so nothing from an enclosing scope
- *  carries over. */
-export function runAsWebSessionAccount<T>(account: WebSessionAccount | undefined, fn: () => T): T {
-  return webSessionAccounts.run(account ?? null, fn);
+/** Runs work for a web session's account. A session that names none states
+ *  none, so nothing from an enclosing scope carries over. */
+export interface WebSessionAccountRunners {
+  run<T>(account: WebSessionAccount | undefined, fn: () => T): T;
+  /** {@link WebSessionAccountRunners.run} for a stream, every step. */
+  runGenerator<T>(account: WebSessionAccount | undefined, make: () => AsyncIterable<T>): AsyncGenerator<T>;
 }
 
-/** Kernel only: {@link runAsWebSessionAccount} for a stream, every step. */
-export function runGeneratorAsWebSessionAccount<T>(
-  account: WebSessionAccount | undefined,
-  make: () => AsyncIterable<T>,
-): AsyncGenerator<T> {
-  return runGeneratorInStore<WebSessionAccount | null, T>(webSessionAccounts, account ?? null, make);
-}
+/**
+ * #2716 / ADR 0442 — the web chat routes' opener (`chatRoutes`, taken when
+ * that module loads); `kernel` is the kernel's boot slot. Not in the package
+ * index.
+ */
+export const installWebSessionAccounts = consumerHandles<'chatRoutes' | 'kernel', WebSessionAccountRunners>(
+  'web session account',
+  ['chatRoutes', 'kernel'],
+  {
+    run: (account, fn) => webSessionAccounts.run(account ?? null, fn),
+    runGenerator: <T>(account: WebSessionAccount | undefined, make: () => AsyncIterable<T>) =>
+      runGeneratorInStore<WebSessionAccount | null, T>(webSessionAccounts, account ?? null, make),
+  },
+);
 
 /** Kernel only: the web session's account stated around the current call. */
 export function currentWebSessionAccount(): WebSessionAccount | undefined {

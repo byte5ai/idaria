@@ -10,11 +10,9 @@ import { describe, it } from 'node:test';
 
 import { InMemoryMemoryStore } from '@idaria/memory';
 import {
-  actingAgent,
   kernelTurnIdentity,
   kernelTurnRecord,
   runForNoAgent,
-  openAgentTurn,
   outsideAgentTurn,
   scopeWithIdentity,
   turnContext,
@@ -29,6 +27,7 @@ import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
 
 import { GRANTS_EVERYTHING } from './_helpers/kernelAgentTurn.js';
+import { actingAgent, openAgentTurn } from './_helpers/kernelBootHandles.js';
 
 type CtxOpts = Parameters<typeof createPluginContext>[0];
 

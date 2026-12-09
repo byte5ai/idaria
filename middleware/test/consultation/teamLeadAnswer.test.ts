@@ -24,7 +24,6 @@ import {
 } from '../../packages/harness-orchestrator/src/consultation/consultTool.js';
 import {
   AnswerRecordGate,
-  runWithAnswerRecordGate,
 } from '../../packages/harness-orchestrator/src/identityGuard/answerRecordGate.js';
 import {
   IdentityGuard,
@@ -38,6 +37,7 @@ import { MemberBaselineGrantStore } from '../../packages/harness-orchestrator/sr
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import { drain, scriptedModel, text, toolCalls } from '../_helpers/replayTurnFixture.js';
+import { runWithAnswerRecordGate } from '../_helpers/kernelBootHandlesSrc.js';
 
 const lead: AgentSpeaker = { kind: 'agent', agentId: 'm', slug: 'management', displayName: 'Management' };
 const directory = [

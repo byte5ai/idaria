@@ -7,13 +7,10 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import {
-  actingAgent,
   currentGraphNodeViewer,
   currentProcessBoundary,
   currentTurnIsShielded,
   kernelGraphReadView,
-  openAgentTurn,
-  publishAgentTurnGraphRead,
   runForNoAgent,
   turnContext,
   type AgentTurnGrants,
@@ -24,6 +21,7 @@ import {
 import { isCurrentTurnUnprotected } from '@idaria/orchestrator/dist/turnProtection.js';
 
 import { boundTurnSearch } from '../src/platform/boundedGraphServices.js';
+import { actingAgent, openAgentTurn, publishAgentTurnGraphRead } from './_helpers/kernelBootHandles.js';
 
 const grants = (): AgentTurnGrants => ({ isToolGranted: () => true, holdsPlugin: () => true });
 

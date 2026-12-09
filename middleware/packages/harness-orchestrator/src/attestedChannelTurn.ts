@@ -13,12 +13,14 @@
  * `uploadTurnFactsOf` records upload facts only when the turn's input matches
  * the attestation; without one there are none and `turnUploads@1` reads
  * nothing. The store is module-private: only the kernel's copy of this
- * module attests or reads an attestation.
+ * module attests or reads an attestation, and only through the boot handle.
  */
 
 import type { ChatTurnInput } from '@idaria/channel-sdk';
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+
+import { consumerHandles } from './bootHandles.js';
 
 export interface AttestedChannelTurn {
   readonly sessionScope: string;
@@ -66,13 +68,14 @@ export function matchesAttestedChannelTurn(
   );
 }
 
-/** Runs `fn` with `attestation` (`null` clears an inherited one). Kernel code only. */
-export function runWithChannelAttestation<T>(attestation: AttestedChannelTurn | null, fn: () => T): T {
-  return attested.run(attestation, fn);
+/** Runs work with an attestation (`null` clears an inherited one). */
+export interface ChannelAttestationRunners {
+  run<T>(attestation: AttestedChannelTurn | null, fn: () => T): T;
+  /** {@link ChannelAttestationRunners.run} around every advance of a generator. */
+  runGenerator<T>(attestation: AttestedChannelTurn | null, make: () => AsyncGenerator<T>): AsyncGenerator<T>;
 }
 
-/** {@link runWithChannelAttestation} around every advance of a generator. */
-export async function* runGeneratorWithChannelAttestation<T>(
+async function* runGeneratorAttested<T>(
   attestation: AttestedChannelTurn | null,
   make: () => AsyncGenerator<T>,
 ): AsyncGenerator<T> {
@@ -91,3 +94,17 @@ export async function* runGeneratorWithChannelAttestation<T>(
     if (!done) await attested.run(attestation, () => inner.return(undefined));
   }
 }
+
+/**
+ * #2716 / ADR 0442 — the attester. Slots: the channel dispatcher
+ * (`dispatcher`) and the `chatAgent@1` facade's origin guard (`originGuard`)
+ * take theirs when their modules load; `kernel` is the kernel's boot slot,
+ * closed at boot. A second take throws. Not in the package index.
+ */
+export const installChannelAttestation = consumerHandles<
+  'dispatcher' | 'kernel' | 'originGuard',
+  ChannelAttestationRunners
+>('channel attestation', ['dispatcher', 'kernel', 'originGuard'], {
+  run: (attestation, fn) => attested.run(attestation, fn),
+  runGenerator: runGeneratorAttested,
+});

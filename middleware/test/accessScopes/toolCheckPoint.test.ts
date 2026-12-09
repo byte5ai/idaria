@@ -12,14 +12,13 @@ import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nati
 import {
   ACCESS_SCOPE_TOOL_REFUSAL,
   carriedScopedData,
-  runWithCallAudience,
-  setToolAccessAuthority,
   type ToolAccessAuthority,
   type UnattendedUse,
 } from '../../packages/harness-orchestrator/src/toolAccessScope.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
 import { createDiscretionTurnState } from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
 import type { CallAudience } from '../../packages/harness-orchestrator/src/callAudience.js';
+import { runWithCallAudience, setToolAccessAuthority } from '../_helpers/kernelBootHandlesSrc.js';
 
 const PLUGIN = '@acme/hr';
 const spec = { name: 'hr_absences', description: 'd', input_schema: { type: 'object' as const, properties: {} } };

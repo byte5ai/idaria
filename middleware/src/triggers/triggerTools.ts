@@ -12,7 +12,6 @@
 import {
   currentOriginatorCandidate,
   outsideAgentTurn,
-  runWithCallAudience,
   scopeEgressFor,
   type AccessScopeAllowance,
 } from '@idaria/orchestrator';
@@ -26,6 +25,11 @@ import type { TriggerEnvelope } from './triggerPolicy.js';
 import type { CreateTriggerResult, TriggerService } from './triggerService.js';
 import { conversationContextId } from './triggerService.js';
 import type { Trigger, TriggerDiscretion, TriggerKind } from './types.js';
+
+import { installCallAudiences } from '@idaria/orchestrator/dist/toolAccessScope.js';
+
+/** #2716 / ADR 0442 — this module's slot of the call-audience opener, taken when it loads. */
+const runWithCallAudience = installCallAudiences('triggerTools');
 
 export const TRIGGER_TOOL_NAMES = ['on_event', 'wake_at', 'wake_every', 'list_triggers', 'cancel_trigger'] as const;
 export type TriggerToolName = (typeof TRIGGER_TOOL_NAMES)[number];

@@ -458,15 +458,20 @@ import { kernelGraphReadView } from './kernelTurnIdentity.js';
 import { uploadTurnFieldOf } from './uploadTurnFacts.js';
 import { MEMORY_TOOL_NAME } from './registry/subAgentMemoryTool.js';
 import {
-  openAgentTurn,
-  publishAgentTurnAccess,
-  publishAgentTurnGraphRead,
+  installAgentTurns,
   runGeneratorInAgentTurn,
   turnClock,
   turnContext,
   type TurnContextValue,
   type GraphReadScope,
 } from './turnContext.js';
+
+/** #2716 / ADR 0442 — the orchestrator's slot of the agent-turn writers, taken when this module loads. */
+const {
+  open: openAgentTurn,
+  publishAccess: publishAgentTurnAccess,
+  publishGraphRead: publishAgentTurnGraphRead,
+} = installAgentTurns('orchestrator');
 import { outsideConductorAction, outsideConductorActionGenerator } from './conductorActionScope.js';
 import { isUnattendedWork } from './unattendedWork.js';
 import { logConductorOnlyRefusal } from './conductorOnlyGate.js';

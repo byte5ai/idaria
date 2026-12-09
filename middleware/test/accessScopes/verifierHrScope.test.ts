@@ -19,7 +19,6 @@ import { approved, blocked } from '../_helpers/verifierVerdictFixtures.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import {
   ACCESS_SCOPE_TOOL_REFUSAL,
-  setToolAccessAuthority,
   type ToolAccessAuthority,
 } from '../../packages/harness-orchestrator/src/toolAccessScope.js';
 import { createDiscretionTurnState } from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
@@ -34,6 +33,7 @@ import {
   scopedHrReader,
   type VerificationContext,
 } from '../../packages/harness-orchestrator/src/verifierScope.js';
+import { runWithCallAudience, setToolAccessAuthority } from '../_helpers/kernelBootHandlesSrc.js';
 
 const HR_PLUGIN = '@idaria/agent-odoo-hr';
 const LEAVES = [
@@ -169,7 +169,7 @@ describe('ADR 0424 — the kernel reads HR records for the verifier through the 
     setToolAccessAuthority(authority(true));
     const calls: unknown[] = [];
     const ctx = context();
-    const rows = await runInVerificationContext(ctx, () => scopedHrReader(registryWithHrTool(calls)).execute(leaveQuery));
+    const rows = await runInVerificationContext(runWithCallAudience, ctx, () => scopedHrReader(registryWithHrTool(calls)).execute(leaveQuery));
     assert.deepEqual(rows, LEAVES);
     assert.deepEqual(calls, [{ model: 'hr.leave', method: 'search_read', positional_args: [[]], kwargs: { fields: ['number_of_days'] } }]);
     assert.deepEqual(accessScopeLabels(labelsOf(ctx)).labels, [{ kind: 'access_scope', plugin: HR_PLUGIN, scope: 'hr.records' }]);
@@ -178,7 +178,7 @@ describe('ADR 0424 — the kernel reads HR records for the verifier through the 
   it('runs the read in the checked pass\'s turn (id, agent, clock)', async () => {
     setToolAccessAuthority(authority(true));
     seenTurn.length = 0;
-    await runInVerificationContext(context(), () => scopedHrReader(registryWithHrTool([])).execute(leaveQuery));
+    await runInVerificationContext(runWithCallAudience, context(), () => scopedHrReader(registryWithHrTool([])).execute(leaveQuery));
     assert.deepEqual(seenTurn, ['turn-1']);
   });
 
@@ -196,7 +196,7 @@ describe('ADR 0424 — the kernel reads HR records for the verifier through the 
         handler: async () => JSON.stringify(LEAVES),
       } as never);
       await assert.rejects(
-        runInVerificationContext(context(), () => scopedHrReader(registry).execute(leaveQuery)),
+        runInVerificationContext(runWithCallAudience, context(), () => scopedHrReader(registry).execute(leaveQuery)),
         (err: unknown) => err instanceof ScopedReadUnavailableError && err.reason === 'no_tool',
         JSON.stringify(registration),
       );
@@ -208,7 +208,7 @@ describe('ADR 0424 — the kernel reads HR records for the verifier through the 
     const calls: unknown[] = [];
     const ctx = context();
     await assert.rejects(
-      runInVerificationContext(ctx, () => scopedHrReader(registryWithHrTool(calls)).execute(leaveQuery)),
+      runInVerificationContext(runWithCallAudience, ctx, () => scopedHrReader(registryWithHrTool(calls)).execute(leaveQuery)),
       (err: unknown) => err instanceof ScopedReadUnavailableError && err.reason === 'refused',
     );
     assert.deepEqual(calls, []);
@@ -225,7 +225,7 @@ describe('ADR 0424 — the kernel reads HR records for the verifier through the 
   it('reads nothing without the HR plugin tool', async () => {
     setToolAccessAuthority(authority(true));
     await assert.rejects(
-      runInVerificationContext(context(), () => scopedHrReader(new NativeToolRegistry()).execute(leaveQuery)),
+      runInVerificationContext(runWithCallAudience, context(), () => scopedHrReader(new NativeToolRegistry()).execute(leaveQuery)),
       (err: unknown) => err instanceof ScopedReadUnavailableError && err.reason === 'no_tool',
     );
   });
@@ -241,7 +241,7 @@ describe('ADR 0424 — the kernel reads HR records for the verifier through the 
         handler: async () => out,
       } as never);
       await assert.rejects(
-        runInVerificationContext(context(), () => scopedHrReader(registry).execute(leaveQuery)),
+        runInVerificationContext(runWithCallAudience, context(), () => scopedHrReader(registry).execute(leaveQuery)),
         ScopedReadUnavailableError,
       );
     }

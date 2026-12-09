@@ -193,7 +193,6 @@ import {
   ManagementRouter,
   BASE_MODULE_TOOL_NAMES,
   emitterOf,
-  setToolAccessAuthority,
   speakerFor,
   speakerOf,
 } from '@idaria/orchestrator';
@@ -205,7 +204,6 @@ import type {
 import {
   HUMAN_NAMES_SERVICE,
   RUN_TRACE_STATS_SERVICE,
-  setDatasetVaultKeyFallback,
   TURN_IDENTITY_DIRECTORY_SERVICE,
 } from '@idaria/orchestrator';
 import type { HumanNamesProvider } from '@idaria/orchestrator';
@@ -610,11 +608,15 @@ import {
 import { onUncoveredModelCall, setModelGatewayMode } from '@idaria/usage-telemetry';
 import { decideCliProfile } from '@idaria/orchestrator';
 import {
+  closeKernelSlots,
   installArchetypeRegistry,
   installCliProfile,
   installConsultationRuns,
+  installDatasetVaultKeyFallback,
   installEngineTurns,
   installRouterLookups,
+  installSharedMcpInputReplayer,
+  installToolAccessAuthority,
 } from './platform/bootHandles.js';
 import type { ConductorDiscussionAdmin } from './conductor/discussionAdmin.js';
 import {
@@ -747,7 +749,6 @@ import {
 // W2-1 (#544) — MRTR mid-call user input: the process-shared park store and the
 // replayer registration. See `mcp/pendingMcpInput.ts` for why these are shared.
 import {
-  setSharedMcpInputReplayer,
   sharedPendingMcpInputStore,
 } from '@idaria/orchestrator';
 import {
@@ -912,6 +913,13 @@ const routerLookups = installRouterLookups();
 // and of consultation runs (for the consultation broker).
 const engineTurns = installEngineTurns();
 const consultationRuns = installConsultationRuns();
+// #2716 / ADR 0442 rule 14 — the setters of the tool access authority, the
+// MCP input replayer and the dataset key fallback, and the kernel slots of the
+// writers whose kernel modules take their own slots when they load.
+const setToolAccessAuthority = installToolAccessAuthority();
+const setSharedMcpInputReplayer = installSharedMcpInputReplayer();
+const setDatasetVaultKeyFallback = installDatasetVaultKeyFallback();
+closeKernelSlots();
 
 const WEB_UI_LOCALES = ['en', 'de'] as const;
 /** How often the model gateway re-reads the kill switches (spec 2042 §5.10). */
