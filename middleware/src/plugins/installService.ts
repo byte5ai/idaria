@@ -259,6 +259,37 @@ export class InstallService {
    * `archetype`, ignored for every other kind.
    */
   create(pluginId: string, opts: { readonly confirmedArchetype?: boolean } = {}): InstallJob {
+    const entry = this.assertInstallable(pluginId, opts);
+    const setupSchema = extractSetupSchema(entry);
+
+    const now = new Date().toISOString();
+    const job: InstallJob = {
+      id: randomUUID(),
+      plugin_id: pluginId,
+      plugin_version: entry.plugin.version,
+      state: 'awaiting_config',
+      current_step: 'Warte auf Konfiguration',
+      step_code: 'awaiting_config',
+      error: null,
+      setup_schema: setupSchema,
+      activation_state: null,
+      created_at: now,
+      updated_at: now,
+    };
+    this.jobs.set(job.id, job);
+    return job;
+  }
+
+  /**
+   * Every gate `create` applies, without creating a job. #2650 (ADR 0441):
+   * the install route runs these first, then asks about kept data, so the
+   * kept-data question never comes before a refusal the operator could not
+   * get past anyway. Throws `InstallError`; returns the catalog entry.
+   */
+  assertInstallable(
+    pluginId: string,
+    opts: { readonly confirmedArchetype?: boolean } = {},
+  ): PluginCatalogEntry {
     const entry = this.deps.catalog.get(pluginId);
     if (!entry) {
       throw new InstallError(
@@ -410,25 +441,7 @@ export class InstallService {
         chain,
       );
     }
-
-    const setupSchema = extractSetupSchema(entry);
-
-    const now = new Date().toISOString();
-    const job: InstallJob = {
-      id: randomUUID(),
-      plugin_id: pluginId,
-      plugin_version: entry.plugin.version,
-      state: 'awaiting_config',
-      current_step: 'Warte auf Konfiguration',
-      step_code: 'awaiting_config',
-      error: null,
-      setup_schema: setupSchema,
-      activation_state: null,
-      created_at: now,
-      updated_at: now,
-    };
-    this.jobs.set(job.id, job);
-    return job;
+    return entry;
   }
 
   // -------------------------------------------------------------------------

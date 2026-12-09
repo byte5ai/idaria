@@ -1575,6 +1575,17 @@ dem Runtime-Router (`/api/v1/admin/runtime`, Session nötig, `routes/pluginData.
   eines installierten Plugins; gebündelte Rampen-Plugins werden nie gefragt. Das Install-Job-
   `activation_state.missing` markiert einen fehlenden SQL-Grant über Restdaten mit
   `existing_data: true`.
+- **Reinstall über behaltene Memory-, Kernel- und Dateidaten (ADR 0441, #2650):** `POST
+  /api/v1/install/plugins/:id` prüft nach den übrigen Install-Gates (`assertInstallable`) und vor
+  dem Job, was eine frühere Installation hinterließ (`PluginDataService.keptData`,
+  `platform/pluginKeptData.ts`): Memory-Bäume (nur Existenz), Zeilen der eigenen Kernel-Tabellen
+  (exakt unter kurzem Timeout, sonst Schätzung, die immer als Daten zählt) und Objektdateien
+  dahinter (Anzahl, sonst `null`), alles unter 10 s Budget. Configure prüft vor dem Registrieren
+  erneut und bricht einen Job ohne Übernahme ab (409). Vorhanden → 409 `install.kept_data` mit `details.kept_data` (Pfade,
+  Namen, Zahlen), außer `adopt_kept_data: true`; die Audit-Zeile `plugin.install` trägt dann
+  `after.adopted_kept_data`. Unlesbar oder zu langsam → 503 `install.kept_data_unreadable`. Der
+  Profil-Apply überspringt so ein Plugin (`skipped[].reason: 'kept_data'`). SQL-Relationen und
+  Archetyp bleiben bei der SQL-Grant-Frage (D4).
 - **Manifest:** `lifecycle.uninstall_policy` ist veraltet, wird akzeptiert, nie ausgewertet, eine
   Warnung pro Plugin (`manifestLoader.ts`).
 

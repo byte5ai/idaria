@@ -163,10 +163,12 @@ export async function readPluginMemory(
   }
 }
 
-async function readKernelTables(
+/** The plugin's owned kernel tables with their row counts (exact or
+ *  estimated per `ctx.exactCounts`); also the kept-data check (ADR 0441). */
+export async function readKernelTables(
   client: PoolClient,
   pluginId: string,
-  ctx: InventoryContext,
+  ctx: Pick<InventoryContext, 'exactCounts' | 'statementTimeoutMs'>,
 ): Promise<KernelTableInventory[]> {
   const owned = [...(PLUGIN_OWNED_KERNEL_RELATIONS[pluginId] ?? [])].sort();
   if (owned.length === 0) return [];

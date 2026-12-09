@@ -57,6 +57,7 @@ const service: PluginDataService = {
     if (state.purgeError) return Promise.reject(state.purgeError);
     return Promise.resolve({ plugin_id: req.pluginId } as PurgeResult);
   },
+  keptData: () => Promise.resolve({ memory_trees: [], kernel_tables: [], object_files: 0 }),
 };
 
 before(async () => {
