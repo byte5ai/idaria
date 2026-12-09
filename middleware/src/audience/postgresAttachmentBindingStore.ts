@@ -127,7 +127,12 @@ export class InMemoryAttachmentBindingStore implements AttachmentBindingStore {
 
   bindIfAbsent(storageKey: string, binding: AttachmentScopeBinding): Promise<void> {
     if (!this.#bindings.has(storageKey)) {
-      this.#bindings.set(storageKey, { scopeKind: binding.scopeKind, scopeRef: binding.scopeRef });
+      this.#bindings.set(storageKey, {
+        scopeKind: binding.scopeKind,
+        scopeRef: binding.scopeRef,
+        // ADR-0433 — the mark is written with the binding, as in Postgres.
+        ...(binding.withheldFromModels === true ? { withheldFromModels: true as const } : {}),
+      });
     }
     return Promise.resolve();
   }

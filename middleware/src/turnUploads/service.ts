@@ -65,6 +65,8 @@ export interface TurnUploadsDeps {
   readonly declarationOf: (pluginId: string) => TurnUploadsDeclaration | null;
   /** The reach of the current call for `pluginId`, from the kernel's turn record; `undefined` = none. */
   readonly reachFor: (pluginId: string) => UploadTurnReach | undefined;
+  /** ADR-0433 — what the current turn recorded for `upload_ingest`; `undefined` outside a turn. */
+  readonly turnUploadIngest: () => 'on' | 'off' | undefined;
   /** The id of the LIVE agent with this slug (the kernel's registry), `undefined` = none. */
   readonly agentIdOf: (agentSlug: string) => string | undefined;
   readonly settings: () => Promise<TurnUploadSettings>;
@@ -178,9 +180,15 @@ export function createTurnUploadsService(deps: TurnUploadsDeps, pluginId: string
   /** Declared, in reach and with a store; otherwise the failure to answer. */
   const prepare = ():
     | { ok: true; store: TurnUploadStore; reach: UploadTurnReach & { readonly agentId: string }; declaration: TurnUploadsDeclaration }
-    | { ok: false; reason: 'not_declared' | 'not_found' | 'unavailable' } => {
+    | { ok: false; reason: 'not_declared' | 'not_found' | 'unavailable' | 'model_ingest_on' } => {
     const declaration = deps.declarationOf(pluginId);
     if (declaration === null) return { ok: false, reason: 'not_declared' };
+    // ADR-0433 — the plugin reads only in turns that keep uploads from the
+    // model; decided with the value the turn recorded, before `not_found`.
+    // Fail closed: a turn that recorded no decision does not count as `off`.
+    if (declaration.requires_upload_ingest_off === true && deps.turnUploadIngest() !== 'off') {
+      return { ok: false, reason: 'model_ingest_on' };
+    }
     const reach = deps.reachFor(pluginId);
     if (reach === undefined) return { ok: false, reason: 'not_found' };
     // A turn of an agent the registry no longer serves (deleted) reaches nothing.

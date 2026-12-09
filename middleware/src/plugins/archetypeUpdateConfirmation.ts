@@ -40,7 +40,8 @@
 //
 //   adds_turn_uploads    (ADR-0415) the new version newly declares
 //                        `permissions.turn_uploads`, or widens its media
-//                        types or its size. There is no separate grant
+//                        types or its size, or drops `requires_upload_ingest_off`
+//                        (ADR-0433). There is no separate grant
 //                        (assigning the plugin to an agent is the consent);
 //                        the confirmation is where the operator sees it.
 //

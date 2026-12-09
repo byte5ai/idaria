@@ -9398,8 +9398,12 @@ database means no setting (`on`); a failing read means `off`. With `off`:
   `teams-attachments/` keys straight from the store (output goes to Kroki and the person, not to a
   model), the verifier's correction prompt still naming the block (static prose), the name net for
   tool results, the setting in the channel adapter's agent resolution, template export, the
-  channel-teams copy of the block builder, `requires_upload_ingest_off`/`model_ingest_on` in
-  `turnUploads@1` (after #2649).
+  channel-teams copy of the block builder.
+- **A plugin can require it** (`permissions.turn_uploads.requires_upload_ingest_off: true`,
+  plugin-api 1.138.0): `turnUploads@1` answers `read` and `release` with `model_ingest_on` while the
+  turn recorded `upload_ingest: on` (before `not_found`), and `list` is empty. A malformed value
+  drops the declaration; a version that drops the requirement needs the update confirmation
+  (`adds_turn_uploads`).
 
 ## 10zj. The user purge runs SQL from plugin declarations (ADR-0426, 2026-12-08)
 
