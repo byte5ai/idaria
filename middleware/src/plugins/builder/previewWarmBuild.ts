@@ -80,16 +80,6 @@ export function isBuildStatusReported(err: unknown): boolean {
   return typeof err === 'object' && err !== null && reported.has(err);
 }
 
-const activationFailures = new WeakSet<object>();
-
-/**
- * True when the draft was built and then threw while it started: text of the
- * operator's own code, unlike a failed draft or vault read before that.
- */
-export function isPreviewActivationFailure(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && activationFailures.has(err);
-}
-
 /**
  * A setup value the preview read without a test credential. Matches the
  * preview's own error and the plugin-api classes by `name` (a draft may
@@ -157,7 +147,6 @@ export async function warmPreview(
     return { handle, builtZip };
   } catch (err) {
     if (isBuildStatusReported(err)) throw err;
-    if (builtN !== undefined && typeof err === 'object' && err !== null) activationFailures.add(err);
     reportActivationFailure(deps, draftId, builtN, builtTemplate, err);
     throw markReported(err);
   }

@@ -3,7 +3,9 @@
  * error it caught. Syntactic, per file: it follows a caught error through
  * local variables, through `String(err)`, `err.message`, template strings and
  * helper calls such as `msg(err)`, and through functions of the same file that
- * put a parameter into the answer. It does not follow values across files.
+ * put a parameter into the answer. It does not see a value that crosses files
+ * (the failure object a service returns), an event written to an open stream,
+ * or `writeHead`: those need a test of their own.
  */
 
 import ts from 'typescript';
@@ -22,6 +24,8 @@ const STABLE_FIELDS = new Set(['code', 'name', 'status', 'statusCode']);
 const ROUTE_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'use', 'all']);
 /** Logs the error itself and answers a fixed text. */
 const NEUTRAL_ANSWER = 'answerInternalError';
+const RESPONSE = /^(res|response)$/;
+const SENDS = new Set(['json', 'send', 'end']);
 const MAX_DEPTH = 12;
 
 type Declaration = ts.VariableDeclaration | ts.ParameterDeclaration;
@@ -50,7 +54,11 @@ export function findErrorTextAnswers(fileName: string, source: string): ErrorTex
 
   const valuesOf = (decl: Declaration): ts.Expression[] => {
     const assigned = assignments
-      .filter((a) => ts.isIdentifier(a.left) && resolve(a.left) === decl)
+      .filter((a) => {
+        // `body.message = …` fills `body` as well
+        const target = rootOf(a.left);
+        return target !== undefined && resolve(target) === decl;
+      })
       .map((a) => a.right);
     return decl.initializer ? [decl.initializer, ...assigned] : assigned;
   };
@@ -115,9 +123,10 @@ export function findErrorTextAnswers(fileName: string, source: string): ErrorTex
     const callee = call.expression;
     // its third argument is the error, for the log only
     if (ts.isIdentifier(callee) && callee.text === NEUTRAL_ANSWER) return call.arguments.slice(1, 2);
-    const status = statusInChain(callee);
+    const status = statusInChain(callee) ?? statusSetBefore(call);
     if (status) return mayBe5xx(status) ? call.arguments : [];
-    if (call.arguments.some((arg) => ts.isNumericLiteral(arg) && is5xx(arg.text))) return call.arguments;
+    const getsResponse = call.arguments.some((arg) => ts.isIdentifier(arg) && RESPONSE.test(arg.text));
+    if (getsResponse && call.arguments.some((arg) => ts.isNumericLiteral(arg) && is5xx(arg.text))) return call.arguments;
     const passed = ts.isIdentifier(callee) ? call.arguments[statusIndex.get(callee.text) ?? -1] : undefined;
     if (passed && !mayBe5xx(passed)) return [];
     const sink = ts.isIdentifier(callee) ? sinks.get(callee.text) : undefined;
@@ -156,7 +165,9 @@ function isCheck(kind: ts.SyntaxKind): boolean {
     kind === ts.SyntaxKind.InstanceOfKeyword ||
     kind === ts.SyntaxKind.InKeyword ||
     kind === ts.SyntaxKind.EqualsEqualsEqualsToken ||
-    kind === ts.SyntaxKind.ExclamationEqualsEqualsToken
+    kind === ts.SyntaxKind.ExclamationEqualsEqualsToken ||
+    kind === ts.SyntaxKind.EqualsEqualsToken ||
+    kind === ts.SyntaxKind.ExclamationEqualsToken
   );
 }
 
@@ -186,6 +197,31 @@ function statusInChain(callee: ts.Expression): ts.Expression | undefined {
       return undefined;
     }
   }
+}
+
+/** `body` of `body.details.message`, or the identifier itself. */
+function rootOf(target: ts.Expression): ts.Identifier | undefined {
+  let node = target;
+  while (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) node = node.expression;
+  return ts.isIdentifier(node) ? node : undefined;
+}
+
+/** `S` of a `res.status(S);` or `res.statusCode = S;` earlier in the block of `res.json(…);`. */
+function statusSetBefore(call: ts.CallExpression): ts.Expression | undefined {
+  const callee = call.expression;
+  if (!ts.isPropertyAccessExpression(callee) || !SENDS.has(callee.name.text)) return undefined;
+  if (!ts.isIdentifier(callee.expression) || !RESPONSE.test(callee.expression.text)) return undefined;
+  const statement = call.parent;
+  if (!ts.isExpressionStatement(statement) || !ts.isBlock(statement.parent)) return undefined;
+  const before = statement.parent.statements.slice(0, statement.parent.statements.indexOf(statement)).reverse();
+  for (const { expression } of before.filter(ts.isExpressionStatement)) {
+    if (ts.isCallExpression(expression)) {
+      const status = expression.expression.getText() === `${callee.expression.text}.status` ? expression.arguments[0] : undefined;
+      if (status) return status;
+    }
+    if (ts.isBinaryExpression(expression) && expression.left.getText() === `${callee.expression.text}.statusCode`) return expression.right;
+  }
+  return undefined;
 }
 
 function functionName(fn: ts.SignatureDeclaration): string | undefined {

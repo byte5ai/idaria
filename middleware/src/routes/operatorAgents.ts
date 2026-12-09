@@ -174,7 +174,7 @@ import {
 } from '../services/agentIdentityPrompt.js';
 import { personaBaseline } from '../plugins/personaDelta.js';
 import { withBroadReachLock } from '../agents/broadReachLock.js';
-import { answerInternalError, failedText } from './internalErrorAnswer.js';
+import { answerInternalError, describeInternalError, failedText } from './internalErrorAnswer.js';
 
 /**
  * Phase B — minimal projection of a plugin's catalog entry surfaced to the
@@ -5475,7 +5475,17 @@ export function createOperatorAgentsRouter(
       } catch (err) {
         // The connector (>= 0.13.2) lists the app and could not delete it:
         // nothing was removed, so the record stays.
-        if (!isRemovalUnconfirmed(err)) throw err;
+        if (!isRemovalUnconfirmed(err)) {
+          // the connector's answer, e.g. a missing Graph permission
+          console.error(`[operator-agents] teams_uninstall_failed: ${describeInternalError(err)}`);
+          res.status(502).json({
+            error: 'teams_uninstall_failed',
+            message: err instanceof Error ? err.message : String(err),
+            agent: agent.slug,
+            team_id: installedTeamId,
+          });
+          return;
+        }
         res.status(409).json({
           error: 'team_install_not_confirmed',
           message: `Teams still lists the app of agent '${agent.slug}' in '${installedTeamId}' but did not remove it. The record is kept, try again in a few minutes.`,

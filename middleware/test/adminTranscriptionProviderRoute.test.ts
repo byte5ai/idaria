@@ -10,6 +10,7 @@ import {
 import type { TranscriptionService } from '@idaria/plugin-api';
 import type { InstalledRegistry } from '../src/plugins/installedRegistry.js';
 import { transcriptionProviderState } from '../src/routes/adminTranscriptionProvider.js';
+import { CHANGE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
 
 /**
  * `/api/v1/admin/transcription-provider` — the live `transcription@1`
@@ -81,6 +82,16 @@ describe('POST /switch', () => {
     assert.equal(harness.registry.get(OPENAI_STT)?.status, 'inactive');
     assert.equal(harness.registry.get(OTHER_STT)?.status, 'active');
     assert.equal(harness.state.publishedBy, OTHER_STT);
+  });
+
+  it('a failed registry write answers without its cause (#2735)', async () => {
+    harness = await makeHarness([
+      { id: OPENAI_STT, status: 'active' },
+      { id: OTHER_STT, status: 'inactive' },
+    ]);
+    harness.registry.register = () => Promise.reject(new Error('cause-marker'));
+    const { status, body } = await harness.postSwitch({ pluginId: OTHER_STT });
+    assert.deepEqual([status, body], [500, { code: 'transcriptionProvider.switch_failed', message: CHANGE_FAILED_TEXT, details: {} }]);
   });
 
   it('rejects an unknown or non-provider target with 400', async () => {

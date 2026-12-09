@@ -27,6 +27,7 @@ import { createBuilderRouter } from '../../src/routes/builder.js';
 import type { BuildPipeline } from '../../src/plugins/builder/buildPipeline.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
 import { fakePreviewDraftAgents } from '../_helpers/fakePreviewDraftAgents.js';
+import { showToOperator } from '../../src/plugins/builder/previewDraftFailure.js';
 
 // Augment express Request with the session shape the production code expects.
 declare module 'express-serve-static-core' {
@@ -697,11 +698,33 @@ describe('builder preview routes', () => {
     }
 
     it("shows what the operator's own draft threw while starting (#2735)", async () => {
-      harness = await startHarness({ tmpDir: tmp, activateError: new Error('greet is not a function') });
+      harness = await startHarness({ tmpDir: tmp, activateError: showToOperator(new Error('greet is not a function')) });
       assert.deepEqual(await refresh(), {
         status: 500,
         body: { code: 'builder.preview_refresh_failed', message: 'greet is not a function' },
       });
+    });
+
+    it('keeps a failure of the preview files in the log (#2735)', async () => {
+      harness = await startHarness({ tmpDir: tmp, activateError: new Error('cause-marker') });
+      assert.deepEqual(await refresh(), {
+        status: 500,
+        body: { code: 'builder.preview_refresh_failed', message: REQUEST_FAILED_TEXT },
+      });
+    });
+
+    it('ends the chat stream with the same neutral text (#2735)', async () => {
+      harness = await startHarness({ tmpDir: tmp });
+      harness.buffer.warm = () => Promise.reject(new Error('cause-marker'));
+      harness.setSession('alice@example.com');
+      const draft = await harness.store.create('alice@example.com', 'Sample');
+      const res = await fetch(`${harness.baseUrl}/api/v1/builder/drafts/${draft.id}/preview/chat/turn`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ message: 'hi' }),
+      });
+      const events = (await res.text()).trim().split('\n').map((line) => JSON.parse(line) as unknown);
+      assert.deepEqual(events.at(-1), { type: 'error', code: 'builder.preview_chat_failed', message: REQUEST_FAILED_TEXT });
     });
 
     it('answers a failed store read before the start without its cause (#2735)', async () => {

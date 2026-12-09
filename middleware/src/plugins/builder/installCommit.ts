@@ -108,7 +108,7 @@ export async function installDraft(
     });
   } catch (err) {
     if (err instanceof BuildPipelineError) {
-      return mapPipelineError(err);
+      return mapPipelineError(err, (line) => log(`[install] draft=${draftId} ${line}`));
     }
     throw err;
   }
@@ -167,7 +167,8 @@ export async function installDraft(
       ok: false,
       reason: 'ingest_failed',
       code: 'builder.ingest_threw',
-      message: err instanceof Error ? err.message : String(err),
+      // The cause is in the log line above (#2735).
+      message: 'the package could not be installed; reload to see what was saved',
     };
   }
 
@@ -236,7 +237,7 @@ export async function installDraft(
 
 // ---------------------------------------------------------------------------
 
-function mapPipelineError(err: BuildPipelineError): InstallFailure {
+function mapPipelineError(err: BuildPipelineError, log: (line: string) => void): InstallFailure {
   const reason: InstallFailureReason =
     err.code === 'draft_not_found'
       ? 'draft_not_found'
@@ -255,8 +256,11 @@ function mapPipelineError(err: BuildPipelineError): InstallFailure {
 
   if (err.cause instanceof CodegenError) {
     failure.details = { issues: err.cause.issues };
-  } else if (err.cause !== undefined) {
+  } else if (err.code === 'spec_invalid') {
+    // what is wrong with the operator's own spec
     failure.details = serializeCause(err.cause);
+  } else if (err.cause !== undefined) {
+    log(`${err.code}: ${err.cause instanceof Error ? err.cause.message : String(err.cause)}`);
   }
   return failure;
 }

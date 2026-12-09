@@ -1,5 +1,5 @@
 /**
- * #2735 — every converted route: the store behind it fails, and the answer
+ * #2735 — the converted routes: the store behind each fails, and the answer
  * carries the code and a fixed text, never the cause. The cause is logged.
  */
 
@@ -12,6 +12,7 @@ import express, { type Router } from 'express';
 import { createAgentBuilderRouter } from '../src/routes/agentBuilder.js';
 import { createAgentPrioritiesRouter } from '../src/routes/agentPriorities.js';
 import { createBuilderRouter } from '../src/routes/builder.js';
+import { registerBuilderInstallRoutes } from '../src/routes/builderInstall.js';
 import { createBulkPromotionRouter } from '../src/routes/bulkPromotion.js';
 import { createChatSessionsRouter } from '../src/routes/chatSessions.js';
 import { createCredentialAskRouter } from '../src/routes/credentialAsks.js';
@@ -68,9 +69,17 @@ const execution = (): Router =>
 const routines = (): Router => createRoutinesRouter({ store: failing, runner: failing, runsStore: failing } as never);
 const asks = (): Router => createCredentialAskRouter({ store: failing } as never);
 const datasets = (): Router => createDatasetsRouter({ graph: failing });
-const profiles = (): Router => createProfilesRouter({ registry: unused, catalog: unused, liveStorage: failing, snapshotService: failing } as never);
+const profiles = (): Router => createProfilesRouter({ registry: unused, catalog: unused, liveStorage: failing, snapshotService: failing, driftSweepPool: failing } as never);
+const throwsNow = (): never => {
+  throw new Error(CAUSE);
+};
 const configStore = new Proxy({}, { get: (_target, key) => (key === 'routing' ? failing : (failing as Record<PropertyKey, unknown>)[key]) });
 const live = { getConfigStore: () => configStore, getRegistry: getFailing, getGraphStore: getFailing, getDirectoryRegistry: getFailing } as never;
+const installRouter = (): Router => {
+  const router = express.Router();
+  registerBuilderInstallRoutes(router, { draftStore: failing, quota: failing, buildPipeline: failing, packageUploadService: failing } as never);
+  return router;
+};
 const internal = { code: 'internal', extra: { error: 'internal' } };
 
 const CASES: readonly Case[] = [
@@ -82,6 +91,7 @@ const CASES: readonly Case[] = [
   { router: duplicates, request: 'POST /excerpts/bulk-detect', code: 'duplicates.excerpt_bulk_run_failed', text: CHANGE_FAILED_TEXT },
   { router: duplicates, request: 'POST /excerpts/detect', body: { excerptId: 'ex:1' }, code: 'duplicates.excerpt_detect_failed', text: CHANGE_FAILED_TEXT },
   { router: duplicates, request: 'GET /excerpts/ex-1', code: 'duplicates.excerpt_get_failed', text: READ_FAILED_TEXT },
+  { router: duplicates, request: 'POST /excerpts/ex-1/resolve', body: { resolution: 'keep_a' }, code: 'duplicates.excerpt_resolve_failed', text: CHANGE_FAILED_TEXT },
   { router: inconsistencies, request: 'GET /bulk-detect/preview', code: 'inconsistency.bulk_preview_failed', text: READ_FAILED_TEXT },
   { router: inconsistencies, request: 'POST /bulk-detect', code: 'inconsistency.bulk_run_failed', text: CHANGE_FAILED_TEXT },
   { router: inconsistencies, request: 'POST /detect', body: { mkId: 'mk:1' }, code: 'inconsistency.detect_failed', text: CHANGE_FAILED_TEXT },
@@ -91,6 +101,7 @@ const CASES: readonly Case[] = [
   { router: bulk, request: 'GET /retired', code: 'bulk.retired_failed', text: READ_FAILED_TEXT },
   { router: bulk, request: 'GET /preview', code: 'bulk.preview_failed', text: READ_FAILED_TEXT },
   { router: bulk, request: 'POST /', body: { threshold: 0.7 }, code: 'bulk.run_failed', text: CHANGE_FAILED_TEXT },
+  { router: () => createBulkPromotionRouter({ service: failing, unretire: () => Promise.reject(new Error(CAUSE)) } as never), request: 'POST /unretire', body: { turnId: 't1' }, code: 'bulk.unretire_failed', text: CHANGE_FAILED_TEXT },
   { router: lifecycle, request: 'GET /stats', code: 'graph_lifecycle.read_failed', text: READ_FAILED_TEXT, extra: { error: READ_FAILED_TEXT } },
   { router: lifecycle, request: 'POST /run-decay', code: 'graph_lifecycle.run_failed', text: CHANGE_FAILED_TEXT, extra: { ok: false, error: CHANGE_FAILED_TEXT } },
   { router: lifecycle, request: 'POST /run-gc', code: 'graph_lifecycle.run_failed', text: CHANGE_FAILED_TEXT, extra: { ok: false, error: CHANGE_FAILED_TEXT } },
@@ -99,11 +110,17 @@ const CASES: readonly Case[] = [
   { router: priorities, request: 'POST /agent-1/turn%3A1', body: { action: 'boost' }, code: 'agent_priorities.write_failed', text: WRITE_FAILED_TEXT, extra: { ok: false, error: WRITE_FAILED_TEXT } },
   { router: priorities, request: 'DELETE /agent-1/turn%3A1', code: 'agent_priorities.delete_failed', text: WRITE_FAILED_TEXT, extra: { ok: false, error: WRITE_FAILED_TEXT } },
   { router: () => createDevGraphRouter({ graph: failing }), request: 'GET /stats', code: 'dev_graph.read_failed', text: READ_FAILED_TEXT, extra: { error: READ_FAILED_TEXT } },
+  ...['/sessions', '/session/s1', '/run?turnId=t1', '/neighbors?nodeId=n1', '/memories', '/topics', '/issues', '/plans?scope=s1'].map((path) => ({
+    router: () => createDevGraphRouter({ graph: failing }), request: `GET ${path}`, code: 'dev_graph.read_failed', text: READ_FAILED_TEXT, extra: { error: READ_FAILED_TEXT },
+  })),
   { router: () => createModelWorkRouter({ runs: failing }), request: 'GET /', code: 'model_work.failed', text: READ_FAILED_TEXT },
   { router: execution, request: 'GET /', code: 'execution.failed', text: READ_FAILED_TEXT },
   { router: execution, request: 'POST /kill-switches', body: { level: 'instance', reason: 'test' }, code: 'execution.failed', text: CHANGE_FAILED_TEXT },
   { router: execution, request: `DELETE /kill-switches/${UUID}`, code: 'execution.failed', text: CHANGE_FAILED_TEXT },
   { router: execution, request: `POST /reservations/${UUID}/release`, code: 'execution.failed', text: CHANGE_FAILED_TEXT },
+  { router: () => createOperatorExecutionRouter({ store: getFailing, agentBySlug: failing, agentSlugs: failing, discussions: getFailing }), request: `POST /discussions/${UUID}/stop`, code: 'execution.failed', text: CHANGE_FAILED_TEXT },
+  { router: routines, request: `GET /${UUID}/runs`, code: 'routines.runs_list_failed', text: READ_FAILED_TEXT },
+  { router: routines, request: `PUT /${UUID}/template`, body: { template: null }, code: 'routines.template_update_failed', text: CHANGE_FAILED_TEXT },
   { router: routines, request: 'GET /', code: 'routines.list_failed', text: READ_FAILED_TEXT },
   { router: routines, request: `PATCH /${UUID}/status`, body: { status: 'paused' }, code: 'routines.update_failed', text: CHANGE_FAILED_TEXT },
   { router: routines, request: `POST /${UUID}/trigger`, code: 'routines.trigger_failed', text: REQUEST_FAILED_TEXT },
@@ -117,11 +134,18 @@ const CASES: readonly Case[] = [
   { router: datasets, request: `DELETE /${UUID}`, code: 'dataset.internal_error', text: CHANGE_FAILED_TEXT },
   { router: profiles, request: 'GET /sample/agent-md', code: 'profile_storage.internal', text: READ_FAILED_TEXT },
   { router: profiles, request: 'DELETE /sample/knowledge/notes.md', code: 'profile_storage.internal', text: CHANGE_FAILED_TEXT },
+  { router: profiles, request: 'GET /health', code: 'profile_health.internal', text: READ_FAILED_TEXT },
+  { router: profiles, request: 'GET /sample/health', code: 'profile_health.internal', text: READ_FAILED_TEXT },
+  { router: () => createProfilesRouter({ registry: { list: throwsNow }, catalog: unused } as never), request: 'GET /export', code: 'profiles.export_failed', text: READ_FAILED_TEXT },
+  { router: () => createProfilesRouter({ registry: { get: throwsNow, has: throwsNow }, catalog: unused } as never), request: 'POST /production/apply', code: 'profiles.apply_failed', text: CHANGE_FAILED_TEXT },
   { router: profiles, request: 'GET /sample/snapshots', code: 'profile_snapshot.internal', text: READ_FAILED_TEXT },
   { router: () => createSkillPromotionRouter({ store: failing } as never), request: 'POST /s1/promote', body: { targetScope: { kind: 'org', orgId: 'sample' } }, code: 'skill_promotion.failed', text: CHANGE_FAILED_TEXT },
   { router: () => createOperatorTriggersRouter({ triggers: () => ({ service: failing, store: failing, profiles: failing, grants: failing }) }), request: 'GET /', code: 'triggers.failed', text: READ_FAILED_TEXT },
   { router: () => createChatSessionsRouter({ getStore: getFailing } as never), request: 'GET /sessions', code: 'internal_error', text: READ_FAILED_TEXT, extra: { error: 'internal_error' } },
   { router: () => createBuilderRouter({ store: failing, quota: failing }), request: 'GET /drafts', code: 'builder.list_failed', text: READ_FAILED_TEXT },
+  { router: () => createBuilderRouter({ store: failing, quota: failing }), request: `POST /drafts/${UUID}/manifest-preview`, code: 'builder.manifest_preview_failed', text: READ_FAILED_TEXT },
+  { router: installRouter, request: `POST /drafts/${UUID}/install`, body: {}, code: 'builder.install_failed', text: CHANGE_FAILED_TEXT },
+  { router: installRouter, request: 'POST /drafts/from-installed/sample', code: 'builder.clone_failed', text: CHANGE_FAILED_TEXT },
   { router: () => createMemoryPromoteRouter({ store: failing }), request: 'GET /sample', code: 'audit_read_failed', text: READ_FAILED_TEXT, extra: { error: 'audit_read_failed' } },
   { router: () => createMemoryPurgeRouter({ store: failing } as never), request: 'POST /preview', body: { axis: 'agent', selector: 'sample' }, code: 'memory_purge_preview_failed', text: READ_FAILED_TEXT, extra: { error: 'memory_purge_preview_failed' } },
   { router: () => createOperatorDefaultAgentsRouter(live), request: 'GET /', text: READ_FAILED_TEXT, ...internal },

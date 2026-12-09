@@ -89,6 +89,7 @@ import {
   resolveMcpUserKey,
 } from '../services/mcpDelegation.js';
 import { DISCOVERY_UNAVAILABLE, McpAuthDiscoveryError } from '../services/mcpAuthDiscovery.js';
+import { McpOAuthError } from '../services/mcpOAuthClient.js';
 import type { McpRevocationOutcome } from '../services/mcpOAuthService.js';
 import {
   checkOperatorOutboundUrl,
@@ -162,7 +163,7 @@ import { withBroadReachLock } from '../agents/broadReachLock.js';
 import { registerMcpCatalogRoutes } from './mcpCatalogRoutes.js';
 import type { McpCuratedCatalog } from '../services/mcpCuratedCatalog.js';
 import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
-import { answerInternalError, failedText, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
+import { answerInternalError, describeInternalError, failedText, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /** #2459 2g — `confirmTokenIn` already answered 400. */
 const INVALID_TOKEN: unique symbol = Symbol('invalid confirmToken');
@@ -2812,6 +2813,11 @@ export function createAgentBuilderRouter(
           res.status(422).json({ error: 'mcp_oauth_discovery_failed', code: err.code, message: err.message });
           return;
         }
+        // the provider's answer to the client registration
+        if (err instanceof McpOAuthError) {
+          res.status(502).json({ error: 'mcp_oauth_registration_failed', message: redactSecrets(err.message) });
+          return;
+        }
         throw err;
       }
     } catch (err) {
@@ -3047,7 +3053,14 @@ export function createAgentBuilderRouter(
           );
         return;
       }
-      res.status(400).send(donePage(false, 'failed', redactSecrets(msg(err))));
+      // What the provider answered or idaria worded itself; a store or vault
+      // failure stays in the log (#2735).
+      if (err instanceof McpOAuthError || (err instanceof Error && err.name === 'McpOAuthNeedsClientError')) {
+        res.status(400).send(donePage(false, 'failed', redactSecrets(err.message)));
+        return;
+      }
+      console.error(`[agent-builder] mcp oauth callback failed: ${redactSecrets(describeInternalError(err))}`);
+      res.status(400).send(donePage(false, 'failed'));
     }
   });
 

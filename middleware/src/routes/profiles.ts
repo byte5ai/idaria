@@ -499,7 +499,17 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         conflict: { divergedAssets: string[] } | null;
         specReconstructFailed: SpecReconstructError | null;
         quotaExceeded: QuotaExceededError | null;
-      } = { outcome: null, conflict: null, specReconstructFailed: null, quotaExceeded: null };
+        storageRefused: ProfileStorageValidationError | null;
+      } = { outcome: null, conflict: null, specReconstructFailed: null, quotaExceeded: null, storageRefused: null };
+      /** Keeps the storage's refusal of a file (type, name, size): the importer only passes its text on. */
+      const storing = async (write: Promise<unknown>): Promise<void> => {
+        try {
+          await write;
+        } catch (err) {
+          if (err instanceof ProfileStorageValidationError) sideChannel.storageRefused = err;
+          throw err;
+        }
+      };
 
       try {
         const result = await importer.import({
@@ -566,21 +576,12 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
                 ...(bundleSlots !== null ? { slots: bundleSlots } : {}),
               });
 
-              await liveStorage!.setAgentMd(
-                draft.id,
-                payload.agentMd,
-                userEmail,
-              );
+              await storing(liveStorage!.setAgentMd(draft.id, payload.agentMd, userEmail));
               for (const k of knowledgeWithoutSpecJson) {
                 const filename = k.filename.startsWith('knowledge/')
                   ? k.filename.slice('knowledge/'.length)
                   : k.filename;
-                await liveStorage!.setKnowledgeFile(
-                  draft.id,
-                  filename,
-                  k.content,
-                  userEmail,
-                );
+                await storing(liveStorage!.setKnowledgeFile(draft.id, filename, k.content, userEmail));
               }
 
               sideChannel.outcome = {
@@ -618,21 +619,12 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
               throw new Error('bundle import would overwrite live content');
             }
 
-            await liveStorage!.setAgentMd(
-              manifestProfileId,
-              payload.agentMd,
-              userEmail,
-            );
+            await storing(liveStorage!.setAgentMd(manifestProfileId, payload.agentMd, userEmail));
             for (const k of knowledgeWithoutSpecJson) {
               const filename = k.filename.startsWith('knowledge/')
                 ? k.filename.slice('knowledge/'.length)
                 : k.filename;
-              await liveStorage!.setKnowledgeFile(
-                manifestProfileId,
-                filename,
-                k.content,
-                userEmail,
-              );
+              await storing(liveStorage!.setKnowledgeFile(manifestProfileId, filename, k.content, userEmail));
             }
 
             sideChannel.outcome = {
@@ -668,6 +660,10 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
                 'profile already has live content; pass overwrite=true to replace',
               diverged_assets: sideChannel.conflict.divergedAssets,
             });
+            return;
+          }
+          if (sideChannel.storageRefused) {
+            res.status(400).json({ code: sideChannel.storageRefused.code, message: sideChannel.storageRefused.message });
             return;
           }
           if (result.code === 'bundle.persist_failed') {
@@ -1605,7 +1601,7 @@ async function applyProfile(
       outcome.errored.push({
         id: entry.id,
         reason: 'register_failed',
-        message: WRITE_FAILED_TEXT,
+        message: CHANGE_FAILED_TEXT,
       });
     }
   }

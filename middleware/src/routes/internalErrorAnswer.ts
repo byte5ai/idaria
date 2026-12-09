@@ -28,6 +28,8 @@ export interface InternalErrorAnswer {
   readonly code: string;
   /** One of the fixed texts above. */
   readonly text: string;
+  /** Default 500. */
+  readonly status?: 500 | 502;
   /** Fields the route answers next to code and text (never derived from the error). */
   readonly extra?: Readonly<Record<string, unknown>>;
 }
@@ -44,8 +46,21 @@ export function describeInternalError(err: unknown): string {
   return `${withCode}: ${err.message}`;
 }
 
+/** Where it happened: the request's route, the stack frames and the cause's name and code. */
+function describeOrigin(res: Response, err: unknown): string {
+  const route = (res.req.route as { path?: unknown } | undefined)?.path;
+  const request = `${res.req.method} ${typeof route === 'string' ? route : '(no route)'}`;
+  if (!(err instanceof Error)) return request;
+  const cause = err.cause;
+  const causeCode = (cause as { code?: unknown } | null | undefined)?.code;
+  const causedBy =
+    cause instanceof Error ? `, caused by ${cause.name}${typeof causeCode === 'string' ? `(${causeCode})` : ''}` : '';
+  const frames = (err.stack ?? '').split('\n').filter((line) => /^\s+at /.test(line));
+  return [`${request}${causedBy}`, ...frames].join('\n');
+}
+
 /** Log `err` under `logTag` and answer `answer` without the error's text. */
 export function answerInternalError(res: Response, answer: InternalErrorAnswer, err: unknown, logTag: string): void {
-  console.error(`[${logTag}] ${answer.code}: ${describeInternalError(err)}`);
-  res.status(500).json({ ...answer.extra, code: answer.code, message: answer.text });
+  console.error(`[${logTag}] ${answer.code}: ${describeInternalError(err)} (${describeOrigin(res, err)})`);
+  res.status(answer.status ?? 500).json({ ...answer.extra, code: answer.code, message: answer.text });
 }

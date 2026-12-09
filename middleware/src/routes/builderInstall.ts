@@ -1,7 +1,7 @@
 import type { Router, Request, Response } from 'express';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
-import { generateManifestPreview } from '../plugins/builder/manifestPreview.js';
+import { draftProblem, generateManifestPreview } from '../plugins/builder/manifestPreview.js';
 import { parseAgentSpec } from '../plugins/builder/agentSpec.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import type { InstalledRegistry } from '../plugins/installedRegistry.js';
@@ -21,7 +21,7 @@ import {
   type CloneFromInstalledDeps,
   type CloneResult,
 } from '../plugins/builder/cloneFromInstalled.js';
-import { answerInternalError, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
  * Builder install-commit + edit-from-store routes (Phase B.6-1, B.6-3).
@@ -117,10 +117,10 @@ export function registerBuilderInstallRoutes(
         installedManifestFingerprint: baseline.manifestFingerprint,
       });
     } catch (err) {
-      return sendJson(res, 422, {
-        code: 'builder.install_manifest_unavailable',
-        message: err instanceof Error ? err.message : String(err),
-      });
+      const code = 'builder.install_manifest_unavailable';
+      const problem = draftProblem(err);
+      if (problem !== undefined) return sendJson(res, 422, { code, message: problem });
+      return answerInternalError(res, { code, text: READ_FAILED_TEXT }, err, 'builder-install');
     }
   });
 

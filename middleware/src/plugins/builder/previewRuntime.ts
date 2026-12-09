@@ -21,6 +21,7 @@ import {
   createPreviewMemoryAccessor,
   type PreviewMemoryAccessor,
 } from './previewMemoryStore.js';
+import { showToOperator } from './previewDraftFailure.js';
 
 /**
  * PreviewRuntime — activates a builder-built ZIP (a capability plugin of kind
@@ -599,7 +600,9 @@ export class PreviewRuntime {
     // ADR-0423 — a `conductor_only` tool is offered to no preview model and
     // the direct tool run does not find it; an invalid declaration fails the
     // preview as it would fail the activation.
-    const conductorOnlyTools = await manifestConductorOnlyIds(packageRoot);
+    const conductorOnlyTools = await manifestConductorOnlyIds(packageRoot).catch((err: unknown) => {
+      throw showToOperator(err, previewDir);
+    });
 
     // ctx.http is gated on the manifest's outbound allow-list exactly like the
     // kernel's createPluginContext — a self-contained agent that declares
@@ -693,7 +696,7 @@ export class PreviewRuntime {
     } catch (err) {
       unregisterEgress();
       await fs.rm(previewDir, { recursive: true, force: true });
-      throw err;
+      throw showToOperator(err, previewDir);
     }
 
     return {

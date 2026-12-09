@@ -4314,7 +4314,10 @@ describe('createOperatorAgentsRouter', () => {
     fake.error = consent;
 
     const res = await deleteTeam('sales', 'aaaaaaaa-0000-4000-8000-000000000001');
-    assert.notEqual(res.status, 200);
+    // the connector's answer is shown: the operator grants the permission
+    assert.equal(res.status, 502);
+    const body = (await res.json()) as { error: string; message: string };
+    assert.deepEqual([body.error, body.message], ['teams_uninstall_failed', '403 from graph']);
     // Graph first, row second: a failed removal must not make the middleware
     // forget an install that is still live in Teams.
     assert.deepEqual(teamsStore.clearTeamInstalls, []);
