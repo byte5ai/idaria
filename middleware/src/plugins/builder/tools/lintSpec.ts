@@ -54,7 +54,7 @@ export const lintSpecTool: BuilderTool<Input, Result> = {
 
     // #1795 — the manifest linter (the `patch_spec` gate) over the stored
     // spec, so a violation that reached the draft another way is reported.
-    const issues: LintIssue[] = lintManifest(draft.spec, ctx.knownPluginIds);
+    const issues: LintIssue[] = lintManifest(draft.spec, ctx.knownPluginIds, ctx.bundledPluginIds);
 
     // 1. Zod validation
     const parsed = safeParseAgentSpec(draft.spec);
@@ -136,8 +136,9 @@ export const lintSpecTool: BuilderTool<Input, Result> = {
 function lintManifest(
   spec: unknown,
   knownPluginIds: () => readonly string[],
+  bundledPluginIds?: () => readonly string[],
 ): LintIssue[] {
-  return validateSpec(spec, { knownPluginIds }).violations.map((v) => ({
+  return validateSpec(spec, { knownPluginIds, ...(bundledPluginIds ? { bundledPluginIds } : {}) }).violations.map((v) => ({
     severity: 'error',
     code: `manifest.${v.kind}`,
     message: v.message,

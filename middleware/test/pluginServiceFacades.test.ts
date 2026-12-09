@@ -49,6 +49,8 @@ import { uiRouteCatalogReader } from '../src/platform/kernelCatalogFacades.js';
 import type { PluginKindFacts } from '../src/platform/pluginKindGate.js';
 import { pluginKeySpace, recordedKeySpace, tigrisStoreFor, type TigrisKeySpaceRules } from '../src/platform/tigrisStoreFacade.js';
 import { UiRouteCatalog } from '../src/platform/uiRouteCatalog.js';
+import { previewServiceCaller } from '../src/plugins/builder/previewRuntime.js';
+import { isValidPluginId } from '../src/plugins/manifestLoader.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SECRET = Symbol('kernel-secret');
@@ -1009,5 +1011,43 @@ describe('ADR 0446 · the boundaries hold for unusual input', () => {
         { pluginId: '@acme/b', routeId: 's', path: '/s', title: 'S', description: 'ok', order: 2 },
       ],
     );
+  });
+});
+
+describe('ADR 0446 · a Builder preview asks host services as its own caller', () => {
+  it('is not a plugin id, whatever the draft calls itself', () => {
+    const preview = previewServiceCaller('d1');
+    assert.equal(preview.pluginId, 'builder-preview:d1');
+    assert.equal(isValidPluginId(preview.pluginId), false);
+  });
+
+  it('inherits nothing the kernel records for a bundled module or a channel plugin', () => {
+    const preview = previewServiceCaller('d1');
+    const { store } = kernelStore();
+    const services = new ServiceRegistry();
+    provideTigrisStore(services, store, keySpaceRules(), () => {});
+    const facts: PluginKindFacts = {
+      kindOf: (id) => (id === TEAMS ? 'channel' : id === '@idaria/orchestrator' ? 'tool' : undefined),
+      isBundled: (id) => id === '@idaria/orchestrator',
+    };
+    provideConductorAwaitResolverV2(
+      services,
+      facts,
+      {
+        pendingAwaitChannelType: async () => 'teams',
+        holdsChannelType: () => true,
+        responderHolderIds: async () => ['alice@contoso.com'],
+        resolve: async () => 'resumed',
+      },
+      () => {},
+    );
+    // the bundled agent runtime keeps the store; its preview namesake gets a key space of its own
+    assert.equal(services.get('tigrisStore', { agentId: '@idaria/orchestrator', pluginId: '@idaria/orchestrator' }), store);
+    const previewStore = services.get<TigrisStore>('tigrisStore', preview);
+    assert.notEqual(previewStore, store);
+    assert.equal(previewStore?.keyPrefix, pluginKeySpace(preview.pluginId));
+    // the channel plugin resolves the await resolver; a preview never does
+    assert.ok(services.get('conductorAwaitResolver@2', { agentId: TEAMS, pluginId: TEAMS }));
+    assert.throws(() => services.get('conductorAwaitResolver@2', preview), PluginServiceRefusedError);
   });
 });

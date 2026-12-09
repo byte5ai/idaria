@@ -9303,6 +9303,12 @@ async function main(): Promise<void> {
     `idaria platform: ${builderPlatformPkg.name ?? 'idaria-middleware'} ` +
     `${builderPlatformPkg.version ?? '0.0.0'} (process booted ${new Date().toISOString()})`;
 
+  // ADR 0446 — a draft may not take the id of a module the image ships.
+  const builderBundledPluginIds = (): readonly string[] =>
+    pluginCatalog
+      .list()
+      .map((entry) => entry.plugin.id)
+      .filter((id) => pluginCatalog.isBundledId(id));
   const builderAgent = new BuilderAgent({
     resolveProvider: resolveBuilderProvider,
     draftStore,
@@ -9314,6 +9320,7 @@ async function main(): Promise<void> {
     // ADR-0423 — a name is taken by a `conductor_only` tool too.
     catalogToolNames: () => nativeToolRegistry.allNames(),
     knownPluginIds: () => pluginCatalog.list().map((entry) => entry.plugin.id),
+    bundledPluginIds: builderBundledPluginIds,
     slotTypechecker: builderSlotTypechecker,
     // Theme G (2026-05-04): the catalog used to be a hardcoded map in
     // paths.ts. It is now data-driven from the live PluginCatalog so every
@@ -9453,6 +9460,7 @@ async function main(): Promise<void> {
             builderRebuildScheduler.schedule(userEmail, draftId),
         },
         knownPluginIds: () => pluginCatalog.list().map((entry) => entry.plugin.id),
+        bundledPluginIds: builderBundledPluginIds,
       },
       // Issue #56 — paginated audit-log surface
       audit: { draftStore },

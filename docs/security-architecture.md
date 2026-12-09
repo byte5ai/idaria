@@ -1139,7 +1139,11 @@ prefix that equals or overlaps a kernel root (`plugins/`, `web-chat/`,
 `documents/`, the default diagram tenant `default/`) is no key space, and the
 plugin-data deletion (ADR-0425/0426) reads the prefix by the same rule. The id
 the kernel calls its own services under (`@idaria/core`) is refused to every
-manifest and Builder draft. `test/pluginServiceFacades.test.ts` holds each
+manifest; the Builder linter refuses it and the ids of bundled modules as a
+draft id (an installed plugin's id stays editable, for "edit from store"). A
+Builder preview asks host services as its own caller
+(`builder-preview:<draft id>`, `previewServiceCaller`), never under the
+draft's plugin id. `test/pluginServiceFacades.test.ts` holds each
 facade to its members and refuses one call per member outside the caller's
 own. Residual risk (accepted in ADR-0446): which person of its channel answered
 is the channel plugin's statement, trusted as far as a turn's sender; the

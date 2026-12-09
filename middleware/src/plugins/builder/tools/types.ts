@@ -90,6 +90,8 @@ export interface BuilderToolContext {
   /** Provider for installed/built-in plugin ids — used by the B.8
    *  manifestLinter to resolve `spec.depends_on` entries. */
   readonly knownPluginIds: KnownPluginIdsProvider;
+  /** ADR 0446 — ids of the bundled modules; the linter refuses them as a draft id. */
+  readonly bundledPluginIds?: KnownPluginIdsProvider;
   /** Per-turn `fill_slot` retry counter (B.7-4). */
   readonly slotRetryTracker: SlotRetryTracker;
   /**

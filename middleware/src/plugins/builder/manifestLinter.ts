@@ -69,6 +69,9 @@ export interface ValidateSpecOptions {
   knownPluginIds?: () => readonly string[];
   /** Override reserved-namespace prefixes. Defaults to platform / core. */
   reservedIdPrefixes?: ReadonlyArray<string>;
+  /** ADR 0446 — ids of the modules the image ships (bundled); a draft may
+   *  not take one, as an upload may not. Omitted: not checked. */
+  bundledPluginIds?: () => readonly string[];
 }
 
 const DEFAULT_RESERVED_PREFIXES: ReadonlyArray<string> = [
@@ -112,12 +115,13 @@ export function validateSpec(
         break;
       }
     }
-    // ADR 0446 — the kernel calls its own services under this id; no plugin takes it.
-    if (specId === KERNEL_CALLER_PLUGIN_ID) {
+    // ADR 0446 — the kernel calls its own services under this id, and a bundled
+    // module's id is the image's (an upload on it is refused); no draft takes one.
+    if (specId === KERNEL_CALLER_PLUGIN_ID || (opts.bundledPluginIds?.() ?? []).includes(specId)) {
       violations.push({
         kind: 'reserved_id',
         path: '/id',
-        message: `spec.id '${specId}' is the kernel's own id. Pick a different id (e.g. \`@idaria/agent-<your-name>\`).`,
+        message: `spec.id '${specId}' belongs to the kernel or a bundled module. Pick a different id (e.g. \`@idaria/agent-<your-name>\`).`,
       });
     }
   }

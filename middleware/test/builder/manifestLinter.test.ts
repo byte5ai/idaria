@@ -285,6 +285,13 @@ describe('manifestLinter.validateSpec — reserved id checks', () => {
     assert.equal(sibling.violations.some((v) => v.kind === 'reserved_id'), false);
   });
 
+  it("flags a bundled module's id; an installed plugin's id stays editable (ADR 0446)", () => {
+    const opts = { knownPluginIds: knownPlugins, bundledPluginIds: () => ['@idaria/orchestrator'] };
+    assert.equal(validateSpec({ ...validSpec, id: '@idaria/orchestrator' }, opts).violations[0]?.kind, 'reserved_id');
+    const installed = validateSpec({ ...validSpec, id: 'de.byte5.integration.openweather' }, opts);
+    assert.equal(installed.violations.some((v) => v.kind === 'reserved_id'), false);
+  });
+
   it('respects custom reservedIdPrefixes override', () => {
     const result = validateSpec(
       { ...validSpec, id: 'foo.bar' },
