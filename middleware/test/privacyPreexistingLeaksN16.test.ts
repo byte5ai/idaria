@@ -322,6 +322,7 @@ describe('#1540 · raw-store readers carry the mark over', () => {
     const scored: string[] = [];
     const created: MemorableKnowledgeIngest[] = [];
     const reaper = createScratchPromotionReaper({
+      memoryAllowed: () => Promise.resolve(true),
       pool,
       tenantId: 'default',
       kg: {

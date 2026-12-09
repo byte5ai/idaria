@@ -132,6 +132,7 @@ describe('memory lifecycle invariants on Neon: jobs that write memory (memory-AC
     );
     await guarded(n, 'scratch reaper', async () => {
       const reaper = createScratchPromotionReaper({
+        memoryAllowed: () => Promise.resolve(true),
         pool: pool!,
         tenantId: n.tenants.main,
         kg: n.seeded.stores.main.graph,

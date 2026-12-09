@@ -62,6 +62,10 @@ optional_requires:
   # #2082 — the scratch-promotion reaper runs as a bounded agent batch
   # trigger the kernel schedules; without the registry it does not run.
   - "batchJobRegistry@1"
+  # #2610 / ADR-0428 — the reaper asks the kernel's `ConfigStore.readAutoMemory`
+  # (published by @idaria/orchestrator) whether an agent's automatic memory may
+  # write; without the store it writes nothing (fail closed).
+  - "configStore@1"
 
 # ---------------------------------------------------------------------------
 # S+9.2 Sub-Commit 2b: Capability lifetime flipped.
