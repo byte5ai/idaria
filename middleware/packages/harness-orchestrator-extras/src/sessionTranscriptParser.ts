@@ -78,6 +78,8 @@ function parseTurnBlock(day: string, block: string): ParsedTurn | undefined {
   // of a block a `---` inside the answer cannot split off.
   const head = block.slice(headingMatch.index, block.indexOf('\n**User:**\n\n'));
   const tailOnly = head.split('\n').some((line) => line.trim() === TRANSCRIPT_TAIL_ONLY_MARK);
+  // The startup backfill drops these (#2724: a restored turn has no entity
+  // anchors); the parse still returns what the transcript holds.
   const entityRefs = tailOnly ? [] : extractEntityRefs(block);
 
   return {
