@@ -35,6 +35,7 @@ import type {
   RegistryClient,
   ResolvedRegistryPlugin,
 } from '../plugins/registryClient.js';
+import { answerInternalError, READ_FAILED_TEXT, WRITE_FAILED_TEXT } from './internalErrorAnswer.js';
 
 interface StoreDeps {
   catalog: PluginCatalog;
@@ -235,8 +236,7 @@ export function createStoreRouter(deps: StoreDeps): Router {
       };
       res.json(body);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'store.list_failed', message });
+      answerInternalError(res, { code: 'store.list_failed', text: READ_FAILED_TEXT }, err, 'store');
     }
   });
 
@@ -428,8 +428,7 @@ export function createStoreRouter(deps: StoreDeps): Router {
       };
       res.json(body);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'store.get_failed', message });
+      answerInternalError(res, { code: 'store.get_failed', text: READ_FAILED_TEXT }, err, 'store');
     }
   });
 
@@ -464,8 +463,7 @@ export function createStoreRouter(deps: StoreDeps): Router {
       }
       res.json({ ack });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'store.ack_failed', message });
+      answerInternalError(res, { code: 'store.ack_failed', text: WRITE_FAILED_TEXT }, err, 'store');
     }
   });
 

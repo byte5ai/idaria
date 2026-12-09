@@ -13,6 +13,7 @@ import type {
   StoredRegistry,
 } from '../plugins/registryConfigStore.js';
 import { RegistryConfigError } from '../plugins/registryConfigStore.js';
+import { answerInternalError, REQUEST_FAILED_TEXT } from './internalErrorAnswer.js';
 
 export interface AdminRegistriesDeps {
   store: RegistryConfigStore;
@@ -188,8 +189,7 @@ async function withStore(res: Response, fn: () => Promise<void>): Promise<void> 
       res.status(err.status).json({ code: err.code, message: err.message });
       return;
     }
-    const message = err instanceof Error ? err.message : String(err);
-    res.status(500).json({ code: 'registry_config.internal', message });
+    answerInternalError(res, { code: 'registry_config.internal', text: REQUEST_FAILED_TEXT }, err, 'admin-registries');
   }
 }
 

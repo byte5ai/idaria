@@ -72,6 +72,7 @@ import {
   type TlsTrustSnapshotEntry,
   type TlsTrustView,
 } from './runtimeGrantsTlsTrust.js';
+import { answerInternalError, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
  * Epic #470 C16 (issue #817) — ONE operator consent surface for the two grants
@@ -1075,10 +1076,7 @@ async function commitGrantsExclusively(
       });
       return null;
     }
-    res.status(500).json({
-      code: 'runtime.update_failed',
-      message: err instanceof Error ? err.message : String(err),
-    });
+    answerInternalError(res, { code: 'runtime.update_failed', text: CHANGE_FAILED_TEXT }, err, `runtime-grants ${JSON.stringify(id)}`);
     return null;
   }
 

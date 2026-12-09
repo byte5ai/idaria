@@ -20,6 +20,7 @@ import {
 } from '../plugins/dependencyChainResolver.js';
 import { isTruthyFlag } from '../http/requestFlags.js';
 import { checkCoreCompat } from '../plugins/coreCompat.js';
+import { answerInternalError, REQUEST_FAILED_TEXT } from './internalErrorAnswer.js';
 
 export interface RegistryInstallDeps {
   client: RegistryClient;
@@ -299,8 +300,7 @@ export function createRegistryInstallRouter(deps: RegistryInstallDeps): Router {
         );
         return;
       }
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'registry_install.internal', message });
+      answerInternalError(res, { code: 'registry_install.internal', text: REQUEST_FAILED_TEXT }, err, 'registry-install');
     }
   });
 

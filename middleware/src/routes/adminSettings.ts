@@ -21,6 +21,7 @@ import {
   deleteSupersededCopies,
   LEGACY_PROVIDER_CREDENTIAL_SCOPES,
 } from '../platform/kernelProviderCredentials.js';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
  * Operator settings overview — a single editable view of every `.env`-based
@@ -205,8 +206,7 @@ export function createAdminSettingsRouter(deps: AdminSettingsDeps): Router {
       }));
       res.json({ categories, vault_available: Boolean(deps.vault) });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'settings.read_failed', message });
+      answerInternalError(res, { code: 'settings.read_failed', text: READ_FAILED_TEXT }, err, 'admin-settings');
     }
   });
 
@@ -450,8 +450,7 @@ export function createAdminSettingsRouter(deps: AdminSettingsDeps): Router {
         res.status(err.status).json({ code: err.code, message: err.message, errors });
         return;
       }
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'settings.write_failed', message, errors });
+      answerInternalError(res, { code: 'settings.write_failed', text: CHANGE_FAILED_TEXT, extra: { errors } }, err, 'admin-settings');
     }
   });
 

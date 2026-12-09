@@ -1,0 +1,45 @@
+/**
+ * #2730 — the answer of an admin route to an error it did not expect (a
+ * database, store or vault failure): its stable code and a fixed, neutral
+ * text. The error's own text stays in the server log; the admin UI shows its
+ * help text by code. Same rule as `ConfigChangeRefusedError` (#2728).
+ */
+
+import type { Response } from 'express';
+
+/** A read of stored data failed. */
+export const READ_FAILED_TEXT = 'the data could not be read; try again later';
+/** A write failed and nothing of the change was kept. */
+export const WRITE_FAILED_TEXT = 'the change could not be saved; try again later';
+/** A change failed at a step where part of it may already be stored (the
+ *  write went through, a later reactivation or read-back did not). */
+export const CHANGE_FAILED_TEXT = 'the change could not be completed; reload to see what was saved';
+/** Anything else the route did not expect. */
+export const REQUEST_FAILED_TEXT = 'the request could not be completed; try again later';
+
+export interface InternalErrorAnswer {
+  /** The route's stable code, e.g. `settings.write_failed`. */
+  readonly code: string;
+  /** One of the fixed texts above. */
+  readonly text: string;
+  /** Fields the route answers next to code and text (never derived from the error). */
+  readonly extra?: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * The log line for `err`: its name, a driver code when there is one (a pg
+ * SQLSTATE such as `40P01`), and its message. Deliberately not a pg error's
+ * `detail` or `where`, which can quote row values.
+ */
+export function describeInternalError(err: unknown): string {
+  if (!(err instanceof Error)) return String(err);
+  const code = (err as { code?: unknown }).code;
+  const withCode = typeof code === 'string' && code.length > 0 ? `${err.name}(${code})` : err.name;
+  return `${withCode}: ${err.message}`;
+}
+
+/** Log `err` under `logTag` and answer `answer` without the error's text. */
+export function answerInternalError(res: Response, answer: InternalErrorAnswer, err: unknown, logTag: string): void {
+  console.error(`[${logTag}] ${answer.code}: ${describeInternalError(err)}`);
+  res.status(500).json({ ...answer.extra, code: answer.code, message: answer.text });
+}

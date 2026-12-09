@@ -17,6 +17,7 @@ import { auditActorFromRequest, type AdminAuditLog, type AuditEntryInput } from 
 import type { GrantSnapshot } from './runtimeGrants.js';
 import type { InstallChainResolution } from '../plugins/capabilityResolver.js';
 import { hasKeptData, withKeptDataBudget, type KeptDataSummary } from '../platform/pluginKeptData.js';
+import { answerInternalError, REQUEST_FAILED_TEXT } from './internalErrorAnswer.js';
 
 interface InstallDeps {
   service: InstallService;
@@ -424,8 +425,7 @@ function handleError(res: Response, err: unknown): void {
     res.status(err.status).json(body);
     return;
   }
-  const message = err instanceof Error ? err.message : String(err);
-  res.status(500).json({ code: 'install.unexpected', message });
+  answerInternalError(res, { code: 'install.unexpected', text: REQUEST_FAILED_TEXT }, err, 'install');
 }
 
 function isInstallChain(value: unknown): value is InstallChainResolution {

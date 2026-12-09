@@ -21,6 +21,7 @@ import {
   isKeylessProvider,
   type EmbeddingProviderCatalog,
 } from './embeddingProviderCatalog.js';
+import { answerInternalError, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
  * `/api/v1/admin/embedding-provider` — live switching of the active
@@ -681,10 +682,7 @@ export function createAdminEmbeddingProviderRouter(deps: AdminEmbeddingProviderD
     try {
       res.json(await snapshot());
     } catch (err) {
-      res.status(500).json({
-        code: 'embeddingProvider.read_failed',
-        message: err instanceof Error ? err.message : String(err),
-      });
+      answerInternalError(res, { code: 'embeddingProvider.read_failed', text: READ_FAILED_TEXT }, err, 'embedding-provider');
     }
   });
 

@@ -5,6 +5,7 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 
 import type { InstalledRegistry } from '../plugins/installedRegistry.js';
+import { answerInternalError, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
  * `/api/v1/admin/transcription-provider` — operator surface for the
@@ -162,10 +163,7 @@ export function createAdminTranscriptionProviderRouter(
     try {
       res.json(snapshot());
     } catch (err) {
-      res.status(500).json({
-        code: 'transcriptionProvider.read_failed',
-        message: err instanceof Error ? err.message : String(err),
-      });
+      answerInternalError(res, { code: 'transcriptionProvider.read_failed', text: READ_FAILED_TEXT }, err, 'admin-transcription');
     }
   });
 
