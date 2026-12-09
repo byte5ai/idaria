@@ -120,7 +120,9 @@ These have a retention of their own:
 
 - webhook deliveries with `include_context` (ADR-0041);
 - ephemeral run state (its reaper);
-- incidents (ADR-0419);
+- incidents (ADR-0419). An incident that is never resolved keeps its `error_message` (redacted and
+  truncated at the source) as long as it stays open: a deliberate residual risk, because an
+  open incident is the operator's to act on, and resolving it starts its 90 days;
 - the discretion flow audit.
 
 The user purge ([ADR-0186](0186-user-purge-erases-one-person.md),

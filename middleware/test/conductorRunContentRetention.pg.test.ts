@@ -211,6 +211,21 @@ describe('ConductorRunContentRetention (pg)', { skip: !pgAvailable }, () => {
     assert.equal((await runStore.get(textKept.runId))?.contentRemovedAt, null, 'a string falls back to 90 days');
   });
 
+  it('an ADR 0417 sweep that read the row before cannot refill a blanked result', async () => {
+    const v = await newVersion();
+    const { runId } = await seedRun(v, { endedDaysAgo: 91, status: 'completed' });
+    await pool.query(`UPDATE conductor_run_steps SET personal_data_until = now() - interval '1 day' WHERE run_id = $1`, [runId]);
+    const due = (await runStore.personalDataDue(1000)).filter((row) => row.result !== null);
+    const stepId = (await pool.query<{ id: string }>(`SELECT id FROM conductor_run_steps WHERE run_id = $1`, [runId])).rows[0]!.id;
+    const read = due.find((row) => row.id === stepId);
+    assert.ok(read, 'the 0417 sweep saw the row');
+    await sweepAll();
+    assert.equal(await runStore.storePersonalDataRemoved(stepId, read.result), false);
+    const after = (await pool.query(`SELECT result, personal_data_removed_at FROM conductor_run_steps WHERE id = $1`, [stepId])).rows[0];
+    assert.equal(after?.result, null);
+    assert.ok(after?.personal_data_removed_at instanceof Date);
+  });
+
   it('drops a batch whose step rows another transaction holds, and takes it later', async () => {
     const v = await newVersion();
     const { runId } = await seedRun(v, { endedDaysAgo: 91, status: 'completed' });
@@ -218,7 +233,8 @@ describe('ConductorRunContentRetention (pg)', { skip: !pgAvailable }, () => {
     try {
       await holder.query('BEGIN');
       await holder.query(`SELECT 1 FROM conductor_run_steps WHERE run_id = $1 FOR UPDATE`, [runId]);
-      await sweepAll();
+      const held = await sweepRunContent(retention);
+      assert.ok(held.deferred > 0, 'the held batch is reported as deferred');
       assert.equal((await runStore.get(runId))?.contentRemovedAt, null, 'a held run is not waited for');
       await holder.query('ROLLBACK');
     } finally {

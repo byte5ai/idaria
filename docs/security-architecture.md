@@ -8465,7 +8465,9 @@ knowledge promoted from the conversation stays.
   Conductor migration 0022 marks the run with `content_removed_at`). Status, times,
   trigger ids, error codes, the step list and await principals stay as system data. A run
   whose workflow follow-ups (ADR-0435) are not evaluated yet waits for them, at most two
-  days. Running and waiting runs are never touched.
+  days. Running and waiting runs are never touched. Residual risk: an incident that is
+  never resolved keeps its redacted, truncated `error_message` while it stays open (ADR-0419
+  deletes it 90 days after resolution).
 - **Typed workflow results (ADR-0417).** Positions and messages of a typed workflow action
   result (`conductor_run_steps.result`, Conductor migration 0018) carry person data: name,
   e-mail, merchant, amount, message text. They never enter the run context (only counts and

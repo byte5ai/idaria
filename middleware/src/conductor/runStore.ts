@@ -770,11 +770,15 @@ export class ConductorRunStore {
     return (upd.rowCount ?? 0) > 0;
   }
 
-  /** ADR 0417 — write a result without person fields back; a row already done is left as is. */
+  /**
+   * ADR 0417 — write a result without person fields back; a row already done is left
+   * as is. `result IS NOT NULL`: a row whose run's content went meanwhile (ADR 0443)
+   * stays empty rather than getting the stripped result back.
+   */
   async storePersonalDataRemoved(id: string, result: StoredActionResult): Promise<boolean> {
     const upd = await this.pool.query(
       `UPDATE conductor_run_steps SET result = $2::jsonb, personal_data_removed_at = now()
-        WHERE id = $1 AND personal_data_removed_at IS NULL`,
+        WHERE id = $1 AND personal_data_removed_at IS NULL AND result IS NOT NULL`,
       [id, JSON.stringify(result)],
     );
     return (upd.rowCount ?? 0) > 0;

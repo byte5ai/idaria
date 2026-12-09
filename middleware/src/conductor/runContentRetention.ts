@@ -53,9 +53,11 @@ export class ConductorRunContentRetention {
    * locked `SKIP LOCKED`, so two replicas never sweep the same run. Their step,
    * await and response rows are then locked `NOWAIT`: the sweep never waits on a
    * row a user purge holds (ADR 0438 updates step rows in its own order), so the
-   * two can never deadlock; the batch is dropped and a later tick takes it.
+   * two can never deadlock; the batch is dropped (`deferred`) and a later tick takes
+   * it. A step's `personal_data_removed_at` is stamped too, so a running ADR 0417
+   * sweep that read the row before cannot write a stripped result back.
    */
-  async removeDue(limit: number): Promise<number> {
+  async removeDue(limit: number): Promise<RemoveDueResult> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -77,7 +79,7 @@ export class ConductorRunContentRetention {
       const ids = rows.map((r) => r.id);
       if (ids.length === 0) {
         await client.query('COMMIT');
-        return 0;
+        return { removed: 0, deferred: 0 };
       }
       try {
         await client.query(`SELECT 1 FROM conductor_run_steps WHERE run_id = ANY($1::uuid[]) FOR UPDATE NOWAIT`, [ids]);
@@ -90,11 +92,13 @@ export class ConductorRunContentRetention {
       } catch (err) {
         if ((err as { code?: string } | undefined)?.code !== LOCK_NOT_AVAILABLE) throw err;
         await client.query('ROLLBACK');
-        return 0;
+        return { removed: 0, deferred: ids.length };
       }
       await client.query(
         `UPDATE conductor_run_steps
-            SET result = NULL, error_message = NULL, error_detail = NULL, discretion_labels = NULL
+            SET result = NULL, error_message = NULL, error_detail = NULL, discretion_labels = NULL,
+                personal_data_removed_at = CASE WHEN personal_data_until IS NULL THEN NULL
+                                                ELSE COALESCE(personal_data_removed_at, now()) END
           WHERE run_id = ANY($1::uuid[])`,
         [ids],
       );
@@ -113,9 +117,9 @@ export class ConductorRunContentRetention {
         [ids],
       );
       await client.query('COMMIT');
-      return ids.length;
+      return { removed: ids.length, deferred: 0 };
     } catch (err) {
-      await client.query('ROLLBACK');
+      await client.query('ROLLBACK').catch(() => undefined);
       throw err;
     } finally {
       client.release();
@@ -123,17 +127,28 @@ export class ConductorRunContentRetention {
   }
 }
 
+/** One batch: runs blanked, and runs left for a later tick because another
+ *  transaction held one of their rows. */
+export interface RemoveDueResult {
+  removed: number;
+  deferred: number;
+}
+
 export type RunContentRetentionStore = Pick<ConductorRunContentRetention, 'removeDue'>;
 
-/** One sweep over every due run (bounded); returns how many runs it blanked. */
-export async function sweepRunContent(store: RunContentRetentionStore): Promise<number> {
+/**
+ * One sweep over every due run (bounded). A deferred batch ends the tick: the same
+ * runs would be selected again at once, so the next tick takes them.
+ */
+export async function sweepRunContent(store: RunContentRetentionStore): Promise<RemoveDueResult> {
   let removed = 0;
   for (let batch = 0; batch < MAX_BATCHES_PER_TICK; batch += 1) {
-    const n = await store.removeDue(BATCH_SIZE);
-    removed += n;
-    if (n < BATCH_SIZE) break;
+    const r = await store.removeDue(BATCH_SIZE);
+    removed += r.removed;
+    if (r.deferred > 0) return { removed, deferred: r.deferred };
+    if (r.removed < BATCH_SIZE) break;
   }
-  return removed;
+  return { removed, deferred: 0 };
 }
 
 /**
@@ -149,8 +164,11 @@ export function startRunContentRetention(opts: {
   const log = opts.log ?? ((): void => undefined);
   const tick = async (): Promise<void> => {
     try {
-      const removed = await sweepRunContent(opts.store);
+      const { removed, deferred } = await sweepRunContent(opts.store);
       if (removed > 0) log(`[conductor] removed the content of ${String(removed)} ended run(s) past retention`);
+      if (deferred > 0) {
+        log(`[conductor] run-content retention deferred ${String(deferred)} run(s): rows held by another transaction, next tick retries`);
+      }
     } catch (err) {
       log(`[conductor] run-content retention sweep failed: ${err instanceof Error ? err.message : String(err)}`);
     }
