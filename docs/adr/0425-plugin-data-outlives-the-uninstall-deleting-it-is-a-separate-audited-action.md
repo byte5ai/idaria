@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Proposed — Superseded in part by [0441](0441-a-reinstall-asks-before-it-adopts-kept-memory-kernel-rows-and-files.md) (D4: kept memory, kernel rows and files)
 
 - **Date:** 2026-12-08
 - **Deciders:** Owner (byte5), decision on issue #2574 (option B: the uninstall keeps the data,
