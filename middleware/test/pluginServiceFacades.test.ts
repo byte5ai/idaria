@@ -31,7 +31,12 @@ import {
 } from '@idaria/plugin-api';
 import { channelDirectoryRegistryFacade } from '../src/channels/channelDirectoryFacade.js';
 import { ChannelDirectoryRegistry } from '../src/channels/channelDirectoryRegistry.js';
-import { conductorAwaitResolverV2For, responderHolderIds, type AwaitResponderSources } from '../src/conductor/awaitResolverV2.js';
+import {
+  awaitHoldsChannelType,
+  conductorAwaitResolverV2For,
+  responderHolderIds,
+  type AwaitResponderSources,
+} from '../src/conductor/awaitResolverV2.js';
 import {
   provideCanvasOutputRegistry,
   provideChannelDirectoryRegistry,
@@ -40,6 +45,7 @@ import {
   provideUiRouteCatalog,
 } from '../src/platform/callerBoundServicesWiring.js';
 import { CanvasOutputRegistry } from '../src/platform/canvasOutputRegistry.js';
+import { uiRouteCatalogReader } from '../src/platform/kernelCatalogFacades.js';
 import type { PluginKindFacts } from '../src/platform/pluginKindGate.js';
 import { pluginKeySpace, recordedKeySpace, tigrisStoreFor, type TigrisKeySpaceRules } from '../src/platform/tigrisStoreFacade.js';
 import { UiRouteCatalog } from '../src/platform/uiRouteCatalog.js';
@@ -657,7 +663,7 @@ describe('ADR 0446 · tigrisStore@1 is bound to the caller\'s key space', () => 
   });
 
   it('a configured prefix that equals or overlaps a kernel root is no key space', () => {
-    for (const bad of ['plugins', 'plugins/x', 'web-chat', 'web-chat/s1', 'diagrams', '', '  ', '/abs']) {
+    for (const bad of ['plugins', 'plugins/x', 'web-chat', 'web-chat/s1', 'documents', 'documents/t', 'default', '', '  ', '/abs']) {
       assert.equal(recordedKeySpace(bad), undefined, bad);
     }
     assert.equal(recordedKeySpace('teams-attachments/'), 'teams-attachments/');
@@ -922,5 +928,86 @@ describe('ADR 0446 · the kernel resolves the responder of an await', () => {
 
   it('a Telegram user without a link resolves nobody (no directory by chat id)', async () => {
     assert.deepEqual(await responderHolderIds(sources().src, 'telegram', { kind: 'telegram-chat', id: '42' }, () => {}), []);
+  });
+});
+
+describe('ADR 0446 · the boundaries hold for unusual input', () => {
+  it('tigrisStore: a key that climbs, repeats a separator or carries a backslash is outside the space', async () => {
+    const { store, objects } = kernelStore();
+    const lines: string[] = [];
+    const facade = tigrisStoreFor(store, caller, KERNEL_SERVICE_CALLER.pluginId, keySpaceRules(), (m) => lines.push(m));
+    const space = pluginKeySpace(caller.pluginId);
+    objects.set('web-chat/s1/a', Buffer.from('x'));
+    for (const key of [`${space}../../web-chat/s1/a`, `${space}./a`, `${space}a//b`, `${space}a\\b`, `${space}a\u0000`, space]) {
+      assert.equal(await facade.exists(key), false, key);
+      await assert.rejects(() => facade.put(key, Buffer.from('x')), PluginServiceRefusedError, key);
+      await assert.rejects(() => facade.delete!(key), PluginServiceRefusedError, key);
+    }
+    assert.equal(objects.get('web-chat/s1/a')?.toString(), 'x');
+    assert.ok(lines.every((l) => /\[security-audit\] tigrisStore/.test(l)));
+  });
+
+  it('channelDirectoryRegistry: a register without a lister claims no channel type', () => {
+    const owned = new ChannelTypeClaims();
+    const facade = channelDirectoryRegistryFacade(
+      new ChannelDirectoryRegistry(),
+      caller.pluginId,
+      (pluginId, type) => owned.claim(pluginId, type),
+      () => {},
+    );
+    assert.throws(() => facade.register({ channelType: 'discord' } as never), PluginServiceRefusedError);
+    assert.equal(owned.ownerOf('discord'), undefined);
+  });
+
+  it('conductorAwaitResolver@2: a manifest type another plugin claimed is not held', () => {
+    const owned = new ChannelTypeClaims();
+    owned.claim('@acme/teams', 'teams');
+    const derived = createOriginTypeCheck(() => ['teams']);
+    const holds = awaitHoldsChannelType(derived, (type) => owned.ownerOf(type));
+    assert.equal(holds('@acme/impostor', 'teams'), false);
+    assert.equal(holds('@acme/teams', 'teams'), true);
+    assert.equal(holds('@acme/impostor', 'Teams '), false);
+    // nobody claimed it yet: the manifest decides, as for a turn
+    assert.equal(awaitHoldsChannelType(derived, () => undefined)('@acme/impostor', 'teams'), true);
+  });
+
+  it('conductorAwaitResolver@2: an await id the store cannot read, or an overlong one, reads as already_resolved', async () => {
+    const lines: string[] = [];
+    let reads = 0;
+    const facade = conductorAwaitResolverV2For(
+      caller,
+      {
+        pendingAwaitChannelType: async () => {
+          reads += 1;
+          throw new Error('invalid input syntax for type uuid: "x\nsecret"');
+        },
+        holdsChannelType: () => true,
+        responderHolderIds: async () => ['alice@contoso.com'],
+        resolve: async () => 'resumed' as const,
+      },
+      (m) => lines.push(m),
+    );
+    const alice = { kind: 'teams-aad', id: '11111111-2222-4333-8444-555555555555' };
+    assert.equal(await facade.resolve('not-a-uuid', alice, true), 'already_resolved');
+    assert.equal(await facade.resolve('a'.repeat(129), alice, true), 'already_resolved');
+    assert.equal(reads, 1);
+    assert.equal(lines.length, 1);
+    assert.doesNotMatch(lines[0]!, /\n/);
+  });
+
+  it('uiRouteCatalog: a field stored with a foreign type is left out, the list still answers', () => {
+    const descriptors = [
+      { pluginId: '@acme/a', routeId: 'r', path: '/r', title: 'R', description: () => 'x', order: Number.NaN },
+      { pluginId: '@acme/b', routeId: 's', path: '/s', title: 'S', description: 'ok', order: 2, extra: { secret: true } },
+      { pluginId: '@acme/c', routeId: 't', path: '/t', title: 7 },
+    ] as never;
+    const list = uiRouteCatalogReader({ list: () => descriptors }).list();
+    assert.deepEqual(
+      list.map((d) => ({ ...d })),
+      [
+        { pluginId: '@acme/a', routeId: 'r', path: '/r', title: 'R' },
+        { pluginId: '@acme/b', routeId: 's', path: '/s', title: 'S', description: 'ok', order: 2 },
+      ],
+    );
   });
 });

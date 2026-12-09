@@ -28,10 +28,35 @@ export const PLUGIN_KEY_SPACE_ROOT = 'plugins/';
 
 /**
  * Roots the kernel and its bundled modules write under in the shared store:
- * the plugins' key spaces, web-chat uploads (ADR-0310) and rendered diagrams.
- * No recorded key space may equal or overlap one of them.
+ * the plugins' key spaces, web-chat uploads (ADR-0310), Office documents
+ * (`documents/<tenant>/…`) and rendered diagrams under their tenant (default
+ * tenant `default`). No recorded key space may equal or overlap one of them.
  */
-export const KERNEL_KEY_ROOTS: readonly string[] = Object.freeze([PLUGIN_KEY_SPACE_ROOT, 'web-chat/', 'diagrams/']);
+export const KERNEL_KEY_ROOTS: readonly string[] = Object.freeze([
+  PLUGIN_KEY_SPACE_ROOT,
+  'web-chat/',
+  'documents/',
+  'default/',
+]);
+
+/** Whether `value` holds a character a stored key never needs: a backslash or a control character. */
+function hasUnsafeKeyChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f || code === 0x5c) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether the part of a key after its key space names a plain object: no
+ * empty, `.` or `..` segment and no backslash or control character, so no
+ * backend that normalises paths can read it as a key outside the space.
+ */
+function isPlainKeyRest(rest: string): boolean {
+  if (rest === '' || hasUnsafeKeyChar(rest)) return false;
+  return rest.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
+}
 
 /** The default key space of `pluginId`: one path segment, so no space is a prefix of another. */
 export function pluginKeySpace(pluginId: string): string {
@@ -87,7 +112,8 @@ export function tigrisStoreFacade(store: TigrisStore, pluginId: string, rules: T
   const own = (key: unknown): string | undefined => {
     if (typeof key !== 'string') return undefined;
     const prefix = space();
-    return prefix !== undefined && key.length > prefix.length && key.startsWith(prefix) ? key : undefined;
+    if (prefix === undefined || !key.startsWith(prefix)) return undefined;
+    return isPlainKeyRest(key.slice(prefix.length)) ? key : undefined;
   };
   const refuse = (member: string, key: unknown): PluginServiceRefusedError => {
     log(

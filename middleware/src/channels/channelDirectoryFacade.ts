@@ -51,9 +51,10 @@ export function channelDirectoryRegistryFacade(
       // read once: the check and the entry see the same type and lister
       const channelType = typeof directory?.channelType === 'string' ? directory.channelType.trim().toLowerCase() : '';
       const listKeys = directory?.listKeys;
-      if (!holds(channelType) || typeof listKeys !== 'function') {
+      // the lister first: a refused call claims no channel type
+      if (typeof listKeys !== 'function' || !holds(channelType)) {
         log(
-          `[security-audit] channelDirectoryRegistry: plugin ${pluginId} registered a directory for channel type '${logSafe(channelType)}', which it does not hold — refused`,
+          `[security-audit] channelDirectoryRegistry: plugin ${pluginId} registered a directory for channel type '${logSafe(channelType)}' it does not hold, or without a lister — refused`,
         );
         throw new PluginServiceRefusedError(CHANNEL_DIRECTORY_REGISTRY_SERVICE_NAME, 'register', pluginId);
       }

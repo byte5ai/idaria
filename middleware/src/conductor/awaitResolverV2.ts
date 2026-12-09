@@ -43,13 +43,37 @@ export interface AwaitResponderSources {
   readonly knowledgeGraph: () => Pick<KnowledgeGraph, 'resolveOrCreateChannelIdentity'> | undefined;
   /** The e-mail of an ACTIVE account (`users.id`); `undefined` when disabled or gone. */
   readonly activeAccountEmail: (userId: string) => Promise<string | undefined>;
-  /** The addresses of an ACTIVE directory person by directory id. */
+  /** The addresses of an ACTIVE directory person with an enabled account, by directory id. */
   readonly activePersonById: (personId: string) => Promise<PersonAddresses | undefined>;
-  /** The addresses of an ACTIVE directory person by AAD object id (Teams). */
+  /** The addresses of an ACTIVE directory person with an enabled account, by AAD object id (Teams). */
   readonly activePersonByObjectId: (aadObjectId: string) => Promise<PersonAddresses | undefined>;
 }
 
 type Log = (message: string) => void;
+
+/** A plugin-chosen value for a log line: one line, at most 64 characters. */
+function logSafe(value: unknown): string {
+  return String(value).replace(/[^\x20-\x7e]/g, '?').slice(0, 64);
+}
+
+/** Longer than any await id the Conductor writes (a UUID); read as no pending await. */
+const MAX_AWAIT_ID_LENGTH = 128;
+
+/**
+ * Whether `pluginId` holds `channelType` for an await (ADR-0302, never a
+ * claim): what it claimed, else what its manifest derives, but only while no
+ * other plugin claimed the type. A second plugin whose manifest names a type
+ * another one acts for does not answer that type's awaits.
+ */
+export function awaitHoldsChannelType(
+  mayState: (pluginId: string, channelType: string) => boolean,
+  claimedBy: (channelType: string) => string | undefined,
+): (pluginId: string, channelType: string) => boolean {
+  return (pluginId, channelType) => {
+    const owner = claimedBy(channelType.trim().toLowerCase());
+    return (owner === undefined || owner === pluginId) && mayState(pluginId, channelType);
+  };
+}
 
 const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -101,7 +125,7 @@ export async function responderHolderIds(
     return [];
   } catch (err) {
     // A lookup that fails resolves nobody: the answer is `not_a_holder`, never a guess.
-    log(`[conductor] await responder lookup failed — ${err instanceof Error ? err.message : String(err)}`);
+    log(`[conductor] await responder lookup failed — ${logSafe(err instanceof Error ? err.message : err)}`);
     return [];
   }
 }
@@ -115,11 +139,6 @@ export interface AwaitResolverV2Deps {
   readonly responderHolderIds: (channelType: string, ref: { readonly kind: string; readonly id: string }) => Promise<string[]>;
   /** `resolveAwait` mapped to its outcome (the `@1` mapping). */
   readonly resolve: (awaitId: string, responderIds: readonly string[], approved: boolean) => Promise<ConductorAwaitOutcome>;
-}
-
-/** A plugin-chosen value for a log line: one line, at most 64 characters. */
-function logSafe(value: unknown): string {
-  return String(value).replace(/[^\x20-\x7e]/g, '?').slice(0, 64);
 }
 
 /** `conductorAwaitResolver@2` for one caller (kind gate applied by the wiring). */
@@ -138,8 +157,15 @@ export function conductorAwaitResolverV2For(
           ? { kind: (responder as { kind?: unknown }).kind, id: (responder as { id?: unknown }).id }
           : { kind: undefined, id: undefined };
       const decision = approved === true;
-      if (id === '') return 'already_resolved';
-      const channelType = await deps.pendingAwaitChannelType(id);
+      if (id === '' || id.length > MAX_AWAIT_ID_LENGTH) return 'already_resolved';
+      let channelType: string | undefined;
+      try {
+        channelType = await deps.pendingAwaitChannelType(id);
+      } catch (err) {
+        // an id the store cannot read (not a UUID) names no pending await; the plugin learns nothing more
+        log(`[conductor] await lookup for ${logSafe(id)} failed — ${logSafe(err instanceof Error ? err.message : err)}`);
+        return 'already_resolved';
+      }
       if (channelType === undefined) return 'already_resolved';
       if (KERNEL_CHANNEL_TYPES.has(channelType.toLowerCase()) || !deps.holdsChannelType(pluginId, channelType)) {
         log(

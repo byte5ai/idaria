@@ -30,6 +30,7 @@
 
 import { lookupServiceType } from './serviceTypeRegistry.js';
 import type { AgentSpecSkeleton } from './types.js';
+import { KERNEL_CALLER_PLUGIN_ID } from '../manifestLoader.js';
 
 export type ViolationKind =
   | 'depends_on_unresolvable'
@@ -110,6 +111,14 @@ export function validateSpec(
         });
         break;
       }
+    }
+    // ADR 0446 — the kernel calls its own services under this id; no plugin takes it.
+    if (specId === KERNEL_CALLER_PLUGIN_ID) {
+      violations.push({
+        kind: 'reserved_id',
+        path: '/id',
+        message: `spec.id '${specId}' is the kernel's own id. Pick a different id (e.g. \`@idaria/agent-<your-name>\`).`,
+      });
     }
   }
 

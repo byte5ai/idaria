@@ -58,6 +58,8 @@ describe('ConductorRunExecutor.resolveAwait quorum=all', () => {
     onClose: () => void;
     /** #333 phase 3 — simulates a holder source that could not answer. */
     partial?: boolean;
+    /** Keep what `recordResponse` writes, so `listResponses` reads it back. */
+    recording?: boolean;
   }) {
     const responses = opts.responders.map((id) => ({ responderId: id, response: { approved: true } }));
     const awaitRow = {
@@ -71,7 +73,9 @@ describe('ConductorRunExecutor.resolveAwait quorum=all', () => {
     };
     const awaitStore = {
       async get() { return awaitRow; },
-      async recordResponse() {},
+      async recordResponse(_awaitId: string, responderId: string, response: unknown) {
+        if (opts.recording) responses.push({ responderId, response: response as { approved: boolean } });
+      },
       async listResponses() { return responses; },
       async close() { opts.onClose(); return true; },
     };
@@ -124,6 +128,18 @@ describe('ConductorRunExecutor.resolveAwait quorum=all', () => {
       () => makeExecutor({ responders: [], holders: ['alice'], onClose: () => {} }).resolveAwait('aw1', [], { approved: true }),
       AwaitResponderNotHolderError,
     );
+  });
+
+  it('counts every address of the one person a role lists twice (mail and UPN)', async () => {
+    let closed = false;
+    const exec = makeExecutor({
+      responders: [],
+      holders: ['bob@contoso.example', 'bob.upn@contoso.example'],
+      recording: true,
+      onClose: () => { closed = true; },
+    });
+    await exec.resolveAwait('aw1', ['bob@contoso.example', 'bob.upn@contoso.example'], { approved: true });
+    assert.equal(closed, true);
   });
 
   it('closes + resumes once every current holder has responded', async () => {

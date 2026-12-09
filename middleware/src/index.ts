@@ -823,7 +823,7 @@ import {
 } from './platform/callerBoundServicesWiring.js';
 import type { PluginKindFacts } from './platform/pluginKindGate.js';
 import { TEAMS_CHANNEL_PLUGIN_ID, teamsAttachmentKeyPrefixReader } from './platform/teamsAttachmentKeyPrefix.js';
-import { responderHolderIds } from './conductor/awaitResolverV2.js';
+import { awaitHoldsChannelType, responderHolderIds } from './conductor/awaitResolverV2.js';
 import { ConversationRosterRegistry } from './channels/rosterRegistry.js';
 import { PeopleDirectoryRegistry } from './channels/peopleDirectoryRegistry.js';
 import { ConversationEventHub } from './channels/conversationEventHub.js';
@@ -7487,8 +7487,11 @@ async function main(): Promise<void> {
           const aw = await awaitStoreForResolver.get(awaitId);
           return aw && aw.status === 'waiting' ? aw.channelType : undefined;
         },
-        // ADR-0302 — what the plugin claimed, else what its manifest derives; never a claim.
-        holdsChannelType: (pluginId, channelType) => pluginTurnRules.mayState(pluginId, channelType),
+        // ADR-0302 — what the plugin claimed, else what its manifest derives while no other plugin
+        // claimed the type; never a claim.
+        holdsChannelType: awaitHoldsChannelType(pluginTurnRules.mayState, (channelType) =>
+          (channelRegistryRef as DefaultChannelRegistry | undefined)?.channelTypeOwner?.(channelType),
+        ),
         responderHolderIds: (channelType, ref) =>
           responderHolderIds(
             {
@@ -7499,10 +7502,12 @@ async function main(): Promise<void> {
               },
               activePersonById: async (personId) => {
                 const person = await directoryStore?.findById(personId);
-                return person?.status === 'active' ? person : undefined;
+                return person?.status === 'active' && person.accountEnabled ? person : undefined;
               },
-              activePersonByObjectId: async (aadObjectId) =>
-                (await directoryStore?.findActiveByObjectId(aadObjectId)) ?? undefined,
+              activePersonByObjectId: async (aadObjectId) => {
+                const person = await directoryStore?.findActiveByObjectId(aadObjectId);
+                return person?.accountEnabled ? person : undefined;
+              },
             },
             channelType,
             ref,

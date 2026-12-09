@@ -20,6 +20,7 @@ import type { PoolClient } from 'pg';
 import { OBJECT_KEY_COLUMNS, type PluginDataInventory } from './pluginDataInventory.js';
 import { SHARED_SCHEMA } from './pluginDataMigrationScan.js';
 import { quoteIdentifier as q } from './pluginMigrations.js';
+import { recordedKeySpace } from './tigrisStoreFacade.js';
 
 /** A kernel column whose value keeps an object alive. */
 export interface ObjectKeyReference {
@@ -62,10 +63,14 @@ export interface ReferenceReadOptions {
   readonly wrapError?: (table: string, err: unknown) => Error;
 }
 
-/** Whether a key lies under the attachment prefix and climbs no directory. */
+/**
+ * Whether a key lies under the attachment prefix and climbs no directory.
+ * ADR 0446 — the prefix is read as the Teams key space is: one that equals or
+ * overlaps a root the kernel writes under names no key, so nothing is deleted.
+ */
 function isUnderPrefix(key: string, keyPrefix: string): boolean {
-  const prefix = `${keyPrefix.replace(/\/+$/, '')}/`;
-  return key.startsWith(prefix) && !key.split('/').includes('..');
+  const prefix = recordedKeySpace(keyPrefix);
+  return prefix !== undefined && key.startsWith(prefix) && !key.split('/').includes('..');
 }
 
 /** The keys among `keys` that a kernel row still references. */

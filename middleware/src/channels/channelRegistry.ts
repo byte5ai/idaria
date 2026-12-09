@@ -421,6 +421,11 @@ export class DefaultChannelRegistry implements ChannelRegistry {
     return this.channelTypeClaims.claim(channelId, channelType);
   }
 
+  /** The channel plugin that claimed `channelType`, if one did (ADR-0302). Never claims. */
+  channelTypeOwner(channelType: string): string | undefined {
+    return this.channelTypeClaims.ownerOf(channelType);
+  }
+
   isActive(agentId: string): boolean {
     return this.handles.has(agentId);
   }

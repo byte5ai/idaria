@@ -732,7 +732,10 @@ export class ConductorRunExecutor {
     const holdersPartial = roleHolders.partial;
     const requiredSet = new Set(required);
     const candidates = (typeof responderId === 'string' ? [responderId] : [...responderId]).map(canonicalizePrincipalId);
-    const responder = candidates.find((id) => requiredSet.has(id));
+    // ADR 0446 — the candidates are the addresses of ONE person (mail, UPN). Every one a holder is
+    // written with counts as answered, so a role that lists the person twice completes 'all'.
+    const answering = [...new Set(candidates.filter((id) => requiredSet.has(id)))];
+    const responder = answering[0];
 
     // Authorization gate: only a current holder may resolve an await. Without this, the Action.Submit
     // payload (client-controllable, carries only awaitId) let any recipient of the card resolve a step
@@ -751,7 +754,7 @@ export class ConductorRunExecutor {
       if (!check.ok) throw new AwaitResponseInvalidError(awaitId, check.problems);
     }
 
-    await this.awaitStore.recordResponse(awaitId, responder, response);
+    for (const id of answering) await this.awaitStore.recordResponse(awaitId, id, response);
 
     // Quorum: 'any' resumes on the first response (feeding that response on). 'all' records each
     // response and resumes only once EVERY current holder has answered — holders resolved live, so a

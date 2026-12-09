@@ -1123,10 +1123,10 @@ never from an argument. Wiring in `platform/callerBoundServicesWiring.ts`.
 
 | Service | What the caller owns | Outside it |
 |---|---|---|
-| `tigrisStore@1` (`platform/tigrisStoreFacade.ts`) | its key space: `plugins/<encoded id>/`; `@idaria/channel-teams` its attachment prefix (setup field, else `TEAMS_ATTACHMENT_KEY_PREFIX`) | `exists` false, `getStream` not found, `put`/`delete` refused |
-| `conductorAwaitResolver@2` (`conductor/awaitResolverV2.ts`, channel plugins only) | awaits of a channel type it holds (ADR-0302, no claim); the responder is the person the kernel resolves for the stated channel user (operator link of ADR-0280 to an active account or directory person, else a Teams user the directory lists) | `already_resolved`; an unresolvable user `not_a_holder` |
-| `channelDirectoryRegistry@1` (`channels/channelDirectoryFacade.ts`, channel plugins only) | entries for channel types it holds (a free type is claimed); `originPluginId` is its id | `register` refused, `unregister` a no-op |
-| `uiRouteCatalog@1`, `canvasOutputRegistry@1` (`platform/kernelCatalogFacades.ts`) | read-only: `list()` (copies), `has` | no write member |
+| `tigrisStore@1` (`platform/tigrisStoreFacade.ts`) | its key space: `plugins/<encoded id>/`; `@idaria/channel-teams` its attachment prefix (setup field, else `TEAMS_ATTACHMENT_KEY_PREFIX`); a key's rest has no empty, `.` or `..` segment, no backslash, no control character | `exists` false, `getStream` not found, `put`/`delete` refused |
+| `conductorAwaitResolver@2` (`conductor/awaitResolverV2.ts`, channel plugins only) | awaits of a channel type it holds (ADR-0302, no claim; a type another plugin claimed is not held through the manifest); the responder is the person the kernel resolves for the stated channel user (operator link of ADR-0280 to an active account or an active directory person with an enabled account, else such a Teams user the directory lists) | `already_resolved`; an unresolvable user `not_a_holder` |
+| `channelDirectoryRegistry@1` (`channels/channelDirectoryFacade.ts`, channel plugins only) | entries for channel types it holds (a free type is claimed, only by a call that is otherwise valid); `originPluginId` is its id | `register` refused, `unregister` a no-op |
+| `uiRouteCatalog@1`, `canvasOutputRegistry@1` (`platform/kernelCatalogFacades.ts`) | read-only: `list()` (copies of the known fields, each of its type), `has` | no write member |
 
 The kind gate (`platform/pluginKindGate.ts`) refuses the resolution of a
 channel-only service to another kind; a module whose catalogue origin is
@@ -1136,11 +1136,17 @@ bundled passes. A refused write is a `PluginServiceRefusedError` and a
 kernel object. `conductorAwaitResolver@1`, where the plugin stated the
 responder's address, is retired and no longer registered. A configured Teams
 prefix that equals or overlaps a kernel root (`plugins/`, `web-chat/`,
-`diagrams/`) is no key space. `test/pluginServiceFacades.test.ts` holds each
+`documents/`, the default diagram tenant `default/`) is no key space, and the
+plugin-data deletion (ADR-0425/0426) reads the prefix by the same rule. The id
+the kernel calls its own services under (`@idaria/core`) is refused to every
+manifest and Builder draft. `test/pluginServiceFacades.test.ts` holds each
 facade to its members and refuses one call per member outside the caller's
 own. Residual risk (accepted in ADR-0446): which person of its channel answered
 is the channel plugin's statement, trusted as far as a turn's sender; the
-facades are a contract boundary, not isolation (ADR-0411).
+facades are a contract boundary, not isolation (ADR-0411). Known gaps: a
+diagram tenant other than `default` is not among the kernel roots; after an
+uninstall the setup field is gone and the deletion reads
+`TEAMS_ATTACHMENT_KEY_PREFIX`.
 
 ### Recipient grants: where a proactive message may go (criterion 24)
 

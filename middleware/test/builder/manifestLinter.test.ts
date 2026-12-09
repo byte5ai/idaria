@@ -278,6 +278,13 @@ describe('manifestLinter.validateSpec — reserved id checks', () => {
     assert.equal(result.violations[0]?.kind, 'reserved_id');
   });
 
+  it("flags the kernel's own id (ADR 0446)", () => {
+    const result = validateSpec({ ...validSpec, id: '@idaria/core' }, { knownPluginIds: knownPlugins });
+    assert.equal(result.violations[0]?.kind, 'reserved_id');
+    const sibling = validateSpec({ ...validSpec, id: '@idaria/core-tools' }, { knownPluginIds: knownPlugins });
+    assert.equal(sibling.violations.some((v) => v.kind === 'reserved_id'), false);
+  });
+
   it('respects custom reservedIdPrefixes override', () => {
     const result = validateSpec(
       { ...validSpec, id: 'foo.bar' },
