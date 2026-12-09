@@ -14,10 +14,10 @@ import { describe, it } from 'node:test';
 import { configFlag, isInternalKrokiEndpoint } from '../../packages/harness-diagrams/src/krokiEndpoint.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import type { ToolSystem } from '../../packages/harness-orchestrator/src/discretion/toolFlow.js';
-import { createPluginContext } from '../../src/platform/pluginContext.js';
 import { ServiceRegistry } from '../../src/platform/serviceRegistry.js';
 import { CREATE_INVOICE, text, verifiedTurn } from '../_helpers/replayTurnFixture.js';
 import { approved } from '../_helpers/verifierVerdictFixtures.js';
+import { createPluginContext } from '../_helpers/kernelBuiltFactories.js';
 
 type Opts = Parameters<typeof createPluginContext>[0];
 

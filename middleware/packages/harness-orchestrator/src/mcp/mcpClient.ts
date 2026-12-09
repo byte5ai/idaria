@@ -81,7 +81,8 @@ import {
 } from './pendingMcpInput.js';
 
 /** #2716 / ADR 0442 — the MCP client's slot of the auth prompt recorder, taken when this module loads. */
-const recordMcpAuthPrompt = installMcpAuthPromptRecorder('mcpClient');
+/** ADR 0447 rule 3 — records only for an MCP manager the kernel built. */
+const mcpAuthPromptRecorderFor = installMcpAuthPromptRecorder('mcpClient');
 
 /**
  * Relaxed CallToolResult schema for the **v1-backed** transports (`stdio`,
@@ -1638,7 +1639,7 @@ export class McpManager {
       this.emitCall(cfg, toolName, 'fail', 'blocked: no identity to act as', startedAt, actingIdentity);
       // The prompt mint marks the text as kernel-authored, like the connect
       // prompt: it carries no tool data.
-      recordMcpAuthPrompt(blocked);
+      mcpAuthPromptRecorderFor(this)(blocked);
       return { text: blocked, status: 'blocked' };
     }
     // Generic auth (issue #459 W9): inject a bearer token if the auth provider
@@ -1887,7 +1888,7 @@ export class McpManager {
           }
           if (authMessage) {
             this.emitCall(cfg, toolName, 'fail', 'auth_required', startedAt, actingIdentity);
-            recordMcpAuthPrompt(authMessage);
+            mcpAuthPromptRecorderFor(this)(authMessage);
             return { text: authMessage, status: 'auth_required' };
           }
         }
@@ -2004,7 +2005,7 @@ export class McpManager {
           // Provenance for the dispatch seam: this exact text, produced in this
           // dispatch, may reach the model verbatim. Text that merely starts like
           // it (a remote body) is data. See `mcpAuthPromptMint.ts`.
-          recordMcpAuthPrompt(authMessage);
+          mcpAuthPromptRecorderFor(this)(authMessage);
           return { text: authMessage, status: 'auth_required' };
         }
       }

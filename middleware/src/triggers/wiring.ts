@@ -39,6 +39,7 @@ import { conversationContextId, TriggerService, type EventSource } from './trigg
 import { TriggerStore } from './triggerStore.js';
 import { createTriggerToolHandler, TRIGGER_TOOL_NAMES, triggerToolSpecs, type TriggerToolTurn } from './triggerTools.js';
 import { TriggerWorker } from './triggerWorker.js';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
 const DAY_MS = 86_400_000;
 const ROUTINE_SWEEP_MS = 3_600_000;
@@ -51,6 +52,8 @@ export const KERNEL_EVENT_SOURCES: readonly EventSource[] = [
 ];
 
 export interface TriggerWiringDeps {
+  /** ADR 0447 rule 2 — the kernel's marker, handed by `src/index.ts` (kernel wiring only). */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   readonly pool: Pool;
   readonly limits: TriggerLimits;
   readonly recipientDefaults: RecipientProfile;
@@ -222,6 +225,7 @@ export function wireTriggers(deps: TriggerWiringDeps): TriggerWiring {
     store,
     limits: deps.limits,
     executors: createKernelExecutors({
+      ...(deps.markKernelBuilt ? { markKernelBuilt: deps.markKernelBuilt } : {}),
       store,
       dataActions,
       gate,

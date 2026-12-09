@@ -207,9 +207,11 @@ import type { PluginKernelCapabilityGrantStore } from './pluginKernelCapabilityG
 import { readKernelCapabilityGrant } from './pluginKernelCapabilityGrants.js';
 
 import { installPluginSandbox } from '@idaria/orchestrator/dist/tools/pluginSandboxScope.js';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
 /** #2716 / ADR 0442 — the plugin context's slot of the sandbox-scope opener, taken when this module loads. */
-const runInPluginSandbox = installPluginSandbox('pluginContext');
+/** ADR 0447 rule 3 — opens a sandbox only for the `ctx.tools.invoke` gate of a context the kernel built. */
+const pluginSandboxFor = installPluginSandbox('pluginContext');
 
 /**
  * #2611 / ADR-0428 — the agents' automatic memory switch as the bounded
@@ -233,6 +235,11 @@ function planAutoMemoryReader(serviceRegistry: ServiceRegistry): PlanAutoMemoryR
 }
 
 export interface CreatePluginContextOptions {
+  /**
+   * ADR 0447 rule 2 — the kernel's marker for the holders a context builds
+   * (its `ctx.tools.invoke` gate). Handed by the kernel's wiring only.
+   */
+  markKernelBuilt?: KernelBuiltMarker;
   agentId: string;
   vault: SecretVault;
   registry: InstalledRegistry;
@@ -861,6 +868,7 @@ export function createPluginContext(
   // reaches a plugin only through a new activation, and nothing the plugin
   // says at run time changes its kind.
   const toolInvokeGate = createToolInvokeGate({
+    ...(opts.markKernelBuilt ? { markKernelBuilt: opts.markKernelBuilt } : {}),
     pluginId: agentId,
     installedKind: catalogEntry?.plugin.kind,
     dependsOn: chain.filter((id) => id !== agentId),
@@ -1080,7 +1088,7 @@ export function createPluginContext(
         via === 'operator_grant'
           ? // ADR-0407 — a call on the plugin's own account runs in its own
             // sandbox, never in a turn's or a shared one.
-            () => runInPluginSandbox(agentId, () => Promise.resolve(handler(input)))
+            () => pluginSandboxFor(toolInvokeGate)(agentId, () => Promise.resolve(handler(input)))
           : () => Promise.resolve(handler(input));
       return nativeToolResultText(await toolInvokeGate.runHandler(options?.agentId, via, run));
     },

@@ -11,13 +11,14 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { LlmProvider, LlmRequest, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
-import { NativeToolRegistry, Orchestrator } from '@idaria/orchestrator';
+import { NativeToolRegistry } from '@idaria/orchestrator';
 import type { TurnHookPoint, TurnHookRunner } from '@idaria/orchestrator';
 import {
   PROMPT_MASK_BLOCKED_AFTER_HOOKS_ANSWER,
   PROMPT_MASK_BLOCKED_ANSWER,
 } from '@idaria/orchestrator/dist/orchestrator.js';
 import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const capabilities = {
   tools: true,

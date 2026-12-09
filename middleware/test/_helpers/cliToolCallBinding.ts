@@ -7,7 +7,8 @@
 import { PassThrough } from 'node:stream';
 
 import type { ChatTurnInput } from '@idaria/channel-sdk';
-import { CliChatAgent, type CliChatAgentDeps } from '@idaria/orchestrator';
+import { type CliChatAgentDeps } from '@idaria/orchestrator';
+import { CliChatAgent } from './kernelBuiltHolders.js';
 
 export type RunInCliTurn = <T>(fn: () => T) => T;
 

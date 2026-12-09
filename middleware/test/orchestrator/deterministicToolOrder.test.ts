@@ -20,7 +20,8 @@ import type {
   LlmStreamEvent,
 } from '@idaria/llm-provider';
 import type { DomainTool } from '../../packages/harness-orchestrator/src/tools/domainQueryTool.js';
-import { NativeToolRegistry, Orchestrator } from '@idaria/orchestrator';
+import { NativeToolRegistry } from '@idaria/orchestrator';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const providerCapabilities = {
   tools: true,

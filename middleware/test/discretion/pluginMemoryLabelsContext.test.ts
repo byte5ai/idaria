@@ -24,9 +24,9 @@ import {
 import type { Plugin } from '../../src/api/admin-v1.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../../src/plugins/manifestLoader.js';
 import { LabelledMemoryOutsideTurnError } from '../../src/platform/boundedGraphServices.js';
-import { createPluginContext } from '../../src/platform/pluginContext.js';
 import { ServiceRegistry } from '../../src/platform/serviceRegistry.js';
 import { inKernelAgentTurn } from '../_helpers/kernelAgentTurn.js';
+import { createPluginContext } from '../_helpers/kernelBuiltFactories.js';
 
 type CtxOpts = Parameters<typeof createPluginContext>[0];
 

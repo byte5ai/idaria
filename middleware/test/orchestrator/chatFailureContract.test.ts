@@ -24,7 +24,6 @@ import {
 } from '../../packages/harness-channel-sdk/src/chatTurnError.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import {
-  Orchestrator,
   PrimaryModelUnavailableError,
   PromptMaskBlockedError,
 } from '../../packages/harness-orchestrator/src/orchestrator.js';
@@ -32,6 +31,7 @@ import { ToolReplayAbortError } from '../../packages/harness-orchestrator/src/re
 import { ToolReplayLedger } from '../../packages/harness-orchestrator/src/toolReplayLedger.js';
 import type { SessionLogEntry } from '../../packages/harness-orchestrator/src/sessionLogger.js';
 import { turnFailureCauseOf } from '../../packages/harness-orchestrator/src/turnFailure.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 type Step =
   | { readonly tools: readonly string[] }

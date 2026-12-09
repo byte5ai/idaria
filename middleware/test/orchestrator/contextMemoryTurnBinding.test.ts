@@ -37,10 +37,10 @@ import { InMemoryMemoryStore, MemoryToolHandler } from '@idaria/memory';
 import {
   MemoryBinder,
   NativeToolRegistry,
-  Orchestrator,
   type ContextMemoryMode,
 } from '@idaria/orchestrator';
 import type { TurnOrigin } from '../../packages/harness-channel-sdk/src/turnOrigin.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const AGENT_SLUG = 'w5-agent';
 const AGENT_ROOT = `/memories/orchestrators/${AGENT_SLUG}`;

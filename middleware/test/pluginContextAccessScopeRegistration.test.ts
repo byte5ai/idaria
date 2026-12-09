@@ -11,11 +11,11 @@ import { Router } from 'express';
 import type { Plugin } from '../src/api/admin-v1.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
-import { createPluginContext } from '../src/platform/pluginContext.js';
 import { declaredRegistrationScope } from '../src/platform/accessScopeRegistration.js';
-import { installAccessScopeAnswers } from '../src/accessScopes/facade.js';
 import { createAccessScopeResolver } from '../src/accessScopes/accessScopeResolver.js';
 import { InMemoryAccessScopeGrantStore } from '../src/accessScopes/accessScopeGrantStore.js';
+import { setAccessScopeAnswers } from './_helpers/kernelModuleHandles.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 type CtxOpts = Parameters<typeof createPluginContext>[0];
 
@@ -98,13 +98,13 @@ const spec = (name: string) => ({
 describe('ADR 0424 — scope registrations', () => {
   it('publishes ctx.accessScopes only on a kernel that installed its answers, for a declaring plugin', () => {
     assert.equal(makeCtx().ctx.accessScopes, undefined);
-    installAccessScopeAnswers(
+    setAccessScopeAnswers(
       createAccessScopeResolver({ catalog: () => makeCatalog(), store: new InMemoryAccessScopeGrantStore(), log: () => undefined }),
     );
     try {
       assert.deepEqual(Object.keys(makeCtx().ctx.accessScopes ?? {}).sort(), ['routeCallerHolds', 'turnAudienceHolds']);
     } finally {
-      installAccessScopeAnswers(undefined);
+      setAccessScopeAnswers(undefined);
     }
   });
 

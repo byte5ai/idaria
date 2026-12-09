@@ -37,7 +37,6 @@ import type { Plugin } from '../src/api/admin-v1.js';
 import { adaptManifestV1 } from '../src/plugins/manifestLoader.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { provideConductorAwaitResolverV2 } from '../src/platform/callerBoundServicesWiring.js';
-import { createPluginContext } from '../src/platform/pluginContext.js';
 import type { CreatePluginContextOptions } from '../src/platform/pluginContext.js';
 import {
   KERNEL_SERVICE_CALLER,
@@ -49,6 +48,7 @@ import {
   classifyServiceGrant,
   declaredServiceNames,
 } from '../src/platform/pluginServiceGrants.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 // --- fixtures --------------------------------------------------------------
 

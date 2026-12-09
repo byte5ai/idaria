@@ -46,6 +46,7 @@ import type { PeopleDirectoryRegistry } from './peopleDirectoryRegistry.js';
 import type { TargetedSendRegistry } from './targetedSendRegistry.js';
 import type { ConversationSendRegistry } from './conversationSendRegistry.js';
 import { describeActivationFailure } from '../plugins/activationFailure.js';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
 /**
  * Runtime registry for installed channel packages. At middleware startup it
@@ -58,6 +59,8 @@ import { describeActivationFailure } from '../plugins/activationFailure.js';
  * Dynamic load/unload from tarballs arrives with Slice 2.5.
  */
 export interface ChannelRegistryDeps {
+  /** ADR 0447 rule 2 — the kernel's marker, handed by `src/index.ts` (kernel wiring only). */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   catalog: PluginCatalog;
   installedRegistry: InstalledRegistry;
   vault: SecretVault;
@@ -143,7 +146,15 @@ export class DefaultChannelRegistry implements ChannelRegistry {
   /** #2043 — which channel plugin acts for which channel type. */
   private readonly channelTypeClaims = new ChannelTypeClaims();
 
-  constructor(private readonly deps: ChannelRegistryDeps) {}
+  /** ADR 0447 rule 2 — the kernel's marker, held where no member reaches it. */
+  readonly #markKernelBuilt: KernelBuiltMarker | undefined;
+  private readonly deps: Omit<ChannelRegistryDeps, 'markKernelBuilt'>;
+
+  constructor(deps: ChannelRegistryDeps) {
+    const { markKernelBuilt, ...rest } = deps;
+    this.deps = rest;
+    this.#markKernelBuilt = markKernelBuilt;
+  }
 
   async activateAllInstalled(): Promise<void> {
     for (const entry of this.deps.installedRegistry.list()) {
@@ -263,6 +274,7 @@ export class DefaultChannelRegistry implements ChannelRegistry {
       tag: '[channels]',
     });
     const ctx = createPluginContext({
+      ...(this.#markKernelBuilt ? { markKernelBuilt: this.#markKernelBuilt } : {}),
       agentId,
       ...(this.deps.kernelCapabilityGrantStore
         ? { kernelCapabilityGrantStore: this.deps.kernelCapabilityGrantStore }

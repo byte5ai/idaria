@@ -8,7 +8,8 @@ import type {
   LlmResponse,
   LlmStreamEvent,
 } from '@idaria/llm-provider';
-import { NativeToolRegistry, Orchestrator } from '@idaria/orchestrator';
+import { NativeToolRegistry } from '@idaria/orchestrator';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 /**
  * Fresh-Check gate (`ChatTurnResult.memoryUsed`) — what the Teams card renders

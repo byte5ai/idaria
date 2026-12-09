@@ -41,7 +41,6 @@ import { probePgTest } from './_helpers/pgTestDb.js';
 
 import { CORE_MIGRATION_DONOR_LEDGER } from '../src/platform/pluginMigrationHandoff.js';
 import {
-  createPluginContext,
   type CreatePluginContextOptions,
 } from '../src/platform/pluginContext.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
@@ -49,6 +48,7 @@ import {
   adaptManifestV1,
   type PluginCatalog,
 } from '../src/plugins/manifestLoader.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'pluginMigrationHandoffAccessor',

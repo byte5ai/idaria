@@ -19,11 +19,12 @@ import type { KnowledgeGraph } from '@idaria/plugin-api';
 
 import type { ChatTurnInput } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator, type OrchestratorOptions } from '../../packages/harness-orchestrator/src/orchestrator.js';
+import { type OrchestratorOptions } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import { readersOf, unionLabels, type LabelSet } from '../../packages/harness-orchestrator/src/discretion/labels.js';
 import type { DiscretionPort } from '../../packages/harness-orchestrator/src/discretion/port.js';
 import { scriptedModel, text } from '../_helpers/replayTurnFixture.js';
 import { runWithSeededDiscretion } from '../_helpers/kernelBootHandlesSrc.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const NOTE = 'Das Angebot für ACME geht morgen raus';
 const ROOM = 'telegram:group-1';

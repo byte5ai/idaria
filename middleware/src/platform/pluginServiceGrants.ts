@@ -165,6 +165,7 @@ export const BUNDLED_LEGACY_SERVICE_GRANTS_2026_08_20: Readonly<
     'audienceGrants',
     'graphPool',
     'installedPluginToolsReadyReader',
+    'kernelBuiltMark',
     'microsoft365.graph',
     'nativeToolRegistry',
     'nudgeProviders',
@@ -395,6 +396,11 @@ export const KERNEL_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
  *    `humanNames` (the user name roster). One entry here closes `get`,
  *    `replace` and `provide` together, also while the name is still free.
  *
+ *  - `kernelBuiltMark` (ADR 0447 rule 2): the kernel's marker on the holders
+ *    it built. The bundled agent runtime marks the agents it builds with it;
+ *    a plugin that held it could mark a holder of its own and write kernel
+ *    turn state through it.
+ *
  *  - `turnReceiptStore` (#2707): the kernel's per-turn privacy receipt store.
  *    Its plugin-api contract describes the write the agent runtime makes at
  *    turn end; no other plugin states a turn's receipt, and the store object
@@ -436,6 +442,7 @@ export const BUNDLED_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
   'llmProviderCatalog',
   'humanNames',
   'turnReceiptStore',
+  'kernelBuiltMark',
 ]);
 
 export function isBundledOnlyServiceName(name: string): boolean {

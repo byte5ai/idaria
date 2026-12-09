@@ -67,6 +67,7 @@ import type { AgentRow } from '../packages/harness-orchestrator/src/registry/con
 import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
 import { createDomainTool } from '../packages/harness-orchestrator/src/tools/domainQueryTool.js';
 import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+import { markKernelBuilt } from './_helpers/kernelBootHandlesSrc.js';
 import { parseAgentToolAllowList } from '../packages/harness-plugin-fast-path/src/service.js';
 
 // ── fixtures: real-world shaped plugin tool definitions ──────────────────
@@ -466,6 +467,7 @@ function orchestratorDeps(fastPath: () => FastPathTriagePort, nativeEntries: rea
     responseGuard: () => undefined,
     privacyGuard: () => undefined,
     fastPath,
+    markKernelBuilt,
   };
 }
 

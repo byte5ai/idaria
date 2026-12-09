@@ -15,7 +15,6 @@ import { admitModelCall, isModelCallNotCovered, type ModelOperation } from '@ida
 import {
   currentExecutionContext,
   meterModelCalls,
-  resetModelGatewayForTests,
   runGeneratorInExecutionContext,
   runInExecutionContext,
   setAmbientExecutionContext,
@@ -27,6 +26,7 @@ import {
 
 import { gateModelService, inboundProcessing, inboundTranscription } from '../src/platform/modelGatewayServices.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
+import { resetModelGatewayForTests } from './_helpers/kernelModuleHandles.js';
 
 const turn: ModelExecutionContext = { kind: 'agent_turn', ownerId: 'mira', agentSlug: 'mira' };
 const maintenance: ModelExecutionContext = { kind: 'maintenance_run', ownerId: 'run-1', operations: ['embed'] };

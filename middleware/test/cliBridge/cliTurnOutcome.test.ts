@@ -3,7 +3,6 @@ import { strict as assert } from 'node:assert';
 import { PassThrough } from 'node:stream';
 
 import {
-  CliChatAgent,
   describeCliTerminalError,
 } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
 import type {
@@ -20,6 +19,7 @@ import type {
 } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { turnFailureCauseOf } from '../../packages/harness-orchestrator/src/turnFailure.js';
 import { causeOf, rejectsWithCause } from '../_helpers/turnFailureCause.js';
+import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * #1325 — a CLI turn that ends in a terminal `is_error` result is a failed

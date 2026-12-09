@@ -36,13 +36,13 @@ import {
   type AnswerVerbosity,
 } from '../packages/harness-orchestrator/src/answerVerbosity.js';
 import {
-  buildOrchestratorForAgent,
   type OrchestratorDeps,
 } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import type { Orchestrator } from '../packages/harness-orchestrator/src/orchestrator.js';
 import { buildAnswerVerbosityTurnBlock } from '../packages/harness-orchestrator/src/answerVerbosity.js';
 import { loadManifestFromPath } from '../src/plugins/manifestLoader.js';
+import { buildOrchestratorForAgent } from './_helpers/kernelBuiltHoldersSrc.js';
 
 // ── fixtures ────────────────────────────────────────────────────────────────
 

@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
-import { CliChatAgent } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
 import type { CliChatAgentDeps } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
 import type { ChatTurnInput } from '../../packages/harness-channel-sdk/src/chatAgent.js';
+import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * #2217 / ADR 0043 — a tool-less turn on the subscription CLI: no loopback

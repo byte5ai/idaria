@@ -18,7 +18,7 @@ import type {
   PluginCatalogEntry,
 } from '../src/plugins/manifestLoader.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
-import { createPluginContext } from '../src/platform/pluginContext.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 const KEY = new Uint8Array(crypto.randomBytes(64));
 const BASE = 'https://idaria.example.com';

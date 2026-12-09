@@ -3,7 +3,6 @@ import { strict as assert } from 'node:assert';
 import { PassThrough } from 'node:stream';
 
 import {
-  CliChatAgent,
   StreamJsonParser,
   buildGatedCliEnv,
   checkCliInit,
@@ -15,6 +14,7 @@ import type {
 import type { ChatStreamEvent } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { turnFailureCauseOf } from '../../packages/harness-orchestrator/src/turnFailure.js';
 import { causeOf } from '../_helpers/turnFailureCause.js';
+import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * #1581 — on the subscription CLI the memory tool never ran. CLI 2.1.187 sent

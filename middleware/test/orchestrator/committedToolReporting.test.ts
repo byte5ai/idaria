@@ -10,10 +10,10 @@ import type {
 import type { PrivacyGuardService, PrivacyRenderedAnswer } from '@idaria/plugin-api';
 import type { ChatStreamEvent } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import type { SessionLogEntry } from '../../packages/harness-orchestrator/src/sessionLogger.js';
 import { turnFailureCauseOf } from '../../packages/harness-orchestrator/src/turnFailure.js';
 import { causeOf } from '../_helpers/turnFailureCause.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 // #644 — the streaming `done` event's `answer` now carries the AI-Act Art. 50
 // marking, folded at the delivery boundary; the session log records the RAW

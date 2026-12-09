@@ -38,11 +38,11 @@ import {
 } from '../../packages/harness-orchestrator/src/identityGuard/answerRecordGate.js';
 import { MemberBaselineGrantStore } from '../../packages/harness-orchestrator/src/memberBaselineGrantStore.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import { SessionLogger } from '../../packages/harness-orchestrator/src/sessionLogger.js';
 import { RAW_EMAIL, countingService } from '../_helpers/privacyEgressHarness.js';
 import { scriptedModel, text, toolCalls } from '../_helpers/replayTurnFixture.js';
 import { runWithAnswerRecordGate } from '../_helpers/kernelBootHandlesSrc.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const HR_SYSTEM = '@idaria/agent-odoo-hr';
 const member: AgentSpeaker = { kind: 'agent', agentId: 'l', slug: 'lohnbert', displayName: 'Lohnbert' };

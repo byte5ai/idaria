@@ -78,7 +78,6 @@ export {
   modelCallHaltFor,
   modelGatewayMode,
   onUncoveredModelCall,
-  resetModelGatewayForTests,
   runDetachedInExecutionContext,
   runInExecutionContext,
   runGeneratorInExecutionContext,

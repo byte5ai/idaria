@@ -198,6 +198,7 @@ export class VerifierService implements ChatAgent {
         console.error(msg);
       });
     this.judge = new VerifierJudge({
+      holder: this,
       pipeline: opts.pipeline,
       ...(opts.store ? { store: opts.store } : {}),
       mode: this.mode,

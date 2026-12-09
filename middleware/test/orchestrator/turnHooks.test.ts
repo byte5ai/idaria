@@ -10,11 +10,11 @@ import type {
 } from '@idaria/llm-provider';
 import {
   NativeToolRegistry,
-  Orchestrator,
   type TurnAnnotation,
   type TurnHookPoint,
   type TurnHookRunner,
 } from '@idaria/orchestrator';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyEvent = any;

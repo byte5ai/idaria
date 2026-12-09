@@ -10,9 +10,10 @@ import { describe, it } from 'node:test';
 import type { PrivacyGuardService } from '@idaria/plugin-api';
 
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator, type OrchestratorOptions } from '../../packages/harness-orchestrator/src/orchestrator.js';
+import { type OrchestratorOptions } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import type { ToolDispatchResult } from '../../packages/harness-orchestrator/src/toolDispatchService.js';
 import { scriptedModel, text } from '../_helpers/replayTurnFixture.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const REAL = 'Projekt Falkenstein';
 const PLACEHOLDER = 'PLATZHALTER-CUSTOM-1';

@@ -18,7 +18,6 @@ import {
 
 import type { ChatAgent, ChatStreamEvent } from '@idaria/channel-sdk';
 
-import { wrapChatAgentWithFastPath } from '../packages/harness-orchestrator/src/fastPathAgent.js';
 import {
   DIRECT_PLAN_TASK,
   GATE_TASK,
@@ -34,6 +33,7 @@ import { ROUTER_TOOL } from '../packages/harness-plugin-fast-path/src/router.js'
 import { createFastPathService, type ChatTriageOutcome } from '../packages/harness-plugin-fast-path/src/service.js';
 import type { StoredTextPrivacyRun } from '../packages/harness-plugin-fast-path/src/storedTextPrivacy.js';
 import { triageTurn } from '../packages/harness-plugin-fast-path/src/triageTurn.js';
+import { wrapChatAgentWithFastPath } from './_helpers/kernelBuiltHoldersSrc.js';
 
 type Req = Parameters<FastLlm['complete']>[0];
 type Res = Awaited<ReturnType<FastLlm['complete']>>;

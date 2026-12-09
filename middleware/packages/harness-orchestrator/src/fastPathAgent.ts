@@ -15,6 +15,7 @@ import type { ChatTriageOutcome, ChatTriageRequest } from '@idaria/fast-path';
 import type { CaptureDisclosure, DataPayload, DataPlanGuard } from '@idaria/plugin-api';
 
 import { installActingAgent } from './actingAgent.js';
+import type { KernelBuiltMarker } from './kernelBuilt.js';
 import { turnIdentityOf } from './kernelTurnIdentity.js';
 import { turnContext, type AgentTurnGrants } from './turnContext.js';
 import { carriedScopedData, currentCallAudience } from './toolAccessScope.js';
@@ -25,7 +26,7 @@ import type { SessionLogEntry } from './sessionLogger.js';
 import type { SummaryBoundaryGuard } from './summaryBoundaryGuard.js';
 
 /** #2716 / ADR 0442 — the fast lane's slot of the acting-agent opener, taken when this module loads. */
-const actingAgent = installActingAgent('fastPath');
+const actingAgentFor = installActingAgent('fastPath');
 
 /**
  * Deterministic fast path for every NON-canvas channel (web chat, HTTP API,
@@ -63,6 +64,12 @@ export interface FastPathTriagePort {
 }
 
 export interface FastPathAgentDeps {
+  /**
+   * ADR 0447 rule 2 — the kernel's marker, handed by the builder that wires
+   * this agent. Without it the wrapper is built unmarked and its triage
+   * refuses to act for the agent (rule 4).
+   */
+  markKernelBuilt?: KernelBuiltMarker;
   /** the `fastPath@1` service, resolved lazily per turn */
   fastPath: () => FastPathTriagePort | undefined;
   /** the tools the wrapped agent itself offers its model now — the fast
@@ -293,7 +300,7 @@ export function wrapChatAgentWithFastPath(inner: ChatAgent, deps: FastPathAgentD
       const grants = deps.grants;
       outcome =
         grants !== undefined
-          ? await actingAgent.run(
+          ? await actingAgentFor(agent).run(
               grants,
               () => fp.triageChatTurn(request),
               turnIdentityOf(deps.agentSlug ?? 'default', turnContext.current(), input.userId),
@@ -392,5 +399,5 @@ export function wrapChatAgentWithFastPath(inner: ChatAgent, deps: FastPathAgentD
       ? { holdsContentUntilVerdict: inner.holdsContentUntilVerdict }
       : {}),
   };
-  return agent;
+  return deps.markKernelBuilt ? deps.markKernelBuilt(agent) : agent;
 }

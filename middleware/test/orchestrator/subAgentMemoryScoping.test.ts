@@ -30,7 +30,6 @@ import {
   buildSubAgentDomainTools,
   MemoryBinder,
   NativeToolRegistry,
-  Orchestrator,
   type ContextMemoryMode,
 } from '@idaria/orchestrator';
 
@@ -44,6 +43,7 @@ import {
   adaptNativeToolForSubAgent,
   turnScopedMemoryResolver,
 } from '../../src/agents/subAgentToolHydration.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const AGENT_SLUG = 'w5-agent';
 const AGENT_ROOT = `/memories/orchestrators/${AGENT_SLUG}`;

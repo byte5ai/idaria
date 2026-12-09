@@ -39,8 +39,9 @@ export type DispatchCallerRunner = <T>(caller: ToolDispatchCallerContext, fn: ()
  * takes `dispatch` when its module loads; `kernel` is the kernel's, closed at
  * boot. Not in the package index.
  */
-export const installDispatchCaller = consumerHandles<'dispatch' | 'kernel', DispatchCallerRunner>(
+export const installDispatchCaller = consumerHandles<'dispatch' | 'kernel', DispatchCallerRunner, 'dispatch'>(
   'dispatch caller',
   ['dispatch', 'kernel'],
   (caller, fn) => callerStorage.run(caller, fn),
+  { dispatch: 'tool dispatch service' },
 );

@@ -62,9 +62,10 @@ import {
 } from '../plugins/routines/webChatProactiveSender.js';
 
 import { installWebSessionAccounts } from '@idaria/orchestrator/dist/toolAccessScope.js';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
 /** #2716 / ADR 0442 — the web chat routes' slot of the session-account opener, taken when this module loads. */
-const webSessionAccounts = installWebSessionAccounts('chatRoutes');
+const webSessionAccountsFor = installWebSessionAccounts('chatRoutes');
 
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const AGENT_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
@@ -473,6 +474,8 @@ function writeEvent(res: Response, event: unknown): void {
 }
 
 export interface CreateChatRouterOptions {
+  /** ADR 0447 rule 2 — the kernel's marker; without it the routes state no web session account and refuse the turn (rule 4). */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   /** #1756 — the zone routine delivery times are named in (`PROACTIVE_TIMEZONE`). */
   timeZone?: string;
   /** Resolves tool names to installed-agent metadata so `tool_use` events
@@ -700,6 +703,9 @@ export function createChatRouter(
 ): Router {
   const router = Router();
   const { agentResolver } = options;
+  // ADR 0447 rules 2–3 — the session account is stated only for a router the
+  // kernel built (`options.markKernelBuilt`, handed by `src/index.ts`).
+  options.markKernelBuilt?.(router);
 
   router.post('/chat', async (req: Request, res: Response) => {
     const parsed = ChatRequestSchema.safeParse(req.body);
@@ -746,7 +752,7 @@ export function createChatRouter(
         httpRoutineContext(req, parsed.data, effectiveSlug),
         () =>
           turnContext.run(chatTurnContext(req, sessionScope, uploads.stored), () =>
-            webSessionAccounts.run(webSessionAccountOf(req), () => chat.chat({
+            webSessionAccountsFor(router).run(webSessionAccountOf(req), () => chat.chat({
               userMessage: uploads.userMessage,
               ...uploadTurnFields(uploads.stored),
               sessionScope,
@@ -1038,7 +1044,7 @@ export function createChatRouter(
       const iterator = turnContext.runGenerator(
         chatTurnContext(req, resolveScope(parsed.data, req), uploads.stored),
         () =>
-          webSessionAccounts.runGenerator(webSessionAccountOf(req), () => chat.chatStream(
+          webSessionAccountsFor(router).runGenerator(webSessionAccountOf(req), () => chat.chatStream(
             {
               userMessage: uploads.userMessage,
               ...uploadTurnFields(uploads.stored),

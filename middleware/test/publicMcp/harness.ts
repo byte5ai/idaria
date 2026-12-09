@@ -36,7 +36,6 @@ import { createRateLimiter, sha256Hex } from '@idaria/api-key-auth';
 import {
   createPrivacyTurnHandle,
   NativeToolRegistry,
-  ToolDispatchService,
   ToolIdempotencyStore,
 } from '@idaria/orchestrator';
 import type {
@@ -56,11 +55,13 @@ import {
   type PublicMcpKeyBindingStore,
 } from '../../src/mcp/publicMcpKeyBindings.js';
 import { PUBLIC_MCP_PATH } from '../../src/mcp/publicMcpPath.js';
-import { mountPublicMcp, type WirePublicMcpDeps } from '../../src/mcp/wirePublicMcp.js';
+import { type WirePublicMcpDeps } from '../../src/mcp/wirePublicMcp.js';
 import type {
   PublicMcpAuditEntry,
   PublicMcpDispatcher,
 } from '../../src/mcp/publicMcpServer.js';
+import { ToolDispatchService } from '../_helpers/kernelBuiltHolders.js';
+import { mountPublicMcp } from '../_helpers/kernelBuiltFactories.js';
 
 export const MCP_ACCEPT = 'application/json, text/event-stream';
 

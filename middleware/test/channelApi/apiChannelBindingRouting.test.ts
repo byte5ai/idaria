@@ -10,12 +10,12 @@ import { createAuditLog } from '../../packages/harness-api-key-auth/src/auditLog
 import { createRateLimiter } from '../../packages/harness-api-key-auth/src/rateLimiter.js';
 import { createApiChatRouter } from '../../packages/harness-channel-api/src/chatRouter.js';
 import { channelKeyOf } from '../../packages/harness-channel-api/src/channelKey.js';
-import { managementChatAgent } from '../../packages/harness-orchestrator/src/management/managementChatAgent.js';
 import { createCoreApi } from '../../src/channels/coreApi.js';
-import { createOrchestratorDispatcher } from '../../src/channels/orchestratorDispatcher.js';
 import { deriveChannelType } from '../../src/channels/channelType.js';
 import { createInProcessClient } from '../support/inProcessHttp.js';
 import { createFakeSecrets } from './testSecrets.js';
+import { managementChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
+import { createOrchestratorDispatcher } from '../_helpers/kernelBuiltFactories.js';
 
 /**
  * #1106 end-to-end routing (suggested regression tests 2 & 3): a turn made with

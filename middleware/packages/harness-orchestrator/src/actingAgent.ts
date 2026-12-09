@@ -47,7 +47,7 @@ export interface ActingAgentRunner {
  * take theirs when their modules load; `kernel` is the kernel's boot slot. A
  * second take throws. Not in the package index.
  */
-export const installActingAgent = consumerHandles<'fastPath' | 'kernel' | 'toolInvoke', ActingAgentRunner>(
+export const installActingAgent = consumerHandles<'fastPath' | 'kernel' | 'toolInvoke', ActingAgentRunner, 'fastPath' | 'toolInvoke'>(
   'acting agent',
   ['fastPath', 'kernel', 'toolInvoke'],
   {
@@ -65,6 +65,7 @@ export const installActingAgent = consumerHandles<'fastPath' | 'kernel' | 'toolI
       }
     },
   },
+  { fastPath: 'fast-lane wrapper', toolInvoke: 'ctx.tools.invoke gate' },
 );
 
 /**

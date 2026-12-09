@@ -18,7 +18,7 @@ import type { KnowledgeGraph } from '@idaria/plugin-api';
 
 import type { ChatTurnInput } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator, type OrchestratorOptions } from '../../packages/harness-orchestrator/src/orchestrator.js';
+import { type OrchestratorOptions } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
 import { readersOf, unionLabels, type LabelSet } from '../../packages/harness-orchestrator/src/discretion/labels.js';
 import { createDiscretionTurnState } from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
@@ -27,10 +27,11 @@ import { scriptedModel, text, toolCalls } from '../_helpers/replayTurnFixture.js
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
 import {
   NativeToolRegistry as DistNativeToolRegistry,
-  Orchestrator as DistOrchestrator,
   turnContext as distTurnContext,
 } from '@idaria/orchestrator';
 import { RAW_EMAIL, countingService } from '../_helpers/privacyEgressHarness.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
+import { Orchestrator as DistOrchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const SECRET = 'Paula verlässt das Unternehmen zum Monatsende';
 

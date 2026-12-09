@@ -65,13 +65,16 @@ import {
   mcpInputRequiredSentinel,
 } from '../../packages/harness-orchestrator/src/mcp/pendingMcpInput.js';
 import {
-  McpManager,
   mcpNativeHandler,
   type McpServerConfig,
 } from '../../packages/harness-orchestrator/src/mcp/mcpClient.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
-import { setMcpPrivacyBypassServers, setSharedMcpInputReplayer } from '../_helpers/kernelBootHandlesSrc.js';
+import {
+  dropPendingMcpInputStore,
+  setMcpPrivacyBypassServers,
+  setSharedMcpInputReplayer,
+} from '../_helpers/kernelBootHandlesSrc.js';
+import { McpManager, Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const PERSON = 'Erika Mustermann';
 const IBAN = 'DE89370400440532013000';
@@ -238,6 +241,7 @@ after(async () => {
   try {
     setMcpPrivacyBypassServers([]);
     setSharedMcpInputReplayer(undefined);
+    dropPendingMcpInputStore();
   } catch {
     /* teardown must not mask a test failure */
   }

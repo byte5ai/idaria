@@ -42,7 +42,6 @@ import { describe, it } from 'node:test';
 import { ServiceNotDeclaredError } from '@idaria/plugin-api';
 
 import type { Plugin } from '../src/api/admin-v1.js';
-import { createPluginContext } from '../src/platform/pluginContext.js';
 import type { CreatePluginContextOptions } from '../src/platform/pluginContext.js';
 import {
   classifyServiceGrant,
@@ -62,6 +61,7 @@ import { InstallError, InstallService } from '../src/plugins/installService.js';
 import { adaptManifestV1 } from '../src/plugins/manifestLoader.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import type { SecretVault } from '../src/secrets/vault.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 // --- fixtures --------------------------------------------------------------
 

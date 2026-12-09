@@ -25,11 +25,11 @@ import type { LlmProvider, LlmRequest, LlmResponse, LlmStreamEvent } from '@idar
 import type { MemoryToolHandler } from '@idaria/memory';
 import {
   NativeToolRegistry,
-  Orchestrator,
   type TurnAnnotation,
   type TurnHookPoint,
   type TurnHookRunner,
 } from '@idaria/orchestrator';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 type OrchestratorOptions = ConstructorParameters<typeof Orchestrator>[0];
 

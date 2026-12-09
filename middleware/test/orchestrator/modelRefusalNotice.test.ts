@@ -21,10 +21,10 @@ import type {
 import {
   MODEL_REFUSAL_NOTICE,
   NativeToolRegistry,
-  Orchestrator,
   finalAnswerText,
   localizeRefusalNotice,
 } from '../../packages/harness-orchestrator/src/index.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 // #1401 — delivery shows ONE language; the persisted/internal form keeps both.
 const [NOTICE_DE, NOTICE_EN] = MODEL_REFUSAL_NOTICE.split(' / ') as [string, string];

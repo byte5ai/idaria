@@ -400,8 +400,22 @@ export function uncoveredModelCalls(): ReadonlyMap<string, number> {
   return new Map(state().uncovered);
 }
 
-/** Tests only: back to the boot state. */
-export function resetModelGatewayForTests(): void {
+let gatewayResetTaken = false;
+
+/**
+ * ADR 0447 rule 7 — the reset of the gateway's mode and halts is decision
+ * state, so it is no export of this module: a one-time handle returns it. Not
+ * in the package index; the kernel takes and drops it at boot
+ * (`closeKernelSlots`), tests take it through the handle helpers.
+ */
+export function installModelGatewayReset(): () => void {
+  if (gatewayResetTaken) throw new Error('the model gateway reset handle is already taken');
+  gatewayResetTaken = true;
+  return resetModelGateway;
+}
+
+/** Back to the boot state. */
+function resetModelGateway(): void {
   const s = state();
   s.mode = 'observe';
   s.instanceHalt = undefined;

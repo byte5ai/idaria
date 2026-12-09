@@ -6,7 +6,8 @@
  * feature test.
  *
  * The kernel installs the answers once it is wired (`installAccessScopeAnswers`);
- * a context built without them gets no facade.
+ * a context built without them gets no facade. ADR 0447 rule 6 — the setter
+ * is a one-time handle `src/index.ts` takes when it loads.
  */
 
 import type { AccessScopesAccessor, RouteScopeCheck, TurnScopeCheck } from '@idaria/plugin-api';
@@ -17,9 +18,22 @@ import { routeCallerRecordOf } from './routeAccess.js';
 
 let installed: AccessScopeResolver | undefined;
 
-/** Kernel-only: the resolver the facades answer from. */
-export function installAccessScopeAnswers(resolver: AccessScopeResolver | undefined): void {
-  installed = resolver;
+/** Sets the resolver the facades answer from (`undefined`: no answers). */
+export type AccessScopeAnswersSetter = (resolver: AccessScopeResolver | undefined) => void;
+
+let answersInstalled = false;
+
+/**
+ * ADR 0447 rule 6 — the one-time handle of the setter of the resolver the
+ * facades answer from. `src/index.ts` takes it when it loads, before any
+ * plugin is loaded; a second take throws.
+ */
+export function installAccessScopeAnswers(): AccessScopeAnswersSetter {
+  if (answersInstalled) throw new Error('the access scope answers handle is already taken');
+  answersInstalled = true;
+  return (resolver) => {
+    installed = resolver;
+  };
 }
 
 /** The facade for `pluginId`, or `undefined` when it declares no scope or the

@@ -15,7 +15,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
-import { CliChatAgent, checkCliInit } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
+import { checkCliInit } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
 import type { CliChatAgentDeps } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
 import {
   CliProfileNotCleanError,
@@ -26,6 +26,7 @@ import {
 } from '../../packages/harness-orchestrator/src/cliProfile.js';
 import { buildGatedCliEnv } from '../../packages/harness-orchestrator/src/cliSpawnGate.js';
 import { causeOf } from '../_helpers/turnFailureCause.js';
+import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 // #2696 — the profile setter is a boot handle; this test process takes it.
 const setCliProfileDir = installCliProfile();

@@ -12,11 +12,11 @@ import { fileURLToPath } from 'node:url';
 import type { ChannelBindingResolver, ChatAgent, ChatTurnInput, CoreApi, IncomingTurn } from '@idaria/channel-sdk';
 
 import { channelResolverFacade, chatAgentFacade } from '../src/channels/pluginServiceFacades.js';
-import { channelResolverFor, chatAgentBundleFor, createOriginTypeCheck } from '../src/channels/turnOriginGuard.js';
+import { createOriginTypeCheck } from '../src/channels/turnOriginGuard.js';
 import { ChannelTypeClaims, scopeCoreApiToChannel } from '../src/channels/scopedCoreApi.js';
 import { KERNEL_SERVICE_CALLER, ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { agentEnvelopeService } from '../src/platform/agentEnvelopeService.js';
-import { guardChatAgent, type PluginTurnRules } from '../src/channels/turnOriginGuard.js';
+import { type PluginTurnRules } from '../src/channels/turnOriginGuard.js';
 import { turnContext, type TurnContextValue } from '@idaria/orchestrator';
 import { AGENT_ENVELOPE_SERVICE_NAME, DIRECTORY_PEOPLE_SERVICE_NAME, type AgentEnvelopeResolver } from '@idaria/plugin-api';
 import { directoryPeopleService } from '../src/directory/directoryPeopleService.js';
@@ -51,6 +51,7 @@ import { pluginKeySpace, recordedKeySpace, tigrisStoreFor, type TigrisKeySpaceRu
 import { UiRouteCatalog } from '../src/platform/uiRouteCatalog.js';
 import { previewServiceCaller } from '../src/plugins/builder/previewRuntime.js';
 import { isValidPluginId } from '../src/plugins/manifestLoader.js';
+import { channelResolverFor, chatAgentBundleFor, guardChatAgent } from './_helpers/kernelBuiltFactories.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SECRET = Symbol('kernel-secret');

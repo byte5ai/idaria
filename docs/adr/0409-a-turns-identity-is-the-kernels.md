@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted; superseded in part by [ADR-0442](0442-kernel-turn-state-is-module-private-and-unattended-work-is-the-kernels-mark.md) (rule 3, facade path: `turnContext@1.isUnattended()` no longer reads the scope)
+Accepted; superseded in part by [ADR-0442](0442-kernel-turn-state-is-module-private-and-unattended-work-is-the-kernels-mark.md) (rule 3, facade path: `turnContext@1.isUnattended()` no longer reads the scope) and partially superseded by [ADR-0447](0447-only-holders-the-kernel-built-write-kernel-turn-state.md) (rule 1 for the CLI backend and the fast lane, in effect with the later step of ADR-0447 rule 5)
 
 - **Date:** 2026-12-07
 - **Deciders:** Owner (byte5), kernel maintainers

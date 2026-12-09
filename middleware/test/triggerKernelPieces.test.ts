@@ -23,11 +23,12 @@ import {
 import { recordUsage } from '../packages/harness-usage-telemetry/src/index.js';
 import { ConductorEventRouter } from '../src/conductor/eventRouter.js';
 import { columnsOf, createDataActionRunner, extractRows, toTableData } from '../src/triggers/dataActions.js';
-import { createKernelExecutors, NOTHING_TO_SAY, triggerTurnHint } from '../src/triggers/kernelExecutors.js';
+import { NOTHING_TO_SAY, triggerTurnHint } from '../src/triggers/kernelExecutors.js';
 import { parseQuietHours, quietUntil, recipientKey } from '../src/triggers/proactiveGate.js';
 import type { TriggerStore } from '../src/triggers/triggerStore.js';
 import { conversationIdOf, triggerSummary } from '../src/triggers/triggerTools.js';
 import type { Trigger } from '../src/triggers/types.js';
+import { createKernelExecutors } from './_helpers/kernelBuiltFactories.js';
 
 const trigger = (over: Partial<Trigger> = {}): Trigger => ({
   id: '11111111-1111-1111-1111-111111111111',

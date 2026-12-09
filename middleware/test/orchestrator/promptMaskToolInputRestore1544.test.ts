@@ -16,8 +16,9 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
-import { NativeToolRegistry, Orchestrator } from '@idaria/orchestrator';
+import { NativeToolRegistry } from '@idaria/orchestrator';
 import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const TERM = 'Projekt Falkenstein';
 const PLACEHOLDER = /PLATZHALTER-CUSTOM-\d+/;

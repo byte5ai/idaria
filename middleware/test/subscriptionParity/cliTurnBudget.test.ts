@@ -9,11 +9,11 @@ import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
 import {
-  buildOrchestratorForAgent,
   type OrchestratorDeps,
 } from '../../packages/harness-orchestrator/src/buildOrchestrator.js';
 
 import { agentDeps, fakeNativeToolRegistry } from './orchestratorActivateFixture.js';
+import { buildOrchestratorForAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * OM-104 — the turn budget's precedence: an operator setting beats the

@@ -16,7 +16,6 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
-import { VerifierService } from '@idaria/orchestrator';
 import type { TurnReceiptRecordInput } from '@idaria/plugin-api';
 import { findIdentityLeaks } from '@idaria/plugin-privacy-guard/dist/v4/onTheWire.js';
 import {
@@ -33,6 +32,7 @@ import {
   countingService,
   echoingProvider,
 } from './_helpers/privacyEgressHarness.js';
+import { VerifierService } from './_helpers/kernelBuiltHolders.js';
 
 const REAL_NAME = 'Jana Beispielfrau';
 const ASK = `Schick die Rechnung an ${RAW_EMAIL} bitte`;

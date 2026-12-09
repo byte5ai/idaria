@@ -11,6 +11,8 @@
  * No state lives here: every installer keeps its own slots.
  */
 
+import { assertKernelBuilt } from './kernelBuilt.js';
+
 /** The installer of a writer with one consumer: returns it once, then throws. */
 export function oneTimeHandle<W>(what: string, writer: W): () => W {
   let taken = false;
@@ -22,16 +24,33 @@ export function oneTimeHandle<W>(what: string, writer: W): () => W {
 }
 
 /**
+ * ADR 0447 rule 3 — the writer of a holder slot: it hands out the writer only
+ * for a holder the kernel built, and refuses any other (rule 4).
+ */
+export type HeldWriter<W> = (holder: object) => W;
+
+/** What a slot returns: the writer, or for a holder slot its {@link HeldWriter}. */
+export type SlotWriter<C extends string, H extends string, W> = [C] extends [H] ? HeldWriter<W> : W;
+
+/**
  * The installer of a writer with several consumers: each slot in `consumers`
  * returns the writer once; another name, or a second take, throws.
+ *
+ * ADR 0447 rule 3 — a slot named in `holders` belongs to an exported class or
+ * factory (the holder kind is the value). It returns a {@link HeldWriter}: the
+ * holder passes itself on every write, and the writer is handed out only when
+ * the kernel built that holder; otherwise it throws `NotKernelBuiltError` and
+ * nothing is written.
  */
-export function consumerHandles<K extends string, W>(
+export function consumerHandles<K extends string, W, H extends K = never>(
   what: string,
   consumers: readonly K[],
   writer: W,
-): (consumer: K) => W {
+  holders?: { readonly [S in H]: string },
+): <C extends K>(consumer: C) => SlotWriter<C, H, W> {
   const taken = new Set<string>();
-  return (consumer) => {
+  const holderKinds: Readonly<Record<string, string>> = holders ?? {};
+  return <C extends K>(consumer: C): SlotWriter<C, H, W> => {
     if (!consumers.includes(consumer)) {
       throw new Error(`the ${what} handle has no slot "${String(consumer)}"`);
     }
@@ -39,6 +58,12 @@ export function consumerHandles<K extends string, W>(
       throw new Error(`the ${what} handle for "${consumer}" is already taken`);
     }
     taken.add(consumer);
-    return writer;
+    const holderKind = Object.hasOwn(holderKinds, consumer) ? holderKinds[consumer] : undefined;
+    if (holderKind === undefined) return writer as SlotWriter<C, H, W>;
+    const held: HeldWriter<W> = (holder) => {
+      assertKernelBuilt(holder, holderKind);
+      return writer;
+    };
+    return held as SlotWriter<C, H, W>;
   };
 }

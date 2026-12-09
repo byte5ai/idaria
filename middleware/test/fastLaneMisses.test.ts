@@ -6,7 +6,6 @@ import type { FastLlm } from '../packages/harness-plugin-fast-path/src/fastPath.
 import { mapRefreshRecords } from '../packages/harness-plugin-fast-path/src/refreshRecipes.js';
 import { ROUTER_TOOL, routeTurn } from '../packages/harness-plugin-fast-path/src/router.js';
 import type { ChatTriageOutcome } from '../packages/harness-plugin-fast-path/src/service.js';
-import { wrapChatAgentWithFastPath } from '../packages/harness-orchestrator/src/fastPathAgent.js';
 import {
   FAST_LANE_HANDOFF_MAX_OUTPUT_CHARS,
   FAST_LANE_HANDOFF_OMITTED_OUTPUT,
@@ -14,6 +13,7 @@ import {
   fastLaneCliHint,
   fastLaneToolResultNote,
 } from '../packages/harness-orchestrator/src/fastLaneHandoff.js';
+import { wrapChatAgentWithFastPath } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * W17 — fast-lane misses: a wrong map is refused (#1898), the router can say

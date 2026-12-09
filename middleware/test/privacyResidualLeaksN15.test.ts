@@ -21,7 +21,7 @@ import type {
   LlmStreamEvent,
 } from '@idaria/llm-provider';
 import { InMemoryMemoryStore } from '@idaria/memory';
-import { NativeToolRegistry, Orchestrator } from '@idaria/orchestrator';
+import { NativeToolRegistry } from '@idaria/orchestrator';
 import {
   isPromptMaskBlockedNotice,
   PRIVACY_SHIELD_REQUIRED_ANSWER,
@@ -30,7 +30,6 @@ import { createJobPrivacy } from '@idaria/orchestrator-extras/dist/jobPrivacy.js
 import { PRIVACY_FORCE_GUARDED_ENV_VAR } from '@idaria/plugin-api';
 
 import {
-  CliChatAgent,
   CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_DE,
   CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_EN,
   CLI_PRIVACY_SHIELD_REQUIRED_LOG,
@@ -42,6 +41,8 @@ import {
   OrchestratorMemoryNamespacer,
 } from '../packages/harness-orchestrator/src/orchestratorMemoryNamespacer.js';
 import type { ToolDispatchService } from '../packages/harness-orchestrator/src/toolDispatchService.js';
+import { CliChatAgent } from './_helpers/kernelBuiltHoldersSrc.js';
+import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
 
 const TRANSCRIPT = '/memories/sessions/chat-1/2026-10-28.md';
 

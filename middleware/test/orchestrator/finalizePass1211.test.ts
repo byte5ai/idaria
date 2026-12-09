@@ -23,7 +23,8 @@ import type {
   LlmStreamEvent,
 } from '@idaria/llm-provider';
 import { createProviderHealth } from '@idaria/llm-provider';
-import { NativeToolRegistry, Orchestrator } from '@idaria/orchestrator';
+import { NativeToolRegistry } from '@idaria/orchestrator';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyMessage = any;

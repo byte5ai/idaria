@@ -11,13 +11,14 @@ import { describe, it } from 'node:test';
 import { PassThrough } from 'node:stream';
 
 import type { ChatTurnInput } from '../packages/harness-channel-sdk/src/chatAgent.js';
-import { CliChatAgent, type CliChatAgentDeps } from '../packages/harness-orchestrator/src/cliChatAgent.js';
+import { type CliChatAgentDeps } from '../packages/harness-orchestrator/src/cliChatAgent.js';
 import {
   currentAgentTurn,
   turnContext,
   type AgentTurnGrants,
 } from '../packages/harness-orchestrator/src/turnContext.js';
 import { openAgentTurn } from './_helpers/kernelBootHandlesSrc.js';
+import { CliChatAgent } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const INPUT: ChatTurnInput = { userMessage: 'Was steht an?', sessionScope: 'web-1', userId: 'u1' };
 

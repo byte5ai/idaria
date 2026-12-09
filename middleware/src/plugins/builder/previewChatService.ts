@@ -27,6 +27,7 @@ import type { DraftStore } from './draftStore.js';
 import { PreviewDraftAgentUnavailableError, type PreviewDraftAgentRef } from './previewDraftAgents.js';
 import type { PreviewHandle, PreviewToolDescriptor } from './previewRuntime.js';
 import type { AgentSpecSkeleton, TranscriptEntry } from './types.js';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
 /**
  * PreviewChatService — the Plugin Builder's preview chat against an active
@@ -87,6 +88,8 @@ interface Askable {
 }
 
 export interface SubAgentBuildOptions {
+  /** ADR 0447 rule 2 — the kernel's marker, handed by `src/index.ts` (kernel wiring only). */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   name: string;
   /** OM-101 — absent on the subscription path; the CLI owns the loop there. */
   provider?: LlmProvider;
@@ -105,6 +108,8 @@ export interface PreviewDraftAgentSource {
 }
 
 export interface PreviewChatServiceDeps {
+  /** ADR 0447 rule 2 — the kernel's marker, handed by `src/index.ts` (kernel wiring only). */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   resolveProvider: BuilderProviderResolver;
   draftStore: DraftStore;
   /** Spec 2042 §5.10 — every preview turn is a turn of a draft agent row. */
@@ -169,7 +174,10 @@ export class PreviewChatService {
     this.draftStore = deps.draftStore;
     this.draftAgents = deps.draftAgents;
     this.systemPromptFor = deps.systemPromptFor ?? previewDraftAgentPrompt;
-    this.buildSubAgent = deps.buildSubAgent ?? defaultBuildSubAgent;
+    // ADR 0447 rule 2 — the marker stays in this closure, never on the instance.
+    const build = deps.buildSubAgent ?? defaultBuildSubAgent;
+    const markKernelBuilt = deps.markKernelBuilt;
+    this.buildSubAgent = markKernelBuilt ? (opts) => build({ ...opts, markKernelBuilt }) : build;
     this.maxTokens = deps.subAgentMaxTokens ?? DEFAULT_MAX_TOKENS;
     this.maxIterations = deps.subAgentMaxIterations ?? DEFAULT_MAX_ITERATIONS;
     this.log = deps.logger ?? (() => {});
@@ -443,6 +451,7 @@ function defaultBuildSubAgent(opts: SubAgentBuildOptions): Askable {
   // IDARIA_PRIVACY_FORCE_GUARDED refuses it (the CLI agent before the spawn).
   if (opts.cliModel) {
     return createCliSubAgent({
+      ...(opts.markKernelBuilt ? { markKernelBuilt: opts.markKernelBuilt } : {}),
       name: opts.name,
       systemPrompt: opts.systemPrompt,
       model: opts.cliModel,

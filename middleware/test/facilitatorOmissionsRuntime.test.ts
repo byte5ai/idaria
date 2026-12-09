@@ -31,7 +31,7 @@ import type {
   AgentRow,
 } from '@idaria/orchestrator/dist/registry/configStore.js';
 import { OrchestratorRegistry } from '@idaria/orchestrator/dist/registry/index.js';
-import { runAsEngineTurn } from './_helpers/kernelBootHandles.js';
+import { markKernelBuilt, runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 import { createPeerGate } from '../src/conductor/peerPolicy.js';
 import { RealStepEffects } from '../src/conductor/realStepEffects.js';
 
@@ -88,6 +88,7 @@ function setup(): { registry: NativeToolRegistry; calls: string[]; deps: Orchest
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
     privacyGuard: () => undefined,
+    markKernelBuilt,
     assistantIdentity: 'You are the platform assistant.',
     contextRetriever: {},
     sessionBriefing: {},

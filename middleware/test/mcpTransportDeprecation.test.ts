@@ -18,13 +18,13 @@ import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import {
   DEPRECATED_MCP_TRANSPORTS,
   isDeprecatedMcpTransport,
-  McpManager,
   type McpServerConfig,
   type McpServerRow,
   type McpTransportKind,
 } from '@idaria/orchestrator';
 
 import { mcpNode } from '../src/routes/agentBuilder.js';
+import { McpManager } from './_helpers/kernelBuiltHolders.js';
 
 function serverRow(transport: McpTransportKind, endpoint: string | null): McpServerRow {
   return {

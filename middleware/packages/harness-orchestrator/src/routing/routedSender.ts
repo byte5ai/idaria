@@ -42,7 +42,7 @@ export interface RoutedSenderRunners {
  * hand-on) take theirs when their modules load; `kernel` is the kernel's boot
  * slot. Not in the package index.
  */
-export const installRoutedSenders = consumerHandles<'dispatcher' | 'kernel' | 'management', RoutedSenderRunners>(
+export const installRoutedSenders = consumerHandles<'dispatcher' | 'kernel' | 'management', RoutedSenderRunners, 'dispatcher' | 'management'>(
   'routed sender',
   ['dispatcher', 'kernel', 'management'],
   {
@@ -50,4 +50,5 @@ export const installRoutedSenders = consumerHandles<'dispatcher' | 'kernel' | 'm
     runGenerator: <T>(sender: RoutedSender, make: () => AsyncIterable<T>) =>
       runGeneratorInStore(routedSenders, sender, make),
   },
+  { dispatcher: 'channel dispatcher', management: 'management agent' },
 );

@@ -31,7 +31,6 @@ import type {
 import type { ChatTurnInput } from '@idaria/channel-sdk';
 import {
   NativeToolRegistry,
-  Orchestrator,
   type TurnAnnotation,
   type TurnHookPoint,
   type TurnHookRunner,
@@ -42,6 +41,7 @@ import {
 } from '@idaria/orchestrator/dist/orchestrator.js';
 import type { PromptPiiDetector, PromptPiiSpan } from '@idaria/plugin-api';
 import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 type OrchestratorOptions = ConstructorParameters<typeof Orchestrator>[0];
 

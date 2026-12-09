@@ -47,6 +47,7 @@ import {
   type SubAgentRow,
   type ToolGrantRow,
 } from '@idaria/orchestrator';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
 /** Minimal structural view of a BuiltOrchestrator's domain-tool surface. */
 interface DomainToolHost {
@@ -96,6 +97,8 @@ export interface HydrateDeps {
   /** `SUB_AGENT_EFFORT` — absent = no effort sent. */
   readonly defaultEffort?: EffortLevel;
   readonly hostIsCliProvider?: boolean;
+  /** ADR 0447 rule 2 — the kernel's marker for the CLI sub-agents built here. */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   readonly cliModelAlias?: (model: string) => string;
   /** Scan-verdict policy gate (issue #454) — see `mcpGrantPolicy.ts`. Applied
    *  to both the sub-agent grant path and the top-level DomainTool pass. */
@@ -568,6 +571,7 @@ export function registerDbSubAgentTools(
           reservedToolNames: reservedToolNamesOf(built),
           ...(parentBudget ? { parentBudget } : {}),
           ...(deps.parentModelPolicy ? { parentModelPolicy: deps.parentModelPolicy } : {}),
+          ...(deps.markKernelBuilt ? { markKernelBuilt: deps.markKernelBuilt } : {}),
           ...(deps.hostIsCliProvider !== undefined
             ? { hostIsCliProvider: deps.hostIsCliProvider }
             : {}),

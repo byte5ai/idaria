@@ -6,10 +6,10 @@ import { describe, it } from 'node:test';
 
 import { adaptManifestV1 } from '../src/plugins/manifestLoader.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
-import { createPluginContext } from '../src/platform/pluginContext.js';
 import type { CreatePluginContextOptions } from '../src/platform/pluginContext.js';
 import { SCRATCH_DIR } from '../src/platform/paths.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 const PLUGIN_ID = 'de.byte5.integration.scratch-permissions-test';
 

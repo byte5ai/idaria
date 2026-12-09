@@ -9,6 +9,7 @@ import { NativeToolRegistry } from './nativeToolRegistry.js';
 import { ToolDispatchService } from './toolDispatchService.js';
 import type { DomainTool, DomainToolSpec } from './tools/domainQueryTool.js';
 import { throwIfAskAborted, type AskObserver, type AskOptions, type Askable } from './tools/domainQueryTool.js';
+import type { KernelBuiltMarker } from './kernelBuilt.js';
 
 export interface CliSubAgentOptions {
   /** Sub-agent label for logs/domains, e.g. the short agent name. */
@@ -39,6 +40,12 @@ export interface CliSubAgentOptions {
   readonly onForeignToolUse?: (toolName: string) => void;
   /** Test seam: override CliChatAgent construction (inject fake spawn/loopback). */
   readonly createCliAgent?: (deps: CliChatAgentDeps) => CliChatAgent;
+  /**
+   * ADR 0447 rule 2 — the kernel's marker, handed by the kernel module that
+   * wires the sub-agent (the Builder). Without it the runtime is built
+   * unmarked and refuses to bind its turns (rule 4).
+   */
+  readonly markKernelBuilt?: KernelBuiltMarker;
 }
 
 /**
@@ -56,14 +63,18 @@ export interface CliSubAgentOptions {
  * post-turn check plus exactly one re-prompt (see `Askable`).
  */
 export function createCliSubAgent(options: CliSubAgentOptions): Askable {
-  const dispatch = new ToolDispatchService({
-    nativeTools: new NativeToolRegistry(),
-    domainTools: options.tools.map((tool) => adaptSubAgentTool(tool)),
-  });
+  const markBuilt: KernelBuiltMarker = options.markKernelBuilt ?? ((holder) => holder);
+  const dispatch = markBuilt(
+    new ToolDispatchService({
+      nativeTools: new NativeToolRegistry(),
+      domainTools: options.tools.map((tool) => adaptSubAgentTool(tool)),
+    }),
+  );
   const make =
     options.createCliAgent ??
     ((deps: CliChatAgentDeps) => new CliChatAgent(deps));
-  const agent = make({
+  const build = (deps: CliChatAgentDeps): CliChatAgent => markBuilt(make(deps));
+  const agent = build({
     dispatch,
     model: options.model,
     systemPrompt: options.systemPrompt,

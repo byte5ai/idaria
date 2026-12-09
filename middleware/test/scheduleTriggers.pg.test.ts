@@ -22,7 +22,8 @@ import { recordUsage } from '../packages/harness-usage-telemetry/src/index.js';
 import { createScheduleTriggerScheduler, type ScheduleTriggerScheduler } from '../src/triggers/scheduleTriggers.js';
 import { DEFAULT_TRIGGER_LIMITS } from '../src/triggers/triggerPolicy.js';
 import type { Trigger } from '../src/triggers/types.js';
-import { wireTriggers, type TriggerWiring } from '../src/triggers/wiring.js';
+import { type TriggerWiring } from '../src/triggers/wiring.js';
+import { wireTriggers } from './_helpers/kernelBuiltFactories.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'scheduleTriggers',

@@ -21,10 +21,10 @@ import {
   type AnswerLanguage,
 } from '../packages/harness-orchestrator/src/answerLanguage.js';
 import {
-  buildOrchestratorForAgent,
   type OrchestratorDeps,
 } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { buildOrchestratorForAgent } from './_helpers/kernelBuiltHoldersSrc.js';
 
 // ── fixtures ────────────────────────────────────────────────────────────────
 

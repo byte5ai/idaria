@@ -37,11 +37,10 @@ import { createDiscretionTurnState, peopleEgressDecision } from '../../packages/
 import { guardScopeLabelsAtTool } from '../../packages/harness-orchestrator/src/discretion/toolFlow.js';
 import { checkFlow } from '../../packages/harness-orchestrator/src/discretion/flowRule.js';
 import { EVERYONE, unionLabels } from '../../packages/harness-orchestrator/src/discretion/labels.js';
-import { ToolDispatchService } from '../../packages/harness-orchestrator/src/toolDispatchService.js';
 import { SessionLogger } from '../../packages/harness-orchestrator/src/sessionLogger.js';
 import { TurnRecordWriter } from '../../packages/harness-orchestrator/src/turnRecordWriter.js';
 import type { CallAudience } from '../../packages/harness-orchestrator/src/callAudience.js';
-import { accessScopesFacadeFor, installAccessScopeAnswers } from '../../src/accessScopes/facade.js';
+import { accessScopesFacadeFor } from '../../src/accessScopes/facade.js';
 import { createAccessScopeResolver } from '../../src/accessScopes/accessScopeResolver.js';
 import { InMemoryAccessScopeGrantStore } from '../../src/accessScopes/accessScopeGrantStore.js';
 import { RealStepEffects } from '../../src/conductor/realStepEffects.js';
@@ -52,6 +51,8 @@ import { readTurnOrigin } from '../../src/channels/orchestratorDispatcher.js';
 import type { Trigger } from '../../src/triggers/types.js';
 import { openAgentTurn as pkgOpenAgentTurn, runWithCallAudience as pkgRunWithCallAudience, setToolAccessAuthority as pkgSetAuthority } from '../_helpers/kernelBootHandles.js';
 import { runWithCallAudience, setToolAccessAuthority } from '../_helpers/kernelBootHandlesSrc.js';
+import { setAccessScopeAnswers } from '../_helpers/kernelModuleHandles.js';
+import { ToolDispatchService } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const PLUGIN = '@acme/hr';
 const SCOPE = 'hr.absences';
@@ -90,7 +91,7 @@ function scopedRegistry(): { registry: NativeToolRegistry; calls: string[] } {
 
 afterEach(() => {
   setToolAccessAuthority(undefined);
-  installAccessScopeAnswers(undefined);
+  setAccessScopeAnswers(undefined);
 });
 
 void describe('ADR 0424 §9 — the destination an originator fixed', () => {
@@ -121,7 +122,7 @@ void describe('ADR 0424 §10 — turnAudienceHolds labels the turn', () => {
     // and the stated run are that module's own, so they are set there.
     pkgSetAuthority(authority(['user:a@example.com']));
     const catalog = { get: (id: string) => (id === PLUGIN ? { plugin: { permissions_summary: { access_scopes: [{ id: SCOPE, label: { en: 'A' }, reason: { en: 'r' } }] } } } : undefined) };
-    installAccessScopeAnswers(createAccessScopeResolver({ catalog: () => catalog, store: new InMemoryAccessScopeGrantStore(), log: () => undefined }));
+    setAccessScopeAnswers(createAccessScopeResolver({ catalog: () => catalog, store: new InMemoryAccessScopeGrantStore(), log: () => undefined }));
     const discretion = pkgDiscretionState({});
     const answer = await pkgRunWithCallAudience({ kind: 'readers', readers: async () => [{ principal: 'user:a@example.com' }] }, () =>
       pkgTurnContext.run({ turnId: 't', turnDate: 'd', discretion }, () => accessScopesFacadeFor(PLUGIN)!.turnAudienceHolds(SCOPE)),

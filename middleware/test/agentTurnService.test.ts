@@ -39,7 +39,6 @@ import {
   buildToolCallContext,
   currentToolCallContext,
 } from '@idaria/orchestrator/dist/toolCallContext.js';
-import { ToolDispatchService } from '@idaria/orchestrator/dist/toolDispatchService.js';
 import { turnContext } from '@idaria/orchestrator/dist/turnContext.js';
 import {
   AgentTurnBudget,
@@ -58,6 +57,7 @@ import {
 } from './_helpers/conversationMessagesFixture.js';
 import { cliTurnToolCallContext } from './_helpers/cliToolCallBinding.js';
 import { openAgentTurn, registerArchetype, runAsEngineTurn } from './_helpers/kernelBootHandles.js';
+import { ToolDispatchService } from './_helpers/kernelBuiltHolders.js';
 
 /** The process of the engine that runs the turns of this suite. */
 const PROCESS = 'facilitation-7';

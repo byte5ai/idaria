@@ -34,8 +34,8 @@ import type {
 import type { Orchestrator } from '../packages/harness-orchestrator/src/orchestrator.js';
 import {
   badgeFor,
-  VerifierService,
 } from '../packages/harness-orchestrator/src/verifierService.js';
+import { VerifierService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /** "1.234,56 €"-style amounts: what the stub model recognises as a claim. */
 const AMOUNT_PATTERN = /\d{1,3}(?:\.\d{3})*,\d{2} €/g;

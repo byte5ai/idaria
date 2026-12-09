@@ -65,6 +65,7 @@ import type { PluginCatalog, PluginCatalogEntry } from './manifestLoader.js';
 import { isDataOnlyPlugin, pluginRuntimeOf } from './pluginRuntimeOf.js';
 import { topoSortByDependsOn } from './topoSort.js';
 import type { UploadedPackageStore } from './uploadedPackageStore.js';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
 /**
  * Runtime for `kind: tool`, `kind: extension`, and `kind: integration`
@@ -118,6 +119,8 @@ interface ActiveEntry {
 }
 
 export interface ToolPluginRuntimeDeps {
+  /** ADR 0447 rule 2 — the kernel's marker, handed by `src/index.ts` (kernel wiring only). */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   catalog: PluginCatalog;
   registry: InstalledRegistry;
   vault: SecretVault;
@@ -258,7 +261,14 @@ export class ToolPluginRuntime {
    *  plugin it is about. */
   private readonly probes: PluginProbeTracker;
 
-  constructor(private readonly deps: ToolPluginRuntimeDeps) {
+  /** ADR 0447 rule 2 — the kernel's marker, held where no member reaches it. */
+  readonly #markKernelBuilt: KernelBuiltMarker | undefined;
+  private readonly deps: Omit<ToolPluginRuntimeDeps, 'markKernelBuilt'>;
+
+  constructor(deps: ToolPluginRuntimeDeps) {
+    const { markKernelBuilt, ...rest } = deps;
+    this.deps = rest;
+    this.#markKernelBuilt = markKernelBuilt;
     // #1453 — built in the body, not as a field initializer: field
     // initializers run before the parameter property `deps` is assigned.
     this.probes = new PluginProbeTracker({
@@ -541,6 +551,7 @@ export class ToolPluginRuntime {
     }
 
     const ctx = createPluginContext({
+      ...(this.#markKernelBuilt ? { markKernelBuilt: this.#markKernelBuilt } : {}),
       agentId,
       ...(this.deps.kernelCapabilityGrantStore
         ? { kernelCapabilityGrantStore: this.deps.kernelCapabilityGrantStore }

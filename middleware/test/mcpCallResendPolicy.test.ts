@@ -5,11 +5,11 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 
 import {
-  McpManager,
   type McpCallLogEntry,
   type McpServerConfig,
 } from '../packages/harness-orchestrator/src/mcp/mcpClient.js';
 import { isSandboxListenDenied } from './_helpers/listenLoopback.js';
+import { McpManager } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * ADR-0205 — what `McpManager.callTool` does when a request fails or runs long,

@@ -10,7 +10,6 @@ import {
   MCP_STDIO_CHILD_SHIM,
   MCP_STDIO_RUN_AS_PATTERN,
   MCP_STDIO_STOP_GRACE_S,
-  McpManager,
   stdioCacheKey,
   stdioChildEnv,
   stdioLaunch,
@@ -26,6 +25,7 @@ import {
   MCP_STDIO_ISOLATION_UNAVAILABLE_MESSAGE,
 } from '../src/services/mcpOutboundHostGuard.js';
 import { createStdioIsolationProbe, type ProbeExec } from '../src/services/mcpStdioIsolationProbe.js';
+import { McpManager } from './_helpers/kernelBuiltHolders.js';
 
 /**
  * #2306 / ADR-0270 — stdio MCP children get a scrubbed environment always,

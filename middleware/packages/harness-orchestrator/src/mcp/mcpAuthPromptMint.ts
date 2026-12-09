@@ -83,7 +83,7 @@ export type McpAuthPromptRecorder = (prompt: string) => void;
  * as minted. Slots: the MCP client takes `mcpClient` when its module loads;
  * `kernel` is the kernel's, closed at boot. Not in the package index.
  */
-export const installMcpAuthPromptRecorder = consumerHandles<'kernel' | 'mcpClient', McpAuthPromptRecorder>(
+export const installMcpAuthPromptRecorder = consumerHandles<'kernel' | 'mcpClient', McpAuthPromptRecorder, 'mcpClient'>(
   'MCP auth prompt recorder',
   ['kernel', 'mcpClient'],
   (prompt) => {
@@ -91,6 +91,7 @@ export const installMcpAuthPromptRecorder = consumerHandles<'kernel' | 'mcpClien
       scope.mint.record(prompt);
     }
   },
+  { mcpClient: 'MCP manager' },
 );
 
 /** A server a turn's connect prompt asks the user to connect (#2312, ADR-0301). */

@@ -49,7 +49,8 @@ import { runWithIdempotencyScope } from './toolIdempotency.js';
 import type { ToolIdempotencyStore } from './toolIdempotency.js';
 
 /** #2716 / ADR 0442 — the dispatch service's slot of the caller opener, taken when this module loads. */
-const runWithDispatchCaller = installDispatchCaller('dispatch');
+/** ADR 0447 rule 3 — writes only for a dispatch service the kernel built. */
+const dispatchCallerFor = installDispatchCaller('dispatch');
 
 /**
  * Who authored a `ToolDispatchResult.content`, and therefore whether it had to
@@ -376,7 +377,7 @@ export class ToolDispatchService {
     // publish; the loopback path of an Agent-bound dispatcher carries the slug.
     return caller === undefined
       ? this.dispatchIdempotent(name, input, options)
-      : runWithDispatchCaller(caller, () =>
+      : dispatchCallerFor(this)(caller, () =>
           this.dispatchIdempotent(name, input, options),
         );
   }

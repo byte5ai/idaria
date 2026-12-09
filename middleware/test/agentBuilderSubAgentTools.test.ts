@@ -30,6 +30,7 @@ import {
   subAgentToolName,
 } from '../packages/harness-orchestrator/src/registry/subAgentTools.js';
 import { registerDbSubAgentTools } from '../src/agents/subAgentToolHydration.js';
+import { markKernelBuilt } from './_helpers/kernelBootHandles.js';
 
 const fakeProvider = {} as unknown as LlmProvider;
 
@@ -245,6 +246,7 @@ test('registerDbSubAgentTools registers one domain tool on local and CLI host pa
     mcpManager: {} as Parameters<typeof registerDbSubAgentTools>[2]['mcpManager'],
     mcpServers: [],
     defaultModel: 'claude-sonnet-4-6',
+    markKernelBuilt,
     ...overrides,
   });
 
@@ -326,6 +328,7 @@ test(
           defaultModel: 'sonnet-cli',
           hostIsCliProvider: true,
           cliModelAlias: (model: string): string => model.replace(/-cli$/, '') || 'sonnet',
+          markKernelBuilt,
         },
       );
       assert.equal(count, 1);

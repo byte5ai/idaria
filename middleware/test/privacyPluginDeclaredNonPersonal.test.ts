@@ -22,7 +22,6 @@ import { buildDigest } from '@idaria/plugin-privacy-guard/dist/v4/digest.js';
 import { createDatasetStore } from '@idaria/plugin-privacy-guard/dist/v4/datasetStore.js';
 import { createShapeClassifier } from '@idaria/plugin-privacy-guard/dist/v4/shapeClassifier.js';
 
-import { createPluginContext } from '../src/platform/pluginContext.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
@@ -35,6 +34,7 @@ import {
 import { candidateFingerprint } from '../src/privacy/fieldClassification/engine.js';
 import { createFieldClassificationRoutes } from '../src/privacy/fieldClassification/routes.js';
 import { InMemoryFieldClassificationStore } from '../src/privacy/fieldClassification/store.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 const GUARD_ID = '@idaria/plugin-privacy-guard';
 const PLUGIN_ID = '@acme/crm-writer';

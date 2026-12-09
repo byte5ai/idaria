@@ -103,8 +103,14 @@ async function* runGeneratorAttested<T>(
  */
 export const installChannelAttestation = consumerHandles<
   'dispatcher' | 'kernel' | 'originGuard',
-  ChannelAttestationRunners
->('channel attestation', ['dispatcher', 'kernel', 'originGuard'], {
-  run: (attestation, fn) => attested.run(attestation, fn),
-  runGenerator: runGeneratorAttested,
-});
+  ChannelAttestationRunners,
+  'dispatcher' | 'originGuard'
+>(
+  'channel attestation',
+  ['dispatcher', 'kernel', 'originGuard'],
+  {
+    run: (attestation, fn) => attested.run(attestation, fn),
+    runGenerator: runGeneratorAttested,
+  },
+  { dispatcher: 'channel dispatcher', originGuard: 'origin guard' },
+);

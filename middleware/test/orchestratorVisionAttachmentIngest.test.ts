@@ -22,9 +22,9 @@ import {
   type AttachmentReader,
   type ChatTurnAttachment,
   NativeToolRegistry,
-  Orchestrator,
 } from '@idaria/orchestrator';
 import { statedUploads } from './_helpers/statedUploads.js';
+import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
 
 const providerCapabilities = {
   tools: true,

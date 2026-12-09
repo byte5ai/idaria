@@ -8,7 +8,8 @@ import type {
   LlmStreamEvent,
 } from '@idaria/llm-provider';
 import type { ChatStreamEvent } from '@idaria/channel-sdk';
-import { NativeToolRegistry, Orchestrator } from '@idaria/orchestrator';
+import { NativeToolRegistry } from '@idaria/orchestrator';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 /** A scripted stream: the ordered neutral `LlmStreamEvent`s the fake provider
  *  yields for one `stream()` call. The terminal `final` event carries the full

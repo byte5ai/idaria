@@ -8,10 +8,10 @@ import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { PassThrough } from 'node:stream';
 
-import { CliChatAgent } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
 import type { CliChatAgentDeps } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
 import type { ChatStreamEvent } from '../../packages/harness-channel-sdk/src/chatAgent.js';
+import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 function fakeSpawn(result: string): CliChatAgentDeps['spawnFn'] {
   return ((_bin: string, _argv: string[]) => {

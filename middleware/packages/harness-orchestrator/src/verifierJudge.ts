@@ -37,9 +37,17 @@ import {
 } from './verifierTraceEvidence.js';
 
 /** #2716 / ADR 0442 — the judge's slot of the audience opener, taken when this module loads. */
-const runVerifiedAudience = installCallAudiences('verifier');
+/** ADR 0447 rule 3 — writes only for a verifier service the kernel built. */
+const verifiedAudienceFor = installCallAudiences('verifier');
 
 export interface VerifierJudgeOptions {
+  /**
+   * ADR 0447 rule 3 — the verifier service this judge belongs to: the HR read
+   * of a checked pass states its audience only for a service the kernel built.
+   * The judge is constructed only inside `VerifierService`, which passes
+   * itself; a marked service must not be handed to code that builds a judge.
+   */
+  readonly holder: object;
   readonly pipeline: VerifierPipeline;
   readonly store?: VerifierStore;
   readonly mode: 'shadow' | 'enforce';
@@ -181,7 +189,7 @@ export class VerifierJudge {
     // verification (model calls, graph reads) stays outside it.
     const hrReader: ScopedOdooReader | undefined =
       context !== undefined && base !== undefined
-        ? { execute: (req) => runInVerificationContext(runVerifiedAudience, context, () => base.execute(req)) }
+        ? { execute: (req) => runInVerificationContext(verifiedAudienceFor(this.opts.holder), context, () => base.execute(req)) }
         : undefined;
     // #1571 — the verifier's model calls run after the turn's own context
     // closed; their token-usage rows carry the request's turn id explicitly.

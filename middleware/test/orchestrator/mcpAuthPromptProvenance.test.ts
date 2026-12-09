@@ -30,7 +30,6 @@ import {
   runWithMcpAuthPromptMint,
 } from '../../packages/harness-orchestrator/src/mcp/mcpAuthPromptMint.js';
 import {
-  McpManager,
   mcpNativeHandler,
   mcpToolToLocalSubAgentTool,
   type McpServerConfig,
@@ -40,15 +39,14 @@ import {
   formatMcpInputReply,
 } from '../../packages/harness-orchestrator/src/mcp/pendingMcpInput.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import { createPrivacyTurnHandle } from '../../packages/harness-orchestrator/src/privacyHandle.js';
-import { ToolDispatchService } from '../../packages/harness-orchestrator/src/toolDispatchService.js';
 import {
   guardControlFlowResult,
   isGuardedControlFlowResult,
 } from '../../packages/harness-orchestrator/src/toolErrorRedaction.js';
 import { createDomainTool } from '../../packages/harness-orchestrator/src/tools/domainQueryTool.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
+import { McpManager, Orchestrator, ToolDispatchService } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const EMAIL = 'erika.mustermann@example.com';
 const AUTH_PROMPT =

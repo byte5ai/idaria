@@ -19,7 +19,6 @@ import { ChatSessionStore, turnContext, turnMayCarryUploads, today } from '@idar
 import type { ChatAgent, ChatTurnInput, ChatTurnResult } from '@idaria/orchestrator';
 
 import { InMemoryAttachmentBindingStore } from '../src/audience/postgresAttachmentBindingStore.js';
-import { createChatRouter } from '../src/routes/chat.js';
 import { createChatSessionsRouter } from '../src/routes/chatSessions.js';
 import {
   attachmentsInfoBlock,
@@ -39,6 +38,7 @@ import {
 } from '../src/services/generatedObjects.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { routeTurnFrom } from './_helpers/webRouteTurn.js';
+import { createChatRouter } from './_helpers/kernelBuiltFactories.js';
 
 const ANNA = { sub: 'anna@example.test', idaria_user_id: 'u-anna' };
 const BEN = { sub: 'ben@example.test', idaria_user_id: 'u-ben' };

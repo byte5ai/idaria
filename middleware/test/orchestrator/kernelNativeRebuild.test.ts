@@ -22,10 +22,9 @@ import type {
 import {
   AskUserChoiceTool,
   NativeToolRegistry,
-  Orchestrator,
-  ToolDispatchService,
   type ChatStreamEvent,
 } from '../../packages/harness-orchestrator/src/index.js';
+import { Orchestrator, ToolDispatchService } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const CHOICE_INPUT = {
   question: 'Welches Jahr?',

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { assertKernelBuilt } from './kernelBuilt.js';
 import { uploadsWithheldFromModel, withoutUploadBlockRules, withUploadNamesMasked } from './uploadIngest.js';
 import { DEFAULT_AGENT_IDENTITY, withIdentityRules } from './management/agentIdentityPrompt.js';
 import type { Contribution } from '@idaria/plugin-api';
@@ -466,12 +467,12 @@ import {
   type GraphReadScope,
 } from './turnContext.js';
 
-/** #2716 / ADR 0442 — the orchestrator's slot of the agent-turn writers, taken when this module loads. */
-const {
-  open: openAgentTurn,
-  publishAccess: publishAgentTurnAccess,
-  publishGraphRead: publishAgentTurnGraphRead,
-} = installAgentTurns('orchestrator');
+/**
+ * #2716 / ADR 0442 — the orchestrator's slot of the agent-turn writers, taken
+ * when this module loads. ADR 0447 rule 3: it writes only for an orchestrator
+ * the kernel built, so every write names `this`.
+ */
+const agentTurnsFor = installAgentTurns('orchestrator');
 import { outsideConductorAction, outsideConductorActionGenerator } from './conductorActionScope.js';
 import { isUnattendedWork } from './unattendedWork.js';
 import { logConductorOnlyRefusal } from './conductorOnlyGate.js';
@@ -4713,7 +4714,7 @@ export class Orchestrator {
     // ADR 0424 — the CLI backend opened the agent turn before the room was
     // known: record whom its tool calls are for now (the first record stays).
     const callAudience = this.callAudienceFor(input, parent, turnAccountUserId(input, turnOwner));
-    publishAgentTurnAccess(this, callAudience);
+    agentTurnsFor(this).publishAccess(this, callAudience);
     // ADR-0379 — the consultation state too: without the turn's origin no
     // colleague counts as connected.
     return {
@@ -6332,7 +6333,7 @@ export class Orchestrator {
       ...((input.sessionScope ?? scope?.sessionScope) ? { sessionScope: input.sessionScope ?? scope?.sessionScope } : {}),
       ...(scope?.privacyHandle ? { privacyHandle: scope.privacyHandle } : {}),
     };
-    publishAgentTurnGraphRead(this, {
+    agentTurnsFor(this).publishGraphRead(this, {
       boundary,
       shielded: facts.privacyHandle !== undefined,
       ...facts,
@@ -6478,6 +6479,9 @@ export class Orchestrator {
   private async runTurnCore(input: ChatTurnInput): Promise<ChatTurnResult> {
     const turnId = randomUUID();
     try {
+      // ADR 0447 rule 4 — an orchestrator the kernel did not build is refused
+      // before the turn does any work (screening, privacy handle, identity).
+      assertKernelBuilt(this, 'orchestrator');
       return await this.runTurnBody(input, turnId);
     } catch (err) {
       throw this.failedTurnError(err, turnId);
@@ -6635,7 +6639,7 @@ export class Orchestrator {
     // #2578 / ADR-0427 — the turn's id and tool call context on the kernel's
     // record of the turn; the scope below carries the same values as its copy.
     const toolCall = buildToolCallContext(this.agentId, input);
-    const agentTurn = openAgentTurn(this, {
+    const agentTurn = agentTurnsFor(this).open(this, {
       agentSlug: this.agentId,
       ...(input.userId ? { userId: input.userId } : {}),
       ...(resolvedIdariaUserId ? { resolvedIdariaUserId } : {}),
@@ -8730,6 +8734,8 @@ export class Orchestrator {
     input: ChatTurnInput,
     observer?: AskObserver,
   ): AsyncGenerator<ChatStreamEvent> {
+    // ADR 0447 rule 4 — refused before any work, as in `runTurnCore`.
+    assertKernelBuilt(this, 'orchestrator');
     // Mirror of `runTurnCore`: the request's replay ledger, read on the
     // caller's object before `input` is re-bound.
     const boundLedger = this.toolReplayLedgers.get(input);
@@ -8885,7 +8891,7 @@ export class Orchestrator {
     // #2578 / ADR-0427 — the turn's id and tool call context on the kernel's
     // record of the turn; the scope below carries the same values as its copy.
     const toolCall = buildToolCallContext(this.agentId, input);
-    const agentTurn = openAgentTurn(this, {
+    const agentTurn = agentTurnsFor(this).open(this, {
       agentSlug: this.agentId,
       ...(input.userId ? { userId: input.userId } : {}),
       ...(resolvedIdariaUserId ? { resolvedIdariaUserId } : {}),

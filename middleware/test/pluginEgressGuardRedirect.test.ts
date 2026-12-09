@@ -17,12 +17,11 @@ import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 
 import {
   PluginEgressRefusedError,
-  installPluginEgressGuard,
   pluginEgressObservations,
-  resetPluginEgressGuardForTests,
   type PluginEgressPermission,
 } from '../src/platform/pluginEgressGuard.js';
 import { MAX_REDIRECT_HOPS } from '../src/platform/httpRedirect.js';
+import { pluginEgressGuard } from './_helpers/kernelModuleHandles.js';
 
 interface PluginModule {
   callFetch: (url: string, init?: RequestInit) => Promise<Response>;
@@ -104,17 +103,17 @@ describe('plugin egress guard: redirect hops (#2518)', () => {
   });
 
   after(async () => {
-    resetPluginEgressGuardForTests();
+    pluginEgressGuard.reset();
     rmSync(dir, { recursive: true, force: true });
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
   beforeEach(() => {
     received = [];
   });
-  afterEach(() => resetPluginEgressGuardForTests());
+  afterEach(() => pluginEgressGuard.reset());
 
   function install(mode: 'observe' | 'enforce', permission: Partial<PluginEgressPermission>): void {
-    installPluginEgressGuard({
+    pluginEgressGuard.apply({
       mode,
       source: {
         pluginRoots: () => [

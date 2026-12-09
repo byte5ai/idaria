@@ -3,10 +3,10 @@ import { strict as assert } from 'node:assert';
 
 import {
   CLI_ENV_SCRUB_KEYS,
-  CliChatAgent,
   TurnSemaphore,
 } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
 import type { CliChatAgentDeps } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
+import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const EXPECTED_SCRUB_KEYS = [
   'ANTHROPIC_API_KEY',

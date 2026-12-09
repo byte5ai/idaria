@@ -8,7 +8,6 @@ import type { Express, NextFunction, Request, Response } from 'express';
 
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { MAX_TLS_TRUST_ENTRIES } from '../src/platform/pluginTlsTrust.js';
-import { createPluginContext } from '../src/platform/pluginContext.js';
 import type { CreatePluginContextOptions } from '../src/platform/pluginContext.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
@@ -23,6 +22,7 @@ import {
   type TestCa,
   type TestHttpsServer,
 } from './_helpers/tlsFixtures.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 /**
  * ADR-0395 — the operator sets TLS trust for one host of one plugin through

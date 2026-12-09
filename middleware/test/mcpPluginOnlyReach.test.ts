@@ -11,8 +11,6 @@ import {
   isMcpGrantHiddenFromAgents,
   isMcpServerPluginOnly,
   mcpReachDenial,
-  refreshMcpGrantPolicy,
-  resetMcpGrantPolicyForTests,
   runtimeMcpCallDenial,
 } from '../src/services/mcpGrantPolicy.js';
 import { createPluginMcpAccessor } from '../src/platform/pluginContext.js';
@@ -26,6 +24,7 @@ import {
 } from '../src/plugins/pluginMcpToolGrants.js';
 import { readMcpDependencies } from '../src/plugins/mcpDependencies.js';
 import { CURRENT_VERIFIER_VERSION } from '../src/services/skillVerdict.js';
+import { refreshMcpGrantPolicyFrom, resetMcpGrantPolicyForTests } from './_helpers/kernelModuleHandles.js';
 
 const RESERVED = '00000000-0000-4000-8000-00000000000a';
 const OPEN = '00000000-0000-4000-8000-00000000000b';
@@ -77,7 +76,7 @@ afterEach(() => resetMcpGrantPolicyForTests());
 
 describe('reach check of a plugin_only server', () => {
   it('lets only a plugin through, and only for a listed tool', async () => {
-    await refreshMcpGrantPolicy(graphWith([server(), server({ id: OPEN, pluginOnly: false })], [grant()]));
+    await refreshMcpGrantPolicyFrom(graphWith([server(), server({ id: OPEN, pluginOnly: false })], [grant()]));
     assert.equal(isMcpServerPluginOnly(RESERVED), true);
     assert.equal(mcpReachDenial(RESERVED, 'read_a', { kind: 'plugin', id: PLUGIN }), null);
     assert.match(mcpReachDenial(RESERVED, 'write_c', { kind: 'plugin', id: PLUGIN }) ?? '', /not on the tool list/);
@@ -89,14 +88,14 @@ describe('reach check of a plugin_only server', () => {
   });
 
   it('agent hydration leaves a reserved server out, whatever grant rows exist', async () => {
-    await refreshMcpGrantPolicy(graphWith([server(), server({ id: OPEN, pluginOnly: false })], [grant()]));
+    await refreshMcpGrantPolicyFrom(graphWith([server(), server({ id: OPEN, pluginOnly: false })], [grant()]));
     assert.equal(isMcpGrantHiddenFromAgents(RESERVED, 'read_a'), true);
     assert.equal(isMcpGrantHiddenFromAgents(RESERVED, 'unknown_tool'), true);
     assert.equal(isMcpGrantHiddenFromAgents(OPEN, 'read_a'), false);
   });
 
   it('a server-wide grant never opens a reserved server', async () => {
-    await refreshMcpGrantPolicy(graphWith([server()], [grant({ tools: null })]));
+    await refreshMcpGrantPolicyFrom(graphWith([server()], [grant({ tools: null })]));
     assert.notEqual(mcpReachDenial(RESERVED, 'read_a', { kind: 'plugin', id: PLUGIN }), null);
   });
 
@@ -110,7 +109,7 @@ describe('reach check of a plugin_only server', () => {
       riskCodes: [],
       computedAt: new Date(0),
     };
-    await refreshMcpGrantPolicy({
+    await refreshMcpGrantPolicyFrom({
       ...graphWith([server()], [grant()]),
       listMcpToolVerdicts: async () => [clean],
       listMcpToolVerdictAcks: async () => [],

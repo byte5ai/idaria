@@ -47,10 +47,12 @@ import type { Trigger } from './types.js';
 
 import { installCallAudiences } from '@idaria/orchestrator/dist/toolAccessScope.js';
 import { installSeededDiscretion } from '@idaria/orchestrator/dist/discretion/seededTurn.js';
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
 /** #2716 / ADR 0442 — the trigger executors' slots of the audience opener and the seeder, taken when this module loads. */
 const runWithCallAudience = installCallAudiences('triggers');
-const runWithSeededDiscretion = installSeededDiscretion('triggers');
+/** ADR 0447 rule 3 — seeds only for trigger executors the kernel built. */
+const seededDiscretionFor = installSeededDiscretion('triggers');
 
 /** The agent answers this, alone, when nothing is worth telling. */
 
@@ -84,6 +86,8 @@ export interface AgentChat {
 }
 
 export interface KernelExecutorDeps {
+  /** ADR 0447 rule 2 — the kernel's marker; without it a firing with a stored discretion is refused (rule 4). */
+  readonly markKernelBuilt?: KernelBuiltMarker;
   readonly store: TriggerStore;
   readonly dataActions: DataActionRunner;
   readonly gate: ProactiveGate;
@@ -245,7 +249,7 @@ export function createKernelExecutors(deps: KernelExecutorDeps): StepExecutors {
     const outcome = await emitter.emit(emission(speaker));
     return outcome.published ? undefined : { delivered: false, reason: `refused by the emitter: ${outcome.reason}` };
   };
-  return {
+  const executors: StepExecutors = {
     ...checks,
     // ADR-0206 — a firing's data action has no human either.
     runDataAction: (trigger, action) => runUnattended(trigger, () => deps.dataActions.run(trigger.agentSlug, action)),
@@ -299,7 +303,7 @@ export function createKernelExecutors(deps: KernelExecutorDeps): StepExecutors {
         runUnattended(trigger, () => runWithLiveTurnOrigin({ kind: 'trigger', ref: trigger.id }, work));
       const chat = (): Promise<SemanticAnswer> =>
         discretion && room
-          ? runWithSeededDiscretion(
+          ? seededDiscretionFor(executors)(
               {
                 agentSlug: trigger.agentSlug,
                 labels: discretion.labels,
@@ -363,6 +367,7 @@ export function createKernelExecutors(deps: KernelExecutorDeps): StepExecutors {
         : { delivered: false, costUsd, modelCalls, error: `answer not delivered: ${sent.reason}` };
     },
   };
+  return deps.markKernelBuilt ? deps.markKernelBuilt(executors) : executors;
 }
 
 /** ADR-0404 — a failed firing's record: original detail plus reference. */

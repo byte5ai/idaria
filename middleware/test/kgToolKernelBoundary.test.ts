@@ -14,9 +14,9 @@ import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 
 import type { ChatTurnInput } from '../packages/harness-channel-sdk/src/chatAgent.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../packages/harness-orchestrator/src/orchestrator.js';
 import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
 import { REQUEST, scriptedModel, text, toolCalls, toolResultContents } from './_helpers/replayTurnFixture.js';
+import { Orchestrator } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const ASKER: ChatTurnInput = { ...REQUEST, userId: 'user-anna' };
 

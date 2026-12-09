@@ -21,8 +21,9 @@ import { describe, it } from 'node:test';
 
 import type { LlmProvider, LlmResponse } from '@idaria/llm-provider';
 import type { PrivacyGuardService } from '@idaria/plugin-api';
-import { NativeToolRegistry, Orchestrator, today, turnContext } from '@idaria/orchestrator';
+import { NativeToolRegistry, today, turnContext } from '@idaria/orchestrator';
 import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 /** 55 rows — above the 50-row chat cap, so the render is truncated. */
 const HR_ROWS = Array.from({ length: 55 }, (_, i) => ({

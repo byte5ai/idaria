@@ -84,6 +84,26 @@ export function kernelTurnRecord(): AgentTurnRecord | undefined {
 }
 
 /**
+ * ADR 0447 rule 9 — whether the kernel's record agrees with a tool call
+ * context bound in the agent turn `boundIn` (`currentAgentTurnKey()` at the
+ * binding; `undefined` or `null` when it was bound without one). It agrees
+ * when the record names that same agent turn, or when there is no record and
+ * the binding was made without a turn. Where the record names another turn,
+ * or hides the bound one (a handler a plugin started through
+ * `ctx.tools.invoke`, another agent's acting scope, a nested in-process
+ * turn), it does not.
+ */
+export function kernelRecordAgreesWith(boundIn: object | null | undefined): boolean {
+  const now = currentAgentTurnKey();
+  if (boundIn === undefined || boundIn === null) {
+    if (now !== undefined && now !== null) return false;
+    if (currentActingAgent() !== undefined) return false;
+    return pluginInvokedIn.getStore() === undefined;
+  }
+  return now === boundIn && kernelTurnRecord() !== undefined;
+}
+
+/**
  * #2578 / #2603 / ADR-0427 — nobody is there to answer in the work in
  * progress (ADR-0206). Answered from the kernel's record only: the identity
  * of the agent turn the kernel opened, and the unattended work a kernel entry

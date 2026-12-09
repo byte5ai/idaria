@@ -34,11 +34,11 @@ import type {
   ChatTurnResult,
 } from '@idaria/orchestrator';
 
-import { createChatRouter } from '../../src/routes/chat.js';
 import { routeTurnFrom } from '../_helpers/webRouteTurn.js';
 import { routineTurnContext } from '../../src/plugins/routines/routineTurnContext.js';
 import type { ManageRoutineContext } from '../../src/plugins/routines/manageRoutineTool.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
+import { createChatRouter } from '../_helpers/kernelBuiltFactories.js';
 
 const SLUG = 'general';
 /** A second active orchestrator, for the explicit-slug case. */

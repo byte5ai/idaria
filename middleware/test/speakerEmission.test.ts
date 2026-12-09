@@ -13,13 +13,13 @@ import {
   TemplateRegistry,
 } from '../packages/harness-orchestrator/src/management/answerEmitter.js';
 import { IdentityGuard } from '../packages/harness-orchestrator/src/identityGuard/guard.js';
-import { withIdentityGuard } from '../packages/harness-orchestrator/src/identityGuard/guardedChatAgent.js';
 import type { GuardDirectoryEntry } from '../packages/harness-orchestrator/src/identityGuard/deterministic.js';
 import { publishRoutineAnswer } from '../src/plugins/routines/routineRunner.js';
 import { createTargetedDeliveryService } from '../src/channels/targetedDeliveryService.js';
 import type { TargetedSendRegistry } from '../src/channels/targetedSendRegistry.js';
 
 import { BLOCKED, CHUNK_SEEDS, GUARD_COLLEAGUES, chunk } from './_helpers/identityGuardCases.js';
+import { withIdentityGuard } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * #2045 / #2046 — spec 2042 §6 criteria 2 and 5 at the agent boundary: every

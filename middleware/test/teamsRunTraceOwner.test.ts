@@ -16,12 +16,12 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../packages/harness-orchestrator/src/orchestrator.js';
 import {
   originChannelIdentity,
   resolveRunTraceOwner,
 } from '../packages/harness-orchestrator/src/resolveTurnOwnerIdentity.js';
 import { REQUEST, scriptedModel, text } from './_helpers/replayTurnFixture.js';
+import { Orchestrator } from './_helpers/kernelBuiltHoldersSrc.js';
 
 function orchestratorOver(graph: InMemoryKnowledgeGraph, responses: Parameters<typeof scriptedModel>[0]) {
   const model = scriptedModel(responses);

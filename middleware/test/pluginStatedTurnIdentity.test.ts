@@ -18,7 +18,6 @@ import {
 } from '../src/channels/handedTurn.js';
 import { ChannelTypeClaims, scopeCoreApiToChannel } from '../src/channels/scopedCoreApi.js';
 import {
-  chatAgentBundleFor,
   createOriginTypeCheck,
   PUBLIC_API_CHANNEL_ID,
   type PluginTurnRules,
@@ -27,6 +26,7 @@ import { KERNEL_SERVICE_CALLER } from '../src/platform/serviceRegistry.js';
 
 import { GRANTS_EVERYTHING } from './_helpers/kernelAgentTurn.js';
 import { openAgentTurn } from './_helpers/kernelBootHandles.js';
+import { chatAgentBundleFor } from './_helpers/kernelBuiltFactories.js';
 
 const TELEGRAM = '@idaria/channel-telegram';
 const IMESSAGE = '@idaria/channel-imessage';

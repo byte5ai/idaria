@@ -30,12 +30,12 @@ import {
   type TurnCallScope,
 } from './pluginServiceFacades.js';
 
+import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 import { installChannelAttestation } from '@idaria/orchestrator/dist/attestedChannelTurn.js';
 
 /** #2716 / ADR 0442 — the origin guard's slot of the attester, taken when this module loads. */
-const attester = installChannelAttestation('originGuard');
-const runWithChannelAttestation = attester.run;
-const runGeneratorWithChannelAttestation = attester.runGenerator;
+// ADR 0447 rule 3 — writes only for a turn scope of a guard the kernel built.
+const attesterFor = installChannelAttestation('originGuard');
 
 /** The Public API channel plugin, the one channel that may state an `api` origin (ADR-0182). */
 export const PUBLIC_API_CHANNEL_ID = '@idaria/channel-api';
@@ -256,40 +256,51 @@ const NON_CHANNEL_SCOPE_PREFIXES: ReadonlySet<string> = new Set([
 const sameChannel = (room: string, kind: string, type: string): boolean =>
   room === kind.toLowerCase() || room === type.toLowerCase();
 
-function pluginStatedTurnScope(pluginId: string, rules: PluginTurnRules): TurnCallScope {
-  return {
+function pluginStatedTurnScope(
+  pluginId: string,
+  rules: PluginTurnRules,
+  markKernelBuilt: KernelBuiltMarker | undefined,
+): TurnCallScope {
+  const scope: TurnCallScope = {
     call: (fn, input) =>
-      runWithChannelAttestation(attestationFor(input, pluginId, rules), () =>
+      attesterFor(scope).run(attestationFor(input, pluginId, rules), () =>
         runInTurnScope(scopeWithoutIdentity(turnContext.current()), fn),
       ),
     callStream: (make, input) => {
       const attestation = attestationFor(input, pluginId, rules);
       // called by the facade at the stream's first advance (#2550)
-      const scope = scopeWithoutIdentity(turnContext.current());
+      const turnScope = scopeWithoutIdentity(turnContext.current());
       // started in that scope (the subscription-CLI agent captures its context
       // at the call, #1016), and advanced in it
-      const inner = runWithChannelAttestation(attestation, () => runInTurnScope(scope, make));
-      return runGeneratorWithChannelAttestation(attestation, () => runGeneratorInTurnScope(scope, () => inner));
+      const attester = attesterFor(scope);
+      const inner = attester.run(attestation, () => runInTurnScope(turnScope, make));
+      return attester.runGenerator(attestation, () => runGeneratorInTurnScope(turnScope, () => inner));
     },
   };
+  return markKernelBuilt ? markKernelBuilt(scope) : scope;
 }
 
 /**
  * A `ChatAgent` whose `chat` / `chatStream` take from a turn only what
  * `pluginId` may state ({@link guardPluginStatedTurn}). ADR-0408: a facade
  * with the SDK members only, never the kernel agent.
+ *
+ * ADR 0447 rule 2 — `markKernelBuilt` is the kernel's marker: only a facade
+ * the kernel built attests a channel turn; without it the facade's turns are
+ * refused (rule 4).
  */
 export function guardChatAgent(
   agent: ChatAgent,
   pluginId: string,
   rules: PluginTurnRules | OriginTypeCheck,
   log: Log,
+  markKernelBuilt?: KernelBuiltMarker,
 ): ChatAgent {
   const full = rulesOf(rules);
   return chatAgentFacade(
     agent,
     (input) => guardPluginStatedTurn(input, pluginId, full, log),
-    pluginStatedTurnScope(pluginId, full),
+    pluginStatedTurnScope(pluginId, full, markKernelBuilt),
   );
 }
 
@@ -306,9 +317,10 @@ export function chatAgentBundleFor<B extends { readonly agent: ChatAgent }>(
   caller: ServiceCaller,
   rules: PluginTurnRules | OriginTypeCheck,
   log: Log,
+  markKernelBuilt?: KernelBuiltMarker,
 ): B | { readonly agent: ChatAgent } {
   if (isKernel(caller)) return bundle;
-  return Object.freeze({ agent: guardChatAgent(bundle.agent, caller.agentId, rules, log) });
+  return Object.freeze({ agent: guardChatAgent(bundle.agent, caller.agentId, rules, log, markKernelBuilt) });
 }
 
 /**
@@ -322,7 +334,8 @@ export function channelResolverFor<R extends KernelChannelResolver>(
   caller: ServiceCaller,
   rules: PluginTurnRules | OriginTypeCheck,
   log: Log,
+  markKernelBuilt?: KernelBuiltMarker,
 ): R | ChannelBindingResolver {
   if (isKernel(caller)) return resolver;
-  return channelResolverFacade(resolver, (agent) => guardChatAgent(agent, caller.agentId, rules, log));
+  return channelResolverFacade(resolver, (agent) => guardChatAgent(agent, caller.agentId, rules, log, markKernelBuilt));
 }

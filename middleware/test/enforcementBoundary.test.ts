@@ -22,7 +22,6 @@ import type { LlmCompleteRequest, LlmCompleteResult } from '@idaria/plugin-api';
 import {
   currentExecutionContext,
   meterModelCalls,
-  resetModelGatewayForTests,
   runInExecutionContext,
   setModelCallHalts,
   setModelGatewayMode,
@@ -32,8 +31,10 @@ import {
 import type { Plugin } from '../src/api/admin-v1.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { adaptManifestV1 } from '../src/plugins/manifestLoader.js';
-import { createPluginContext, type CreatePluginContextOptions } from '../src/platform/pluginContext.js';
+import { type CreatePluginContextOptions } from '../src/platform/pluginContext.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
+import { resetModelGatewayForTests } from './_helpers/kernelModuleHandles.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 afterEach(() => resetModelGatewayForTests());
 

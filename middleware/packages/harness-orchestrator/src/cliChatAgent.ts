@@ -606,10 +606,10 @@ const CLI_HALT_POLL_MS = 1_000;
  * module loads (the kernel loads the package before any plugin). Only CLI
  * turns bind a tool call this way; any later install in the process throws.
  */
-const runWithToolCallContext = installToolCallContext();
+const toolCallBinderFor = installToolCallContext();
 
 /** #2716 / ADR 0442 — the CLI runtime's slot of the agent-turn opener, taken when this module loads. */
-const openAgentTurn = installAgentTurns('cli').open;
+const agentTurnsFor = installAgentTurns('cli');
 
 /**
  * #1581, spec 2042 §5.10 — the error that ends a turn whose CLI did not load
@@ -1542,7 +1542,7 @@ export class CliChatAgent implements ChatAgent {
     // `chatAgent@1` facade, which drops the plugin scope's identity first).
     const agentTurn =
       this.deps.agentGrants !== undefined
-        ? openAgentTurn(this.deps.agentGrants, {
+        ? agentTurnsFor(this).open(this.deps.agentGrants, {
             ...turnIdentityOf(
               this.deps.dispatch.agentSlug ?? 'default',
               snapshot(() => turnContextStore.current()),
@@ -1557,6 +1557,7 @@ export class CliChatAgent implements ChatAgent {
           )
         : undefined;
     const inAgentTurn = <T>(fn: () => T): T => (agentTurn !== undefined ? agentTurn.run(fn) : fn());
+    const runWithToolCallContext = toolCallBinderFor(this);
     const runInTurnContext = <T>(fn: () => T): T =>
       snapshot(() =>
         inAgentTurn(() =>

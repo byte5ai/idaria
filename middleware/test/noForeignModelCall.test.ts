@@ -39,7 +39,6 @@ import {
 import { InMemoryMemoryStore } from '@idaria/memory';
 import { EntityRefBus, InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import {
-  ChannelResolver,
   speakerFor,
   withAgentTurnExecution,
   type ChatAgent,
@@ -59,8 +58,11 @@ import { buildForAgent } from '../packages/harness-orchestrator/src/registry/app
 import { SnapshotRoutingView } from '../packages/harness-orchestrator/src/registry/routingView.js';
 import type { AgentRow, ConfigSnapshot } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import type { DefaultAgentEntryRow } from '../packages/harness-orchestrator/src/registry/routingTables.js';
-import { createChatRouter, type WebRouteRequest, type WebRouteResult } from '../src/routes/chat.js';
+import { type WebRouteRequest, type WebRouteResult } from '../src/routes/chat.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { ChannelResolver } from './_helpers/kernelBuiltHolders.js';
+import { createChatRouter } from './_helpers/kernelBuiltFactories.js';
+import { markKernelBuilt as markSrcKernelBuilt } from './_helpers/kernelBootHandlesSrc.js';
 
 const NOW = new Date('2026-11-20T00:00:00Z');
 const U = 'ursula@example.com';
@@ -317,6 +319,7 @@ function builtAgentDeps(fastPath: FastPathTriagePort): OrchestratorDeps {
     responseGuard: () => undefined,
     privacyGuard: () => undefined,
     fastPath: () => fastPath,
+    markKernelBuilt: markSrcKernelBuilt,
   } as unknown as OrchestratorDeps;
 }
 

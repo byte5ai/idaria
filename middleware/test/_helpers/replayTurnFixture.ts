@@ -35,11 +35,10 @@ import type {
 } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import {
-  Orchestrator,
   type OrchestratorOptions,
 } from '../../packages/harness-orchestrator/src/orchestrator.js';
-import { VerifierService } from '../../packages/harness-orchestrator/src/verifierService.js';
 import type { WriteCapability } from '../../packages/plugin-api/src/writeCapabilities.js';
+import { Orchestrator, VerifierService } from './kernelBuiltHoldersSrc.js';
 
 export const usage = {
   inputTokens: 10,

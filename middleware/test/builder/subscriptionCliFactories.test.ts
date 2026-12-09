@@ -23,6 +23,7 @@ import {
 import { noopSlotTypechecker } from './fixtures/noopSlotTypechecker.js';
 import { installFakeClaudeCli, type FakeClaudeCli } from '../_helpers/fakeClaudeCli.js';
 import { fakePreviewDraftAgents } from '../_helpers/fakePreviewDraftAgents.js';
+import { markKernelBuilt } from '../_helpers/kernelBootHandles.js';
 
 /**
  * #1072 (and #1077 rows `builderAgent.ts` defaultBuildSubAgent /
@@ -68,6 +69,7 @@ describe('BuilderAgent default factory on the subscription CLI (#1072)', { skip:
   function makeAgent(): BuilderAgent {
     return new BuilderAgent({
       resolveProvider: async () => ({ cliModel: 'sonnet', modelId: 'claude-sonnet-cli' }),
+      markKernelBuilt,
       draftStore,
       bus: new SpecEventBus(),
       rebuildScheduler: { schedule() {} },
@@ -194,6 +196,7 @@ describe('PreviewChatService default factory on the subscription CLI (#1072)', {
     };
     const svc = new PreviewChatService({
       draftAgents: fakePreviewDraftAgents(),
+      markKernelBuilt,
       resolveProvider: async () => ({ cliModel: 'sonnet', modelId: 'claude-sonnet-cli' }),
       draftStore,
       systemPromptFor: () => 'preview-system-prompt',

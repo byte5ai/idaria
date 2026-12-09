@@ -26,7 +26,6 @@ import { toNodeHandler } from '@modelcontextprotocol/node';
 import {
   InMemoryPendingMcpInputStore,
   MCP_INPUT_REQUIRED_SENTINEL_PREFIX,
-  McpManager,
   claimMcpInputFromResults,
   planMcpInputReplay,
   type McpServerConfig,
@@ -34,6 +33,7 @@ import {
 } from '@idaria/orchestrator';
 
 import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+import { McpManager } from './_helpers/kernelBuiltHolders.js';
 
 const TOOL = 'create_ticket';
 const REQUEST_STATE = 'opaque-server-minted-state';

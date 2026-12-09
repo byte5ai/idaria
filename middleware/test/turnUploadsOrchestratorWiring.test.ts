@@ -15,11 +15,11 @@ import {
   attestationOf,
   currentAgentTurn,
   NativeToolRegistry,
-  Orchestrator,
   type AttachmentReader,
   type UploadTurnFacts,
 } from '@idaria/orchestrator';
 import { runWithChannelAttestation } from './_helpers/kernelBootHandles.js';
+import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
 
 const capabilities = {
   tools: true,

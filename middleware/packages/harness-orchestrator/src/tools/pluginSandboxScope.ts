@@ -31,13 +31,19 @@ export type PluginSandboxRunner = <T>(pluginId: string, fn: () => Promise<T>) =>
  */
 export const installPluginSandbox = consumerHandles<
   'kernel' | 'pluginContext',
-  PluginSandboxRunner
->('plugin sandbox scope', ['kernel', 'pluginContext'], (pluginId, fn) => {
-  if (pluginId.trim().length === 0) {
-    return Promise.reject(new Error('runInPluginSandbox: a plugin id is required'));
-  }
-  return statedScope.run(`${PLUGIN_SANDBOX_SCOPE_PREFIX}${pluginId}`, fn);
-});
+  PluginSandboxRunner,
+  'pluginContext'
+>(
+  'plugin sandbox scope',
+  ['kernel', 'pluginContext'],
+  (pluginId, fn) => {
+    if (pluginId.trim().length === 0) {
+      return Promise.reject(new Error('runInPluginSandbox: a plugin id is required'));
+    }
+    return statedScope.run(`${PLUGIN_SANDBOX_SCOPE_PREFIX}${pluginId}`, fn);
+  },
+  { pluginContext: 'plugin context' },
+);
 
 /** The sandbox scope the kernel stated for the current call, if any. */
 export function currentPluginSandboxScope(): string | undefined {

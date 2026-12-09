@@ -1096,6 +1096,11 @@ Agenten- und Teams-Stores, `teamsDelegatedTokenStore`, `audienceGrants`, `attach
 `llmProviderCatalog` und `humanNames` (vollständige Liste im Set). Ein neuer Kernel-Dienst ohne
 Plugin-Vertrag gehört in dieses Set, bevor er per `serviceRegistry.provide` erscheint.
 Seit #2707 auch `turnReceiptStore` (schreibt nur die gebündelte Agenten-Laufzeit).
+Seit #2722 (ADR 0447) auch `kernelBuiltMark`: der Markierer der Halter, die der Kernel baut. Die
+gebündelte Agenten-Laufzeit markiert damit Orchestrator, Fast-Lane-Hülle, Dispatch-Service,
+CLI-Laufzeit, Verifier, Identitätswächter, Upload-Hülle und Management-Agent; ein Halter ohne
+Marke wird von den Schreibern des Turn-Zustands mit `NotKernelBuiltError`
+(`holder_not_kernel_built`) abgelehnt.
 
 **Kernel-Dienstnamen gehören dem Kernel (#2707, ADR 0445).** `KERNEL_PUBLISHED_SERVICE_NAMES`
 (`platform/kernelServiceNames.ts`) listet jeden Namen, den der Kernel per

@@ -26,11 +26,10 @@ import {
   PluginEgressRefusedError,
   attributeStack,
   decideEgress,
-  installPluginEgressGuard,
   pluginEgressObservations,
-  resetPluginEgressGuardForTests,
   type PluginEgressPermission,
 } from '../src/platform/pluginEgressGuard.js';
+import { pluginEgressGuard } from './_helpers/kernelModuleHandles.js';
 
 const MODEL_HOSTS = new Set(['api.anthropic.com', 'api.openai.com']);
 const perm = (p: Partial<PluginEgressPermission>): PluginEgressPermission => ({
@@ -152,14 +151,14 @@ describe('the guard on fetch and node:http', () => {
   });
 
   after(async () => {
-    resetPluginEgressGuardForTests();
+    pluginEgressGuard.reset();
     rmSync(dir, { recursive: true, force: true });
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
-  afterEach(() => resetPluginEgressGuardForTests());
+  afterEach(() => pluginEgressGuard.reset());
 
   function install(mode: 'observe' | 'enforce', permission: Partial<PluginEgressPermission> = {}): void {
-    installPluginEgressGuard({
+    pluginEgressGuard.apply({
       mode,
       source: {
         pluginRoots: () => [
@@ -193,7 +192,7 @@ describe('the guard on fetch and node:http', () => {
   });
 
   it('a fault of the guard itself lets the request through', async () => {
-    installPluginEgressGuard({
+    pluginEgressGuard.apply({
       mode: 'enforce',
       source: {
         pluginRoots: () => {
@@ -281,7 +280,7 @@ describe('direct HTTP to a model provider from archetype and capability plugins 
       dirs.set(pluginId, dir);
       plugins.set(pluginId, (await import(pathToFileURL(file).href)) as DirectCaller);
     }
-    installPluginEgressGuard({
+    pluginEgressGuard.apply({
       mode: 'enforce',
       source: {
         pluginRoots: () =>
@@ -296,7 +295,7 @@ describe('direct HTTP to a model provider from archetype and capability plugins 
   });
 
   after(() => {
-    resetPluginEgressGuardForTests();
+    pluginEgressGuard.reset();
     for (const dir of dirs.values()) rmSync(dir, { recursive: true, force: true });
   });
 

@@ -15,12 +15,13 @@ import { PassThrough } from 'node:stream';
 import type { KnowledgeGraph } from '@idaria/plugin-api';
 
 import type { ChatTurnInput } from '../packages/harness-channel-sdk/src/chatAgent.js';
-import { CliChatAgent, type CliChatAgentDeps } from '../packages/harness-orchestrator/src/cliChatAgent.js';
+import { type CliChatAgentDeps } from '../packages/harness-orchestrator/src/cliChatAgent.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator, type OrchestratorOptions } from '../packages/harness-orchestrator/src/orchestrator.js';
+import { type OrchestratorOptions } from '../packages/harness-orchestrator/src/orchestrator.js';
 import { turnContext, type GraphReadScope } from '../packages/harness-orchestrator/src/turnContext.js';
 import { kernelGraphReadView, kernelTurnRecord } from '../packages/harness-orchestrator/src/kernelTurnIdentity.js';
 import { scriptedModel, text } from './_helpers/replayTurnFixture.js';
+import { CliChatAgent, Orchestrator } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const knowledgeGraph = new Proxy(
   {},

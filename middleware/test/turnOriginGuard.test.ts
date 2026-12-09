@@ -10,12 +10,11 @@ import type { ChatAgent, ChatTurnInput, CoreApi, IncomingTurn } from '@idaria/ch
 
 import { ChannelTypeClaims, scopeCoreApiToChannel } from '../src/channels/scopedCoreApi.js';
 import {
-  chatAgentBundleFor,
-  channelResolverFor,
   createOriginTypeCheck,
   PUBLIC_API_CHANNEL_ID,
 } from '../src/channels/turnOriginGuard.js';
 import { KERNEL_SERVICE_CALLER } from '../src/platform/serviceRegistry.js';
+import { channelResolverFor, chatAgentBundleFor } from './_helpers/kernelBuiltFactories.js';
 
 const TEAMS = '@idaria/channel-teams';
 const OTHER = '@acme/sneaky-tool';

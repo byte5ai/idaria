@@ -13,7 +13,6 @@ import type { ChatStreamEvent } from '@idaria/channel-sdk';
 import type { LlmProvider, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
 import {
   NativeToolRegistry,
-  Orchestrator,
   currentAgentTurn,
   currentAgentTurnKey,
   kernelTurnRecord,
@@ -22,6 +21,7 @@ import {
   type TurnContextValue,
 } from '@idaria/orchestrator';
 import { openAgentTurn } from '../_helpers/kernelBootHandles.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const usage = { inputTokens: 50, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0 } as const;
 

@@ -35,9 +35,9 @@ import { withColleaguesNote } from '../../packages/harness-orchestrator/src/iden
 import { createLlmIdentityJudge } from '../../packages/harness-orchestrator/src/identityGuard/llmJudge.js';
 import { MemberBaselineGrantStore } from '../../packages/harness-orchestrator/src/memberBaselineGrantStore.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import { drain, scriptedModel, text, toolCalls } from '../_helpers/replayTurnFixture.js';
 import { runWithAnswerRecordGate } from '../_helpers/kernelBootHandlesSrc.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const lead: AgentSpeaker = { kind: 'agent', agentId: 'm', slug: 'management', displayName: 'Management' };
 const directory = [

@@ -13,7 +13,6 @@ import { afterEach, describe, it } from 'node:test';
 import { admitModelCall } from '@idaria/llm-provider';
 import {
   currentExecutionContext,
-  resetModelGatewayForTests,
   runInExecutionContext,
   setModelGatewayMode,
 } from '@idaria/usage-telemetry';
@@ -24,6 +23,7 @@ import {
   defineLongRunningTool,
   splitTaskContext,
 } from '../packages/harness-orchestrator/src/tasks/longRunningTool.js';
+import { resetModelGatewayForTests } from './_helpers/kernelModuleHandles.js';
 
 afterEach(() => resetModelGatewayForTests());
 

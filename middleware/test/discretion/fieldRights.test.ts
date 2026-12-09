@@ -37,7 +37,6 @@ import {
   maskValuesInText,
   NativeToolRegistry,
   NO_FIELD_CLASS,
-  Orchestrator,
   readersOf,
   renderedAnswerForAudience,
   TurnDataCollector,
@@ -55,6 +54,7 @@ import { firingFieldClasses, roomFieldClasses } from '../../src/triggers/kernelE
 import { text, toolCalls } from '../_helpers/replayTurnFixture.js';
 import { inKernelAgentTurn } from '../_helpers/kernelAgentTurn.js';
 import { runWithSeededDiscretion } from '../_helpers/kernelBootHandles.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const PERSONAL = fieldCapability('personal');
 /** A `user:` principal; `makePrincipal` only refuses an empty id. */

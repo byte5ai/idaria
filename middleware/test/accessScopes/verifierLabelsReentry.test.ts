@@ -10,10 +10,10 @@ import { describe, it } from 'node:test';
 import type { ContentPart, LlmProvider, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
 // One module graph with the probe: the turn scope is the source package's.
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
 
 import { currentTurnLabels } from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
 import { ToolReplayLedger } from '../../packages/harness-orchestrator/src/toolReplayLedger.js';
+import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const HR_LABEL = { kind: 'access_scope' as const, plugin: '@idaria/agent-odoo-hr', scope: 'hr.records' };
 

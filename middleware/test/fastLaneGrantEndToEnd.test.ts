@@ -11,7 +11,7 @@ import { describe, it } from 'node:test';
 
 import Anthropic from '@anthropic-ai/sdk';
 import type { ChatAgent, ChatTurnInput, SemanticAnswer } from '@idaria/channel-sdk';
-import { wrapChatAgentWithFastPath, type AgentTurnGrants } from '@idaria/orchestrator';
+import { type AgentTurnGrants } from '@idaria/orchestrator';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
@@ -21,10 +21,11 @@ import { buildForAgent } from '../packages/harness-orchestrator/src/registry/app
 import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import { createFastPathService } from '../packages/harness-plugin-fast-path/src/service.js';
 import type { Plugin } from '../src/api/admin-v1.js';
-import { createPluginContext } from '../src/platform/pluginContext.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
 import { withRouterPlanner } from './_helpers/fastPathRouterPlanner.js';
+import { wrapChatAgentWithFastPath } from './_helpers/kernelBuiltHolders.js';
+import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 type CtxOpts = Parameters<typeof createPluginContext>[0];
 

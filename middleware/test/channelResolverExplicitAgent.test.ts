@@ -26,7 +26,7 @@ import {
 } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import { OrchestratorRegistry } from '../packages/harness-orchestrator/src/registry/index.js';
 import type { DefaultAgentEntryRow } from '../packages/harness-orchestrator/src/registry/routingTables.js';
-import { ChannelResolver } from '../packages/harness-orchestrator/src/routing/channelResolver.js';
+import { ChannelResolver } from './_helpers/kernelBuiltHoldersSrc.js';
 
 function fakeNativeToolRegistry(): NativeToolRegistry {
   const names = new Set<string>();

@@ -26,7 +26,6 @@ import {
   uploadIngestDeciderOf,
   uploadsWithheldFromModel,
   withUploadNamesMasked,
-  wrapChatAgentWithUploadIngest,
 } from '../packages/harness-orchestrator/src/uploadIngest.js';
 import * as orchestratorPackage from '@idaria/orchestrator';
 
@@ -35,6 +34,7 @@ import { channelResolverFacade } from '../src/channels/pluginServiceFacades.js';
 import { readAgentTemplates } from '../src/plugins/agentTemplateManifest.js';
 import { routineOrchestratorOf } from '../src/plugins/routines/routineOrchestrator.js';
 import { runCallWithUploadIngest, runTurnWithUploadIngest, runWithUploadIngest } from './_helpers/kernelBootHandlesSrc.js';
+import { wrapChatAgentWithUploadIngest } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const off = () => Promise.resolve('off' as const);
 const on = () => Promise.resolve('on' as const);

@@ -22,7 +22,6 @@ import {
 } from '../packages/harness-orchestrator/src/identityGuard/answerRecordGate.js';
 import type { GuardDirectoryEntry } from '../packages/harness-orchestrator/src/identityGuard/deterministic.js';
 import { IdentityGuard, type IdentityJudge } from '../packages/harness-orchestrator/src/identityGuard/guard.js';
-import { withIdentityGuard } from '../packages/harness-orchestrator/src/identityGuard/guardedChatAgent.js';
 import {
   IDENTITY_REWRITE_MAX_TURN_MS,
   identityRewriteInstruction,
@@ -30,12 +29,12 @@ import {
 import { AgentAnswerEmitter } from '../packages/harness-orchestrator/src/management/answerEmitter.js';
 import { MemberBaselineGrantStore } from '../packages/harness-orchestrator/src/memberBaselineGrantStore.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { Orchestrator } from '../packages/harness-orchestrator/src/orchestrator.js';
 import type { SessionLogEntry, SessionLogger } from '../packages/harness-orchestrator/src/sessionLogger.js';
 import { TurnRecordWriter } from '../packages/harness-orchestrator/src/turnRecordWriter.js';
 
 import { scriptedModel, text } from './_helpers/replayTurnFixture.js';
 import { runGeneratorWithAnswerRecordGate, runWithAnswerRecordGate } from './_helpers/kernelBootHandlesSrc.js';
+import { Orchestrator, withIdentityGuard } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const ceo: AgentSpeaker = { kind: 'agent', agentId: 'id-ceo', slug: 'ceo', displayName: 'CEO' };
 const directory: GuardDirectoryEntry[] = [
