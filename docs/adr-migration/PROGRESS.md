@@ -131,7 +131,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | mcp | [x] 7,840 in 6 parts (X1–X5) | [ ] | |
 | builtin-tools | [x] 2,176 (B1–B2) | [ ] | |
 | web-ui | [x] 6,400 in 5 parts (W1–W5) | [ ] | |
-| desktop | [ ] | [ ] | |
+| desktop | [x] 1,591 (K1) | [ ] | |
 | deployment | [ ] | [ ] | |
 | ci-process | [ ] | [ ] | |
 
@@ -148,7 +148,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - For `MERGE` rows `target` reads `<survivor> | <rule ids>`.
 - `node docs/adr-migration/checkspecs.mjs` checks budgets, rule-id uniqueness and prefixes, anchors and relative links of every spec; run it before each spec commit.
 - From turn-pipeline on, one extraction batch per area also collects the `<area>:` items of earlier `Deferred:` lines (heading "Deferred to <area> from earlier areas" in the extract), so the loss check runs per area.
-- Next free rule ids: DOC-23, AGT-152, FAC-28, PLG-125, BLD-31, TRN-41, MOD-32, AUT-56, PRV-37, MEM-41, CON-40, CHN-27, MCP-48, TLS-13, WUI-36. Next: desktop (extract K1 running).
+- Next free rule ids: DOC-23, AGT-152, FAC-28, PLG-125, BLD-31, TRN-41, MOD-32, AUT-56, PRV-37, MEM-42, CON-40, CHN-27, MCP-48, TLS-13, WUI-36, DSK-9. Next: deployment.
 
 ## Open questions
 
@@ -197,3 +197,4 @@ The agent updates this file before every commit. On a restart it reads this file
 - 2026-12-10: mcp done (MCP-1..46 in 6 parts, D-131..D-140); X5 placed TRN-39, TRN-40, MOD-31, CHN-25, CON-39, AGT-150 in finished areas and added sources (AUT-11 ← 0139, PRV-16 ← 0297).
 - 2026-12-10: builtin-tools done (TLS-1..12 in one file, D-141..D-143).
 - 2026-12-10: web-ui done (WUI-1..35 in 5 parts, D-144..D-170; checked at the pinned idaria-admin commit); CHN-26, MCP-47, AGT-151 hold the kernel halves found.
+- 2026-12-10: desktop done (DSK-1..8, D-171..D-172; MEM-41 holds the kernel's SCRAM rule).

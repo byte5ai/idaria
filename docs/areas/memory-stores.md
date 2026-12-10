@@ -108,3 +108,9 @@ account `404 chats.unknown_user`, not active `409 chats.user_not_active`. Audit 
 dry-run count), and changes nothing when the write fails (`500 chats.audit_failed`) or no audit log is wired (`503
 chats.audit_unavailable`). Accepted by the owner: all orphans go to one account.
 *Source: ADR 0184.*
+
+<a id="mem-41"></a>**MEM-41** — With `IDARIA_DB_REQUIRE_SCRAM=1` (set by the desktop shell) every Postgres connection the
+kernel opens authenticates with SCRAM-SHA-256 or fails: the core pools, migrations, the knowledge-graph pool and
+archetype plugin pools use `scramOnlyPoolOptions()` (`ScramOnlyClient`, refusal code `IDARIA_SCRAM_REQUIRED`, bounded
+connect timeout). Known deviation: see DRIFT.md D-172.
+*Source: ADR 0153.*
