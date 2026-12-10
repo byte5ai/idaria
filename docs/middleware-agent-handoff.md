@@ -13772,7 +13772,8 @@ geändert hat, steht unten in „S3b: Contract-Schritt“.
   `runGeneratorInExecutionContext`). Der Zustand (Modus, Kill Switches,
   Ambient-Kontext) ist modulprivat; seine Setter sind einmalige Boot-Handles
   mit je einem Halter (ADR 0450): `installModelGatewayMode` (`src/index.ts`),
-  `installModelCallHalts` (`src/execution/modelCallHalts.ts`),
+  `installModelCallHalts` (`src/execution/modelCallHalts.ts`, dessen
+  Spiegel-Fabrik `src/index.ts` einmalig über `installModelCallHaltMirror` nimmt),
   `installAmbientExecutionContext` (`plugin.ts` des Orchestrators, auf
   Modulebene, weil `activate()` mehrfach läuft). `claimModelCallGate()` belegt
   beim Laden von `src/index.ts` den prozessweiten Gate-Slot; ist er fremd

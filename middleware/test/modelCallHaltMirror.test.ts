@@ -12,14 +12,18 @@ import { describe, it } from 'node:test';
 import { modelCallHaltFor } from '@idaria/usage-telemetry';
 import { installModelCallHalts } from '@idaria/usage-telemetry/dist/modelCallMeter.js';
 
-import { createModelCallHaltMirror } from '../src/execution/modelCallHalts.js';
+import { installModelCallHaltMirror } from '../src/execution/modelCallHalts.js';
 import type { ExecutionScopeStore } from '../src/execution/scopeStore.js';
 
 type KillSwitches = Awaited<ReturnType<ExecutionScopeStore['listKillSwitches']>>;
 
+/** Taken as `src/index.ts` takes it at boot. */
+const createModelCallHaltMirror = installModelCallHaltMirror();
+
 describe('model call halt mirror', () => {
-  it('holds the handle: a later take throws', () => {
+  it('a later take of the setter or of the mirror factory throws', () => {
     assert.throws(() => installModelCallHalts(), /already taken/);
+    assert.throws(() => installModelCallHaltMirror(), /already taken/);
   });
 
   it('mirrors every change, and keeps the last halts while the store fails', async () => {

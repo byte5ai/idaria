@@ -51,7 +51,6 @@ import '../src/channels/orchestratorDispatcher.js';
 import '../src/channels/turnOriginGuard.js';
 import '../src/conductor/realStepEffects.js';
 import '../src/consultation/consultationBroker.js';
-import '../src/execution/modelCallHalts.js';
 import '../src/mcp/publicMcpServer.js';
 import '../src/mcp/wirePublicMcp.js';
 import '../src/platform/pluginContext.js';
@@ -62,6 +61,7 @@ import '../src/routes/chat.js';
 import '../src/services/mcpGrantPolicy.js';
 import '../src/triggers/kernelExecutors.js';
 import '../src/triggers/triggerTools.js';
+import { installModelCallHaltMirror } from '../src/execution/modelCallHalts.js';
 import { closeKernelSlots } from '../src/platform/bootHandles.js';
 import { BUNDLED_ONLY_SERVICE_NAMES } from '../src/platform/pluginServiceGrants.js';
 
@@ -474,6 +474,21 @@ describe('ADR-0447 kernel-built mark, kernel-module handles, no exported resets'
         assert.ok(!declaredExports(file).includes(setter), `${file} exports ${setter}`);
       }
     }
+    // A handle that is taken but not used would leave the gateway in `observe`
+    // or without the agent turn.
+    assert.match(index(), /^  setModelGatewayMode\('enforce'\);$/m, 'the boot sets enforce');
+    assert.equal(index().match(/\bsetModelGatewayMode\(/g)?.length, 1, 'the boot sets the mode once');
+    assert.match(
+      readFileSync(path.join(MIDDLEWARE_ROOT, 'packages/harness-orchestrator/src/plugin.ts'), 'utf8'),
+      /^  setAmbientExecutionContext\(currentAgentTurnExecutionContext\);$/m,
+      'activate() sets the ambient context',
+    );
+    // The halts' holder hands out its mirror factory once, to the boot.
+    assert.match(index(), /^const createModelCallHaltMirror = installModelCallHaltMirror\(\);$/m);
+    assert.deepEqual(callersOf('installModelCallHaltMirror'), ['src/index.ts']);
+    assert.deepEqual(declaredExports('src/execution/modelCallHalts.ts'), ['installModelCallHaltMirror']);
+    assert.equal(typeof installModelCallHaltMirror(), 'function');
+    assert.throws(() => installModelCallHaltMirror(), /already taken/);
     // The holders this file loads have taken theirs; `src/index.ts` (not loaded
     // here) takes the mode's, so the test takes it the same way.
     assert.throws(() => installModelCallHalts(), /already taken/);

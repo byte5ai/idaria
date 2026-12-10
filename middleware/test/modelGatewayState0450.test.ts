@@ -81,7 +81,8 @@ describe('ADR 0450 rules 1 and 2 — the state is the module\'s', () => {
 describe('ADR 0450 rule 4 — the uncovered-call listener decides nothing', () => {
   it('a listener that throws neither refuses a call nor hides a refusal', async () => {
     onUncoveredModelCall(() => {
-      throw new Error('listener failed');
+      // Has no string form: reporting the failure must not throw either.
+      throw Object.create(null);
     });
     admitModelCall('complete');
     setModelGatewayMode('enforce');
@@ -89,6 +90,17 @@ describe('ADR 0450 rule 4 — the uncovered-call listener decides nothing', () =
       assert.throws(() => admitModelCall('embed'), refusedWith('no_context'));
     });
     assert.equal(refused, 1);
+  });
+
+  it('a listener is handed the report only, not the state it could change', () => {
+    setModelGatewayMode('enforce');
+    setModelCallHalts({ agents: new Map([['mira', 'runaway']]) });
+    const receivers: unknown[] = [];
+    onUncoveredModelCall(function (this: unknown) {
+      receivers.push(this);
+    });
+    assert.throws(() => admitModelCall('complete'), refusedWith('no_context'));
+    assert.deepEqual(receivers, [undefined]);
   });
 });
 

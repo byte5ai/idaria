@@ -585,7 +585,7 @@ import { createOperatorAgentArchetypeSettingsRouter } from './routes/operatorAge
 import { createAgentArchetypeSettingsStore } from './platform/agentArchetypeSettingsStore.js';
 import { createOperatorExecutionRouter } from './routes/operatorExecution.js';
 import { createOperatorTurnsRouter } from './routes/operatorTurns.js';
-import { createModelCallHaltMirror } from './execution/modelCallHalts.js';
+import { installModelCallHaltMirror } from './execution/modelCallHalts.js';
 import { createModelWorkRuns } from './platform/modelWorkRuns.js';
 import { createModelWorkRouter } from './routes/modelWork.js';
 import { createOperatorTriggersRouter } from './routes/operatorTriggers.js';
@@ -959,6 +959,8 @@ const pendingMcpInputStore = installPendingMcpInputStore('mcpManager');
 // on (a slot somebody else filled fails the boot), and the one setter of the mode.
 claimModelCallGate();
 const setModelGatewayMode = installModelGatewayMode();
+// The factory of the kill-switch mirror, which writes the gateway's halts.
+const createModelCallHaltMirror = installModelCallHaltMirror();
 
 const WEB_UI_LOCALES = ['en', 'de'] as const;
 /** How often the model gateway re-reads the kill switches (spec 2042 §5.10). */

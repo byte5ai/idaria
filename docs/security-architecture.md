@@ -1147,7 +1147,8 @@ The model gateway's state (mode, kill switches, ambient context, uncovered call
 sites) is private to its module in `@idaria/usage-telemetry` (ADR-0450, #2737).
 Its three setters are one-time boot handles with one holder each: the kernel's
 boot (mode), the mirror of the kill switches (halts) and the agent runtime's
-plugin module (ambient context). The gate slot `admitModelCall()` reads stays
+plugin module (ambient context). The mirror's factory is a one-time handle as
+well, since a mirror writes what its store says. The gate slot `admitModelCall()` reads stays
 process-wide, so a provider with a copy of the contract package of its own still
 reaches the check; the kernel claims the slot when it loads and does not start
 when somebody else filled it. Residual (ADR-0411): code in the kernel's process

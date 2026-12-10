@@ -86,8 +86,6 @@ interface GatewayState {
   readonly instanceHalt: string | undefined;
   /** Agent slugs under an agent kill switch. */
   readonly haltedAgents: ReadonlyMap<string, string>;
-  /** Called once per new uncovered call site. */
-  readonly onUncovered: ((report: UncoveredModelCall) => void) | undefined;
   /** The context a call has when no meter around it carries one: the agent
    *  runtime registers its turn context here, so every call inside an agent's
    *  turn (helpers, hooks, plugin `ctx.llm`, memory) is that agent's without
@@ -117,13 +115,17 @@ const BOOT_STATE: GatewayState = {
   mode: 'observe',
   instanceHalt: undefined,
   haltedAgents: new Map(),
-  onUncovered: undefined,
   ambient: undefined,
 };
 
 /** ADR 0450 rule 1 — the gateway's state: under no global key, written only
- *  through the handles below (and {@link onUncoveredModelCall}, diagnostics). */
+ *  through the handles below. No function kept in it is called as its method:
+ *  that would hand the state out as `this`. */
 let gateway: GatewayState = BOOT_STATE;
+
+/** Called once per new uncovered call site. Diagnostics any caller may set, so
+ *  it is kept apart from the state the gate decides by. */
+let uncoveredListener: ((report: UncoveredModelCall) => void) | undefined;
 
 /** Calls made outside any context, by operation and call site. */
 const uncovered = new Map<string, number>();
@@ -160,8 +162,9 @@ function callSite(): string {
 }
 
 function ambientContext(): ModelExecutionContext | undefined {
+  const { ambient } = gateway;
   try {
-    return gateway.ambient?.();
+    return ambient?.();
   } catch {
     return undefined;
   }
@@ -170,9 +173,10 @@ function ambientContext(): ModelExecutionContext | undefined {
 /** Diagnostics only: a listener that throws changes nothing about the call. */
 function reportUncovered(report: UncoveredModelCall): void {
   try {
-    gateway.onUncovered?.(report);
-  } catch (err) {
-    console.warn(`[model-gateway] the uncovered-call listener failed: ${err instanceof Error ? err.message : String(err)}`);
+    uncoveredListener?.(report);
+  } catch {
+    // A fixed text: reading what a listener threw could throw again.
+    console.warn('[model-gateway] the uncovered-call listener failed');
   }
 }
 
@@ -447,11 +451,11 @@ export function modelCallHaltFor(agentSlug: string | undefined): string | undefi
 /** Called once for every call site found making a call outside any context.
  *  Diagnostics: it decides nothing, so it stays an export (ADR 0450 rule 4). */
 export function onUncoveredModelCall(listener: ((report: UncoveredModelCall) => void) | undefined): void {
-  gateway = { ...gateway, onUncovered: listener };
+  uncoveredListener = listener;
 }
 
-/** Calls admitted outside any context so far (observe mode), by
- *  `<operation> <call site>`. */
+/** Calls made outside any context so far (admitted in `observe`, refused in
+ *  `enforce`), by `<operation> <call site>`. */
 export function uncoveredModelCalls(): ReadonlyMap<string, number> {
   return new Map(uncovered);
 }
@@ -464,5 +468,6 @@ export function uncoveredModelCalls(): ReadonlyMap<string, number> {
  */
 export const installModelGatewayReset: () => () => void = oneTimeHandle('model gateway reset', () => {
   gateway = BOOT_STATE;
+  uncoveredListener = undefined;
   uncovered.clear();
 });

@@ -190,6 +190,10 @@ leaves the state object itself under a name. D leaves the drift ADR-0447 recorde
 - 🔴 **Bad:** tests that set mode, halts or the ambient provider take the handles through
   the kernel's handle helpers (`test/_helpers/modelGatewayHandles.ts`) and must import the
   same package instance as the modules they combine (ADR-0442 rule 2).
+- 🔴 **Bad:** a second copy of `@idaria/orchestrator` that shares the host's
+  `@idaria/usage-telemetry` throws when it loads, because the ambient handle is taken.
+  ADR-0442 rule 2 let such a copy load and write to stores nobody reads; this is stricter
+  and louder.
 - 🔴 **Bad:** order matters. A holder that loads after plugins finds its handle open until
   then. `test/kernelStateBootHandles.test.ts` is extended: the three installers are taken,
   none is in the package index, and their holders are reached from `src/index.ts` through
@@ -272,5 +276,14 @@ leaves the state object itself under a name. D leaves the drift ADR-0447 recorde
   - The orchestrator's plugin module takes a handle of another package, so a process can load
     it once: a second copy of `@idaria/orchestrator` beside the first throws when it loads.
     Three tests that loaded `src/plugin.ts` beside `dist` now import `dist` (ADR-0442 rule 2).
+  - A holder must not hand its setter on. The mirror of the kill switches writes what the
+    store it is given says, so its factory is a one-time handle too
+    (`installModelCallHaltMirror()`), taken by `src/index.ts` when it loads.
+  - The listener for uncovered call sites is kept apart from the gateway state, and no
+    function kept in the state is called as its method: the state would reach it as `this`.
+    A listener that throws is logged and changes nothing about the call (rule 4).
+  - The desktop app stages the `@idaria/*` packages as real copies, so each exists twice on
+    disk; `BUILT_IN_PACKAGES_DIR` pointing at `node_modules/@idaria`
+    (`desktop/src/kernelEnvDefaults.ts`) is what keeps the orchestrator one instance.
   - Rule 2 and rule 5 are tested in `test/modelGatewayState0450.test.ts`, the holder of the
     halts in `test/modelCallHaltMirror.test.ts`.
