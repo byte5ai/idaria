@@ -411,7 +411,7 @@ that date.
 | 0424 | [A plugin declares access scopes; the operator binds them to people and groups, and the kernel checks them at routes and tool calls](0424-a-plugin-declares-access-scopes-the-operator-binds-them-to-people-and-groups.md) | Accepted | 2026-12-08 |
 | 0425 | [Plugin data outlives the uninstall; deleting it is a separate, previewed and audited operator action](0425-plugin-data-outlives-the-uninstall-deleting-it-is-a-separate-audited-action.md) | Proposed; Superseded in part by 0441 | 2026-12-08 |
 | 0426 | [The user purge reaches plugin data: plugins declare their tables and person keys, the kernel stores the declaration and executes it](0426-the-user-purge-reaches-plugin-data-through-declared-person-tables.md) | Accepted | 2026-12-08 |
-| 0427 | [Plugins read the turn's id, unattended mark and tool call through the `turnContext@1` facade](0427-plugins-read-the-turns-id-unattended-mark-and-tool-call-through-a-facade.md) | Proposed; Superseded in part by [0442](0442-kernel-turn-state-is-module-private-and-unattended-work-is-the-kernels-mark.md) | 2026-12-08 |
+| 0427 | [Plugins read the turn's id, unattended mark and tool call through the `turnContext@1` facade](0427-plugins-read-the-turns-id-unattended-mark-and-tool-call-through-a-facade.md) | Accepted; Superseded in part by [0442](0442-kernel-turn-state-is-module-private-and-unattended-work-is-the-kernels-mark.md) | 2026-12-08 |
 | 0428 | [Automatic memory is a per-agent switch, read live before every write, fail closed](0428-automatic-memory-is-a-per-agent-switch-read-live-before-every-write.md) | Accepted | 2026-12-08 |
 | 0429 | [A CRM write names the person or a neutral phrase, never a principal; note texts on leads and opportunities reach the model only on one scoped operator entry](0429-a-crm-write-names-a-person-or-a-neutral-phrase-and-note-texts-reach-the-model-on-an-operator-entry.md) | Accepted | 2026-12-08 |
 | 0430 | [Plugins propose non-personal result columns; the operator takes them over or overrides a personal rating, audited](0430-plugins-propose-non-personal-columns-the-operator-decides.md) | Accepted | 2026-12-08 |
@@ -434,8 +434,8 @@ that date.
 | 0447 | [Only holders the kernel built write kernel turn state, and kernel modules hand out their writers, resets and shared stores as boot handles](0447-only-holders-the-kernel-built-write-kernel-turn-state.md) | Accepted | 2026-12-09 |
 | 0448 | [A plugin activation is a revocable lease](0448-a-plugin-activation-is-a-revocable-lease.md) | Accepted | 2026-12-09 |
 | 0449 | [Kernel code reads a request's identity from the kernel's record, and routes behind the session gate run only with it](0449-kernel-code-reads-a-requests-identity-from-the-kernels-record.md) | Accepted | 2026-12-09 |
-| 0450 | [The model gateway's state is module-private and its setters are boot handles; the gate slot stays process-wide](0450-the-model-gateways-state-is-module-private-and-its-setters-are-boot-handles.md) | Proposed | 2026-12-10 |
-| 0452 | [A channel route runs only with a session, unless its path is the kernel's or the operator's to open](0452-a-channel-route-runs-only-with-a-session.md) | Proposed | 2026-12-10 |
+| 0450 | [The model gateway's state is module-private and its setters are boot handles; the gate slot stays process-wide](0450-the-model-gateways-state-is-module-private-and-its-setters-are-boot-handles.md) | Accepted | 2026-12-10 |
+| 0452 | [A channel route runs only with a session, unless its path is the kernel's or the operator's to open](0452-a-channel-route-runs-only-with-a-session.md) | Accepted | 2026-12-10 |
 
 ### The agent model (0012–0022)
 
