@@ -144,6 +144,7 @@ The agent updates this file before every commit. On a restart it reads this file
 
 - Extraction: subagents follow `EXTRACT_PROMPT.md` and write `extract/<area>/<batch>.md` (committed; deleted with this folder). Each lists, per record, the statements its area owns (with OK / DEVIATION / UNVERIFIABLE and evidence) and a "Deferred" line per other area. A later area greps `extract/*/*.md` for `Deferred: … <area>:` as a loss check besides reading its records.
 - `RULE` rows whose ledger `target` names another area are read in that area's pass, not in every area they touch (agent-model pass skipped 0032, 0166, 0241, 0242, 0279, 0290, 0298, 0299, 0316, 0321, 0322, 0323, 0355, 0376, 0394, 0413, 0429, 0433, 0438). If that pass finds a statement agent-model owns, it adds a rule to the right `agent-model*.md` part (next free `AGT-` id).
+- An area pass also reads `RULE` rows whose `target` is that area even when their `areas` column does not list it (found: 0060, 0063, 0159, 0264 → plugin-platform; 0175 → mcp).
 - For `MERGE` rows `target` reads `<survivor> | <rule ids>`.
 - `node docs/adr-migration/checkspecs.mjs` checks budgets, rule-id uniqueness and prefixes, anchors and relative links of every spec; run it before each spec commit.
 - Next free rule ids: DOC-23, AGT-148, FAC-27.
