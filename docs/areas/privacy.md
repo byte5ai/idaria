@@ -23,7 +23,7 @@ note follows the line as its own paragraph and never replaces it; with the marki
 reports the resolved level per channel (levels, sources, booleans; a deviation does not change the status); boot warns
 only on a deviation from the default. Per-channel overrides apply only where a turn carries a `channelKind` (`teams`,
 `telegram`, `slack`, `api`); an override for `email` or `web` is accepted and shown as not effective; precedence
-override > global level > shipped default. The line's language follows ADR 0320/0331. Accepted: the core cannot force a
+override > global level > shipped default. The line's language follows [PRV-26](privacy-attachments.md#prv-26). Accepted: the core cannot force a
 third-party connector to render `text` unchanged.
 *Source: ADR 0089.*
 Tested by: `test/aiDisclosure644.test.ts` › appends the harness marking even when the assistant identity claims to be human · delivers the marking unchanged when a working mode is composed beneath a human assistant_identity · produces byte-identical marking on both paths for the same turn · folds the DE standard line with no configuration at all · defaults the level enum to standard · honours an operator off — neither marking nor note is delivered · off removes everything: no line, no structured field · folds the note AFTER the marking line, as its own paragraph · emits no note when the marking is off · appends the operator note after the marking on a real turn · documents the limitation: a web/email override is inert · applies a per-channel override over the global standard on a resolvable channel (telegram) · applies a per-channel override on an API turn
