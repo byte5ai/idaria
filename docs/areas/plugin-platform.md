@@ -88,7 +88,7 @@ names. `has(name)` is ungated. The registry itself enforces nothing; the kernel 
 guard's field samples, `mcp`) and `RAW_MODEL_SERVICE_NAMES` (`anthropicClient`, `llm`,
 `llmProviderPool`), which only kind `model` and bundled system modules may resolve
 (`RawModelServiceRefusedError` otherwise). Further sets are in
-[PLG-?](plugin-platform-tools.md#tools-bundled) and [PLG-30](plugin-platform-services.md#plg-30). A dated,
+[PLG-59](plugin-platform-tools.md#plg-59) and [PLG-30](plugin-platform-services.md#plg-30). A dated,
 closed allowlist (audit 2026-08-20) grandfathers undeclared (plugin, capability) pairs with one
 warning each; its bundled half applies only to catalog origin `bundled`; its Hub half is empty. The
 pair `@idaria/plugin-office` → `privacyRedact` stays allowlisted because capability name and key differ.
@@ -153,7 +153,7 @@ activation is counted; at 3 consecutive failures the entry becomes `errored` and
 boots; a success resets the count. An activation an operator just triggered (install, config save,
 update) sets `errored` at once. `activate()` has 10 s (a channel 30 s); `close()` and closing a
 plugin's own pool 5 s; a timeout is a failed activation. What a failed activation registered (routes,
-nav entries, services) is rolled back, finally ([PLG-?](plugin-platform-tools.md#tools-lease)).
+nav entries, services) is rolled back, finally ([PLG-62](plugin-platform-tools.md#plg-62)).
 *Source: ADR 0046; ADR 0448.*
 
 <a id="plg-14"></a>**PLG-14** — Before plugins activate, `retryErroredPlugins` retries an `errored` entry
