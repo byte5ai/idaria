@@ -1,7 +1,7 @@
 import type { Router, Request, Response } from 'express';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
-import { generateManifestPreview } from '../plugins/builder/manifestPreview.js';
+import { draftProblem, generateManifestPreview } from '../plugins/builder/manifestPreview.js';
 import { parseAgentSpec } from '../plugins/builder/agentSpec.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import type { InstalledRegistry } from '../plugins/installedRegistry.js';
@@ -21,6 +21,8 @@ import {
   type CloneFromInstalledDeps,
   type CloneResult,
 } from '../plugins/builder/cloneFromInstalled.js';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Builder install-commit + edit-from-store routes (Phase B.6-1, B.6-3).
@@ -116,10 +118,10 @@ export function registerBuilderInstallRoutes(
         installedManifestFingerprint: baseline.manifestFingerprint,
       });
     } catch (err) {
-      return sendJson(res, 422, {
-        code: 'builder.install_manifest_unavailable',
-        message: err instanceof Error ? err.message : String(err),
-      });
+      const code = 'builder.install_manifest_unavailable';
+      const problem = draftProblem(err);
+      if (problem !== undefined) return sendJson(res, 422, { code, message: problem });
+      return answerInternalError(res, { code, text: READ_FAILED_TEXT }, err, 'builder-install');
     }
   });
 
@@ -166,10 +168,7 @@ export function registerBuilderInstallRoutes(
           }),
         }, deps);
       } catch (err) {
-        return sendJson(res, 500, {
-          code: 'builder.install_failed',
-          message: err instanceof Error ? err.message : String(err),
-        });
+        return answerInternalError(res, { code: 'builder.install_failed', text: CHANGE_FAILED_TEXT }, err, 'builder-install');
       }
 
       if (result.ok) {
@@ -221,10 +220,7 @@ export function registerBuilderInstallRoutes(
           deps,
         );
       } catch (err) {
-        return sendJson(res, 500, {
-          code: 'builder.clone_failed',
-          message: err instanceof Error ? err.message : String(err),
-        });
+        return answerInternalError(res, { code: 'builder.clone_failed', text: CHANGE_FAILED_TEXT }, err, 'builder-install');
       }
 
       if (result.ok) {
@@ -284,7 +280,7 @@ function statusForCloneReason(reason: CloneFailureReason): number {
 }
 
 function readEmail(req: Request): string | null {
-  const email = req.session?.email;
+  const email = sessionOf(req)?.email;
   return typeof email === 'string' && email.length > 0 ? email : null;
 }
 

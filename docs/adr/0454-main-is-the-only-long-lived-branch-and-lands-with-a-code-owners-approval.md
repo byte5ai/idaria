@@ -1,4 +1,4 @@
-# 0450 — `main` is the only long-lived branch; a pull request lands with one code owner's approval, enforced on the server
+# 0454 — `main` is the only long-lived branch; a pull request lands with one code owner's approval, enforced on the server
 
 ## Status
 
@@ -16,13 +16,13 @@ maintainers and the ruleset "Protect Main" requires a pull request and five chec
 review. Direct pushes to `main` were also refused by a local `.hooks/pre-push` hook that only
 works where `core.hooksPath` is set and that anyone can skip with `ALLOW_PUSH_TO_MAIN=1`.
 Several people and parallel agent sessions now deliver into `main`, some of it larger work that
-takes weeks. Releases are cut by hand from `main` (ADR-0449), so `main` must hold only reviewed
+takes weeks. Releases are cut by hand from `main` (ADR-0453), so `main` must hold only reviewed
 code at all times. Which branches exist, who has to approve what lands, and what enforces it?
 
 ## Decision Drivers
 
 - Only reviewed and tested code reaches `main`; `main` is always releasable.
-- One place that says who may approve (and, by ADR-0449, who may release).
+- One place that says who may approve (and, by ADR-0453, who may release).
 - Rules that hold for every contributor and agent, not only for clones with hooks switched on.
 - Larger features must be possible without a second long-lived branch that drifts.
 - Review must not become a bottleneck that needs two people for every change.
@@ -56,7 +56,7 @@ Chosen option: **A**.
 
 ### Consequences
 
-- 🟢 **Good:** One file names who approves and who releases (ADR-0449).
+- 🟢 **Good:** One file names who approves and who releases (ADR-0453).
 - 🟢 **Good:** The rule holds for everyone the same way, including agents in fresh clones without
   hooks.
 - 🟢 **Good:** One approval keeps small fixes fast; the reviewer is always a code owner.
@@ -106,4 +106,4 @@ Chosen option: **A**.
   features"), `AGENTS.md` ("Git Workflow & Engineering Standards").
 - [ADR-0157](0157-spec-driven-workflow-and-worktree-discipline.md),
   [ADR-0437](0437-main-lands-without-up-to-date-via-rest-squash-merge.md),
-  [ADR-0449](0449-releases-are-cut-by-hand-by-a-code-owner.md).
+  [ADR-0453](0453-releases-are-cut-by-hand-by-a-code-owner.md).

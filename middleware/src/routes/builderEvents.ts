@@ -9,6 +9,7 @@ import {
   watchStreamSession,
   type StreamSessionDeps,
 } from './builderEventsSession.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Builder events route (Phase B.5-4).
@@ -178,7 +179,7 @@ export function registerBuilderEventsRoutes(
 // ---------------------------------------------------------------------------
 
 function readEmail(req: Request): string | null {
-  const email = req.session?.email;
+  const email = sessionOf(req)?.email;
   return typeof email === 'string' && email.length > 0 ? email : null;
 }
 

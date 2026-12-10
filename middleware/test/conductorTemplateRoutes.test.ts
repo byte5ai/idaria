@@ -4,7 +4,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import express from 'express';
-import type { Express, Request } from 'express';
+import type { Express } from 'express';
 import type { PoolClient } from 'pg';
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import type { TemplateManifest, WorkflowGraph } from '@idaria/conductor-core';
@@ -20,13 +20,14 @@ import type { ConductorTemplateStore, TemplateRecord, TemplateStatus } from '../
 import { createCompositeTemplateCatalog } from '../src/conductor/templateCatalog.js';
 import type { CompositeTemplateCatalog, TemplateSummary } from '../src/conductor/templateCatalog.js';
 import type { WorkflowWithTemplateHint } from '../src/conductor/templateHints.js';
+import { signIn, TEST_OPERATOR } from './_helpers/requestIdentity.js';
 
 // Conductor workflow-template routes: the #429 surface (GET /templates, resolve,
 // instantiate) plus the #478 v2 surface (CRUD, versioning, viewer-scoped
 // visibility incl. the reviewer-reachable pending rule, provenance + telemetry).
 // Express harness over the REAL composite catalog with an in-memory template
 // store and a stub workflow store — no DB. Viewer identity is injected from the
-// `x-viewer` header (default 'operator', matching the route fallback).
+// `x-viewer` header (default: the test operator).
 
 /** Fixture manifest: one agent slot + one role slot, minimal valid two-step graph.
  *  Metadata + the worker label are localized records ({ en, de }); the approver slot
@@ -277,10 +278,9 @@ async function makeHarness(opts?: {
 
   const app: Express = express();
   app.use(express.json());
-  // Viewer identity injection — mirrors requireAuth's `req.session = claims`.
+  // Viewer identity injection — states the record requireAuth would.
   app.use((req, _res, next) => {
-    const viewer = req.header('x-viewer');
-    if (viewer) (req as Request & { session?: { sub: string } }).session = { sub: viewer };
+    signIn(req, { ...TEST_OPERATOR, sub: req.header('x-viewer') ?? TEST_OPERATOR.sub });
     next();
   });
   app.use('/api/v1/operator/conductors', createConductorRouter(deps));

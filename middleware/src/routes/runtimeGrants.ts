@@ -44,6 +44,7 @@ import { validateDeclaredPublicPath } from '../platform/publicPathGrants.js';
 import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
 import { auditActorFromRequest, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import { publicPaths } from '../auth/publicPaths.js';
+import { signedInEmail } from '../auth/signedInUser.js';
 import type { InstalledAgent, InstalledRegistry } from '../plugins/installedRegistry.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import { activationResultOf } from '../plugins/activationFailure.js';
@@ -800,12 +801,6 @@ function onlyAccessScopes(request: GrantRequest): boolean {
   );
 }
 
-/** Session identity of whoever is consenting. Never read from the body — see
- *  the module header. */
-export function actorOf(req: Request): string {
-  return req.session?.email ?? req.session?.sub ?? 'unknown';
-}
-
 /** `:id` or an error. Shared by every handler in this module. */
 function idOf(req: Request): string | undefined {
   const raw = req.params['id'];
@@ -992,6 +987,8 @@ export async function commitGrants(
   req: Request,
   res: Response,
 ): Promise<GrantsView | null> {
+  // Whoever is consenting. Never read from the body — see the module header.
+  const operator = signedInEmail(req);
   if (consentInFlight.has(id)) {
     res.status(409).json({
       code: 'runtime.grants_in_flight',
@@ -1003,7 +1000,7 @@ export async function commitGrants(
   }
   consentInFlight.add(id);
   try {
-    return await commitGrantsExclusively(deps, id, request, req, res);
+    return await commitGrantsExclusively(deps, id, request, operator, req, res);
   } finally {
     consentInFlight.delete(id);
   }
@@ -1016,6 +1013,7 @@ async function commitGrantsExclusively(
   deps: GrantRouteDeps,
   id: string,
   request: GrantRequest,
+  operator: string,
   req: Request,
   res: Response,
 ): Promise<GrantsView | null> {
@@ -1062,7 +1060,7 @@ async function commitGrantsExclusively(
   if (existing === null) return null;
 
   try {
-    await applyGrants(deps, id, request, actorOf(req));
+    await applyGrants(deps, id, request, operator);
   } catch (err) {
     await resyncPublicPathGrants(deps, id);
     // A failed write can still have changed something (the two tables are not
@@ -1208,7 +1206,7 @@ async function tearDownRevokedPluginSandbox(
  *
  * Same posture as every other endpoint in this tree: the router is mounted
  * behind `requireAuth`, so a caller here already holds an operator session, and
- * `actorOf` reads the consenting identity from it.
+ * `commitGrants` reads the consenting identity from it.
  */
 export function registerGrantRoutes(router: Router, deps: GrantRouteDeps): void {
   router.get('/installed/:id/grants', async (req: Request, res: Response) => {

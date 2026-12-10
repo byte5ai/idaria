@@ -5,6 +5,7 @@ import { EMPTY_LABEL_SET } from '@idaria/orchestrator';
 
 import { auditActorFromRequest } from '../auth/adminAuditLog.js';
 import type { AuditEntryInput, WebhookAuditEntryInput } from '../auth/adminAuditLog.js';
+import { assertSignedIn, signedInEmail, signedInSub } from '../auth/signedInUser.js';
 import type { ConductorWebhookPosture } from './webhookRoutes.js';
 
 import type { JsonObject, WorkflowGraph } from '@idaria/conductor-core';
@@ -243,9 +244,10 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   // ADR 0419 — every row also carries `incident`: the workflow's open incident
   // (an unattended run failed and no clean run followed), or null.
   router.get('/', async (req: Request, res: Response): Promise<void> => {
+    const operator = signedInSub(req);
     try {
       const workflows = await deps.workflowStore.list();
-      const hinted = await attachTemplateHints(workflows, deps, req.session?.sub ?? 'operator');
+      const hinted = await attachTemplateHints(workflows, deps, operator);
       // Best-effort (ADR 0419): a failing incident read must not take the
       // workflow list down with it; the rows then carry `incident: null`.
       const incidents = deps.incidentStore
@@ -274,6 +276,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   // ADR 0419 — the operator has seen the incident. It stays open (and listed)
   // until a clean run closes it; a new failure clears the acknowledgement.
   router.post('/:slug/incident/acknowledge', async (req: Request, res: Response): Promise<void> => {
+    assertSignedIn(req);
     if (!deps.incidentStore) {
       res.status(404).json({ code: 'conductor.incident_not_found', message: 'no open incident' });
       return;
@@ -303,6 +306,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
 
   // Create or publish a workflow version. Validates the graph first.
   router.post('/', async (req: Request, res: Response): Promise<void> => {
+    assertSignedIn(req);
     const body = asObject(req.body);
     const slug = typeof body.slug === 'string' ? body.slug : '';
     const name = typeof body.name === 'string' ? body.name : '';
@@ -448,7 +452,8 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   // answer (200), not an error: the picker then simply offers free text.
   const peopleRateAllow = createPeopleRateLimiter();
   router.get('/people', async (req: Request, res: Response): Promise<void> => {
-    if (!peopleRateAllow(req.session?.sub ?? req.ip ?? 'anonymous')) {
+    const operator = signedInSub(req);
+    if (!peopleRateAllow(operator)) {
       res.status(429).json({ code: 'conductor.rate_limited', message: 'too many directory searches — try again in a minute' });
       return;
     }
@@ -498,6 +503,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   // agent seam to viewer-visible template ids with prefill vetted against live KnownRefs; the viewer
   // is passed through so the prompt's catalog digest matches what this operator can see.
   router.post('/builder/turn', async (req: Request, res: Response): Promise<void> => {
+    const operator = signedInSub(req);
     if (!deps.builderAgent) {
       res.status(503).json({ code: 'conductor.builder_unavailable', message: 'conversational builder is not wired (no orchestrator registry)' });
       return;
@@ -537,11 +543,11 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         graph,
         message,
         history,
-        viewer: req.session?.sub ?? 'operator',
+        viewer: operator,
         ...(locale ? { locale } : {}),
         // The builder's directory searches count against the same per-operator
         // budget as GET /people.
-        allowPeopleSearch: () => peopleRateAllow(req.session?.sub ?? req.ip ?? 'anonymous'),
+        allowPeopleSearch: () => peopleRateAllow(operator),
       });
       res.json(result);
     } catch (err) {
@@ -628,6 +634,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
 
   // Assign (add) or move (unassign) a baton holder.
   router.post('/roles/:key/holders', async (req: Request, res: Response): Promise<void> => {
+    const operator = signedInEmail(req);
     const body = asObject(req.body);
     const holderId = typeof body.holderId === 'string' ? body.holderId : '';
     const action = body.action === 'remove' ? 'remove' : 'add';
@@ -645,10 +652,9 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
       // but the failure is loud, never silent.
       if (deps.auditRoleChange) {
         try {
-          const actor = auditActorFromRequest(req);
           await deps.auditRoleChange({
-            actor: actor.email ?? '',
-            actorUserId: actor.id,
+            actor: operator,
+            actorUserId: auditActorFromRequest(req).id,
             roleKey: key,
             action,
             holderId,
@@ -762,8 +768,8 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
 
   // Answer a pending human await — records the response, resolves the await, resumes the run.
   router.post('/awaits/:awaitId/respond', async (req: Request, res: Response): Promise<void> => {
+    const responder = signedInSub(req);
     const awaitId = paramStr(req.params.awaitId);
-    const responder = req.session?.sub ?? 'operator';
     const response = asObject(req.body).response ?? asObject(req.body);
     try {
       const run = await deps.executor.resolveAwait(awaitId, responder, response);
@@ -793,6 +799,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   // Fetch a workflow + its active version graph (for the visual editor to load).
   // Carries the same additive `template` update hint as the list (#478).
   router.get('/:slug', async (req: Request, res: Response): Promise<void> => {
+    const operator = signedInSub(req);
     try {
       const wf = await deps.workflowStore.getBySlug(paramStr(req.params.slug));
       // A logically removed workflow is deleted from the operator's point of
@@ -802,7 +809,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         return;
       }
       const version = await deps.workflowStore.getVersion(wf.activeVersionId);
-      const [enriched] = await attachTemplateHints([wf], deps, req.session?.sub ?? 'operator');
+      const [enriched] = await attachTemplateHints([wf], deps, operator);
       const schedules = await deps.listWorkflowSchedules?.(wf.id);
       res.json({ workflow: enriched, graph: version?.graph ?? null, ...(schedules ? { schedules } : {}) });
     } catch (err) {
@@ -946,8 +953,8 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   // 'cancelled'); 'running' flags the driver, honoured at the next step
   // boundary; terminal runs answer 409.
   router.post('/:slug/runs/:runId/cancel', async (req: Request, res: Response): Promise<void> => {
+    const requestedBy = signedInSub(req);
     const runId = paramStr(req.params.runId);
-    const requestedBy = req.session?.sub ?? 'operator';
     try {
       const run = await deps.executor.cancelRun(runId, requestedBy);
       res.json({ run });

@@ -8,6 +8,7 @@ import type { Express } from 'express';
 
 import { createConductorRouter } from '../src/conductor/routes.js';
 import type { ConductorRouterDeps } from '../src/conductor/routes.js';
+import { signedInAs } from './_helpers/requestIdentity.js';
 
 // #330 — the 'eph-' slug prefix is the ephemeral namespace: the manual create
 // route AND the template-instantiate route must reject it before touching any
@@ -35,6 +36,8 @@ async function startApp(): Promise<{ baseUrl: string; publishCalls: number[] }> 
   } as unknown as ConductorRouterDeps;
 
   const app: Express = express();
+
+  app.use(signedInAs());
   app.use(express.json());
   app.use('/api/v1/operator/conductors', createConductorRouter(deps));
   const server: Server = await new Promise((resolve) => {

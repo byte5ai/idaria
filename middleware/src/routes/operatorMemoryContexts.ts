@@ -5,6 +5,7 @@ import { MemoryPathError, type MemoryStore } from '@idaria/plugin-api';
 
 import { createRootedMemoryAccessor } from '../platform/memoryAccessor.js';
 import type { MemberName, ResolveMemberNames } from '../services/memberNames.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Operator-facing, read-only browser for the chat-context memory trees
@@ -144,7 +145,7 @@ function messageOf(err: unknown): string {
 
 /** True once a session is present; sends the 401 and returns false otherwise. */
 function hasSession(req: Request, res: Response): boolean {
-  if (req.session?.idaria_user_id ?? req.session?.sub) return true;
+  if (sessionOf(req)?.idaria_user_id ?? sessionOf(req)?.sub) return true;
   res.status(401).json({ error: 'auth.required', message: 'login required' });
   return false;
 }

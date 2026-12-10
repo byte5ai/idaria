@@ -17,6 +17,7 @@ import {
 import { SpecEventBus } from '../../src/plugins/builder/specEventBus.js';
 import { UserChoiceCoordinator } from '../../src/plugins/builder/userChoiceCoordinator.js';
 import { createBuilderRouter } from '../../src/routes/builder.js';
+import { signIn } from '../_helpers/requestIdentity.js';
 
 interface TestApp {
   server: Server;
@@ -63,9 +64,9 @@ async function createTestApp(fetch: CacheFetch): Promise<TestApp> {
   const app: Express = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    (req as unknown as { session: { email: string } }).session = {
+    signIn(req, {
       email: userEmail,
-    };
+    });
     next();
   });
   app.use(

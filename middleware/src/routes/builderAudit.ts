@@ -1,6 +1,7 @@
 import type { Router, Request, Response } from 'express';
 
 import type { DraftStore } from '../plugins/builder/draftStore.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Issue #56 — paginated audit-log surface.
@@ -61,7 +62,7 @@ export function registerBuilderAuditRoute(
 }
 
 function readEmail(req: Request): string | null {
-  const email = req.session?.email;
+  const email = sessionOf(req)?.email;
   return typeof email === 'string' && email.length > 0 ? email : null;
 }
 

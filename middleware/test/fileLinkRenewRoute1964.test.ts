@@ -8,6 +8,7 @@ import { createDocumentLinkRenewer, DOCUMENT_LINK_ROUTE_PREFIX, signDocumentUrl 
 import { createFileLinkRenewRouter, FILE_LINK_RENEW_MAX_AGE_SEC, keyLogId } from '../src/routes/fileLinkRenew.js';
 import { createFileLinkRenewalRegistry } from '../src/services/fileLinkRenewal.js';
 import { invoke } from './_helpers/httpInvoke.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 /**
  * #1964 (ADR-0266) — `POST /api/v1/files/renew` re-signs an expired Office or
@@ -37,7 +38,7 @@ function harness(opts: { session?: boolean } = {}) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    if (opts.session !== false) (req as unknown as { session: unknown }).session = SESSION;
+    if (opts.session !== false) signIn(req, SESSION);
     next();
   });
   app.use(

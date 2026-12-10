@@ -21,6 +21,7 @@ import type {
 } from '../plugins/routines/routineRunsStore.js';
 import type { Routine, RoutineStore } from '../plugins/routines/routineStore.js';
 import { renderRoutineTemplate } from '../plugins/routines/routineTemplateRenderer.js';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT, REQUEST_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
  * #1025 — every mutation on this router runs cross-tenant, which is a
@@ -250,8 +251,7 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
       };
       res.json(body);
     } catch (err) {
-      log(`[routines/route] GET / failed: ${errMsg(err)}`);
-      res.status(500).json({ code: 'routines.list_failed', message: errMsg(err) });
+      answerInternalError(res, { code: 'routines.list_failed', text: READ_FAILED_TEXT }, err, 'routines');
     }
   });
 
@@ -290,11 +290,7 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
           res.status(404).json({ code: 'routines.not_found', message: err.message });
           return;
         }
-        log(`[routines/route] PATCH /:id/status failed: ${errMsg(err)}`);
-        res.status(500).json({
-          code: 'routines.update_failed',
-          message: errMsg(err),
-        });
+        answerInternalError(res, { code: 'routines.update_failed', text: CHANGE_FAILED_TEXT }, err, 'routines');
       }
     },
   );
@@ -311,11 +307,7 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
       try {
         routine = await deps.runner.peekRoutine(id);
       } catch (err) {
-        log(`[routines/route] POST /:id/trigger peek failed: ${errMsg(err)}`);
-        res.status(500).json({
-          code: 'routines.trigger_failed',
-          message: errMsg(err),
-        });
+        answerInternalError(res, { code: 'routines.trigger_failed', text: REQUEST_FAILED_TEXT }, err, 'routines');
         return;
       }
       if (!routine) {
@@ -430,11 +422,7 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
         };
         res.json(body);
       } catch (err) {
-        log(`[routines/route] GET /:id/runs failed: ${errMsg(err)}`);
-        res.status(500).json({
-          code: 'routines.runs_list_failed',
-          message: errMsg(err),
-        });
+        answerInternalError(res, { code: 'routines.runs_list_failed', text: READ_FAILED_TEXT }, err, 'routines');
       }
     },
   );
@@ -458,11 +446,7 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
         const body: RoutineRunResponse = { run: toRunDetail(run) };
         res.json(body);
       } catch (err) {
-        log(`[routines/route] GET /:id/runs/:runId failed: ${errMsg(err)}`);
-        res.status(500).json({
-          code: 'routines.run_detail_failed',
-          message: errMsg(err),
-        });
+        answerInternalError(res, { code: 'routines.run_detail_failed', text: READ_FAILED_TEXT }, err, 'routines');
       }
     },
   );
@@ -526,11 +510,7 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
         const out: RoutineResponse = { routine: toDto(updated) };
         res.json(out);
       } catch (err) {
-        log(`[routines/route] PUT /:id/template failed: ${errMsg(err)}`);
-        res.status(500).json({
-          code: 'routines.template_update_failed',
-          message: errMsg(err),
-        });
+        answerInternalError(res, { code: 'routines.template_update_failed', text: CHANGE_FAILED_TEXT }, err, 'routines');
       }
     },
   );
@@ -608,11 +588,7 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
       });
       res.status(204).end();
     } catch (err) {
-      log(`[routines/route] DELETE /:id failed: ${errMsg(err)}`);
-      res.status(500).json({
-        code: 'routines.delete_failed',
-        message: errMsg(err),
-      });
+      answerInternalError(res, { code: 'routines.delete_failed', text: CHANGE_FAILED_TEXT }, err, 'routines');
     }
   });
 

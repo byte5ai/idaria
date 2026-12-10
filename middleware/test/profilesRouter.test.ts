@@ -356,7 +356,8 @@ describe('/api/v1/profiles router', () => {
         body.errored.map((e) => [e.id, e.reason]),
         [['@idaria/memory', 'register_failed']],
       );
-      assert.match(body.errored[0]?.message ?? '', /disk full/);
+      // #2735 — the store's own text stays in the log.
+      assert.equal(body.errored[0]?.message, 'already installed, but recording it as an operator install failed');
       assert.deepEqual(body.skipped, []);
       // The rest of the profile still applied.
       assert.deepEqual(

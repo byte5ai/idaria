@@ -20,6 +20,7 @@ import { createPluginRawBodyMount } from '../../src/platform/pluginRawBodyMount.
 import { PublicPathGrantRegistry } from '../../src/platform/publicPathGrants.js';
 import { createPublicPathMount } from '../../src/platform/publicPathMount.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
+import { requestIdentity } from '../_helpers/requestIdentity.js';
 
 /**
  * Epic #470 C6 — `auth:` composed inside the disposed guard (G2) and a
@@ -103,6 +104,7 @@ async function buildApp(opts: {
 
 function kernelRequireAuth(): RequestHandler {
   return createRequireAuth({
+    identity: requestIdentity,
     signingKey: SIGNING_KEY,
     whitelist: new EmailWhitelist(OPERATOR),
     publicPaths: publicPaths(),
@@ -507,6 +509,7 @@ describe("#470 C6 / G2 — auth:'session'", () => {
 describe("#1596 — auth:'session' plugin routes ignore the static public-path list", () => {
   function productionSessionGate(): RequestHandler {
     return createSessionGate({
+      identity: requestIdentity,
       signingKey: SIGNING_KEY,
       whitelist: new EmailWhitelist(OPERATOR),
     }) as unknown as RequestHandler;
@@ -564,16 +567,21 @@ describe("#1596 — auth:'session' plugin routes ignore the static public-path l
     const h = await setup('/api/v1/auth/acme', productionSessionGate());
     try {
       assert.equal((await fetch(`${h.baseUrl}/api/v1/auth/acme/ping`)).status, 401);
+      const signedIn = await fetch(`${h.baseUrl}/api/v1/auth/acme/ping`, { headers: { Cookie: await operatorCookie() } });
+      assert.equal(signedIn.status, 200);
     } finally {
       h.server.close();
     }
   });
 
-  it('COUNTER-PROOF: the /api requireAuth as the route gate serves the same request anonymously', async () => {
-    // The pre-fix wiring. Pins that the test above fails for the right reason.
+  it('ADR 0449: with the /api requireAuth as the route gate, that path serves nobody', async () => {
+    // That gate passes a static public path without reading the cookie. The
+    // registry then finds no record of a session, signed in or not.
     const h = await setup('/api/v1/auth/acme', kernelRequireAuth());
     try {
-      assert.equal((await fetch(`${h.baseUrl}/api/v1/auth/acme/ping`)).status, 200);
+      assert.equal((await fetch(`${h.baseUrl}/api/v1/auth/acme/ping`)).status, 401);
+      const signedIn = await fetch(`${h.baseUrl}/api/v1/auth/acme/ping`, { headers: { Cookie: await operatorCookie() } });
+      assert.equal(signedIn.status, 401);
     } finally {
       h.server.close();
     }

@@ -44,6 +44,7 @@ import {
   TEAMS_DEFAULT_MESSAGING_PATH,
   teamsBotMessagingPath,
 } from '../../src/platform/teamsMessagingPath.js';
+import { requestIdentity } from '../_helpers/requestIdentity.js';
 
 interface Probe {
   readonly status: number;
@@ -64,13 +65,15 @@ describe('the Teams messaging webhook is reachable without a session', () => {
 
     // The production shape, in order. `src/index.ts` mounts the blanket OB-106
     // guard at `/api` first; channel-teams' router arrives later, through
-    // `channels/routeRegistry.ts#registerRouter`, which mounts straight onto
-    // the app and adds NO auth of its own. The guard is therefore the only
-    // thing standing in front of these routes — which is exactly why an
-    // exemption, and nothing else, decides whether they are reachable.
+    // `channels/routeRegistry.ts#registerRouter`. Since ADR 0452 that mount
+    // runs the session check itself, except on a kernel public path; this
+    // suite stands in for it with the blanket guard alone. Either way the
+    // exemption, and nothing else, decides whether these routes are reachable
+    // without a session (`test/channels/channelRouteSession.test.ts`).
     app.use(
       '/api',
       createRequireAuth({
+        identity: requestIdentity,
         signingKey: new Uint8Array(64).fill(9),
         whitelist: new EmailWhitelist('operator@example.com'),
         publicPaths: publicPaths(),

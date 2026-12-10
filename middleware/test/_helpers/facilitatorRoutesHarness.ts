@@ -25,6 +25,7 @@ import { createOperatorDefaultAgentsRouter } from '../../src/routes/managementLa
 import { createOperatorAgentsRouter } from '../../src/routes/operatorAgents.js';
 import { createOperatorChannelsRouter } from '../../src/routes/operatorChannels.js';
 import { listenLoopback } from './listenLoopback.js';
+import { signedInAs } from './requestIdentity.js';
 import { FakeConfigRevisions } from './fakeConfigRevisions.js';
 
 export const ENGINE = '@idaria/agent-facilitator';
@@ -186,6 +187,7 @@ export function routesHarness(): RoutesHarness {
     } as unknown as OrchestratorRegistry;
     const app = express();
     app.use(express.json());
+    app.use(signedInAs());
     app.use(
       '/agents',
       createOperatorAgentsRouter({

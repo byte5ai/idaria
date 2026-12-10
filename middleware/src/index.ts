@@ -400,6 +400,9 @@ import {
   type MdnsAdvertisement,
 } from './pairing/mdns.js';
 import { publicPaths } from './auth/publicPaths.js';
+import { hideKernelApp } from './http/kernelAppStandIn.js';
+import { installRequestIdentity, sessionOf } from './auth/requestIdentity.js';
+import { guardSignedInMounts } from './auth/signedInMounts.js';
 import { recordRawBodyBytes } from './http/rawBodySize.js';
 import { createAppServer, createTerminalHandler } from './http/terminalHandler.js';
 import { redactAuditError } from './services/secretRedaction.js';
@@ -582,7 +585,7 @@ import { createOperatorAgentArchetypeSettingsRouter } from './routes/operatorAge
 import { createAgentArchetypeSettingsStore } from './platform/agentArchetypeSettingsStore.js';
 import { createOperatorExecutionRouter } from './routes/operatorExecution.js';
 import { createOperatorTurnsRouter } from './routes/operatorTurns.js';
-import { createModelCallHaltMirror } from './execution/modelCallHalts.js';
+import { installModelCallHaltMirror } from './execution/modelCallHalts.js';
 import { createModelWorkRuns } from './platform/modelWorkRuns.js';
 import { createModelWorkRouter } from './routes/modelWork.js';
 import { createOperatorTriggersRouter } from './routes/operatorTriggers.js';
@@ -606,9 +609,10 @@ import {
   PLUGIN_BUILDER_AUTOFIX,
   PLUGIN_BUILDER_PREVIEW,
 } from './platform/modelWorkKinds.js';
-import { onUncoveredModelCall, setModelGatewayMode } from '@idaria/usage-telemetry';
+import { onUncoveredModelCall } from '@idaria/usage-telemetry';
 import { decideCliProfile } from '@idaria/orchestrator';
 import {
+  claimModelCallGate,
   closeKernelSlots,
   installArchetypeRegistry,
   installCliProfile,
@@ -616,6 +620,7 @@ import {
   installDatasetVaultKeyFallback,
   installEngineTurns,
   installKernelBuiltMark,
+  installModelGatewayMode,
   installPendingMcpInputStore,
   installRouterLookups,
   installSharedMcpInputReplayer,
@@ -709,6 +714,7 @@ import { createPreviewEgressRoots } from './platform/previewEgressRoots.js';
 import { createTeamsSsoAudienceSource } from './platform/teamsSsoAudiences.js';
 import { createTeamsSsoGate } from './auth/teamsSsoGate.js';
 import { createTeamsSsoVerifier } from './auth/teamsSsoVerifier.js';
+import { signedInEmail } from './auth/signedInUser.js';
 import { NotificationRouter } from './platform/notificationRouter.js';
 import { PluginStatusRegistry } from './platform/pluginStatusRegistry.js';
 import { OAuthReadinessTracker } from './plugins/oauth/oauthReadinessTracker.js';
@@ -930,7 +936,7 @@ const consultationRuns = installConsultationRuns();
 // MCP input replayer and the dataset key fallback, and the kernel slots of the
 // writers whose kernel modules take their own slots when they load.
 const setToolAccessAuthority = installToolAccessAuthority();
-const setSharedMcpInputReplayer = installSharedMcpInputReplayer();
+const setSharedMcpInputReplayer = installSharedMcpInputReplayer('kernel');
 const setDatasetVaultKeyFallback = installDatasetVaultKeyFallback();
 closeKernelSlots();
 // ADR 0447 rules 1–2 — the marker of the holders the kernel builds. Held here
@@ -939,6 +945,9 @@ closeKernelSlots();
 // sub-agents, the agent registry) and, as the bundled-only service
 // `kernelBuiltMark`, to the bundled agent runtime.
 const markKernelBuilt = installKernelBuiltMark();
+// ADR 0449 — the writer of the verified identity of a request. Handed only to
+// the kernel's session and Teams SSO gates.
+const requestIdentity = installRequestIdentity();
 // ADR 0447 rule 6 — the writer of the MCP grant policy (its store binding).
 const mcpGrantPolicy = installMcpGrantPolicy();
 // ADR 0447 rule 6 — the setter of the access-scope answers and the writer of
@@ -947,6 +956,12 @@ const setAccessScopeAnswers = installAccessScopeAnswers();
 const pluginEgressGuard = installPluginEgressGuard();
 // ADR 0447 rule 8 — the MCP manager's slot of the pending MCP input store.
 const pendingMcpInputStore = installPendingMcpInputStore('mcpManager');
+// ADR 0450 — the model gateway: the gate slot holds the kernel's check from here
+// on (a slot somebody else filled fails the boot), and the one setter of the mode.
+claimModelCallGate();
+const setModelGatewayMode = installModelGatewayMode();
+// The factory of the kill-switch mirror, which writes the gateway's halts.
+const createModelCallHaltMirror = installModelCallHaltMirror();
 
 const WEB_UI_LOCALES = ['en', 'de'] as const;
 /** How often the model gateway re-reads the kill switches (spec 2042 §5.10). */
@@ -1849,7 +1864,7 @@ async function main(): Promise<void> {
       }),
   });
   teamsSsoGateRef.current = (source) =>
-    createTeamsSsoGate(source, { verifier: teamsSsoVerifier });
+    createTeamsSsoGate(source, { verifier: teamsSsoVerifier, identity: requestIdentity });
   // #1481 — built-ins the operator uninstalled; the boot seeders skip them.
   const builtInOptOuts = new FileBuiltInOptOutStore(
     builtInOptOutsPathFor(INSTALLED_REGISTRY_PATH),
@@ -3251,6 +3266,7 @@ async function main(): Promise<void> {
     signingKey: sessionSigningKey,
     whitelist: emailWhitelist,
     sessions: sessionRevocation,
+    identity: requestIdentity,
   };
   const requireAuth = createRequireAuth({
     ...sessionDeps,
@@ -4855,6 +4871,11 @@ async function main(): Promise<void> {
   }
 
   const app = express();
+  // ADR 0447 rule 5 (#2744) — no request or response hands out this app or a
+  // route of it; before the first mount, so it holds for every handler.
+  hideKernelApp(app);
+  // ADR 0449 — what is mounted behind `requireAuth` runs only with a verified session.
+  guardSignedInMounts(app, requireAuth);
   // #1310 / §10o — the request trust boundary. `trust proxy` used to be
   // `true`, which trusts every hop and so made `req.secure` (and with it the
   // auth cookies' `Secure` flag) a value the sender of the request chose. It
@@ -5419,7 +5440,7 @@ async function main(): Promise<void> {
         const path = entry.pluginUi ? `/p/${entry.pluginId}/ui/` : entry.href.startsWith('/p/') ? entry.href : undefined;
         const scope = path !== undefined ? pluginRouteRegistry.scopeAt(entry.pluginId, path) : undefined;
         if (scope === undefined) return true;
-        const answer = await accessScopeResolver.holds(entry.pluginId, scope, sessionCallerPerson(req.session));
+        const answer = await accessScopeResolver.holds(entry.pluginId, scope, sessionCallerPerson(sessionOf(req)));
         return answer.outcome === 'held';
       },
     }),
@@ -5822,7 +5843,7 @@ async function main(): Promise<void> {
       requireAuth,
       createAudienceGrantRouter({
         store: audienceGrantStore,
-        actor: (req) => req.session?.email ?? 'unknown',
+        actor: signedInEmail,
       }),
     );
     console.log(
@@ -6632,10 +6653,14 @@ async function main(): Promise<void> {
   // waves it through without reading the cookie. Attach the session best-effort
   // so the callback can refuse a completer other than the flow's starter.
   app.use('/api/v1/operator/mcp-oauth/callback', createOptionalSession(sessionDeps));
+  // ADR 0449 — the callback is its own router, outside the session gate.
+  const mcpOAuthCallbackRouter = express.Router();
+  app.use('/api/v1/operator', mcpOAuthCallbackRouter);
   app.use(
     '/api/v1/operator',
     requireAuth,
     createAgentBuilderRouter({
+      mcpOAuthCallbackRouter,
       markKernelBuilt,
       // ADR-0389 item 12 — a binding gives the people of the conversation the agent there.
       roomAccess: () => roomAccess,
@@ -8037,7 +8062,7 @@ async function main(): Promise<void> {
         );
         app.use(
           '/api/v1/directory/connect',
-          createTeamsSsoGate('directory-connect', { verifier: teamsSsoVerifier }),
+          createTeamsSsoGate('directory-connect', { verifier: teamsSsoVerifier, identity: requestIdentity }),
           createDirectoryConnectRouter({
             store: directoryStore,
             listServers: () => mcpStore.listMcpServers(),
@@ -8243,10 +8268,14 @@ async function main(): Promise<void> {
     },
   });
 
+  // ADR 0449 — the callback is its own router, outside the session gate.
+  const oauthCallbackRouter = express.Router();
+  app.use('/api/v1/install', oauthCallbackRouter);
   app.use(
     '/api/v1/install',
     requireAuth,
     createInstallRouter({
+      oauthCallbackRouter,
       service: installService,
       oauthBroker,
       // #2650 (ADR 0441) — a reinstall asks before it adopts kept memory,
@@ -9666,7 +9695,13 @@ async function main(): Promise<void> {
   // Channel runtime (Slice 2.2 scaffold — strict agnostic, no channel
   // plugin implementations registered yet; Teams & Telegram land in 2.3/2.4)
   // ────────────────────────────────────────────────────────────────────────
-  const routeRegistry = new ExpressRouteRegistry(app);
+  // ADR 0452 — every channel route runs only with a verified session unless
+  // its path is on the kernel's public path list or the closed transition list.
+  // The same session check as the plugin route registry's (no public-path
+  // short-circuit), built above.
+  const routeRegistry = new ExpressRouteRegistry(app, {
+    sessionGate: () => kernelRequireAuthRef.current,
+  });
 
   // Real TurnDispatcher: drive a ChatAgent (published as a ChatAgentBundle)
   // and stream its events straight back to the channel adapter. The orchestrator

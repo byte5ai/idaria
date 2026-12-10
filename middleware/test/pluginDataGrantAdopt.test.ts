@@ -15,6 +15,7 @@ import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
 import { registerGrantRoutes, type GrantSnapshot } from '../src/routes/runtimeGrants.js';
 import type { SecretVault } from '../src/secrets/vault.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 /**
  * #2574 (ADR 0425, D4) — a first SQL grant over data an earlier installation
@@ -87,7 +88,7 @@ async function harness(withData: boolean, opts: HarnessOptions = {}) {
   const app = express();
   app.use(express.json());
   app.use((req: Request, _res: Response, next: NextFunction) => {
-    Object.assign(req, { session: { email: 'op@example.com' } });
+    signIn(req, { email: 'op@example.com' });
     next();
   });
   const router = Router();

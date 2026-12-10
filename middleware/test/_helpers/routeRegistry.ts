@@ -1,6 +1,7 @@
 import type { RequestHandler } from 'express';
 
 import { PluginRouteRegistry } from '../../src/platform/pluginRouteRegistry.js';
+import { signIn } from './requestIdentity.js';
 
 /**
  * Epic #470 C6 — a `PluginRouteRegistry` for tests that are not about
@@ -24,7 +25,8 @@ export function newTestRouteRegistry(
 }
 
 /** Explicitly named so a reader of a failing test can tell at a glance that
- *  this suite deliberately runs without a session gate. */
-const passThroughAuth: RequestHandler = (_req, _res, next) => {
+ *  this suite deliberately signs every request in. */
+const passThroughAuth: RequestHandler = (req, _res, next) => {
+  signIn(req, { sub: 'operator@example.com', email: 'operator@example.com' });
   next();
 };

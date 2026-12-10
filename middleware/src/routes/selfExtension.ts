@@ -23,6 +23,7 @@ import {
   type ExtensionProposal,
   type TemplateProposal,
 } from '../plugins/selfExtension/index.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Plugin self-extension HTTP surface — the operator-facing API for the
@@ -44,7 +45,7 @@ import {
  * body) are 4xx.
  *
  * Mounted under `/api/v1/builder` (shares the install dependency surface).
- * Behind `requireAuth`; every operation is owner-scoped via `req.session.email`.
+ * Behind `requireAuth`; every operation is owner-scoped via `sessionOf(req).email`.
  */
 
 export interface SelfExtensionRouteDeps {
@@ -327,7 +328,7 @@ function mapDecisionError(res: Response, err: unknown): Response {
 }
 
 function readEmail(req: Request): string | null {
-  const email = req.session?.email;
+  const email = sessionOf(req)?.email;
   return typeof email === 'string' && email.length > 0 ? email : null;
 }
 

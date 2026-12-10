@@ -18,6 +18,8 @@ import { LLM_SETUP_HINT } from '../llmSetupHint.js';
 import type { InstanceIdentity } from '../platform/instanceIdentity.js';
 import { chatViewer, type LegacyChatOwner } from './chatSessionAccess.js';
 import { openChatDeliveryStream, type ChatDeliveryStreamDeps } from './chatDeliveryEvents.js';
+import { answerInternalError, failedText } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * CRUD for persisted chat-tab sessions. Mounted at `/api/chat`, so the full
@@ -370,7 +372,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
         ...(viewer ? { accountId: viewer } : {}),
       });
     } catch (err) {
-      failure(res, err, '[chat-sessions] list');
+      failure(res, err, 'chat-sessions list');
     }
   });
 
@@ -392,7 +394,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
       const { ownerUserId: _owner, ...body } = session;
       res.json(body);
     } catch (err) {
-      failure(res, err, '[chat-sessions] get');
+      failure(res, err, 'chat-sessions get');
     }
   });
 
@@ -415,7 +417,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
         return;
       }
     } catch (err) {
-      failure(res, err, '[chat-sessions] events');
+      failure(res, err, 'chat-sessions events');
       return;
     }
     openChatDeliveryStream(req, res, id, deps.deliveries);
@@ -481,7 +483,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
         res.status(409).json({ error: 'server_mirrored_session' });
         return;
       }
-      failure(res, err, '[chat-sessions] save');
+      failure(res, err, 'chat-sessions save');
     }
   });
 
@@ -494,6 +496,8 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
     const store = resolveStore(res);
     if (!store) return;
     try {
+      // Read before the first change: every step below is for this person.
+      const userId = sessionOf(req)?.idaria_user_id;
       // Idempotent for a missing chat; another account's answers 404.
       const exists = await store.fileExistsFor(id);
       if (exists && !(await ownSession(store, req, id))) {
@@ -508,7 +512,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
       // ADR-0187 (#1986) — the caller's records of generated files made in this
       // chat; only their own rows, so it is safe for a chat that never existed.
       // A failure is logged and never fails the delete.
-      await deps.releaseGenerated?.(id, req.session?.idaria_user_id).catch((err: unknown) => {
+      await deps.releaseGenerated?.(id, userId).catch((err: unknown) => {
         console.error('[chat-sessions] generated files not released:', err instanceof Error ? err.message : err);
       });
       if (!existed) {
@@ -524,7 +528,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
       if (deps.purgeTranscripts) {
         // ADR-0323 — the graph side keeps to the deleting person's turns: the
         // id was chosen by a client and may share a key with another chat.
-        await deps.purgeTranscripts(id, req.session?.idaria_user_id).then(
+        await deps.purgeTranscripts(id, userId).then(
           () => {
             transcriptsPurged = true;
           },
@@ -545,7 +549,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
       const routinesPaused = pausedIds.length;
       res.json({ ok: true, routinesPaused });
     } catch (err) {
-      failure(res, err, '[chat-sessions] delete');
+      failure(res, err, 'chat-sessions delete');
     }
   });
 
@@ -571,7 +575,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
       const routines = (await deps.routines?.()?.listForChat(id)) ?? [];
       res.json({ routines: routines.map((r) => ({ id: r.id, name: r.name })) });
     } catch (err) {
-      failure(res, err, '[chat-sessions] routines');
+      failure(res, err, 'chat-sessions routines');
     }
   });
 
@@ -609,7 +613,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
         res.status(400).json({ error: 'invalid_id' });
         return;
       }
-      failure(res, err, '[chat-sessions] reset');
+      failure(res, err, 'chat-sessions reset');
     }
   });
 
@@ -641,7 +645,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
           res.status(400).json({ error: 'invalid_id' });
           return;
         }
-        failure(res, err, '[chat-sessions] re-snapshot');
+        failure(res, err, 'chat-sessions re-snapshot');
       }
     },
   );
@@ -649,8 +653,6 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
   return router;
 }
 
-function failure(res: Response, err: unknown, logPrefix: string): void {
-  const message = err instanceof Error ? err.message : String(err);
-  console.error(`${logPrefix} failure:`, err);
-  res.status(500).json({ error: 'internal_error', message });
+function failure(res: Response, err: unknown, logTag: string): void {
+  answerInternalError(res, { code: 'internal_error', text: failedText(res), extra: { error: 'internal_error' } }, err, logTag);
 }

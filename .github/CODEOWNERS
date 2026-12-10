@@ -1,7 +1,7 @@
-# Code owners of byte5ai/idaria (ADR 0450).
+# Code owners of byte5ai/idaria (ADR 0454).
 #
 # A pull request into main needs one approval from any of them. Only they may
 # run the release workflow: auto-release.yml reads this file and refuses
-# anyone who is not listed here (ADR 0449).
+# anyone who is not listed here (ADR 0453).
 
 * @SecurID @Weegy @MarvinVomberg

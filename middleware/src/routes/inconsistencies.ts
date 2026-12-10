@@ -12,6 +12,8 @@ import type {
   InconsistencyStatus,
   KnowledgeGraph,
 } from '@idaria/plugin-api';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Slice 9 — REST surface for the contradiction-detection workflow.
@@ -48,7 +50,7 @@ const BulkDetectBodySchema = z.object({
 });
 
 function requireSessionUserId(req: Request, res: Response): string | null {
-  const id = req.session?.idaria_user_id;
+  const id = sessionOf(req)?.idaria_user_id;
   if (!id) {
     res.status(401).json({ code: 'auth.required', message: 'login required' });
     return null;
@@ -119,8 +121,7 @@ export function createInconsistenciesRouter(deps: {
       const preview = await deps.bulkDetect.preview();
       res.json(preview);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'inconsistency.bulk_preview_failed', message });
+      answerInternalError(res, { code: 'inconsistency.bulk_preview_failed', text: READ_FAILED_TEXT }, err, 'inconsistencies');
     }
   });
 
@@ -154,8 +155,7 @@ export function createInconsistenciesRouter(deps: {
         });
         return;
       }
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'inconsistency.bulk_run_failed', message });
+      answerInternalError(res, { code: 'inconsistency.bulk_run_failed', text: CHANGE_FAILED_TEXT }, err, 'inconsistencies');
     }
   });
 
@@ -253,8 +253,7 @@ export function createInconsistenciesRouter(deps: {
       const stats = await deps.detector.detectFor(parsed.data.mkId);
       res.json(stats);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'inconsistency.detect_failed', message });
+      answerInternalError(res, { code: 'inconsistency.detect_failed', text: CHANGE_FAILED_TEXT }, err, 'inconsistencies');
     }
   });
 

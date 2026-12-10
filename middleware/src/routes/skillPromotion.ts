@@ -6,9 +6,12 @@ import {
   SkillLifecycleTransitionRejected,
   type PgSkillOwnershipLifecycleStore,
   type SkillOwnershipLifecycleRow,
+  SkillPromotionRefusedError,
 } from '../services/skillLifecycleStore.js';
-import { SkillAutomationWriteBlocked } from '../services/skillLifecycle.js';
+import { SkillAutomationWriteBlocked, SkillManifestError } from '../services/skillLifecycle.js';
 import { recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { answerInternalError, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * #778 W1 — REST surface for `PgSkillOwnershipLifecycleStore.promoteSkillOwnerScope`
@@ -24,7 +27,7 @@ import { recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.j
  *                               the admin audit trail as `skill.promote`.
  *
  * Auth follows the EXACT `routes/bulkPromotion.ts` precedent
- * (`req.session.idaria_user_id`, single-tenant byte5 — every authenticated
+ * (`sessionOf(req).idaria_user_id`, single-tenant byte5 — every authenticated
  * session is an operator). `promoteSkillOwnerScope` itself has no notion of
  * roles; this route's session check IS the "admin-gated" half #577 P3's PR
  * description explicitly left to the route layer. A subtly wrong auth check
@@ -42,7 +45,7 @@ const PromoteBodySchema = z.object({
 });
 
 function requireSessionUserId(req: Request, res: Response): string | null {
-  const id = req.session?.idaria_user_id;
+  const id = sessionOf(req)?.idaria_user_id;
   if (!id) {
     res.status(401).json({ code: 'auth.required', message: 'login required' });
     return null;
@@ -59,10 +62,6 @@ function toSkillBody(row: SkillOwnershipLifecycleRow) {
     lifecycleStatus: row.lifecycleStatus,
     manifestSignedAt: row.manifestSignedAt ? row.manifestSignedAt.toISOString() : null,
   };
-}
-
-function errMsg(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 export interface SkillPromotionRouteDeps {
@@ -148,16 +147,16 @@ export function createSkillPromotionRouter(deps: SkillPromotionRouteDeps): Route
         });
         return;
       }
-      const message = errMsg(err);
-      if (message.includes('not found')) {
-        res.status(404).json({ code: 'skill_promotion.not_found', message });
+      if (err instanceof SkillPromotionRefusedError) {
+        res.status(err.reason === 'not_found' ? 404 : 409).json({ code: `skill_promotion.${err.reason}`, message: err.message });
         return;
       }
-      if (message.includes('is not published') || message.includes('has no owner scope yet')) {
-        res.status(409).json({ code: 'skill_promotion.not_eligible', message });
+      // the skill's own frontmatter names the field to fix
+      if (err instanceof SkillManifestError) {
+        res.status(409).json({ code: 'skill_promotion.not_eligible', message: err.message });
         return;
       }
-      res.status(500).json({ code: 'skill_promotion.failed', message });
+      answerInternalError(res, { code: 'skill_promotion.failed', text: CHANGE_FAILED_TEXT }, err, 'skill-promotion');
     }
   });
 

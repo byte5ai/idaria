@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted; superseded in part by [ADR-0447](0447-only-holders-the-kernel-built-write-kernel-turn-state.md) (rule 12, the last sentence on the CLI binder; rule 14, the closing paragraph on exported holders and the order of the two tool call carriers)
+Accepted; superseded in part by [ADR-0447](0447-only-holders-the-kernel-built-write-kernel-turn-state.md) (rule 12, the last sentence on the CLI binder; rule 14, the closing paragraph on exported holders and the order of the two tool call carriers); superseded in part by [ADR-0450](0450-the-model-gateways-state-is-module-private-and-its-setters-are-boot-handles.md) (rule 3 and the last sentence of rule 11, for the gateway state only)
 
 - **Date:** 2026-12-09
 - **Deciders:** Owner (byte5), kernel maintainers

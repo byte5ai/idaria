@@ -25,6 +25,7 @@ import {
   type ToolPluginRuntimeDeps,
 } from '../src/plugins/toolPluginRuntime.js';
 import { newTestRouteRegistry } from './_helpers/routeRegistry.js';
+import { CHANGE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
 
 const PLUGIN = '@acme/integration-expenses';
 const RAN_FLAG = '__conductorOnlyConfirmRan';
@@ -213,7 +214,8 @@ describe('ADR-0423 · POST /installed/:id/confirm-update', () => {
     try {
       const res = await throws.post({ to_version: '2.0.0' });
       assert.equal(res.status, 502);
-      assert.equal(((await res.json()) as { code: string }).code, 'runtime.reactivate_failed');
+      const { code, message } = (await res.json()) as { code: string; message: string };
+      assert.deepEqual([code, message], ['runtime.reactivate_failed', CHANGE_FAILED_TEXT]);
     } finally {
       await throws.close();
     }

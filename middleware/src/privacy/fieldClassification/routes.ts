@@ -78,6 +78,7 @@ import {
 import { DATASET_TOOL } from '@idaria/plugin-privacy-guard/dist/nonPersonalFields.js';
 
 import { auditActorFromRequest, type AdminAuditLog } from '../../auth/adminAuditLog.js';
+import { assertSignedIn } from '../../auth/signedInUser.js';
 import type { InstalledRegistry } from '../../plugins/installedRegistry.js';
 import type { PluginCatalog } from '../../plugins/manifestLoader.js';
 import { autoApproveDryRun } from './autoApprovePass.js';
@@ -368,6 +369,7 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
   }
 
   router.get('/', async (req: Request, res: Response) => {
+    const actor = fieldVisitorKey(req);
     const parsed = listQuerySchema.safeParse(req.query);
     if (!parsed.success) {
       res.status(400).json({ error: 'invalid_query', detail: parsed.error.issues });
@@ -379,7 +381,6 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
       );
       const verdicts = await cachedVerdicts(deps.store, candidates, now());
       const config = rawConfig();
-      const actor = fieldVisitorKey(req);
       const lastVisit = await deps.store.lastVisit(actor);
       const counts = emptyCounts();
       let newSinceLastVisit = 0;
@@ -469,6 +470,7 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
    * field keeps its entry and stays a conflict until acknowledged.
    */
   router.post('/legacy/convert', async (req: Request, res: Response) => {
+    assertSignedIn(req);
     const parsed = convertSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'invalid_input', detail: parsed.error.issues });
@@ -618,6 +620,7 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
   });
 
   router.post('/:id/decision', async (req: Request, res: Response) => {
+    assertSignedIn(req);
     const id = String(req.params['id'] ?? '');
     if (!UUID_RE.test(id)) {
       res.status(400).json({ error: 'invalid_id' });

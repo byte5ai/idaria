@@ -133,6 +133,8 @@ import type {
 } from './mcp/pendingMcpInput.js';
 import {
   claimMcpInputFromResults,
+  installPendingMcpInputStore,
+  installSharedMcpInputReplayer,
   isOwnMintedSentinel,
   mcpInputReplyLabel,
   parseMcpInputReply,
@@ -473,6 +475,22 @@ import {
  * the kernel built, so every write names `this`.
  */
 const agentTurnsFor = installAgentTurns('orchestrator');
+
+/** ADR 0447 rules 3 and 8 — the agent runtime's slots of the pending MCP input store and its replayer. */
+const pendingMcpInputStoreFor = installPendingMcpInputStore('agentRuntime');
+const mcpInputReplayerFor = installSharedMcpInputReplayer('agentRuntime');
+
+/**
+ * The kernel's pending MCP input store and replayer, both or neither: a store
+ * with no replayer would show cards the user can answer but nothing can
+ * deliver. Throws for an orchestrator the kernel did not build.
+ */
+function sharedMcpInputOf(
+  orchestrator: Orchestrator,
+): { readonly store: PendingMcpInputStore; readonly replayer: McpInputReplayer } | undefined {
+  const replayer = mcpInputReplayerFor(orchestrator);
+  return replayer ? { store: pendingMcpInputStoreFor(orchestrator), replayer } : undefined;
+}
 import { outsideConductorAction, outsideConductorActionGenerator } from './conductorActionScope.js';
 import { isUnattendedWork } from './unattendedWork.js';
 import { logConductorOnlyRefusal } from './conductorOnlyGate.js';
@@ -1051,6 +1069,12 @@ export interface OrchestratorOptions {
    * ordinary user message.
    */
   mcpInputReplay?: McpInputReplayer;
+  /**
+   * ADR 0447 rules 3 and 8 (#2743) — use the kernel's process-shared store and
+   * replayer instead of the two options above. They are resolved at each use,
+   * for an orchestrator the kernel built, and never kept on the instance.
+   */
+  sharedMcpInput?: boolean;
   /**
    * Optional. When set, exposes the `suggest_follow_ups` tool — non-blocking
    * 1-click refinement buttons attached below the answer. Used for Top-N,
@@ -3457,6 +3481,7 @@ export class Orchestrator {
   /** W2-1 (#544) — see OrchestratorOptions.pendingMcpInput / mcpInputReplay. */
   private readonly pendingMcpInput: PendingMcpInputStore | undefined;
   private readonly mcpInputReplay: McpInputReplayer | undefined;
+  private readonly sharedMcpInput: boolean;
   private readonly suggestFollowUpsTool: SuggestFollowUpsTool | undefined;
   /** #268 — byte source for attachments; drives auto-ingest + read_attachment. */
   private readonly attachmentReader: AttachmentReader | undefined;
@@ -3633,6 +3658,7 @@ export class Orchestrator {
     this.askUserChoiceTool = options.askUserChoiceTool;
     this.pendingMcpInput = options.pendingMcpInput;
     this.mcpInputReplay = options.mcpInputReplay;
+    this.sharedMcpInput = options.sharedMcpInput === true;
     this.suggestFollowUpsTool = options.suggestFollowUpsTool;
     this.attachmentReader = options.attachmentReader;
     this.readAttachmentTool = options.attachmentReader
@@ -4185,7 +4211,8 @@ export class Orchestrator {
     input: ChatTurnInput,
     turnId: string,
   ): PendingMcpInput | undefined {
-    if (!this.pendingMcpInput) return undefined;
+    const store = this.sharedMcpInput ? sharedMcpInputOf(this)?.store : this.pendingMcpInput;
+    if (!store) return undefined;
     const strings: string[] = [];
     for (const block of toolResults) {
       if (block.type !== 'tool_result') continue;
@@ -4200,7 +4227,7 @@ export class Orchestrator {
     // reliably on both paths — never from ambient context, which the streaming
     // path cannot provide. `sessionScope ?? turnId` mirrors the sessionId every
     // other turn-scoped consumer uses, and is only ONE component of the key.
-    return claimMcpInputFromResults(this.pendingMcpInput, strings, {
+    return claimMcpInputFromResults(store, strings, {
       userId: input.userId ?? null,
       sessionId: input.sessionScope ?? turnId,
     });
@@ -4245,8 +4272,9 @@ export class Orchestrator {
     input: ChatTurnInput,
     turnId: string,
   ): Promise<string | undefined> {
-    const store = this.pendingMcpInput;
-    const replayer = this.mcpInputReplay;
+    const { store, replayer } = this.sharedMcpInput
+      ? (sharedMcpInputOf(this) ?? {})
+      : { store: this.pendingMcpInput, replayer: this.mcpInputReplay };
     if (!store || !replayer) {
       // The user answered a card this deployment can no longer honour (feature
       // turned off between the two turns, or a restart cleared the store).
@@ -6591,9 +6619,8 @@ export class Orchestrator {
     //
     // Gated on `input.channelIdentity` — NOT applied to every resolved id.
     // With no `channelIdentity`, `resolveTurnOwnerIdentity` returns
-    // `input.userId` verbatim, and on the HTTP path that can originate in the
-    // client-controlled `x-user-id` header (`chat.ts`'s `resolveUserId`).
-    // Keying MCP tokens on it would let any caller act as any user — W0-1's
+    // `input.userId` verbatim, whatever the adapter that built the turn took it
+    // from. Keying MCP tokens on it would let a turn act as any user — W0-1's
     // confused deputy, re-opened one door along. A `channelIdentity` is minted
     // only by `createOrchestratorDispatcher` from the adapter's authenticated
     // `userRef` and is resolved through the KG.
@@ -8850,9 +8877,8 @@ export class Orchestrator {
     //
     // Gated on `input.channelIdentity` — NOT applied to every resolved id.
     // With no `channelIdentity`, `resolveTurnOwnerIdentity` returns
-    // `input.userId` verbatim, and on the HTTP path that can originate in the
-    // client-controlled `x-user-id` header (`chat.ts`'s `resolveUserId`).
-    // Keying MCP tokens on it would let any caller act as any user — W0-1's
+    // `input.userId` verbatim, whatever the adapter that built the turn took it
+    // from. Keying MCP tokens on it would let a turn act as any user — W0-1's
     // confused deputy, re-opened one door along. A `channelIdentity` is minted
     // only by `createOrchestratorDispatcher` from the adapter's authenticated
     // `userRef` and is resolved through the KG.

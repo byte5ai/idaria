@@ -8,7 +8,6 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 
 import express from 'express';
-import type { Request } from 'express';
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import { buildToolCallContext, isWebAccountTurn, webAccountOrigin } from '@idaria/orchestrator';
 import type { ChatAgent, ChatTurnInput, ChatTurnResult } from '@idaria/orchestrator';
@@ -18,6 +17,7 @@ import { webTurnOrigin } from '../src/routes/chat.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { routeTurnFrom } from './_helpers/webRouteTurn.js';
 import { createChatRouter } from './_helpers/kernelBuiltFactories.js';
+import { signIn, signedInRequest } from './_helpers/requestIdentity.js';
 
 const ANNA = '11111111-2222-4333-8444-555555555555';
 
@@ -69,7 +69,7 @@ describe('#1774 — the chat route builds the origin from the session only', () 
     app.use(express.json());
     app.use((req, _res, next) => {
       const id = req.header('x-test-session-user');
-      (req as unknown as { session: unknown }).session = id ? { sub: 'acc', idaria_user_id: id } : undefined;
+      signIn(req, id ? { sub: 'acc', idaria_user_id: id } : undefined);
       next();
     });
     app.use('/api', createChatRouter({ routeTurn: routeTurnFrom(() => agent, () => 'general') }));
@@ -96,16 +96,17 @@ describe('#1774 — the chat route builds the origin from the session only', () 
     assert.equal(seen[0]?.userId, ANNA);
   });
 
-  it('the x-user-id header never builds an origin', async () => {
+  it('a turn without a session user has none, whatever headers it carries', async () => {
     seen.length = 0;
     assert.equal((await send({ 'x-user-id': ANNA })).status, 200);
     assert.equal(seen[0]?.origin, undefined);
+    assert.equal(seen[0]?.userId, undefined);
   });
 });
 
 describe('#2593 — the web-chat speaker names the signed-in person, never by address or id', () => {
   const originFor = (session: Record<string, unknown>) =>
-    webTurnOrigin({ session: { sub: 'acc', idaria_user_id: ANNA, ...session } } as unknown as Request).origin;
+    webTurnOrigin(signedInRequest({ sub: 'acc', idaria_user_id: ANNA, ...session })).origin;
 
   it('carries the profile display name and reaches the tool as callerUserRef', () => {
     const origin = originFor({ display_name: '  Lena Hofmann ', email: 'lena@example.com' });

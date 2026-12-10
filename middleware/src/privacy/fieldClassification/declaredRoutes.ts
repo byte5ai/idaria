@@ -31,6 +31,7 @@
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 
+import { assertSignedIn } from '../../auth/signedInUser.js';
 import {
   BULK_CONFIRM_LIMIT,
   applyConfirmBatch,
@@ -220,6 +221,7 @@ export function registerDeclaredRoutes(router: Router, ctx: DeclaredRouteContext
   });
 
   router.post('/declared/:pluginId/accept', async (req: Request, res: Response) => {
+    assertSignedIn(req);
     const pluginId = String(req.params['pluginId'] ?? '');
     if (
       pluginId.length === 0 ||

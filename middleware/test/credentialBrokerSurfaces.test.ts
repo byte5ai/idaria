@@ -22,6 +22,7 @@ import {
 } from '../src/credentials/credentialAskNotices.js';
 import { createCredentialAskRouter } from '../src/routes/credentialAsks.js';
 import { createOperatorCredentialGrantRouter } from '../src/routes/operatorCredentialGrants.js';
+import { signedInAs, signIn } from './_helpers/requestIdentity.js';
 
 const seal = (p: string): EncryptedSecretMaterial => ({ iv: 'iv', tag: 'tag', ciphertext: Buffer.from(p).toString('base64') });
 const unseal = (m: EncryptedSecretMaterial): string => Buffer.from(m.ciphertext, 'base64').toString('utf8');
@@ -132,6 +133,7 @@ describe('#2319 · operator credential grant routes', () => {
       })
     ).id;
     const app = express();
+    app.use(signedInAs());
     app.use(
       '/api/v1/operator',
       createOperatorCredentialGrantRouter({
@@ -198,7 +200,7 @@ describe('#2319 · asks route decision hook', () => {
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      (req as unknown as { session: { idaria_user_id: string } }).session = { idaria_user_id: 'otto-cluster' };
+      signIn(req, { idaria_user_id: 'otto-cluster' });
       next();
     });
     app.use(

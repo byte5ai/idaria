@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { AgentTombstone } from '@idaria/orchestrator';
 
 import { auditActorFromRequest, type AuditEntryInput } from '../auth/adminAuditLog.js';
+import { signedInEmail } from '../auth/signedInUser.js';
 import { AgentAreaField } from '../agents/agentArea.js';
 import type { AgentTeamStore } from '../agentTeams/agentTeamStore.js';
 import type { TeamCoInvite } from '../agentTeams/teamCoInvite.js';
@@ -174,6 +175,7 @@ import {
 } from '../services/agentIdentityPrompt.js';
 import { personaBaseline } from '../plugins/personaDelta.js';
 import { withBroadReachLock } from '../agents/broadReachLock.js';
+import { answerInternalError, describeInternalError, failedText } from './internalErrorAnswer.js';
 
 /**
  * Phase B — minimal projection of a plugin's catalog entry surfaced to the
@@ -2632,8 +2634,7 @@ export function createOperatorAgentsRouter(
       });
       return;
     }
-    console.error('[operator-agents]', err);
-    res.status(500).json({ error: 'internal', message: (err as Error).message });
+    answerInternalError(res, { code: 'internal', text: failedText(res), extra: { error: 'internal' } }, err, 'operator-agents');
   }
 
   /** #2319 — the credentials an agent reaches, in the reach's wire form. */
@@ -3164,6 +3165,7 @@ export function createOperatorAgentsRouter(
 
   // ── delete ──────────────────────────────────────────────────────────
   router.delete('/:slug', async (req: Request, res: Response) => {
+    const deletedBy = signedInEmail(req);
     const live = svc();
     if (!live) return unavailable(res);
     try {
@@ -3224,7 +3226,7 @@ export function createOperatorAgentsRouter(
         console.error('[agent-teams] could not end the coupled rooms of a deleted agent:', err instanceof Error ? err.message : err);
       }
       const endOfService = await options.endOfService?.run(existing, 'agent_deleted', actor);
-      const tombstone = await live.store.deleteAgent(existing.id, actor.email ?? actor.id);
+      const tombstone = await live.store.deleteAgent(existing.id, deletedBy);
       // ADR-0384 — a deleted agent leads no team and belongs to none. Its
       // edges go with it, so a member is free for another lead.
       await endTeamsOf(existing, actor);
@@ -5475,7 +5477,18 @@ export function createOperatorAgentsRouter(
       } catch (err) {
         // The connector (>= 0.13.2) lists the app and could not delete it:
         // nothing was removed, so the record stays.
-        if (!isRemovalUnconfirmed(err)) throw err;
+        if (!isRemovalUnconfirmed(err)) {
+          // the connector's answer, e.g. a missing Graph permission
+          console.error(`[operator-agents] teams_uninstall_failed: ${describeInternalError(err)}`);
+          res.status(502).json({
+            code: 'teams_uninstall_failed',
+            error: 'teams_uninstall_failed',
+            message: err instanceof Error ? err.message : String(err),
+            agent: agent.slug,
+            team_id: installedTeamId,
+          });
+          return;
+        }
         res.status(409).json({
           error: 'team_install_not_confirmed',
           message: `Teams still lists the app of agent '${agent.slug}' in '${installedTeamId}' but did not remove it. The record is kept, try again in a few minutes.`,

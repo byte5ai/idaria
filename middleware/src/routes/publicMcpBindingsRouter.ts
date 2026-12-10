@@ -146,7 +146,10 @@ export function createPublicMcpBindingsRouter(
 
   // Fail-closed operator-session gate, applied to every route below. Copied
   // verbatim in behaviour from `adminKeysRouter.ts:76-110`.
-  router.use((req: Request, res: Response, next: NextFunction) => {
+  // `router` is called from the check and is no layer after it, so a refusal
+  // leaves nothing to continue with (ADR 0449).
+  const gated = Router();
+  gated.use((req: Request, res: Response, next: NextFunction) => {
     const { operatorAuth } = options;
     if (!operatorAuth) {
       // No operatorAuth wired (an older host, or a narrow test/migration
@@ -159,10 +162,10 @@ export function createPublicMcpBindingsRouter(
       return;
     }
     const cookieHeader = req.headers.cookie;
-    void operatorAuth.hasValidSession(cookieHeader).then(
+    return operatorAuth.hasValidSession(cookieHeader).then(
       (valid) => {
         if (valid) {
-          next();
+          router(req, res, next);
           return;
         }
         if (!cookieHeader) {
@@ -471,5 +474,5 @@ export function createPublicMcpBindingsRouter(
   router.post('/:keyId/revoke', setEnabledRoute(false, 'public_mcp_bindings.revoke_failed'));
   router.post('/:keyId/restore', setEnabledRoute(true, 'public_mcp_bindings.restore_failed'));
 
-  return router;
+  return gated;
 }

@@ -89,6 +89,7 @@ import {
   resolveMcpUserKey,
 } from '../services/mcpDelegation.js';
 import { DISCOVERY_UNAVAILABLE, McpAuthDiscoveryError } from '../services/mcpAuthDiscovery.js';
+import { McpOAuthError } from '../services/mcpOAuthClient.js';
 import type { McpRevocationOutcome } from '../services/mcpOAuthService.js';
 import {
   checkOperatorOutboundUrl,
@@ -162,6 +163,9 @@ import { withBroadReachLock } from '../agents/broadReachLock.js';
 import { registerMcpCatalogRoutes } from './mcpCatalogRoutes.js';
 import type { McpCuratedCatalog } from '../services/mcpCuratedCatalog.js';
 import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
+import { answerInternalError, describeInternalError, failedText, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
+import { assertSignedIn, signedInSub } from '../auth/signedInUser.js';
 
 /** #2459 2g — `confirmTokenIn` already answered 400. */
 const INVALID_TOKEN: unique symbol = Symbol('invalid confirmToken');
@@ -308,6 +312,10 @@ export interface AgentBuilderRouterOptions {
    * that carries a DIFFERENT session is still refused.
    */
   readonly mcpOAuthSessionlessCallback?: boolean;
+  /** ADR 0449 — the router that gets `GET /mcp-oauth/callback`, which serves a
+   *  public path. The kernel mounts it outside the session gate. Default: the
+   *  returned router. */
+  readonly mcpOAuthCallbackRouter?: Router;
   /** Schema-driven MCP config with Vault-backed secrets (epic #459). */
   readonly mcpConfig?: {
     getSecret(serverId: string, key: string): Promise<string | undefined>;
@@ -1483,7 +1491,7 @@ export function createAgentBuilderRouter(
         res.status(409).json({ error: 'skill_not_hashed', id });
         return;
       }
-      const actor = req.session?.sub || req.session?.email;
+      const actor = sessionOf(req)?.sub || sessionOf(req)?.email;
       if (!actor) {
         res.status(401).json({ error: 'unauthenticated' });
         return;
@@ -2115,6 +2123,8 @@ export function createAgentBuilderRouter(
       turnDate: today(),
       ...(discoverIdentity ? { mcpUserKey: discoverIdentity } : {}),
     });
+    // Only what the connection itself reports is shown to the operator.
+    let connecting = false;
     try {
       const servers = await l.graph.listMcpServers();
       const row = servers.find((s) => s.id === str(req.params.id));
@@ -2163,7 +2173,9 @@ export function createAgentBuilderRouter(
       }
       // #545 — Discovery bypasses the tool-list cache: what gets scanned and
       // persisted below must be what the server exposes NOW, not a cached view.
+      connecting = true;
       const tools = await mcp.listTools(toMcpConfig(row), { fresh: true });
+      connecting = false;
       // Scan gate (epic #459 W1, issue #454): every discovered tool is scanned
       // and its verdict persisted BEFORE the tool list itself is stored, so no
       // unscanned tool ever becomes visible or grantable.
@@ -2196,6 +2208,15 @@ export function createAgentBuilderRouter(
       const [decorated] = await withToolVerdicts(l, [updated ?? row]);
       res.json(mcpNode(decorated ?? updated ?? row));
     } catch (err) {
+      if (!connecting) {
+        answerInternalError(
+          res,
+          { code: 'mcp_discover_failed', text: CHANGE_FAILED_TEXT, extra: { error: 'mcp_discover_failed' } },
+          err,
+          'agent-builder',
+        );
+        return;
+      }
       const raw = msg(err);
       // Refused by the connect guard (#1341 / #1342): nothing was dialled. The
       // auth branch below is skipped on purpose — `describeAuth` would fetch
@@ -2445,7 +2466,7 @@ export function createAgentBuilderRouter(
           res.status(404).json({ error: 'mcp_tool_verdict_not_found', serverId: id, toolName });
           return;
         }
-        const actor = req.session?.sub || req.session?.email;
+        const actor = sessionOf(req)?.sub || sessionOf(req)?.email;
         if (!actor) {
           res.status(401).json({ error: 'unauthenticated' });
           return;
@@ -2587,7 +2608,7 @@ export function createAgentBuilderRouter(
         res.status(409).json({ error: 'plugin_grant_has_tool_list', code: 'use_plugin_grants', serverId: mcpServerId });
         return;
       }
-      const actor = req.session?.sub || req.session?.email;
+      const actor = sessionOf(req)?.sub || sessionOf(req)?.email;
       if (!actor) {
         res.status(401).json({ error: 'unauthenticated' });
         return;
@@ -2751,6 +2772,7 @@ export function createAgentBuilderRouter(
 
   /** Start the OAuth flow — returns the authorize URL to open. */
   router.post('/mcp-servers/:id/authorize', async (req: Request, res: Response) => {
+    assertSignedIn(req);
     const l = live(res);
     if (!l) return;
     try {
@@ -2796,6 +2818,11 @@ export function createAgentBuilderRouter(
         // server's problem, not an internal error.
         if (err instanceof McpAuthDiscoveryError) {
           res.status(422).json({ error: 'mcp_oauth_discovery_failed', code: err.code, message: err.message });
+          return;
+        }
+        // the provider's registration endpoint gave no answer
+        if (err instanceof McpOAuthError) {
+          res.status(502).json({ code: 'mcp_oauth_registration_failed', error: 'mcp_oauth_registration_failed', message: redactSecrets(err.message) });
           return;
         }
         throw err;
@@ -2945,7 +2972,7 @@ export function createAgentBuilderRouter(
    *  ADR-0175). The path is public (no 401 before the handler), so the session
    *  is attached best-effort by `attachOptionalSession` in index.ts.
    *  Successful token writes are audited with the initiator from the flow. */
-  router.get('/mcp-oauth/callback', async (req: Request, res: Response) => {
+  (options.mcpOAuthCallbackRouter ?? router).get('/mcp-oauth/callback', async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     // #1959 — localized; the detail (provider error text) is escaped (codex
@@ -3002,7 +3029,7 @@ export function createAgentBuilderRouter(
         serverId: string;
         userKey: string;
       }): Promise<string | null> => {
-        if (!req.session) return options.mcpOAuthSessionlessCallback === true ? flow.userKey : null;
+        if (!sessionOf(req)) return options.mcpOAuthSessionlessCallback === true ? flow.userKey : null;
         const server = (await l.graph.listMcpServers()).find((s) => s.id === flow.serverId);
         return server ? oauthUserKeyFor(req, server) : null;
       };
@@ -3033,7 +3060,14 @@ export function createAgentBuilderRouter(
           );
         return;
       }
-      res.status(400).send(donePage(false, 'failed', redactSecrets(msg(err))));
+      // What the provider answered or idaria worded itself; a store or vault
+      // failure stays in the log (#2735).
+      if (err instanceof McpOAuthError || (err instanceof Error && err.name === 'McpOAuthNeedsClientError')) {
+        res.status(400).send(donePage(false, 'failed', redactSecrets(err.message)));
+        return;
+      }
+      console.error(`[agent-builder] mcp oauth callback failed: ${redactSecrets(describeInternalError(err))}`);
+      res.status(400).send(donePage(false, 'failed'));
     }
   });
 
@@ -3325,7 +3359,7 @@ export function createAgentBuilderRouter(
           res.status(404).json({ error: 'contract_not_declared', contract });
           return;
         }
-        const actor = req.session?.sub || req.session?.email;
+        const actor = sessionOf(req)?.sub || sessionOf(req)?.email;
         if (!actor) {
           res.status(401).json({ error: 'unauthenticated' });
           return;
@@ -3876,6 +3910,7 @@ export function createAgentBuilderRouter(
   // #2082 — a schedule runs to a deadline; when it passed, the schedule is
   // disabled until an operator renews it here (another full period).
   router.post('/agents/:slug/schedules/:id/renew', async (req: Request, res: Response) => {
+    const operator = signedInSub(req);
     const l = live(res);
     if (!l) return;
     try {
@@ -3887,7 +3922,7 @@ export function createAgentBuilderRouter(
         res.status(404).json({ code: 'schedule.not_found', message: 'no such schedule' });
         return;
       }
-      const row = await options.renewSchedule(id, req.session?.sub || req.session?.email || 'operator');
+      const row = await options.renewSchedule(id, operator);
       if (!row) {
         res.status(404).json({ code: 'schedule.not_found', message: 'no such schedule' });
         return;
@@ -4655,7 +4690,7 @@ function fail(res: Response, err: unknown): void {
     });
     return;
   }
-  res.status(500).json({ error: 'internal', message: msg(err) });
+  answerInternalError(res, { code: 'internal', text: failedText(res), extra: { error: 'internal' } }, err, 'agent-builder');
 }
 
 function sendRefusal(res: Response, refusal: McpInputRefusal): void {

@@ -37,6 +37,7 @@ import {
   CliInstallConflictError,
   InvalidCliVersionError,
 } from '../platform/cliInstallService.js';
+import { answerInternalError, REQUEST_FAILED_TEXT } from './internalErrorAnswer.js';
 
 export interface AdminCliBackendsRouterOptions {
   /**
@@ -58,7 +59,7 @@ export function createAdminCliBackendsRouter(
       const snapshot = await detectCliBackends({ force });
       res.json(snapshot);
     } catch (err) {
-      res.status(500).json({ error: 'detection_failed', message: errMessage(err) });
+      answerInternalError(res, { code: 'detection_failed', text: REQUEST_FAILED_TEXT, extra: { error: 'detection_failed' } }, err, 'cli-backends');
     }
   });
 
@@ -70,7 +71,7 @@ export function createAdminCliBackendsRouter(
       });
       res.json(snapshot);
     } catch (err) {
-      res.status(500).json({ error: 'detection_failed', message: errMessage(err) });
+      answerInternalError(res, { code: 'detection_failed', text: REQUEST_FAILED_TEXT, extra: { error: 'detection_failed' } }, err, 'cli-backends');
     }
   });
 
@@ -93,7 +94,7 @@ export function createAdminCliBackendsRouter(
       } else if (err instanceof UnknownCliBackendError || err instanceof InvalidCliVersionError) {
         res.status(400).json({ error: 'bad_request', message: err.message });
       } else {
-        res.status(500).json({ error: 'install_failed', message: errMessage(err) });
+        answerInternalError(res, { code: 'install_failed', text: REQUEST_FAILED_TEXT, extra: { error: 'install_failed' } }, err, 'cli-backends');
       }
     }
   });

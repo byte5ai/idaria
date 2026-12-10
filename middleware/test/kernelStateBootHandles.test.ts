@@ -22,7 +22,12 @@ import { oneTimeHandle, consumerHandles } from '@idaria/orchestrator/dist/bootHa
 import { installKernelBuiltMark, KERNEL_BUILT_MARK_SERVICE } from '@idaria/orchestrator/dist/kernelBuilt.js';
 import { installPendingMcpInputStore } from '@idaria/orchestrator/dist/mcp/pendingMcpInput.js';
 import * as usageTelemetryIndex from '@idaria/usage-telemetry';
-import { installModelGatewayReset } from '@idaria/usage-telemetry/dist/modelCallMeter.js';
+import {
+  installAmbientExecutionContext,
+  installModelCallHalts,
+  installModelGatewayMode,
+  installModelGatewayReset,
+} from '@idaria/usage-telemetry/dist/modelCallMeter.js';
 import { installDatasetVaultKeyFallback } from '@idaria/orchestrator/dist/datasetLinkKey.js';
 import { installSeededDiscretion } from '@idaria/orchestrator/dist/discretion/seededTurn.js';
 import { installAnswerRecordGates } from '@idaria/orchestrator/dist/identityGuard/answerRecordGate.js';
@@ -56,6 +61,7 @@ import '../src/routes/chat.js';
 import '../src/services/mcpGrantPolicy.js';
 import '../src/triggers/kernelExecutors.js';
 import '../src/triggers/triggerTools.js';
+import { installModelCallHaltMirror } from '../src/execution/modelCallHalts.js';
 import { closeKernelSlots } from '../src/platform/bootHandles.js';
 import { BUNDLED_ONLY_SERVICE_NAMES } from '../src/platform/pluginServiceGrants.js';
 
@@ -67,6 +73,7 @@ const KERNEL_HOLDERS = [
   'src/channels/turnOriginGuard.ts',
   'src/conductor/realStepEffects.ts',
   'src/consultation/consultationBroker.ts',
+  'src/execution/modelCallHalts.ts',
   'src/mcp/publicMcpServer.ts',
   'src/mcp/wirePublicMcp.ts',
   'src/platform/pluginContext.ts',
@@ -282,6 +289,13 @@ const NON_DECISION_RESETS = [
   'resetTurnReceiptCounters',
 ];
 
+/** ADR-0450 rule 3: the setters of the model gateway's state, their installers and holders. */
+const MODEL_GATEWAY_SETTERS = [
+  ['setModelGatewayMode', 'installModelGatewayMode', 'src/index.ts'],
+  ['setModelCallHalts', 'installModelCallHalts', 'src/execution/modelCallHalts.ts'],
+  ['setAmbientExecutionContext', 'installAmbientExecutionContext', 'packages/harness-orchestrator/src/plugin.ts'],
+] as const;
+
 const RESET_SHAPED = /^(?:_{0,2}reset[A-Z]|__set[A-Z]|_rebuild[A-Z])|ForTests$/;
 
 let kernelSlotsClosed = false;
@@ -307,6 +321,7 @@ const SLOTTED: ReadonlyArray<readonly [string, (slot: never) => unknown, readonl
   ['MCP auth prompt recorder', installMcpAuthPromptRecorder, ['kernel', 'mcpClient']],
   ['MCP knowledge graph ingest', installMcpKgIngestServers, ['grantPolicy', 'kernel']],
   ['MCP privacy bypass', installMcpPrivacyBypassServers, ['grantPolicy', 'kernel']],
+  ['MCP input replayer', installSharedMcpInputReplayer, ['agentRuntime', 'kernel']],
   ['pending MCP input store', installPendingMcpInputStore, ['agentRuntime', 'kernel', 'mcpManager']],
   ['plugin sandbox scope', installPluginSandbox, ['kernel', 'pluginContext']],
   ['routed sender', installRoutedSenders, ['dispatcher', 'kernel', 'management']],
@@ -315,7 +330,7 @@ const SLOTTED: ReadonlyArray<readonly [string, (slot: never) => unknown, readonl
   ['web session account', installWebSessionAccounts, ['chatRoutes', 'kernel']],
 ];
 
-/** The former package exports that wrote kernel state. */
+/** The former package exports that wrote kernel state or handed out a kernel-held writer. */
 const FORMER_EXPORTS = [
   'actingAgent',
   'openAgentTurn',
@@ -340,6 +355,8 @@ const FORMER_EXPORTS = [
   'setMcpPrivacyBypassServers',
   'setSharedMcpInputReplayer',
   'setToolAccessAuthority',
+  // ADR 0447 rule 8 (#2743) — the reader of the MCP input replayer.
+  'sharedMcpInputReplayer',
 ];
 
 describe('#2716 kernel state writers are boot handles', () => {
@@ -355,6 +372,8 @@ describe('#2716 kernel state writers are boot handles', () => {
     // `src/index.ts` (not loaded here) takes the MCP manager's slot at module level;
     // the test takes it the same way, and `rule 6 and 8` below checks the boot does.
     installPendingMcpInputStore('mcpManager');
+    // `src/index.ts` takes the replayer's `kernel` slot at module level too.
+    installSharedMcpInputReplayer('kernel');
     for (const [what, install, slots] of SLOTTED) {
       for (const slot of slots) {
         assert.throws(() => install(slot as never), /already taken/, `${what}: slot "${slot}" is still open`);
@@ -377,7 +396,7 @@ describe('#2716 kernel state writers are boot handles', () => {
   });
 
   it('a single-holder setter hands out its writer once', () => {
-    for (const install of [installToolAccessAuthority, installSharedMcpInputReplayer, installDatasetVaultKeyFallback]) {
+    for (const install of [installToolAccessAuthority, installDatasetVaultKeyFallback]) {
       assert.equal(typeof install(), 'function');
       assert.throws(() => install(), /already taken/);
     }
@@ -397,6 +416,15 @@ describe('#2716 kernel state writers are boot handles', () => {
 
 describe('ADR-0447 kernel-built mark, kernel-module handles, no exported resets', () => {
   const index = (): string => readFileSync(path.join(MIDDLEWARE_ROOT, 'src/index.ts'), 'utf8');
+
+  it('rule 5 (#2744): the kernel hides its app before the first mount and exports it nowhere', () => {
+    assert.match(
+      index(),
+      /^  const app = express\(\);\n(?:  \/\/.*\n)*  hideKernelApp\(app\);$/m,
+      'src/index.ts hides the app right after it creates it',
+    );
+    assert.ok(!declaredExports('src/index.ts').includes('app'), 'src/index.ts exports the express app');
+  });
 
   it('the kernel takes the marker once at module level and no module exports it', () => {
     assert.match(index(), /^const markKernelBuilt = installKernelBuiltMark\(\);$/m);
@@ -418,19 +446,62 @@ describe('ADR-0447 kernel-built mark, kernel-module handles, no exported resets'
       /^const setAccessScopeAnswers = installAccessScopeAnswers\(\);$/m,
       /^const pluginEgressGuard = installPluginEgressGuard\(\);$/m,
       /^const pendingMcpInputStore = installPendingMcpInputStore\('mcpManager'\);$/m,
+      /^const setSharedMcpInputReplayer = installSharedMcpInputReplayer\('kernel'\);$/m,
     ]) {
       assert.match(source, take);
     }
     for (const installer of ['installMcpGrantPolicy', 'installAccessScopeAnswers', 'installPluginEgressGuard']) {
       assert.deepEqual(callersOf(installer), ['src/index.ts'], `${installer} is taken outside the boot`);
     }
-    assert.deepEqual(callersOf('installPendingMcpInputStore').sort(), [
-      'packages/harness-orchestrator/src/plugin.ts',
-      'src/index.ts',
-    ]);
+    for (const installer of ['installPendingMcpInputStore', 'installSharedMcpInputReplayer']) {
+      assert.deepEqual(callersOf(installer).sort(), [
+        'packages/harness-orchestrator/src/orchestrator.ts',
+        'src/index.ts',
+      ]);
+    }
     closeKernelSlotsOnce();
     assert.throws(() => installPendingMcpInputStore('kernel'), /already taken/);
     assert.throws(() => installModelGatewayReset(), /already taken/);
+  });
+
+  it('ADR-0450: the model gateway has one holder per setter, taken at module level', () => {
+    assert.match(index(), /^claimModelCallGate\(\);$/m, 'src/index.ts claims the gate slot at module level');
+    for (const [setter, installer, holder] of MODEL_GATEWAY_SETTERS) {
+      assert.deepEqual(callersOf(installer), [holder], `${installer} is taken outside its holder`);
+      const source = readFileSync(path.join(MIDDLEWARE_ROOT, holder), 'utf8');
+      assert.match(source, new RegExp(`^const ${setter} = ${installer}\\(\\);$`, 'm'), `${holder} takes it when it loads`);
+      for (const file of productionSources()) {
+        assert.ok(!declaredExports(file).includes(setter), `${file} exports ${setter}`);
+      }
+    }
+    // A handle that is taken but not used would leave the gateway in `observe`
+    // or without the agent turn.
+    assert.match(index(), /^  setModelGatewayMode\('enforce'\);$/m, 'the boot sets enforce');
+    assert.equal(index().match(/\bsetModelGatewayMode\(/g)?.length, 1, 'the boot sets the mode once');
+    assert.match(
+      readFileSync(path.join(MIDDLEWARE_ROOT, 'packages/harness-orchestrator/src/plugin.ts'), 'utf8'),
+      /^  setAmbientExecutionContext\(currentAgentTurnExecutionContext\);$/m,
+      'activate() sets the ambient context',
+    );
+    // The halts' holder hands out its mirror factory once, to the boot.
+    assert.match(index(), /^const createModelCallHaltMirror = installModelCallHaltMirror\(\);$/m);
+    assert.deepEqual(callersOf('installModelCallHaltMirror'), ['src/index.ts']);
+    assert.deepEqual(declaredExports('src/execution/modelCallHalts.ts'), ['installModelCallHaltMirror']);
+    assert.equal(typeof installModelCallHaltMirror(), 'function');
+    assert.throws(() => installModelCallHaltMirror(), /already taken/);
+    // The holders this file loads have taken theirs; `src/index.ts` (not loaded
+    // here) takes the mode's, so the test takes it the same way.
+    assert.throws(() => installModelCallHalts(), /already taken/);
+    assert.throws(() => installAmbientExecutionContext(), /already taken/);
+    assert.equal(typeof installModelGatewayMode(), 'function');
+    assert.throws(() => installModelGatewayMode(), /already taken/);
+  });
+
+  it('ADR-0450: the package index exports no setter, no installer of one and no claim', () => {
+    const names = Object.keys(usageTelemetryIndex);
+    for (const name of [...MODEL_GATEWAY_SETTERS.flatMap(([setter, installer]) => [setter, installer]), 'claimModelCallGate']) {
+      assert.ok(!names.includes(name), `${name} is in the package index`);
+    }
   });
 
   it('the kernel hands the marker to every builder it calls, and to the bundled runtime', () => {

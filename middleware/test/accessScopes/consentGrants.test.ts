@@ -12,6 +12,7 @@ import type { PluginCatalog, PluginCatalogEntry } from '../../src/plugins/manife
 import { InMemoryAccessScopeGrantStore } from '../../src/accessScopes/accessScopeGrantStore.js';
 import { extractPermissions } from '../../src/plugins/manifestLoader.js';
 import type { AuditEntryInput } from '../../src/auth/adminAuditLog.js';
+import { signIn } from '../_helpers/requestIdentity.js';
 
 /**
  * ADR 0424 §2 — binding a plugin's access scopes on its one consent surface.
@@ -63,7 +64,7 @@ async function makeHarness(opts: { store?: InMemoryAccessScopeGrantStore | null 
   const app: Express = express();
   app.use(express.json());
   app.use((req: Request, _res: Response, next: NextFunction) => {
-    Object.assign(req, { session: { email: OPERATOR, uid: OPERATOR_UID } });
+    signIn(req, { email: OPERATOR, uid: OPERATOR_UID });
     next();
   });
   const stub = { names: () => [], counts: () => ({}) };

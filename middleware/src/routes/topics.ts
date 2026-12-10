@@ -3,6 +3,8 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 
 import type { TopicClusteringService } from '@idaria/plugin-api';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Slice 11 — REST surface for the Topic-clustering workflow. Mounted
@@ -20,7 +22,7 @@ const ReclusterBodySchema = z.object({
 });
 
 function requireSessionUserId(req: Request, res: Response): string | null {
-  const id = req.session?.idaria_user_id;
+  const id = sessionOf(req)?.idaria_user_id;
   if (!id) {
     res.status(401).json({ code: 'auth.required', message: 'login required' });
     return null;
@@ -40,8 +42,7 @@ export function createTopicsRouter(deps: {
       const items = await deps.service.list(sessionUserId);
       res.json({ items });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'topics.list_failed', message });
+      answerInternalError(res, { code: 'topics.list_failed', text: READ_FAILED_TEXT }, err, 'topics');
     }
   });
 
@@ -66,8 +67,7 @@ export function createTopicsRouter(deps: {
       const result = await deps.service.recluster(opts);
       res.json(result);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'topics.recluster_failed', message });
+      answerInternalError(res, { code: 'topics.recluster_failed', text: CHANGE_FAILED_TEXT }, err, 'topics');
     }
   });
 
@@ -83,8 +83,7 @@ export function createTopicsRouter(deps: {
       }
       res.json(detail);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'topics.get_failed', message });
+      answerInternalError(res, { code: 'topics.get_failed', text: READ_FAILED_TEXT }, err, 'topics');
     }
   });
 

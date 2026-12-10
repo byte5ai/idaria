@@ -15,6 +15,7 @@ import type { ChannelDirectoryRegistry } from '../channels/channelDirectoryRegis
 import { recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import { respondFacilitatorRefusal } from '../platform/facilitatorGuard.js';
 import { endBoundRoom, giveBoundRoom, roomAccessView, type BindingRoomAccess } from './bindingRoomAccess.js';
+import { answerInternalError, failedText } from './internalErrorAnswer.js';
 
 /**
  * Operator-facing channel dashboard (`/operator/channels`).
@@ -155,10 +156,7 @@ export function createOperatorChannelsRouter(
       });
       return;
     }
-    console.error('[operator-channels]', err);
-    res
-      .status(500)
-      .json({ error: 'internal', message: (err as Error).message });
+    answerInternalError(res, { code: 'internal', text: failedText(res), extra: { error: 'internal' } }, err, 'operator-channels');
   }
 
   // ── list ────────────────────────────────────────────────────────────

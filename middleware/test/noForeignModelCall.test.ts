@@ -48,7 +48,6 @@ import {
   currentExecutionContext,
   installModelCallGate,
   modelGatewayMode,
-  setModelGatewayMode,
   type ModelExecutionContext,
 } from '@idaria/usage-telemetry';
 
@@ -63,6 +62,8 @@ import { listenLoopback } from './_helpers/listenLoopback.js';
 import { ChannelResolver } from './_helpers/kernelBuiltHolders.js';
 import { createChatRouter } from './_helpers/kernelBuiltFactories.js';
 import { markKernelBuilt as markSrcKernelBuilt } from './_helpers/kernelBootHandlesSrc.js';
+import { signIn } from './_helpers/requestIdentity.js';
+import { setModelGatewayMode } from './_helpers/modelGatewayHandles.js';
 
 const NOW = new Date('2026-11-20T00:00:00Z');
 const U = 'ursula@example.com';
@@ -185,7 +186,7 @@ describe('criteria 8 and 14 — no model call before or instead of the agent', (
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      (req as unknown as { session: { email: string } }).session = { email: U };
+      signIn(req, { email: U });
       next();
     });
     app.use('/api', createChatRouter({ routeTurn: routeWebTurn, hasActiveAgents: () => true }));

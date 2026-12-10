@@ -73,7 +73,9 @@ Kernel hält geworfenen Text zurück und schwärzt zurückgegebenen (ADR 0078). 
 ein strukturiertes Ergebnis (`message`, `detail`) gehört ein stabiler `code`
 und ein fester, selbst geschriebener Satz, nie `err.message` oder ein
 Antwort-Body einer Fremd-API; das Original geht ins Log (`ctx.log`). Für
-Kanal-Plugins ist das Vertrag (ADR 0406).
+Kanal-Plugins ist das Vertrag (ADR 0406). Den Fehler aus `activate()` zeigt der
+Kernel dem Operator als Diagnose an: Auch dieser Text enthält nie Secrets, Tokens
+oder gespeicherte Werte.
 
 ## Remote-MCP-Dienste
 ADR-0418: Ein Plugin, das Tools eines MCP-Servers

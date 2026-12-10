@@ -5,7 +5,7 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 
 import type { InstalledRegistry } from '../plugins/installedRegistry.js';
-import { answerInternalError, READ_FAILED_TEXT } from './internalErrorAnswer.js';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
  * `/api/v1/admin/transcription-provider` — operator surface for the
@@ -216,20 +216,14 @@ export function createAdminTranscriptionProviderRouter(
     try {
       await applySwitch(deps, previousId, pluginId);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(err instanceof SwitchRolledBack ? 409 : 500).json({
-        code:
-          err instanceof SwitchRolledBack
-            ? 'transcriptionProvider.target_unavailable'
-            : 'transcriptionProvider.switch_failed',
-        message,
-        details:
-          err instanceof SwitchRolledBack
-            ? {
-                restoredProviderId: err.restoredProviderId,
-                previousProviderId: err.previousProviderId,
-              }
-            : {},
+      if (!(err instanceof SwitchRolledBack)) {
+        answerInternalError(res, { code: 'transcriptionProvider.switch_failed', text: CHANGE_FAILED_TEXT, extra: { details: {} } }, err, 'admin-transcription-provider');
+        return;
+      }
+      res.status(409).json({
+        code: 'transcriptionProvider.target_unavailable',
+        message: err.message,
+        details: { restoredProviderId: err.restoredProviderId, previousProviderId: err.previousProviderId },
       });
       return;
     }

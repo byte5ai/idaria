@@ -5,7 +5,7 @@ import type { Pool } from 'pg';
 
 import { meterModelCalls, type ModelExecutionContext } from '@idaria/usage-telemetry';
 
-import { auditActorFromRequest } from '../auth/adminAuditLog.js';
+import { signedInEmail } from '../auth/signedInUser.js';
 
 /**
  * Spec 2042 §5.10 — operator jobs and maintenance runs.
@@ -254,8 +254,7 @@ export function createModelWorkRuns(options: ModelWorkRunsOptions): ModelWorkRun
           next();
           return;
         }
-        const actor = auditActorFromRequest(req);
-        const startedBy = actor.email ?? actor.id;
+        const startedBy = signedInEmail(req);
         let handedOn = false;
         run(kind, startedBy, ({ id, signal }) => {
           res.setHeader('x-idaria-operator-job', id);

@@ -32,6 +32,9 @@ import type { ReachSources } from '../agents/agentReachSources.js';
 import { buildAgentDirectory } from '../platform/agentDirectoryService.js';
 import { respondFacilitatorRefusal } from '../platform/facilitatorGuard.js';
 import { withBroadReachLock } from '../agents/broadReachLock.js';
+import { answerInternalError, failedText } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
+import { assertSignedIn } from '../auth/signedInUser.js';
 
 export interface ManagementLayerRouterOptions {
   readonly getConfigStore: () => ConfigStore | undefined;
@@ -92,7 +95,7 @@ function badRequest(res: Response, err: unknown): void {
     });
     return;
   }
-  res.status(500).json({ error: 'internal', message: err instanceof Error ? err.message : String(err) });
+  answerInternalError(res, { code: 'internal', text: failedText(res), extra: { error: 'internal' } }, err, 'management-layer');
 }
 
 function entryDto(entry: DefaultAgentEntryRow, registry: OrchestratorRegistry): Record<string, unknown> {
@@ -159,6 +162,7 @@ export function createOperatorDefaultAgentsRouter(options: ManagementLayerRouter
   });
 
   router.put('/', withBroadReachLock(async (req: Request, res: Response) => {
+    assertSignedIn(req);
     const svc = live(options);
     if (!svc) return unavailable(res);
     try {
@@ -270,7 +274,7 @@ export function createOperatorDefaultAgentsRouter(options: ManagementLayerRouter
 
 /** The signed-in user as a principal (e-mail first, as channels name people). */
 export function requestPrincipal(req: Request): string | undefined {
-  const ref = req.session?.email || req.session?.sub;
+  const ref = sessionOf(req)?.email || sessionOf(req)?.sub;
   const principal = ref ? makePrincipal('user', ref) : undefined;
   return principal ? formatPrincipal(principal) : undefined;
 }

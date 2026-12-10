@@ -32,6 +32,7 @@ import type {
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { routeTurnFrom } from './_helpers/webRouteTurn.js';
 import { createChatRouter } from './_helpers/kernelBuiltFactories.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 function fakeChatAgent(label: string): ChatAgent {
   return {
@@ -92,7 +93,7 @@ describe('createChatRouter (Phase A)', () => {
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      (req as unknown as { session: unknown }).session = { sub: 'account-1' };
+      signIn(req, { sub: 'account-1' });
       next();
     });
     app.use(

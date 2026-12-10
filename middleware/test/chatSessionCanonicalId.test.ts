@@ -22,6 +22,7 @@ import {
 import { createChatSessionsRouter } from '../src/routes/chatSessions.js';
 import { chatSessionRefusal, chatSessionUse } from '../src/routes/chatSessionAccess.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signIn, signedInRequest } from './_helpers/requestIdentity.js';
 
 const T0 = 1_700_000_000_000;
 const ACCOUNT = 'account-1';
@@ -37,7 +38,7 @@ function chat(id: string, ownerUserId?: string): ChatSession {
   };
 }
 
-const reqOf = (sub: string): Request => ({ session: { sub } }) as unknown as Request;
+const reqOf = (sub: string): Request => signedInRequest({ sub });
 
 describe('#2361 · isCanonicalChatSessionId', () => {
   it('accepts the ids the web chat mints and refuses upper case', () => {
@@ -102,7 +103,7 @@ describe('#2361 · PUT /sessions/:id', () => {
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      (req as unknown as { session: unknown }).session = { sub: ACCOUNT };
+      signIn(req, { sub: ACCOUNT });
       next();
     });
     app.use('/api/chat', createChatSessionsRouter({ getStore: () => store, legacyOwner: () => Promise.resolve(undefined) }));

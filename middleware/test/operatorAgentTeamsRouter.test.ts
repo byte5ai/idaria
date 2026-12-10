@@ -26,6 +26,7 @@ import {
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { twoSystems } from './_helpers/twoConnectedSystems.js';
 import { createOperatorAgentTeamsRouter, type OperatorAgentTeamsRouterOptions } from '../src/routes/operatorAgentTeams.js';
+import { signedInAs, TEST_OPERATOR } from './_helpers/requestIdentity.js';
 
 function agent(slug: string, overrides: Partial<AgentRow> = {}): AgentRow {
   return {
@@ -95,6 +96,7 @@ describe('operator teams router (ADR-0384)', () => {
 
   before(async () => {
     const app = express();
+    app.use(signedInAs());
     app.use(express.json());
     const options: OperatorAgentTeamsRouterOptions = {
       getConfigStore: () => ({
@@ -284,8 +286,8 @@ describe('operator teams router (ADR-0384)', () => {
     assert.deepEqual(
       (team['members'] as Array<Record<string, unknown>>).map((m) => [m['slug'], m['name'], m['added_by']]),
       [
-        ['accounting', 'ACCOUNTING', 'operator'],
-        ['hr', 'HR', 'operator'],
+        ['accounting', 'ACCOUNTING', TEST_OPERATOR.email],
+        ['hr', 'HR', TEST_OPERATOR.email],
       ],
     );
     const member = await json(await fetch(`${base}/hr/team`));

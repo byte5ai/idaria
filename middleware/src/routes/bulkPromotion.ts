@@ -5,6 +5,8 @@ import { z } from 'zod';
 import type { BulkPromotionService } from '@idaria/plugin-api';
 
 import { auditActorFromRequest, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Slice 8 — REST surface for the operator-triggered bulk score +
@@ -39,7 +41,7 @@ const UnretireBodySchema = z.object({
 });
 
 function requireSessionUserId(req: Request, res: Response): string | null {
-  const id = req.session?.idaria_user_id;
+  const id = sessionOf(req)?.idaria_user_id;
   if (!id) {
     res.status(401).json({ code: 'auth.required', message: 'login required' });
     return null;
@@ -69,8 +71,7 @@ export function createBulkPromotionRouter(deps: {
     try {
       res.json({ turns: await list({ ...(parsed.data.limit ? { limit: parsed.data.limit } : {}) }) });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'bulk.retired_failed', message });
+      answerInternalError(res, { code: 'bulk.retired_failed', text: READ_FAILED_TEXT }, err, 'bulk-promote');
     }
   });
 
@@ -110,8 +111,7 @@ export function createBulkPromotionRouter(deps: {
       }
       res.status(outcome === 'not_found' ? 404 : 409).json({ code: `bulk.unretire_${outcome}` });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'bulk.unretire_failed', message });
+      answerInternalError(res, { code: 'bulk.unretire_failed', text: CHANGE_FAILED_TEXT }, err, 'bulk-promote');
     }
   });
 
@@ -128,8 +128,7 @@ export function createBulkPromotionRouter(deps: {
       const preview = await deps.service.preview(parsed.data.threshold ?? 0.7);
       res.json(preview);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'bulk.preview_failed', message });
+      answerInternalError(res, { code: 'bulk.preview_failed', text: READ_FAILED_TEXT }, err, 'bulk-promote');
     }
   });
 
@@ -159,8 +158,7 @@ export function createBulkPromotionRouter(deps: {
         });
         return;
       }
-      const message = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ code: 'bulk.run_failed', message });
+      answerInternalError(res, { code: 'bulk.run_failed', text: CHANGE_FAILED_TEXT }, err, 'bulk-promote');
     }
   });
 

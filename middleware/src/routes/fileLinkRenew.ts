@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 
-import '../auth/requireAuth.js';
 import type { FileLinkRenewalRegistry } from '../services/fileLinkRenewal.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * ADR-0266 (#1964) — `POST /api/v1/files/renew`.
@@ -99,12 +99,13 @@ export function createFileLinkRenewRouter(deps: FileLinkRenewDeps): Router {
   const log = deps.log ?? ((line: string): void => console.warn(line));
 
   router.post('/renew', (req: Request, res: Response) => {
+    const userId = sessionOf(req)?.idaria_user_id;
     const refuse = (reason: FileLinkRenewRefusal, context: { route?: string; key?: string } = {}): void => {
       const parts = [
         `reason=${reason}`,
         ...(context.route ? [`route=${context.route}`] : []),
         ...(context.key ? [`key=${keyLogId(context.key)}`] : []),
-        ...(req.session?.idaria_user_id ? [`user=${req.session.idaria_user_id}`] : []),
+        ...(userId ? [`user=${userId}`] : []),
       ];
       log(`[file-links] renew refused: ${parts.join(' ')}`);
       res.status(REFUSAL_STATUS[reason]).json({
@@ -113,7 +114,7 @@ export function createFileLinkRenewRouter(deps: FileLinkRenewDeps): Router {
       });
     };
 
-    if (!req.session) {
+    if (!sessionOf(req)) {
       refuse('session_required');
       return;
     }

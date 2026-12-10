@@ -1,4 +1,4 @@
-# 0449 — Releases are cut by hand by a code owner; a merge to `main` releases nothing
+# 0453 — Releases are cut by hand by a code owner; a merge to `main` releases nothing
 
 ## Status
 
@@ -72,7 +72,7 @@ release pipeline as it is.
   check stops mistakes, not a determined writer. Restricting who may create `v*` tags in a tag
   ruleset would close that and is a repository setting, not part of this record.
 - ⚪ **Neutral:** The list of people who may release is `.github/CODEOWNERS`, the same list whose
-  approval lands a pull request (ADR-0450). One file to keep current.
+  approval lands a pull request (ADR-0454). One file to keep current.
 
 ## Pros and Cons of the Options
 
@@ -113,4 +113,4 @@ release pipeline as it is.
   [ADR-0370](0370-releases-are-tagged-one-at-a-time-and-built-in-parallel.md),
   [ADR-0372](0372-a-release-is-published-with-its-images-desktop-installers-on-request.md),
   [ADR-0405](0405-sdk-packages-are-published-to-npm-plugins-run-against-the-hosts-copy.md),
-  [ADR-0450](0450-main-is-the-only-long-lived-branch-and-lands-with-a-code-owners-approval.md).
+  [ADR-0454](0454-main-is-the-only-long-lived-branch-and-lands-with-a-code-owners-approval.md).

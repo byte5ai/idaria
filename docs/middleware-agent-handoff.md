@@ -1744,6 +1744,30 @@ Kontrakt-Erweiterung Verifier-Gate). Agenten auf dem Abo-CLI-Runtime und
 Routinen laufen ohne diesen Wrapper; Trigger-Turns (Agent-Builder-Schedules,
 Hooks, Wakeups) rufen `bundle.agent.chat()` und laufen mit ihm.
 
+### Kanal-Routen nur mit Session (ADR 0452)
+
+Routen und Router aus `core.registerRoute`/`core.registerRouter`
+(`src/channels/routeRegistry.ts`) laufen nur mit dem Kernel-Eintrag einer
+geprüften Session (ADR 0449). Jeder Mount setzt das Session-Gate ohne
+Public-Path-Abkürzung (`createSessionGate`, in `index.ts` als
+`sessionGate: () => kernelRequireAuthRef.current` übergeben) selbst davor und ruft
+den Handler aus der Prüfung heraus auf, innerhalb und außerhalb von `/api`.
+Hat ein Kernel-Gate die Session in derselben Anfrage schon geprüft (Blanket-Gate
+unter `/api`), zählt dessen Eintrag; sonst läuft das Gate im Mount.
+Reihenfolge: aktiv (503) → Aufrufer gelöscht (ADR 0424) → gelisteter Pfad oder
+Session → Handler. Ohne Session gehen nur Anfragen auf der festen Kernel-Liste
+(`auth/publicPaths.ts`: Bot-Framework-Webhook, Public-API-Chat; Eingangs-URL und
+bedienter Pfad müssen passen) und Registrierungen der geschlossenen Übergangsliste
+`src/channels/channelRouteTransition.ts` (`@idaria/channel-teams` `router
+/attachments`, `@idaria/ui-channel` `route /idaria-ui/info`, jeweils GET/HEAD).
+`scopedCoreApi.ts` bindet `registerRoute`, `registerRouter` und `registerWebSocket`
+an die eigene Plugin-ID; eine fremde `channelId` wird abgelehnt. Die Liste
+schrumpft nur; `test/channels/channelRouteSession.test.ts` hält sie fest. Neue
+Kanal-Routen gehören auf `ctx.routes` (ohne Session nur mit `public_paths` und
+Freigabe); `registerRoute`/`registerRouter` werden mit channel-sdk 0.4.1 als veraltet
+markiert und entfallen mit dessen nächstem Major. Tests ohne Auth-Bezug nehmen
+`test/_helpers/channelRouteRegistry.ts`.
+
 ### Channel → Orchestrator-Dispatch (per-Channel, idaria UI)
 
 Ein Channel-Turn erreicht den Orchestrator über den **`orchestratorDispatcher`**
@@ -2392,7 +2416,8 @@ Der **Composite-Katalog** (`createCompositeTemplateCatalog` in
 `templateCatalog.ts`; Bundled-Files + DB-User-Templates + Plugin-Seam
 `registerPluginTemplates`/`unregisterPluginTemplates` für B3) ist
 viewer-scoped: `{ list(viewer), get(id, viewer) }`, Viewer =
-`req.session?.sub ?? 'operator'`. **Sichtbarkeitsregel (Review-Gate-Fix):**
+`signedInSub(req)` (ohne angemeldete Person 401, ADR 0449).
+**Sichtbarkeitsregel (Review-Gate-Fix):**
 bundled/plugin für alle; User-Template sichtbar wenn `shared` ODER
 `createdBy = viewer` ODER **`pending`** (jeder Operator auf der single-tier
 Operator-API ist potenzieller Reviewer); nur fremde `private` bleiben
@@ -2483,7 +2508,7 @@ auflösen (`channels` hat kein KnownRefs-Set → strukturell akzeptiert, wie in
 kaputter Katalog/KnownRefs-Read degradiert zum templatelosen Turn statt zum
 500. Chat **proponiert und prefillt nur** — Instanziierung bleibt auf den
 bestehenden `resolve`/`instantiate`-Routen (Formular-Flow, keine
-Auto-Instanziierung). Der Viewer läuft als `req.session?.sub ?? 'operator'`
+Auto-Instanziierung). Der Viewer läuft als `signedInSub(req)`
 durch `runTurn({ ..., viewer })`. Tests: `test/conductorBuilder.test.ts`
 (Digest-Sichtbarkeit inkl. pending/fremd-privat, Proposal-Vetting,
 Malformed-Blocks, No-Proposal-Regression).
@@ -2896,7 +2921,7 @@ Kanal-Adapter aus ADR-0178:
 
 Neue REST-Oberfläche `src/routes/datasets.ts`, gemountet unter
 `/api/v1/datasets` (ACL-Pattern wie `/api/v1/memory` —
-`req.session.idaria_user_id`, kein anonymer Zugriff):
+`sessionOf(req).idaria_user_id`, kein anonymer Zugriff):
 
 - `POST /api/v1/datasets` — multipart CSV-Upload (`multer`, ein File pro
   Request, `MAX_UPLOAD_BYTES` = 25 MB).
@@ -3142,7 +3167,10 @@ Memory und Knowledge-Graph unverändert — **kein zweiter Masking-Pfad**.
   ein anonymer Request auf `/api/public/v1/admin/keys` bekommt `401
   {code:'auth.missing'}` von diesem Gate, bevor er überhaupt den
   Plugin-Router (der selbst keine eigene Auth hat, da `core.registerRouter`
-  nur active/inactive prüft) erreicht.
+  nur active/inactive prüft) erreicht. **Seit ADR 0452** setzt die
+  Kanal-Registry die Session-Prüfung selbst in jeden Mount (siehe oben,
+  „Kanal-Routen nur mit Session“); die Mount-Reihenfolge, von der der
+  nächste Absatz spricht, trägt den Schutz seitdem nicht mehr allein.
 
   Diese Absicherung ist real, aber implizit — sie hängt an der Mount-
   Reihenfolge und daran, dass der Pfad nie in `publicPaths.ts` landet.
@@ -3270,7 +3298,8 @@ vom eigenen Server aus aufruft, ohne menschliche Session.
   `secretStorage.ts`), das `SecretsAccessor` ohne Adapter erfüllt.
 - **`requireApiKey(...)`** (`requireApiKey.ts`) ist die mountbare
   Express-Middleware: Bearer-Parsing → `verify()` → Rate-Limit → Scope-Check,
-  danach `req.apiKey: ApiKeyPrincipal`. Sie setzt **nicht** `req.session` —
+  danach liest die Route `apiKeyPrincipalOf(req, apiKeys)` (`req.apiKey` nur zur
+  Anzeige, ADR 0449). Sie setzt **nicht** `req.session` —
   `SessionClaims.role` ist hart `'admin'`, eine synthetische Session würde
   jeden session-lesenden Downstream-Handler einen Key für einen Operator
   halten lassen. Fehlerform `{ error, message }` wie in #438 (nicht
@@ -8776,6 +8805,14 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
 
 ## 13. Offene Roadmap
 
+- **Kanal-Routen auf `ctx.routes` (ADR 0452):** Die Übergangsliste
+  (`channels/channelRouteTransition.ts`) leeren: Teams `/attachments` (Release nach 0.58.0) und
+  ui-channel `/idaria-ui/info` (Release nach 0.7.0) über `ctx.routes` mit `public_paths` und
+  Freigabe bedienen, danach den Eintrag samt Test streichen. Teams `/api`, Telegram-Admin-UI und das
+  gebündelte `@idaria/channel-api` ebenfalls umziehen. Mit dem nächsten Major von
+  `@idaria/channel-sdk` entfallen `registerRoute`/`registerRouter` und die Liste. Die
+  `@deprecated`-Kommentare an beiden Methoden kommen mit dem 0.4.1-Bump (#2747), nicht mit #2761.
+
 - **`turnContext@1`-Brücke abbauen (ADR 0427, #2578) — Fassade steht, Leser offen:** Plugins
   lesen `turnId()`, `isUnattended()` und `toolCall()` aus der Fassade
   (`platform/turnContextService.ts`, plugin-api 1.128.0), die aus dem Kernel-Record des
@@ -10184,7 +10221,7 @@ danach frei umformuliert werden.
 ### Keychain-Asks (Epic #778) — Rest nach S1
 
 S1 bindet `/api/v1/admin/credential-asks` an die Session
-(`req.session.idaria_user_id`), leitet den Owner eines Asks aus dem Owner des
+(`sessionOf(req).idaria_user_id`), leitet den Owner eines Asks aus dem Owner des
 Credentials ab und lässt nur diesen Owner approven/denyen (D2: kein
 Operator-Break-Glass). Daraus folgt eine Vorgabe für alles, was künftig
 Credentials anlegt (Create-Route, Admin-UI): der Owner eines
@@ -11717,7 +11754,7 @@ Die Channel-Plugins (`idaria-channel-teams`, `idaria-channel-telegram`) bauen de
 in ihren EIGENEN Repos; die können erst nach Release des SDK mit `TurnOrigin` gebaut werden.
 
 **Web, Routinen, Public API (#1774, #1826, ADR-0182, 2026-11-26):** Der Web-Chat
-(`webTurnOrigin`, nur aus `req.session.idaria_user_id`) und Web-Routinen (`routineOrigin`)
+(`webTurnOrigin`, nur aus `sessionOf(req).idaria_user_id`) und Web-Routinen (`routineOrigin`)
 senden `TurnOrigin { channelType: 'http', scope: personal(<idaria-user-id>) }`, der
 Public-API-Router `apiKeyOrigin(keyId)` (`channelType: 'api'`, `personal('key:<keyId>')`).
 Jedes Konto und jeder Key ist damit unter `enforce` / `enforce-strict` / `members` ein
@@ -12183,11 +12220,10 @@ ist `RoutinesIntegration.captureRoutineTurn`, und das ruft nur der Teams-Adapter
 CLI-Bridge snapshottet den Async-Kontext am öffentlichen Einstieg, erwischt also beide
 Stores). Drei Entscheidungen, die dazugehören:
 
-- **Identität nur aus der Session** (`req.session.idaria_user_id`), nie aus
-  `resolveUserId()`. Das fällt auf den Client-Header `x-user-id` zurück, und
-  `manage_routine` scopet `pause`/`resume`/`delete` auf `(tenant, userId)` (#1025) — ein
-  gefälschter Header wäre fremde Routinen verwalten. Der `#1016`-Guard fängt das nicht:
-  beide Seiten seines Vergleichs kämen aus derselben Fälschung.
+- **Identität nur aus der Session** (`sessionOf(req).idaria_user_id`), nie aus etwas, das
+  der Client schickt: `manage_routine` scopet `pause`/`resume`/`delete` auf
+  `(tenant, userId)` (#1025). Seit ADR 0449 gilt das auch für den User des Turns; den
+  Header `x-user-id` liest der Chat nicht mehr.
 - **Anonym ⇒ gar kein Kontext.** Der Guard *lehnt ab*, wenn ein Kontext da ist, der Turn
   aber keine `userId` zum Vergleichen hat. Ein anonymer Kontext würde die freundliche
   Tool-Absage in einen harten Guard-Fehler verwandeln.
@@ -12495,7 +12531,7 @@ Zwei Grenzen, die bewusst offen bleiben:
   die generische Zeile kann die Teams-Zeile also nicht überschreiben.
 - **Ein Mensch, mehrere Routinen-Besitzer.** `manage_routine` scopet Zeilen auf
   `(tenant, userId)`, und `userId` ist die *kanal-native* Id — der Wert, gegen den der
-  #1016-Guard vergleicht. Web-Chat keyt auf `req.session.idaria_user_id`, der Canvas-Kanal
+  #1016-Guard vergleicht. Web-Chat keyt auf `sessionOf(req).idaria_user_id`, der Canvas-Kanal
   auf `session.subject`, die Public API auf `key:<uuid>`. Derselbe Mensch sieht also pro
   Kanal seine eigene Routinen-Liste. Umgekehrt teilen sich alle Kanäle *eines* Tenants
   denselben `(tenant, userId)`-Topf: ein Kanal, der neu über `handleTurnStream` läuft, muss
@@ -13769,8 +13805,16 @@ geändert hat, steht unten in „S3b: Contract-Schritt“.
 - Gate: `admitModelCall(operation)` (`@idaria/llm-provider-api`) in jedem
   Adapter, Host-Hälfte `packages/harness-usage-telemetry/src/modelCallMeter.ts`
   (`runInExecutionContext`, `meterModelCalls({ context, limit })`,
-  `runGeneratorInExecutionContext`, `setAmbientExecutionContext`,
-  `setModelCallHalts`). Kontexte: `agent_turn` (Turn-Scope der Runtime plus
+  `runGeneratorInExecutionContext`). Der Zustand (Modus, Kill Switches,
+  Ambient-Kontext) ist modulprivat; seine Setter sind einmalige Boot-Handles
+  mit je einem Halter (ADR 0450): `installModelGatewayMode` (`src/index.ts`),
+  `installModelCallHalts` (`src/execution/modelCallHalts.ts`, dessen
+  Spiegel-Fabrik `src/index.ts` einmalig über `installModelCallHaltMirror` nimmt),
+  `installAmbientExecutionContext` (`plugin.ts` des Orchestrators, auf
+  Modulebene, weil `activate()` mehrfach läuft). `claimModelCallGate()` belegt
+  beim Laden von `src/index.ts` den prozessweiten Gate-Slot; ist er fremd
+  belegt, startet der Kernel nicht. Tests nehmen die Handles über
+  `test/_helpers/modelGatewayHandles.ts`. Kontexte: `agent_turn` (Turn-Scope der Runtime plus
   `withAgentTurnExecution` als äußerste Hülle jedes Chat-Agenten),
   `execution_scope` (`agentTurn@2`), `inbound_processing`
   (`inboundTranscription` für Kanal-Plugins, nur `transcribe`),

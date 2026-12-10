@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — superseded in part by [ADR-0450](0450-main-is-the-only-long-lived-branch-and-lands-with-a-code-owners-approval.md)
+Accepted — superseded in part by [ADR-0454](0454-main-is-the-only-long-lived-branch-and-lands-with-a-code-owners-approval.md)
 (the local `.hooks/pre-push` guard is removed; the server ruleset guards `main`)
 
 - **Date:** 2026-11-25

@@ -12,7 +12,8 @@
  * means "a human logged in and these are their claims"; synthesizing one for
  * a machine would make every downstream `req.session`-reading route silently
  * treat a key as an operator (`role: 'admin'` is hard-typed on those claims).
- * The principal lands on its own `req.apiKey` so a route has to opt in.
+ * A route opts in by reading the principal with {@link apiKeyPrincipalOf};
+ * `req.apiKey` carries the same value for display and logging.
  *
  * Error shape follows the public API surface issue #438 established
  * (`{ error, message }`), NOT the kernel session gate's `{ code, message }` —
@@ -50,6 +51,34 @@ declare module 'express-serve-static-core' {
   }
 }
 
+interface VerifiedKey {
+  readonly apiKeys: ApiKeyStore;
+  readonly principal: ApiKeyPrincipal;
+}
+
+const { freeze } = Object;
+
+/** What {@link requireApiKey} verified, per request: the principal and the key
+ *  store that vouched for it (ADR 0449). It is kept, read and frozen with the
+ *  functions this module took when it loaded (#2745). */
+const verifiedKeys = new WeakMap<object, VerifiedKey>();
+const verified = {
+  get: verifiedKeys.get.bind(verifiedKeys),
+  set: verifiedKeys.set.bind(verifiedKeys),
+  delete: verifiedKeys.delete.bind(verifiedKeys),
+};
+
+/**
+ * The caller {@link requireApiKey} verified for `req` against `apiKeys`, the
+ * store the route mounted it with. `undefined` when it verified none, or
+ * verified it against another store. A route takes its caller from here;
+ * `req.apiKey` is the same value for display and logging.
+ */
+export function apiKeyPrincipalOf(req: object, apiKeys: ApiKeyStore): ApiKeyPrincipal | undefined {
+  const record = verified.get(req);
+  return record?.apiKeys === apiKeys ? record.principal : undefined;
+}
+
 export interface RequireApiKeyOptions {
   readonly apiKeys: ApiKeyStore;
   /** Optional — omit to authenticate without enforcing a per-key quota. */
@@ -74,11 +103,14 @@ export function bearerToken(req: Request): string | undefined {
 }
 
 export function requireApiKey(opts: RequireApiKeyOptions): RequestHandler {
+  // Read once: the store that verifies is the store the record names.
+  const { apiKeys } = opts;
   return async function requireApiKeyHandler(
     req: Request,
     res: Response,
     next: NextFunction,
   ): Promise<void> {
+    verified.delete(req);
     const token = bearerToken(req);
     if (!token) {
       res.status(401).json({
@@ -88,7 +120,7 @@ export function requireApiKey(opts: RequireApiKeyOptions): RequestHandler {
       return;
     }
 
-    const key = await opts.apiKeys.verify(token);
+    const key = await apiKeys.verify(token);
     if (!key) {
       res.status(401).json({ error: 'unauthorized', message: 'invalid or revoked API key' });
       return;
@@ -130,13 +162,15 @@ export function requireApiKey(opts: RequireApiKeyOptions): RequestHandler {
       return;
     }
 
-    req.apiKey = {
+    const principal: ApiKeyPrincipal = freeze({
       keyId: key.id,
       ...(key.label ? { label: key.label } : {}),
-      scopes: key.scopes,
+      scopes: freeze([...key.scopes]),
       rateLimitPerMinute: key.rateLimitPerMinute,
       audit,
-    };
+    });
+    verified.set(req, { apiKeys, principal });
+    req.apiKey = principal;
     next();
   };
 }

@@ -23,8 +23,9 @@
 // event flows.
 //
 // Scope, deliberately narrow: the facilitator surfaces and the membership
-// event. Turn handling, routes and the older provider registries keep their
-// existing contract; they have their own ownership rules.
+// event, and (ADR 0452) routes, routers and sockets, which register under the
+// plugin's own id only. Turn handling and the older provider registries keep
+// their existing contract; they have their own ownership rules.
 
 import type {
   AgentIdentityProvider,
@@ -145,6 +146,31 @@ export function scopeCoreApiToChannel(
   };
 
   const scoped: CoreApi = { ...core };
+
+  // ADR 0452 — routes, routers and sockets are registered for this channel
+  // only. The id the plugin states must be its own: the transition list of the
+  // route registry and the owner of a mount are keyed by it, so another id
+  // is refused, not rewritten.
+  const ownChannelOnly = (what: string, stated: unknown): void => {
+    if (stated === channelId) return;
+    log(`[security-audit] ${channelId} tried to register ${what} for another channel id (${logSafe(stated)}) — refused`);
+    throw new Error(`a channel registers ${what} only under its own plugin id`);
+  };
+  scoped.registerRoute = (stated, method, path, handler): void => {
+    ownChannelOnly('a route', stated);
+    core.registerRoute(channelId, method, path, handler);
+  };
+  scoped.registerRouter = (stated, prefix, router): void => {
+    ownChannelOnly('a router', stated);
+    core.registerRouter(channelId, prefix, router);
+  };
+  if (core.registerWebSocket) {
+    const registerWebSocket = core.registerWebSocket.bind(core);
+    scoped.registerWebSocket = (stated, path, handler): void => {
+      ownChannelOnly('a WebSocket endpoint', stated);
+      registerWebSocket(channelId, path, handler);
+    };
+  }
 
   // ADR-0300 — a directory source is registered under this channel, whatever
   // id the plugin passes, so deactivation drops exactly its own.

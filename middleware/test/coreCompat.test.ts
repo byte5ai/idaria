@@ -25,6 +25,7 @@ import { PackageUploadService } from '../src/plugins/packageUploadService.js';
 import type { UploadedPackage, UploadedPackageStore } from '../src/plugins/uploadedPackageStore.js';
 import { createPackagesRouter } from '../src/routes/packages.js';
 import type { SecretVault } from '../src/secrets/vault.js';
+import { signedInAs } from './_helpers/requestIdentity.js';
 
 /**
  * `compat.core` is the host range a plugin's manifest states. A plugin links
@@ -279,6 +280,7 @@ describe('compat.core at upload and install', () => {
   it('the upload route answers the refusal with HTTP 409', async () => {
     const store = fakeStore();
     const app = express();
+    app.use(signedInAs());
     app.use(
       '/packages',
       createPackagesRouter({

@@ -166,7 +166,7 @@ describe('ADR-0404 kernel callers: a degraded turn is no result and is not repea
       get: () => ({ built: { bundle: { agent } } }),
     } as unknown as OrchestratorRegistry;
     const builder = new ConductorBuilderAgent({ getRegistry: () => registry });
-    await assert.rejects(() => builder.runTurn({ message: 'hi' }), /did not finish after tools had already run \(tool_a\), reference ref-404/);
+    await assert.rejects(() => builder.runTurn({ viewer: 'operator', message: 'hi' }), /did not finish after tools had already run \(tool_a\), reference ref-404/);
     assert.equal(calls(), 1);
   });
 

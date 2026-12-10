@@ -15,6 +15,7 @@ import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { purgeSessionTranscripts } from '../src/plugins/routines/sessionTranscripts.js';
 import { createChatSessionsRouter } from '../src/routes/chatSessions.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 describe('#1753 / #1757 — deleting a web chat', () => {
   const memory = new InMemoryMemoryStore();
@@ -32,11 +33,11 @@ describe('#1753 / #1757 — deleting a web chat', () => {
     app.use(express.json());
     // The session's `sub` owns chats (#1762); tests pick it per request.
     app.use((req, _res, next) => {
-      (req as unknown as { session: { sub: string; uid: string; email: string } }).session = {
+      signIn(req, {
         sub: req.header('x-test-sub') ?? 'u-1',
         uid: '0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f',
         email: 'owner@example.test',
-      };
+      });
       next();
     });
     app.use(

@@ -100,6 +100,7 @@ import { createAgentBuilderRouter } from '../../src/routes/agentBuilder.js';
 import { createOperatorAgentsRouter } from '../../src/routes/operatorAgents.js';
 import { createOperatorDefaultAgentsRouter } from '../../src/routes/managementLayer.js';
 import { listenLoopback } from './listenLoopback.js';
+import { signedInAs } from './requestIdentity.js';
 import { scriptedModel, type ScriptedModel } from './scriptedModel.js';
 
 import type { FixtureEngine, FixtureProcess, PluginServices, SimulatedChannel } from './facilitatorKernelTypes.js';
@@ -544,6 +545,7 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
   const graph = new AgentGraphStore(pool);
   const app = express();
   app.use(express.json());
+  app.use(signedInAs());
   app.use(
     '/agents',
     createOperatorAgentsRouter({

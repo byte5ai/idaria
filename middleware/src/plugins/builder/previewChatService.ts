@@ -27,6 +27,8 @@ import type { DraftStore } from './draftStore.js';
 import { PreviewDraftAgentUnavailableError, type PreviewDraftAgentRef } from './previewDraftAgents.js';
 import type { PreviewHandle, PreviewToolDescriptor } from './previewRuntime.js';
 import type { AgentSpecSkeleton, TranscriptEntry } from './types.js';
+import { showToOperator } from './previewDraftFailure.js';
+import { describeInternalError } from '../../routes/internalErrorAnswer.js';
 import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
 /**
@@ -221,11 +223,12 @@ export class PreviewChatService {
     try {
       draftAgent = await this.draftAgents.ensure(draftId, (draft.spec.name || opts.handle.agentId).trim());
     } catch (err) {
-      yield {
-        type: 'error',
-        code: err instanceof PreviewDraftAgentUnavailableError ? err.code : 'builder.preview_draft_agent_failed',
-        message: err instanceof Error ? err.message : String(err),
-      };
+      if (err instanceof PreviewDraftAgentUnavailableError) {
+        yield { type: 'error', code: err.code, message: err.message };
+        return;
+      }
+      console.error(`[preview-chat] draft agent of ${draftId} failed: ${describeInternalError(err)}`);
+      yield { type: 'error', code: 'builder.preview_draft_agent_failed', message: 'the preview could not be started; try again later' };
       return;
     }
 
@@ -352,7 +355,7 @@ export class PreviewChatService {
       return;
     }
     if (askError) {
-      throw askError;
+      throw showToOperator(askError);
     }
 
     yield { type: 'chat_message', role: 'assistant', text: assistantText };

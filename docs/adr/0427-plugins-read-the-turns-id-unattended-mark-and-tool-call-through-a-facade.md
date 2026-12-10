@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed; superseded in part by [ADR-0442](0442-kernel-turn-state-is-module-private-and-unattended-work-is-the-kernels-mark.md) (rule 4: the unattended mark is read from the kernel's record only, and Conductor agent steps and engine turns without an inbound event are marked)
+Accepted; superseded in part by [ADR-0442](0442-kernel-turn-state-is-module-private-and-unattended-work-is-the-kernels-mark.md) (rule 4: the unattended mark is read from the kernel's record only, and Conductor agent steps and engine turns without an inbound event are marked)
 
 - **Date:** 2026-12-08
 - **Deciders:** Owner (byte5), kernel maintainers

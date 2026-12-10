@@ -40,6 +40,7 @@ import {
 } from '@idaria/channel-sdk';
 
 import { recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 export interface AdminCredentialsRouteDeps {
   /** Metadata reads and the two revocations — never `getSecretMaterial`. */
@@ -145,7 +146,7 @@ interface SessionCaller {
 
 /** `idaria_user_id` only — the identity rule of `credentialAsks.ts`. */
 function requireSessionCaller(req: Request, res: Response): SessionCaller | null {
-  const raw = req.session?.idaria_user_id;
+  const raw = sessionOf(req)?.idaria_user_id;
   const userId = typeof raw === 'string' ? raw.trim() : '';
   const principal = userId ? makePrincipal('user', userId) : undefined;
   if (!principal) {

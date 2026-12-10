@@ -77,7 +77,7 @@ incremental.
 There is one long-lived branch: `main`. It only ever holds reviewed code
 and is always releasable. Everything else is a topic branch (`feat/…`,
 `fix/…`) that starts at `main` and ends in a pull request back into it
-(ADR 0450).
+(ADR 0454).
 
 `main` is guarded on the server by the branch ruleset, not by local git
 hooks: no direct pushes, no force pushes, no merge without an approved
@@ -152,7 +152,7 @@ Three rules keep that from turning into a surprise at the end:
 
 ## Releases & changelog
 
-- **Releases are cut by hand, by a code owner** (ADR 0449). Merging into
+- **Releases are cut by hand, by a code owner** (ADR 0453). Merging into
   `main` does not release anything. A code owner runs the `auto-release`
   workflow on `main` (`gh workflow run auto-release.yml --ref main`, or
   "Run workflow" in the Actions tab). It derives the next version from the

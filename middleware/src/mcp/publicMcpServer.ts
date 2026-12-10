@@ -462,11 +462,11 @@ export class PublicMcpServer {
     };
   }
 
-  /** The express handler. Mount behind `requireApiKey`, which is what
-   *  guarantees `req.apiKey` is present. */
-  handler(): RequestHandler {
+  /** The express handler. Mount behind `requireApiKey`; `principalOf` reads
+   *  the key it verified. */
+  handler(principalOf: (req: Request) => ApiKeyPrincipal | undefined): RequestHandler {
     return (req: Request, res: Response): void => {
-      void this.handleHttp(req, res);
+      void this.handleHttp(req, res, principalOf(req));
     };
   }
 
@@ -499,7 +499,7 @@ export class PublicMcpServer {
     }
   }
 
-  private async handleHttp(req: Request, res: Response): Promise<void> {
+  private async handleHttp(req: Request, res: Response, principal: ApiKeyPrincipal | undefined): Promise<void> {
     // POST only, for the same two reasons `LoopbackMcpServer` gives: the MCP
     // spec makes the standalone GET SSE stream optional and blesses 405 when a
     // server does not offer one, and — decisive here — a per-request transport
@@ -514,7 +514,6 @@ export class PublicMcpServer {
       return;
     }
 
-    const principal = req.apiKey;
     if (!principal) {
       // Unreachable behind `requireApiKey`. Answering 401 rather than throwing
       // means a future mis-mount degrades to "authentication required" instead

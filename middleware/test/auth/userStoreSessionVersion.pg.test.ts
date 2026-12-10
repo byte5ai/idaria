@@ -32,6 +32,7 @@ import { createRequireAuth, SESSION_COOKIE } from '../../src/auth/requireAuth.js
 import { SessionRevocationGuard } from '../../src/auth/sessionRevocation.js';
 import { UserStore } from '../../src/auth/userStore.js';
 import { EmailWhitelist } from '../../src/auth/whitelist.js';
+import { requestIdentity } from '../_helpers/requestIdentity.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'userStoreSessionVersion',
@@ -192,7 +193,7 @@ describe('users.session_version (migration 0003) against real Postgres', { skip:
     app.use(cookieParser());
     app.use(
       '/api',
-      createRequireAuth({ signingKey: KEY, whitelist: new EmailWhitelist(''), sessions: guard }),
+      createRequireAuth({ identity: requestIdentity, signingKey: KEY, whitelist: new EmailWhitelist(''), sessions: guard }),
     );
     app.get('/api/ping', (_req, res) => {
       res.json({ ok: true });

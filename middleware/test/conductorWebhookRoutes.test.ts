@@ -4,7 +4,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import express from 'express';
-import type { Express, Request } from 'express';
+import type { Express } from 'express';
 
 import type { ConductorRouterDeps } from '../src/conductor/routes.js';
 import { createConductorRouter } from '../src/conductor/routes.js';
@@ -19,6 +19,7 @@ import type {
   ConductorWebhookSubscriptionStore,
 } from '../src/conductor/webhookSubscriptionStore.js';
 import { WebhookUrlNotAllowedError } from '../src/conductor/webhookOutbound.js';
+import { signIn, TEST_OPERATOR } from './_helpers/requestIdentity.js';
 
 type EndpointWithUrl = ConductorWebhookEndpoint & { inboundUrl?: string };
 
@@ -249,13 +250,11 @@ async function makeHarness(opts?: {
   const app: Express = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    const viewer = req.header('x-viewer');
-    const viewerEmail = req.header('x-viewer-email');
-    if (viewer || viewerEmail) {
-      (req as Request & { session?: { sub?: string; email?: string } }).session = {
-        ...(viewer ? { sub: viewer } : {}),
-        ...(viewerEmail ? { email: viewerEmail } : {}),
-      };
+    if (req.header('x-viewer') !== 'nobody') {
+      signIn(req, {
+        sub: req.header('x-viewer') ?? TEST_OPERATOR.sub,
+        email: req.header('x-viewer-email') ?? TEST_OPERATOR.email,
+      });
     }
     next();
   });
@@ -578,7 +577,7 @@ describe('webhook admin hardening (#1707)', () => {
       ['endpoint.create', 'endpoint.rotate_secret', 'endpoint.status', 'endpoint.delete'],
     );
     assert.deepEqual(new Set(h.audits.map((a) => a.id)), new Set([id]));
-    assert.deepEqual(new Set(h.audits.map((a) => a.actor)), new Set(['op-a']));
+    assert.deepEqual(new Set(h.audits.map((a) => a.actor)), new Set([TEST_OPERATOR.email]));
     // No secret may ever reach the trail — neither the created nor the rotated one.
     const serialized = JSON.stringify(h.audits);
     assert.equal(serialized.includes(created.secret), false);
@@ -730,7 +729,7 @@ describe('webhook admin hardening (#1707)', () => {
   // Review finding: `actor_email` was receiving the session SUB, which under Entra is
   // a guid — unreadable for the operator who has to answer "who disabled this?".
   // `auditRoleChange` (the sibling sink) has always preferred the email.
-  it('the audit actor label is the session email when there is one', async () => {
+  it('the audit actor label is the session email', async () => {
     const h = await makeHarness();
     await fetch(`${h.baseUrl}/webhooks/endpoints`, {
       method: 'POST',
@@ -740,13 +739,13 @@ describe('webhook admin hardening (#1707)', () => {
     assert.equal(h.audits.at(-1)?.actor, 'ops@byte5.de');
   });
 
-  it('falls back to the sub, then to the operator marker, when no email is present', async () => {
+  it('changes nothing for a request without a signed-in person (ADR 0449)', async () => {
     const h = await makeHarness();
-    await post(`${h.baseUrl}/webhooks/endpoints`, { eventId: 'orders.created' }, 'sub-only');
-    assert.equal(h.audits.at(-1)?.actor, 'sub-only');
-
-    await post(`${h.baseUrl}/webhooks/endpoints`, { eventId: 'orders.created' });
-    assert.equal(h.audits.at(-1)?.actor, 'operator');
+    const res = await post(`${h.baseUrl}/webhooks/endpoints`, { eventId: 'orders.created' }, 'nobody');
+    assert.equal(res.status, 401);
+    assert.deepEqual(h.audits, []);
+    const list = (await (await get(`${h.baseUrl}/webhooks/endpoints`)).json()) as { endpoints: unknown[] };
+    assert.deepEqual(list.endpoints, []);
   });
 
   it('posture reports the enforced state', async () => {

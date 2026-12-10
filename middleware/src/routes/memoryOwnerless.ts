@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { GraphNode, KnowledgeGraph } from '@idaria/plugin-api';
 
 import { auditActorFromRequest, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * ADR-0185 (#1829, #1831) — the operator's view of memorable knowledge that
@@ -88,7 +89,7 @@ export function createMemoryOwnerlessRouter(deps: MemoryOwnerlessDeps): Router {
       return;
     }
     // memory_acl_audit records the knowledge-graph user id of the actor.
-    const idariaUserId = req.session?.idaria_user_id;
+    const idariaUserId = sessionOf(req)?.idaria_user_id;
     if (!idariaUserId) {
       res.status(401).json({ code: 'auth.required', message: 'login required' });
       return;

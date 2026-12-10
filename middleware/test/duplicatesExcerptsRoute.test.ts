@@ -7,6 +7,7 @@ import express from 'express';
 import type { Express } from 'express';
 
 import { createDuplicatesRouter } from '../src/routes/duplicates.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 // `GET /excerpts` used to register after `GET /:id`, so Express read `excerpts`
 // as a MergeCandidate id and the list answered `duplicates.not_found`.
@@ -30,7 +31,7 @@ describe('GET /duplicates route order', () => {
     };
     const app: Express = express();
     app.use((req, _res, next) => {
-      (req as unknown as { session: unknown }).session = { idaria_user_id: 'user-1' };
+      signIn(req, { idaria_user_id: 'user-1' });
       next();
     });
     app.use('/duplicates', createDuplicatesRouter({ graph: graph as never }));

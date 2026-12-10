@@ -21,6 +21,7 @@ import {
 import { UserChoiceCoordinator } from '../../src/plugins/builder/userChoiceCoordinator.js';
 import { SpecEventBus } from '../../src/plugins/builder/specEventBus.js';
 import { createBuilderRouter } from '../../src/routes/builder.js';
+import { signIn } from '../_helpers/requestIdentity.js';
 
 function cacheResponse(status: number, body: unknown) {
   return Promise.resolve({
@@ -73,7 +74,7 @@ async function createHarness(opts: {
   const app: Express = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    (req as unknown as { session: { email: string } }).session = { email: userEmail };
+    signIn(req, { email: userEmail });
     next();
   });
   app.use(

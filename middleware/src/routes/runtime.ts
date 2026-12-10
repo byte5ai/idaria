@@ -70,7 +70,8 @@ import type { PluginDataService } from '../platform/pluginDataService.js';
 import type { PreviewTokens } from '../platform/pluginDataPreviewToken.js';
 import { activationResultOf } from '../plugins/activationFailure.js';
 import { fieldVisitorKey } from '../privacy/fieldClassification/live.js';
-import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT, WRITE_FAILED_TEXT } from './internalErrorAnswer.js';
+import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT, REQUEST_FAILED_TEXT, WRITE_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /** Per-call budget for invoking a plugin's dynamic options provider. */
 const SETUP_OPTIONS_TIMEOUT_MS = 8_000;
@@ -241,7 +242,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
       : null;
     const openFields = await readOpenFieldClassification(
       deps.countOpenFieldClassification,
-      req.session ? fieldVisitorKey(req) : undefined,
+      sessionOf(req) ? fieldVisitorKey(req) : undefined,
     );
     res.json({ ...posture, name_detector: nameDetector, ...openFields });
   });
@@ -343,11 +344,9 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
       await deps.reactivate(id);
       res.json({ confirmed: true, conductor_only_removed: dropped, to_version: plugin.version, activated: true });
     } catch (err) {
-      res.status(502).json({
-        code: 'runtime.reactivate_failed',
-        message: err instanceof Error ? err.message : String(err),
-        details: { confirmed: true, conductor_only_removed: dropped, to_version: plugin.version },
-      });
+      // A plugin that does not start is recorded on its entry, not thrown.
+      const details = { confirmed: true, conductor_only_removed: dropped, to_version: plugin.version };
+      answerInternalError(res, { status: 502, code: 'runtime.reactivate_failed', text: CHANGE_FAILED_TEXT, extra: { details } }, err, 'runtime');
     }
   });
 
@@ -395,10 +394,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
       // `runConnectionProbe` never rejects, so reaching this means the kernel
       // wiring itself failed, not the plugin's check. Still not a 500 story
       // about the credentials: say what is unknown.
-      res.status(502).json({
-        code: 'runtime.verify_failed',
-        message: err instanceof Error ? err.message : String(err),
-      });
+      answerInternalError(res, { status: 502, code: 'runtime.verify_failed', text: REQUEST_FAILED_TEXT }, err, 'runtime');
       return;
     }
 

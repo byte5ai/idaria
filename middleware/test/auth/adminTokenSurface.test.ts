@@ -16,6 +16,7 @@ import { signSession } from '../../src/auth/sessionJwt.js';
 import { EmailWhitelist } from '../../src/auth/whitelist.js';
 import { mountAdminTokenSurface } from '../../src/routes/adminTokenMount.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
+import { requestIdentity } from '../_helpers/requestIdentity.js';
 
 /**
  * The ADMIN_TOKEN break-glass surface must be reachable with the bearer token
@@ -66,6 +67,7 @@ async function startHarness(token: string | undefined): Promise<Harness & { moun
     },
   });
   const requireAuth = createRequireAuth({
+    identity: requestIdentity,
     signingKey: KEY,
     whitelist: new EmailWhitelist(''),
     publicPaths: publicPaths(),

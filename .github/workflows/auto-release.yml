@@ -1,6 +1,6 @@
 name: auto-release
 
-# Tag-only releases, cut by hand (ADR 0449). A code owner runs this workflow
+# Tag-only releases, cut by hand (ADR 0453). A code owner runs this workflow
 # on `main` (`gh workflow run auto-release.yml --ref main`); it inspects the
 # conventional commits since the last tag and, if there's a feat/fix, creates
 # the next semver tag + a GitHub Release with a categorized changelog
@@ -103,7 +103,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      # ADR 0449: releases come from `main`, cut by a code owner. Checked
+      # ADR 0453: releases come from `main`, cut by a code owner. Checked
       # before anything is computed, so a refused run leaves no tag behind.
       - name: Only a code owner releases, only from main
         env:
