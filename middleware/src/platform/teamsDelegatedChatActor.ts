@@ -5,7 +5,7 @@
  * Teams writes a system line for every chat install and removal ("… added CEO
  * to the chat") and fills in an actor from the token the call ran on. An
  * app-only token has no user behind it, and Teams then names a chat member of
- * its own choosing — on idaria.byte5.net (2026-12-05) the chat's creator, for
+ * its own choosing — on a production instance (2026-12-05) the chat's creator, for
  * a removal she never made. With a delegated token the signed-in
  * administrator is the actor.
  *

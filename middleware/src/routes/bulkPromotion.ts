@@ -18,7 +18,7 @@ import { sessionOf } from '../auth/requestIdentity.js';
  *   GET  /retired?limit=100      → #2295: turns retired from promotion
  *   POST /unretire { turnId }    → #2295: make one promotable again (audited)
  *
- * Both gated by `requireSessionUserId` (single-tenant byte5 — every
+ * Both gated by `requireSessionUserId` (single-tenant install — every
  * authenticated session is an operator).
  */
 

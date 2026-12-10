@@ -1,4 +1,4 @@
-// Builder person suggestions — "Eskalation an Henrike Quast" → who is that?
+// Builder person suggestions — "Eskalation an Jane Doe" → who is that?
 //
 // A human step with `principal.kind === 'user'` needs a routable address (the
 // channel binding key). When the operator names a person, the builder agent is
@@ -9,9 +9,9 @@
 //
 // The same lookup serves the people slots of a proposed template (ADR 0252: the
 // builder leaves them unfilled; it only passes on the name the operator wrote).
-// A name the directory does not know as written ("Henrike Quasst") is searched
+// A name the directory does not know as written ("Jane Dooe") is searched
 // again per name part, and directory entries that are close to the whole name
-// ("Henrike Quast") come back marked `similar` — a question to the operator,
+// ("Jane Doe") come back marked `similar` — a question to the operator,
 // never a choice made for them.
 
 import type { WorkflowGraph } from '@idaria/conductor-core';
@@ -66,7 +66,7 @@ const MIN_PART_CHARS = 3;
 const MAX_SIMILAR = 3;
 const MIN_SIMILARITY = 0.7;
 /** At most this many name parts are searched on their own, each with this limit:
- *  a part ("Henrike") is broad, and the kernel filters the hits by closeness. */
+ *  a part ("Jane") is broad, and the kernel filters the hits by closeness. */
 const MAX_PARTS = 3;
 const PART_SEARCH_LIMIT = 20;
 /** A longer name in a step ref or a template slot is not searched at all. */
@@ -104,7 +104,7 @@ export function isUnresolvedUserRef(ref: string): boolean {
   const t = ref.trim();
   if (t.length < MIN_QUERY_CHARS || t.includes('@') || /\d/.test(t)) return false;
   if (t.includes('{{') || t.includes('}}')) return false;
-  if (t.includes('.') && !/\s/.test(t)) return false; // dotted path, not a name ("Dr. Quast" keeps its space)
+  if (t.includes('.') && !/\s/.test(t)) return false; // dotted path, not a name ("Dr. Doe" keeps its space)
   return true;
 }
 
@@ -182,7 +182,7 @@ async function lookupName(
     return { candidates: whole.people.slice(0, MAX_CANDIDATES).map(toCandidate), partial: whole.partial };
   }
   const words = [...new Set(nameWords(query).filter((word) => word.length >= MIN_PART_CHARS))];
-  // A one-word name is searched by its first letters ("Quasst" → "Qua").
+  // A one-word name is searched by its first letters ("Dooe" → "Doo").
   const parts = (words.length === 1 ? [words[0]!.slice(0, MIN_PART_CHARS)] : words).slice(0, MAX_PARTS);
   if (parts.length === 0) return { candidates: [], partial: whole.partial };
   let partial = whole.partial;
@@ -205,7 +205,7 @@ async function lookupName(
 }
 
 /** The words of a name: no diacritics, lower case, without parenthesised
- *  additions and commas — "Quäst, Henrike (Example)" → ["quast", "henrike"]. */
+ *  additions and commas — "Döe, Jane (Example)" → ["doe", "jane"]. */
 function nameWords(name: string): string[] {
   return name
     .normalize('NFD')
@@ -219,7 +219,7 @@ function nameWords(name: string): string[] {
 /**
  * Closeness of a searched name to a directory name, 0–1, independent of word
  * order: each word of the searched name is matched with its closest word of the
- * other name, weighted by length. "Henrike Quasst" ≈ "Quast, Henrike (Example)".
+ * other name, weighted by length. "Jane Dooe" ≈ "Doe, Jane (Example)".
  */
 export function nameSimilarity(searched: string, found: string): number {
   const query = nameWords(searched);
