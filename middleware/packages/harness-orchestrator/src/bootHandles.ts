@@ -11,6 +11,7 @@
  * No state lives here: every installer keeps its own slots.
  */
 
+import { fixedSet, hasOwn } from './fixedBuiltins.js';
 import { assertKernelBuilt } from './kernelBuilt.js';
 
 /** The installer of a writer with one consumer: returns it once, then throws. */
@@ -48,17 +49,19 @@ export function consumerHandles<K extends string, W, H extends K = never>(
   writer: W,
   holders?: { readonly [S in H]: string },
 ): <C extends K>(consumer: C) => SlotWriter<C, H, W> {
-  const taken = new Set<string>();
+  // Fixed here: a later take gets the same answer whatever happened meanwhile.
+  const slots = fixedSet<string>(consumers);
+  const taken = fixedSet<string>();
   const holderKinds: Readonly<Record<string, string>> = holders ?? {};
   return <C extends K>(consumer: C): SlotWriter<C, H, W> => {
-    if (!consumers.includes(consumer)) {
+    if (!slots.has(consumer)) {
       throw new Error(`the ${what} handle has no slot "${String(consumer)}"`);
     }
     if (taken.has(consumer)) {
       throw new Error(`the ${what} handle for "${consumer}" is already taken`);
     }
     taken.add(consumer);
-    const holderKind = Object.hasOwn(holderKinds, consumer) ? holderKinds[consumer] : undefined;
+    const holderKind = hasOwn(holderKinds, consumer) ? holderKinds[consumer] : undefined;
     if (holderKind === undefined) return writer as SlotWriter<C, H, W>;
     const held: HeldWriter<W> = (holder) => {
       assertKernelBuilt(holder, holderKind);

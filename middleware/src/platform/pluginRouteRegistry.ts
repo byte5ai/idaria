@@ -6,7 +6,7 @@ import {
 import type { Express, RequestHandler, Router } from 'express';
 
 import { clearRouteCaller, type RouteAccess } from '../accessScopes/routeAccess.js';
-import { sessionOf, teamsSsoUserOf } from '../auth/requestIdentity.js';
+import { verifiedCallerOnly } from '../auth/verifiedCaller.js';
 
 /**
  * Epic #470 C6 / G3 — `body: 'raw'` exposes the untouched request bytes here.
@@ -267,23 +267,8 @@ export interface PluginRawBodyRoute {
   readonly parse: RequestHandler;
 }
 
-/**
- * ADR 0449 — `serve` runs only for a request with the kernel's record of a
- * `session` or `teams-sso` caller. It is called from here and is no layer of
- * its own, so a refusal leaves nothing behind it to continue with.
- */
-function verifiedCallerOnly(auth: 'session' | 'teams-sso', serve: RequestHandler): RequestHandler {
-  const callerOf = auth === 'session' ? sessionOf : teamsSsoUserOf;
-  return (req, res, next) => {
-    if (callerOf(req) === undefined) {
-      res.status(401).json({ code: 'auth.missing', message: 'no session' });
-      return;
-    }
-    return serve(req, res, next);
-  };
-}
-
-/** `serve` runs only when `check` passes the request on; same reason as above. */
+/** `serve` runs only when `check` passes the request on; it is no layer of its own,
+ *  for the reason given in `verifiedCaller.ts`. */
 function servedAfter(check: RequestHandler, serve: RequestHandler): RequestHandler {
   return (req, res, next) =>
     check(req, res, (refusal?: unknown) => {

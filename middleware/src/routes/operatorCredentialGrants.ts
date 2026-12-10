@@ -20,6 +20,8 @@ import type { Credential, CredentialStore } from '@idaria/channel-sdk';
 import type { ConfigStore } from '@idaria/orchestrator';
 
 import { auditActorFromRequest, type AuditEntryInput } from '../auth/adminAuditLog.js';
+import { signedInEmail } from '../auth/signedInUser.js';
+import { sessionAccountIdOf } from '../auth/sessionAccount.js';
 import type { AgentCredentialGrant, AgentCredentialGrantStore } from '../credentials/agentCredentialGrants.js';
 import { CREDENTIAL_BROKER_CAPABILITY } from '../credentials/credentialBrokerTools.js';
 import { isPreviewDraftAgentSlug } from '../plugins/builder/previewDraftAgents.js';
@@ -150,6 +152,7 @@ export function createOperatorCredentialGrantRouter(options: OperatorCredentialG
   });
 
   router.put('/agents/:slug/credential-grants/:credentialId', async (req, res) => {
+    const grantedBy = sessionAccountIdOf(req) ?? signedInEmail(req);
     try {
       const agent = await agentOr404(req, res);
       if (!agent) return;
@@ -160,7 +163,7 @@ export function createOperatorCredentialGrantRouter(options: OperatorCredentialG
         return;
       }
       const actor = auditActorFromRequest(req);
-      const { grant, created } = await options.grants.put(agent.id, credential.id, actor.id ?? actor.email ?? 'operator');
+      const { grant, created } = await options.grants.put(agent.id, credential.id, grantedBy);
       const view = grantView(grant, credential);
       if (created) {
         await recordAudit({

@@ -714,6 +714,7 @@ import { createPreviewEgressRoots } from './platform/previewEgressRoots.js';
 import { createTeamsSsoAudienceSource } from './platform/teamsSsoAudiences.js';
 import { createTeamsSsoGate } from './auth/teamsSsoGate.js';
 import { createTeamsSsoVerifier } from './auth/teamsSsoVerifier.js';
+import { signedInEmail } from './auth/signedInUser.js';
 import { NotificationRouter } from './platform/notificationRouter.js';
 import { PluginStatusRegistry } from './platform/pluginStatusRegistry.js';
 import { OAuthReadinessTracker } from './plugins/oauth/oauthReadinessTracker.js';
@@ -5842,7 +5843,7 @@ async function main(): Promise<void> {
       requireAuth,
       createAudienceGrantRouter({
         store: audienceGrantStore,
-        actor: (req) => sessionOf(req)?.email ?? 'unknown',
+        actor: signedInEmail,
       }),
     );
     console.log(

@@ -26,6 +26,7 @@ import type { ConductorSchedule } from '../src/conductor/scheduleStore.js';
 import { createConductorRouter } from '../src/conductor/routes.js';
 import type { ConductorRouterDeps } from '../src/conductor/routes.js';
 import { reservedWorkflowSlugCode } from '../src/conductor/workflowSlug.js';
+import { signedInAs } from './_helpers/requestIdentity.js';
 
 // ADR 0419 — a failed action is typed, takes its step's fallback, and an
 // unattended failure opens a workflow incident the operator UI shows.
@@ -454,6 +455,7 @@ async function startApp(extra: Partial<ConductorRouterDeps>): Promise<string> {
     ...extra,
   } as unknown as ConductorRouterDeps;
   const app = express();
+  app.use(signedInAs());
   app.use(express.json());
   app.use('/api/v1/operator/conductors', createConductorRouter(deps));
   const server: Server = await new Promise((resolve) => {

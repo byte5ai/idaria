@@ -19,6 +19,7 @@ import type { InstalledRegistry } from '../src/plugins/installedRegistry.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { createOperatorDefaultAgentsRouter } from '../src/routes/managementLayer.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signedInAs } from './_helpers/requestIdentity.js';
 
 const ODOO = '@acme/integration-odoo';
 const SEARCH = '@acme/web-search';
@@ -78,6 +79,7 @@ async function harness(grantsOfMira: string[]): Promise<Harness> {
   const installed = { list: () => [ODOO, SEARCH].map((id) => ({ id, status: 'active' })) } as unknown as InstalledRegistry;
   const app = express();
   app.use(express.json());
+  app.use(signedInAs());
   app.use(
     '/default-agents',
     createOperatorDefaultAgentsRouter({

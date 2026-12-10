@@ -12,7 +12,11 @@
  * exported, the marker is a one-time boot handle ({@link installKernelBuiltMark})
  * that the kernel takes when `src/index.ts` loads, before any plugin is
  * loaded, and passes only through its own wiring. Not in the package index.
+ *
+ * The set is kept and read with functions taken at load (`fixedBuiltins.ts`, #2745).
  */
+
+import { fixedWeakSet } from './fixedBuiltins.js';
 
 /**
  * ADR 0447 rule 2 — the kernel service that hands the marker to the bundled
@@ -23,7 +27,7 @@ export const KERNEL_BUILT_MARK_SERVICE = 'kernelBuiltMark';
 /** Adds a holder to the kernel's set and returns it. */
 export type KernelBuiltMarker = <T extends object>(holder: T) => T;
 
-const built = new WeakSet<object>();
+const built = fixedWeakSet<object>();
 
 /**
  * Whether the kernel built `holder` (ADR 0447 rule 1). A holder may be a

@@ -27,6 +27,7 @@
 import { Router, type Request, type Response } from 'express';
 
 import { auditActorFromRequest, type AuditEntryInput } from '../auth/adminAuditLog.js';
+import { signedInEmail } from '../auth/signedInUser.js';
 import type { ConductorDiscussionAdmin, RunningDiscussion } from '../conductor/discussionAdmin.js';
 import type { ExecutionScopeStore, KillSwitch, ReservationRow, ScopeRow } from '../execution/scopeStore.js';
 import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
@@ -197,6 +198,7 @@ export function createOperatorExecutionRouter(deps: OperatorExecutionDeps): Rout
   });
 
   router.post('/kill-switches', async (req: Request, res: Response) => {
+    const operator = signedInEmail(req);
     const store = deps.store();
     if (!store) return unavailable(res);
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -242,7 +244,7 @@ export function createOperatorExecutionRouter(deps: OperatorExecutionDeps): Rout
       const set = await store.setKillSwitch({
         level,
         reason,
-        setBy: actor.email ?? actor.id ?? 'operator',
+        setBy: operator,
         ...(agent ? { agentId: agent.id } : {}),
         ...(processId ? { processId } : {}),
       });
@@ -262,6 +264,7 @@ export function createOperatorExecutionRouter(deps: OperatorExecutionDeps): Rout
   });
 
   router.delete('/kill-switches/:id', async (req: Request, res: Response) => {
+    const operator = signedInEmail(req);
     const store = deps.store();
     if (!store) return unavailable(res);
     const id = String(req.params['id'] ?? '');
@@ -271,7 +274,7 @@ export function createOperatorExecutionRouter(deps: OperatorExecutionDeps): Rout
     }
     try {
       const actor = auditActorFromRequest(req);
-      const cleared = await store.clearKillSwitch(id, actor.email ?? actor.id ?? 'operator');
+      const cleared = await store.clearKillSwitch(id, operator);
       if (!cleared) {
         res.status(404).json({ code: 'execution.unknown_kill_switch', message: 'no such kill switch, or already cleared' });
         return;
@@ -292,6 +295,7 @@ export function createOperatorExecutionRouter(deps: OperatorExecutionDeps): Rout
   });
 
   router.post('/reservations/:id/release', async (req: Request, res: Response) => {
+    const operator = signedInEmail(req);
     const store = deps.store();
     if (!store) return unavailable(res);
     const id = String(req.params['id'] ?? '');
@@ -301,7 +305,7 @@ export function createOperatorExecutionRouter(deps: OperatorExecutionDeps): Rout
     }
     try {
       const actor = auditActorFromRequest(req);
-      const released = await store.releaseReservation(id, `released by ${actor.email ?? actor.id ?? 'operator'}`);
+      const released = await store.releaseReservation(id, `released by ${operator}`);
       if (!released) {
         res.status(404).json({ code: 'execution.unknown_reservation', message: 'no such held reservation, or already released' });
         return;
@@ -327,6 +331,7 @@ export function createOperatorExecutionRouter(deps: OperatorExecutionDeps): Rout
   });
 
   router.post('/discussions/:workflowId/stop', async (req: Request, res: Response) => {
+    const operator = signedInEmail(req);
     const discussions = deps.discussions?.();
     if (!discussions) return unavailable(res);
     const workflowId = String(req.params['workflowId'] ?? '');
@@ -336,7 +341,7 @@ export function createOperatorExecutionRouter(deps: OperatorExecutionDeps): Rout
     }
     try {
       const actor = auditActorFromRequest(req);
-      const result = await discussions.stop(workflowId, actor.email ?? actor.id ?? 'operator');
+      const result = await discussions.stop(workflowId, operator);
       if (result.outcome === 'not_found') {
         res.status(404).json({ code: 'execution.unknown_discussion', message: 'no such running discussion' });
         return;

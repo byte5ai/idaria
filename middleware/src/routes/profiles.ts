@@ -7,6 +7,7 @@ import multer from 'multer';
 import { stringify as stringifyYaml } from 'yaml';
 
 import { auditActorFromRequest, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { signedInEmail } from '../auth/signedInUser.js';
 import type { DraftStore } from '../plugins/builder/draftStore.js';
 import type { AgentSpecSkeleton } from '../plugins/builder/types.js';
 import { QuotaExceededError, type DraftQuota } from '../plugins/builder/draftQuota.js';
@@ -54,7 +55,6 @@ import {
   type SnapshotDetail,
 } from '../profileSnapshots/snapshotService.js';
 import { answerInternalError, describeInternalError, failedText, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
-import { sessionOf } from '../auth/requestIdentity.js';
 
 interface ProfilesDeps {
   catalog: PluginCatalog;
@@ -422,6 +422,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
       });
     },
     async (req: Request, res: Response) => {
+      const userEmail = signedInEmail(req);
       if (!liveStorageGuard(res)) return;
       if (!deps.uploadedPackageStore) {
         res.status(503).json({
@@ -451,7 +452,6 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         typeof body.name === 'string' && body.name.trim().length > 0
           ? body.name.trim()
           : undefined;
-      const userEmail = actorOf(req);
 
       // #1787 — check the draft cap before anything is installed: the
       // importer installs vendored plugins before onPersist creates the
@@ -780,8 +780,6 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
     }
     answerInternalError(res, { code: 'profile_storage.internal', text: failedText(res) }, err, 'profiles');
   };
-  const actorOf = (req: Request): string =>
-    sessionOf(req)?.email ?? sessionOf(req)?.sub ?? 'unknown';
 
   // GET /:id/agent-md — read raw markdown
   router.get('/:id/agent-md', async (req: Request, res: Response) => {
@@ -814,6 +812,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
     '/:id/agent-md',
     rawUploadBody,
     async (req: Request, res: Response) => {
+      const operator = signedInEmail(req);
       if (!liveStorageGuard(res)) return;
       const id = req.params['id'];
       if (typeof id !== 'string' || !PROFILE_ID_PATTERN.test(id)) {
@@ -831,7 +830,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         return;
       }
       try {
-        const written = await liveStorage!.setAgentMd(id, body, actorOf(req));
+        const written = await liveStorage!.setAgentMd(id, body, operator);
         res.json({
           sha256: written.sha256,
           size_bytes: written.sizeBytes,
@@ -902,6 +901,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
     '/:id/knowledge/:filename',
     rawUploadBody,
     async (req: Request, res: Response) => {
+      const operator = signedInEmail(req);
       if (!liveStorageGuard(res)) return;
       const id = req.params['id'];
       const filename = req.params['filename'];
@@ -922,7 +922,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         return;
       }
       try {
-        const written = await liveStorage!.setKnowledgeFile(id, filename, body, actorOf(req));
+        const written = await liveStorage!.setKnowledgeFile(id, filename, body, operator);
         res.json({
           filename: written.filename,
           sha256: written.sha256,
@@ -1001,6 +1001,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
 
   // POST /:id/snapshot — capture the current live state as a new snapshot
   router.post('/:id/snapshot', async (req: Request, res: Response) => {
+    const operator = signedInEmail(req);
     if (!snapshotGuard(res)) return;
     const id = req.params['id'];
     if (typeof id !== 'string' || !PROFILE_ID_PATTERN.test(id)) {
@@ -1019,7 +1020,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
     try {
       const result = await snapshotService!.createSnapshot({
         profileId: id,
-        createdBy: actorOf(req),
+        createdBy: operator,
         ...(notes !== undefined ? { notes } : {}),
         vendorPlugins: vendor,
       });
@@ -1173,6 +1174,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
   router.post(
     '/:id/snapshots/:sid/mark-deploy-ready',
     async (req: Request, res: Response) => {
+      const operator = signedInEmail(req);
       if (!snapshotGuard(res)) return;
       const id = req.params['id'];
       const sid = req.params['sid'];
@@ -1191,7 +1193,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         }
         const summary = await snapshotService!.markDeployReady({
           snapshotId: sid,
-          operator: actorOf(req),
+          operator,
         });
         await writeAudit(
           'profile_snapshot.mark_deploy_ready',
@@ -1208,6 +1210,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
 
   // POST /:id/rollback/:sid — restore live state from snapshot bytes
   router.post('/:id/rollback/:sid', async (req: Request, res: Response) => {
+    const operator = signedInEmail(req);
     if (!snapshotGuard(res)) return;
     const id = req.params['id'];
     const sid = req.params['sid'];
@@ -1224,7 +1227,6 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         });
         return;
       }
-      const operator = actorOf(req);
       // #1788 — a Builder draft lives in the draft store, not in the profile
       // storage; restoring only agent.md + knowledge left the draft (and the
       // next build) untouched while the UI reported the rollback as done.

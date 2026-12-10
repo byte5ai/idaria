@@ -2416,7 +2416,8 @@ Der **Composite-Katalog** (`createCompositeTemplateCatalog` in
 `templateCatalog.ts`; Bundled-Files + DB-User-Templates + Plugin-Seam
 `registerPluginTemplates`/`unregisterPluginTemplates` für B3) ist
 viewer-scoped: `{ list(viewer), get(id, viewer) }`, Viewer =
-`sessionOf(req)?.sub ?? 'operator'`. **Sichtbarkeitsregel (Review-Gate-Fix):**
+`signedInSub(req)` (ohne angemeldete Person 401, ADR 0449).
+**Sichtbarkeitsregel (Review-Gate-Fix):**
 bundled/plugin für alle; User-Template sichtbar wenn `shared` ODER
 `createdBy = viewer` ODER **`pending`** (jeder Operator auf der single-tier
 Operator-API ist potenzieller Reviewer); nur fremde `private` bleiben
@@ -2507,7 +2508,7 @@ auflösen (`channels` hat kein KnownRefs-Set → strukturell akzeptiert, wie in
 kaputter Katalog/KnownRefs-Read degradiert zum templatelosen Turn statt zum
 500. Chat **proponiert und prefillt nur** — Instanziierung bleibt auf den
 bestehenden `resolve`/`instantiate`-Routen (Formular-Flow, keine
-Auto-Instanziierung). Der Viewer läuft als `sessionOf(req)?.sub ?? 'operator'`
+Auto-Instanziierung). Der Viewer läuft als `signedInSub(req)`
 durch `runTurn({ ..., viewer })`. Tests: `test/conductorBuilder.test.ts`
 (Digest-Sichtbarkeit inkl. pending/fremd-privat, Proposal-Vetting,
 Malformed-Blocks, No-Proposal-Regression).

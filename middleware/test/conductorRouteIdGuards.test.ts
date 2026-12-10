@@ -12,6 +12,7 @@ import type { ConductorRouterDeps } from '../src/conductor/routes.js';
 import { createConductorRouter } from '../src/conductor/routes.js';
 import type { ConductorWorkflowStore } from '../src/conductor/workflowStore.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signedInAs } from './_helpers/requestIdentity.js';
 
 /**
  * #1706 — `conductor_runs.id`, `conductor_awaits.id` and `conductor_workflows.id`
@@ -37,6 +38,7 @@ const servers: Server[] = [];
 
 async function harness(deps: Partial<ConductorRouterDeps>): Promise<string> {
   const app = express();
+  app.use(signedInAs());
   app.use(express.json());
   app.use('/conductors', createConductorRouter(deps as ConductorRouterDeps));
   const server = await listenLoopback(app);

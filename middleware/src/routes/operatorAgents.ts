@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { AgentTombstone } from '@idaria/orchestrator';
 
 import { auditActorFromRequest, type AuditEntryInput } from '../auth/adminAuditLog.js';
+import { signedInEmail } from '../auth/signedInUser.js';
 import { AgentAreaField } from '../agents/agentArea.js';
 import type { AgentTeamStore } from '../agentTeams/agentTeamStore.js';
 import type { TeamCoInvite } from '../agentTeams/teamCoInvite.js';
@@ -3164,6 +3165,7 @@ export function createOperatorAgentsRouter(
 
   // ── delete ──────────────────────────────────────────────────────────
   router.delete('/:slug', async (req: Request, res: Response) => {
+    const deletedBy = signedInEmail(req);
     const live = svc();
     if (!live) return unavailable(res);
     try {
@@ -3224,7 +3226,7 @@ export function createOperatorAgentsRouter(
         console.error('[agent-teams] could not end the coupled rooms of a deleted agent:', err instanceof Error ? err.message : err);
       }
       const endOfService = await options.endOfService?.run(existing, 'agent_deleted', actor);
-      const tombstone = await live.store.deleteAgent(existing.id, actor.email ?? actor.id);
+      const tombstone = await live.store.deleteAgent(existing.id, deletedBy);
       // ADR-0384 — a deleted agent leads no team and belongs to none. Its
       // edges go with it, so a member is free for another lead.
       await endTeamsOf(existing, actor);

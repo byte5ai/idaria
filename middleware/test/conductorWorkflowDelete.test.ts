@@ -13,6 +13,7 @@ import { createConductorRouter } from '../src/conductor/routes.js';
 import type { ConductorRouterDeps } from '../src/conductor/routes.js';
 import { ConductorWorkflowStore, WorkflowSlugExistsError } from '../src/conductor/workflowStore.js';
 import type { ConductorWorkflow } from '../src/conductor/workflowStore.js';
+import { signedInAs } from './_helpers/requestIdentity.js';
 
 // Workflow deletion (operator DELETE /:slug) — two removal shapes mirroring the
 // #330 ephemeral reaper, extended to manual workflows: physical DELETE when no
@@ -170,6 +171,8 @@ async function makeHarness(): Promise<Harness> {
   } as unknown as ConductorRouterDeps;
 
   const app: Express = express();
+
+  app.use(signedInAs());
   app.use(express.json());
   app.use('/api/v1/operator/conductors', createConductorRouter(deps));
   const server: Server = await new Promise((resolve) => {

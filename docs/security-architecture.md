@@ -1131,7 +1131,9 @@ executors, tool invoke gate, plugin context, MCP manager);
 the bundled agent runtime receives it as the bundled-only
 `kernelBuiltMark` service. A holder without the mark is refused with
 `NotKernelBuiltError` (`holder_not_kernel_built`) and a folded
-`[security-audit]` line. The CLI tool call binding remembers the agent turn
+`[security-audit]` line. The mark and the slots are kept and read with the
+functions their modules took when they loaded (`fixedBuiltins.ts`, #2745).
+The CLI tool call binding remembers the agent turn
 it was opened in and is read only while the kernel's turn record agrees.
 The call-audience and upload-ingest slots held by kernel modules (conductor,
 consultation, public MCP, routines, trigger tools and executors) are not yet
@@ -1171,8 +1173,11 @@ log lines.
 The session gates and the Teams SSO gate state what they verified in a module-private record per
 request (`src/auth/requestIdentity.ts`; the writer is a boot handle). Kernel code reads
 `sessionOf(req)` and `teamsSsoUserOf(req)`, never a field or a header of the request, and has no
-fallback. Reading a record that a later check withdrew is an error; only the audit trail still
-reads it, to name the actor. An
+fallback: no route puts a substitute name there, and a route that needs the name of the signed-in
+person takes it from the helpers in `src/auth/signedInUser.ts` before its first change, which
+answer 401 without one. The records are kept and read with the functions their modules took when
+they loaded (#2745). Reading a record that a later check withdrew is an error; only the audit trail
+still reads it, to name the actor. An
 API key principal is read with `apiKeyPrincipalOf(req, apiKeys)` and counts only for the store that
 verified it.
 
@@ -1181,7 +1186,8 @@ verified it.
   is marked `selfAuthenticated` and checks its caller itself.
 - A `session` or `teams-sso` plugin route answers 401 without the record of its caller. Scope check,
   body parser and the plugin's router run from inside that check. A router with its own session
-  check (API key administration, public MCP bindings) is built the same way.
+  check (API key administration, public MCP bindings) is built the same way, and so is the directory
+  connect router.
 - Plugins read `req.session` and `req.teamsSsoUser`, read-only views of the records.
 
 A control under ADR-0411, not isolation.
@@ -6423,7 +6429,8 @@ Confirmed empirically against a deployment under our control: uncredentialed
    at `/api/dev/memory` too. Before #1350 it sat on `/api/dev/graph` only, and
    the memory browser answered any address while the boot log said
    "loopback-only". `auth: 'public'`/`'custom'` plugin routes are dispatched
-   earlier and are not covered; none lives under `/api/dev`. The guard reads
+   earlier and are not covered; none lives under `/api/dev`. A check that cannot
+   finish ends the request with an error. The guard reads
    `req.socket.remoteAddress`, never `X-Forwarded-For` — wherever
    `TRUSTED_PROXY_ADDRESSES` names a hop (§10o), a guard on `req.ip` would be
    defeated by a header. Leave it off in

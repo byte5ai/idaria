@@ -30,6 +30,7 @@ import {
 } from '../src/platform/modelWorkKinds.js';
 import { rawModelServiceAccess } from '../src/platform/pluginServiceGrants.js';
 import { resetModelGatewayForTests, setModelGatewayMode } from './_helpers/modelGatewayHandles.js';
+import { signedInAs } from './_helpers/requestIdentity.js';
 
 afterEach(() => resetModelGatewayForTests());
 
@@ -208,7 +209,7 @@ describe('raw model services', () => {
 describe('operator jobs — the route middleware', () => {
   async function serve(runs: ReturnType<typeof createModelWorkRuns>, handler: express.RequestHandler): Promise<{ url: string; close: () => Promise<void> }> {
     const app = express();
-    app.post('/job', runs.middleware(job(5)), handler);
+    app.post('/job', signedInAs(), runs.middleware(job(5)), handler);
     const server = await new Promise<Server>((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
