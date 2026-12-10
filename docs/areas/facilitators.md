@@ -265,3 +265,9 @@ instance. Known deviation: see DRIFT.md D-14.
 (`conversationMessages`, `agentTurn`, execution authorization, scoped grants), versioned in
 `@idaria/plugin-api`; no Teams test tenant.
 *Source: ADR 0022.*
+
+## Facilitations and workflows
+
+<a id="fac-27"></a>**FAC-27** — Facilitations do not run as ephemeral Conductor workflows; they are facilitator-plugin
+processes under execution scopes (the Conductor's patterns hold only `discussion.json`).
+*Source: ADR 0129; ADR 0022.*

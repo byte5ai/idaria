@@ -184,3 +184,12 @@ move off the bridge: `idaria-integration-odoo`, `@idaria/knowledge-graph-*`, `@i
 facade alone. Accepted: while the bridge exists, a channel or bundled plugin can open turn scopes and
 `current()` hands out the live scope.
 *Source: ADR 0427 rule 7; ADR 0446 rule 4.*
+
+## Workflow action results
+
+<a id="plg-123"></a>**PLG-123** — The workflow action result types are the kernel's, in `@idaria/plugin-api`
+(`WorkflowActionResult`, `WorkflowResultItem`, `WorkflowResultMessage`, `WORKFLOW_ITEM_STATUSES`,
+`WORKFLOW_ACTION_RESULT_KIND`); the rules are [CON-18](conductor-results.md#con-18). A plugin states `person.email` wherever
+it knows it, and its own store is the source of `history` and of repeat-safety. The label locale map is plugin-api
+1.132.0, additive; a plugin raises its compat to 1.132.0 when it sends a map.
+*Source: ADR 0417; ADR 0434.*

@@ -161,3 +161,9 @@ data, and empty fields are filled without confirmation (except on the default ag
 store the model does not see every offer, and an instance with thousands of agents cannot plan
 (413).
 *Source: ADR 0385; ADR 0400.*
+
+## Routine routes
+
+<a id="agt-148"></a>**AGT-148** — `/routines/:id` and `/routines/:id/…/:runId` answer a malformed id with `404
+routines.not_found` / `404 routines.run_not_found` (`requireUuidParam`) before any store call.
+*Source: ADR 0038.*

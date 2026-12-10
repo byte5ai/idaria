@@ -213,3 +213,10 @@ answers 409 while columns still hold embeddings. Accepted: no per-agent or per-t
 switch re-earns the whole corpus, full-text only until the backfill is done; the preview table can go stale;
 an adapter publishing no metadata cannot be checked by the gate.
 *Source: ADR 0080.*
+
+## Tool-less CLI turns
+
+<a id="mod-30"></a>**MOD-30** — `claude-cli` under `toolsOff` binds no memory tool, starts no loopback MCP server, writes an
+mcp-config without servers and pre-approves nothing, keeps `buildCliToolGateArgv` otherwise unchanged, and its init check
+expects zero idaria tools.
+*Source: ADR 0043.*

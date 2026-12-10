@@ -155,3 +155,14 @@ Shield the cache stores nothing. Accepted: one quick model check per message on 
 confidently wrong route yields a correct table for the wrong question, unverified; thresholds are code
 constants.
 *Source: ADR 0074; ADR 0265; ADR 0414.*
+
+## Tool-less turns
+
+<a id="trn-38"></a>**TRN-38** — `ChatTurnInput.toolsOff?: boolean` gives a turn no tool definitions plus the static
+`TOOLS_OFF_DIRECTIVE` in the per-turn hint (the stable system prompt still describes the tools); everything else is the real
+turn (prompt, model, persona, privacy shield, verifier, verdict rows and receipts); absent or `false` changes nothing. It is
+set only by trusted in-process callers (today the Conductor's draft preview), never from channel input. In such a turn both
+tool loops send `tools: []`, force no consult obligation, skip the file-build retry and the card-router pass and fire no
+`onBeforeTurn`; a tool call the model emits anyway is refused before dispatch (`ToolsOffViolationError`) and fails the turn.
+A native tool result's `structured` part is never sent to a model; the model sees `output` (and the limit note) only.
+*Source: ADR 0043; ADR 0417.*

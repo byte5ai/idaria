@@ -126,7 +126,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | privacy | [x] 19,535 in 9 parts (V1–V5) | [ ] | |
 | auth | [x] 22,182 in 9 parts (A1–A6) | [ ] | |
 | memory | [x] 7,540 in 6 parts (M1–M6) | [ ] | |
-| conductor | [ ] | [ ] | |
+| conductor | [x] 8,270 in 6 parts (C1–C6) | [ ] | |
 | channels | [ ] | [ ] | |
 | mcp | [ ] | [ ] | |
 | builtin-tools | [ ] | [ ] | |
@@ -148,7 +148,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - For `MERGE` rows `target` reads `<survivor> | <rule ids>`.
 - `node docs/adr-migration/checkspecs.mjs` checks budgets, rule-id uniqueness and prefixes, anchors and relative links of every spec; run it before each spec commit.
 - From turn-pipeline on, one extraction batch per area also collects the `<area>:` items of earlier `Deferred:` lines (heading "Deferred to <area> from earlier areas" in the extract), so the loss check runs per area.
-- Next free rule ids: DOC-23, AGT-148, FAC-27, PLG-123, BLD-30, TRN-38, MOD-30, AUT-55, PRV-37, MEM-40, CON-34. Conductor parts written: conductor (CON-1..9), conductor-runs (10..16), conductor-results (17..21), conductor-workflows (22..29), conductor-labels (30..33) from C1–C5; C6 (deferred collection) running, then mark conductor done. Note: auth (AUT) was written before privacy (PRV), against the plan's order; the two areas are independent and both are done.
+- Next free rule ids: DOC-23, AGT-149, FAC-28, PLG-124, BLD-31, TRN-39, MOD-31, AUT-55, PRV-37, MEM-40, CON-39. Next: channels.
 
 ## Open questions
 
@@ -190,3 +190,4 @@ The agent updates this file before every commit. On a restart it reads this file
 - 2026-12-10 (same session, later): builder, turn-pipeline (3 parts) and models (2 parts) specs written; drift up to D-65. Privacy (V1–V5) and auth (A1–A6) extractions launched; when they land, write `privacy*.md` and `auth*.md` with `Tested by:` lines.
 - 2026-12-10: auth done (AUT-1..54 in 9 parts, D-66..D-81) and privacy done (PRV-1..36 in 9 parts, D-82..D-95); every rule carries Tested by lines. Next: memory.
 - 2026-12-10: memory done (MEM-1..39 in 6 parts, D-96..D-106). Conductor extracts C1–C5 done.
+- 2026-12-10: conductor done (CON-1..38 in 6 parts, D-107..D-123); C6 placed TRN-38, MOD-30, BLD-30, AGT-148, PLG-123, FAC-27 in finished areas.

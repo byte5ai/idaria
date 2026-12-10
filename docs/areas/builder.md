@@ -213,3 +213,12 @@ image bakes `NODE_ENV=production`, compose sets `development`; the boot log says
 by the owner: a reverse proxy on the same host makes every request loopback (keep `DEV_ENDPOINTS_ENABLED`
 off there); the rule follows `NODE_ENV`, which a deployment can override.
 *Source: ADR 0260.*
+
+## The workflow builder
+
+<a id="bld-30"></a>**BLD-30** — The workflow builder agent only proposes templates: at most three visible templates
+(`MAX_TEMPLATE_PROPOSALS`), prefills checked server-side (declared slot keys only; ref values must resolve against the
+live known refs; text values plain strings; a stripped guess renders as an empty field); nothing is instantiated from chat.
+It leaves person slots unfilled: a named person goes into `people` as written for a directory lookup and the operator
+picks.
+*Source: ADR 0132; ADR 0252.*
