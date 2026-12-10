@@ -37,7 +37,9 @@ never re-rooted); `timeoutSeconds` is clamped down to `maxRunSeconds`.
 
 <a id="bld-3"></a>**BLD-3** — `execute` is registered only with `sandbox_execute_enabled === true` on the
 orchestrator plugin (default off). Before touching a sandbox it applies `defaultCommandPolicy()` (recursive
-`rm`, force-push, destructive SQL, fork bombs, pipe-to-shell) besides the dispatch-time guard; an
+`rm`, force-push, destructive SQL, fork bombs, pipe-to-shell). The dispatch-time `guardToolCommands` reads
+`TurnContextValue.commandPolicy`, which no kernel code sets, so only this floor applies. Known deviation:
+see DRIFT.md D-52. an
 unresolvable policy, a `require_approval` decision and a command that cannot be fully normalised are
 refusals (there is no approval flow). `execute` declares no `writeCapabilities`; its effects are untyped and
 not deduplicated on replay. Stub tests assert the exact `docker` argv; real-container tests behind
