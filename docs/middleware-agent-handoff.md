@@ -13769,8 +13769,16 @@ geändert hat, steht unten in „S3b: Contract-Schritt“.
 - Gate: `admitModelCall(operation)` (`@idaria/llm-provider-api`) in jedem
   Adapter, Host-Hälfte `packages/harness-usage-telemetry/src/modelCallMeter.ts`
   (`runInExecutionContext`, `meterModelCalls({ context, limit })`,
-  `runGeneratorInExecutionContext`, `setAmbientExecutionContext`,
-  `setModelCallHalts`). Kontexte: `agent_turn` (Turn-Scope der Runtime plus
+  `runGeneratorInExecutionContext`). Der Zustand (Modus, Kill Switches,
+  Ambient-Kontext) ist modulprivat; seine Setter sind einmalige Boot-Handles
+  mit je einem Halter (ADR 0450): `installModelGatewayMode` (`src/index.ts`),
+  `installModelCallHalts` (`src/execution/modelCallHalts.ts`, dessen
+  Spiegel-Fabrik `src/index.ts` einmalig über `installModelCallHaltMirror` nimmt),
+  `installAmbientExecutionContext` (`plugin.ts` des Orchestrators, auf
+  Modulebene, weil `activate()` mehrfach läuft). `claimModelCallGate()` belegt
+  beim Laden von `src/index.ts` den prozessweiten Gate-Slot; ist er fremd
+  belegt, startet der Kernel nicht. Tests nehmen die Handles über
+  `test/_helpers/modelGatewayHandles.ts`. Kontexte: `agent_turn` (Turn-Scope der Runtime plus
   `withAgentTurnExecution` als äußerste Hülle jedes Chat-Agenten),
   `execution_scope` (`agentTurn@2`), `inbound_processing`
   (`inboundTranscription` für Kanal-Plugins, nur `transcribe`),

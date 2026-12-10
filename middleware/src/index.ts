@@ -585,7 +585,7 @@ import { createOperatorAgentArchetypeSettingsRouter } from './routes/operatorAge
 import { createAgentArchetypeSettingsStore } from './platform/agentArchetypeSettingsStore.js';
 import { createOperatorExecutionRouter } from './routes/operatorExecution.js';
 import { createOperatorTurnsRouter } from './routes/operatorTurns.js';
-import { createModelCallHaltMirror } from './execution/modelCallHalts.js';
+import { installModelCallHaltMirror } from './execution/modelCallHalts.js';
 import { createModelWorkRuns } from './platform/modelWorkRuns.js';
 import { createModelWorkRouter } from './routes/modelWork.js';
 import { createOperatorTriggersRouter } from './routes/operatorTriggers.js';
@@ -609,9 +609,10 @@ import {
   PLUGIN_BUILDER_AUTOFIX,
   PLUGIN_BUILDER_PREVIEW,
 } from './platform/modelWorkKinds.js';
-import { onUncoveredModelCall, setModelGatewayMode } from '@idaria/usage-telemetry';
+import { onUncoveredModelCall } from '@idaria/usage-telemetry';
 import { decideCliProfile } from '@idaria/orchestrator';
 import {
+  claimModelCallGate,
   closeKernelSlots,
   installArchetypeRegistry,
   installCliProfile,
@@ -619,6 +620,7 @@ import {
   installDatasetVaultKeyFallback,
   installEngineTurns,
   installKernelBuiltMark,
+  installModelGatewayMode,
   installPendingMcpInputStore,
   installRouterLookups,
   installSharedMcpInputReplayer,
@@ -953,6 +955,12 @@ const setAccessScopeAnswers = installAccessScopeAnswers();
 const pluginEgressGuard = installPluginEgressGuard();
 // ADR 0447 rule 8 — the MCP manager's slot of the pending MCP input store.
 const pendingMcpInputStore = installPendingMcpInputStore('mcpManager');
+// ADR 0450 — the model gateway: the gate slot holds the kernel's check from here
+// on (a slot somebody else filled fails the boot), and the one setter of the mode.
+claimModelCallGate();
+const setModelGatewayMode = installModelGatewayMode();
+// The factory of the kill-switch mirror, which writes the gateway's halts.
+const createModelCallHaltMirror = installModelCallHaltMirror();
 
 const WEB_UI_LOCALES = ['en', 'de'] as const;
 /** How often the model gateway re-reads the kill switches (spec 2042 §5.10). */
