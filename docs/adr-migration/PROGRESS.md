@@ -125,7 +125,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | models | [x] | [x] | 4,351 in 2 parts |
 | privacy | [x] 19,535 in 9 parts (V1–V5) | [x] | |
 | auth | [x] 22,182 in 9 parts (A1–A6) | [x] | |
-| memory | [x] 7,540 in 6 parts (M1–M6) | [ ] | |
+| memory | [x] 7,540 in 6 parts (M1–M6) | [x] | |
 | conductor | [x] 8,270 in 6 parts (C1–C6) | [ ] | |
 | channels | [x] 5,360 in 4 parts (H1–H5) | [ ] | |
 | mcp | [x] 7,840 in 6 parts (X1–X5) | [ ] | |
