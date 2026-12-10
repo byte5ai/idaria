@@ -1764,8 +1764,8 @@ bedienter Pfad müssen passen) und Registrierungen der geschlossenen Übergangsl
 an die eigene Plugin-ID; eine fremde `channelId` wird abgelehnt. Die Liste
 schrumpft nur; `test/channels/channelRouteSession.test.ts` hält sie fest. Neue
 Kanal-Routen gehören auf `ctx.routes` (ohne Session nur mit `public_paths` und
-Freigabe); `registerRoute`/`registerRouter` sind im channel-sdk als veraltet markiert
-und entfallen mit dessen nächstem Major. Tests ohne Auth-Bezug nehmen
+Freigabe); `registerRoute`/`registerRouter` werden mit channel-sdk 0.4.1 als veraltet
+markiert und entfallen mit dessen nächstem Major. Tests ohne Auth-Bezug nehmen
 `test/_helpers/channelRouteRegistry.ts`.
 
 ### Channel → Orchestrator-Dispatch (per-Channel, idaria UI)
@@ -8809,7 +8809,8 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   ui-channel `/idaria-ui/info` (Release nach 0.7.0) über `ctx.routes` mit `public_paths` und
   Freigabe bedienen, danach den Eintrag samt Test streichen. Teams `/api`, Telegram-Admin-UI und das
   gebündelte `@idaria/channel-api` ebenfalls umziehen. Mit dem nächsten Major von
-  `@idaria/channel-sdk` entfallen `registerRoute`/`registerRouter` und die Liste.
+  `@idaria/channel-sdk` entfallen `registerRoute`/`registerRouter` und die Liste. Die
+  `@deprecated`-Kommentare an beiden Methoden kommen mit dem 0.4.1-Bump (#2747), nicht mit #2761.
 
 - **`turnContext@1`-Brücke abbauen (ADR 0427, #2578) — Fassade steht, Leser offen:** Plugins
   lesen `turnId()`, `isUnattended()` und `toolCall()` aus der Fassade

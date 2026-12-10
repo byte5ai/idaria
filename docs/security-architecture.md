@@ -1214,8 +1214,8 @@ only, and no channel registers or rebinds a mount under another channel's id. Th
 deactivated channel names no channel.
 
 Everything else a channel serves without a session goes through `ctx.routes` with a declared prefix
-and an operator grant (ADR-0052). `registerRoute`/`registerRouter` are deprecated in
-`@idaria/channel-sdk` and leave, with the transition list, in its next major. Kernels older than
+and an operator grant (ADR-0052). `registerRoute`/`registerRouter` leave, with the transition list,
+in the next major of `@idaria/channel-sdk` (marked `@deprecated` from 0.4.1). Kernels older than
 ADR-0452 apply no check of their own. A control under ADR-0411, not isolation.
 
 ### Plugin-facing services bind to the caller (ADR-0446)
