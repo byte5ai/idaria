@@ -1744,6 +1744,25 @@ Kontrakt-Erweiterung Verifier-Gate). Agenten auf dem Abo-CLI-Runtime und
 Routinen laufen ohne diesen Wrapper; Trigger-Turns (Agent-Builder-Schedules,
 Hooks, Wakeups) rufen `bundle.agent.chat()` und laufen mit ihm.
 
+### Kanal-Routen nur mit Session (ADR 0452)
+
+Routen und Router aus `core.registerRoute`/`core.registerRouter`
+(`src/channels/routeRegistry.ts`) laufen nur mit dem Kernel-Eintrag einer
+geprüften Session (ADR 0449). Jeder Mount setzt das Session-Gate ohne
+Public-Path-Abkürzung (`createSessionGate`, in `index.ts` als
+`sessionGate: () => kernelRequireAuthRef.current` übergeben) selbst davor und ruft
+den Handler aus der Prüfung heraus auf, innerhalb und außerhalb von `/api`.
+Reihenfolge: aktiv (503) → Aufrufer gelöscht (ADR 0424) → Session oder gelisteter
+Pfad → Handler. Ohne Session gehen nur Anfragen auf der festen Kernel-Liste
+(`auth/publicPaths.ts`: Bot-Framework-Webhook, Public-API-Chat) und Registrierungen
+der geschlossenen Übergangsliste `src/channels/channelRouteTransition.ts`
+(`router /attachments`, `route /idaria-ui/info`, jeweils GET/HEAD). Die Liste
+schrumpft nur; `test/channels/channelRouteSession.test.ts` hält sie fest. Neue
+Kanal-Routen gehören auf `ctx.routes` (ohne Session nur mit `public_paths` und
+Freigabe); `registerRoute`/`registerRouter` sind im channel-sdk als veraltet markiert
+und entfallen mit dessen nächstem Major. Tests ohne Auth-Bezug nehmen
+`test/_helpers/channelRouteRegistry.ts`.
+
 ### Channel → Orchestrator-Dispatch (per-Channel, idaria UI)
 
 Ein Channel-Turn erreicht den Orchestrator über den **`orchestratorDispatcher`**
@@ -3142,7 +3161,9 @@ Memory und Knowledge-Graph unverändert — **kein zweiter Masking-Pfad**.
   ein anonymer Request auf `/api/public/v1/admin/keys` bekommt `401
   {code:'auth.missing'}` von diesem Gate, bevor er überhaupt den
   Plugin-Router (der selbst keine eigene Auth hat, da `core.registerRouter`
-  nur active/inactive prüft) erreicht.
+  nur active/inactive prüft) erreicht. **Seit ADR 0452** setzt die
+  Kanal-Registry die Session-Prüfung selbst in jeden Mount (siehe unten,
+  „Kanal-Routen nur mit Session“).
 
   Diese Absicherung ist real, aber implizit — sie hängt an der Mount-
   Reihenfolge und daran, dass der Pfad nie in `publicPaths.ts` landet.

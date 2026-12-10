@@ -9686,7 +9686,13 @@ async function main(): Promise<void> {
   // Channel runtime (Slice 2.2 scaffold — strict agnostic, no channel
   // plugin implementations registered yet; Teams & Telegram land in 2.3/2.4)
   // ────────────────────────────────────────────────────────────────────────
-  const routeRegistry = new ExpressRouteRegistry(app);
+  // ADR 0452 — every channel route runs only with a verified session unless
+  // its path is on the kernel's public path list or the closed transition list.
+  // The same session check as the plugin route registry's (no public-path
+  // short-circuit), built above.
+  const routeRegistry = new ExpressRouteRegistry(app, {
+    sessionGate: () => kernelRequireAuthRef.current,
+  });
 
   // Real TurnDispatcher: drive a ChatAgent (published as a ChatAgentBundle)
   // and stream its events straight back to the channel adapter. The orchestrator

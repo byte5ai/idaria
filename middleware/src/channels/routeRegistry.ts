@@ -9,6 +9,13 @@ import type {
 
 import type { HttpMethod } from '@idaria/channel-sdk';
 import { clearStatedCaller } from '../accessScopes/routeAccess.js';
+import { publicPaths } from '../auth/publicPaths.js';
+import { sessionOf } from '../auth/requestIdentity.js';
+import {
+  transitionEntryFor,
+  type ChannelRouteKind,
+  type ChannelRouteTransitionEntry,
+} from './channelRouteTransition.js';
 
 /**
  * Per-channel Express route mount. Express itself has no clean way to
@@ -21,19 +28,56 @@ import { clearStatedCaller } from '../accessScopes/routeAccess.js';
  *
  * When a future slice adds dynamic load/unload we can swap this out for a
  * mutable `app.use` router-swap variant.
+ *
+ * ADR 0452 — a channel route runs only with a verified session. The kernel
+ * composes the check into every mount; the plugin's handler is called from
+ * inside it, never as a step after it (ADR 0449 rule 5). Without a session a
+ * request reaches the handler only on a path of the kernel's public path list
+ * (the route authenticates itself, ADR 0105) or through a registration on the
+ * closed transition list (`channelRouteTransition.ts`). Order per mount:
+ * active flag (503) → caller cleared (ADR 0424) → session check or listed
+ * path → handler.
  */
+
+/** The kernel's session check without a public-path short-circuit
+ *  (`createSessionGate`). Resolved at registration, like the plugin route
+ *  registry's `sessionAuth`. */
+export type ChannelSessionGateResolver = () => RequestHandler | undefined;
+
+export interface ExpressRouteRegistryOptions {
+  /** Required: a registry without a session check would serve every channel
+   *  route to anyone. */
+  readonly sessionGate: ChannelSessionGateResolver;
+}
 
 interface RouteMount {
   method: HttpMethod;
   path: string;
   channelId: string;
   handler: RequestHandler;
+  readonly transition: ChannelRouteTransitionEntry | undefined;
+  readonly sessionGate: RequestHandler;
 }
 
 interface RouterMount {
   prefix: string;
   channelId: string;
   router: Router;
+  readonly transition: ChannelRouteTransitionEntry | undefined;
+  readonly sessionGate: RequestHandler;
+}
+
+type ChannelMount = RouteMount | RouterMount;
+
+/** A path of the kernel's closed public path list; `requireAuth` matches the same URL. */
+function onKernelPublicPath(req: Request): boolean {
+  const url = req.originalUrl;
+  return publicPaths().some((pattern) => pattern.test(url));
+}
+
+function servedWithoutSession(mount: ChannelMount, req: Request): boolean {
+  if (mount.transition?.methods.includes(req.method) === true) return true;
+  return onKernelPublicPath(req);
 }
 
 export class ExpressRouteRegistry {
@@ -45,9 +89,64 @@ export class ExpressRouteRegistry {
 
   /** ADR 0447 rule 5 (#2744) — the kernel's app, never readable from outside. */
   readonly #app: Express;
+  readonly #sessionGate: ChannelSessionGateResolver;
 
-  constructor(app: Express) {
+  constructor(app: Express, options: ExpressRouteRegistryOptions) {
     this.#app = app;
+    this.#sessionGate = options.sessionGate;
+  }
+
+  /** ADR 0452 — the session check every mount composes; fails closed when the
+   *  kernel has not built it yet. */
+  private resolveSessionGate(kind: ChannelRouteKind, path: string, channelId: string): RequestHandler {
+    const gate = this.#sessionGate();
+    if (!gate) {
+      throw new Error(
+        `ExpressRouteRegistry: channel '${channelId}' registered ${kind} '${path}' before the kernel's session check exists`,
+      );
+    }
+    return gate;
+  }
+
+  /**
+   * ADR 0452 — runs `serve` for a request with a verified session, or on a
+   * listed path. `serve` is called from inside the check, so a refusal leaves
+   * nothing behind it to continue with (ADR 0449 rule 5).
+   */
+  private dispatch(
+    mount: ChannelMount,
+    req: Request,
+    res: Response,
+    next: NextFunction,
+    serve: () => void,
+  ): void {
+    if (!this.activeByChannel.get(mount.channelId)) {
+      this.sendChannelInactive(res, mount.channelId);
+      return;
+    }
+    // ADR 0424 §7 — a channel route states no caller.
+    if (!clearStatedCaller(req)) {
+      next(new Error(`[access-scopes] req.idariaCaller could not be cleared on ${mount.channelId}`));
+      return;
+    }
+    if (servedWithoutSession(mount, req)) {
+      serve();
+      return;
+    }
+    const verified = (refusal?: unknown): void => {
+      if (refusal !== undefined) {
+        next(refusal);
+        return;
+      }
+      if (sessionOf(req) === undefined) {
+        res.status(401).json({ code: 'auth.missing', message: 'no session' });
+        return;
+      }
+      serve();
+    };
+    void Promise.resolve(mount.sessionGate(req, res, verified)).catch((err: unknown) => {
+      next(err);
+    });
   }
 
   register(
@@ -76,33 +175,33 @@ export class ExpressRouteRegistry {
       return;
     }
 
-    const mount: RouteMount = { method, path, channelId, handler };
+    const mount: RouteMount = {
+      method,
+      path,
+      channelId,
+      handler,
+      transition: transitionEntryFor('route', path),
+      sessionGate: this.resolveSessionGate('route', path, channelId),
+    };
     const wrapper: RequestHandler = (
       req: Request,
       res: Response,
       next: NextFunction,
     ) => {
-      if (!this.activeByChannel.get(mount.channelId)) {
-        this.sendChannelInactive(res, mount.channelId);
-        return;
-      }
-      // ADR 0424 §7 — a channel route states no caller.
-      if (!clearStatedCaller(req)) {
-        next(new Error(`[access-scopes] req.idariaCaller could not be cleared on ${mount.channelId}`));
-        return;
-      }
-      void Promise.resolve(mount.handler(req, res, next)).catch((err: unknown) => {
-        const message = err instanceof Error ? err.message : String(err);
-        console.error(
-          `[channel:${mount.channelId}] unhandled route error on ${method} ${path}:`,
-          message,
-        );
-        if (!res.headersSent) {
-          res.status(500).json({
-            code: 'channel.handler_failed',
+      this.dispatch(mount, req, res, next, () => {
+        void Promise.resolve(mount.handler(req, res, next)).catch((err: unknown) => {
+          const message = err instanceof Error ? err.message : String(err);
+          console.error(
+            `[channel:${mount.channelId}] unhandled route error on ${method} ${path}:`,
             message,
-          });
-        }
+          );
+          if (!res.headersSent) {
+            res.status(500).json({
+              code: 'channel.handler_failed',
+              message,
+            });
+          }
+        });
       });
     };
 
@@ -133,7 +232,8 @@ export class ExpressRouteRegistry {
 
   /**
    * Register a full Router under a prefix. Same active-flag gate — requests
-   * under the prefix return 503 while the channel is inactive. Re-registration
+   * under the prefix return 503 while the channel is inactive — and the same
+   * session rule (ADR 0452) for every request under it. Re-registration
    * by the same channel rebinds the router in place, mirroring {@link register}.
    */
   registerRouter(channelId: string, prefix: string, router: Router): void {
@@ -150,20 +250,19 @@ export class ExpressRouteRegistry {
       return;
     }
 
-    const mount: RouterMount = { prefix, channelId, router };
+    const mount: RouterMount = {
+      prefix,
+      channelId,
+      router,
+      transition: transitionEntryFor('router', prefix),
+      sessionGate: this.resolveSessionGate('router', prefix, channelId),
+    };
     this.#app.use(
       prefix,
       (req: Request, res: Response, next: NextFunction) => {
-        if (!this.activeByChannel.get(mount.channelId)) {
-          this.sendChannelInactive(res, mount.channelId);
-          return;
-        }
-        // ADR 0424 §7 — a channel route states no caller.
-        if (!clearStatedCaller(req)) {
-          next(new Error(`[access-scopes] req.idariaCaller could not be cleared on ${mount.channelId}`));
-          return;
-        }
-        mount.router(req, res, next);
+        this.dispatch(mount, req, res, next, () => {
+          mount.router(req, res, next);
+        });
       },
     );
     this.routerMounts.set(prefix, mount);

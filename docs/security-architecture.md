@@ -1175,6 +1175,29 @@ verified it.
 
 A control under ADR-0411, not isolation.
 
+### A channel route runs only with a session (ADR-0452)
+
+Routes and routers a channel registers through `core.registerRoute` and `core.registerRouter`
+(`src/channels/routeRegistry.ts`) run only for a request with the kernel's record of a verified
+session. Every mount composes the kernel's session gate without the public-path short-circuit
+(`createSessionGate`, the same as for `session` plugin routes) and calls the channel's handler from
+inside it, inside and outside `/api`. A registry without that gate refuses to register. Order per
+mount: active flag (503), caller cleared (ADR-0424), session check or listed path, handler.
+
+Without a session a request reaches a channel route only
+
+- on a path of the kernel's closed public path list (`src/auth/publicPaths.ts`, matched as
+  `requireAuth` matches it); the route authenticates itself (ADR-0105), or
+- through a registration on the closed transition list (`src/channels/channelRouteTransition.ts`):
+  two read-only registrations outside `/api` that published plugins made before the rule. An entry
+  matches the kind of call, the exact path or prefix and the methods, never a request URL. The list
+  only shrinks; `test/channels/channelRouteSession.test.ts` pins it.
+
+Everything else a channel serves without a session goes through `ctx.routes` with a declared prefix
+and an operator grant (ADR-0052). `registerRoute`/`registerRouter` are deprecated in
+`@idaria/channel-sdk` and leave, with the transition list, in its next major. Kernels older than
+ADR-0452 apply no check of their own. A control under ADR-0411, not isolation.
+
 ### Plugin-facing services bind to the caller (ADR-0446)
 
 A kernel service a plugin outside the image resolves is a facade minted per

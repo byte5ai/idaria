@@ -4,7 +4,8 @@ import { after, before, describe, it } from 'node:test';
 
 import express, { type Express } from 'express';
 
-import { ExpressRouteRegistry } from '../src/channels/routeRegistry.js';
+import type { ExpressRouteRegistry } from '../src/channels/routeRegistry.js';
+import { newTestChannelRouteRegistry } from './_helpers/channelRouteRegistry.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 
 /** Regression coverage for #395: a plugin hot-reinstall must rebind the
@@ -21,7 +22,7 @@ describe('ExpressRouteRegistry · hot-reinstall handler rebind (#395)', () => {
   before(async () => {
     app = express();
     app.use(express.json());
-    registry = new ExpressRouteRegistry(app);
+    registry = newTestChannelRouteRegistry(app);
     server = await listenLoopback(app);
     const { port } = server.address() as AddressInfo;
     baseUrl = `http://127.0.0.1:${port}`;

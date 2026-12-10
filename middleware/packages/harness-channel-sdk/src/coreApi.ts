@@ -128,6 +128,17 @@ export interface CoreApi {
    * Register an HTTP route owned by a specific channel. The core will
    * un-mount it (return 503) when the channel is deactivated, without
    * restarting the Express app.
+   *
+   * Since ADR 0452 the kernel serves the route only to a request with a
+   * verified session, unless the request is on the kernel's public path list
+   * or the registration is on its closed transition list. Kernels older than
+   * that record apply no check of their own.
+   *
+   * @deprecated Since 0.4.1. Register through `ctx.routes.register` instead:
+   * a session by default, and a path without a session only through a
+   * declared `permissions.public_paths` prefix the operator granted
+   * (`auth: 'custom'`, `'public'` or `'teams-sso'`). Removed with the next
+   * major of `@idaria/channel-sdk`.
    */
   registerRoute(
     channelId: string,
@@ -140,7 +151,12 @@ export interface CoreApi {
    * Register a complete Express Router under a prefix. Useful for channels
    * that ship multiple endpoints (webhook, callback, file-proxy, …). Same
    * active-flag semantics: deactivating the channel makes all routes under
-   * this prefix return 503 until re-activated.
+   * this prefix return 503 until re-activated. Same session rule as
+   * {@link registerRoute} for every request under the prefix.
+   *
+   * @deprecated Since 0.4.1. Register through `ctx.routes.register` instead,
+   * as for {@link registerRoute}. Removed with the next major of
+   * `@idaria/channel-sdk`.
    */
   registerRouter(channelId: string, prefix: string, router: Router): void;
 

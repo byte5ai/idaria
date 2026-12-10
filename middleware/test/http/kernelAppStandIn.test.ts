@@ -10,9 +10,9 @@ import { Socket, type AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import express, { Router, type Express, type Request, type RequestHandler, type Response } from 'express';
 
-import { ExpressRouteRegistry } from '../../src/channels/routeRegistry.js';
 import { hideKernelApp } from '../../src/http/kernelAppStandIn.js';
 import { createAppServer } from '../../src/http/terminalHandler.js';
+import { newTestChannelRouteRegistry } from '../_helpers/channelRouteRegistry.js';
 import { newTestRouteRegistry } from '../_helpers/routeRegistry.js';
 
 /** An app as `src/index.ts` creates it: hidden before the first mount. */
@@ -82,7 +82,7 @@ describe('#2744 requests and responses do not hand out the kernel app', () => {
   it('plugin routes, their public dispatch, channel routes and kernel routes see the stand-in', async () => {
     const app = kernelApp();
     app.get('/api/kernel/look', look(app));
-    const channels = new ExpressRouteRegistry(app);
+    const channels = newTestChannelRouteRegistry(app);
     channels.register('acme-channel', 'GET', '/api/channel/look', look(app));
     channels.registerRouter('acme-channel', '/api/channel-admin', Router().get('/look', look(app)));
     const plugins = newTestRouteRegistry();
@@ -120,7 +120,7 @@ describe('#2744 requests and responses do not hand out the kernel app', () => {
 
   it('a channel handler gets no route object to register on, so a deactivated channel stays off', async () => {
     const app = kernelApp();
-    const channels = new ExpressRouteRegistry(app);
+    const channels = newTestChannelRouteRegistry(app);
     channels.register('acme-channel', 'GET', '/api/channel/hook', (req, res) => {
       const route = req.route as Record<string, unknown>;
       res.json({ path: route['path'], get: typeof route['get'], stack: typeof route['stack'], frozen: Object.isFrozen(route) });
@@ -139,7 +139,7 @@ describe('#2744 requests and responses do not hand out the kernel app', () => {
 
   it('a request handed on to another channel keeps its fixed route, and that channel can be deactivated', async () => {
     const app = kernelApp();
-    const channels = new ExpressRouteRegistry(app);
+    const channels = newTestChannelRouteRegistry(app);
     const assigned: unknown[] = [];
     const refused: boolean[] = [];
     channels.register('first-channel', 'GET', '/api/first/hook', (req, _res, next) => {
@@ -275,7 +275,7 @@ describe('#2744 requests and responses do not hand out the kernel app', () => {
     const app = kernelApp();
     const plugins = newTestRouteRegistry();
     plugins.mountAll(app);
-    for (const holder of [plugins, new ExpressRouteRegistry(app)]) {
+    for (const holder of [plugins, newTestChannelRouteRegistry(app)]) {
       for (const key of Reflect.ownKeys(holder)) {
         assert.notEqual(Reflect.get(holder, key), app, `${String(key)} holds the app`);
       }
