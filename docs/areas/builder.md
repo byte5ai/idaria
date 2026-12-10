@@ -1,0 +1,207 @@
+# Builder, sandbox and extension — rules
+
+<!-- Part 1 of the builder spec. Parts: builder.md (agent computer, published apps,
+self-extension, plugin UI, skills, issue reporting, dev endpoints), builder-plugin-builder.md
+(the Plugin Builder: drafts, builds, previews, publish). Rule ids are unique across the parts. -->
+
+**Code:** `middleware/packages/harness-sandbox`, `middleware/packages/harness-publish`,
+`…/harness-orchestrator/src/tools` (`executeTool.ts`, `publishTool.ts`, `publishAccess.ts`,
+`sandboxScopeKey.ts`), `middleware/src/routes/adminSandboxes.ts`, `middleware/src/plugins/selfExtension`,
+`middleware/src/routes/pluginUiStatic.ts`, `middleware/assets/plugin-ui`, `middleware/src/services/skill*.ts`,
+`middleware/src/routes/skillPromotion.ts`, `middleware/src/issues`, `middleware/src/plugins/builder` (issue
+reporting), `middleware/src/routes/graphRouterMounts.ts`
+**Decisions:** [ADR-0055](../adr/0055-agent-computer-is-a-docker-sandbox-per-scope.md) an agent's computer is a Docker
+container per scope, [ADR-0065](../adr/0065-plugin-self-extension-is-operator-gated-and-non-escalating.md) self-extension,
+[ADR-0066](../adr/0066-plugin-ui-runs-in-a-same-origin-frame-with-a-fixed-style-vocabulary.md) plugin UI as a same-origin static bundle
+
+## The agent's computer
+
+<a id="bld-1"></a>**BLD-1** — Agent-issued commands never run in the middleware process; they run only
+through the `Sandbox` contract (`run`, `read`, `write`, `list`, `teardown`; `provision({ scopeKey, profile })`
+idempotent per scope). Optional abilities (process sessions, backup, blob staging) are found only by type
+guards; the Docker backend offers none. The default profile is closed: `persistent: false`, `egress: false`
+(`docker run --network none`), `processSessions: false`, `maxRunSeconds: 60`, `maxOutputBytes` 1 MiB; a
+caller opts in to more. One container per scope, `idaria-sbx-<sha256(scopeKey)[0:24]>`, re-attached after a
+restart without a database; image `alpine:3.20`, work dir `/workspace`. The scope key is the turn's
+session scope; an unscoped turn gets `unscoped:<turnId>`; a turn without an id is refused.
+*Source: ADR 0055.*
+
+<a id="bld-2"></a>**BLD-2** — Every container gets memory 512 MiB (also the swap ceiling), 1 CPU and 256
+processes, per field from the orchestrator setup field (`sandbox_memory_mb`, `sandbox_cpus`,
+`sandbox_pids_limit`), else `IDARIA_SANDBOX_*`, else the default. There is no "unlimited": a value outside
+Docker's real range (memory 6–1,048,576 MiB, CPUs 0.01–1,024, pids 1–4,194,304) falls to the next source.
+An existing container gets the current limits by `docker update`, and `docker inspect` must show each in
+force or `provision()` throws and runs nothing. Paths are clamped (absolute paths, NUL and escapes refused,
+never re-rooted); `timeoutSeconds` is clamped down to `maxRunSeconds`.
+*Source: ADR 0055.*
+
+<a id="bld-3"></a>**BLD-3** — `execute` is registered only with `sandbox_execute_enabled === true` on the
+orchestrator plugin (default off). Before touching a sandbox it applies `defaultCommandPolicy()` (recursive
+`rm`, force-push, destructive SQL, fork bombs, pipe-to-shell) besides the dispatch-time guard; an
+unresolvable policy, a `require_approval` decision and a command that cannot be fully normalised are
+refusals (there is no approval flow). `execute` declares no `writeCapabilities`; its effects are untyped and
+not deduplicated on replay. Stub tests assert the exact `docker` argv; real-container tests behind
+`SANDBOX_DOCKER_TEST=1` prove blocked egress and limits.
+*Source: ADR 0055.*
+
+<a id="bld-4"></a>**BLD-4** — With a graph pool, one `PostgresSandboxRegistry` serves the Docker backends
+of `execute` and `publish`; `provision` drops a cached handle whose row is gone (a failed registry read
+keeps it). No sweep runs on a schedule: `POST /api/v1/admin/sandboxes/reap` (`idleMinutes` 5 minutes to 30
+days, optional dry run) removes idle non-persistent sandboxes; `POST /api/v1/admin/sandboxes/teardown {
+scopeKey }` removes one, persistent or not (`docker rm -f` only for a valid container name; an unknown
+container counts as removed; another failure keeps the row, `502 sandbox_admin.teardown_failed`). Both
+write `sandbox.reap` / `sandbox.teardown` audit rows with scope keys only. Without a pool the router
+answers 503.
+*Source: ADR 0361; ADR 0055.*
+
+<a id="bld-5"></a>**BLD-5** — Accepted by the maintainers: the middleware needs a `docker` CLI and daemon,
+which is host-level power; isolation is by kernel namespaces, not a VM; without an operator idle containers
+accumulate; a teardown racing a provision in another process can leave a stray row or container until the
+next provision or sweep; an operator can remove a persistent sandbox and its files.
+*Source: ADR 0055; ADR 0361.*
+
+## Published apps
+
+<a id="bld-6"></a>**BLD-6** — `publish` and `publish_rollback` are registered only with
+`sandbox_publish_enabled === true`, independent of `execute`; `appId` is `^[a-z0-9][a-z0-9-]*$`; the store
+is Postgres with a graph pool, else memory. `publish()` reads the tree through the sandbox only
+(traversal-clamped, at most 2,000 files and depth 32, else `PublishTreeTooLargeError`, never truncated),
+records a new version, deploys it, and only then moves the pointer; a failed deploy leaves the version row
+and the pointer. Versions are immutable (`PublishStore` has no update or delete), numbered atomically per
+`appId`, never deduplicated (`dirHash` is for audit). `rollbackTo` only flips the pointer to an existing
+version.
+*Source: ADR 0067.*
+
+<a id="bld-7"></a>**BLD-7** — One container per `(appId, version)`, named deterministically (deploying an
+existing version is a no-op), with one Docker volume per `appId` at `/data` (`DATA_DIR`) kept across
+versions, image `node:20-alpine` with a Node entrypoint, a host port on `127.0.0.1` assigned by Docker, and
+the sandbox resource ceilings. Apps have no public route: the kernel mounts no gateway. The owner is the
+scope that published version 1 and always passes; other scopes need `publish:write:<appId>` (redeploy,
+rollback) or `publish:read:<appId>` (use) in the grant store; a denial wins; an unresolved lookup or a scope
+that is no principal is a denial. Accepted: old version containers are never stopped; only a
+`personal:<userId>` scope can hold a grant (role grants resolve to nothing); without Postgres the version
+history is lost on restart while containers run.
+*Source: ADR 0067.*
+
+## Self-extension
+
+<a id="bld-8"></a>**BLD-8** — A plugin may propose to extend itself; a proposal carries no code: *spec* (1
+to 100 JSON patches against its own `AgentSpec`, Builder-made plugins) or *template* (id and params of an
+`ExtensionTemplate` the plugin exports in `selfExtend.templates`, with the sub-surface it `requires`).
+Before a person sees it, the escalation guard reduces the spec to its permission surface (`depends_on`,
+graph reads, writes and entity systems, sub-agent calls, models, `network.outbound`, `web_scanner`,
+`external_reads`, privacy class); the proposed surface must be a wildcard-aware subset of the current one,
+and unprovable coverage is widening. A widening is `denied_escalation` and never `pending`; a patch changing
+`/id` is `invalid_spec`; a template's `requires` must be covered by the installed manifest.
+*Source: ADR 0065.*
+
+<a id="bld-9"></a>**BLD-9** — Operator gate: `pending → approved → installed | install_failed`, or `denied`;
+narrowing patches on approval must stay within the proposed surface (`NarrowingWidensError`). Agents may
+only ask: the kernel tool `request_self_extension` (registered for every agent) submits template proposals
+as `pending`, at most 5 pending per plugin, and notifies; spec proposals come only through operator routes.
+Spec path: a new draft with the approved spec, then the Builder install; template path: an
+`ApprovedExtension` in `data/self-extensions.json`, replayed into the plugin's `selfExtend.apply(ctx)` on
+every activation with the same scoped `ctx` as `activate()`; the package stays read-only. Audit events
+`proposed`, `denied_escalation`, `invalid_spec`, `approved`, `narrowed`, `denied_by_operator`, `installed`,
+`install_failed`, append-only with a sequence. Accepted: proposals and the trail live in memory (only
+approved template extensions persist); the surface still names retired concepts and a new permission
+dimension not added to it is invisible to the guard; the guard proves the manifest, not the code.
+*Source: ADR 0065.*
+
+## Plugin UI
+
+<a id="bld-10"></a>**BLD-10** — A plugin UI bundle lives under `ui/` and is served at `GET /p/<pluginId>/ui/…`;
+the plugin links its host page with `ctx.uiRoutes.registerNav` (`href: /plugin-ui/<id>`). One static
+handler decides file safety: decoded paths with `..` or NUL refused, containment and realpath checked, no
+listing, an extension allow-list that sets `Content-Type`. No plugin stylesheet: `.css` is not allowed in a
+ZIP; a plugin links core's generated stylesheet (`/api/_harness/plugin-ui.css`, host path
+`/bot-api/_harness/plugin-ui.css`, alias `admin-ui.css`), generated by
+`middleware/scripts/build-plugin-ui-css.mjs` from `middleware/assets/plugin-ui/src/` into the committed
+`plugin-ui.css` (`npm run plugin-ui:css:check` fails on drift in CI). Only the listed utility classes exist;
+arbitrary Tailwind values in compiled `.js`/`.mjs` are rejected at ingest.
+*Source: ADR 0066; ADR 0364; ADR 0367.*
+
+<a id="bld-11"></a>**BLD-11** — The bundle's response carries CSP `default-src 'none'; script-src 'self';
+style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri
+'none'; frame-ancestors 'self'`; SVG is served inert (`default-src 'none'; style-src 'unsafe-inline';
+sandbox`). Every stylesheet rule reads custom properties; the roles contract is
+`middleware/assets/plugin-ui/host-theme-roles.json` (version 1: colour roles, `--font-sans`, `--font-mono`,
+`--radius-*`, `--shadow-*`, `--harness-admin-max-width`, `--harness-admin-padding`; removing or renaming a
+role raises the version), each with a core fallback (`pluginUiHostThemeRoles.test.ts`), so a host setting
+none renders the Lume fallback. Ingest rejects a `style` attribute, a `<style>` element or an `<h1>` in
+`ui/**/*.html` and `setAttribute('style', …)` in `ui/**/*.{js,mjs}` (`package.ui_markup`); a plugin UI
+renders no page title. `.harness-btn--primary` takes its text from `--accent-fg`.
+*Source: ADR 0066; ADR 0367.*
+
+<a id="bld-12"></a>**BLD-12** — Trust model: the same origin adds nothing a malicious plugin author lacks,
+because the server half runs in-process. Accepted: a browser-only compromise of a plugin UI inherits the
+operator's same-origin admin surface (no CSRF layer); with `allow-scripts` and `allow-same-origin` the frame
+can remove its own sandbox; the vocabulary is closed; a host themes colours, type, radii and shadows only;
+a plugin relying on inline styles is refused at its next upload. When plugin server code is actually
+sandboxed, serving bundles from a distinct origin becomes mandatory.
+*Source: ADR 0066; ADR 0367.*
+
+## Skills
+
+<a id="bld-13"></a>**BLD-13** — Skill import brings text only (SKILL.md body, frontmatter, resource files as
+data), as preview (`dryRun`) then confirm, converging on a content hash (`unchanged` for identical content);
+unrepresentable frontmatter lines are reported. The deterministic `skillGuard` (bilingual codes
+`instruction_override`, `system_prompt_reference`, `tool_coercion`, `data_exfiltration`, `hidden_content`,
+`credential_harvest`, `silent_permission_escalation`) only warns. Verdict: none → `no_signals`; one or two →
+`flagged`; three or more, or `data_exfiltration`, `credential_harvest`, `silent_permission_escalation` →
+`high_risk`. The model scan runs only on an explicit operator action (`POST …/skills/:id/verdict/llm-scan`)
+as an operator job, never from a GET; the worse of both counts; bodies over 20,000 characters are
+`too_large_to_scan`; order `no_signals` < `pending` < `scan_failed` < `too_large_to_scan` < `flagged` <
+`high_risk`; a failed scan stores `scan_failed:<code>` and logs provider text only on the server.
+Acknowledgement is per `(content_hash, verifier_version)` with who and when; a description that differs
+from the frontmatter is part of the hash. Accepted: nothing stops attaching a `high_risk` skill; the regex
+layer is easy to evade; a rolling deploy can hold two verifier versions.
+*Source: ADR 0061.*
+
+<a id="bld-14"></a>**BLD-14** — `skills.owner_scope` is a `personal`, `group` or `org` scope (`NULL` =
+legacy, unowned). Team or organisation ownership comes only by promoting a published skill that has an
+owner (`POST /api/v1/admin/skills/:skillId/promote`, mounted with a graph pool, any operator session,
+audited `skill.promote`; else `409 skill_promotion.not_eligible`, unknown `404 skill_promotion.not_found`).
+The manifest is signed: `canonicalSkillManifest` fixes `slug`, `name`, `ownerScope`, `status`, `contentHash`,
+`requiredCapabilities` (deduplicated, sorted by code point) as `key=value` lines (a change breaks the
+signing format, locked by a byte-exact test); HMAC-SHA256 with a vault key under `core:skills`, compared in
+constant time; promotion re-signs. `frontmatter.requiredCapabilities` is the one source of what a skill needs
+(malformed → `SkillManifestError`). An actor of kind `system` may not write skills (`403
+skill_promotion.automation_blocked`). The lifecycle transitions, personal owner assignment, name resolution
+and sharing exist in code without a caller. Accepted: any operator may promote; rotating the key invalidates
+every signature; `skills.slug` stays globally unique.
+*Source: ADR 0068.*
+
+## Issue reporting
+
+<a id="bld-15"></a>**BLD-15** — The operator flow under `/api/v1/issues` is session-gated with no public
+callback or client secret: GitHub device authorization with the public client id (`GITHUB_OAUTH_CLIENT_ID`
+overrides), scope `public_repo`; the `device_code` stays on the server, one flow per operator, polling at
+GitHub's interval. `POST /preview` lets the model rewrite the note into an English title and body; `POST
+/create` files it under the operator's account. A diagnostics excerpt never reaches the model; it is
+redacted in full, tail-cut to 8 KB and appended collapsed. The operator's note and the model's text get
+only mention, reference and HTML defanging. Known deviation: see DRIFT.md D-45.
+*Source: ADR 0069.*
+
+<a id="bld-16"></a>**BLD-16** — The Builder's `idaria_report_core_bug` drops what is the draft's own
+problem; only platform-pointing failures with a model classification `Platform` at confidence ≥ 0.7 reach a
+person. A fingerprint (normalised frame path plus error code) is looked up first (unauthenticated reads,
+ETag, 1-hour cache, back-off on 403). At most 3 submissions per operator per 24 hours. The sanitizer
+replaces credentials, e-mail addresses, IBANs, internal hosts and private addresses with
+`[REDACTED:<kind>]` and cuts at 64 KB; the operator approves exactly that text. Default path: a pre-filled
+`issues/new` URL the operator submits, confirmed afterwards by label and fingerprint marker; direct path
+only with `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_INSTALLATION_ID` and an upstream on the
+allow-list (`byte5ai/idaria`), after confirmation. `githubIssueCreator.ts` is the only write path (no token
+logged, no response echoed, no PAT). A filed issue becomes a tracked workaround so a paused draft resumes
+when it closes. Accepted: `public_repo` is wide and the token does not expire; the sanitizer reduces, not
+replaces, review; a fork falls back to browser submit; flows are in memory.
+*Source: ADR 0069.*
+
+## Dev endpoints
+
+<a id="bld-17"></a>**BLD-17** — `/api/dev` (graph browser and plugin dev routes such as the memory browser)
+is loopback-only when `DEV_ENDPOINTS_LOOPBACK_ONLY` (default `false`) or `NODE_ENV === 'production'`; the
+image bakes `NODE_ENV=production`, compose sets `development`; the boot log says `loopback-only`. Accepted
+by the owner: a reverse proxy on the same host makes every request loopback (keep `DEV_ENDPOINTS_ENABLED`
+off there); the rule follows `NODE_ENV`, which a deployment can override.
+*Source: ADR 0260.*

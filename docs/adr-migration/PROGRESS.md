@@ -120,7 +120,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | agent-model | [x] | [ ] | 14,767 in 6 parts (core 3,980; consultation 2,747; teams 2,363; rooms 2,006; workforce 1,800; access 1,871) |
 | facilitators | [x] | [ ] | 2,687 |
 | plugin-platform | [x] | [ ] | 17,383 in 9 parts |
-| builder | [ ] | [ ] | |
+| builder | [x] | [ ] | 3,845 in 2 parts |
 | turn-pipeline | [ ] | [ ] | |
 | models | [ ] | [ ] | |
 | privacy | [ ] | [ ] | |
@@ -147,7 +147,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - An area pass also reads `RULE` rows whose `target` is that area even when their `areas` column does not list it (found: 0060, 0063, 0159, 0264 → plugin-platform; 0175 → mcp).
 - For `MERGE` rows `target` reads `<survivor> | <rule ids>`.
 - `node docs/adr-migration/checkspecs.mjs` checks budgets, rule-id uniqueness and prefixes, anchors and relative links of every spec; run it before each spec commit.
-- Next free rule ids: DOC-23, AGT-148, FAC-27, PLG-120.
+- Next free rule ids: DOC-23, AGT-148, FAC-27, PLG-123, BLD-29.
 
 ## Open questions
 
@@ -156,6 +156,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - 0023 item 2 (generic `archetype.agent_settings` contract) is in the facilitators spec (FAC-5), the only archetype plugin today; the agent-model core part has no room left.
 - 0029 vs ADR 0405 (D-14): the spec states the CI as it runs (pinned published plugin-api); the record's checkout-and-build reading is drift.
 - 0166 vs code (D-21): the spec states the code (no archetype plugin gets the shared pool); ADR 0015's rewrite in phase 3 should say so.
+- 0067, 0068: the unbuilt parts (own-origin publish gateway; skill lifecycle transitions, personal owner assignment, name resolution, sharing as grant — code exists without a caller) are not rules; each record gets one issue in phase 4.
 - 0400 item 1 vs code (D-9): the spec states the code (exact registry description counts as a fill) and logs the record's reading as drift.
 - 0217 UI parts (model-default tick, radar polygon, "50 is neutral" text): left to the web-ui pass; the kernel side is AGT-50.
 - 0383, 0432 say `Proposed` but are merged and cited; read as in force (agreed classification).

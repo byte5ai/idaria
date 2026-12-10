@@ -258,3 +258,23 @@ for the operator view.
 <a id="plg-119"></a>**PLG-119** — The bounded graph reads (`getSession`, `getNeighbors`, turn searches) hand
 out Turn nodes without the stored colleague contributions; no plugin reads that property.
 *Source: ADR 0390.*
+
+<a id="plg-120"></a>**PLG-120** — Plugin packages get an advisory risk verdict from an optional
+SkillSpector sidecar (`--no-llm`, compose network only, pinned commit). With `SKILLSPECTOR_URL` unset there
+is no scanner, no scheduler and no verdict row. `scheduleScan` runs fire-and-forget after every successful
+ingest (upload, Hub, Builder); the verdict is cached by ZIP SHA-256 and `PLUGIN_SCANNER_VERSION`. `scan()`
+never throws: an outage, timeout, non-zero exit, non-JSON output or unknown report schema is `scan_failed`,
+never `no_signals`, and the install is unaffected. A `lifecycle.entry` the scanner would skip is refused at
+upload (`package.entry_unscannable`). The operator acknowledges a verdict at `POST /:id/verdict/ack` (Store).
+Accepted: the scan runs after install and activation and informs; it does not prevent.
+*Source: ADR 0061.*
+
+<a id="plg-121"></a>**PLG-121** — A tool that read incompletely says so with a `LimitSignal` from
+`@idaria/plugin-api` (`row_cap`, `page_truncated`, `unsupported_operation`, `rate_limited`,
+`missing_capability`); the result text carries a `[tool-limit:<kind>] …` note.
+*Source: ADR 0065.*
+
+<a id="plg-122"></a>**PLG-122** — Ingest checks a downgrade pair inside its per-plugin swap lock, which
+coordinates concurrent uploads only within one process. The Store is the entry point for a first
+activation and for explicit grants.
+*Source: ADR 0237.*
