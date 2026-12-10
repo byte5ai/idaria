@@ -11,12 +11,13 @@ import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import { createDatasetsRouter } from '../src/routes/datasets.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { CHANGE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 /**
  * HTTP integration test for the #430 datasets REST surface, mirroring the
  * `memoryPurgeRoute.test.ts` pattern: a real express `listen(0)` server over
  * a real `InMemoryKnowledgeGraph`. `requireAuth` is applied at MOUNT time in
- * prod, not inside the router, so the test injects `req.session` directly
+ * prod, not inside the router, so the test states the session directly
  * via a tiny fixture middleware instead of exercising real auth.
  */
 
@@ -30,9 +31,9 @@ interface Harness {
 
 function withSession(userId: string | undefined) {
   return (req: Request, _res: Response, next: NextFunction): void => {
-    (req as Request & { session?: { idaria_user_id?: string } }).session = userId
+    signIn(req, userId
       ? { idaria_user_id: userId }
-      : {};
+      : {});
     next();
   };
 }

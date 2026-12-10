@@ -508,7 +508,9 @@ for await (const ev of core.handleTurnStream(turn)) { /* ev: ChatStreamEvent */ 
 
 **`core` (CoreApi)** — was der Channel sonst auf dem Kernel aufruft:
 - `handleTurnStream(turn): AsyncIterable<ChatStreamEvent>` (siehe oben),
-- `registerRoute` / `registerRouter` — channel-scoped Express-Routen (auto-503 bei deactivate),
+- `registerRoute` / `registerRouter` — channel-scoped Express-Routen (auto-503 bei deactivate).
+  **Veraltet (ADR 0452):** laufen nur mit Session (außer auf der festen Kernel-Liste); neue Routen
+  über `ctx.routes`, ohne Session nur mit `permissions.public_paths` und Freigabe des Betreibers,
 - `resolveIdentity(ref)`, `log(level, msg, ctx?)`.
 - optional, per `typeof core.x === 'function'` prüfen: u. a. `registerWebSocket`,
   `registerRosterProvider`, `registerTargetedSendProvider`, und

@@ -66,6 +66,7 @@ import {
   reformulateIssue,
   type IssueCategory,
 } from './issueReformulator.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 const ORCHESTRATOR_ID = '@idaria/orchestrator';
 const DEFAULT_PROVIDER_ID = 'anthropic';
@@ -123,7 +124,7 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
   // ---- GET /github/status --------------------------------------------
   router.get('/github/status', async (req: Request, res: Response) => {
     try {
-      const sub = req.session?.sub;
+      const sub = sessionOf(req)?.sub;
       if (!sub) {
         res.status(401).json({ code: 'unauthorized' });
         return;
@@ -142,7 +143,7 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
   // ---- POST /github/connect/start (device flow) ----------------------
   router.post('/github/connect/start', async (req: Request, res: Response) => {
     try {
-      const sub = req.session?.sub;
+      const sub = sessionOf(req)?.sub;
       if (!sub) {
         res.status(401).json({ code: 'unauthorized' });
         return;
@@ -172,7 +173,7 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
   // ---- POST /github/connect/poll -------------------------------------
   router.post('/github/connect/poll', async (req: Request, res: Response) => {
     try {
-      const sub = req.session?.sub;
+      const sub = sessionOf(req)?.sub;
       if (!sub) {
         res.status(401).json({ code: 'unauthorized' });
         return;
@@ -238,7 +239,7 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
   // ---- POST /github/disconnect ---------------------------------------
   router.post('/github/disconnect', async (req: Request, res: Response) => {
     try {
-      const sub = req.session?.sub;
+      const sub = sessionOf(req)?.sub;
       if (!sub) {
         res.status(401).json({ code: 'unauthorized' });
         return;
@@ -254,7 +255,7 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
   // ---- POST /preview --------------------------------------------------
   router.post('/preview', async (req: Request, res: Response) => {
     try {
-      const sub = req.session?.sub;
+      const sub = sessionOf(req)?.sub;
       if (!sub) {
         res.status(401).json({ code: 'unauthorized' });
         return;
@@ -329,7 +330,7 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
   // ---- POST /create ---------------------------------------------------
   router.post('/create', async (req: Request, res: Response) => {
     try {
-      const sub = req.session?.sub;
+      const sub = sessionOf(req)?.sub;
       if (!sub) {
         res.status(401).json({ code: 'unauthorized' });
         return;

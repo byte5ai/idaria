@@ -17,6 +17,7 @@ import type {
   TranscriptEntry,
   Workaround,
 } from '../plugins/builder/types.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Native issue-reporting routes. Provides:
@@ -501,7 +502,7 @@ function confirmFailureMessage(reason: string): string {
 }
 
 function readEmail(req: Request): string | null {
-  const email = req.session?.email;
+  const email = sessionOf(req)?.email;
   return typeof email === 'string' && email.length > 0 ? email : null;
 }
 

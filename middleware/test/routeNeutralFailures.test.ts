@@ -34,6 +34,7 @@ import { createProfilesRouter } from '../src/routes/profiles.js';
 import { createRoutinesRouter } from '../src/routes/routines.js';
 import { createSkillPromotionRouter } from '../src/routes/skillPromotion.js';
 import { createTopicsRouter } from '../src/routes/topics.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const CAUSE = 'cause-marker: connection to 10.0.0.7 refused';
 const UUID = '7f1b8a52-0000-4000-8000-00000000a11c';
@@ -170,7 +171,7 @@ void describe('converted routes answer an unexpected failure without its cause',
       const app = express();
       app.use(express.json());
       app.use((req, _res, next) => {
-        Object.assign(req, { session: { sub: UUID, email: 'robin@example.test', idaria_user_id: UUID, role: 'admin', provider: 'local' } });
+        signIn(req, { sub: UUID, email: 'robin@example.test', idaria_user_id: UUID, role: 'admin', provider: 'local' });
         next();
       });
       app.use(router());

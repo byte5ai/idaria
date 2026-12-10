@@ -22,7 +22,7 @@ import { after, afterEach, before, describe, it } from 'node:test';
 import { admitModelCall } from '@idaria/llm-provider';
 import { KnowledgeGraphTool } from '@idaria/orchestrator';
 import type { EmbeddingClient, KnowledgeGraph } from '@idaria/plugin-api';
-import { currentExecutionContext, runInExecutionContext, setModelGatewayMode } from '@idaria/usage-telemetry';
+import { currentExecutionContext, runInExecutionContext } from '@idaria/usage-telemetry';
 import { Pool } from 'pg';
 
 import { startEmbeddingBackfill } from '@idaria/knowledge-graph-neon/dist/embeddingBackfill.js';
@@ -32,7 +32,7 @@ import { probePgTest } from './_helpers/pgTestDb.js';
 import { gateModelService } from '../src/platform/modelGatewayServices.js';
 import { EMBEDDING_BACKFILL } from '../src/platform/modelWorkKinds.js';
 import { createModelWorkRuns, type ModelWorkKind } from '../src/platform/modelWorkRuns.js';
-import { resetModelGatewayForTests } from './_helpers/kernelModuleHandles.js';
+import { resetModelGatewayForTests, setModelGatewayMode } from './_helpers/modelGatewayHandles.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'embeddingUnderEnforce',

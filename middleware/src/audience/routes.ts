@@ -84,6 +84,7 @@ export function createAudienceGrantRouter(deps: AudienceGrantRoutesDeps): Router
   });
 
   router.post('/direct', async (req: Request, res: Response): Promise<void> => {
+    const actor = deps.actor(req);
     const body = asObject(req.body);
     const principal = parseUserPrincipal(str(body.userId));
     const capability = str(body.capability).trim();
@@ -95,7 +96,7 @@ export function createAudienceGrantRouter(deps: AudienceGrantRoutesDeps): Router
       return;
     }
     try {
-      await deps.store.grantToPrincipal(principal, capability, deps.actor(req));
+      await deps.store.grantToPrincipal(principal, capability, actor);
       res.status(201).json({ ok: true });
     } catch (err) {
       res.status(500).json({ code: 'audience.grant_failed', message: errMsg(err) });
@@ -129,6 +130,7 @@ export function createAudienceGrantRouter(deps: AudienceGrantRoutesDeps): Router
   });
 
   router.post('/roles', async (req: Request, res: Response): Promise<void> => {
+    const actor = deps.actor(req);
     const body = asObject(req.body);
     const roleKey = str(body.roleKey).trim();
     const capability = str(body.capability).trim();
@@ -140,7 +142,7 @@ export function createAudienceGrantRouter(deps: AudienceGrantRoutesDeps): Router
       return;
     }
     try {
-      await deps.store.grantToRole(roleKey, capability, deps.actor(req));
+      await deps.store.grantToRole(roleKey, capability, actor);
       res.status(201).json({ ok: true });
     } catch (err) {
       res.status(500).json({ code: 'audience.grant_failed', message: errMsg(err) });
@@ -178,6 +180,7 @@ export function createAudienceGrantRouter(deps: AudienceGrantRoutesDeps): Router
   // either.
 
   router.post('/direct/deny', async (req: Request, res: Response): Promise<void> => {
+    const actor = deps.actor(req);
     const body = asObject(req.body);
     const principal = parseUserPrincipal(str(body.userId));
     const capability = str(body.capability).trim();
@@ -189,7 +192,7 @@ export function createAudienceGrantRouter(deps: AudienceGrantRoutesDeps): Router
       return;
     }
     try {
-      await deps.store.denyToPrincipal(principal, capability, deps.actor(req));
+      await deps.store.denyToPrincipal(principal, capability, actor);
       res.status(201).json({ ok: true });
     } catch (err) {
       res.status(500).json({ code: 'audience.deny_failed', message: errMsg(err) });
@@ -220,6 +223,7 @@ export function createAudienceGrantRouter(deps: AudienceGrantRoutesDeps): Router
   });
 
   router.post('/roles/deny', async (req: Request, res: Response): Promise<void> => {
+    const actor = deps.actor(req);
     const body = asObject(req.body);
     const roleKey = str(body.roleKey).trim();
     const capability = str(body.capability).trim();
@@ -231,7 +235,7 @@ export function createAudienceGrantRouter(deps: AudienceGrantRoutesDeps): Router
       return;
     }
     try {
-      await deps.store.denyToRole(roleKey, capability, deps.actor(req));
+      await deps.store.denyToRole(roleKey, capability, actor);
       res.status(201).json({ ok: true });
     } catch (err) {
       res.status(500).json({ code: 'audience.deny_failed', message: errMsg(err) });

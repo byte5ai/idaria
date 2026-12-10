@@ -138,6 +138,7 @@ describe('ConductorBuilderAgent — a person named for a template slot', () => {
   it('passes the name on, finds "Henrike Quast" as similar and asks — the slot stays empty', async () => {
     const { search } = directorySearch();
     const res = await builder(proposal({ escalation: 'Henrike Quasst' }), search).runTurn({
+      viewer: 'operator',
       graph: empty,
       message: 'Erinnere Mitarbeitende an fehlende Pleo-Belege nach 48 Stunden, nach 7 Tagen an Henrike Quasst eskalieren.',
     });
@@ -154,33 +155,33 @@ describe('ConductorBuilderAgent — a person named for a template slot', () => {
 
   it('no match: says so instead of pretending', async () => {
     const { search } = directorySearch();
-    const res = await builder(proposal({ escalation: 'Karl Unbekannt' }), search).runTurn({ graph: empty, message: 'Eskalation an Karl Unbekannt bitte', locale: 'de' });
+    const res = await builder(proposal({ escalation: 'Karl Unbekannt' }), search).runTurn({ viewer: 'operator', graph: empty, message: 'Eskalation an Karl Unbekannt bitte', locale: 'de' });
     assert.deepEqual(res.templatePersonSuggestions?.[0]?.candidates, []);
     assert.match(res.personQuestions?.[0]?.text ?? '', /„Karl Unbekannt“ finde ich nicht im Verzeichnis/);
   });
 
   it('several candidates: asks with all of them', async () => {
     const { search } = directorySearch();
-    const res = await builder(proposal({ escalation: 'Anna Schmiedt' }), search).runTurn({ graph: empty, message: 'escalate to Anna Schmiedt', locale: 'en' });
+    const res = await builder(proposal({ escalation: 'Anna Schmiedt' }), search).runTurn({ viewer: 'operator', graph: empty, message: 'escalate to Anna Schmiedt', locale: 'en' });
     assert.match(res.personQuestions?.[0]?.text ?? '', /Did you mean "Anna Schmi[dt]t" or "Anna Schmi[dt]t"\?/);
   });
 
   it('an exact match asks nothing', async () => {
     const { search } = directorySearch();
-    const res = await builder(proposal({ escalation: 'Henrike Quast' }), search).runTurn({ graph: empty, message: 'an Henrike Quast' });
+    const res = await builder(proposal({ escalation: 'Henrike Quast' }), search).runTurn({ viewer: 'operator', graph: empty, message: 'an Henrike Quast' });
     assert.equal(res.personQuestions, undefined);
     assert.equal(res.templatePersonSuggestions?.[0]?.candidates[0]?.similar, undefined);
   });
 
   it('a directory that did not answer fully proves nothing: no "not found" claim', async () => {
     const { search } = directorySearch([], true);
-    const res = await builder(proposal({ escalation: 'Henrike Quasst' }), search).runTurn({ graph: empty, message: 'an Henrike Quasst' });
+    const res = await builder(proposal({ escalation: 'Henrike Quasst' }), search).runTurn({ viewer: 'operator', graph: empty, message: 'an Henrike Quasst' });
     assert.equal(res.personQuestions, undefined);
   });
 
   it('drops names for undeclared slots, addresses and ids', async () => {
     const { search } = directorySearch();
-    const res = await builder(proposal({ escalation: 'henrike@example.com', other: 'Henrike Quast' }), search).runTurn({ graph: empty, message: 'x' });
+    const res = await builder(proposal({ escalation: 'henrike@example.com', other: 'Henrike Quast' }), search).runTurn({ viewer: 'operator', graph: empty, message: 'x' });
     assert.equal(res.templateProposals?.[0]?.personNames, undefined);
     assert.equal(res.templatePersonSuggestions, undefined);
   });
@@ -230,10 +231,11 @@ describe('a builder turn and the directory', () => {
       templateKnownRefs: () => ({}),
       searchPeople: search,
     });
-    const first = await agent.runTurn({ graph: empty, message: 'an Henrike Quasst eskalieren' });
+    const first = await agent.runTurn({ viewer: 'operator', graph: empty, message: 'an Henrike Quasst eskalieren' });
     assert.ok(first.personQuestions?.length);
     // The UI sends the turn back as history; only `reply` is part of it.
     await agent.runTurn({
+      viewer: 'operator',
       graph: first.graph,
       message: 'ja, die meine ich',
       history: [
@@ -256,7 +258,7 @@ describe('a builder turn and the directory', () => {
         }) as unknown as OrchestratorRegistry,
       searchPeople: search,
     });
-    await agent.runTurn({ graph, message: 'x' });
+    await agent.runTurn({ viewer: 'operator', graph, message: 'x' });
     assert.deepEqual(queries, ['Henrike Quasst', 'henrike', 'quasst']);
   });
 
@@ -268,6 +270,7 @@ describe('a builder turn and the directory', () => {
       searchPeople: search,
     });
     const res = await agent.runTurn({
+      viewer: 'operator',
       graph: humanStepGraph('Henrike Quasst'),
       message: 'x',
       allowPeopleSearch: () => budget-- > 0,

@@ -41,6 +41,7 @@ import {
   deferred,
   settle,
 } from '../_helpers/channelSessionFakes.js';
+import { signedInRequest } from '../_helpers/requestIdentity.js';
 
 const HEARTBEAT_MS = 25_000;
 const HOUR_S = 3_600;
@@ -164,16 +165,12 @@ async function openStream(opts: OpenOptions = {}): Promise<Stream> {
   });
 
   const email = opts.email ?? OWNER;
-  const req = {
-    params: { id: DRAFT_ID },
-    session: opts.claims ?? {
+  const req = signedInRequest(opts.claims ?? {
       email,
       sub: email,
       provider: 'local',
       exp: opts.exp ?? NOW_S + HOUR_S,
-    },
-    cookies: opts.cookie === null ? {} : { idaria_session: opts.cookie ?? TOKEN },
-  } as unknown as Request;
+    }, { params: { id: DRAFT_ID }, cookies: opts.cookie === null ? {} : { idaria_session: opts.cookie ?? TOKEN } });
   const res = new FakeResponse();
   assert.ok(handler, 'route registered');
   await handler(req, res as unknown as Response);

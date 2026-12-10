@@ -42,6 +42,8 @@ import { EmailWhitelist } from '../src/auth/whitelist.js';
 import { createAuthRouter } from '../src/routes/auth.js';
 import { createPluginUiStaticRouter } from '../src/routes/pluginUiStatic.js';
 import { invoke } from './_helpers/httpInvoke.js';
+import { requestIdentity } from './_helpers/requestIdentity.js';
+import { sessionOf } from '../src/auth/requestIdentity.js';
 
 const PLUGIN_ID = '@idaria/example-ui';
 const SIGNING_KEY = new Uint8Array(32).fill(7);
@@ -107,9 +109,9 @@ before(async () => {
   // framed document GETs on every screen.
   app.use(
     '/api/v1/plugin',
-    createRequireAuth({ signingKey: SIGNING_KEY, whitelist: new EmailWhitelist('') }),
+    createRequireAuth({ identity: requestIdentity, signingKey: SIGNING_KEY, whitelist: new EmailWhitelist('') }),
     (req, res) => {
-      res.json({ ok: true, sub: req.session?.sub });
+      res.json({ ok: true, sub: sessionOf(req)?.sub });
     },
   );
 });

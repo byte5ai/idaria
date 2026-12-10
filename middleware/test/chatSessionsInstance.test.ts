@@ -19,6 +19,7 @@ import type { ChatSession } from '@idaria/orchestrator';
 import { createInstanceIdentity, type InstanceIdentity } from '../src/platform/instanceIdentity.js';
 import { CHAT_INSTANCE_HEADER, createChatSessionsRouter } from '../src/routes/chatSessions.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const ANNA = 'account-anna';
 const HERE = '6f1c2b1e-0d1a-4c55-9a43-0a7f3c3e9b01';
@@ -46,7 +47,7 @@ describe('#2461 — chat routes and the installation id', () => {
     app.use(express.json());
     app.use((req, _res, next) => {
       const sub = req.header('x-test-account');
-      (req as unknown as { session: unknown }).session = sub ? { sub } : undefined;
+      signIn(req, sub ? { sub } : undefined);
       next();
     });
     app.use(

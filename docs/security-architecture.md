@@ -1131,7 +1131,9 @@ executors, tool invoke gate, plugin context, MCP manager);
 the bundled agent runtime receives it as the bundled-only
 `kernelBuiltMark` service. A holder without the mark is refused with
 `NotKernelBuiltError` (`holder_not_kernel_built`) and a folded
-`[security-audit]` line. The CLI tool call binding remembers the agent turn
+`[security-audit]` line. The mark and the slots are kept and read with the
+functions their modules took when they loaded (`fixedBuiltins.ts`, #2745).
+The CLI tool call binding remembers the agent turn
 it was opened in and is read only while the kernel's turn record agrees.
 The call-audience and upload-ingest slots held by kernel modules (conductor,
 consultation, public MCP, routines, trigger tools and executors) are not yet
@@ -1143,6 +1145,17 @@ gateway) are no longer exported. The agent runtime's slots
 of the pending MCP input store and of the MCP input replayer are holder slots:
 they answer an orchestrator the kernel built, at each use (#2743). A guard
 test reads the import graph of the built kernel.
+The model gateway's state (mode, kill switches, ambient context, uncovered call
+sites) is private to its module in `@idaria/usage-telemetry` (ADR-0450, #2737).
+Its three setters are one-time boot handles with one holder each: the kernel's
+boot (mode), the mirror of the kill switches (halts) and the agent runtime's
+plugin module (ambient context). The mirror's factory is a one-time handle as
+well, since a mirror writes what its store says. The gate slot `admitModelCall()` reads stays
+process-wide, so a provider with a copy of the contract package of its own still
+reaches the check; the kernel claims the slot when it loads and does not start
+when somebody else filled it. Residual (ADR-0411): code in the kernel's process
+can replace the slot after boot, and the model-call meter and the cost meter
+stay reachable under their keys (ADR-0442 rule 3).
 Plugin code is handed the contract facades, not the kernel's express app or
 its routers (ADR-0408, ADR-0447 rule 5, #2744): no request or response hands
 out the app or a route object. `req.app` and `res.app` are a stand-in
@@ -1154,6 +1167,62 @@ identity from the kernel record, not the scope) lands in a later step.
 A holding channel plugin still states `canTargetOthers` from its own
 governance (the trust ADR-0302 places in it). Refusals are `[security-audit]`
 log lines.
+
+### A request's identity is the kernel's record (ADR-0449)
+
+The session gates and the Teams SSO gate state what they verified in a module-private record per
+request (`src/auth/requestIdentity.ts`; the writer is a boot handle). Kernel code reads
+`sessionOf(req)` and `teamsSsoUserOf(req)`, never a field or a header of the request, and has no
+fallback: no route puts a substitute name there, and a route that needs the name of the signed-in
+person takes it from the helpers in `src/auth/signedInUser.ts` before its first change, which
+answer 401 without one. The records are kept and read with the functions their modules took when
+they loaded (#2745). Reading a record that a later check withdrew is an error; only the audit trail
+still reads it, to name the actor. An
+API key principal is read with `apiKeyPrincipalOf(req, apiKeys)` and counts only for the store that
+verified it.
+
+- What is mounted behind `requireAuth` runs only with a verified session
+  (`src/auth/signedInMounts.ts`). A route that serves a public path is mounted outside the gate, or
+  is marked `selfAuthenticated` and checks its caller itself.
+- A `session` or `teams-sso` plugin route answers 401 without the record of its caller. Scope check,
+  body parser and the plugin's router run from inside that check. A router with its own session
+  check (API key administration, public MCP bindings) is built the same way, and so is the directory
+  connect router.
+- Plugins read `req.session` and `req.teamsSsoUser`, read-only views of the records.
+
+A control under ADR-0411, not isolation.
+
+### A channel route runs only with a session (ADR-0452)
+
+Routes and routers a channel registers through `core.registerRoute` and `core.registerRouter`
+(`src/channels/routeRegistry.ts`) run only for a request with the kernel's record of a verified
+session. A record a kernel gate already stated for the request (the blanket `/api` gate) counts;
+otherwise the mount runs the kernel's session gate without the public-path short-circuit
+(`createSessionGate`, the same as for `session` plugin routes). The channel's handler is called from
+inside the check, inside and outside `/api`, once per check. A registry without that gate refuses to
+register. Order per mount: active flag (503), caller cleared (ADR-0424), listed path or session,
+handler.
+
+Without a session a request reaches a channel route only
+
+- on a path of the kernel's closed public path list (`src/auth/publicPaths.ts`); both the URL the
+  request arrived with and the path the mount serves must match. The route authenticates itself
+  (ADR-0105), or
+- through a registration on the closed transition list (`src/channels/channelRouteTransition.ts`):
+  two read-only registrations outside `/api` that published plugins made before the rule. An entry
+  matches the channel, the kind of call, the exact path or prefix and the methods, never a request
+  URL. The list only shrinks; `test/channels/channelRouteSession.test.ts` pins it.
+
+A channel registers routes, routers and WebSocket endpoints under its own plugin id only: the core
+API each channel gets is bound to it (`src/channels/scopedCoreApi.ts`), and a call that states
+another id is refused and logged as `[security-audit]`. So a transition entry applies to its owner
+only, and no channel registers or rebinds a mount under another channel's id. The 503 of a
+deactivated channel names no channel.
+
+Everything else a channel serves without a session goes through `ctx.routes` with a declared prefix
+and an operator grant (ADR-0052). `registerRoute`/`registerRouter` leave, with the transition list,
+in the next major of `@idaria/channel-sdk` (marked `@deprecated` from 0.4.1). Kernels older than
+ADR-0452 apply no check of their own. A control under ADR-0411, not isolation.
 
 ### Plugin-facing services bind to the caller (ADR-0446)
 
@@ -2279,7 +2348,9 @@ Now:
   public path").
 
 Channel plugins' own routes (`ExpressRouteRegistry`, Bot Framework webhooks)
-are a separate mechanism and self-authenticate by contract.
+are a separate mechanism. Since ADR-0452 they run only with a session unless
+the path is on the kernel's public path list or the closed transition list; see
+"A channel route runs only with a session (ADR-0452)".
 
 Follow-ups (S3-G):
 
@@ -6095,7 +6166,8 @@ is how a security-critical primitive quietly diverges.
 `req.session`: a `SessionClaims` value means "a human logged in", and its
 `role` is hard-typed `'admin'`, so synthesizing one for a machine would make
 every downstream session-reading route silently treat a key as an operator.
-A route has to opt in to machine callers by reading `req.apiKey`.
+A route has to opt in to machine callers by reading
+`apiKeyPrincipalOf(req, apiKeys)`; `req.apiKey` decides nothing (ADR-0449).
 
 **Scopes (issue #439).** Every key carries a scope set — `<resource>:<action>`
 strings, or the global `*`. `requireApiKey` answers `403 forbidden` when the
@@ -6357,7 +6429,8 @@ Confirmed empirically against a deployment under our control: uncredentialed
    at `/api/dev/memory` too. Before #1350 it sat on `/api/dev/graph` only, and
    the memory browser answered any address while the boot log said
    "loopback-only". `auth: 'public'`/`'custom'` plugin routes are dispatched
-   earlier and are not covered; none lives under `/api/dev`. The guard reads
+   earlier and are not covered; none lives under `/api/dev`. A check that cannot
+   finish ends the request with an error. The guard reads
    `req.socket.remoteAddress`, never `X-Forwarded-For` — wherever
    `TRUSTED_PROXY_ADDRESSES` names a hop (§10o), a guard on `req.ip` would be
    defeated by a header. Leave it off in
@@ -6538,7 +6611,7 @@ caller with the ask's owner. Any logged-in session could file an ask in
 someone else's name, read another user's inbox, and approve an ask it did not
 own. The rules below replace that.
 
-1. **The caller comes from `req.session.idaria_user_id`, and only from
+1. **The caller comes from `sessionOf(req).idaria_user_id`, and only from
    there.** Every handler uses `user:<idaria_user_id>` as the caller. There
    is no `sub`/`email` fallback: `auth/sessionIdentity.ts` documents those
    claims as a different namespace (MCP tokens), and the other owner checks on
@@ -9904,7 +9977,7 @@ which holds the operator UI since ADR 0364, and to every pin bump of
       `pathPrefixes` on the same path fetch sends (`resolveWirePath`), not
       on a string-level normalisation of the caller's input (§10n).
 - [ ] An admin route takes the caller identity from
-      `req.session.idaria_user_id`, never from the body or the query string,
+      `sessionOf(req).idaria_user_id`, never from the body or the query string,
       and rejects a client-supplied identity field instead of ignoring it
       (§10c, #778).
 - [ ] A page or route that navigates to a caller-supplied `return`/`next`

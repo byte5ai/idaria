@@ -51,6 +51,7 @@ import type {
 import { createAdminUsersRouter } from '../../src/routes/adminUsers.js';
 import { createAuthRouter } from '../../src/routes/auth.js';
 import { invoke, type InvokeResult } from '../_helpers/httpInvoke.js';
+import { signIn } from '../_helpers/requestIdentity.js';
 
 export const SIGNING_KEY = new TextEncoder().encode('login-route-test-signing-key-'.repeat(3));
 export const ADMIN = 'admin@example.com';
@@ -290,7 +291,7 @@ export async function harness(opts: HarnessOptions = {}): Promise<Harness> {
   app.use(
     '/api/v1/admin/users',
     (req, _res, next) => {
-      req.session = OPERATOR_SESSION;
+      signIn(req, OPERATOR_SESSION);
       next();
     },
     createAdminUsersRouter({

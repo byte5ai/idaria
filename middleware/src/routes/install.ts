@@ -25,6 +25,10 @@ interface InstallDeps {
    *  `GET /oauth/start` (operator-authed) + `GET /oauth/callback` (public,
    *  state-verified). Absent on cores running without the broker. */
   oauthBroker?: OAuthBrokerService;
+  /** ADR 0449 — the router that gets `GET /oauth/callback`, which serves a
+   *  public path. The kernel mounts it outside the session gate. Default: the
+   *  returned router. */
+  oauthCallbackRouter?: Router;
   /** #1347 — `plugin.install` / `plugin.uninstall` rows in admin_audit. */
   audit?: Pick<AdminAuditLog, 'record'>;
   /** Reads the grants a plugin holds, so the uninstall row can list what
@@ -59,7 +63,7 @@ export function createInstallRouter(deps: InstallDeps): Router {
   const router = Router();
 
   if (deps.oauthBroker) {
-    mountOAuthBroker(router, deps.service, deps.oauthBroker);
+    mountOAuthBroker(router, deps.oauthCallbackRouter ?? router, deps.service, deps.oauthBroker);
   }
 
   // #2650 (ADR 0441) — kept data a job's operator agreed to adopt, keyed by
@@ -342,6 +346,7 @@ async function readGrantsForAudit(
  */
 function mountOAuthBroker(
   router: Router,
+  callbackRouter: Router,
   service: InstallService,
   broker: OAuthBrokerService,
 ): void {
@@ -377,7 +382,7 @@ function mountOAuthBroker(
     }
   });
 
-  router.get('/oauth/callback', async (req: Request, res: Response) => {
+  callbackRouter.get('/oauth/callback', async (req: Request, res: Response) => {
     const { redirectUrl } = await broker.callback({
       state: strParam(req.query['state']),
       code: strParam(req.query['code']),

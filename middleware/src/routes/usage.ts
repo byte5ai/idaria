@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { createEcbEurRateSource, getUsageDashboard, type FxRate } from '@idaria/usage-telemetry';
 import { answerInternalError, READ_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Cost-telemetry read surface for the web-ui dashboard. Mounted at
@@ -55,7 +56,7 @@ const QuerySchema = z.object({
 const PG_INVALID_PARAMETER_VALUE = '22023';
 
 function requireSessionUserId(req: Request, res: Response): string | null {
-  const id = req.session?.idaria_user_id;
+  const id = sessionOf(req)?.idaria_user_id;
   if (!id) {
     res.status(401).json({ code: 'auth.required', message: 'login required' });
     return null;

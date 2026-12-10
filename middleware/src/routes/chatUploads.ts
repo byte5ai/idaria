@@ -9,6 +9,7 @@ import type { AttachmentBindingStore, ChatSessionStore } from '@idaria/orchestra
 
 import { uploadContentMatches } from './chatUploadContent.js';
 import { chatSessionRefusal, chatSessionUse, type LegacyChatOwner } from './chatSessionAccess.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * #2336 (ADR-0310) — file uploads of the web chat.
@@ -242,7 +243,7 @@ export function createChatUploadsRouter(deps: ChatUploadDeps): Router {
 
 async function removeUpload(req: Request, deps: ChatUploadDeps): Promise<UploadRefusal | undefined> {
   const notFound: UploadRefusal = { status: 404, code: 'not_found', message: 'upload not found' };
-  const owner = req.session?.idaria_user_id;
+  const owner = sessionOf(req)?.idaria_user_id;
   if (typeof owner !== 'string' || owner === '') {
     return { status: 401, code: 'chat_upload.no_account', message: 'sign in with an account' };
   }
@@ -260,7 +261,7 @@ async function removeUpload(req: Request, deps: ChatUploadDeps): Promise<UploadR
 }
 
 async function storeUpload(req: Request, deps: ChatUploadDeps): Promise<WebChatUpload | UploadRefusal> {
-  const owner = req.session?.idaria_user_id;
+  const owner = sessionOf(req)?.idaria_user_id;
   if (typeof owner !== 'string' || owner === '') {
     return { status: 401, code: 'chat_upload.no_account', message: 'sign in with an account to upload' };
   }

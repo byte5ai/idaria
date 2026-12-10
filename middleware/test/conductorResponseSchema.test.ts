@@ -19,6 +19,7 @@ import express from 'express';
 import { checkHumanResponse, validate, type JsonObject, type WorkflowGraph } from '@idaria/conductor-core';
 import { AwaitResponseInvalidError, ConductorRunExecutor } from '../src/conductor/runExecutor.js';
 import { createConductorRouter } from '../src/conductor/routes.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const DECISION_SCHEMA: JsonObject = {
   type: 'object',
@@ -154,7 +155,7 @@ describe('#2639 POST /awaits/:awaitId/respond', () => {
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      (req as express.Request & { session?: unknown }).session = { sub: 'op-1' } as never;
+      signIn(req, { sub: 'op-1' });
       next();
     });
     const deps = {

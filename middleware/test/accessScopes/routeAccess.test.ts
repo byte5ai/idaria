@@ -11,6 +11,7 @@ import { InMemoryAccessScopeGrantStore } from '../../src/accessScopes/accessScop
 import type { AccessScopeIdentityDeps } from '../../src/accessScopes/callerIdentity.js';
 import type { AdminUse } from '../../src/accessScopes/adminUseRecorder.js';
 import { invoke } from '../_helpers/httpInvoke.js';
+import { requestIdentity, signIn } from '../_helpers/requestIdentity.js';
 
 /**
  * ADR 0424 §6/§7 — the caller on a plugin route and the scope check, in the
@@ -74,7 +75,7 @@ function setup(opts: { identity?: AccessScopeIdentityDeps; membership?: 'member'
       res.status(401).json({ code: 'auth.missing' });
       return;
     }
-    Object.assign(req, { session: { email, uid: 'acc-session' } });
+    signIn(req, { email, uid: 'acc-session' });
     next();
   };
   const teamsAuth: RequestHandler = (req, res, next) => {
@@ -83,7 +84,7 @@ function setup(opts: { identity?: AccessScopeIdentityDeps; membership?: 'member'
       res.status(401).json({ code: 'auth.teams_sso_required' });
       return;
     }
-    Object.assign(req, { teamsSsoUser: { oid, tenantId: TENANT, appId: 'app', upn: 'token-name@example.com' } });
+    requestIdentity.teamsSsoUser(req, { oid, tenantId: TENANT, appId: 'app', upn: 'token-name@example.com' });
     next();
   };
   const registry = new PluginRouteRegistry({
@@ -259,7 +260,7 @@ void describe('ADR 0424 — registration rules of a scope', () => {
     const wired = setup();
     let ready = false;
     const sessionAuth: RequestHandler = (req, _res, next) => {
-      Object.assign(req, { session: { email: 'admin@example.com', uid: 'acc-session' } });
+      signIn(req, { email: 'admin@example.com', uid: 'acc-session' });
       next();
     };
     const resolvers: { access?: ReturnType<typeof createRouteAccess> } = {};

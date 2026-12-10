@@ -23,6 +23,7 @@ import {
   type TestHttpsServer,
 } from './_helpers/tlsFixtures.js';
 import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 /**
  * ADR-0395 — the operator sets TLS trust for one host of one plugin through
@@ -89,7 +90,7 @@ async function makeHarness(opts: {
   const app: Express = express();
   app.use(express.json({ limit: '1mb' }));
   app.use((req: Request, _res: Response, next: NextFunction) => {
-    Object.assign(req, { session: { email: OPERATOR, uid: OPERATOR_UID } });
+    signIn(req, { email: OPERATOR, uid: OPERATOR_UID });
     next();
   });
   const stub = { names: () => [], counts: () => ({}) };

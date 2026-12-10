@@ -10,14 +10,15 @@ import { InMemoryMemoryStore } from '@idaria/memory';
 
 import { createUiPrefsRouter } from '../src/routes/uiPrefs.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 /**
  * HTTP integration test for the per-user UI-prefs router (issue #287),
  * mounted in prod at `/api/v1/ui-prefs` behind `requireAuth`. Drives the REAL
  * router end-to-end over an express `listen(0)` server with a real
  * `InMemoryMemoryStore` (same MemoryStore contract as prod). `requireAuth`
- * runs at MOUNT time in prod, not inside the router, so the harness injects a
- * `req.session` with the user id the router reads (or omits it to exercise the
+ * runs at MOUNT time in prod, not inside the router, so the harness states
+ * the session with the user id the router reads (or omits it to exercise the
  * router's own 401 guard).
  */
 
@@ -44,9 +45,9 @@ async function makeHarness(
   app.use(express.json());
   if (userId) {
     app.use((req: Request, _res: Response, next: NextFunction) => {
-      (req as unknown as { session: Record<string, string> }).session = {
+      signIn(req, {
         [claim]: userId,
-      };
+      });
       next();
     });
   }

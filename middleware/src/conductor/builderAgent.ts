@@ -94,8 +94,8 @@ export interface ConductorBuilderTurnInput {
   /** prior turns, oldest first, for multi-turn co-design context. */
   history?: BuilderChatMessage[];
   /** viewer identity for the template-catalog digest (#478 B4) — same source as
-   *  every other viewer-scoped template read (`req.session?.sub ?? 'operator'`). */
-  viewer?: string;
+   *  every other viewer-scoped template read (`signedInSub(req)`). */
+  viewer: string;
   /** the operator's UI language (`de`, `en`, …) for `personQuestions[].text`;
    *  absent, the language of `message` is guessed. */
   locale?: string;
@@ -242,7 +242,7 @@ export class ConductorBuilderAgent {
 
     // Template awareness (#478 B4) — both reads are best-effort: a broken catalog or
     // KnownRefs source degrades to "no digest / no proposals", never a failed turn.
-    const viewer = input.viewer ?? 'operator';
+    const { viewer } = input;
     let catalog: TemplateSummary[] = [];
     try {
       catalog = (await this.deps.templateCatalog?.list(viewer)) ?? [];

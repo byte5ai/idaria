@@ -14,6 +14,7 @@ import {
 } from '../../src/auth/adminAuditLog.js';
 import { createAdminAuditRouter } from '../../src/routes/adminAudit.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
+import { signedInRequest } from '../_helpers/requestIdentity.js';
 
 const UID = '3d2c1b0a-9f8e-47d6-b5c4-a3b2c1d0e9f8';
 
@@ -128,7 +129,7 @@ describe('AdminAuditLog.list filters', () => {
 });
 
 describe('auditActorFromRequest (#1315)', () => {
-  const req = (session: unknown): express.Request => ({ session }) as unknown as express.Request;
+  const req = (session: object | undefined): express.Request => signedInRequest(session);
 
   it('takes the users.id from the uid claim and the email', () => {
     assert.deepEqual(

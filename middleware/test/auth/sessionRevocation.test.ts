@@ -23,6 +23,8 @@ import {
 } from '../../src/auth/sessionRevocation.js';
 import { EmailWhitelist } from '../../src/auth/whitelist.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
+import { requestIdentity } from '../_helpers/requestIdentity.js';
+import { sessionOf } from '../../src/auth/requestIdentity.js';
 
 /**
  * Server-side session revocation: the guard and the one verdict path every
@@ -107,9 +109,9 @@ afterEach(async () => {
 async function gatedApp(guard: SessionRevocationGuard): Promise<string> {
   const app = express();
   app.use(cookieParser());
-  app.use('/api', createRequireAuth({ signingKey: KEY, whitelist: WHITELIST, sessions: guard }));
+  app.use('/api', createRequireAuth({ identity: requestIdentity, signingKey: KEY, whitelist: WHITELIST, sessions: guard }));
   app.get('/api/ping', (req, res) => {
-    res.json({ sub: req.session?.sub });
+    res.json({ sub: sessionOf(req)?.sub });
   });
   const server = await listenLoopback(app);
   servers.push(server);

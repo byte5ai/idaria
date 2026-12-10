@@ -89,6 +89,7 @@ import { isSandboxListenDenied, listenLoopback } from './_helpers/listenLoopback
 import { scriptedModel } from './_helpers/scriptedModel.js';
 import { causeOf } from './_helpers/turnFailureCause.js';
 import { routeTurnFrom } from './_helpers/webRouteTurn.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 /** The refusal of rule 4 for `kind`, as a predicate for `assert.rejects`/`assert.throws`. */
 const refusalOf =
@@ -651,10 +652,10 @@ describe('ADR-0447 rule 10 — the kernel factories under src/ built without the
       const app = express();
       app.use(express.json());
       app.use((req, _res, next) => {
-        (req as unknown as { session: unknown }).session = {
+        signIn(req, {
           sub: 'acc',
           idaria_user_id: '11111111-2222-4333-8444-555555555555',
-        };
+        });
         next();
       });
       const routeTurn = routeTurnFrom(

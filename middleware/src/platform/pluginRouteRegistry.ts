@@ -6,6 +6,7 @@ import {
 import type { Express, RequestHandler, Router } from 'express';
 
 import { clearRouteCaller, type RouteAccess } from '../accessScopes/routeAccess.js';
+import { verifiedCallerOnly } from '../auth/verifiedCaller.js';
 
 /**
  * Epic #470 C6 / G3 — `body: 'raw'` exposes the untouched request bytes here.
@@ -57,6 +58,9 @@ declare module 'express-serve-static-core' {
  * entry, then states `req.idariaCaller` on `'session'` and `'teams-sso'`
  * entries; a route registered with `scope` refuses a caller without it
  * there, before the body is read.
+ *
+ * ADR 0449 — from the caller step on, each step is called by the one before it.
+ * They are no separate router layers, so a refusal ends the chain.
  *
  * **The disposed guard runs first.** A deactivated plugin's prefix must stop
  * existing before anything else happens: no session verification, no body
@@ -263,6 +267,19 @@ export interface PluginRawBodyRoute {
   readonly parse: RequestHandler;
 }
 
+/** `serve` runs only when `check` passes the request on; it is no layer of its own,
+ *  for the reason given in `verifiedCaller.ts`. */
+function servedAfter(check: RequestHandler, serve: RequestHandler): RequestHandler {
+  return (req, res, next) =>
+    check(req, res, (refusal?: unknown) => {
+      if (refusal !== undefined) {
+        next(refusal);
+        return;
+      }
+      void serve(req, res, next);
+    });
+}
+
 export class PluginRouteRegistry {
   private readonly entries: RouteEntry[] = [];
   private mounted = false;
@@ -405,11 +422,14 @@ export class PluginRouteRegistry {
           ? expressJson({ limit: options?.bodyLimit ?? CORE_JSON_BODY_LIMIT })
           : null;
 
+    const served = createRouter();
+    if (bodyHandler) served.use(bodyHandler);
+    served.use(router);
+    const checked = servedAfter(accessHandler, served);
+
     const stack = createRouter();
     if (authHandler) stack.use(authHandler);
-    stack.use(accessHandler);
-    if (bodyHandler) stack.use(bodyHandler);
-    stack.use(router);
+    stack.use(auth === 'session' || auth === 'teams-sso' ? verifiedCallerOnly(auth, checked) : checked);
 
     const entry: RouteEntry = {
       prefix,

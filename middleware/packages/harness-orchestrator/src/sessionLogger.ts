@@ -39,7 +39,7 @@ export interface SessionLogEntry {
   entityRefs?: EntityRef[];
   /**
    * Stable identity of the human behind the turn — Teams AAD object id or the
-   * HTTP `x-user-id` header. Propagated to the graph for per-user filtering.
+   * web session's idaria user id. Propagated to the graph for per-user filtering.
    * Not written into the markdown transcript (privacy/readability).
    */
   userId?: string;

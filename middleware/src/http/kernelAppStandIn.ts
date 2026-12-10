@@ -3,6 +3,10 @@ import { types } from 'node:util';
 
 import type { Express } from 'express';
 
+import { apply, defineProperty, fixedWeakSet, freeze } from '@idaria/orchestrator/dist/fixedBuiltins.js';
+
+import { fixIdentityViews } from '../auth/requestIdentity.js';
+
 /**
  * ADR 0447 rule 5, ADR 0408 (#2744) — no request or response of the kernel's
  * express app hands out that app or one of its routes.
@@ -20,8 +24,14 @@ import type { Express } from 'express';
  *   request, set when the request enters the app; a request that does not take
  *   it is not served.
  *
+ * ADR 0449 — two more fields of a request are fixed at the same point: the
+ * views of the verified identity (`auth/requestIdentity.ts`), and `req.next`,
+ * which ends a request and never continues it.
+ *
  * A control under ADR 0411, not isolation.
  */
+
+const { isNativeError, isProxy } = types;
 
 type RenderCallback = (err: Error) => void;
 
@@ -48,7 +58,7 @@ function standInFor(app: Express): KernelAppStandIn {
     request: app.request,
     response: app.response,
   };
-  return Object.freeze(standIn);
+  return freeze(standIn);
 }
 
 type Handle = (req: IncomingMessage, res: ServerResponse, done?: (err?: unknown) => void) => void;
@@ -60,37 +70,91 @@ type Handle = (req: IncomingMessage, res: ServerResponse, done?: (err?: unknown)
  * has served does.
  */
 function fixRoute(req: IncomingMessage): void {
-  if (types.isProxy(req)) throw new TypeError('the request is a proxy');
+  if (isProxy(req)) throw new TypeError('the request is a proxy');
   let matched: { readonly path: unknown } | undefined;
-  Object.defineProperty(req, 'route', {
+  defineProperty(req, 'route', {
     configurable: false,
     enumerable: true,
     get: () => matched,
     set: (route: { readonly path?: unknown } | undefined) => {
-      matched = route === undefined ? undefined : Object.freeze({ path: route.path });
+      matched = route === undefined ? undefined : freeze({ path: route.path });
     },
   });
 }
 
-/** Replaces `req.app`, `res.app` and `req.route` of `app`. Called once, before the first mount. */
+type Next = (err?: unknown) => void;
+
+class NoFileError extends Error {
+  readonly status = 404;
+
+  constructor() {
+    super('not found');
+  }
+}
+
+/** The `next` functions {@link fixNext} made: each ends its request. */
+const ending = fixedWeakSet<Next>();
+
+/**
+ * Gives `req` its own `next`. Express keeps the current `next` there for
+ * `res.sendFile`, which reports an error with it, or calls it without one for
+ * a path that is no file. Both end the request here: the error as it is, the
+ * call without one as a 404. A handler continues a request with the `next` it
+ * was called with.
+ */
+function fixNext(req: IncomingMessage): void {
+  let current: Next | undefined;
+  defineProperty(req, 'next', {
+    configurable: false,
+    enumerable: true,
+    get: () => current,
+    set: (next: Next | undefined) => {
+      if (next === undefined || ending.has(next)) {
+        // A router puts back what it read before it ran.
+        current = next;
+        return;
+      }
+      const ends: Next = (err) => {
+        next(isNativeError(err) ? err : new NoFileError());
+      };
+      ending.add(ends);
+      current = ends;
+    },
+  });
+}
+
+/** What every request gets when it enters the app. Throws when it does not take it. */
+function fixRequest(req: IncomingMessage): void {
+  fixRoute(req);
+  fixNext(req);
+  fixIdentityViews(req);
+}
+
+function fixApp(prototype: object, value: KernelAppStandIn): void {
+  defineProperty(prototype, 'app', { configurable: false, enumerable: true, writable: false, value });
+  freeze(prototype);
+}
+
+/**
+ * Replaces `req.app`, `res.app` and `req.route` of `app`, and fixes `req.next`
+ * and the identity views. Called once, before the first mount.
+ */
 export function hideKernelApp(app: Express): void {
   const value = standInFor(app);
-  for (const prototype of [app.request, app.response]) {
-    Object.defineProperty(prototype, 'app', { configurable: false, enumerable: true, writable: false, value });
-    Object.freeze(prototype);
-  }
+  fixApp(app.request, value);
+  fixApp(app.response, value);
   // Express's app function calls `app.handle` for every request it is given.
   const entry = app as unknown as { handle: Handle };
-  const serve = entry.handle.bind(app);
+  const serve = entry.handle;
   entry.handle = (req, res, done) => {
     try {
-      fixRoute(req);
+      fixRequest(req);
     } catch (err) {
       // Nothing is served: the caller's terminal handler answers the error.
       if (done === undefined) throw err;
       done(err);
       return;
     }
-    serve(req, res, done);
+    apply(serve, app, [req, res, done]);
   };
 }

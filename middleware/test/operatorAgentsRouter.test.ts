@@ -92,6 +92,7 @@ import { listenLoopback } from './_helpers/listenLoopback.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { TWO_SYSTEMS, twoSystems } from './_helpers/twoConnectedSystems.js';
 import { FakeConfigRevisions } from './_helpers/fakeConfigRevisions.js';
+import { signIn, TEST_OPERATOR } from './_helpers/requestIdentity.js';
 
 /** #1033 — the model catalogue the policy routes validate against. */
 const POLICY_CATALOG: Record<string, ModelInfo | undefined> = {
@@ -806,7 +807,7 @@ describe('createOperatorAgentsRouter', () => {
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      if (operatorEmail !== undefined) (req as unknown as { session: { email: string } }).session = { email: operatorEmail };
+      if (operatorEmail !== undefined) signIn(req, { email: operatorEmail });
       next();
     });
     app.use(
@@ -897,7 +898,7 @@ describe('createOperatorAgentsRouter', () => {
 
   afterEach(() => {
     couplingCalls = [];
-    operatorEmail = undefined;
+    operatorEmail = TEST_OPERATOR.email;
     notes = 0;
     reachCatalog = undefined;
     store = new FakeConfigStore();
@@ -3673,6 +3674,7 @@ describe('createOperatorAgentsRouter', () => {
   });
 
   it('#2516 — a request that took no note (no session) voids no note of the room when its run ends', async () => {
+    operatorEmail = undefined;
     const agent = await store.createAgent({ slug: 'sales', name: 'Sales' });
     seedIdentity(agent.id, { state: 'catalog_uploaded', teamId: null });
     teamsRunner.enqueueError = new Error('queue down');

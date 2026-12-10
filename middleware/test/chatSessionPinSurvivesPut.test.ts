@@ -19,6 +19,7 @@ import type { ChatSession, SessionConfigSnapshot } from '@idaria/orchestrator';
 
 import { createChatSessionsRouter } from '../src/routes/chatSessions.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const T0 = 1_700_000_000_000;
 /** #1762 — chats are saved under the signed-in account (requireAuth's `sub`). */
@@ -60,7 +61,7 @@ describe('#1884 — the agent pin survives the client PUT', () => {
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      (req as unknown as { session: unknown }).session = { sub: OWNER };
+      signIn(req, { sub: OWNER });
       next();
     });
     app.use('/api/chat', createChatSessionsRouter({ getStore: () => store }));

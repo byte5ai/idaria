@@ -23,8 +23,6 @@ import {
   currentExecutionContext,
   meterModelCalls,
   runInExecutionContext,
-  setModelCallHalts,
-  setModelGatewayMode,
   type ModelExecutionContext,
 } from '@idaria/usage-telemetry';
 
@@ -33,7 +31,7 @@ import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { adaptManifestV1 } from '../src/plugins/manifestLoader.js';
 import { type CreatePluginContextOptions } from '../src/platform/pluginContext.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
-import { resetModelGatewayForTests } from './_helpers/kernelModuleHandles.js';
+import { resetModelGatewayForTests, setModelCallHalts, setModelGatewayMode } from './_helpers/modelGatewayHandles.js';
 import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 afterEach(() => resetModelGatewayForTests());

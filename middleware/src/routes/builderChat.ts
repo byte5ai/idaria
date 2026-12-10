@@ -10,6 +10,7 @@ import type {
   BuilderTurnRingBuffer,
   StampedFrame,
 } from '../plugins/builder/turnRingBuffer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Builder chat-surface routes.
@@ -460,7 +461,7 @@ function framePayload(frame: StampedFrame): Record<string, unknown> {
 }
 
 function readEmail(req: Request): string | null {
-  const email = req.session?.email;
+  const email = sessionOf(req)?.email;
   return typeof email === 'string' && email.length > 0 ? email : null;
 }
 

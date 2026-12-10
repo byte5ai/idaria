@@ -21,12 +21,21 @@ import {
   ROUTE_CALLER_REQUEST_KEY,
   type RouteCaller,
   type RouteCallerKind,
+  type TeamsSsoUser,
 } from '@idaria/plugin-api';
+import {
+  defineProperty,
+  fixedMap,
+  fixedWeakMap,
+  freeze,
+  getOwnPropertyDescriptor,
+  hasFixedGetter,
+  ownFields,
+} from '@idaria/orchestrator/dist/fixedBuiltins.js';
 
 import type { AccessScopeResolver, ScopePerson } from './accessScopeResolver.js';
 import { sessionCallerPerson, teamsCallerPerson, type AccessScopeIdentityDeps } from './callerIdentity.js';
-// The `req.teamsSsoUser` augmentation lives next to the gate that sets it.
-import type {} from '../auth/teamsSsoGate.js';
+import { sessionOf, teamsSsoUserOf } from '../auth/requestIdentity.js';
 
 declare module 'express-serve-static-core' {
   interface Request {
@@ -46,7 +55,7 @@ export interface RouteCallerRecord {
 }
 
 /** Kernel-private: never reachable from the request object itself. */
-const records = new WeakMap<object, RouteCallerRecord | undefined>();
+const records = fixedWeakMap<object, RouteCallerRecord | undefined>();
 
 /** The one getter every request's `idariaCaller` property is defined with. */
 function readStatedCaller(this: object): RouteCaller | undefined {
@@ -64,11 +73,11 @@ export function routeCallerRecordOf(req: unknown): RouteCallerRecord | undefined
  * is in the way: the request is then refused, never served with that value.
  */
 function claimCallerSlot(req: Request): boolean {
-  const descriptor = Object.getOwnPropertyDescriptor(req, ROUTE_CALLER_REQUEST_KEY);
-  if (descriptor?.get !== readStatedCaller) {
+  if (!hasFixedGetter(req, ROUTE_CALLER_REQUEST_KEY, readStatedCaller)) {
+    const descriptor = getOwnPropertyDescriptor(req, ROUTE_CALLER_REQUEST_KEY);
     if (descriptor && descriptor.configurable !== true) return false;
     if (descriptor) delete (req as unknown as Record<string, unknown>)[ROUTE_CALLER_REQUEST_KEY];
-    Object.defineProperty(req, ROUTE_CALLER_REQUEST_KEY, {
+    defineProperty(req, ROUTE_CALLER_REQUEST_KEY, {
       get: readStatedCaller,
       enumerable: true,
       configurable: false,
@@ -120,12 +129,18 @@ export interface RouteAccess {
 }
 
 function freezeCaller(kind: RouteCallerKind, person: ScopePerson, scopes: RouteCaller['scopes']): RouteCaller {
-  return Object.freeze({
+  return freeze({
     kind,
     ...(person.principal !== undefined ? { principal: person.principal } : {}),
     administrator: person.administrator,
-    scopes: Object.freeze([...scopes]),
+    scopes: freeze([...scopes]),
   });
+}
+
+/** A field the lookup did not state is `undefined`, never inherited. */
+function fixedPerson(person: ScopePerson): ScopePerson {
+  const own = ownFields(person);
+  return own.account ? ownFields({ ...own, account: ownFields(own.account) }) : own;
 }
 
 /** How long a Teams caller's person (directory + account lookups) is reused. */
@@ -137,13 +152,19 @@ export function createRouteAccess(deps: RouteAccessDeps): RouteAccess {
   const now = deps.now ?? Date.now;
   // A Teams tab fires several requests per page; the person behind one oid is
   // looked up once per TTL, as availability's group snapshot is (30 s).
-  const teamsPeople = new Map<string, { readonly at: number; readonly person: Promise<ScopePerson> }>();
+  const teamsPeople = fixedMap<string, { readonly at: number; readonly person: Promise<ScopePerson> }>();
+  // Lookups since the cache was last emptied: never fewer than its entries.
+  let lookups = 0;
 
-  function teamsPersonOf(user: NonNullable<Request['teamsSsoUser']>): Promise<ScopePerson> {
+  function teamsPersonOf(user: TeamsSsoUser): Promise<ScopePerson> {
     const key = `${user.tenantId}\u0000${user.oid}`;
     const cached = teamsPeople.get(key);
     if (cached && now() - cached.at < TEAMS_PERSON_TTL_MS) return cached.person;
-    if (teamsPeople.size >= TEAMS_PERSON_CACHE_MAX) teamsPeople.clear();
+    if (lookups >= TEAMS_PERSON_CACHE_MAX) {
+      teamsPeople.clear();
+      lookups = 0;
+    }
+    lookups++;
     const person = teamsCallerPerson(deps.identity, user);
     teamsPeople.set(key, { at: now(), person });
     person.catch(() => teamsPeople.delete(key));
@@ -153,9 +174,10 @@ export function createRouteAccess(deps: RouteAccessDeps): RouteAccess {
   async function personOf(req: Request, kind: RouteCallerKind): Promise<ScopePerson> {
     if (kind === 'session') {
       // The session gate ran first; without its claims there is nobody.
-      return sessionCallerPerson(req.session);
+      return sessionCallerPerson(sessionOf(req));
     }
-    return req.teamsSsoUser ? teamsPersonOf(req.teamsSsoUser) : { administrator: false };
+    const user = teamsSsoUserOf(req);
+    return user ? teamsPersonOf(user) : { administrator: false };
   }
 
   return {
@@ -166,7 +188,7 @@ export function createRouteAccess(deps: RouteAccessDeps): RouteAccess {
           return;
         }
         void (async () => {
-          const person = await personOf(req, kind);
+          const person = fixedPerson(await personOf(req, kind));
           const { held, answer } = await deps.resolver.evaluate(
             source,
             person,
@@ -185,13 +207,14 @@ export function createRouteAccess(deps: RouteAccessDeps): RouteAccess {
             }
           }
           const caller = freezeCaller(kind, person, held);
-          records.set(req, Object.freeze({ pluginId: source, kind, person, caller }));
+          records.set(req, freeze({ pluginId: source, kind, person, caller }));
           next();
         })().catch((err: unknown) => {
           log(
             `[access-scopes] could not state the caller on ${source}: ${err instanceof Error ? err.message : String(err)}`,
           );
-          next(err);
+          // Only an error is passed on.
+          next(err instanceof Error ? err : new Error('the caller could not be stated'));
         });
       };
     },

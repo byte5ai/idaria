@@ -14,6 +14,7 @@ import {
   resolveContextPath,
 } from '../src/routes/operatorMemoryContexts.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 /**
  * HTTP integration test for the operator memory-context browser
@@ -28,7 +29,7 @@ import { listenLoopback } from './_helpers/listenLoopback.js';
  * whose only barrier to the rest of `/memories` is the path guard.
  *
  * `requireAuth` runs at MOUNT time in prod, not inside the router (same as
- * `memoryPromoteRoute.test.ts`), so the harness injects a `req.session` — or
+ * `memoryPromoteRoute.test.ts`), so the harness states a session — or
  * omits it, to exercise the router's own 401.
  *
  * Every store is seeded with DECOYS outside the context root: an agent-tier
@@ -86,9 +87,9 @@ async function makeHarness(
   const app = express();
   if (actor !== null) {
     app.use((req: Request, _res: Response, next: NextFunction) => {
-      (req as unknown as { session: Record<string, string> }).session = {
+      signIn(req, {
         idaria_user_id: actor,
-      };
+      });
       next();
     });
   }

@@ -23,6 +23,7 @@ import {
 import { BuilderModelRegistry } from '../plugins/builder/modelRegistry.js';
 import type { BuilderModelId } from '../plugins/builder/types.js';
 import { answerInternalError, REQUEST_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Builder preview-surface routes (Phase B.3-4).
@@ -853,7 +854,7 @@ function extractBuildFailureDetail(cause: unknown): {
 }
 
 function readEmail(req: Request): string | null {
-  const email = req.session?.email;
+  const email = sessionOf(req)?.email;
   return typeof email === 'string' && email.length > 0 ? email : null;
 }
 

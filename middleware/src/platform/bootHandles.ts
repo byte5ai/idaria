@@ -24,6 +24,10 @@ export { installDatasetVaultKeyFallback } from '@idaria/orchestrator/dist/datase
 // when `src/index.ts` loads, and passed only through the kernel's wiring.
 export { installKernelBuiltMark } from '@idaria/orchestrator/dist/kernelBuilt.js';
 
+// ADR 0450 — the model gateway: the claim of the gate slot (rule 5) and the one
+// setter of the mode (rule 3), both used when `src/index.ts` loads.
+export { claimModelCallGate, installModelGatewayMode } from '@idaria/usage-telemetry/dist/modelCallMeter.js';
+
 import { installActingAgent } from '@idaria/orchestrator/dist/actingAgent.js';
 import { installChannelAttestation } from '@idaria/orchestrator/dist/attestedChannelTurn.js';
 import { installSeededDiscretion } from '@idaria/orchestrator/dist/discretion/seededTurn.js';

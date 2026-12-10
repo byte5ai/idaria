@@ -63,6 +63,7 @@ import {
 
 import { installWebSessionAccounts } from '@idaria/orchestrator/dist/toolAccessScope.js';
 import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /** #2716 / ADR 0442 — the web chat routes' slot of the session-account opener, taken when this module loads. */
 const webSessionAccountsFor = installWebSessionAccounts('chatRoutes');
@@ -191,27 +192,13 @@ const SteerRequestSchema = z.object({
 const USER_ID_RE = /^[A-Za-z0-9_.:@-]{1,128}$/;
 
 /**
- * Pulls a user identity from the request. Resolution order:
- *
- *   1. `req.session.idaria_user_id` — set by `requireAuth` once the
- *      session JWT was minted with the Slice 1b-channel-web cluster
- *      resolver wired (browser flow via Admin UI login). This is the
- *      cluster-root id `ingestRun` expects.
- *   2. `x-user-id` header — legacy path for HTTP callers and channel
- *      adapters (Teams sets the AAD object id; tests set arbitrary
- *      strings). Treated as advisory metadata only — `ingestRun`
- *      currently rejects unresolved ids, so without the cluster being
- *      pre-created elsewhere this fall through ends up anonymous.
- *
- * Invalid or oversize values are ignored rather than thrown — identity
- * is never an auth claim at this layer.
+ * The turn's user: the session's canonical idaria user id, the cluster-root id
+ * `ingestRun` expects. Nothing the caller sends names a user (ADR 0449). Absent
+ * when the session carries no such id: the turn then has no user.
  */
-function resolveUserId(req: Request): string | undefined {
-  const sessionId = req.session?.idaria_user_id;
-  if (sessionId && USER_ID_RE.test(sessionId)) return sessionId;
-  const raw = req.header('x-user-id');
-  if (!raw) return undefined;
-  return USER_ID_RE.test(raw) ? raw : undefined;
+function sessionUserId(req: Request): string | undefined {
+  const id = sessionOf(req)?.idaria_user_id;
+  return id && USER_ID_RE.test(id) ? id : undefined;
 }
 
 /**
@@ -234,13 +221,13 @@ export function webTurnTimeZone(req: Request): { userTimeZone?: string } {
 
 /**
  * #1774 (ADR-0182) — the turn's origin: the signed-in account's one-person
- * room, from the session's canonical idaria user id only (never the
- * `x-user-id` header, the scope or the `sessionId`, which the caller picks).
+ * room, from the session's canonical idaria user id only (never the scope or
+ * the `sessionId`, which the caller picks).
  * Absent without such a session: the turn stays context-free.
  */
 export function webTurnOrigin(req: Request): { origin?: ReturnType<typeof webAccountOrigin> } {
-  const id = req.session?.idaria_user_id;
-  if (!id || !USER_ID_RE.test(id)) return {};
+  const id = sessionUserId(req);
+  if (!id) return {};
   // #2593 — who spoke, for `NativeToolCallContext.callerUserRef`: the signed-in account
   // (the same id the turn's `userId` and principal already carry) with its display name,
   // so a plugin can name the person it acts for (ADR-0032). Never the e-mail or an id
@@ -260,7 +247,7 @@ const WEB_SPEAKER_KIND = 'idaria-user';
 
 /** #2593 — the session's display name, unless it is empty or an address/id in disguise. */
 function webDisplayName(req: Request): string | undefined {
-  const session = req.session;
+  const session = sessionOf(req);
   const name = typeof session?.display_name === 'string' ? session.display_name.trim() : '';
   if (name === '' || name.includes('@')) return undefined;
   const lower = name.toLowerCase();
@@ -277,8 +264,8 @@ function webDisplayName(req: Request): string | undefined {
  */
 function webSessionAccountOf(req: Request): WebSessionAccount | undefined {
   const accountId = sessionAccountIdOf(req);
-  const clusterId = req.session?.idaria_user_id;
-  if (!accountId || !clusterId || !USER_ID_RE.test(clusterId)) return undefined;
+  const clusterId = sessionUserId(req);
+  if (!accountId || !clusterId) return undefined;
   return { accountId, clusterId };
 }
 
@@ -299,11 +286,9 @@ function webSessionAccountOf(req: Request): WebSessionAccount | undefined {
  *
  * Two deliberate non-decisions:
  *
- *  - The value is `sessionIdentity(req)`, NOT `resolveUserId(req)`. The latter
- *    reads `req.session.idaria_user_id` and falls through to the CLIENT-SENT
- *    `x-user-id` header; keying MCP tokens on a client-controlled header would
- *    let any caller act as any user. `mcpUserKey` is the OAuth-shaped identity
- *    the token table is actually keyed on.
+ *  - The value is `sessionIdentity(req)`, NOT `sessionUserId(req)`: the latter
+ *    is the knowledge-graph cluster id, and `mcpUserKey` is the OAuth-shaped
+ *    identity the token table is actually keyed on.
  *  - When no identity resolves, `mcpUserKey` is left UNSET. There is no
  *    fallback. A `per_user` server then fails closed exactly as W0-1 intends;
  *    inventing a substitute is the confused deputy that fix closed.
@@ -395,13 +380,9 @@ function uploadTurnFields(stored: readonly StoredTurnAttachment[]): { storedAtta
  * the turn does not, so installing an anonymous context would turn a graceful
  * "no user context" into a hard guard failure.
  *
- * The identity is the SESSION's, never `resolveUserId(req)` — for the reason
- * `chatTurnContext` already documents above. `resolveUserId` falls through to
- * the client-sent `x-user-id` header, and `manage_routine` scopes `pause` /
- * `resume` / `delete` to the context's `(tenant, userId)` (#1025), so keying
- * the principal on that header would let any caller name a victim and manage
- * their routines. The `#1016` guard cannot catch it either: both sides of its
- * comparison would come from the same forged header and would match.
+ * The identity is the SESSION's: `manage_routine` scopes `pause` / `resume` /
+ * `delete` to the context's `(tenant, userId)` (#1025), so nothing the caller
+ * sends may name it.
  *
  * #1071 — the channel is `'web'`, which the kernel backs with the web chat's
  * own proactive sender (`webChatProactiveSender.ts`, registered with the
@@ -419,7 +400,7 @@ function httpRoutineContext(
   body: z.infer<typeof ChatRequestSchema>,
   agentSlug: string,
 ): ManageRoutineContext | undefined {
-  const userId = req.session?.idaria_user_id;
+  const userId = sessionOf(req)?.idaria_user_id;
   if (!userId || !USER_ID_RE.test(userId)) return undefined;
   return {
     tenant: process.env['GRAPH_TENANT_ID'] ?? 'default',
@@ -594,7 +575,7 @@ export const WEB_CHANNEL_TYPE = 'web';
  * matches Anna in the web chat and in Teams alike.
  */
 function webPrincipal(req: Request): string | undefined {
-  const ref = req.session?.email || req.session?.sub;
+  const ref = sessionOf(req)?.email || sessionOf(req)?.sub;
   const principal = ref ? makePrincipal('user', ref) : undefined;
   return principal ? formatPrincipal(principal) : undefined;
 }
@@ -740,7 +721,7 @@ export function createChatRouter(
     if (!uploads) return;
 
     try {
-      const userId = resolveUserId(req);
+      const userId = sessionUserId(req);
       const sessionScope = resolveScope(parsed.data, req);
       // #1756 — routine output delivered into this chat is part of it.
       const deliveriesHint = await routineDeliveriesFor(options, parsed.data.sessionId);
@@ -991,7 +972,7 @@ export function createChatRouter(
     heartbeatTimer.unref?.();
 
     try {
-      const userId = resolveUserId(req);
+      const userId = sessionUserId(req);
       // Snapshot capture on first turn (Phase A) — fire-and-forget; failure
       // logged but does not block streaming.
       const snapStore = options.getChatSessionStore?.() ?? options.chatSessionStore;

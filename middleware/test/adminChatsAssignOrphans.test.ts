@@ -18,6 +18,7 @@ import type { UserRecord } from '../src/auth/userStore.js';
 import { createAdminChatsRouter } from '../src/routes/adminChats.js';
 import { createChatSessionsRouter } from '../src/routes/chatSessions.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const MARCEL_ID = '11111111-1111-4111-8111-111111111111';
 const MARCEL_SUB = 'entra-oid-marcel';
@@ -67,9 +68,9 @@ describe('#1762 — admin: assign owner-less chats', () => {
     app.use(express.json());
     app.use((req, _res, next) => {
       const sub = req.header('x-test-sub');
-      (req as unknown as { session: unknown }).session = sub
+      signIn(req, sub
         ? { sub, uid: ADMIN_UID, email: 'admin@example.com' }
-        : { uid: ADMIN_UID, email: 'admin@example.com' };
+        : { uid: ADMIN_UID, email: 'admin@example.com' });
       next();
     });
     app.use(

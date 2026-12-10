@@ -11,6 +11,7 @@ import express from 'express';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { createProfilesRouter } from '../src/routes/profiles.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 /**
  * PUT /:id/agent-md and PUT /:id/knowledge/:filename read the raw body
@@ -64,7 +65,7 @@ describe('profile raw uploads without a Content-Type', () => {
     });
     const app = express();
     app.use((req, _res, next) => {
-      (req as { session?: { email?: string } }).session = { email: 'op@example.com' };
+      signIn(req, { email: 'op@example.com' });
       next();
     });
     app.use(express.json());

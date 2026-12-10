@@ -1,6 +1,11 @@
-import { setModelCallHalts } from '@idaria/usage-telemetry';
+import { oneTimeHandle } from '@idaria/orchestrator/dist/bootHandles.js';
+import { installModelCallHalts } from '@idaria/usage-telemetry/dist/modelCallMeter.js';
 
 import type { ExecutionScopeStore } from './scopeStore.js';
+
+/** ADR 0450 rule 3 — the one setter of the gate's halts, taken when the kernel
+ *  loads this module (statically from `src/index.ts`, before any plugin). */
+const setModelCallHalts = installModelCallHalts();
 
 /**
  * Spec 2042 §5.10, ADR-0017 — the kill switch applies to every model call.
@@ -21,12 +26,14 @@ export interface ModelCallHaltMirror {
   start(intervalMs: number): () => void;
 }
 
-export function createModelCallHaltMirror(deps: {
+export interface ModelCallHaltMirrorDeps {
   readonly store: () => Pick<ExecutionScopeStore, 'listKillSwitches'> | undefined;
   /** Slugs of live agents by id. */
   readonly agentSlugs: () => Promise<ReadonlyMap<string, string>>;
   readonly log?: (message: string) => void;
-}): ModelCallHaltMirror {
+}
+
+function createModelCallHaltMirror(deps: ModelCallHaltMirrorDeps): ModelCallHaltMirror {
   let failing = false;
   const refresh = async (): Promise<void> => {
     const store = deps.store();
@@ -65,3 +72,10 @@ export function createModelCallHaltMirror(deps: {
     },
   };
 }
+
+/**
+ * ADR 0450 rule 3 — a mirror writes the gate's halts from the store it is given,
+ * so building one is a write: the factory is a one-time handle `src/index.ts`
+ * takes when it loads, not an export.
+ */
+export const installModelCallHaltMirror = oneTimeHandle('model call halt mirror', createModelCallHaltMirror);

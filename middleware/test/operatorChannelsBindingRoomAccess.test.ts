@@ -18,6 +18,7 @@ import type { ConfigStore, OrchestratorRegistry } from '@idaria/orchestrator';
 import { ChannelDirectoryRegistry } from '../src/channels/channelDirectoryRegistry.js';
 import type { BindingRoomAccess, BindingRoomAccessResult } from '../src/routes/bindingRoomAccess.js';
 import { createOperatorChannelsRouter } from '../src/routes/operatorChannels.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const CHAT = '19:chat@thread.v2';
 
@@ -60,7 +61,7 @@ describe('a binding gives its room the agent (ADR-0389 item 12)', () => {
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      (req as unknown as { session: unknown }).session = { email: 'marta@example.org' };
+      signIn(req, { email: 'marta@example.org' });
       next();
     });
     app.use(

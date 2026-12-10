@@ -22,6 +22,7 @@ import {
   webChatConversationRef,
 } from '../src/plugins/routines/webChatProactiveSender.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const ANNA = 'account-anna';
 const BEN = 'account-ben';
@@ -126,9 +127,9 @@ describe('#2354 — GET /api/chat/sessions/:id/events', () => {
     const app = express();
     app.use((req, _res, next) => {
       const sub = req.header('x-test-account');
-      (req as unknown as { session: unknown }).session = sub
+      signIn(req, sub
         ? { sub, provider: 'local', exp: FAR_FUTURE_EXP }
-        : undefined;
+        : undefined);
       (req as unknown as { cookies: unknown }).cookies = sub ? { idaria_session: 'tok' } : {};
       next();
     });

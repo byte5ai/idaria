@@ -19,6 +19,7 @@ import type {
 } from '../../src/auth/userStore.js';
 import { createAdminUsersRouter } from '../../src/routes/adminUsers.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
+import { signIn } from '../_helpers/requestIdentity.js';
 
 /**
  * Postgres-free integration test for the admin-users router. Stubs out
@@ -26,7 +27,7 @@ import { listenLoopback } from '../_helpers/listenLoopback.js';
  * real shapes the router relies on, then drives the router via real
  * Express + fetch — same pattern as profilesRouter.test.ts.
  *
- * Session injection: the router reads `req.session` from the upstream
+ * Session injection: the router reads `sessionOf(req)` from the upstream
  * `requireAuth` gate; here we forge a session via a per-request middleware
  * the test toggles before each call. Self-lock-out then becomes "the
  * forged session matches the target row".
@@ -185,7 +186,7 @@ describe('/api/v1/admin/users router', () => {
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      if (session) (req as express.Request).session = session;
+      if (session) signIn(req, session);
       next();
     });
     // ADR 0396 — the same store behind the strict policy, for the cases that

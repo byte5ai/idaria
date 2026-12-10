@@ -14,6 +14,7 @@ import type { BulkPromotionService, UnretireOutcome } from '@idaria/plugin-api';
 import type { AdminAuditLog } from '../src/auth/adminAuditLog.js';
 import { createBulkPromotionRouter } from '../src/routes/bulkPromotion.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const SESSION = { sub: 'op@example.com', uid: '5d2e7a90-2222-4333-8444-a55566667777', idaria_user_id: 'op-1' };
 
@@ -34,7 +35,7 @@ async function start(svc: BulkPromotionService, adminAudit?: Pick<AdminAuditLog,
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    (req as unknown as { session: unknown }).session = SESSION;
+    signIn(req, SESSION);
     next();
   });
   app.use('/bp', createBulkPromotionRouter({ service: svc, ...(adminAudit ? { adminAudit: adminAudit as AdminAuditLog } : {}) }));

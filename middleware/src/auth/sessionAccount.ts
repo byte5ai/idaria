@@ -11,12 +11,10 @@
 
 import type { Request } from 'express';
 
-// Pulls in the `declare module 'express-serve-static-core'` augmentation that
-// puts `session?: SessionClaims` on `Request`.
-import './requireAuth.js';
 import { isUuid } from '../http/uuidParam.js';
+import { sessionOf } from './requestIdentity.js';
 
 export function sessionAccountIdOf(req: Request): string | undefined {
-  const uid = req.session?.uid;
+  const uid = sessionOf(req)?.uid;
   return typeof uid === 'string' && isUuid(uid) ? uid : undefined;
 }

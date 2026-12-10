@@ -17,12 +17,13 @@ import {
 import { CodegenError } from '../../src/plugins/builder/codegen.js';
 import type { PackageUploadService } from '../../src/plugins/packageUploadService.js';
 import { createBuilderRouter } from '../../src/routes/builder.js';
+import { signIn } from '../_helpers/requestIdentity.js';
 
 function withSessionEmail(email: string | null): express.RequestHandler {
   return (req, _res, next) => {
-    (req as unknown as { session: { email: string | null } }).session = {
+    signIn(req, {
       email,
-    };
+    });
     next();
   };
 }
@@ -178,9 +179,9 @@ async function createTestApp(opts: {
   const app: Express = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    (req as unknown as { session: { email: string | null } }).session = {
+    signIn(req, {
       email: sessionEmail,
-    };
+    });
     next();
   });
   app.use(

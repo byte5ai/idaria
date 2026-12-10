@@ -3,7 +3,8 @@
 // bearer link: starting AND completing need the person's own SSO token
 // (kernel-verified, ADR-0114), and the flow key is their AAD object id
 // (ADR-0300). Mounted at `/api/v1/directory/connect` behind the Teams SSO
-// gate, on the kernel's closed public-path list (ADR-0105).
+// gate, on the kernel's closed public-path list (ADR-0105). The routes run only
+// for a request whose Teams user that gate verified (ADR 0449).
 
 import { Router } from 'express';
 import type { Request, Response } from 'express';
@@ -13,6 +14,8 @@ import type { McpServerRow } from '@idaria/orchestrator';
 import type { AuditEntryInput } from '../auth/adminAuditLog.js';
 import { resolveMcpUserKey } from '../services/mcpDelegation.js';
 import type { DirectoryPerson, DirectoryStore } from './directoryStore.js';
+import { teamsSsoUserOf } from '../auth/requestIdentity.js';
+import { verifiedCallerOnly } from '../auth/verifiedCaller.js';
 
 export interface DirectoryConnectDeps {
   readonly store: Pick<DirectoryStore, 'findByExternalId'>;
@@ -47,7 +50,7 @@ const text = (value: unknown): string =>
 
 /** The active directory person of the verified SSO token, or null. */
 async function personOf(req: Request, store: DirectoryConnectDeps['store']): Promise<DirectoryPerson | null> {
-  const sso = req.teamsSsoUser;
+  const sso = teamsSsoUserOf(req);
   if (!sso?.oid || !sso.tenantId) return null;
   const person = await store.findByExternalId('entra', sso.tenantId.toLowerCase(), sso.oid.toLowerCase());
   return person?.status === 'active' ? person : null;
@@ -147,7 +150,9 @@ export function createDirectoryConnectRouter(deps: DirectoryConnectDeps): Router
     }
   });
 
-  return router;
+  const gated = Router();
+  gated.use(verifiedCallerOnly('teams-sso', router));
+  return gated;
 }
 
 /**

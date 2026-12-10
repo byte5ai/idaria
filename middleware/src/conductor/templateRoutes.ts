@@ -35,6 +35,7 @@ import type { TemplateSummary } from './templateCatalog.js';
 import type { ConductorRouterDeps } from './routes.js';
 import { lockPublishedRoles, PublishRoleUnavailableError, validatePublishGraph } from './publishValidation.js';
 import { auditActorFromRequest } from '../auth/adminAuditLog.js';
+import { signedInSub } from '../auth/signedInUser.js';
 import { recordGovernanceAudit } from './governanceAudit.js';
 
 function errMsg(err: unknown): string {
@@ -67,9 +68,6 @@ function containsHttpUrl(value: unknown): boolean {
 }
 
 export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps): void {
-  // Viewer identity for the template surface — same source as the awaits responder.
-  const viewerOf = (req: Request): string => req.session?.sub ?? 'operator';
-
   // Resolves a template + version for read paths (resolve/instantiate). The
   // VISIBILITY rule lives in the catalog's viewer-scoped get; an explicit
   // `version` (default: latest) is served from the version store for user
@@ -152,8 +150,9 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
   // graph + slot declarations plus ADDITIVE metadata (source/status/version/counts;
   // the v1 fields are untouched, #330 keeps working).
   router.get('/templates', async (req: Request, res: Response): Promise<void> => {
+    const viewer = signedInSub(req);
     try {
-      res.json({ templates: (await deps.templateCatalog?.list(viewerOf(req))) ?? [] });
+      res.json({ templates: (await deps.templateCatalog?.list(viewer)) ?? [] });
     } catch (err) {
       res.status(500).json({ code: 'conductor.templates_failed', message: errMsg(err) });
     }
@@ -161,9 +160,10 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
 
   // Single template, same visibility rule as the list (no 404-vs-list divergence).
   router.get('/templates/:id', async (req: Request, res: Response): Promise<void> => {
+    const viewer = signedInSub(req);
     try {
       const id = paramStr(req.params.id);
-      const template = await deps.templateCatalog?.get(id, viewerOf(req));
+      const template = await deps.templateCatalog?.get(id, viewer);
       if (!template) {
         res.status(404).json({ code: 'conductor.template_not_found', message: `unknown template '${id}'` });
         return;
@@ -176,6 +176,7 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
 
   // Create a user template (status 'private', owned by the viewer) — #478.
   router.post('/templates', async (req: Request, res: Response): Promise<void> => {
+    const viewer = signedInSub(req);
     if (!deps.templateStore || !deps.templateCatalog) {
       res.status(503).json({ code: 'conductor.templates_unavailable', message: 'template store is not wired' });
       return;
@@ -186,7 +187,6 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
       res.status(400).json({ code: 'conductor.template_invalid', errors: check.errors });
       return;
     }
-    const viewer = viewerOf(req);
     try {
       // Ids of read-only sources are reserved; DB collisions (incl. other
       // authors' private templates) surface atomically from the INSERT.
@@ -213,12 +213,12 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
   // Publish the next manifest version onto an owned template (author-only) — #478.
   // A new version starts private and needs review before sharing (ADR-0253).
   router.put('/templates/:id', async (req: Request, res: Response): Promise<void> => {
+    const viewer = signedInSub(req);
     if (!deps.templateStore || !deps.templateCatalog) {
       res.status(503).json({ code: 'conductor.templates_unavailable', message: 'template store is not wired' });
       return;
     }
     const id = paramStr(req.params.id);
-    const viewer = viewerOf(req);
     const manifest = asObject(asObject(req.body).manifest) as unknown as TemplateManifest;
     try {
       if (!(await writableUserTemplate(id, res, viewer))) return;
@@ -249,13 +249,14 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
 
   // Delete an owned user template (author-only; bundled/plugin are read-only) — #478.
   router.delete('/templates/:id', async (req: Request, res: Response): Promise<void> => {
+    const viewer = signedInSub(req);
     if (!deps.templateStore) {
       res.status(503).json({ code: 'conductor.templates_unavailable', message: 'template store is not wired' });
       return;
     }
     try {
       const id = paramStr(req.params.id);
-      if (!(await writableUserTemplate(id, res, viewerOf(req)))) return;
+      if (!(await writableUserTemplate(id, res, viewer))) return;
       await deps.templateStore.delete(id);
       res.status(204).end();
     } catch (err) {
@@ -266,9 +267,10 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
 
   // Version history (visibility-gated like every read) — #478.
   router.get('/templates/:id/versions', async (req: Request, res: Response): Promise<void> => {
+    const viewer = signedInSub(req);
     try {
       const id = paramStr(req.params.id);
-      const summary = await deps.templateCatalog?.get(id, viewerOf(req));
+      const summary = await deps.templateCatalog?.get(id, viewer);
       if (!summary) {
         res.status(404).json({ code: 'conductor.template_not_found', message: `unknown template '${id}'` });
         return;
@@ -289,12 +291,12 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
   // rule), with `reviewed_by` recorded for audit. Self-approval stays permitted
   // when there is no second active operator.
   router.post('/templates/:id/submit', async (req: Request, res: Response): Promise<void> => {
+    const viewer = signedInSub(req);
     if (!deps.templateStore || !deps.templateCatalog) {
       res.status(503).json({ code: 'conductor.templates_unavailable', message: 'template store is not wired' });
       return;
     }
     const id = paramStr(req.params.id);
-    const viewer = viewerOf(req);
     try {
       const summary = await writableUserTemplate(id, res, viewer);
       if (!summary) return;
@@ -326,12 +328,12 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
   // approve → shared, reject → private. NB: a reject by a non-author flips the
   // template back to a status the reviewer cannot see — `template` is then null.
   const reviewRoute = (action: 'approve' | 'reject'): RequestHandler => async (req: Request, res: Response): Promise<void> => {
+    const viewer = signedInSub(req);
     if (!deps.templateStore || !deps.templateCatalog) {
       res.status(503).json({ code: 'conductor.templates_unavailable', message: 'template store is not wired' });
       return;
     }
     const id = paramStr(req.params.id);
-    const viewer = viewerOf(req);
     try {
       // Viewer-scoped get, NOT the author-only writable check: any operator may
       // review, and 'pending' is visible to all of them (a non-author reviewer
@@ -393,8 +395,9 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
   // substitute + validate, return the ordinary graph, persist nothing. Optional body
   // `version` (default latest) serves an older manifest version (#478).
   router.post('/templates/:id/resolve', async (req: Request, res: Response): Promise<void> => {
+    const viewer = signedInSub(req);
     try {
-      const resolved = await resolveTemplateGraph(paramStr(req.params.id), asObject(req.body), res, viewerOf(req));
+      const resolved = await resolveTemplateGraph(paramStr(req.params.id), asObject(req.body), res, viewer);
       if (!resolved) return;
       res.json({
         graph: resolved.graph,
@@ -410,6 +413,7 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
   // the ordinary createOrPublish path — the result is a normal versioned workflow with no
   // link back to the template (copy, not reference).
   router.post('/templates/:id/instantiate', async (req: Request, res: Response): Promise<void> => {
+    const viewer = signedInSub(req);
     const body = asObject(req.body);
     const slug = typeof body.slug === 'string' ? body.slug.trim() : '';
     if (!slug) {
@@ -424,7 +428,7 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
       return;
     }
     try {
-      const resolved = await resolveTemplateGraph(paramStr(req.params.id), body, res, viewerOf(req));
+      const resolved = await resolveTemplateGraph(paramStr(req.params.id), body, res, viewer);
       if (!resolved) return;
       const manifestVersion = templateManifestVersion(resolved.manifest);
       // Slug collision → 409. Deliberate divergence from the 'POST /' upsert semantics:
@@ -512,9 +516,9 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
   // the template surface but path-scoped to the workflow: POST /:slug/save-as-template
   // (this router is mounted at /conductors, so there is no '/workflows' prefix).
   router.post('/:slug/save-as-template', async (req: Request, res: Response): Promise<void> => {
+    const viewer = signedInSub(req);
     const slug = paramStr(req.params.slug);
     const body = asObject(req.body);
-    const viewer = viewerOf(req);
     try {
       const wf = await deps.workflowStore.getBySlug(slug);
       const version = wf?.activeVersionId ? await deps.workflowStore.getVersion(wf.activeVersionId) : null;

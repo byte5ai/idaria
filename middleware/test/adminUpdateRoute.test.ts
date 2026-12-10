@@ -14,6 +14,7 @@ import type {
 import type { ReleaseLookup } from '../src/update/releaseLookup.js';
 import type { UpdaterClient, UpdaterStatus } from '../src/update/updaterClient.js';
 import type { AppVersion } from '../src/update/version.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 /**
  * #432 slice 3 — `/api/v1/admin/update`.
@@ -117,13 +118,13 @@ before(async () => {
   app.use(express.json());
   // Stand in for requireAuth, which the real mount puts in front of this router.
   app.use((req, _res, next) => {
-    req.session = {
+    signIn(req, {
       sub: 'op',
       email: 'operator@example.com',
       display_name: 'Operator',
       provider: 'local',
       role: 'admin',
-    } as NonNullable<typeof req.session>;
+    });
     next();
   });
   app.use(

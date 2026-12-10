@@ -145,7 +145,10 @@ export function createAdminKeysRouter(
   // Fail-closed operator-session gate, applied to every route below. This
   // is the ENTIRE auth story for this router — see the module doc comment
   // above for why relying on publicPaths.ts alone was wrong.
-  router.use((req: Request, res: Response, next: NextFunction) => {
+  // `router` is called from the check and is no layer after it, so a refusal
+  // leaves nothing to continue with (ADR 0449).
+  const gated = Router();
+  gated.use((req: Request, res: Response, next: NextFunction) => {
     if (!operatorAuth) {
       // No kernel-published operatorAuth (e.g. an older host, or a narrow
       // test/migration context that never wired one) — refuse to serve
@@ -157,10 +160,10 @@ export function createAdminKeysRouter(
       return;
     }
     const cookieHeader = req.headers.cookie;
-    void operatorAuth.hasValidSession(cookieHeader).then(
+    return operatorAuth.hasValidSession(cookieHeader).then(
       (valid) => {
         if (valid) {
-          next();
+          router(req, res, next);
           return;
         }
         if (!cookieHeader) {
@@ -323,5 +326,5 @@ export function createAdminKeysRouter(
     res.json({ entries: await opts.usageLog.forKey(id) });
   });
 
-  return router;
+  return gated;
 }

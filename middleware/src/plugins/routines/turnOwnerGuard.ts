@@ -23,7 +23,7 @@ import { routineTurnContext } from './routineTurnContext.js';
  * context immediately before dispatch, and both sides of the comparison are
  * the same channel-native id. `captureRoutineTurn({userId})` and
  * `ChatTurnInput.userId` are populated by the SAME channel adapter from the
- * same source (Teams AAD object id, HTTP `x-user-id`), so they agree for a
+ * same source (Teams AAD object id, the web session's idaria user id), so they agree for a
  * turn whose context is its own, and disagree exactly when the context is
  * stale. `resolveTurnOwnerIdentity` canonicalises a channel id into an idaria
  * uuid via the KnowledgeGraph, which is async and would compare two different

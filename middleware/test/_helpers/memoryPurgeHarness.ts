@@ -11,6 +11,7 @@ import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import { createMemoryPurgeRouter, type MemoryPurgeDeps } from '../../src/routes/memoryPurge.js';
 import { seedConversationTurn, seedTeamsIdentity } from './conversationFixture.js';
 import { listenLoopback } from './listenLoopback.js';
+import { signIn } from './requestIdentity.js';
 
 /**
  * Harness for the Danger-Zone memory-purge router (`createMemoryPurgeRouter`,
@@ -103,7 +104,7 @@ export async function makeHarness(
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    if (session) (req as unknown as { session: unknown }).session = session;
+    if (session) signIn(req, session);
     next();
   });
   app.use(MOUNT, createMemoryPurgeRouter({ store, knowledgeGraph: kg, ...overrides }));

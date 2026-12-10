@@ -18,6 +18,7 @@ import { LOCAL_PROVIDER_ID } from '../auth/providers/LocalPasswordProvider.js';
 import type { SessionRevocation } from '../auth/sessionRevocation.js';
 import type { UserRecord, UserRole, UserStatus, UserStore } from '../auth/userStore.js';
 import { requireUuidParam } from '../http/uuidParam.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /** #1765 — the routines a user owns, for the delete confirmation and the delete. */
 export interface UserRoutinesPort {
@@ -74,7 +75,7 @@ interface AdminUsersDeps {
 /**
  * Admin-UI user management (OB-50). All routes require an `admin`
  * session — mounted under the same `requireAuth` gate as the rest of
- * /api/v1/* in `index.ts`, so this router itself trusts `req.session`.
+ * /api/v1/* in `index.ts`, so this router itself trusts `sessionOf(req)`.
  *
  * Local-only by design: only `provider = 'local'` rows can be created
  * here (an OIDC row appears via the IdP-callback upsert). Disable / role
@@ -502,7 +503,7 @@ async function isActingOnSelf(
   target: UserRecord,
   store: UserStore,
 ): Promise<boolean> {
-  const claims = req.session;
+  const claims = sessionOf(req);
   if (!claims) return false;
   const actor = await store.findByProviderUserId(claims.provider, claims.sub);
   return actor?.id === target.id;

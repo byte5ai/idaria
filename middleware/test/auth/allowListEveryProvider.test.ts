@@ -14,6 +14,7 @@ import { createAuthRouter } from '../../src/routes/auth.js';
 import { signSession } from '../../src/auth/sessionJwt.js';
 import { EmailWhitelist, passesAllowList } from '../../src/auth/whitelist.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
+import { requestIdentity } from '../_helpers/requestIdentity.js';
 
 /**
  * #2653 — the allow-list gates every sign-in provider but `local`. A provider
@@ -54,7 +55,7 @@ describe('requireAuth on an operator route, per provider', () => {
     if (base) return base;
     const a = express();
     a.use(cookieParser());
-    a.use('/api', createRequireAuth({ signingKey: KEY, whitelist: WHITELIST }));
+    a.use('/api', createRequireAuth({ identity: requestIdentity, signingKey: KEY, whitelist: WHITELIST }));
     a.get('/api/v1/operator/conductors', (_req, res) => {
       res.json({ ok: true });
     });

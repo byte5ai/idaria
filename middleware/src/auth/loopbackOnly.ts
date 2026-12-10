@@ -43,6 +43,11 @@ export function isLoopbackAddress(address: string | undefined): boolean {
  *
  * Returns a pass-through when `enabled` is false, so the call site stays one
  * unconditional line and the disabled state is exercised by the same code path.
+ *
+ * The routes it protects are mounted later and by others, so they cannot be
+ * called from inside the check (ADR 0449 rule 5). Instead the request moves on
+ * only after the check found a loopback address; a check that cannot finish
+ * ends the request with an error.
  */
 export function createLoopbackOnly(opts: {
   enabled: boolean;
@@ -55,17 +60,23 @@ export function createLoopbackOnly(opts: {
   }
   const log = opts.log ?? ((m: string) => console.warn(m));
   return (req, res, next) => {
-    const remote = req.socket.remoteAddress;
-    if (isLoopbackAddress(remote)) {
-      next();
+    let local: boolean;
+    try {
+      const remote = req.socket.remoteAddress;
+      local = isLoopbackAddress(remote);
+      if (!local) {
+        log(
+          `[middleware] /api/dev refused non-loopback request from ${remote ?? 'unknown'} (DEV_ENDPOINTS_LOOPBACK_ONLY=true)`,
+        );
+        res.status(403).json({
+          code: 'dev.loopback_only',
+          message: 'dev endpoints are bound to loopback on this deployment',
+        });
+      }
+    } catch (cause) {
+      next(new Error('the loopback check could not finish', { cause }));
       return;
     }
-    log(
-      `[middleware] /api/dev refused non-loopback request from ${remote ?? 'unknown'} (DEV_ENDPOINTS_LOOPBACK_ONLY=true)`,
-    );
-    res.status(403).json({
-      code: 'dev.loopback_only',
-      message: 'dev endpoints are bound to loopback on this deployment',
-    });
+    if (local) next();
   };
 }

@@ -30,6 +30,7 @@ import { createAgentSlugState, hasRemainingSlugState } from '../src/platform/age
 import { createOperatorAgentsRouter } from '../src/routes/operatorAgents.js';
 import { purgeMemory, resolvePurgeTargets } from '../src/services/memoryPurge.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signedInAs } from './_helpers/requestIdentity.js';
 
 const AGENT_ID = '0b9f3c1e-5d2a-4c7b-9e8f-1a2b3c4d5e6f';
 const SLUG = 'slug-reuse';
@@ -208,6 +209,7 @@ describe('agent slug state: delete, then create with the same slug', () => {
     const registry = { reload: () => Promise.resolve({ actions: [] }), get: () => undefined } as unknown as OrchestratorRegistry;
     const app = express();
     app.use(express.json());
+    app.use(signedInAs());
     app.use(
       '/agents',
       createOperatorAgentsRouter({

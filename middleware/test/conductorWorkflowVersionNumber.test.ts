@@ -11,6 +11,7 @@ import { createConductorRouter } from '../src/conductor/routes.js';
 import type { ConductorRouterDeps } from '../src/conductor/routes.js';
 import { ConductorWorkflowStore } from '../src/conductor/workflowStore.js';
 import type { ConductorWorkflow } from '../src/conductor/workflowStore.js';
+import { signedInAs } from './_helpers/requestIdentity.js';
 
 // The API exposed only `activeVersionId`; the number behind it came back from
 // the publish response alone, so a list or a reload could not show `v4`. The SQL
@@ -87,6 +88,7 @@ describe('Conductor routes activeVersionNumber', () => {
       eventRouter: {},
     } as unknown as ConductorRouterDeps;
     const app: Express = express();
+    app.use(signedInAs());
     app.use('/conductors', createConductorRouter(deps));
     const server: Server = await new Promise((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));

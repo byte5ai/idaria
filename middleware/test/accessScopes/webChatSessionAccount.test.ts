@@ -24,6 +24,7 @@ import { listenLoopback } from '../_helpers/listenLoopback.js';
 import { routeTurnFrom } from '../_helpers/webRouteTurn.js';
 import { runAsWebSessionAccount, runGeneratorAsWebSessionAccount } from '../_helpers/kernelBootHandles.js';
 import { createChatRouter } from '../_helpers/kernelBuiltFactories.js';
+import { signIn } from '../_helpers/requestIdentity.js';
 
 const PLUGIN = '@acme/hr';
 /** `users.id` of the signed-in account. */
@@ -147,7 +148,7 @@ void describe('ADR 0424 §4 — the chat routes state the session account', () =
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      (req as unknown as { session: unknown }).session = session;
+      signIn(req, session);
       next();
     });
     app.use('/api', createChatRouter({ routeTurn: routeTurnFrom(() => agent, () => 'general') }));

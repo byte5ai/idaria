@@ -22,7 +22,12 @@ import { oneTimeHandle, consumerHandles } from '@idaria/orchestrator/dist/bootHa
 import { installKernelBuiltMark, KERNEL_BUILT_MARK_SERVICE } from '@idaria/orchestrator/dist/kernelBuilt.js';
 import { installPendingMcpInputStore } from '@idaria/orchestrator/dist/mcp/pendingMcpInput.js';
 import * as usageTelemetryIndex from '@idaria/usage-telemetry';
-import { installModelGatewayReset } from '@idaria/usage-telemetry/dist/modelCallMeter.js';
+import {
+  installAmbientExecutionContext,
+  installModelCallHalts,
+  installModelGatewayMode,
+  installModelGatewayReset,
+} from '@idaria/usage-telemetry/dist/modelCallMeter.js';
 import { installDatasetVaultKeyFallback } from '@idaria/orchestrator/dist/datasetLinkKey.js';
 import { installSeededDiscretion } from '@idaria/orchestrator/dist/discretion/seededTurn.js';
 import { installAnswerRecordGates } from '@idaria/orchestrator/dist/identityGuard/answerRecordGate.js';
@@ -56,6 +61,7 @@ import '../src/routes/chat.js';
 import '../src/services/mcpGrantPolicy.js';
 import '../src/triggers/kernelExecutors.js';
 import '../src/triggers/triggerTools.js';
+import { installModelCallHaltMirror } from '../src/execution/modelCallHalts.js';
 import { closeKernelSlots } from '../src/platform/bootHandles.js';
 import { BUNDLED_ONLY_SERVICE_NAMES } from '../src/platform/pluginServiceGrants.js';
 
@@ -67,6 +73,7 @@ const KERNEL_HOLDERS = [
   'src/channels/turnOriginGuard.ts',
   'src/conductor/realStepEffects.ts',
   'src/consultation/consultationBroker.ts',
+  'src/execution/modelCallHalts.ts',
   'src/mcp/publicMcpServer.ts',
   'src/mcp/wirePublicMcp.ts',
   'src/platform/pluginContext.ts',
@@ -282,6 +289,13 @@ const NON_DECISION_RESETS = [
   'resetTurnReceiptCounters',
 ];
 
+/** ADR-0450 rule 3: the setters of the model gateway's state, their installers and holders. */
+const MODEL_GATEWAY_SETTERS = [
+  ['setModelGatewayMode', 'installModelGatewayMode', 'src/index.ts'],
+  ['setModelCallHalts', 'installModelCallHalts', 'src/execution/modelCallHalts.ts'],
+  ['setAmbientExecutionContext', 'installAmbientExecutionContext', 'packages/harness-orchestrator/src/plugin.ts'],
+] as const;
+
 const RESET_SHAPED = /^(?:_{0,2}reset[A-Z]|__set[A-Z]|_rebuild[A-Z])|ForTests$/;
 
 let kernelSlotsClosed = false;
@@ -448,6 +462,46 @@ describe('ADR-0447 kernel-built mark, kernel-module handles, no exported resets'
     closeKernelSlotsOnce();
     assert.throws(() => installPendingMcpInputStore('kernel'), /already taken/);
     assert.throws(() => installModelGatewayReset(), /already taken/);
+  });
+
+  it('ADR-0450: the model gateway has one holder per setter, taken at module level', () => {
+    assert.match(index(), /^claimModelCallGate\(\);$/m, 'src/index.ts claims the gate slot at module level');
+    for (const [setter, installer, holder] of MODEL_GATEWAY_SETTERS) {
+      assert.deepEqual(callersOf(installer), [holder], `${installer} is taken outside its holder`);
+      const source = readFileSync(path.join(MIDDLEWARE_ROOT, holder), 'utf8');
+      assert.match(source, new RegExp(`^const ${setter} = ${installer}\\(\\);$`, 'm'), `${holder} takes it when it loads`);
+      for (const file of productionSources()) {
+        assert.ok(!declaredExports(file).includes(setter), `${file} exports ${setter}`);
+      }
+    }
+    // A handle that is taken but not used would leave the gateway in `observe`
+    // or without the agent turn.
+    assert.match(index(), /^  setModelGatewayMode\('enforce'\);$/m, 'the boot sets enforce');
+    assert.equal(index().match(/\bsetModelGatewayMode\(/g)?.length, 1, 'the boot sets the mode once');
+    assert.match(
+      readFileSync(path.join(MIDDLEWARE_ROOT, 'packages/harness-orchestrator/src/plugin.ts'), 'utf8'),
+      /^  setAmbientExecutionContext\(currentAgentTurnExecutionContext\);$/m,
+      'activate() sets the ambient context',
+    );
+    // The halts' holder hands out its mirror factory once, to the boot.
+    assert.match(index(), /^const createModelCallHaltMirror = installModelCallHaltMirror\(\);$/m);
+    assert.deepEqual(callersOf('installModelCallHaltMirror'), ['src/index.ts']);
+    assert.deepEqual(declaredExports('src/execution/modelCallHalts.ts'), ['installModelCallHaltMirror']);
+    assert.equal(typeof installModelCallHaltMirror(), 'function');
+    assert.throws(() => installModelCallHaltMirror(), /already taken/);
+    // The holders this file loads have taken theirs; `src/index.ts` (not loaded
+    // here) takes the mode's, so the test takes it the same way.
+    assert.throws(() => installModelCallHalts(), /already taken/);
+    assert.throws(() => installAmbientExecutionContext(), /already taken/);
+    assert.equal(typeof installModelGatewayMode(), 'function');
+    assert.throws(() => installModelGatewayMode(), /already taken/);
+  });
+
+  it('ADR-0450: the package index exports no setter, no installer of one and no claim', () => {
+    const names = Object.keys(usageTelemetryIndex);
+    for (const name of [...MODEL_GATEWAY_SETTERS.flatMap(([setter, installer]) => [setter, installer]), 'claimModelCallGate']) {
+      assert.ok(!names.includes(name), `${name} is in the package index`);
+    }
   });
 
   it('the kernel hands the marker to every builder it calls, and to the bundled runtime', () => {

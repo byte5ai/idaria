@@ -21,6 +21,7 @@
 import { Router, type Request, type Response } from 'express';
 
 import { auditActorFromRequest, type AuditEntryInput } from '../auth/adminAuditLog.js';
+import { signedInEmail } from '../auth/signedInUser.js';
 import type { RecipientProfileStore } from '../triggers/proactiveGate.js';
 import { conversationIdOf, type RecipientGrant, type RecipientGrantStore } from '../triggers/recipientGrants.js';
 import type { TriggerService } from '../triggers/triggerService.js';
@@ -128,13 +129,13 @@ export function createOperatorTriggersRouter(deps: OperatorTriggersDeps): Router
   });
 
   router.post('/:id/pause', async (req: Request, res: Response) => {
+    const operator = signedInEmail(req);
     const t = deps.triggers();
     if (!t) return unavailable(res);
     const id = idOf(req, res);
     if (!id) return;
     try {
-      const actor = auditActorFromRequest(req);
-      const paused = await t.service.pause(id, 'operator', actor.email ?? actor.id ?? 'operator');
+      const paused = await t.service.pause(id, 'operator', operator);
       if (!paused) {
         res.status(404).json({ code: 'triggers.not_found', message: 'no such trigger' });
         return;
@@ -147,13 +148,13 @@ export function createOperatorTriggersRouter(deps: OperatorTriggersDeps): Router
   });
 
   router.post('/:id/resume', async (req: Request, res: Response) => {
+    const operator = signedInEmail(req);
     const t = deps.triggers();
     if (!t) return unavailable(res);
     const id = idOf(req, res);
     if (!id) return;
     try {
-      const actor = auditActorFromRequest(req);
-      const resumed = await t.service.resume(id, actor.email ?? actor.id ?? 'operator');
+      const resumed = await t.service.resume(id, operator);
       if (!resumed) {
         res.status(404).json({ code: 'triggers.not_found', message: 'no such trigger' });
         return;
@@ -166,13 +167,13 @@ export function createOperatorTriggersRouter(deps: OperatorTriggersDeps): Router
   });
 
   router.delete('/:id', async (req: Request, res: Response) => {
+    const operator = signedInEmail(req);
     const t = deps.triggers();
     if (!t) return unavailable(res);
     const id = idOf(req, res);
     if (!id) return;
     try {
-      const actor = auditActorFromRequest(req);
-      const ended = await t.service.end(id, 'cancelled', { by: actor.email ?? actor.id ?? 'operator' });
+      const ended = await t.service.end(id, 'cancelled', { by: operator });
       if (!ended) {
         res.status(404).json({ code: 'triggers.not_found', message: 'no such trigger' });
         return;
@@ -185,6 +186,7 @@ export function createOperatorTriggersRouter(deps: OperatorTriggersDeps): Router
   });
 
   router.put('/recipient-profiles', async (req: Request, res: Response) => {
+    const operator = signedInEmail(req);
     const t = deps.triggers();
     if (!t) return unavailable(res);
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -214,13 +216,12 @@ export function createOperatorTriggersRouter(deps: OperatorTriggersDeps): Router
       return bad('max_per_hour is a whole number from 0 to 1000');
     }
     try {
-      const actor = auditActorFromRequest(req);
       const profile = {
         ...(typeof tz === 'string' ? { timezone: tz } : {}),
         ...(hasQuiet ? { quiet: { from: from as string, to: to as string } } : {}),
         ...(typeof rate === 'number' ? { maxPerHour: rate } : {}),
       };
-      await t.profiles.set(key, profile, actor.email ?? actor.id ?? 'operator');
+      await t.profiles.set(key, profile, operator);
       await audit(req, 'trigger.recipient_profile', `recipient:${key}`, profile);
       res.json({ recipient_key: key, ...profile });
     } catch (err) {
@@ -244,6 +245,7 @@ export function createOperatorTriggersRouter(deps: OperatorTriggersDeps): Router
   });
 
   router.put('/recipient-grants', async (req: Request, res: Response) => {
+    const operator = signedInEmail(req);
     const t = deps.triggers();
     if (!t) return unavailable(res);
     const parsed = parseGrantBody(req.body);
@@ -268,8 +270,7 @@ export function createOperatorTriggersRouter(deps: OperatorTriggersDeps): Router
         res.status(400).json({ code: 'triggers.invalid_grant', message: 'delivery_ref names another conversation than conversation_id' });
         return;
       }
-      const actor = auditActorFromRequest(req);
-      const grant = await t.grants.grant({ ...parsed, deliveryRef, grantedBy: actor.email ?? actor.id ?? 'operator' });
+      const grant = await t.grants.grant({ ...parsed, deliveryRef, grantedBy: operator });
       await audit(req, 'trigger.recipient_grant', `agent:${grant.agentId}`, grantView(grant));
       res.json({ grant: grantView(grant) });
     } catch (err) {

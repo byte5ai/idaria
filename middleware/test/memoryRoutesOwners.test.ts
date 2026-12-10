@@ -17,6 +17,7 @@ import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 
 import { createMemoryRouter } from '../src/routes/memory.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 const UNKNOWN = '00000000-0000-4000-8000-000000000000';
 
@@ -75,7 +76,7 @@ describe('#1821 / #1852 — memory owners', () => {
     app.use(express.json());
     app.use((req, _res, next) => {
       const id = req.header('x-test-user');
-      (req as unknown as { session: unknown }).session = id ? { idaria_user_id: id } : undefined;
+      signIn(req, id ? { idaria_user_id: id } : undefined);
       next();
     });
     app.use('/api/v1/memory', createMemoryRouter({ graph }));

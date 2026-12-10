@@ -20,6 +20,7 @@ import {
   WorkflowNotFoundError,
 } from '../src/conductor/runExecutor.js';
 import { createConductorRouter } from '../src/conductor/routes.js';
+import { signIn } from './_helpers/requestIdentity.js';
 
 // ── executor harness ────────────────────────────────────────────────────────
 
@@ -494,12 +495,12 @@ describe('#759 routes: cancel endpoint + role-holder audit', () => {
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-      (req as express.Request & { session?: unknown }).session = {
+      signIn(req, {
         sub: 'op-1',
         email: 'operator@example.test',
         idaria_user_id: 'kg-cluster-op-1',
         uid: '9b1c2d3e-4f50-4a61-8b72-0c9d1e2f3a4b',
-      } as never;
+      });
       next();
     });
     const deps = {

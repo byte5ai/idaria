@@ -9,6 +9,7 @@ import {
   type PromoteReceipt,
 } from '../services/memoryPromote.js';
 import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
+import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * Memory promotion — the operator-facing surface for the one explicit act
@@ -170,7 +171,7 @@ function slugParam(req: Request): string {
 
 /** Session identity of the operator, or `null` after a 401 was sent. */
 function requireActor(req: Request, res: Response): string | null {
-  const actor = req.session?.idaria_user_id ?? req.session?.sub;
+  const actor = sessionOf(req)?.idaria_user_id ?? sessionOf(req)?.sub;
   if (!actor) {
     res.status(401).json({ error: 'auth.required', message: 'login required' });
     return null;

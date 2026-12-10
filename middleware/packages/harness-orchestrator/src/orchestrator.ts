@@ -6619,9 +6619,8 @@ export class Orchestrator {
     //
     // Gated on `input.channelIdentity` — NOT applied to every resolved id.
     // With no `channelIdentity`, `resolveTurnOwnerIdentity` returns
-    // `input.userId` verbatim, and on the HTTP path that can originate in the
-    // client-controlled `x-user-id` header (`chat.ts`'s `resolveUserId`).
-    // Keying MCP tokens on it would let any caller act as any user — W0-1's
+    // `input.userId` verbatim, whatever the adapter that built the turn took it
+    // from. Keying MCP tokens on it would let a turn act as any user — W0-1's
     // confused deputy, re-opened one door along. A `channelIdentity` is minted
     // only by `createOrchestratorDispatcher` from the adapter's authenticated
     // `userRef` and is resolved through the KG.
@@ -8878,9 +8877,8 @@ export class Orchestrator {
     //
     // Gated on `input.channelIdentity` — NOT applied to every resolved id.
     // With no `channelIdentity`, `resolveTurnOwnerIdentity` returns
-    // `input.userId` verbatim, and on the HTTP path that can originate in the
-    // client-controlled `x-user-id` header (`chat.ts`'s `resolveUserId`).
-    // Keying MCP tokens on it would let any caller act as any user — W0-1's
+    // `input.userId` verbatim, whatever the adapter that built the turn took it
+    // from. Keying MCP tokens on it would let a turn act as any user — W0-1's
     // confused deputy, re-opened one door along. A `channelIdentity` is minted
     // only by `createOrchestratorDispatcher` from the adapter's authenticated
     // `userRef` and is resolved through the KG.
