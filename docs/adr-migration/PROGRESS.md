@@ -10,7 +10,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - [x] 0 — Set up (worktree, merge main, `ORIGINALS_SHA` recorded, ledger refreshed)
 - [x] 1 — Classify every ledger row
 - [x] 2 — Area specs (list below)
-- [ ] 3 — Rewrite the decisions (list below)
+- [x] 3 — Rewrite the decisions (list below)
 - [ ] 4 — Remove files, redirects, issues for proposals and deviations
 - [ ] 5 — Process docs, guard test
 - [ ] 6 — Verify, report in the PR, delete this folder
@@ -129,7 +129,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | conductor | [x] 8,270 in 6 parts (C1–C6) | [x] | |
 | channels | [x] 5,360 in 4 parts (H1–H5) | [x] | |
 | mcp | [x] 7,840 in 6 parts (X1–X5) | [x] | |
-| builtin-tools | [x] 2,176 (B1–B2) | [ ] | |
+| builtin-tools | [x] 2,176 (B1–B2) | [x] none | |
 | web-ui | [x] 6,400 in 5 parts (W1–W5) | [x] | |
 | desktop | [x] 1,591 (K1) | [x] | |
 | deployment | [x] 2,930 (E1–E3) | [x] | |
@@ -148,7 +148,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - For `MERGE` rows `target` reads `<survivor> | <rule ids>`.
 - `node docs/adr-migration/checkspecs.mjs` checks budgets, rule-id uniqueness and prefixes, anchors and relative links of every spec; run it before each spec commit.
 - From turn-pipeline on, one extraction batch per area also collects the `<area>:` items of earlier `Deferred:` lines (heading "Deferred to <area> from earlier areas" in the extract), so the loss check runs per area.
-- Next free rule ids: DOC-24, AGT-152, FAC-28, PLG-125, BLD-31, TRN-41, MOD-32, AUT-56, PRV-37, MEM-42, CON-40, CHN-27, MCP-48, TLS-13, WUI-36, DSK-9, DEP-16, CIP-14. Next: phase 3, rewrite the DECISION ADRs area by area (product-docs first), per PLAN.md.
+- Next free rule ids: DOC-24, AGT-152, FAC-28, PLG-125, BLD-31, TRN-41, MOD-32, AUT-56, PRV-37, MEM-42, CON-40, CHN-27, MCP-48, TLS-13, WUI-36, DSK-9, DEP-16, CIP-14. Phase 3 done; next: phase 4 (remove, redirect, issues), per PLAN.md.
 
 ## Open questions
 
@@ -214,3 +214,4 @@ Unbuilt follow-ups that DECISION records named; they are not rules, so they go i
 - 2026-12-10: desktop done (DSK-1..8, D-171..D-172; MEM-41 holds the kernel's SCRAM rule).
 - 2026-12-10: deployment done (DEP-1..15 in one file, D-173..D-177; D-173 high-stakes: the published image carries the subscription CLI).
 - 2026-12-10: ci-process done (CIP-1..13 in one file, D-178..D-182; DOC-23 takes 0157's docs part). Phase 2 complete: 18 areas, every RULE/MERGE row done, every DECISION row has a target.
+- 2026-12-10/11, 0a6a2ed01 → (this commit): phase 3 done. All 74 DECISION ADRs rewritten to the short form (≤700 words, no code paths, Rules = own plus merged records' rule ids), one commit per area; drafts by subagents from a shared brief, reviewed and checked here. Specs gained the statements the rewrite found unplaced (PLG-67, PLG-114 purge lock cycle, TRN-27, MEM-34); D-183 logged; follow-ups for phase-4 issues listed above.
