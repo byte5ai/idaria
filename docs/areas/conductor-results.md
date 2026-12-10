@@ -105,3 +105,9 @@ the owner: a failure can go unrecorded if the process dies between commits; work
 in the UI; operator messages may name a person until the purge follow-up (open work: run errors, incident messages and
 `acknowledged_by` join the user purge).
 *Source: ADR 0419; ADR 0443.*
+
+<a id="con-39"></a>**CON-39** — A Conductor MCP action step calls `callToolResult` with `unattended: true`
+([MCP-8](mcp.md#mcp-8)): an auth failure starts no OAuth flow and an `input_required` answer parks nothing. Only a
+delivered result (`status` `ok`) is a step result; every other status throws `McpActionError` with that status
+([CON-20](#con-20)), read from the status, never from the text.
+*Source: ADR 0206.*

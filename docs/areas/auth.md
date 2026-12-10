@@ -198,7 +198,7 @@ every connect; a pooled connection is reused without a new check. Brokered crede
 and redirects are never followed. Accepted: the operator rule has a rebinding gap (the MCP transports and registry
 fetch resolve again); it is a control only with `MCP_STDIO_ENABLED=false`; two `ssrfGuard.ts` modules carry
 separate range predicates.
-*Source: ADR 0108; ADR 0102.*
+*Source: ADR 0108; ADR 0102; ADR 0139.*
 Tested by: `test/mcpOutboundHostGuard.test.ts` › refuses a metadata URL as blocked_host · allows private/loopback URLs · refuses a hostname that resolves to a link-local address · refuses a hostname that resolves to an IPv4-mapped link-local address · decodes the IPv4 inside every IPv6 embedding · still allows private and loopback IPv6 · refuses an http endpoint at 169.254.169.254 before any network attempt · refuses an sse endpoint whose host resolves to link-local · records the refusal as a failure and keeps sweeping the other servers
 Tested by: `test/mcpServerEndpointGuardRoute.test.ts` › POST /mcp-registries keeps accepting a private/intranet registry · POST /mcp-servers keeps accepting a private endpoint · POST /mcp-registries refuses a metadata URL with 400 blocked_host and stores nothing · POST /mcp-servers refuses an http endpoint at 169.254.169.254 and stores nothing · POST /mcp-servers refuses an sse endpoint at an IPv6 link-local literal
 Tested by: `test/credentialBroker.test.ts` › denies (SSRF prevention): the request names a host DIFFERENT from the credential's declared host

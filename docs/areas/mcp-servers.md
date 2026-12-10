@@ -1,0 +1,119 @@
+# MCP — rules (server configuration, static headers, stdio servers)
+
+<!-- Part 3 of the mcp spec; see mcp.md for the parts. Paths are relative to `middleware/`; `orch` is
+`packages/harness-orchestrator/src`. The image and Compose halves of the stdio rules are in the deployment spec. -->
+
+**Code:** `src/services/{mcpStaticHeaders,mcpConfigService,mcpStdioConfigSchema,mcpOutboundHostGuard,mcpStdioIsolationProbe,mcpRegistryClient}.ts`,
+`src/routes/agentBuilder.ts`, `orch/mcp/stdioIsolation.ts`, `src/config.ts`
+**Decisions:** [ADR-0211](../adr/0211-stdio-mcp-servers-share-the-middleware-trust-domain.md) stdio servers and trust
+
+## Static headers and secret config
+
+<a id="mcp-14"></a>**MCP-14** — Static headers and API keys are Vault-backed templates, never row values.
+`PUT /api/v1/operator/mcp-servers/:id/headers` (and `headers` on `POST /api/v1/operator/mcp-servers`) takes
+`[{ name, value?, secret }]`. A plain header is stored as typed; a secret header is stored on the row only as the
+template `{header_<name>}`, and its value goes to the Vault (namespace `@idaria/mcp-config`, key
+`<serverId>:header_<name>`, the name lower-cased with every non-alphanumeric as `_`). A secret header sent without a
+value keeps the stored one; a new secret header without a value is refused (`header_secret_required`).
+`GET …/mcp-servers/:id/headers` returns names and `secretSet`; no route returns a secret header value. A header change
+is audited as `mcp_server.config_change` with header names only.
+*Source: ADR 0210.*
+
+<a id="mcp-15"></a>**MCP-15** — Header input is refused with `400 invalid_mcp_headers` and nothing written unless:
+names are RFC 9110 tokens of at most 100 characters (`header_name_invalid`); no name the transport owns (`Host`,
+`Content-Type`, `Content-Length`, `Accept`, `Connection`, `Transfer-Encoding`, `Mcp-Session-Id`,
+`Mcp-Protocol-Version`, `Last-Event-Id`, … → `header_name_reserved`); no duplicates, compared by Vault field key
+(`header_name_duplicate`); no CR, LF or NUL in a value and at most 8192 characters per value (`header_value_invalid`);
+at most 20 headers (`headers_too_many`). `Authorization` is an allowed static header; on a server that also runs OAuth
+the OAuth bearer token wins. stdio servers take environment variables (config fields), not headers: headers on a stdio
+row are refused (`headers_not_supported`).
+*Source: ADR 0210.*
+
+<a id="mcp-16"></a>**MCP-16** — Secret config fields work in the endpoint URL too: `McpConfigService.getConfigEndpoint`
+fills secret placeholders per call (through the auth provider's `getConfigEndpoint`), never on the pooled config or the
+row. The Discover placeholder guard (`422 mcp_endpoint_placeholder`) counts a secret field with a stored Vault value as
+configured. The connect guard checks the final URL, after placeholder and secret substitution. For `http`/`sse`
+servers the config schema is reconciled with endpoint and header placeholders on every read and save
+(`reconcileConfigSchema`): new placeholders appear, existing labels and secret flags are kept, gone fields are dropped
+and their Vault secrets deleted. Deleting a server deletes its config secrets (secret fields and secret headers) from
+the Vault, best effort, after the connection is gone. A changed header or secret drops the pooled connection through
+the invalidation of [MCP-3](mcp.md#mcp-3). Accepted by the maintainers: a secret in the endpoint URL can be quoted by a
+transport or upstream error; only the re-scan redacts the server's stored secrets out of its failure text
+(`redactSecrets`), other error paths only redact by pattern, and the UI recommends a header.
+*Source: ADR 0210.*
+
+## Targets and the stdio switch
+
+<a id="mcp-17"></a>**MCP-17** — Which hosts an operator-configured MCP server may reach is
+[AUT-11](auth.md#aut-11); catalog endpoints keep the stricter rule of [AUT-10](auth.md#aut-10). The stdio switch
+`MCP_STDIO_ENABLED` has the built-in default `true` (from-source runs, the desktop app and non-Compose deployments; the
+Compose default is in the deployment spec). With `false`, creating a stdio server by hand or by catalog import answers
+`400 { error: 'mcp_stdio_disabled', code: 'stdio_disabled' }`, and an existing stdio row is refused at connect time
+with no process started. Catalog imports only ever write `npx -y -- <package>`, the name checked against a strict npm
+name grammar (at most 214 characters); a manual entry accepts any command. The audit of a stdio save logs id, name,
+source and actor, never the command line. Accepted by the maintainers: redirects are not re-checked by idaria (the SDK
+transports' same-origin default is not an idaria control).
+*Source: ADR 0139; ADR 0211; ADR 0108.*
+
+## stdio servers
+
+<a id="mcp-18"></a>**MCP-18** — Trust: with `MCP_STDIO_RUN_AS` unset (from-source run, desktop app, or an operator who
+unsets it) a stdio server runs as the middleware's OS user and is inside the middleware's trust domain: it can read the
+middleware's data directory and so every stored secret; saving or importing one is a decision to trust that code with
+all of it. With `MCP_STDIO_RUN_AS` set, MCP-19 applies. On every install a stdio child gets only the MCP SDK's curated
+base (`HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, `USER`), the locale variables `LANG`, `LC_ALL`, `LC_CTYPE` and `TZ`
+(copied from the middleware when set) and the row's config env (operator values and Vault secrets), never the
+middleware's process environment; the env is passed through `execve`, never on a command line. Accepted by the owner
+(named in `docs/security-architecture.md`): with stdio on and `MCP_STDIO_RUN_AS` unset, a stdio server and a catalog
+package can read every stored secret; on the desktop app and from-source runs isolation is the env scrub only unless
+the operator creates a user and a sudo rule and sets `MCP_STDIO_RUN_AS`.
+*Source: ADR 0211; ADR 0270.*
+
+<a id="mcp-19"></a>**MCP-19** — `MCP_STDIO_RUN_AS=<user>` (a plain POSIX name, `^[a-z_][a-z0-9_-]{0,31}$`; empty means
+unset) starts every stdio child through `sudo -n -E -H -u <user> -- <command> <args…>`. Fail closed: before the first
+stdio spawn the connect guard runs `sudo -n -E -H -u <user> -- true` (`createStdioIsolationProbe`); success is cached
+for the process lifetime, a failure for 30 s; on failure the connect is refused with guard code
+`stdio_isolation_unavailable` (Discover answers `502 mcp_discover_failed`, like `stdio_disabled`) and no child is
+started, never a silent fallback to the middleware's user. `GET /api/v1/operator/mcp-servers` reports `stdioIsolated`
+(run-as configured) and, while stdio is enabled and the probe fails, `stdioIsolationError` with its reason. Isolation
+removes access to secrets, not the shared network or CPU. Accepted by the owner: all stdio children share the one
+run-as user, so a hostile stdio server can read the others' `/proc/<pid>/environ` (their config values including Vault
+secrets), files and npm caches and signal them (one user per server is the follow-up); the child shares the
+container's network and can reach Postgres, sidecars and the middleware's port without their credentials; a server
+that used files under `/data` or the middleware's home no longer finds them; a runtime that forbids setuid makes
+stdio refuse with `stdio_isolation_unavailable` until it allows it or the operator unsets `MCP_STDIO_RUN_AS`.
+*Source: ADR 0270.*
+
+<a id="mcp-20"></a>**MCP-20** — With `MCP_STDIO_RUN_AS` set, a `/bin/sh` shim (`MCP_STDIO_CHILD_SHIM`) runs as the target
+user between sudo and the server. It sets `umask 077`, gives each server its own npm cache
+`$HOME/.npm-cache/<first 16 hex of sha256(server id)>` (a row's own `npm_config_cache` wins), and supervises: it starts
+`setsid "$@"` (plain `"$@"` where `setsid` is missing) in the background with the middleware's stdin passed on, waits
+for the server and returns its exit status (no `exec`). On SIGTERM, SIGINT or SIGHUP, and when `/proc/<parent>`
+disappears (Linux, polled once a second), it sends TERM to the server's process group and, after
+`MCP_STDIO_STOP_GRACE_S` (3 s), KILL, so a server that ignores stdin EOF and SIGTERM is gone well inside the 30 s
+retire grace of [MCP-2](mcp.md#mcp-2); without `/proc` only the signal path applies. The server's command line stays
+positional (`"$@"`); the shell re-parses nothing. Accepted: one extra `sh` process (and a polling subshell on Linux)
+per stdio child.
+*Source: ADR 0270; ADR 0317.*
+
+<a id="mcp-21"></a>**MCP-21** — A key of a stdio config field is a portable variable name `[A-Za-z_][A-Za-z0-9_]*`
+(either case, at most 128 characters) or a `{placeholder}` of the command line; at most 50 fields, no duplicates,
+`type` `string` or `number`, booleans for `required` and `secret`, a label cut to 200 characters. Reserved names
+(`MCP_STDIO_RESERVED_ENV_KEYS`: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `IFS`, `ENV`, `BASH_ENV`, `CDPATH`,
+`NODE_OPTIONS`, `NODE_PATH`, `PYTHONPATH`, `PYTHONHOME`, `PYTHONSTARTUP`, `PYTHONINSPECT`, `PYTHONUSERBASE`,
+`PERL5LIB`, `PERL5OPT`, `PERLLIB`, `RUBYLIB`, `RUBYOPT`, `GCONV_PATH`, `GLIBC_TUNABLES`, `OPENSSL_CONF`,
+`JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS`) and prefixes (`MCP_STDIO_RESERVED_ENV_PREFIXES`: `LD_`,
+`DYLD_`, `BASH_FUNC_`) are defined in `@idaria/orchestrator`, matched exactly on POSIX and ignoring case on Windows.
+`PUT …/mcp-servers/:id/config` refuses a bad stdio schema before anything is written: `400 invalid_mcp_config_schema`
+with `code` (`config_schema_invalid`, `config_schema_too_many`, `config_key_invalid`, `config_key_reserved`,
+`config_key_duplicate`) and `key`. Marketplace import runs the same check and refuses with
+`422 invalid_mcp_config_schema` (`code`, `key`) before storing; the registry self-heal stores no refused schema and
+Discover answers the same 422. A stdio field that is removed or no longer secret has its Vault secret deleted before
+the schema is written; secret values are stored only for fields declared secret. Before every spawn `stdioChildEnv`
+refuses a reserved key and a key that cannot be a variable (empty, containing `=` or NUL) and throws naming the key;
+Discover and tool calls report it, and the server list names refused keys as `refusedEnvKeys`
+(`[{ key, reason: 'reserved' | 'invalid' }]`). Known deviation: see DRIFT.md D-135. Accepted by the maintainers: a server
+that needs a reserved variable must set it in its own launcher, and a row that already had such a key stops connecting
+after the update until the field is removed (`docs/upgrading.md`); the denylist is best effort (`npm_config_*`,
+`UV_*`, `PIP_*` stay allowed) and does not replace the trust in the operator of MCP-18.
+*Source: ADR 0402.*

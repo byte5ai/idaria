@@ -166,3 +166,17 @@ tool loops send `tools: []`, force no consult obligation, skip the file-build re
 `onBeforeTurn`; a tool call the model emits anyway is refused before dispatch (`ToolsOffViolationError`) and fails the turn.
 A native tool result's `structured` part is never sent to a model; the model sees `output` (and the limit note) only.
 *Source: ADR 0043; ADR 0417.*
+
+<a id="trn-39"></a>**TRN-39** — One bound holds for a tool result on its way to a model, with or without the privacy shield.
+A result the shield does not intern (an operator bypass, a sub-agent's bypassed narration, a turn without a privacy guard,
+intern-exempt and field-exempt kernel tools under a guard, and the standalone `ToolDispatchService` path) is cut to
+`MAX_TOOL_RESULT_CHARS` (200 000, the shield's intern cap) with a notice telling the model it was cut
+(`capToolResultText`); an interned result keeps the shield's bound. A kernel or plugin tool's `_pending*` directive is left
+whole; an MCP server's text is never exempt. Accepted (neutral): native plugin tools on those paths are cut too.
+*Source: ADR 0207.*
+
+<a id="trn-40"></a>**TRN-40** — An MCP tool whose server declares it `readOnlyHint` is one of the agent's own read tools
+for `deliver_data` ([AGT-29](agent-model.md#agt-29)), never a sub-agent's inner tool. Its rows are the call's
+`structuredContent`, captured for that one call (a result without exactly one structured payload stays text); the call
+needs an attributable caller, and the MCP manager refuses an identity-less or unattended call.
+*Source: ADR 0206.*

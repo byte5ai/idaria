@@ -175,3 +175,14 @@ conversation on a channel (not `web`, not with `targetEmail`); the delivery look
 it. Accepted: routines created before have no `origin_scope` and get no delivery context until re-created; the block shows
 the run's answer, not a template routine's card.
 *Source: ADR 0182; ADR 0279.*
+
+<a id="agt-150"></a>**AGT-150** — A routine records the creating turn's `mcpUserKey` (the session's OAuth key or the
+channel IdP subject, never a client header) in `routines.mcp_user_key` and runs its turns as it. Without one it fails
+closed on `per_user` OAuth servers, with a message that tells the owner to re-create it from a signed-in chat (not to
+sign in); a repeated identical create of an active routine returns the existing routine. Accepted by the maintainers:
+a routine created before the column existed has no identity and keeps failing on `per_user` servers until re-created;
+the recorded identity is the creator's, so after a disconnect the routine fails closed, after reassignment it still
+acts as the creator, and `POST /routines/:id/trigger` by an operator runs with the owner's per-user token;
+`routines.user_id` may come from `resolveUserId` (header fallback) while `mcp_user_key` comes only from the session or
+an attested identity, so the two can name different people, and the MCP identity is the trustworthy one.
+*Source: ADR 0206.*

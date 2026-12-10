@@ -141,3 +141,10 @@ only when the rotation can be persisted, and never logged, stored elsewhere or r
 can be missing from search for 15 minutes; the administrator's token gains a write scope over apps in their chats; the
 same person is named for installs others started; the public-client publisher app needs "Assignment required".
 *Source: ADR 0378; ADR 0392.*
+
+<a id="chn-25"></a>**CHN-25** — A channel renders the MCP input card of a parked call ([MCP-10](mcp.md#mcp-10)) like a
+question card: the turn result carries `pendingMcpInput` (`PendingMcpInputCard`: `correlationId`, `serverName`,
+`serverId`, `toolName`, optional `prompt`, `fields`; channel SDK, also folded into `SemanticAnswer`), every surface, rich
+card or plain-text fallback, names the asking server (`serverName`) so a server cannot pose as idaria, and the answer
+carries the `correlationId` back.
+*Source: ADR 0138.*

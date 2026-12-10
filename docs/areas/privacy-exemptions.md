@@ -26,7 +26,7 @@ reported an error", and never retained for idempotency. Sub-agents inside a tool
 (`forNestedCalls()`): inner results are interned before their model sees them, the bypass stays off, and nested masking
 does not count as masking the call's result. Accepted: callers get identity-free digests; a provider outage fails every
 call; some chat tools are unavailable here by construction.
-*Source: ADR 0142; ADR 0212; ADR 0241; ADR 0271.*
+*Source: ADR 0142; ADR 0212; ADR 0241; ADR 0271; ADR 0297.*
 Tested by: `test/cliBridge/toolDispatchPrivacySeam.test.ts` › leaves the result UNCHANGED when no privacy provider is installed
 Tested by: `test/publicMcp/publicMcpPrivacy.e2e.test.ts` › refuses the call when the privacy provider throws — and never returns the raw result · still serves a SIBLING tool when masking fails for only one of them · audits a masking failure as a failed call · does not let a refused unmasked result be replayed on retry · ignores an operator per-plugin privacy bypass · never lists an intern-exempt tool even when the operator allowlisted it · refuses to CALL an intern-exempt tool even when the operator allowlisted it · the exemption list this relies on is non-empty and contains `memory` · withholds the message of a NATIVE tool that THROWS · withholds the message of a DOMAIN tool that THROWS too · audits a throwing tool as a failed call · never serves a RETURNED `Error:` text — answers a generic isError result · masks PII out of a read tool result before it reaches the wire
 Tested by: `test/publicMcp/publicMcpPrivacyGate.test.ts` › a nested masking failure fails the whole call closed · keeps the operator bypass off and serves no tool-error text · masks through the provider, but nested masking does not set masked()

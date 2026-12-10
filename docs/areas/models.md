@@ -220,3 +220,10 @@ an adapter publishing no metadata cannot be checked by the gate.
 mcp-config without servers and pre-approves nothing, keeps `buildCliToolGateArgv` otherwise unchanged, and its init check
 expects zero idaria tools.
 *Source: ADR 0043.*
+
+## Images in tool results
+
+<a id="mod-31"></a>**MOD-31** — The optional provider capability `toolResultImages` (`@idaria/llm-provider-api`) says a
+`tool_result` may carry image parts. The Anthropic adapter sets it; unset or `false` means text only, so an OpenAI-family
+wire never gets an image part in a tool result. When the orchestrator attaches one is [MCP-12](mcp-content.md#mcp-12).
+*Source: ADR 0272.*

@@ -128,7 +128,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | memory | [x] 7,540 in 6 parts (M1–M6) | [ ] | |
 | conductor | [x] 8,270 in 6 parts (C1–C6) | [ ] | |
 | channels | [x] 5,360 in 4 parts (H1–H5) | [ ] | |
-| mcp | [ ] | [ ] | |
+| mcp | [x] 7,840 in 6 parts (X1–X5) | [ ] | |
 | builtin-tools | [ ] | [ ] | |
 | web-ui | [ ] | [ ] | |
 | desktop | [ ] | [ ] | |
@@ -148,7 +148,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - For `MERGE` rows `target` reads `<survivor> | <rule ids>`.
 - `node docs/adr-migration/checkspecs.mjs` checks budgets, rule-id uniqueness and prefixes, anchors and relative links of every spec; run it before each spec commit.
 - From turn-pipeline on, one extraction batch per area also collects the `<area>:` items of earlier `Deferred:` lines (heading "Deferred to <area> from earlier areas" in the extract), so the loss check runs per area.
-- Next free rule ids: DOC-23, AGT-150, FAC-28, PLG-125, BLD-31, TRN-39, MOD-31, AUT-56, PRV-37, MEM-41, CON-39, CHN-25. Next: mcp (extracts X1–X4 running; X5 deferred collection after them).
+- Next free rule ids: DOC-23, AGT-151, FAC-28, PLG-125, BLD-31, TRN-41, MOD-32, AUT-56, PRV-37, MEM-41, CON-40, CHN-26, MCP-47. Next: builtin-tools.
 
 ## Open questions
 
@@ -179,6 +179,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - web-ui pass: ADR 0397 rule 2 says the chat cache key `accountId` is the caller's `users.id`, but `GET /api/chat/sessions` returns the viewer `sub` (`middleware/src/routes/chatSessions.ts:372`); settle in the 0397 extraction (A5 note on 0180).
 
 - memory: D-96 (an `enforce` context turn reads transcripts, against ADR 0116's unconditional sentence) is privacy-relevant; the owner decides whether the record meant only `enforce-strict`/`members` or the code leaks. ADR 0034's deferred "no notification for scopes, reservations, kill switches, grants" was not in the facilitators spec and is placed as MEM-5.
+- mcp: three behaviours changed after their records without an amending ADR and the specs state the code: a stdio timeout retires the child (#2307, D-131), import refuses bad stdio env keys with 422 while an operator save answers 400 (#2532, ADR 0402), the server list shows `refusedEnvKeys` (#2529). The owner decides whether any of these needs a record. ADR 0418 says the wizard sets `plugin_only` for a plugin connect; the kernel sets it at creation from the entry's `recommended_access` (MCP-45). For the web-ui pass: the pinned UI (idaria-admin f8f9c6c) shows a fixed stdio hint and never uses `stdioIsolated`/`stdioIsolationError` (ADR 0270), and shows "active" for a binding whose key is revoked or expired instead of "Key inactive" (ADR 0213); both are in X3's notes.
 - conductor: ADRs 0434 and 0443 are `Proposed` in their files but implemented and cited as in force (0417, 0438); treated as in force. `CONDUCTOR_AGENT_EGRESS_MODE` still defaults to `audit` (ADR 0438 promised enforcement after one release).
 
 ## Run log
@@ -192,3 +193,4 @@ The agent updates this file before every commit. On a restart it reads this file
 - 2026-12-10: memory done (MEM-1..39 in 6 parts, D-96..D-106). Conductor extracts C1–C5 done.
 - 2026-12-10: conductor done (CON-1..38 in 6 parts, D-107..D-123); C6 placed TRN-38, MOD-30, BLD-30, AGT-148, PLG-123, FAC-27 in finished areas.
 - 2026-12-10: channels done (CHN-1..24 in 4 parts, D-124..D-130; D-126/D-129: plugin-stated origin ids dropped at intake). H5 placed MEM-40, AGT-149, PLG-124, AUT-55.
+- 2026-12-10: mcp done (MCP-1..46 in 6 parts, D-131..D-140); X5 placed TRN-39, TRN-40, MOD-31, CHN-25, CON-39, AGT-150 in finished areas and added sources (AUT-11 ← 0139, PRV-16 ← 0297).
