@@ -1,7 +1,8 @@
-# Drift and conflicts found during the migration
+# Deviations found during the migration
 
-Every rule the agent could not confirm in the code, and every pair of records that contradict
-each other. The migration does not fix any of these; each line is a candidate issue.
+Where the code does something other than a record says. The area spec states what the code does
+and points here; in phase 4 every entry becomes an issue and the spec points to the issue
+instead. The migration never changes code.
 
-| Rule id | Source ADR | Kind | Evidence (file:line or search) | Note |
-| ------- | ---------- | ---- | ------------------------------ | ---- |
+| Id | Rule id | Source ADR | Kind (deviation / conflict) | Intended | Actual, with evidence (file:line) |
+| -- | ------- | ---------- | --------------------------- | -------- | --------------------------------- |

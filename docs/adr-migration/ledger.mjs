@@ -145,7 +145,7 @@ for (const file of readdirSync(ADR_DIR).filter((f) => ADR_FILE.test(f) && !f.sta
   });
 }
 
-// Numbers that left docs/adr (archived during the migration) keep their row untouched.
+// Numbers that left docs/adr (removed during the migration) keep their row untouched.
 for (const [num, rec] of kept) if (!seen.has(num)) rows.push(rec);
 rows.sort((a, b) => a.num.localeCompare(b.num));
 

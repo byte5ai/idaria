@@ -7,21 +7,23 @@ The agent updates this file before every commit. On a restart it reads this file
 
 ## Phases
 
-- [ ] 0 — Set up (worktree, merge main, ledger refreshed)
+- [ ] 0 — Set up (worktree, merge main, `ORIGINALS_SHA` recorded, ledger refreshed)
 - [ ] 1 — Classify every ledger row
-- [ ] 2 — Archive the originals
-- [ ] 3 — Area specs (list below)
-- [ ] 4 — Rewrite the decisions (list below)
-- [ ] 5 — Redirects, links, process docs, guard test
-- [ ] 6 — Verify and report
+- [ ] 2 — Area specs (list below)
+- [ ] 3 — Rewrite the decisions (list below)
+- [ ] 4 — Remove files, redirects, issues for proposals and deviations
+- [ ] 5 — Process docs, guard test
+- [ ] 6 — Verify, report in the PR, delete this folder
+
+**ORIGINALS_SHA:** — <!-- the main commit merged in phase 0; permalinks to originals use it -->
 
 ## Classification totals
 
-<!-- After phase 1: DECISION n, MERGE n, RULE n, HISTORY n, and the DECISION list. -->
+<!-- After phase 1: DECISION n, MERGE n, RULE n, DROPPED n, PROPOSAL n; the DECISION and PROPOSAL lists. -->
 
 ## Areas
 
-| Area | Spec (phase 3) | Decisions (phase 4) | Words |
+| Area | Spec (phase 2) | Decisions (phase 3) | Words |
 | ---- | -------------- | ------------------- | ----- |
 | product-docs | [ ] | [ ] | |
 | agent-model | [ ] | [ ] | |

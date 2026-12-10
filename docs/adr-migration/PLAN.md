@@ -1,41 +1,46 @@
 # ADR split migration — plan
 
 This folder drives the one-time migration that [ADR-0451](../adr/0451-adrs-record-decisions-area-specs-hold-the-rules.md)
-proposes: the existing records in `docs/adr/` are split into short decision records and one
-living spec per area. The work is done by a long-running agent on the branch
-`docs/adr-split-migration`, started with [`AGENT_PROMPT.md`](AGENT_PROMPT.md).
+decides: docs state what holds, ADRs record decisions in force, one living spec per area holds
+the rules. A long-running agent does the work on the branch `docs/adr-split-migration` (PR #2754),
+started with [`AGENT_PROMPT.md`](AGENT_PROMPT.md). **This folder is deleted in the last phase**:
+it is a plan, and plans do not belong in `docs/` (ADR-0451). The pull request keeps its history.
 
 | File | Purpose |
 | ---- | ------- |
-| `PLAN.md` | This plan: target layout, classification, phases, rules. Binding for the agent. |
-| `AGENT_PROMPT.md` | The prompt that starts (and restarts) the agent. |
-| `PROGRESS.md` | Phase and area checklist plus a run log. The agent's resume point. |
-| `ledger.tsv` | One row per ADR: measured columns plus the agent's classification. The agent's state. |
+| `PLAN.md` | This plan. Binding for the agent. |
+| `AGENT_PROMPT.md` | The prompt that starts and restarts the agent. |
+| `PROGRESS.md` | Phase and area checklist, open questions, run log. The resume point. |
+| `ledger.tsv` | One row per ADR: measured columns plus the agent's classification. The state. |
 | `ledger.mjs` | Builds and refreshes `ledger.tsv`; keeps the working columns. |
-| `templates/` | The new ADR template and the area spec template. |
+| `DRIFT.md` | Deviations between code and records found during the run; they become issues. |
+| `templates/` | The new ADR form and the area spec form. |
 
 ## Starting point (2026-12-09)
 
-366 records (0001–0448 with 82 unused numbers), about 380,000 words. 102 were added in `fix:`
-pull requests, 34 of 59 supersessions came within a day, the median record names 16 code
-identifiers. ADR numbers are cited about 6,300 times outside `docs/adr/` (code, tests,
-changelog, migrations) and about 6,100 times between records. Hence the core constraint:
-**every number keeps resolving.**
+366 records, about 380,000 words. 102 were added in `fix:` pull requests, 34 of 59 supersessions
+came within a day, the median record names 16 code identifiers, 11 records on `main` say
+`Proposed` (10 of them are in force). ADR numbers are cited about 6,300 times outside `docs/adr/`
+and about 6,100 times between records. Hence the core constraint: **every number keeps resolving.**
 
 ## Target layout
 
 ```
 docs/adr/
-  README.md              live ADRs only: index (number, title, status, date, areas), how to write one
-  0000-template.md       the new template (templates/adr.md)
-  NNNN-<same-slug>.md    live decisions only; number and file name unchanged
-  archive/
-    NNNN-<slug>.md       every original record, byte for byte, including the ones that stay live
-    REDIRECTS.md         every number → live ADR, area rule ids, successor, or "no longer binds"
+  README.md        ADRs in force: index (number, title, date, areas), how to write one, the bar
+  0000-template.md the new form (templates/adr.md); no status
+  NNNN-<slug>.md   decisions in force only; number and file name unchanged
+  REDIRECTS.md     every number that left: where its content is now, or that it no longer holds,
+                   with a permalink to its last text in git history
 docs/areas/
-  README.md              the areas, what an area spec is, how rules are numbered and edited
-  <area>.md              one per area, at most 4,000 words
+  README.md        the areas, what a spec is, rule ids, how rules change
+  <area>.md        one per area, at most 4,000 words, describing what the code does
 ```
+
+There is **no archive folder**. Originals stay reachable through permalinks
+`https://github.com/byte5ai/idaria/blob/<sha>/docs/adr/<file>`, where `<sha>` is the `main`
+commit recorded as `ORIGINALS_SHA` in `PROGRESS.md` (records that arrive later: the `main` commit
+the agent merged when it picked them up; note it in the ledger `note`).
 
 ### Areas
 
@@ -62,195 +67,201 @@ One spec per topic-map area of today's `docs/adr/README.md`. Rule ids use the pr
 | `deployment` | DEP | Deployment, self-update, versioning, releases |
 | `ci-process` | CIP | CI, tests, dependencies, engineering process |
 
-An area spec over 4,000 words is split into `<area>-<part>.md` files (same prefix, rule ids stay
-unique across the parts) and listed in `docs/areas/README.md`.
+A spec over 4,000 words is split into `<area>-<part>.md` (same prefix, ids unique across parts).
+
+**High-stakes areas:** `privacy`, `auth`, `plugin-platform`, `agent-model`. They get a full loss
+check in phase 6, and every deviation found there is listed first in the report.
 
 ## Classification
 
-Every row of `ledger.tsv` gets exactly one class in the `class` column, a `target`, and a `note`
-(the reason, at most 15 words). `done` becomes `yes` once the row's content has its final home:
-for `RULE` after phase 3, for `DECISION` and `MERGE` after phase 4, for `HISTORY` after phase 5.
+Every ledger row gets one `class`, a `target`, and a `note` (the reason, at most 15 words).
 
 | Class | Meaning | `target` |
 | ----- | ------- | -------- |
-| `DECISION` | Stays a live ADR, rewritten to the new form. | empty in phase 1; the area rule ids it owns after phase 3 |
-| `MERGE` | The same decision as another record; folds into it. | the surviving number (the lowest of the group) |
-| `RULE` | Binding, but no decision of its own: it becomes area spec rules. | area slug, then the rule ids after phase 3 |
-| `HISTORY` | Fully superseded or no longer binding. | the successor number, or `none` |
+| `DECISION` | A decision in force; the file stays and is rewritten to the new form. | empty in phase 1; its rule ids after phase 2 |
+| `MERGE` | The same decision as another record; folds into it and its file goes. | the surviving number (lowest of the group) |
+| `RULE` | In force, but no decision of its own: it becomes area spec rules and its file goes. | area slug, then the rule ids after phase 2 |
+| `DROPPED` | No longer holds (fully replaced, or the code no longer does it). File goes. | the number or rule that replaced it, or `none` |
+| `PROPOSAL` | Was never put in force. File goes; the content becomes an issue. | the issue number after phase 4 |
 
-**The bar for `DECISION`** (from ADR-0451): there were real alternatives with a lasting trade-off,
-**and** at least one of: cross-cutting, externally visible contract, hard to reverse, security
-or privacy posture, accepted residual risk. Test: strip the function names, paths and error
-codes. If what is left is still worth arguing about a year from now, it is a decision.
+**The bar for `DECISION`** (ADR-0451): real alternatives with a lasting trade-off, **and** at
+least one of: cross-cutting, externally visible contract, hard to reverse, security or privacy
+posture, accepted residual risk. Strip the function names, paths and error codes: if what is left
+is still worth arguing about a year from now, it is a decision. The commit prefix does not decide:
+a `fix:` that chose between real alternatives can be a decision.
 
-Signals, not verdicts: `origin` = `fix`, a high `code_refs`, a title that states a behaviour
-("a new web chat id must be lower case"), a single area and few citations point to `RULE`.
-Foundational records (0001–0022), records cited from many areas and records naming an accepted
-residual risk the owner signed off point to `DECISION`. A "superseded in part" chain where the
-later record only refines the earlier one is usually `MERGE` or `RULE`, not two decisions.
+**Records marked `Proposed`:** check whether the code does it (the merged commit that cites the
+record is the usual evidence). In force → classify like any other record. Not in force →
+`PROPOSAL`. Partly in force → the part in force is classified normally, the rest goes into the
+issue; note both in `note`.
 
-**Expected result: 40 to 80 `DECISION` rows.** More than 100 means the bar was not applied; the
-agent stops and asks (see "When to stop").
+**Records marked `Superseded` or `Superseded in part`:** the chain becomes one record. The
+surviving number is the lowest one that still holds a decision in force; the later records
+`MERGE` into it; the approaches they ended become "Considered Options" with the reason they lost.
+A record whose whole content no longer holds is `DROPPED`.
 
-Proposed records are classified like the rest. A `DECISION` that was `Proposed` stays `Proposed`.
-ADR-0451 itself is `DECISION`, area `ci-process`, and is not rewritten.
+Signals, not verdicts: a high `code_refs`, a title that states a behaviour ("a new web chat id
+must be lower case"), a single area and few citations point to `RULE`. Foundational records
+(0001–0022), records cited from many areas and records naming an accepted residual risk point
+to `DECISION`.
+
+**Expected result: 40 to 80 `DECISION` rows.** More than 100 means the bar was not applied.
 
 ## Phases
 
-The agent works the phases in order and records each one in `PROGRESS.md`. One commit per phase,
-and one commit per area in phases 3 and 4. Push after every commit.
+One commit per step named below, one commit per area in phases 2 and 3. Push after every commit.
+`done` in the ledger becomes `yes` when a row's content has its final home (phase 2 for `RULE`,
+phase 3 for `DECISION` and `MERGE`, phase 4 for `DROPPED` and `PROPOSAL`).
 
 ### Phase 0 — Set up
 
-1. Worktree on `docs/adr-split-migration` with full history (`git fetch --depth=3000 origin` or a
-   full clone). Merge `origin/main` into the branch.
-2. `node docs/adr-migration/ledger.mjs` (add `LEDGER_TRUST_HISTORY=1` in a deep shallow clone).
-3. Read ADR-0451, this plan, `PROGRESS.md`, both templates.
+1. Worktree on `docs/adr-split-migration` with enough history (`git fetch --depth=3000 origin`
+   or a full clone). Merge `origin/main` into the branch.
+2. Record the merged `origin/main` commit as `ORIGINALS_SHA` in `PROGRESS.md`.
+3. `LEDGER_TRUST_HISTORY=1 node docs/adr-migration/ledger.mjs`.
+4. Read ADR-0451, this plan, `PROGRESS.md`, both templates.
 
 ### Phase 1 — Classify
 
-Read every record far enough to classify it: title, Status, Context, Decision Outcome,
-Consequences. Fill `class`, `target` (for `MERGE`/`HISTORY`), `note`. Work in number order and
-commit every 50 rows (`docs: classify ADRs NNNN-MMMM for the split`), so a restart loses little.
-At the end, add the class totals and the full `DECISION` list to `PROGRESS.md`.
+Read every record far enough to classify it: title, status line, context, decision, consequences;
+for `Proposed` records also the code. Fill `class`, `target` (for `MERGE`/`DROPPED`), `note`.
+Commit every 50 rows. At the end, write the class totals, the full `DECISION` list and the
+`PROPOSAL` list into `PROGRESS.md`.
 
-If `STOP_AFTER_CLASSIFICATION` is `yes` in the prompt, stop here.
+If `STOP_AFTER_CLASSIFICATION` is `yes` (the default), stop here: push, set "Stopped" in
+`PROGRESS.md` to "classification ready for review", and post the totals plus both lists as a
+comment on the pull request. The owner reviews and restarts the agent with
+`STOP_AFTER_CLASSIFICATION = no`; corrections arrive as ledger edits or as a comment to read.
 
-### Phase 2 — Archive the originals
+### Phase 2 — Area specs (one area at a time)
 
-1. Create `docs/adr/archive/`.
-2. `DECISION` rows: **copy** the file into the archive (the live file is rewritten in place in
-   phase 4, so `git log --follow` stays continuous).
-3. `MERGE`, `RULE`, `HISTORY` rows: `git mv` the file into the archive.
-4. Check that every archived file is byte-identical to its version on `origin/main`
-   (`git diff --quiet origin/main:docs/adr/<f> -- docs/adr/archive/<f>` or compare `git hash-object`).
-5. Commit `docs: archive original ADRs (ADR 0451)`.
+The record files are still in place; read them there. For each area in the order of the table:
 
-Archive files are never edited after this phase.
-
-### Phase 3 — Write the area specs (one area at a time)
-
-For each area in the order of the table above:
-
-1. Merge `origin/main`, rerun `ledger.mjs`, classify any new rows.
-2. Collect every row whose `areas` contains the slug, of any class. Read the originals from the
-   archive in full.
+1. Merge `origin/main`, rerun `ledger.mjs`, classify any new rows (records added after
+   `ORIGINALS_SHA`: note the `main` commit in `note`).
+2. Collect every row whose `areas` contains the slug, of any class except `PROPOSAL`. Read them
+   in full.
 3. Extract every **binding statement**: a rule, contract, default, limit, invariant, error
-   behaviour, or accepted residual risk. Context, options and reasoning stay out of the spec.
-4. **Place each rule once.** A rule that binds several areas goes to the area that owns the code
-   it binds; the others link to it. Duplicate rules from several records become one rule with
-   several sources.
-5. **Verify against the code.** For every rule that names an identifier, path, route, status or
-   default, find it in the code (`rg`). A rule the code contradicts, or whose identifiers no
-   longer exist, still goes into the spec, marked `⚠ drift`, and gets a line in
-   [`DRIFT.md`](DRIFT.md) with the evidence. **Never change code.**
-6. Two records that contradict each other: the later one wins when it supersedes the earlier;
-   otherwise keep both, mark them `⚠ conflict`, and log it in `DRIFT.md`.
-7. Write `docs/areas/<area>.md` from `templates/area-spec.md`. Rule ids are `<PREFIX>-<n>`,
-   numbered in order of appearance, never reused. Every rule ends with its source:
-   `Source: ADR 0447 rule 5` (the old rule number matters: code comments cite "ADR 0447 rule 5").
-8. Keep conditions intact. A rule may be shorter than the original, never weaker. Limits,
-   defaults, refusal codes and residual risks keep their full meaning.
-9. Fill `target` in the ledger with the rule ids for every `RULE` row; add the rule ids a
-   `DECISION`/`MERGE` row produced to its `target`.
-10. Check the budget (4,000 words; split per the rule above) and commit
-    `docs(areas): <area> spec from ADRs (ADR 0451)`.
+   behaviour, or accepted residual risk. Context and options stay out of the spec.
+4. **Place each rule once,** in the area that owns the code it binds; others link to it.
+   Duplicates from several records become one rule with several sources.
+5. **Check every rule against the code** (`rg` for the identifiers, routes, statuses, defaults).
+   The spec states what the code does. Where the code deviates from the record, write the rule as
+   the code behaves, add `Known deviation: see DRIFT.md D-<n>` (replaced by the issue link in
+   phase 4), and log the intended rule, the actual behaviour and the evidence in `DRIFT.md`.
+   **Never change code.**
+6. Records that contradict each other: the later one wins when it replaced the earlier; otherwise
+   the code decides, and the other reading goes into `DRIFT.md` as a conflict.
+7. Write `docs/areas/<area>.md` from `templates/area-spec.md`. Rule ids `<PREFIX>-<n>`, in order
+   of appearance, never reused. Every rule ends with its source: `Source: ADR 0447 rule 5`
+   (code comments cite "ADR 0447 rule 5", so the old rule number matters).
+8. A rule may be shorter than the original, never weaker. Limits, defaults, refusal codes and
+   residual risks keep their full meaning.
+9. Put the rule ids into `target` for every `RULE` row and add them to `DECISION`/`MERGE` rows.
+10. Check the budget, commit `docs(areas): <area> spec from ADRs (ADR 0451)`.
 
-### Phase 4 — Rewrite the decisions
+### Phase 3 — Rewrite the decisions
 
-For each `DECISION` row (merge `origin/main` first, as in phase 3):
+For each `DECISION` row, area by area (merge `origin/main` first):
 
-1. Rewrite `docs/adr/NNNN-<slug>.md` in place from `templates/adr.md`, using the archived
-   original and the originals of every `MERGE` row that targets it.
-2. Keep: the problem, the options that were really considered (including rejected ones), the
-   chosen option and why, and every accepted residual risk. Drop: file paths, internal function
-   and class names, error-code lists, test names. Those are in the area spec now.
-3. Do not invent options, drivers or consequences that the originals do not contain. If the
-   originals hold no real alternative, the row was not a decision: reclassify it as `RULE`,
-   delete the live file (the archive already holds the original) and make sure its rules are
-   in the spec.
-4. Status line: the original status, then `Rewritten under ADR-0451 on <date>; original text:
-   [archive](archive/NNNN-<slug>.md)`. Supersession links between live ADRs stay; links to
-   archived records point into the archive. The original date stays.
-5. `## Rules` lists the area rule ids this decision owns, as links.
-6. At most 700 words (counted as `text.split(/\s+/).filter(Boolean).length`). Commit per area:
+1. Rewrite `docs/adr/NNNN-<slug>.md` in place from `templates/adr.md`, using the record and every
+   record that `MERGE`s into it.
+2. Keep: the problem, the options really considered (including approaches that later records
+   ended, with why they lost), the chosen option and why, every accepted residual risk. Drop: file
+   paths, internal names, error-code lists, test names; they are in the spec now. No status field.
+3. Do not invent options, drivers or consequences. If the records hold no real alternative, it
+   was not a decision: reclassify as `RULE` and make sure its rules are in the spec.
+4. The date stays the original decision date. "Changes" stays empty: the migration is not a change
+   of the decision.
+5. At most 700 words (`text.split(/\s+/).filter(Boolean).length`). Commit per area:
    `docs(adr): rewrite <area> decisions to the short form (ADR 0451)`.
 
-### Phase 5 — Redirects, links, process, guard
+### Phase 4 — Remove, redirect, open issues
 
-1. `docs/adr/archive/REDIRECTS.md`: one row per number that exists anywhere (live or archived):
-   `| number | original title | now |`, where *now* is a live ADR link, rule id links, a
-   successor link, or `no longer binds (reason)`.
-2. Markdown links that point at a moved file: fix them everywhere (about 36 outside `docs/adr/`,
-   plus links inside live ADRs and specs). Plain-text citations like "ADR 0447 rule 5" in code,
-   tests, migrations and changelog stay as they are; `REDIRECTS.md` and the spec `Source:` tags
-   resolve them.
-3. `docs/adr/README.md`: rewrite for the live set (index with areas column, how to write an ADR,
-   the ADR bar, links to `docs/areas/` and the archive). The topic map moves to
+1. Delete the files of every `MERGE`, `RULE`, `DROPPED` and `PROPOSAL` row (`git rm`).
+2. `docs/adr/REDIRECTS.md`: one row per removed number: `| number | original title | now |`, where
+   *now* is a link to the surviving ADR, rule id links, or "no longer holds: <reason>", plus the
+   permalink to the original at its commit.
+3. **Issues** over REST (`gh api -X POST repos/byte5ai/idaria/issues`), one per item, no labels:
+   - every `PROPOSAL` row: title `Proposal (former ADR NNNN): <title>`, body: what the record
+     proposed, what of it is in force (if anything), the permalink. Put the issue number in `target`
+     and in `REDIRECTS.md`.
+   - every `DRIFT.md` entry: title `Code deviates from <rule id>: <short>`, body: intended rule,
+     actual behaviour, evidence, source records. Replace `see DRIFT.md D-<n>` in the specs with
+     the issue link. Deviations in the high-stakes areas say so in the first line of the body.
+4. Fix markdown links that point at removed files (about 36 outside `docs/adr/`, plus links inside
+   ADRs and specs). Plain-text citations like "ADR 0447 rule 5" in code, tests, migrations and the
+   changelog stay; `REDIRECTS.md` and the `Source:` tags resolve them.
+5. Commit `docs: remove migrated ADR files, add redirects (ADR 0451)`.
+
+### Phase 5 — Process docs and guard
+
+1. `docs/adr/README.md`: rewrite for the ADRs in force (index with an areas column and no status
+   column, how to write and change an ADR, the bar, links to `docs/areas/` and `REDIRECTS.md`).
+   The topic map moves to `docs/areas/README.md`.
+2. `docs/adr/0000-template.md` ← `templates/adr.md`.
+3. `.github/PULL_REQUEST_TEMPLATE.md`, "ADR check": the area spec rules checked and one of:
+   conforms; changes rules `<ids>`; adds ADR NNNN; changes ADR NNNN; removes ADR NNNN.
+4. `AGENTS.md` (German; merge `main` first, other pull requests edit it too): rewrite
+   "ADR-Abgleich" to ADR-0451 (read the area spec and its ADRs; rules change in the spec in the same
+   PR; an ADR changes in place with a "Changes" line; no `Proposed` or `Superseded`; loosening a
+   security, privacy or auth rule changes its ADR). In "Was wo dokumentiert wird": the row for
+   architecture decisions, and "Offener Punkt / Backlog / TODO" now goes to a GitHub issue, not to
+   the handoff roadmap. Step 5 of the "Einstiegsreihenfolge" points to `docs/areas/README.md`.
+   Paragraphs that restate ADR content ("Agentenmodell", "Facilitator-Entscheidungen", …): only fix
+   references that would break, and list them in the report as candidates to move into specs.
+5. `CLAUDE.md`, `docs/README.md` and any doc that points at the topic map: point to
    `docs/areas/README.md`.
-4. `docs/adr/0000-template.md` ← `templates/adr.md`.
-5. `.github/PULL_REQUEST_TEMPLATE.md`, section "ADR check": name the area spec rules checked and
-   one of: conforms; changes rules `<ids>` in `docs/areas/<area>.md`; adds ADR NNNN; supersedes
-   ADR NNNN with MMMM.
-6. `AGENTS.md` (German): rewrite "ADR-Abgleich" to ADR-0451 (read the area spec and its live
-   ADRs; rules change in the spec in the same PR; new ADR only above the bar; no ADR from a
-   `fix:` PR). Update the row "Architektur-Entscheidung" in the Entscheidungs-Baum and step 5 of
-   the Einstiegsreihenfolge. In the paragraphs that restate ADR content ("Agentenmodell",
-   "Facilitator-Entscheidungen", "Kanal-getriggerte Workflows", …) only fix references that
-   would break; list them in `REPORT.md` as candidates to move into area specs.
-7. `CLAUDE.md`, `docs/README.md` and any other doc that sends readers to the topic map: point
-   them to `docs/areas/README.md`.
-8. Rewrite `middleware/test/adrIndexGuard.test.ts` to check:
-   - every live ADR is in the index, and every index row has a file;
-   - live ADRs: at most 700 words, no `*.ts`, `*.tsx`, `*.mjs`, `*.sql` paths;
-   - every live ADR is linked from at least one area spec;
-   - every number in `archive/` and in the live set has exactly one row in `REDIRECTS.md`, and
-     every redirect target (file or rule id) exists;
-   - no number appears twice across live and archive;
-   - area specs: at most 4,000 words each, rule ids unique and matching their prefix.
+6. Rewrite `middleware/test/adrIndexGuard.test.ts` to check:
+   - every ADR file is in the index and every index row has a file; no `## Status` section;
+   - ADRs: at most 700 words, no `*.ts`, `*.tsx`, `*.mjs`, `*.sql` paths;
+   - every ADR is linked from at least one area spec;
+   - every number in `REDIRECTS.md` has no file, every removed number has exactly one row, and every
+     redirect target (ADR file, rule id, issue link) is well-formed and, for files and rule ids, exists;
+   - no number twice; area specs at most 4,000 words; rule ids unique and matching their prefix.
    Run it: `cd middleware && npm install && npm run test:file -- test/adrIndexGuard.test.ts`.
-9. Update the changelog fragment `docs/changelog.d/2026-12-09-adr-split-migration.md` to describe
-   the finished migration. Commit per logical step.
+7. Update the changelog fragment `docs/changelog.d/2026-12-09-adr-split-migration.md` to state
+   what changed. Commit per logical step.
 
-### Phase 6 — Verify and report
+### Phase 6 — Verify, report, clean up
 
 1. Rerun `ledger.mjs`: every row has a class, a target and `done` = `yes`.
-2. Guard test green; relative-link check over `docs/adr/`, `docs/areas/`, `AGENTS.md`,
-   `CLAUDE.md`, `docs/README.md` finds no broken link.
-3. **Loss check, independent:** pick 15 archived records at random, at least 5 of class `RULE`.
-   For each binding statement in the original, find the spec rule or live ADR that carries it.
-   Use a fresh subagent that has not seen the migration work if one is available. Every miss is
-   fixed, then 15 more are drawn, until a sample comes back clean.
-4. Write `docs/adr-migration/REPORT.md`: class totals, the live ADR list with areas, words per
-   area spec, total words before and after, the drift and conflict list, AGENTS.md paragraphs
-   that should move into specs, open questions.
-5. Update the PR description (REST: `gh api -X PATCH repos/byte5ai/idaria/pulls/<n> -f body=…`).
-   The PR stays a draft; ADR-0451 stays `Proposed`. The owner accepts both.
+2. Guard test green; a relative-link check over `docs/adr/`, `docs/areas/`, `AGENTS.md`, `CLAUDE.md`,
+   `docs/README.md` finds no broken link.
+3. **Loss check by a fresh subagent** that has not seen the work (if subagents are available):
+   - high-stakes areas: **every** record. For each binding statement in the original, find the spec
+     rule or ADR that carries it, or the issue it went to.
+   - other areas: 15 records at random (at least 5 `RULE`); every miss is fixed, then 15 more are
+     drawn until a sample comes back clean.
+4. Put the report into the pull request description over REST
+   (`gh api -X PATCH repos/byte5ai/idaria/pulls/2754 -F body=@…`): class totals, ADRs in force with
+   their areas, words per spec, words before and after, issues opened (deviations in high-stakes
+   areas first), `AGENTS.md` paragraphs to move into specs, open questions.
+5. `git rm -r docs/adr-migration` and commit `docs: drop the migration plan (ADR 0451)`. Push.
+   Leave the pull request open for review.
 
 ## Rules for the agent
 
 - **Docs only.** Allowed: `docs/`, `AGENTS.md`, `CLAUDE.md`, `.github/PULL_REQUEST_TEMPLATE.md`,
-  `middleware/test/adrIndexGuard.test.ts`. Nothing else, no code change, even for drift.
-- **Nothing is lost.** Every binding statement of every original ends up in a spec rule or a live
-  ADR, or is marked in `REDIRECTS.md` as no longer binding, with the record that ended it.
-- **Archive is read-only** after phase 2.
+  `middleware/test/adrIndexGuard.test.ts`, and issues on `byte5ai/idaria`. No code change, even
+  for a deviation.
+- **Nothing is lost.** Every binding statement of every record ends up in a spec rule, an ADR or
+  an issue, or is `DROPPED` with what replaced it.
 - **State lives in files.** `ledger.tsv` and `PROGRESS.md` are updated before each commit, so a
-  restart picks up exactly where the last commit left off.
-- **Keep up with `main`.** Merge `origin/main` before each phase and each area, rerun
-  `ledger.mjs`, and process new records in the same run. Never rebase, never force-push.
-  On a conflict in `docs/adr/README.md`, keep this branch's structure and take the new numbers
-  from `main` into the ledger.
+  restart continues exactly where the last commit left off.
+- **Keep up with `main`.** Merge `origin/main` before each phase and each area, rerun `ledger.mjs`,
+  process new records. Never rebase, never force-push.
 - **Git:** branch `docs/adr-split-migration` only; conventional `docs:` subjects under 70
-  characters with a body that says why; no `Co-Authored-By` trailers; never `--no-verify`;
-  never merge, never mark the PR ready. GitHub over REST, not GraphQL (`AGENTS.md`).
+  characters with a body that says why; no `Co-Authored-By` trailers; never `--no-verify`; never
+  merge, never change the draft state. GitHub over REST, not GraphQL.
 - **When unsure,** pick the reading that loses the least, note it in the ledger `note` and under
   "Open questions" in `PROGRESS.md`, and continue.
 
 ## When to stop
 
-Stop, push, and write the reason at the top of `PROGRESS.md` when:
+Stop, push, and write the reason under "Stopped" in `PROGRESS.md` when:
 
+- phase 1 is done and `STOP_AFTER_CLASSIFICATION` is `yes`;
 - phase 1 yields more than 100 `DECISION` rows;
 - a record's meaning cannot be determined from the record, its citations and the code;
-- the guard test cannot be made green without touching code;
-- `STOP_AFTER_CLASSIFICATION` is `yes` and phase 1 is done.
+- the guard test cannot be made green without touching code.

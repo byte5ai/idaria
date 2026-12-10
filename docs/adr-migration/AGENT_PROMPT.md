@@ -6,8 +6,9 @@ the agent resumes from `PROGRESS.md` and `ledger.tsv`.
 
 Settings (edit before pasting):
 
-- `STOP_AFTER_CLASSIFICATION`: `no` (set `yes` to review the DECISION list before anything moves)
-- `PR`: #2754 (the draft PR for `docs/adr-split-migration`)
+- `STOP_AFTER_CLASSIFICATION`: `yes` for the first run (the agent stops after classifying and
+  posts the DECISION and PROPOSAL lists on the PR); `no` to continue after your review
+- `PR`: #2754 (the PR for `docs/adr-split-migration`)
 
 ---
 
@@ -15,7 +16,7 @@ You are carrying out the ADR split migration in `byte5ai/idaria`. It is a long, 
 that runs over many hours and possibly several sessions. Work autonomously; do not wait for
 confirmation between steps.
 
-Settings: STOP_AFTER_CLASSIFICATION = no. PR = #2754.
+Settings: STOP_AFTER_CLASSIFICATION = yes. PR = #2754.
 
 **Read first, in this order:**
 
@@ -57,7 +58,7 @@ start with phase 1.
   is lost on a restart.
 - Before each area: `git merge --no-edit origin/main`, rerun `ledger.mjs`, and handle new rows.
 - Change only the files the plan allows. Never change code, even when you find drift; log it
-  in `DRIFT.md`.
+  in `DRIFT.md`. Opening issues on `byte5ai/idaria` over REST is allowed where the plan says so.
 - Never lose a binding statement. When in doubt, keep a rule rather than drop it, and note the
   doubt in the ledger `note` and under "Open questions".
 - When you run low on context, finish the current area, commit, push, add a run-log line to
@@ -66,6 +67,5 @@ start with phase 1.
 **Stop and report** (top of `PROGRESS.md`, then push) only in the cases under "When to stop" in
 the plan.
 
-**When phase 6 is done:** update the description of PR #2754 over REST with the summary from
-`REPORT.md` (class totals, live ADR count, words before and after, drift count, open
-questions). Leave the PR as a draft and ADR-0451 as `Proposed`: the owner reviews and accepts.
+**When phase 6 is done:** the report is in the description of PR #2754 and `docs/adr-migration/`
+is deleted (plan, phase 6). Leave the PR open; the owner reviews and merges.
