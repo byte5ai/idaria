@@ -125,7 +125,7 @@ The agent updates this file before every commit. On a restart it reads this file
 | models | [x] | [ ] | 4,351 in 2 parts |
 | privacy | [x] 19,535 in 9 parts (V1–V5) | [ ] | |
 | auth | [x] 22,182 in 9 parts (A1–A6) | [ ] | |
-| memory | [ ] | [ ] | |
+| memory | [x] 7,540 in 6 parts (M1–M6) | [ ] | |
 | conductor | [ ] | [ ] | |
 | channels | [ ] | [ ] | |
 | mcp | [ ] | [ ] | |
@@ -148,7 +148,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - For `MERGE` rows `target` reads `<survivor> | <rule ids>`.
 - `node docs/adr-migration/checkspecs.mjs` checks budgets, rule-id uniqueness and prefixes, anchors and relative links of every spec; run it before each spec commit.
 - From turn-pipeline on, one extraction batch per area also collects the `<area>:` items of earlier `Deferred:` lines (heading "Deferred to <area> from earlier areas" in the extract), so the loss check runs per area.
-- Next free rule ids: DOC-23, AGT-148, FAC-27, PLG-123, BLD-30, TRN-38, MOD-30, AUT-55, PRV-37. Next: memory (extracts M1–M6 running), then conductor (C1–C5 running; C6 deferred collection after memory). Note: auth (AUT) was written before privacy (PRV), against the plan's order; the two areas are independent and both are done.
+- Next free rule ids: DOC-23, AGT-148, FAC-27, PLG-123, BLD-30, TRN-38, MOD-30, AUT-55, PRV-37, MEM-40. Next: conductor (extracts C1–C5 committed; C6 deferred collection to run). Note: auth (AUT) was written before privacy (PRV), against the plan's order; the two areas are independent and both are done.
 
 ## Open questions
 
@@ -178,6 +178,9 @@ The agent updates this file before every commit. On a restart it reads this file
 
 - web-ui pass: ADR 0397 rule 2 says the chat cache key `accountId` is the caller's `users.id`, but `GET /api/chat/sessions` returns the viewer `sub` (`middleware/src/routes/chatSessions.ts:372`); settle in the 0397 extraction (A5 note on 0180).
 
+- memory: D-96 (an `enforce` context turn reads transcripts, against ADR 0116's unconditional sentence) is privacy-relevant; the owner decides whether the record meant only `enforce-strict`/`members` or the code leaks. ADR 0034's deferred "no notification for scopes, reservations, kill switches, grants" was not in the facilitators spec and is placed as MEM-5.
+- conductor: ADRs 0434 and 0443 are `Proposed` in their files but implemented and cited as in force (0417, 0438); treated as in force. `CONDUCTOR_AGENT_EGRESS_MODE` still defaults to `audit` (ADR 0438 promised enforcement after one release).
+
 ## Run log
 
 <!-- One line per session: date, start commit, end commit, what was done. -->
@@ -186,3 +189,4 @@ The agent updates this file before every commit. On a restart it reads this file
 - 2026-12-10, b7f094e65 → 108bca760: owner approved phase 1; phase 2 specs for product-docs, agent-model (6 parts), facilitators and plugin-platform (9 parts) written from subagent extracts (`extract/`), each rule checked against the code; drift D-1 to D-44 logged. Builder extracts (B1, B2) are committed and waiting.
 - 2026-12-10 (same session, later): builder, turn-pipeline (3 parts) and models (2 parts) specs written; drift up to D-65. Privacy (V1–V5) and auth (A1–A6) extractions launched; when they land, write `privacy*.md` and `auth*.md` with `Tested by:` lines.
 - 2026-12-10: auth done (AUT-1..54 in 9 parts, D-66..D-81) and privacy done (PRV-1..36 in 9 parts, D-82..D-95); every rule carries Tested by lines. Next: memory.
+- 2026-12-10: memory done (MEM-1..39 in 6 parts, D-96..D-106). Conductor extracts C1–C5 done.
