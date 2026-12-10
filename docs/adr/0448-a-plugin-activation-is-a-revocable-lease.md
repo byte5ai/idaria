@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 - **Date:** 2026-12-09
 - **Deciders:** Kernel maintainers (issue #2733, follow-up of #2732)
