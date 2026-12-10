@@ -7,7 +7,7 @@ The agent updates this file before every commit. On a restart it reads this file
 
 ## Phases
 
-- [ ] 0 — Set up (worktree, merge main, `ORIGINALS_SHA` recorded, ledger refreshed)
+- [x] 0 — Set up (worktree, merge main, `ORIGINALS_SHA` recorded, ledger refreshed)
 - [ ] 1 — Classify every ledger row
 - [ ] 2 — Area specs (list below)
 - [ ] 3 — Rewrite the decisions (list below)
@@ -15,7 +15,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - [ ] 5 — Process docs, guard test
 - [ ] 6 — Verify, report in the PR, delete this folder
 
-**ORIGINALS_SHA:** — <!-- the main commit merged in phase 0; permalinks to originals use it -->
+**ORIGINALS_SHA:** `fa18521da4f7bebb3b1f02a7aab5d46c1b1403e4` <!-- the main commit merged in phase 0; permalinks to originals use it -->
 
 ## Classification totals
 
