@@ -16,17 +16,17 @@ import { InMemoryMemoryStore } from '../packages/harness-memory/src/inMemoryMemo
 import { InMemoryKnowledgeGraph } from '../packages/harness-knowledge-graph-inmemory/src/inMemoryKnowledgeGraph.js';
 import { CaptureFilter } from '../packages/harness-orchestrator-extras/src/captureFilter.js';
 import { CaptureFilteringKnowledgeGraph } from '../packages/harness-orchestrator-extras/src/captureFilteringKnowledgeGraph.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { NativeToolRegistry } from '@idaria/orchestrator/dist/nativeToolRegistry.js';
 import {
   activate,
   LLM_PROVIDER_POOL_SERVICE,
   type ChatAgentBundle,
   type OrchestratorPluginHandle,
-} from '../packages/harness-orchestrator/src/plugin.js';
+} from '@idaria/orchestrator/dist/plugin.js';
 import {
   RunTraceOutcomeStats,
   RUN_TRACE_STATS_SERVICE,
-} from '../packages/harness-orchestrator/src/runTraceObservability.js';
+} from '@idaria/orchestrator/dist/runTraceObservability.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { createAdminRouter } from '../src/routes/admin.js';
 import { registerBuiltinProvidersIntoOverlay } from './_helpers/builtinProviders.js';

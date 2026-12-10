@@ -5,7 +5,6 @@
  * here; a second take in the same process throws.
  */
 import type { AgentGraphStore } from '@idaria/orchestrator';
-import { installModelGatewayReset } from '@idaria/usage-telemetry/dist/modelCallMeter.js';
 
 import { installAccessScopeAnswers } from '../../src/accessScopes/facade.js';
 import { installPluginEgressGuard } from '../../src/platform/pluginEgressGuard.js';
@@ -28,6 +27,3 @@ export const setAccessScopeAnswers = installAccessScopeAnswers();
 
 /** The plugin egress guard's writer: `apply` installs or updates, `reset` uninstalls. */
 export const pluginEgressGuard = installPluginEgressGuard();
-
-/** The model gateway's reset: back to the boot state (mode, halts, listeners). */
-export const resetModelGatewayForTests = installModelGatewayReset();

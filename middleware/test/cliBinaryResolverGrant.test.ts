@@ -30,7 +30,7 @@ import { parseDocument } from 'yaml';
 
 import { parseCapabilityRef } from '@idaria/plugin-api';
 
-import { CLI_BINARY_RESOLVER_SERVICE } from '../packages/harness-orchestrator/src/plugin.js';
+import { CLI_BINARY_RESOLVER_SERVICE } from '@idaria/orchestrator/dist/plugin.js';
 import { CLI_BINARY_RESOLVER_SERVICE_NAME } from '../src/platform/cliBackendDetector.js';
 
 const MIDDLEWARE_ROOT = path.resolve(import.meta.dirname, '..');

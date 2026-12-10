@@ -3,10 +3,7 @@ import { afterEach, describe, it } from 'node:test';
 
 import { MCP_INVOKE_SCOPE, MCP_LIST_SCOPE, mcpWriteScope, WILDCARD_SCOPE } from '@idaria/api-key-auth';
 import { admitModelCall } from '@idaria/llm-provider';
-import {
-  currentExecutionContext,
-  setModelGatewayMode,
-} from '@idaria/usage-telemetry';
+import { currentExecutionContext } from '@idaria/usage-telemetry';
 // From source (not the `@idaria/channel-sdk` dist barrel): added in #647, after
 // the last dist build.
 import {
@@ -31,7 +28,7 @@ import {
   type Harness,
   type HarnessOptions,
 } from './harness.js';
-import { resetModelGatewayForTests } from '../_helpers/kernelModuleHandles.js';
+import { resetModelGatewayForTests, setModelGatewayMode } from '../_helpers/modelGatewayHandles.js';
 
 /**
  * W2-3 (issue #542) — end-to-end proof for the public, stateless MCP endpoint.
