@@ -32,7 +32,11 @@ ADR-0442 rule 3 left all three (and the cost meter) process-wide on purpose, wit
 for all: a provider plugin that bundles its own copy of a package must still reach the host's
 one check and one meter.
 
-That reason does not hold for the gateway state. A provider reaches the host through the gate
+The check of the published packages (rule 7) found no such provider: none of the listed
+plugins bundles one of these packages or names the slot, the state or a setter. The reason
+of ADR-0442 rule 3 therefore describes what a provider could do, not what the listed ones do.
+
+Apart from that, the reason does not hold for the gateway state. A provider reaches the host through the gate
 slot, and the check in the slot is a function of the host's module: it reads the host's state
 wherever that state is kept. No second copy has to find the state by a name. What the global
 key adds is only that every module in the process can look the state up and change it. The
@@ -120,8 +124,12 @@ leaves the state object itself under a name. D leaves the drift ADR-0447 recorde
 
 5. **The gate slot stays process-wide; the kernel installs its check at boot and the boot
    fails on a slot it does not own.** `admitModelCall()` of `@idaria/llm-provider-api` keeps
-   reading the slot under its `Symbol.for` key: that is how a provider reaches the host,
-   also from a copy of the contract package it loaded itself (ADR-0405). The kernel installs
+   reading the slot under its `Symbol.for` key. This is a precaution, not a need of the
+   listed plugins: the check of rule 7 found no provider that loads a copy of the contract
+   package of its own. A provider the check could not see (a ZIP uploaded directly, a
+   version no longer listed, a later one) may do so, and with a private slot its calls would
+   reach the backend without the gate: the open side. A process-wide slot keeps that case
+   closed (ADR-0405). The kernel installs
    its check when `src/index.ts` loads, before any plugin. If the slot then already holds a
    check that is not the kernel module's own, the boot fails with an error that says so; it
    does not overwrite and does not run behind a check it did not install. Code that runs
@@ -138,20 +146,29 @@ leaves the state object itself under a name. D leaves the drift ADR-0447 recorde
    - the failure of a wrong move differs per meter and neither is acceptable unreviewed: a
      private model-call meter makes the calls of a second copy's context refused, a private
      cost meter makes a second copy's usage missing from a budget (the open side);
-   - whether any published package records usage or opens a context through a copy of its
-     own has not been checked. The check of rule 7 covers the gateway state and its setters
-     only.
+   - the check of rule 7 found no listed plugin that names either key, so nothing listed
+     depends on them today; it cannot speak for packages it did not see, and for the cost
+     meter the unseen case is the open side.
 
    A later record may move them; until then ADR-0442 rule 3 is the rule for both.
 
-**Before the implementation**
+**Published packages**
 
-7. **Published packages are checked first.** Before the change lands, the published Hub
-   ZIPs and the `idaria-*` repositories are searched for direct use of the gateway state
-   (the `Symbol.for` key `idaria.llm.modelGatewayState`), of the three setters, and of a
-   bundled `@idaria/usage-telemetry`. A hit is resolved before the merge (the plugin is
-   changed and republished, or the finding goes back to the owner); the result is written
-   into this record's "More Information" when the status moves to Accepted.
+7. **The published packages were checked before the implementation, and the check found
+   nothing.** Precondition of this record, done on 2026-12-10 against the Hub index of
+   2026-12-09:
+
+   | | |
+   | --- | --- |
+   | Scope | every listed ZIP: 40 plugins, 78 versions; every `sha256` matched the index |
+   | Searched for | the gateway state and its `Symbol.for` key, the keys of the two meters, the three setters, the gate slot and `admitModelCall` |
+   | Result | 0 hits. The six `plugin-llm-*` packages import only `@idaria/plugin-api`; no ZIP bundles `node_modules` |
+   | Not covered | versions no longer listed, ZIPs uploaded directly to an instance, names put together at run time |
+
+   So no listed plugin breaks by rules 1–4, and no listed provider depends on the slot being
+   process-wide. What the check does not cover is the reason for the precaution of rule 5
+   and for the fail-closed behaviour of rule 2. A later change to the slot or the meters
+   repeats the check for its own names.
 
 ### Consequences
 
@@ -159,6 +176,7 @@ leaves the state object itself under a name. D leaves the drift ADR-0447 recorde
   export sets them. Turning the gateway back to `observe`, clearing a halt or replacing the
   ambient provider needs one of three handles, each held by one named module.
 - 🟢 **Good:** the reset handle of ADR-0447 rule 7 now closes what it was meant to close.
+- 🟢 **Good:** no listed plugin is affected (rule 7).
 - 🟢 **Good:** no change for providers. `admitModelCall()` and the slot it reads are
   untouched; `@idaria/llm-provider-api` is not changed and needs no new version.
 - 🟢 **Good:** a check installed before the kernel's is found at boot, not at the first call
@@ -167,8 +185,8 @@ leaves the state object itself under a name. D leaves the drift ADR-0447 recorde
   `modelCallHaltFor()` reports no halt and its `modelGatewayMode()` reports `observe`; the
   gate itself still refuses, but a loop that only polls would not see the switch. The
   package is private and not published to npm, and the one loop that polls (the
-  subscription CLI turn) runs in the kernel's instance. Rule 7 checks that no published
-  package depends on it.
+  subscription CLI turn) runs in the kernel's instance. No listed plugin bundles the
+  package (rule 7).
 - 🔴 **Bad:** tests that set mode, halts or the ambient provider take the handles through
   the kernel's handle helpers (`test/_helpers/kernelBootHandles.ts`) and must import the
   same package instance as the modules they combine (ADR-0442 rule 2).
@@ -203,7 +221,8 @@ leaves the state object itself under a name. D leaves the drift ADR-0447 recorde
 
 - 🟢 One rule for all four pieces of state.
 - 🔴 A provider that loaded its own copy of the contract package would find no check and
-  call its backend ungated: the open side.
+  call its backend ungated: the open side. No listed provider does (rule 7), but an
+  uploaded or unlisted one cannot be ruled out.
 - 🔴 Needs a new provider contract (the host hands the check over) and a new version of a
   published package, for a gain ADR-0411 bounds anyway.
 
