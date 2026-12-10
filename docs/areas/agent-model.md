@@ -81,7 +81,7 @@ speaker; a path that cannot name its speaker cannot emit. Each emission declares
 <a id="agt-9"></a>**AGT-9** — The identity guard is mandatory, fails closed and is independent of the
 fact verifier and its settings. It blocks claims to be human and claims to be, or quote, another
 agent outside a harness consultation reference. A deterministic check against the directory of
-names and aliases runs first; the model layer judges what it marks suspicious; a judge error or
+names and aliases runs first; the model layer judges what it marks suspicious, on shield-masked text; a judge error or
 timeout blocks. Structural attribution is guaranteed; textual claims are guarded with coverage
 defined by tests, and the guard is never called a proof.
 *Source: ADR 0013.*
@@ -307,7 +307,7 @@ instance's kill switch is set, the trigger is paused for budget, or one more fir
 `budget_per_firing_usd` would exceed the trigger's total or the agent's or instance's month. The
 route answers `409 routines.budget_refused` with the reason; `manage_routine` passes the reason to
 the model; the smart card says it. The check writes nothing; a failing check (database error) is
-logged and lets the run start. A manual run makes no schedule pause, no reservation and no firing
+logged and lets the run start; without a trigger there is no pre-check. A manual run makes no schedule pause, no reservation and no firing
 record. Check and booking are not atomic, and the actual cost may exceed the per-firing budget
 (accepted).
 *Source: ADR 0324.*
@@ -422,8 +422,8 @@ change it. If the pinned id differs from the live agent's id for that slug, the 
 
 <a id="agt-54"></a>**AGT-54** — `agents.area` is free text or `null`, stored trimmed with inner
 whitespace collapsed, 1–60 code points, no control characters; blank input is `null`; equal values
-are one area, case is not folded. The CHECK `agents_area_shape` holds the same shape for other
-writers. `PUT /api/v1/operator/agents/:slug/area` (`{ area, expected_revision? }`) uses config
+are one area, case is not folded. The CHECK `agents_area_shape` holds it for other writers with
+Postgres' whitespace classes: a non-ASCII edge space passes a direct write (known gap). `PUT /api/v1/operator/agents/:slug/area` (`{ area, expected_revision? }`) uses config
 resource `area` and answers `{ ok, area, revision }`; `POST /api/v1/operator/agents` accepts
 `area`; a change is audited (`agent.area_change`); the agent list and detail carry it.
 *Source: ADR 0377 items 1–3.*

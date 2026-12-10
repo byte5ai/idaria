@@ -68,11 +68,16 @@ unsent. Spans are booked by type and detector only (`maskedPromptSpans`, `masked
 case-insensitively. A plugin's `ctx.llm` request inside a guarded turn is masked (turn values always, detectors only with
 `mask_user_prompt`; `blocked` fails it) and its answer restored. Accepted: by default typed text reaches the model as
 typed; names need the detector, whose outage narrows masking silently; restore is best-effort (an unmappable rewrite
-gets `PSEUDONYM_UNRESOLVED_NOTICE`); embeddings, images and `ctx.llm` outside a turn are not covered.
+gets `PSEUDONYM_UNRESOLVED_NOTICE`); a value a tool echoes in another form than given is not masked again (case and
+space, `-` or `_` variants are; a shorter spelling such as a first name alone is not); embeddings, images and `ctx.llm`
+outside a turn are not covered.
 *Source: ADR 0095.*
 Tested by: `test/privacyReplayedAnswerMask.test.ts` › masks identity values with mask_user_prompt off · masks names through C1 and terms on the operator deny-list, with the flag off · degrades to the baseline when C1 fails, instead of blocking the replay
 Tested by: `test/orchestrator/promptMaskPipeline.test.ts` › turn N+2: a recalled answer with restored values is masked with mask_user_prompt off · turn N+1: a replayed answer is masked with mask_user_prompt off, the replayed user message is not · mid-turn steering (/chat/steer) is masked before it crosses the wire · masks main + fact-extraction LLM params, persists real values · turn N+1: a blocked replayed answer fails the turn closed before the model is called
 Tested by: `test/privacyVerifierProjection.test.ts` › masks identity values and identity shapes even with prompt masking off
+Tested by: `test/privacySurrogateShapes.test.ts` › remaskKnownValues reverses every value the restore can put in, slugs included
+Tested by: `test/privacyRoleNounNotAName.test.ts` › re-mask: a case variant only as a whole word, the exact value anywhere
+Tested by: none for a shorter spelling of an echoed value staying unmasked
 Tested by: `test/privacyStoredTextJobs.test.ts` › masks identity values with mask_user_prompt off and restores them in the output · keeps surrogates stable within a run and separate between runs · blocks when detection fails — never a pass-through · skips the run without a provider call when the scope blocks, and leaves the memory unchecked
 Tested by: `test/privacyPromptMask.test.ts` › reports disabled when the flag is off/unset · reports disabled without a readConfig · masks when the flag is on; wire text carries zero detected real values · restores surrogates in the answer and surfaces spans in the receipt · degrades to C0 (audited, masked) when the C1 detector throws · propagates the failure-closed blocked outcome
 Tested by: `test/orchestratorPrivacyEgress.test.ts` › a correction hint reaches the model only as surrogates

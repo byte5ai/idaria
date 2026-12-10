@@ -9,7 +9,7 @@
 ## Teams delegated sign-out
 
 <a id="chn-18"></a>**CHN-18** — `teamsProvisioner@1` offers (connector ≥ 0.15.0) the optional `forgetLocalDelegatedTokens({
-tokens? })` returning `{ outcome: 'discard-stored-tokens' | 'not-signed-in', adminConsentUrl?, note }`: synchronous and
+tokens? })` returning `{ outcome: 'discard-stored-tokens' | 'not-signed-in', adminConsentUrl?, note }` (`adminConsentUrl` only with `discard-stored-tokens`, when a credential was passed in): synchronous and
 local by contract (no network call, nothing changes at Microsoft); the provider holds no tokens, and the result tells the
 caller to discard what it stored and names where the surviving consent can be withdrawn. `revokeDelegatedSignIn` stays,
 deprecated, unchanged within `@1`. `supportsDelegatedCatalogUpload` requires exactly the five working methods

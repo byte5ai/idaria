@@ -100,7 +100,8 @@ before it is registered; one a plugin needs gets a contract and a facade or a bo
 leaving the set. "Bundled" is the catalogue origin: the kernel found the package in its image's store,
 asserted only in the catalogue wiring; a manifest cannot claim it; an upload on a bundled id reads as
 installed; an unknown plugin gets nothing. Accepted: nothing fails when a new service is registered
-without an entry.
+without an entry; the set covers the services the audit found, and further kernel services were left to a
+follow-up review against this rule (#2707, see [PLG-60](#plg-60)).
 *Source: ADR 0393; ADR 0444.*
 
 <a id="plg-60"></a>**PLG-60** — `KERNEL_PUBLISHED_SERVICE_NAMES` lists every name the kernel registers

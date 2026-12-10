@@ -50,7 +50,9 @@ wall-clock deadline and idle timeout and is ended by the instance or agent kill 
 is one `run_loop` call; there is no per-call budget inside the loop. A CLI turn that must be guarded (an
 installed guard, a guard that fails to answer, or `IDARIA_PRIVACY_FORCE_GUARDED`) and has neither its own
 privacy handle nor a caller's is refused before the spawn, and the log names the cause; otherwise it runs
-masked (masking rules are in the privacy spec).
+masked (masking rules are in the privacy spec). Exception: an operator job's CLI sub-agent (Builder agent,
+preview chat) is refused only under `IDARIA_PRIVACY_FORCE_GUARDED`; with only a guard installed it runs unmasked
+([BLD-27](builder-plugin-builder.md#bld-27)).
 *Source: ADR 0017; ADR 0195; ADR 0196.*
 
 ## Kernel provider credentials
@@ -61,7 +63,10 @@ flow (`POST /api/v1/admin/providers/oauth/poll`) and the token store write and r
 orchestrator, verifier and `orchestrator-extras` build providers from `llmProviderPool@1` (their own scope
 only on a host without a pool); the verifier refuses `claude-cli` before asking the pool. A key change
 through LLM access or the orchestrator's editor invalidates the pool entry and rebuilds every installed LLM
-plugin in `rebuildOrder` (orchestrator last); "this plugin holds an Anthropic key" reads the kernel scope.
+plugin in `rebuildOrder` (orchestrator last). OM-102 precedence: a usable Anthropic key in the kernel scope (a
+paid key) keeps the system modules on it whatever the orchestrator's assignment says, so they are never moved onto
+the subscription CLI by it; the candidate chain is unchanged (the module's own `llm_provider`, that key, the
+orchestrator's provider, `anthropic`).
 A provider key written to the verifier's or extras' scope is refused `400
 runtime.provider_key_in_kernel_scope`. The `/setup` seed writes the Anthropic key once into the kernel scope
 and reactivates consumers; its failure is logged, not rolled back.

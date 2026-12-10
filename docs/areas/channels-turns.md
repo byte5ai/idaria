@@ -63,12 +63,13 @@ typed in the chat goes to the management layer and releases the pin when the sel
 the session's (`mcpUserKey` from the session's OAuth-shaped `sub`/e-mail, the routines principal from `idaria_user_id`;
 never `x-user-id`; unset without a substitute). Its channel type is `web`, backed by its own proactive sender, so a routine
 created in a chat delivers into that chat. Session documents are server-held and merged: a `PUT` keeps server-written
-proactive messages the body lacks (`resetAt` and the pin are server-owned); `POST …/reset` stamps `resetAt`. Only web
+proactive messages the body lacks and keeps their stored text and receipt (a client can neither drop nor rewrite a
+delivery; `resetAt` and the pin are server-owned); `POST …/reset` stamps `resetAt`. Only web
 chats are web chat sessions: a server-mirrored document (a non-web id, every message id `srv-`) is purged on list, never
 created, and a client pushing one back gets `409 server_mirrored_session`. `scope` and `sessionId` stay transcript labels
 (a signed-in account's are prefixed `<account>~`). Ownership follows [AUT-43](auth-ownership.md#aut-43). Accepted: the web
 chat does not pass through `handleTurnStream`, so behaviour added there must be produced again here; NDJSON has no resume.
-*Source: ADR 0146; ADR 0182.*
+*Source: ADR 0146; ADR 0182; ADR 0244.*
 
 <a id="chn-14"></a>**CHN-14** — Routine deliveries reach an open web chat as a signal: `GET /api/chat/sessions/:id/events`
 opens a server-sent-events stream only for the caller's own chat (another account's or a missing chat `404`, no bindable
@@ -103,7 +104,9 @@ from `'http-default'`, `'teams-unknown'`, `'unknown'`, literal kept in `token`);
 `routine`, `schedule`, `conductor` or `conductor-builder`. `isAddressableScope` (false for `system` and `unscoped`) is the
 gate a consumer asks instead of keeping string lists. The string stays at the boundary (`sessionScope` is a `string`;
 consumers call `parseSessionScope`, which classifies every value the tree produces and `formatSessionScope` returns
-byte-identically; `teams-<id>` and `telegram:<id>` stay opaque conversations). `unsharedConversationScope` turns an
+byte-identically; `teams-<id>` and `telegram:<id>` stay opaque conversations). A consumer that meets `unscoped` falls
+back to a key unique to the turn, never a shared bucket (`unscoped:<turnId>` for `execute`, `publish` and
+`publish_rollback`, [BLD-1](builder.md#bld-1)). `unsharedConversationScope` turns an
 unscoped ingress result into `unresolved-<suffix>` (the platform message id or a random UUID), so no new shared bucket
 appears. Accepted: the type is advisory at the boundary; a new shared literal parses as a conversation.
 *Source: ADR 0162.*

@@ -31,7 +31,10 @@ whole result ≤ 256 KiB as JSON; strings `id` 200, `subject` 300, every `label`
 1,000, `messages[].text` 8,000, `person.name`/`person.email` 320, `link.url` 2,000 and http(s) only, keys, `reason`, `code`
 64; per item `fields` ≤ 20 (`kind` `date|money|text`) and `history` ≤ 50; `reason` required for `unreachable`. Known
 deviation: see [#2884](https://github.com/byte5ai/idaria/issues/2884). Every result `label` is a plain string or a locale map with a non-empty `en` (≤ 16 language
-keys, each ≤ 120), stored and returned unresolved. `status` is one of `open|reminded|second_reminder|escalated|resolved|
+keys, each text ≤ 120), stored and returned unresolved. A locale key matches
+`/^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|\d{3}))?$/` (at most 12 characters): summary labels outlive the
+retention, so a key must not carry data. A problem text never repeats a locale key, a label text or a summary key (it
+names an entry by its position), because the problem is stored with the run and no retention or purge reaches it. `status` is one of `open|reminded|second_reminder|escalated|resolved|
 unreachable|no_receipt` and message `outcome` one of `delivered|would_deliver|deferred|refused|unreachable`; both lists are
 closed (another value is invalid and a new one needs a record); `code` is checked for form. The run context holds `{ text,
 data }`, `mode` and `counts: { <summary.key>: value }`, never items or messages. `conductor_run_steps.result` keeps each

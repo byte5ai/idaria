@@ -12,7 +12,7 @@ repositories; the kernel half is checked here. -->
 `speakerLine()` adds a plain `<displayName>:` line only where the speaker would otherwise be unclear: never for `system`,
 never in a channel with one identity per agent, otherwise only when more than one agent has spoken in the conversation or
 the speaker changed. The message body holds what a good colleague would say; everything else lives in structured fields
-(`SemanticAnswer.details`). Known deviation: see [#2901](https://github.com/byte5ai/idaria/issues/2901). Every decoration (status line, chip, footer, reaction,
+(`SemanticAnswer.details`). Answers are short by default; known deviation: see [#2901](https://github.com/byte5ai/idaria/issues/2901). Every decoration (status line, chip, footer, reaction,
 button, card, details) is declared once in the registry with a written justification (`legal` with a citable basis, or
 `next_action`) and the channels that render it; `admitDecorations` drops and reports an undeclared or removed id or an
 unlisted channel; a test fails on an undeclared id in SDK or kernel source. Every agent capability (choosing an agent,
@@ -80,7 +80,7 @@ secret-free `detail`), never throws for a platform refusal and never uses anothe
 timeout as `failed`. The kernel registers the `teams` provider itself: the target is `scopeId` or, for a chat, the
 conversation (a channel conversation without `scopeId` fails); it installs only an app in `catalog_uploaded` or
 `installed` and answers `needs_human` earlier (never starting the provisioning chain); it refuses what `POST
-/operator/agents/:slug/teams` refuses; `remove` follows `DELETE …/teams/:teamId`; an `already-absent` answer for an install
+/operator/agents/:slug/teams` refuses and uses no permission beyond that route's; `remove` follows `DELETE …/teams/:teamId`; an `already-absent` answer for an install
 younger than ten minutes is `failed`, `retryable`, as is a refusal while Graph still lists the app; a run beyond the bound
 turns `invited` when the member's `bot_added` arrives. In Teams a bot in a channel is present in every thread of it.
 Per platform: Slack `conversations.join` (public) else `conversations.invite` else `needs_human`; Discord

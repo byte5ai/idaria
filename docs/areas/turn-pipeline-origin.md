@@ -56,7 +56,9 @@ static `UNATTENDED_DIRECTIVE` (no questions, state an assumption and continue, f
 no recent-turns block (memory reads stay). Unattended work is also the kernel's own mark
 (`runAsUnattendedWork`), entered at the routine run, trigger firing, Conductor agent step and engine turn
 without inbound event; the agent turn records it as `mcpUnattended`, and the scope keeps `mcpUnattended` for
-the MCP client: a scope may add it, nothing lifts it, every rebuilt scope carries it.
+the MCP client: a scope may add it, nothing lifts it, every rebuilt scope carries it. A routine turn runs outside
+any routines principal (`routineTurnContext.outside`): started by cron, the operator route or a smart-card click inside
+a chat turn, it is never offered `manage_routine` and does not inherit the clicking turn's routines principal.
 *Source: ADR 0242; ADR 0442 items 4, 6, 7, 13; ADR 0206.*
 
 ## The turn's clock and language
@@ -64,14 +66,16 @@ the MCP client: a scope may add it, nothing lifts it, every rebuilt scope carrie
 <a id="trn-28"></a>**TRN-28** — One reading, `turnClock(at, zone)`, gives `turnDate`, `turnStartedAt` (ISO
 UTC) and `turnTimeZone` from one instant. Turn entry points (`chat`, `chatStream`, a CLI turn, Builder
 turns) freeze it into their scope; a CLI sub-agent keeps its parent's clock; explicit-copy sub-scopes
-(`runWithChatParticipants`, skill-bound tools) carry `turnStartedAt` and `turnTimeZone`. The header reads
+(`runWithChatParticipants`, skill-bound tools, plugin `ctx.mcp` calls) carry `turnStartedAt` and `turnTimeZone`; a
+consultation hands the asker's `userTimeZone` to the colleague's turn, which freezes its own clock in that zone. The header reads
 `Current date and time: <Weekday>, <YYYY-MM-DD>, <HH:mm> (<zone>, GMT±hh:mm), taken at the start of this
 turn.`; outside a turn it reads now once; a scope with a frozen date but no start time gets the date-only
 header. It sits in the orchestrator's uncached date block, the uncached second system block of a local
 sub-agent, or a leading CLI `System Hint:` line, never a cached block or `--system-prompt`; every model call
 of a turn sees the same header. The zone is `ChatTurnInput.userTimeZone` (web chat: the `idaria-tz` cookie
 when valid), kept by `resolveTurnTimeZone` only when it is at most 64 IANA-shaped characters `Intl` can use,
-else `TURN_TIME_ZONE` (`Europe/Berlin`); one zone per turn, the triggering person's; turn-less fallbacks use
+else `TURN_TIME_ZONE` (`Europe/Berlin`); one zone per turn, the triggering person's; the value is the sender's own
+clock and grants nothing; turn-less fallbacks use
 `today()` in `TURN_TIME_ZONE`; routine and trigger turns name no zone. Accepted: a long turn names its start
 time; group members read an answer grounded in the speaker's clock; the zone is coarse location data in the
 uncached block.
@@ -89,7 +93,8 @@ message without a clear language signal gets the operator locale.
 
 <a id="trn-30"></a>**TRN-30** — One module-private list of running turns per process (`liveTurns()`),
 filled by the outermost wrapper `withAgentTurnExecution`: a turn enters at its first step and leaves when
-its call settles or its stream ends or closes. Metadata only: agent slug, channel type (`http` listed as
+its call settles or its stream ends or closes. A routine on an in-process runtime calls the orchestrator's `runTurn`
+past that wrapper, so the routine wiring (`routineOrchestratorOf`) lists the `runTurn` call itself. Metadata only: agent slug, channel type (`http` listed as
 `web`), the channel's conversation id, the asking agent of a consultation (as the broker states it, only
 when the consultation's agent is this turn's), start and end, tool names waiting or called (the route adds
 the registering plugin); never message text, tool input or output, a user id or a principal. Tool calls
@@ -100,7 +105,7 @@ within `linger_ms` = 15 s, at most 200), `linger_ms`, `generated_at`; an entry o
 dropped and not listed again. The list is a view: no limit, kill switch, routing or rights decision reads
 it. Accepted: an operator sees one process's turns; a turn over 60 minutes disappears; a direct chat keyed by
 the person names it; the two paths can list a refused call differently.
-*Source: ADR 0368; ADR 0371; ADR 0442.*
+*Source: ADR 0368; ADR 0371; ADR 0442; ADR 0376 item 6.*
 
 <a id="trn-31"></a>**TRN-31** — Each listed turn carries `origin { kind, ref }` (`channel`, `web`,
 `consultation`, `routine`, `trigger`, `workflow`, `discussion`; `ref` = routine, trigger or workflow id, or
@@ -163,7 +168,8 @@ keeps it. The replayed chat tail skips routine deliveries without resetting the 
 calls were for (the readers, enumerated again at the read, or the unattended run's originator) and runs only
 when every reader holds the scope then; without a checked pass on record nobody can be named and the tool
 never runs. Each pass keeps a verification context (call audience, label state, turn id, agent, clock),
-handed out once; a correction retry is its own pass. Only the scoped read runs in it; model requests and
+handed out once; a correction retry is its own pass. The context is kernel state: no plugin reads or states it.
+Only the scoped read runs in it; model requests and
 graph reads run outside. HR records are read only through `odoo_hr_execute` of `@idaria/agent-odoo-hr`
 registered with `hr.records`, via the registry's checking handler, and only when the checked agent holds the
 tool; `hr.*` and `resource.*` reach the verifier only that way. A refusal, an error text or a shortened result
@@ -172,7 +178,8 @@ is no evidence (the claim stays unverified). The result's scope label joins the 
 keep only claim id, type and source with a placeholder text. Graph `hr.employee` and `hr.department` nodes
 (name, work e-mail, work phone, position, department) are directory data readable without the scope. The read
 runs with the pass's turn id and agent for audit; in an unattended run an unwritable audit row refuses it.
-Accepted: in `shadow` mode a label from verification does not reach the already-written turn row; the kernel
+Accepted: in `shadow` mode, and where a request has no re-entry ledger, the pass's turn row is written before
+the verification, and a label the verification adds does not reach that row; the kernel
 names one plugin's tool and scope; the check trusts what the plugin registered.
 *Source: ADR 0439.*
 

@@ -120,8 +120,10 @@ and purges terminal rows after 1 hour (`LONG_RUNNING_TASK_RETAIN_MS`); a parked 
 expires only under `parkedStaleAfterMs`. Results reach the model only through `_status` in a later live turn
 (so its privacy pass applies); a task card carries no result or input; nothing pushes into a conversation.
 The starting turn's execution context travels with the task, and the runner executes inside it from a fresh
-root; a task started outside an agent turn carries none. Accepted: the model must poll; orphaned work is
-failed, never resumed; a runner's shield bypass cannot be recorded against the originating turn; without
+root: its model calls stay the starting agent's, but the turn's deadline, abort signal and budget end with the
+turn and do not bind the runner; a task started outside an agent turn carries none. Accepted: the model must poll; orphaned work is
+failed, never resumed; a runner's shield bypass cannot be recorded against the originating turn, and the owning plugin's privacy
+mode is not available to the runner, so it does not bypass; without
 Postgres tasks die with the process.
 *Source: ADR 0133.*
 

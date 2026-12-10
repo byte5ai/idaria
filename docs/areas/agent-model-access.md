@@ -100,13 +100,14 @@ supplies values only. Never offered or sent: `mail.mt_comment`, `write`, `unlink
 constant beside the connection, not a setting; a release may add a descriptive scalar `crm.lead`
 field and says so in its changelog; `stage_id`, `probability`, `active`, `user_id`, `team_id` and
 other methods stay out. Allowlists, draft store and write call live in one package with the
-connection; a plugin offering the tools (`odoo.agentToolkit.crm@1`) cannot widen them.
+connection; a plugin offering the tools (`odoo.agentToolkit.crm@1`) cannot widen them through that API (it
+runs in the kernel's process, see [AGT-147](#agt-147)).
 *Source: ADR 0421 rule 1.*
 
 <a id="agt-142"></a>**AGT-142** — Every write names whom it was made for, as the last line of a note and
 as a log note posted with a created opportunity (part of the same draft and preview; when it fails the
 answer says so and names the created record): `callerUserRef.displayName` on one line, cut at 120
-characters, else a fixed channel phrase ("eine Person im Web-Chat von idaria", "eine Person in
+characters (an empty or whitespace-only name counts as no name), else a fixed channel phrase ("eine Person im Web-Chat von idaria", "eine Person in
 Microsoft Teams", "eine Person über idaria"); never a principal or raw id, in Odoo, preview or answer;
 no name lookup.
 *Source: ADR 0421 rule 1; ADR 0429 rule 1.*
@@ -159,5 +160,7 @@ take a qualified answer as consent; the key binds a confirm to a turn of the ask
 the author of the words taken as consent, until the kernel states a turn's inbound message; where a
 pair is not limited to one call per turn, a careless or prompt-injected lead can make its member
 propose and confirm within one turn; in a web chat without conversation id a yes in one chat releases
-the draft shown in another chat with the same agent.
+the draft shown in another chat with the same agent; the plugin enforces all of this, not the kernel: plugins
+run in the kernel's process, and the plugin offering the tools (`odoo.agentToolkit.crm@1`) hands the call
+context on and could hand on another (and so another draft key).
 *Source: ADR 0421.*

@@ -73,7 +73,9 @@ the inbound screener or the model see it (`PrivacyShieldRequiredError`, bilingua
 refused before anything is stored or sent (`builder.privacy_shield_required`, read per turn); memory jobs outside a turn
 skip the run when no guard runs or the lookup throws. A subscription-CLI turn that must be guarded (an installed guard,
 or the clamp) and has neither its own privacy handle nor a calling turn's is refused before the child is spawned
-(logged as clamp or as guard; a throwing guard check counts as active); with a handle it runs masked. Known deviation:
+(logged as clamp or as guard; a throwing guard check counts as active); with a handle it runs masked. Exception: an
+operator job's CLI sub-agent (Builder agent, preview chat) is refused only under the clamp; with only a guard installed
+it runs unmasked ([BLD-27](builder-plugin-builder.md#bld-27)). Known deviation:
 see [#2855](https://github.com/byte5ai/idaria/issues/2855). Under the clamp the instance still boots and the admin UI works, so the guard can be repaired. The
 posture is reported on the session-gated `GET /api/v1/admin/runtime/privacy-posture` (`force_guarded`, `shield_active`,
 `name_detector`, null while the shield is off), not on `/health`. The public MCP endpoint applies no bypass and serves no
@@ -83,6 +85,7 @@ intern-exempt tool, no tool with exempt operations and no field-exempt tool, exc
 Tested by: `test/privacyV4Bypass.test.ts` › IDARIA_PRIVACY_FORCE_GUARDED overrides bypass back to guarded
 Tested by: `test/privacyFollowups1507.test.ts` › honours the org clamp on every path · refuses with 409 install.privacy_guard_required and keeps the plugin · allows it without the policy, for a second provider, and for other plugins
 Tested by: `test/orchestrator/mcpKgIngestPrivacyClamp.test.ts` › stores only the value-free digest for a bypassed server while the clamp is set
+Tested by: none for the operator-job CLI sub-agent exception
 Tested by: `test/privacyResidualLeaksN15.test.ts` › refuses a turn without a running provider; the model never runs · refuses a streamed turn the same way · runs the turn as before without the policy · refuses every subscription-CLI turn under the policy, before any spawn · words the refusal in the turn language and tells the operator why · memory jobs refuse outside a turn without a guard under the policy
 Tested by: `test/cliPrivacyGuardRefusal.test.ts` › is refused before any spawn and logs the guard as the cause · fails closed when the guard check throws
 Tested by: `test/cliBridge/cliPrivacyMasking.test.ts` › refuses a guarded turn that gets no handle (fail closed) · refuses when building the handle throws

@@ -24,11 +24,13 @@ redact (pre-1.20.0 contract, throws, `withheld`, malformed). Control-flow text i
 connect prompt passes byte-identical only when minted in the same dispatch; the MCP input sentinel has its own mint; a
 kernel refusal is keyed on a per-dispatch box; anything else prompt-shaped is interned. At each seam the guard runs after
 the operator bypass and before interning, and before an exemption (an exempt tool's error gets no pass). Wrappers that
-catch an exception return the same notice through `toolErrorFromException`. Every handled error writes a PII-free
+catch an exception return the same notice through `toolErrorFromException`. Both loops set `is_error` from the `Error:`
+prefix (`TOOL_ERROR_PREFIX`; the sub-agent loop also on a failed postcondition); a policy refusal (audience floor,
+dispatch deadline, replay miss) is such a result, not an exception. Every handled error writes a PII-free
 `toolErrors` receipt entry; a failing write never fails the dispatch. With no privacy provider a thrown message flows
 raw. Accepted: the model explains thrown errors vaguer; long or record-shaped hints are withheld; without a provider the
 raw behaviour remains; without C1 a name in prose survives redaction; a bypassed tool's returned error and the routine
-template capture read the raw result. Known deviation: see [#2863](https://github.com/byte5ai/idaria/issues/2863).
+template capture read the raw result; a successful result whose data begins with `Error:` is treated as an error. Known deviation: see [#2863](https://github.com/byte5ai/idaria/issues/2863).
 *Source: ADR 0078.*
 Tested by: `test/orchestrator/exemptToolErrorRedaction.test.ts` › redacts a returned `Error:` text of an exempt tool · withholds a thrown message of an exempt tool · control — the normal result of an exempt tool still passes raw
 Tested by: `test/orchestrator/toolErrorRedaction.test.ts` › never contains the message, keeps the prefix, class name, code and ref · withholds under a privacy handle, logs the full error, records the entry · uses the turn id as the ref inside a turn · drops a class name or code that is not a plain token · passes a refusal through the returned-error redactor, not the withheld notice · keeps a kernel ctx.http block readable but outcome-unknown · passes a refusal unmasked without a privacy provider (parity) · redacts through the provider and keeps the hint and the prefix · re-adds the `Error:` prefix even if a detector swallowed part of it · WITHHOLDS an exception-shaped text whole · WITHHOLDS a util.inspect / %o record echo · withholds a text too long to check · fails CLOSED when the provider predates redaction, naming the capability, logging once · fails CLOSED for a stub handle that lacks the member entirely · fails CLOSED when the redactor throws or answers `withheld` · fails CLOSED on a malformed redaction answer instead of throwing · flags row dumps, stack traces and driver detail lines · flags a JavaScript record the way util.inspect, console.log and %o print it · leaves ordinary hints alone · withholds an intern-exempt self tool too · never fails the dispatch because the receipt write failed · keeps the raw message without a privacy provider (parity), formatted by the caller
@@ -90,7 +92,10 @@ while still masked, then a classification run). One C0 identity hit in any note 
 Removing the entry (revert, or deleting the line) masks `body` from the next turn; what was read stays. Up to 25 rows
 reach the model with their cleared values. Every turn where it applied lists it in `operatorClearedFields`. "The model" is
 every model of the turn (fallback, memory extraction, verifier). Accepted by the owner for byte5's instance: note texts
-with names and circumstances reach those models; summaries are the model's prose; note text can carry prompt injection
+with names and circumstances reach those models; the technical user's Odoo rights are the bound, not the asking
+person's (who needs no Odoo account), so whoever may talk to the agent reads through it the notes of every lead or
+opportunity the technical user may read, and who may talk to the agent is part of the access decision; summaries are
+the model's prose; note text can carry prompt injection
 (bounded by preview-and-confirm writes); one contact detail masks all notes of a read; correspondence is not readable;
 the off switch does not reach back.
 *Source: ADR 0429 (rules 2, 3).*
@@ -100,7 +105,7 @@ Tested by: `test/privacyFieldClassificationEngine.test.ts` › lists the person 
 Tested by: `test/privacyFieldAutoApprove.test.ts` › M4: from a person scope only allow-listed targets are auto-approved
 Tested by: `test/privacyFieldClassificationRoutes.test.ts` › a personal field can only be kept masked without an override · triggers a recompute · a listed field that points to a person is confirmed_conflict; confirm acknowledges without writing · confirm appends exactly the scoped entry and writes an audit row with the actor; revert removes it
 Tested by: `test/privacyPluginDeclaredNonPersonal.test.ts` › a confirm on a personal field needs override: true; with it the field is released and audited · applies the open declared fields as one batch, skips personal ones, and the shield then reads them
-Tested by: none in this repo for the plugin's read bounds (`byte5ai/idaria-integration-odoo`), the 25-row bound and the listed-first filter
+Tested by: none in this repo for the plugin's read bounds (`byte5ai/idaria-integration-odoo`), the 25-row bound, the listed-first filter and the technical user's rights as the bound
 
 ## Plugin-declared non-personal columns
 
@@ -121,7 +126,8 @@ reason codes. The override never beats the C0 booster or `piiFields`. A plugin u
 approval: a column no longer declared shows `confirmed_conflict` with `declaration_withdrawn` until acknowledged or
 reverted (a live overlay, not in the badge); `decision_basis` is stored per field. Auto-approval ignores declarations.
 Accepted by the owner: a take-over trusts column names; the override clears a personal field, explicitly and audited; a
-take-over applies fields the name detector could not vet.
+take-over applies fields the name detector could not vet. Only a registered (active) plugin's tool declares: an
+inactive plugin says nothing about its columns (no `plugin_declared`, no `declaration_withdrawn`).
 *Source: ADR 0430.*
 Tested by: `test/privacyPluginDeclaredNonPersonal.test.ts` › reads only plain column names, at most the limit, and never a column the tool lists as PII · ctx.tools.register and registerHandler carry nonPersonalFields to the registry, under the plugin · a kernel tool (no plugin) and a deactivated plugin declare nothing · the declaration alone changes nothing: the setting stays empty and the shield masks · applies the open declared fields as one batch, skips personal ones, and the shield then reads them · skips a name near-miss and a field an admin reverted; the page lists the near-miss for review · applies only the fields the admin saw, and nothing the plugin declares after · leaves an admin's reject standing and takes nothing of another plugin · a confirm on a personal field needs override: true; with it the field is released and audited · a revoked auto-approval that is personal now takes the override too, and is listed for it · refuses override on a field that is not rated personal, and with another action · flags the approval for review instead of keeping or dropping it silently · flags it also when the new version declares nothing at all · a newly declared column shows up as a new proposal
 Tested by: `test/privacyFieldClassificationRoutes.test.ts` › a personal field can only be kept masked without an override

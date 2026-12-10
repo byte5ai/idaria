@@ -86,7 +86,8 @@ only the caller's entry; entries drop on deactivation; the aggregate is kernel-o
 (`list()`, frozen copies) and `canvasOutputRegistry@1` (`has`, from manifests' `canvas_output: true`) are
 read-only. These came as minor SDK bumps; `ConductorAwaitResolver` stays exported, deprecated. Accepted: an
 in-chat answer needs a person the kernel can resolve; which person of its channel answered is the channel
-plugin's statement.
+plugin's statement; until `@idaria/channel-teams` is updated with the kernel it has no in-chat approval (the card
+answers that the Conductor is unavailable) and approval is given in the admin UI.
 *Source: ADR 0446.*
 
 ## Access scopes

@@ -82,15 +82,17 @@ one); `beginCollection` is `kernel-only`.
 <a id="plg-29"></a>**PLG-29** — `memoryStore@1` never reaches the private trees (`orchestrators`, where
 every plugin's `ctx.memory` lives, `agents`, `contexts`, `sessions`, `chat-sessions`, `ui-prefs`,
 `_plugin-trees`) or loose files at the root (a root listing is allowed and shows only readable trees).
-Reads: `core`, the `_*` trees and the plugin's own trees; writes: only its own trees. A plugin declares
+Reads: `core`, the `_*` trees and the plugin's own trees; writes: only its own trees; this holds in and outside a
+turn, and tree names compare case-insensitively (private-tree and ownership checks included). A plugin declares
 trees in `permissions.memory.trees` (lower-case slugs `^[a-z0-9][a-z0-9_-]{0,62}$`; private, `core` and
 `_*` names are dropped). Another plugin's or an undeclared tree is refused (`MemoryPathError`, naming
 the tree at most). The first plugin to use a declared tree claims it (`/memories/_plugin-trees/<tree>.json`,
 `{ pluginId, claimedAt }`); claims are serialised in process and by the store's unique path across
 processes; an unreadable record owns the tree for nobody; a confirmed ownership is cached until
 restart; uninstall keeps the record. Legacy row: `pairings` → `@idaria/channel-telegram`. Accepted:
-first come, first served, with no release UI (an operator deletes the record).
-*Source: ADR 0256.*
+first come, first served, with no release UI (an operator deletes the record); a tree that already held data
+with no record is adopted with its data by the first declarer.
+*Source: ADR 0256; ADR 0044.*
 
 <a id="plg-30"></a>**PLG-30** — `BOUNDARY_ONLY_SERVICE_NAMES` (`contextRetriever`,
 `sessionBriefing`, `palaiaExcerpt`, `bulkPromotion`, `bulkInconsistencyDetect`, `bulkMergeDetect`,

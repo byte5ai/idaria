@@ -94,8 +94,12 @@ unknown, the channel is not asked.
 member comes with whichever lead is added, stays while another lead holds it, and its kernel-brought
 bot is taken out only when no coupling remains. When a lead comes back, its team is asked for again.
 When an agent joins a team whose lead is in rooms, `memberJoinedTeam` brings it into every room the
-lead's own bot was added to (`conversation_agent_presence`; legacy rooms from the lead's
-co-invitation records, minus those ended because the lead left or was deleted), under AGT-99, once
+lead's own bot was added to (`conversation_agent_presence`: the row ends when the bot leaves the room,
+reported or removed by the kernel, or the agent is deleted, and reopens when the bot is added again; a bot
+that merely came along with its lead gets no row (one level), nor does a person's own chat; for a room coupled
+before migration 0133, the lead's co-invitation records, minus those ended because the lead left or was
+deleted, and only where a member was in fact in the room once (`invited`, `already_present` or `ended`): a
+row that merely failed, such as a person's own chat, is no room), under AGT-99, once
 per lead and room, audited `agent.team_invite` with `reason: "joined the team"`; the inviter is the
 recorded `invited_by` while that person may still use the lead, never the operator who edited the
 team. The presence row grants nothing; its readers are this catch-up and room access.

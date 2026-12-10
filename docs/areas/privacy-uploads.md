@@ -32,7 +32,9 @@ upload names in its tool results by `[file #n]` (3 characters or more, whole wor
 NFC/NFD; a name of an earlier message handed out this turn becomes `[file]`), thrown-error text included. Every off turn
 gets the kernel's instruction that the agent cannot see file content and must not guess it. The turn record states how
 many uploads were withheld. Not covered: what the person types; images in MCP results; what a plugin does with bytes;
-what was ingested while `on`; a workflow carrying a name or link. It is not a shield mode. Accepted by the owner: such an
+what was ingested while `on`; a workflow carrying a name or link. It is not a shield mode: the shield's posture and the
+org clamp (`IDARIA_PRIVACY_FORCE_GUARDED`) never move it, and it does not change how the shield treats the rest of the
+turn. An exported agent template carries it (`upload_ingest: off`; `on` is the default and left out). Accepted by the owner: such an
 agent cannot help with a file, transcribe or import tables; content a channel derives itself is covered only by the
 channel reading the setting; a file name in a plugin's result is kept out by a rule and a net.
 *Source: ADR 0433.*
@@ -46,7 +48,8 @@ Tested by: `test/kernelBuiltRefusal.test.ts` › wrapChatAgentWithUploadIngest: 
 Tested by: `test/turnUploadStore.pg.test.ts` › ADR-0433: an upload withheld from models is still the plugin’s to read
 Tested by: `test/turnUploadsService.test.ts` › reads as usual in a turn that keeps uploads from the model · the name net knows what turnUploads@1 handed out
 Tested by: `test/channelResolver.test.ts` › ADR-0433: a bound route states the agent’s upload_ingest, read when called; the chat agent exposes its decider
-Tested by: none for the consulted agent, the CLI loopback refusal, the run-trace count and "not a shield mode"
+Tested by: `test/agentTemplateExport.test.ts` › ADR-0433 — an agent without an upload_ingest value exports off, as its turns read it
+Tested by: none for the consulted agent, the CLI loopback refusal, the run-trace count and "not a shield mode" (posture and clamp never move it)
 
 ## The Odoo personnel line
 
@@ -75,7 +78,9 @@ currencies are readable. The entity sync leaves the rule's accounts, journals an
 directory data stays per ADR 0439. A new way to Odoo is checked against these rules before it ships. Accepted: contacts
 that were private before an Odoo 17 upgrade are not recognised (archive them); synced nodes from before stay until
 removed; unusual payroll names without codes can be missed; the line is the integration's, not Odoo's; plugin code is
-trusted; administrators hold every scope; accounting figures exclude payroll and mixed entries whole.
+trusted, and a plugin with an Odoo connection of its own is not bound; administrators hold every scope; accounting
+figures exclude payroll and mixed entries whole; payments are recognised by the contact they name (an employee's
+payment is left out only when the work contact is named on the entry).
 *Source: ADR 0440.*
 Tested by: `idaria-integration-odoo: tests/hrServiceAccess.test.ts` › is the full client · is a frozen facade with exactly five members and no way to the client · reach the HR plugin and nobody else · hands the HR plugin and another plugin what their caller id allows · refuses HR records before any request · passes the schema of any model, red lines stripped, no records · refuses a sub-domain (any / not any), and checks Odoo 16 `args`, `orderby` and aggregate fields · follows a path by the model its relation points to, and stops outside the accounting scope at who it is
 Tested by: `idaria-integration-odoo: tests/odooReadTools.test.ts` › reads no HR model: HR data goes through the HR toolkit only · rejects a model outside any whitelist before hitting Odoo · answers an unavailable accounting filter as such, not as no records · answers a refused request with its reason, never with an empty result, and sends nothing

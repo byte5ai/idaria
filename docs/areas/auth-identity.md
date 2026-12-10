@@ -118,7 +118,9 @@ plugin field names the user, and a plugin links only its own channel type. A lin
 cluster, from which the kernel derives the turn's user, principal and MCP key (the cluster's IdP subject, else its id);
 an Entra account linked before its first sign-in joins its AAD cluster; an unlinked turn runs as its raw channel id; a
 cluster joined by e-mail or AAD alone is no link; a graph failure leaves the raw id. A link to a deleted or disabled
-account names nobody. Unlinking needs an operator session and a link (`not_linked`), is audited `channel_identity.unlink`,
+account, or one whose account-status lookup fails, is not applied: an origin-stated turn runs as its raw channel id
+(as an unlinked one), a turn with a dispatcher-minted `channelIdentity` gets no identity at all; the link stays and
+works again once the account is enabled. Unlinking needs an operator session and a link (`not_linked`), is audited `channel_identity.unlink`,
 and gives the identity a fresh cluster; nothing written while linked moves.
 *Source: ADR 0225; ADR 0280; ADR 0302.*
 Tested by: `test/channelIdentityLinks.test.ts` › offer → redeem links the sender to the account, audited under the offering operator · links nothing it cannot record · lists only active accounts, and only to an operator session · refuses an offer without a session, for an unknown or disabled account, or a non-channel type · an offer is single-use, bound to its channel type, and expires · a plugin links accounts of its own channel type only · refuses a missing channel user id instead of throwing · links an Entra account that never signed in into its AAD cluster · a link to an account that was disabled later names nobody · unlink needs a session and a link, and gives the sender its own identity again
@@ -126,7 +128,7 @@ Tested by: `test/channelIdentityLink.test.ts` › link joins an existing identit
 Tested by: `test/channelIdentityLink.pg.test.ts` › link joins an existing identity to the account cluster
 Tested by: `test/resolveTurnOwnerLinkedIdentity.test.ts` › a linked Telegram turn runs as the account cluster, with its IdP subject as MCP key · an unlinked Telegram turn keeps running as its raw channel id · a cluster joined by e-mail or AAD alone is not a link · a graph failure leaves the turn on its raw id
 Tested by: `test/turnIdentityDirectory.test.ts` › runs as the raw channel id while the account is disabled, without an MCP key · treats a failing account lookup as inactive · a link to a disabled account gives the turn no identity
-Tested by: none for "nothing written while linked is moved"
+Tested by: none for "nothing written while linked is moved" and for a link working again once its account is enabled
 
 ## Directory people
 

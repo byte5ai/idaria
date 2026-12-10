@@ -15,8 +15,10 @@ refuses with all of them: `409 broad_reach_confirmation_required` with `changes:
 message, reach, lead?, members?, leads?, exposed?, target? }]`, always present, also for one check.
 Order: `grant` or `default_agent` first, then the team check. The first check's fields also stay
 flat on the body. A `default_agent` check carries `target: { principal, channel_type }` (`null` =
-everyone or every channel) and its message names the entry; other checks carry no `target`.
-*Source: ADR 0388 items 1–2; ADR 0410 item 1.*
+everyone or every channel) and its message names the entry; other checks carry no `target`. A request
+that covers several agents names every one: the Agent Builder's plugin MCP grant is checked for every agent
+holding the plugin, `changes` holds the checks of all of them, and `slugs` (the refused agents) stays.
+*Source: ADR 0388 items 1–3; ADR 0410 item 1.*
 
 <a id="agt-118"></a>**AGT-118** — The refusal carries `confirmToken`, a canonical digest of `changes`
 (checks and every list inside sorted; prose and display names left out), prefix `brc3:`. Per check

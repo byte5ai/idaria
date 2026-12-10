@@ -99,7 +99,8 @@ Declared, not granted: `permissions.directory: { resolve: [email] }`, else `not_
 newly declares it needs confirmation (`adds_directory`). Each call writes one log line with counts, never
 addresses. Without Postgres or a directory source: `no_directory`. Accepted by the owner: a plugin can
 test whether addresses belong to colleagues and learn from `inactive` that a person left (declaration,
-quota and log bound it); aliases and guests do not resolve; answers are as old as the last sync.
+quota and log bound it); aliases and guests do not resolve; answers are as old as the last sync. If the Hub
+opens to other publishers the declaration becomes an operator grant (as for `turnUploads@1`, [PLG-76](#plg-76)).
 *Source: ADR 0416.*
 
 ## Operator direct sends
@@ -197,6 +198,8 @@ caller), folded per tool, route and caller for an hour except `handler_gate`. Ru
 an unattended reconcile does not activate the version until an operator confirms. A plugin declaring it
 sets its `compat` minimum to the checking kernel and keeps its own refusal until then. MCP and webhook
 actions are not plugin tools. `conductor_only` says who dispatches, not what the input holds.
-Accepted: two checks for one rule; silence on older kernels; a person's text can reach an action's input
-through a workflow built that way.
+The flag binds the kernel's dispatch only: the handler is the plugin's function, and a job, route or other tool
+of the same plugin can call its logic directly; that a plugin's agent tools do not reach into its workflow actions
+is a rule for plugin code, checked in review (boilerplate checklist). Accepted: two checks for one rule; silence on
+older kernels; a person's text can reach an action's input through a workflow built that way.
 *Source: ADR 0423.*

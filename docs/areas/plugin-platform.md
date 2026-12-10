@@ -37,7 +37,9 @@ only as `has_token`. URLs must be `http:` or `https:` (`400 registry_config.inva
 name is `409 registry_config.duplicate`. The list is seeded once on first boot from `REGISTRY_URLS` (if
 set; `[]` = none), else `idaria-public` → `https://registry.idaria.ai`; afterwards the variable is not
 read and an emptied list stays empty; a seed where every entry failed is not written, so the next boot
-retries. `hub.idaria.ai` stays a valid URL and no migration rewrites stored lists. Without a database
+retries. `hub.idaria.ai` stays a valid URL: the website forwards `/registry/*` to the registry service, which
+(`HUB_ALIAS_URLS`) lists `registry.url` and every `download_url` on the hub host, so an older instance's host pin
+matches without a redirect; no migration rewrites stored lists. Without a database
 the list is in memory.
 *Source: ADR 0051; ADR 0365.*
 
@@ -55,7 +57,8 @@ compared, and the bearer token is sent on `http:` too), refuse redirects, are ca
 <a id="plg-4"></a>**PLG-4** — Accepted by the maintainers: integrity rests on the index SHA-256 and the
 transport, without publisher signature, and the host pin ignores the scheme; authors must vendor
 dependencies; the order of registries is a trust decision (an earlier one can shadow an id, logged,
-not shown); an index may be up to 5 minutes stale; two public registry URLs serve one catalog.
+not shown); an index may be up to 5 minutes stale; two public registry URLs serve one catalog, and
+`hub.idaria.ai` depends on the website forwarding correctly.
 *Source: ADR 0001; ADR 0051; ADR 0365.*
 
 ## Capabilities and services
@@ -153,7 +156,8 @@ activation is counted; at 3 consecutive failures the entry becomes `errored` and
 boots; a success resets the count. An activation an operator just triggered (install, config save,
 update) sets `errored` at once. `activate()` has 10 s (a channel 30 s); `close()` and closing a
 plugin's own pool 5 s; a timeout is a failed activation. What a failed activation registered (routes,
-nav entries, services) is rolled back, finally ([PLG-62](plugin-platform-tools.md#plg-62)).
+nav entries, services) is rolled back, finally ([PLG-62](plugin-platform-tools.md#plg-62)). A failed
+activation never aborts or blocks the boot of the other plugins: the instance boots with what can start.
 *Source: ADR 0046; ADR 0448.*
 
 <a id="plg-14"></a>**PLG-14** — Before plugins activate, `retryErroredPlugins` retries an `errored` entry
@@ -249,8 +253,8 @@ real types. Validation runs on the server in one module (`setupFieldPattern.ts`)
 is screened at load: no backreferences, no quantified group containing alternation or another
 quantifier, group depth at most 2, counted repetition at most 100, source at most 512 characters; it is
 anchored like an HTML `pattern`; each match runs in a worker under 250 ms (an overrun is a violation);
-values over 8,192 characters are refused unmatched; a rejected pattern is dropped and the field marked
-`pattern_unavailable`. `host_list` widens `ctx.http` only within the plugin's own allowlist; `json_file`
+values over 8,192 characters are refused unmatched; a pattern the screen rejects or that fails to compile
+(`RegExp` throws) is dropped, never a 500, and the field marked `pattern_unavailable`. `host_list` widens `ctx.http` only within the plugin's own allowlist; `json_file`
 maps an uploaded document onto other fields. Accepted: legitimate patterns may be rejected (visibly
 unchecked); the vault is one encrypted blob, and losing `VAULT_KEY` loses every secret; namespacing is no
 boundary against hostile in-process code.

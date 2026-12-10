@@ -124,7 +124,8 @@ install.kept_data_unreadable` and no job. Kept data answers `409 install.kept_da
 kept_data: { memory_trees: [{ path, kind }], kernel_tables: [{ name, rows, estimated }], object_files } }`
 (`kind` ∈ `plugin_wide`, `agent_scope`, `claimed_tree`; names, paths and counts only). Resend with
 `adopt_kept_data: true` (ignored without kept data) or purge first. `POST /api/v1/install/jobs/:id/configure`
-checks again: new kept data without adoption cancels the job (`409 install.kept_data`); an adopting job's
+checks again: new kept data without adoption cancels the job (`409 install.kept_data`), a failed read answers
+503 and leaves the job open; an adopting job's
 `plugin.install` audit row carries `after.adopted_kept_data`. Profile apply skips such a plugin (reason
 `kept_data`, or `kept_data: null` when the check fails), never answering 503. Boot seeding and provider
 switches ask nothing; without a memory store there is no memory to adopt. `lifecycle.uninstall_policy` is

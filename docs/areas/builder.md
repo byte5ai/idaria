@@ -80,7 +80,8 @@ versions, image `node:20-alpine` with a Node entrypoint, a host port on `127.0.0
 the sandbox resource ceilings. Apps have no public route: the kernel mounts no gateway. The owner is the
 scope that published version 1 and always passes; other scopes need `publish:write:<appId>` (redeploy,
 rollback) or `publish:read:<appId>` (use) in the grant store; a denial wins; an unresolved lookup or a scope
-that is no principal is a denial. Accepted: old version containers are never stopped; only a
+that is no principal is a denial. Accepted: old version containers are never stopped; a container that predates the resource limits keeps
+running without them until a new version replaces it; only a
 `personal:<userId>` scope can hold a grant (role grants resolve to nothing); without Postgres the version
 history is lost on restart while containers run.
 *Source: ADR 0067.*
@@ -103,7 +104,8 @@ only ask: the kernel tool `request_self_extension` (registered for every agent) 
 as `pending`, at most 5 pending per plugin, and notifies; spec proposals come only through operator routes.
 Spec path: a new draft with the approved spec, then the Builder install; template path: an
 `ApprovedExtension` in `data/self-extensions.json`, replayed into the plugin's `selfExtend.apply(ctx)` on
-every activation with the same scoped `ctx` as `activate()`; the package stays read-only. Audit events
+every activation with the same scoped `ctx` as `activate()`; the package stays read-only. New tools run through
+the same per-call privacy and tool dispatch as every other tool. Audit events
 `proposed`, `denied_escalation`, `invalid_spec`, `approved`, `narrowed`, `denied_by_operator`, `installed`,
 `install_failed`, append-only with a sequence. Accepted: proposals and the trail live in memory (only
 approved template extensions persist); the surface still names retired concepts and a new permission

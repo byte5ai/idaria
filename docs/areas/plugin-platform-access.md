@@ -46,10 +46,11 @@ kernel applies its own schema at boot from `DATABASE_URL` on a short-lived pool 
 plugin activates, retrying lock contention and an unreachable database.
 *Source: ADR 0050.*
 
-<a id="plg-44"></a>**PLG-44** — Accepted: a granted plugin holds the shared pool and can read and write
-kernel tables (only archetype plugins are confined to a schema); this is a rule for the connection the
+<a id="plg-44"></a>**PLG-44** — Accepted: a granted plugin holds the shared pool; a bundled one can read and write
+kernel tables, while a plugin that is not bundled gets the SQL table guard, which refuses kernel-table names in its
+statements ([PLG-31](plugin-platform-services.md#plg-31)); only archetype plugins are confined to a schema; this is a rule for the connection the
 kernel hands out, not a boundary; a slow migration blocks that plugin's activation on the boot path.
-*Source: ADR 0050.*
+*Source: ADR 0050; ADR 0255.*
 
 ## HTTP routes
 
@@ -124,7 +125,8 @@ budget and the `public-web` connect-time check still apply.
 *Source: ADR 0395.*
 
 <a id="plg-50"></a>**PLG-50** — TLS trust is set as `tls_trust: [{ host, ca_pem }]`, the complete set, on
-the grants route. The view shows each host's certificates (subject, issuer, SHA-256 fingerprint,
+`PUT /api/v1/admin/runtime/installed/:id/grants`; an absent key leaves it alone; one consent change per plugin runs at
+a time (a concurrent one is `409 runtime.grants_in_flight`). The view shows each host's certificates (subject, issuer, SHA-256 fingerprint,
 validity), who set it and when, whether it applies, and the hosts the plugin names. A change
 re-activates the plugin and writes one `plugin.grants_change` audit row with hosts and fingerprints;
 uninstall lists the trust that leaves; every activation logs a `[security-audit]` line per entry. Values
@@ -170,6 +172,12 @@ it requires (for the canvas: `@idaria/canvas-publish`, requiring `canvasPublish@
 reading the kind from the catalogue, and does not refuse it until the next plugin-api major; the bundled
 memory providers' handler for `memory` stays. The native registry throws on a duplicate tool name.
 `ChatAgent.offeredToolNames()` of `agentEnvelope@1` shows a missing grant. No migration writes grants for
-the split. Any plugin requiring `canvasPublish@1` can have a dataset's real rows resolved into a canvas
-sentinel in a turn; restricting `privacyRedact` means restricting it too.
-*Source: ADR 0299; ADR 0413 items 1–5, 7.*
+the split. Before it composes a new view the canvas helper (`@idaria/ui-orchestrator`) asks `offeredToolNames()`;
+when the set holds no canvas-output tool (neither `canvas_publish_rows` nor a tool another plugin declares with
+`canvas_output`), no skeleton is composed: the turn runs as a plain chat answer and the canvas says the agent needs
+`@idaria/canvas-publish` installed and granted; deterministic actions, recipe refreshes and in-place turns on an
+existing view keep working (a refresh without an LLM-free recipe ends in a recoverable `surface_error`); an agent
+that cannot name its tools is not gated. Any plugin requiring `canvasPublish@1` can have a dataset's real rows
+resolved into a canvas sentinel in a turn; restricting `privacyRedact` means restricting it too. Accepted: updating
+the helper to 0.7.0 without installing `@idaria/canvas-publish` leaves canvas views unfilled, shown as a hint.
+*Source: ADR 0299; ADR 0413 items 1–7.*
