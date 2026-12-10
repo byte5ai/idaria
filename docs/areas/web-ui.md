@@ -1,6 +1,8 @@
 # Web UI — rules (the admin repository and its pin, the runtime contract, design, not-found pages, capability gating)
 
-<!-- Part 1 of the web-ui spec; the parts are web-ui.md and the files web-ui-*.md beside it. The operator UI lives in
+<!-- Part 1 of the web-ui spec; the parts are web-ui.md, web-ui-chat.md (the web chat), web-ui-agents.md (agents),
+web-ui-plugins.md (plugins, plugin UI host, builder, language) and web-ui-admin.md (workflows, MCP, access, privacy,
+memory and system pages). The operator UI lives in
 `byte5ai/idaria-admin`; its rules bind that repository at the commit `admin-ui.json` pins, and they bind the kernel
 routes the UI uses. UI paths are relative to the idaria-admin root, kernel paths to `middleware/`. -->
 

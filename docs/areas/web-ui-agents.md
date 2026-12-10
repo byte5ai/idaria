@@ -73,3 +73,22 @@ overwritten, and a `fills_empty` proposal is shown as "will be filled", without 
 back with the refusal's `confirmToken`; the dialog of a `default_agent` check shows the entry it binds (`target`).
 Known deviation: see DRIFT.md D-154.
 *Source: ADR 0385; ADR 0388; ADR 0400; ADR 0410.*
+
+## Agent switches
+
+<a id="wui-26"></a>**WUI-26** — The agent page has the automatic-memory switch (per agent, read live by the kernel) and
+the switch "The agent's model reads files people send", saying the off consequence in words (the agent cannot
+summarise, read or describe files; plugins that pass files on keep working); the plugin-assignment dialog offers to
+switch upload ingest off when a plugin declares `turn_uploads.requires_upload_ingest_off`, and says why.
+`agents.privacy_profile` is labelled as not enforced. The memory tab shows the switch notice while `switchedFromOffAt`
+is set (notes written under `off` stay in the agent tier and are no longer read; choosing `off` again makes them
+readable to everyone) and asks for an acknowledgement before it sends `shared: true`
+([MEM-11](memory-context.md#mem-11)). Known deviation: see DRIFT.md D-161.
+*Source: ADR 0092; ADR 0261; ADR 0428; ADR 0433.*
+
+<a id="wui-27"></a>**WUI-27** — The canvas reads running turns by polling `GET /api/v1/operator/turns` every few seconds,
+within the kernel's 15 s linger, and draws each running turn from its input (channel, web chat, trigger, routine,
+workflow) to the agent, and from the asking turn to the asked turn, using `origin` and `asked_by_turn`. Operators see
+and stop running agent discussions in the execution view ([CON-9](conductor.md#con-9)). Known deviation: see DRIFT.md
+D-162.
+*Source: ADR 0368; ADR 0376; ADR 0126.*
