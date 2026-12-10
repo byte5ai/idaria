@@ -1,6 +1,6 @@
-# AGENTS.md — Mandatory Reading for Every LLM Agent Touching This Repo
+# AGENTS.md — Regeln für jeden Agenten in diesem Repo
 
-Du bist ein Agent, der an diesem Repo arbeitet. Dieses Dokument ist **nicht optional**. Lies es vollständig, bevor du Code, Config, Secrets, Skills oder Docs änderst.
+Du bist ein Agent, der an diesem Repo arbeitet. Diese Regeln gelten für jede Änderung an Code, Config, Secrets, Skills oder Docs.
 
 Das Projekt wird von **mehreren parallelen Agents** weiterentwickelt (Claude Code in verschiedenen Chats, manchmal mehrere gleichzeitig). Ohne disziplinierte Dokumentation verlieren wir innerhalb von Stunden den Überblick, welcher Zustand produktionswirksam ist.
 
@@ -21,7 +21,7 @@ Ohne Doku-Update ist eine Änderung **nicht fertig**, selbst wenn der Build grü
 | Neue ENV-Variable / Secret | `middleware/.env.example` + `docs/middleware-agent-handoff.md` §10 | Zeile + Erklärung |
 | Neue Route / Tool / Sub-Agent | `docs/middleware-agent-handoff.md` §3 (Execution-Layer; Routen beim jeweiligen Feature-Abschnitt). §8 ist „Skills“, nur für neue Skills | Abschnitt |
 | Neue SQL-Migration | Datei in `middleware/migrations/` (Core-Serie; Subsystem-Serien wie `packages/harness-knowledge-graph-neon/src/migrations/` oder `src/conductor/migrations/` nur für deren eigene Tabellen — **nie** `src/services/graph/migrations/`, das liest kein Runner) — **plus** Changelog-Fragment mit ID und Zweck | Migration-ID |
-| Neue Skill-Version | `skills/<name>/SKILL.md` + Changelog-Fragment | Skill-Name + Kurzzusammenfassung |
+| Neue Skill-Version | die `SKILL.md` des Skills + Changelog-Fragment | Skill-Name + Kurzzusammenfassung |
 | Offener Punkt / Backlog / TODO | `docs/middleware-agent-handoff.md` §13 Roadmap | Bullet |
 
 Wenn die Zuordnung unklar ist: lieber in einem Changelog-Fragment notieren als gar nicht — später konsolidieren.
@@ -82,12 +82,12 @@ UI-Image aus genau diesem Commit. Ändert der PR nur `admin-ui.json` (und sein F
 
 1. `AGENTS.md` (dieses Dokument)
 2. `docs/README.md` — Index aller Docs
-3. `docs/middleware-agent-handoff.md` — Architektur + Tech-Stack + Commands
+3. `docs/middleware-agent-handoff.md` — Architektur + Tech-Stack + Commands. Die Datei ist rund 1 MB groß: ihre `## `-Überschriften als Inhaltsverzeichnis nutzen und die Abschnitte zum betroffenen Bereich lesen.
 4. Die neuesten Fragmente in `docs/changelog.d/` (`ls -r docs/changelog.d | head -20`), dann `docs/CHANGELOG.md` — zuletzt passierte Änderungen (bremst vor Fehlern, die andere schon hatten). Einträge vom 2026-07-06 bis 2026-12-03 stehen eingefroren in `docs/changelog-journal-2026-07-06-to-2026-12-03.md`.
 5. `docs/adr/README.md` — Themenlandkarte der ADRs; die ADRs zum Thema des Tasks lesen (siehe „ADR-Abgleich“)
 6. Spezifisches Doc für den aktuellen Task (Security, Graph, Frontend, …)
 
-Ohne mindestens Punkte 1–3 darf kein Code geändert werden.
+Vor einer Code-Änderung sind Punkt 1, 2 und die für die Aufgabe relevanten Abschnitte aus Punkt 3 gelesen.
 
 ## ADR-Abgleich (verbindlich, bei jeder Anfrage)
 
@@ -149,8 +149,8 @@ Die Schritt-Regel bleibt als zweite Linie.
 (Kriterien 1–64) liegt in `idaria-agent-facilitator` (`docs/acceptance-matrix.md`, geprüft von
 `scripts/check-acceptance-matrix.mjs` in dessen CI). Wer ein Kriterium ändert oder einen
 Kernel-Test aus der Matrix umbenennt, passt die Matrix an. #584 (Audio-Meeting-Source: Sidecar
-als Tenant-User mit eigener Lizenz pro Agent, GPT-Live-Transcribe) gehört seit der Owner-
-Entscheidung vom 2026-11-22 nicht mehr zum Epic #2043, sondern ist ein eigenes Folge-Vorhaben.
+als Tenant-User mit eigener Lizenz pro Agent, GPT-Live-Transcribe) ist ein eigenes Vorhaben
+außerhalb von Epic #2043.
 
 **Aufrufer eines Tools (ADR 0032):** `NativeToolCallContext.callerPrincipalId` ist die
 Gesprächs-Form `user:<Kanal-User-Id>`, dieselbe wie `author.principalId` gespeicherter
@@ -160,8 +160,8 @@ Kanal-Identität an. `TurnOrigin.principal` ist bei Discord, Slack und Telegram 
 Routing-Form aus Spec 2042 §5.3 (`user:discord-user:<id>`, `user:<e-mail>`) und zählt nur ohne
 Kanal-User (Web-Chat). Wer die Routing-Form im Tool braucht, bildet sie mit
 `channelUserPrincipal` aus `callerUserRef`.
-`transcription@1` und der Capability-Snapshot pro Sitzung (#2077) stehen bereits. Eine Audio-
-Quelle deklariert nur `transcribed_speech`; Facilitator und Engine ändern sich dafür nicht.
+Eine Audio-Quelle deklariert nur `transcribed_speech` (Vertrag `transcription@1`,
+Capability-Snapshot pro Sitzung, #2077); Facilitator und Engine ändern sich dafür nicht.
 
 **Execution-Scopes (ADR 0030, #2090):** Der Kernel begrenzt `closing`-Scopes selbst: 30 Tage ab
 dem Ereignis (`eventAt` beim Öffnen, nicht ab dem Öffnen), nur `CLOSING_SCOPE_PURPOSES` (nie
@@ -279,5 +279,3 @@ ALLOW_PUSH_TO_MAIN=1 git push origin main
 ## Meta
 
 Dieses Dokument wird selbst im Changelog geführt (Fragment), wenn sich die Regeln ändern. Kein stilles Ändern der Regeln ohne Doku.
-
-— Stand 2026-05-17, byte5
