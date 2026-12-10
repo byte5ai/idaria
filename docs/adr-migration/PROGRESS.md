@@ -148,7 +148,7 @@ The agent updates this file before every commit. On a restart it reads this file
 - For `MERGE` rows `target` reads `<survivor> | <rule ids>`.
 - `node docs/adr-migration/checkspecs.mjs` checks budgets, rule-id uniqueness and prefixes, anchors and relative links of every spec; run it before each spec commit.
 - From turn-pipeline on, one extraction batch per area also collects the `<area>:` items of earlier `Deferred:` lines (heading "Deferred to <area> from earlier areas" in the extract), so the loss check runs per area.
-- Next free rule ids: DOC-23, AGT-148, FAC-27, PLG-123, BLD-30, TRN-38, MOD-30, AUT-55, PRV-27. Privacy parts written: privacy (PRV-1..4), privacy-shield (PRV-5..8), privacy-receipts (PRV-9..12), privacy-provenance (PRV-13..15), privacy-exemptions (PRV-16..19), privacy-attachments (PRV-20..26); V1–V3 done; next V4, then V3–V5; PRV-1 holds the placeholder PRV-FREQ for the ADR 0021 disclosure frequency rule (V5).
+- Next free rule ids: DOC-23, AGT-148, FAC-27, PLG-123, BLD-30, TRN-38, MOD-30, AUT-55, PRV-31. Privacy parts written: privacy (PRV-1..4), privacy-shield (PRV-5..8), privacy-receipts (PRV-9..12), privacy-provenance (PRV-13..15), privacy-exemptions (PRV-16..19), privacy-attachments (PRV-20..26), privacy-tools (PRV-27..30); V1–V4 done; next V5, then V3–V5; PRV-1 holds the placeholder PRV-FREQ for the ADR 0021 disclosure frequency rule (V5).
 
 ## Open questions
 
